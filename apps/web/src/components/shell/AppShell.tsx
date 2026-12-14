@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { AlertBanner } from '../AlertBanner';
 import { InstallBanner } from '../InstallBanner';
 import { LanguageToggle } from '../LanguageToggle';
+import { MfaNudgeBanner } from '../MfaNudgeBanner';
 import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SyncIndicator } from '../SyncIndicator';
@@ -149,6 +150,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <InstallBanner />
         <SubscriptionBanner />
         <VerificationBanner />
+        <MfaNudgeBanner />
         <AlertBanner />
         {children}
       </div>

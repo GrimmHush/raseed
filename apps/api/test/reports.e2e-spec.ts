@@ -1012,7 +1012,7 @@ describe('reports', () => {
         // The bundled font, as in the real template: a system fallback font (Linux CI) splits runs at spaces.
         `<!doctype html><html lang="ar" dir="rtl"><head><style>${fontFaceCss()} body { font-family: ${FONT_STACK}; }</style></head>` +
           '<body><p><bdo dir="ltr">كيس أسمنت</bdo></p><p>بلاط أرضي</p></body></html>',
-        { landscape: false },
+        { landscape: false, companyId: 'direction-control' },
       );
       const { rtlRuns } = readPdfText(file);
       expect(rtlRuns).toContain('بلاط أرضي');
@@ -1103,7 +1103,8 @@ describe('reports', () => {
       await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token);
     });
 
-    it('five concurrent requests all succeed with at most 2 renders at once', async () => {
+    // M14-i (D-111): one company renders one PDF at a time; its other requests wait for that slot, not fail.
+    it('five concurrent requests from one company all succeed, one render at a time', async () => {
       await stockFixture();
       const pool = app.get(BrowserPool);
       pool.resetPeak();
@@ -1114,8 +1115,7 @@ describe('reports', () => {
         expect(r.status).toBe(200);
         expect((r.body as Buffer).subarray(0, 4).toString('latin1')).toBe('%PDF');
       }
-      expect(pool.peakInFlight).toBeGreaterThanOrEqual(1);
-      expect(pool.peakInFlight).toBeLessThanOrEqual(2);
+      expect(pool.peakInFlight).toBe(1);
       expect(pool.inFlight).toBe(0);
     });
   });

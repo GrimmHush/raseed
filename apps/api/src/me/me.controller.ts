@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { AllowWhenPasswordChangeRequired } from '../auth/decorators/allow-when-password-change-required.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
@@ -30,6 +31,7 @@ export class MeController {
 
   /** What the dashboard loads on boot: identity, company and entitlement summary. */
   @Get()
+  @AnyTenantRole()
   // M8 Task 9: the app boots on /me, so a user who must change a temporary password still reads it.
   @AllowWhenPasswordChangeRequired()
   async me(@CurrentUser('userId') userId: string) {
@@ -52,6 +54,8 @@ export class MeController {
         mustChangePassword: true,
         // M11 Task 4: reported as `emailVerified`, never as the instant.
         emailVerifiedAt: true,
+        // M14 (D-110): reported as `mfaEnrolled`; the secret and the codes stay in user_mfa.
+        mfaEnabled: true,
         company: {
           select: {
             id: true,
@@ -67,12 +71,13 @@ export class MeController {
         },
       },
     });
-    const { emailVerifiedAt, ...user } = me;
+    const { emailVerifiedAt, mfaEnabled, ...user } = me;
     // Controller Ruling R3: the banner's key, from the resolved subscription /me reports.
     const trialVerification = await this.auth.trialVerification(this.prisma.db, userId, current);
     return {
       ...user,
       emailVerified: emailVerifiedAt !== null,
+      mfaEnrolled: mfaEnabled,
       trialVerification,
       company: { ...me.company, subscription: current ? meSubscription(current) : null },
     };
@@ -89,6 +94,7 @@ export class MeController {
    *   after the commit, as change-password does.
    */
   @Post('verification-email')
+  @AnyTenantRole()
   @HttpCode(202)
   @AllowWhenReadOnly()
   @ManualTenantTransaction()
@@ -101,6 +107,7 @@ export class MeController {
 
   /** D-049: a personal display setting, not company data, so a read-only company may change it. */
   @Patch('locale')
+  @AnyTenantRole()
   @AllowWhenReadOnly()
   // M8 Task 9: the change-password screen has a language switch.
   @AllowWhenPasswordChangeRequired()

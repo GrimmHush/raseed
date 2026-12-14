@@ -17,7 +17,7 @@ function signInAs(role: string, homeProjectId: string | null = null, userId = 'u
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     } : null,
     loading: false, restoring: false, offline: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(),
     authedFetch: vi.fn(async () => ({ count: 0, total: 0 }) as never), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
   });
 }
@@ -167,7 +167,7 @@ describe('AppShell', () => {
 
   it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the top bar (M8 Task 10)', (role) => {
     renderShell(role);
-    expect(screen.getByRole('link', { name: 'Change password' })).toHaveAttribute('href', '/account/password');
+    expect(screen.getByRole('link', { name: 'Password and sign-in' })).toHaveAttribute('href', '/account/password');
   });
 
   it('hides settings from a storekeeper', () => {

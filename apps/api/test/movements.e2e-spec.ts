@@ -419,7 +419,7 @@ describe('/movements', () => {
     });
 
     it('rejects a movement into a project the STOREKEEPER does not belong to', async () => {
-      const res = await receipt({ projectId: otherProjectId, qty: '1', unitPrice: '1' }, skToken).expect(403);
+      const res = await receipt({ projectId: otherProjectId, qty: '1' }, skToken).expect(403);
       expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
       expect(await countMovements()).toBe(0);
     });
@@ -442,20 +442,20 @@ describe('/movements', () => {
       zonedDayBounds(addDays(dayInZone(new Date(), DEFAULT_TIMEZONE), -7), DEFAULT_TIMEZONE).start;
 
     it('rejects back-dating beyond backdateLimitDays for a STOREKEEPER', async () => {
-      const res = await receipt({ qty: '1', unitPrice: '1', occurredAt: ago(8 * DAY) }, skToken).expect(403);
+      const res = await receipt({ qty: '1', occurredAt: ago(8 * DAY) }, skToken).expect(403);
       expect(res.body.code).toBe(ERROR_CODES.BACKDATE_NOT_ALLOWED);
       expect(await countMovements()).toBe(0);
     });
 
     it('rejects a STOREKEEPER back-dating to the last moment of the company day before the limit', async () => {
       const lastRefused = new Date(firstAllowedInstant().getTime() - 1);
-      const res = await receipt({ qty: '1', unitPrice: '1', occurredAt: lastRefused.toISOString() }, skToken).expect(403);
+      const res = await receipt({ qty: '1', occurredAt: lastRefused.toISOString() }, skToken).expect(403);
       expect(res.body.code).toBe(ERROR_CODES.BACKDATE_NOT_ALLOWED);
       expect(await countMovements()).toBe(0);
     });
 
     it('allows a STOREKEEPER to back-date within backdateLimitDays', async () => {
-      await receipt({ qty: '1', unitPrice: '1', occurredAt: ago(6 * DAY) }, skToken).expect(201);
+      await receipt({ qty: '1', occurredAt: ago(6 * DAY) }, skToken).expect(201);
     });
 
     /**
@@ -466,7 +466,7 @@ describe('/movements', () => {
      */
     it('allows a STOREKEEPER to back-date to exactly backdateLimitDays ago, dated midnight', async () => {
       // That day's midnight in the company's zone: what the entry screen sends for the day.
-      await receipt({ qty: '1', unitPrice: '1', occurredAt: firstAllowedInstant().toISOString() }, skToken).expect(201);
+      await receipt({ qty: '1', occurredAt: firstAllowedInstant().toISOString() }, skToken).expect(201);
     });
 
     it('allows a STORES_MANAGER to back-date beyond the limit', async () => {
@@ -489,6 +489,53 @@ describe('/movements', () => {
       expect(row.pricePending).toBe(false);
       expect(row.unitPrice?.toFixed(4)).toBe('800.0000');
       expect(row.totalValue?.toFixed(2)).toBe('8000.00');
+    });
+  });
+
+  /**
+   * Owner ruling O3 (D-106): a price on entry is held to the same rule as a late price. A
+   * STOREKEEPER's receipt carrying `unitPrice` (0 included) is refused while the project's
+   * `storekeeperCanEnterPrices` is off; nothing is stripped or written.
+   */
+  describe('a price on entry', () => {
+    it('a storekeeper receipt with a price is refused when storekeepers may not enter prices', async () => {
+      const res = await receipt({ qty: '10', unitPrice: '800' }, skToken).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_ALLOWED);
+      expect(res.body.details).toEqual({ projectId });
+      expect(await countMovements()).toBe(0);
+      expect(await ctx.owner.auditLog.count({ where: { companyId, entity: 'Movement' } })).toBe(0);
+    });
+
+    it('a storekeeper receipt priced at zero is refused too: zero is a price', async () => {
+      const res = await receipt({ qty: '10', unitPrice: '0' }, skToken).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_ALLOWED);
+      expect(await countMovements()).toBe(0);
+    });
+
+    it('a storekeeper receipt with a price is accepted when the setting is on', async () => {
+      await ctx.owner.project.update({ where: { id: projectId }, data: { storekeeperCanEnterPrices: true } });
+      const id = (await receipt({ qty: '10', unitPrice: '800' }, skToken).expect(201)).body.id as string;
+      const row = await movementRow(id);
+      expect(row.pricePending).toBe(false);
+      expect(row.unitPrice?.toFixed(4)).toBe('800.0000');
+    });
+
+    it('a storekeeper receipt without a price is accepted price-pending', async () => {
+      const id = (await receipt({ qty: '10' }, skToken).expect(201)).body.id as string;
+      const row = await movementRow(id);
+      expect(row.pricePending).toBe(true);
+      expect(row.unitPrice).toBeNull();
+    });
+
+    it('refuses in the late price order: an archived home project is PROJECT_ARCHIVED, not PRICE_NOT_ALLOWED', async () => {
+      await ctx.owner.project.update({ where: { id: projectId }, data: { status: 'ARCHIVED' } });
+      const res = await receipt({ qty: '10', unitPrice: '800' }, skToken).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+    });
+
+    it('a stores manager receipt with a price is accepted whatever the setting', async () => {
+      const id = (await receipt({ qty: '10', unitPrice: '800' }, smToken).expect(201)).body.id as string;
+      expect((await movementRow(id)).pricePending).toBe(false);
     });
   });
 

@@ -81,6 +81,12 @@ export default defineConfig({
         AUTH_LOGIN_RATE_TTL: '60',
         AUTH_SIGNUP_RATE_LIMIT: '50',
         AUTH_SIGNUP_RATE_TTL: '60',
+        // M14-i (D-111): the per-user and per-company limits, raised the same way (the guard still runs and
+        // counts); the suite's users sync, export and click through far faster than a person.
+        USER_RATE_LIMIT: '100000',
+        SYNC_RATE_LIMIT: '100000',
+        IMPORT_RATE_LIMIT: '100000',
+        EXPORT_RATE_LIMIT: '100000',
         // D-052: the fake provider is refused unless NODE_ENV is explicitly development or test (M6 final
         // review). This API serves the test database, so it says so, whatever the shell or .env had.
         NODE_ENV: 'test',

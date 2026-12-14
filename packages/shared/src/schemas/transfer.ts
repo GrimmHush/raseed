@@ -33,7 +33,8 @@ export const receiveTransferSchema = z
     clientCommandId: clientCommandId.optional(),
     lines: z
       .array(z.object({ lineId: z.string().uuid(), receivedQty: decimalString(QTY_DP) }))
-      .min(1),
+      .min(1)
+      .max(100),
   })
   .refine((v) => new Set(v.lines.map((l) => l.lineId)).size === v.lines.length, {
     message: 'Each line may appear only once',

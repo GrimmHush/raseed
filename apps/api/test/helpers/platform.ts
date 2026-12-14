@@ -8,8 +8,8 @@ import {
   type PlatformSession,
 } from '@raseed/shared';
 import { getEnv } from '../../src/config/env';
-import { decryptSecret, encryptSecret } from '../../src/platform/mfa/mfa-crypto';
-import { base32Decode, generateSecret, TOTP_PERIOD_SECONDS, totpAt } from '../../src/platform/mfa/totp';
+import { decryptSecret, encryptSecret } from '../../src/common/mfa/mfa-crypto';
+import { base32Decode, generateSecret, TOTP_PERIOD_SECONDS, totpAt } from '../../src/common/mfa/totp';
 import type { TestApp } from './app';
 
 /** The test key (PLATFORM_MFA_KEY from .env.test / setup-env.ts), decoded. */

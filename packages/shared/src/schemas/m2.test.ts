@@ -83,6 +83,13 @@ describe('receiveTransferSchema', () => {
     expect(receiveTransferSchema.safeParse(withQty('-1')).success).toBe(false);
     expect(receiveTransferSchema.safeParse(withQty('1.0001')).success).toBe(false);
   });
+  it('takes 100 distinct lines and refuses 101 at path lines, as dispatch does (audit-10 item 3)', () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => ({ lineId: id(100 + i), receivedQty: '1' }));
+    const at = { occurredAt: '2026-01-01T00:00:00Z' };
+    expect(receiveTransferSchema.safeParse({ ...at, lines: lines(100) }).success).toBe(true);
+    const over = receiveTransferSchema.safeParse({ ...at, lines: lines(101) });
+    expect(over.error?.issues.map((i) => [i.code, i.path])).toEqual([['too_big', ['lines']]]);
+  });
 });
 
 describe('createEditRequestSchema', () => {

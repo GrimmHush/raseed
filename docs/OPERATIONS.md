@@ -306,7 +306,8 @@ bash scripts/staging-down.sh --destroy   # also delete the database and out/stag
   your own device. Without `PILOT_PLATFORM_ENROL=1` the loader refuses an un-enrolled admin
   (`PILOT_PLATFORM_MFA_ENROLL_REQUIRED`: enrol in the console first, and record the payments there); an admin
   that has already enrolled stops it with `PILOT_PLATFORM_MFA_ENROLLED`. Both refusals come before any write. `staging-up.sh` generates
-  `PLATFORM_MFA_KEY` per stack, in `out/staging/secrets.env`.
+  `PLATFORM_MFA_KEY` and (M14) `TENANT_MFA_KEY` per stack, in `out/staging/secrets.env`; an older `secrets.env`
+  gets `TENANT_MFA_KEY` added on the next run.
 - **A first-run load that fails part-way** leaves a half-loaded company that the API cannot delete, and
   the next `staging-up.sh` refuses to continue. Fix the cause, then `staging-down.sh --destroy` and
   start again.

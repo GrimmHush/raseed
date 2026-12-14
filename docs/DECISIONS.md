@@ -7,6 +7,683 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-116 — Passkeys (WebAuthn) considered, deferred (M14)
+
+**Date:** 2026-12-14
+**Status:** Considered, deferred (controller ruling at M14 Task 13). Records checklist 08's "Passkeys (WebAuthn)
+considered for a later version" (audit-08 item 35). Nothing is built.
+
+**Context.** Passkeys would let a user sign in with the phone's screen lock instead of a password, and resist phishing
+better than a password plus a TOTP code. M14 shipped optional TOTP with recovery codes for every tenant user (D-110,
+owner ruling O1), which closes "a password alone takes over the account" for anyone who turns it on.
+
+**Decision.** Not in this milestone. Revisit after the pilot's feedback on TOTP. Why not now:
+- **Per-device enrolment.** A passkey lives on one device (or one platform's synced keychain). Raseed binds a session to
+  one active device (D-005), site staff often move between phones, and low-end Android phones vary in authenticator
+  support, so every device change would need a fresh enrolment.
+- **No recovery story yet for shared phones.** Site staff share phones at a store; a passkey on a shared phone signs in
+  whoever holds it, and a lost or wiped phone needs a fallback (a password, recovery codes or a manager reset) that
+  has to be designed with the same care as D-110's.
+- **Offline-first.** The PWA boots offline on a trusted device and never re-authenticates there; passkeys add nothing to
+  that path, and the online sign-in already has TOTP.
+
+**Consequences.**
+- Cost: none now. Building it later is a new credential type (a WebAuthn table per user, registration and assertion
+  routes, a server library, a browser flow per role, recovery and MANAGEMENT reset paths, and tests on real devices).
+- Checklist 08's passkeys line is ticked as "considered" citing this entry.
+
+---
+
+## D-115 — The PDF render context is offline as well as routed; the API's CSP allows nothing; pinned images and install scripts (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings M14-k and M14-l). Built on `m14-checklists-08-10` (Task 11, audit-10 items 9/44,
+11, 20, 34 and 35). Amends D-033 (the PDF context) and the web image of the M7 deployment entry (`caddy:2-alpine`).
+
+**Context.** The PDF renderer's network guard was believed to be the `page.route` handler that aborts everything but
+`data:` URLs, and the only test drove it on a fake browser. A real-Chromium test (`apps/api/test/pdf-ssrf.e2e-spec.ts`)
+routes the browser through a local proxy tap, so a request to any host (169.254.169.254 included) is seen. It renders
+17 element variants and 4 requests nested in `data:` and `srcdoc` documents. A positive control renders each
+unguarded and requires the tap to see every request, both nested requests included.
+- **The route alone let `<link rel=prefetch>` out.** Chromium sends it without asking the route.
+- **Offline alone (route removed) let `<iframe>`, `<object>` and `<embed>` load** their frames.
+- **Both together stop every variant**, the nested ones included.
+- **`data:` URLs never reach `page.route`.** A route that aborts everything still lets the bundled font load, so the
+  route's `data:` exception is not what keeps the font.
+
+Not exploitable before the change: the template escapes every user value, so no user text becomes an element. It
+was a gap in the defence-in-depth layer.
+
+**Decision.**
+- **Two network guards.** `BrowserPool` renders in `newContext({ javaScriptEnabled: false, offline: true })` and keeps
+  the route.
+  - Which guard covers which case is Chromium's behaviour and may change with a Playwright bump. The SSRF spec is the
+    signal: it fails if either guard stops covering its share.
+  - Template escaping stays the first layer.
+  - The spec also checks that the PDF still embeds the bundled font (`/BaseFont /…+IBMPlexSansArabic`).
+  - Rejected: a CSP `<meta>` injected into the HTML. It also stopped the prefetch, but it edits the caller's
+    document, and `setContent` has no response to carry a header.
+- **The API's helmet CSP is `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`**, with
+  `useDefaults: false`, plus `X-Frame-Options: DENY`.
+  - The API serves JSON and attachments only. The web downloads them with fetch into a blob, and frames none.
+  - helmet's merged defaults (`script-src 'self'`, `style-src … 'unsafe-inline'`, …) would only loosen a policy that
+    has nothing to allow.
+  - helmet's other defaults are unchanged. HSTS is 1 year with includeSubDomains and no preload (an owner item).
+  - The web origin's CSP is Caddy's, unchanged.
+- **The Caddy image is pinned to `caddy:2.11.9-alpine`**, the release `caddy:2-alpine` resolved to on 2026-12-14
+  (same digest). Dependabot's docker ecosystem watches `/apps/api`, `/apps/web` and `/docker/ops`: monthly, grouped,
+  majors held.
+- **Node base image: a manual bump.** Both app Dockerfiles take the node base from `ARG NODE_IMAGE=…` /
+  `FROM ${NODE_IMAGE}`, and Dependabot's docker updater may not follow an `ARG` default. Check its first monthly run;
+  until it proposes a node bump, bump `NODE_IMAGE` by hand.
+- **Install scripts are an allowlist.** The root `package.json` sets `pnpm.onlyBuiltDependencies` to `@prisma/client`,
+  `@prisma/engines`, `argon2`, `esbuild` and `prisma`.
+  - These are exactly the locked packages whose scripts do work.
+  - `@nestjs/core` is excluded on purpose: its postinstall is a donation banner. The install prints "build scripts
+    that were ignored: @nestjs/core".
+  - A new package that needs its script is added only after the new-dependency review (AGENT-HANDOVER section 4).
+- **The Playwright pins move together.** `apps/api/test/playwright-version.test.ts` fails unless these three agree:
+  - the `npx -y playwright-core@…` line in `apps/api/Dockerfile`;
+  - the API's `playwright-core`;
+  - the root `@playwright/test`.
+
+  Dependabot now proposes their minors and patches as one `playwright` group (majors stay held). Its PR stays red
+  until the Dockerfile line is edited by hand.
+
+**Consequences.**
+- A Playwright bump that changes request handling shows up as a failing SSRF spec, not as a silent leak.
+- A grouped Dependabot playwright PR needs a one-line Dockerfile edit before it merges.
+- The npm Dependabot entry allows 3 open PRs, one per group.
+
+---
+
+## D-114 — The company lock is `SELECT … FOR NO KEY UPDATE` on the company row, not `FOR UPDATE` (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided. It records a choice that was already built (`EntitlementsService.lockCompany`, before M14) and
+that checklist 09 ("`SELECT ... FOR UPDATE` on the company row") and the earlier decisions describe only as "the
+company lock". M14 Task 3 proved it at the checklist's shape. Recorded on `m14-checklists-08-10` (Task 13, from
+audit-09).
+
+**Context.** Plan and seat limits are read-then-decide: count the active projects or the seat holders, compare with
+the plan, then insert. Two requests that both read before either inserts would both pass. The checklist asks for
+`SELECT ... FOR UPDATE` on the company row, held for the rest of the request's transaction, so the second check waits
+for the first to commit and then counts its row.
+
+But nearly every tenant row has a composite foreign key to `companies` (D-014). Postgres takes `FOR KEY SHARE` on the
+referenced company row for each insert or key update of such a row, and `FOR KEY SHARE` conflicts with `FOR UPDATE`.
+Under `FOR UPDATE`, every movement, audit row, sync command or item written by anyone in the company would queue
+behind a limit check, and an insert made before the lock in the same company (an insert-before-assert ordering
+mistake) becomes a deadlock.
+
+**Decision.**
+- `apps/api/src/entitlements/entitlements.service.ts` `lockCompany()` runs
+  `SELECT "id" FROM "companies" WHERE "id" = <current company> FOR NO KEY UPDATE` inside the caller's tenant
+  transaction. `FOR NO KEY UPDATE` conflicts with itself and with `FOR UPDATE`, so two lock holders still serialise,
+  but it does not conflict with `FOR KEY SHARE`, so foreign-key inserts that reference the company are not blocked.
+- It fails closed: RLS scopes the statement, so a missing or forged context selects no row, and anything other than
+  exactly one row is `TENANT_CONTEXT_MISSING` (500). A missing lock never reads as a taken one.
+- **What it serialises.** Every caller that must decide from company-wide state:
+  - the limit checks `assertCanAddProject`, `assertCanAddSeat`, `assertExtraSeatsFit` and `downgradeFit`
+    (`EntitlementsService`);
+  - `UsersService.update` (it takes the lock first and reads after it: the last-MANAGEMENT guard, home-project moves);
+  - `ProjectsService.archive` (company lock, then `FOR UPDATE` on the project row: that mode is the one that waits for
+    a transfer dispatch's `FOR KEY SHARE` on the project, which is why the project row lock is the stronger one);
+  - `CompanyService.update`, `CustomFieldsService.create`;
+  - billing: `BillingService.applyPayment`, `recordSetupFee`, `voidOpenInvoices` and `locked()` (checkout, upgrade,
+    extra seats, plan change, cancel, export request), and `PaymentsService.pay` (attempt numbering).
+- **Lock order.** Subscription row, then company row (D-052: `current()` before `lockCompany()`), then a project row.
+  D-052 set this order (its Task 4 review for `applyPayment`, its I4 follow-up for `BillingService.locked()`), and
+  `applyPayment`'s doc comment forbids taking the company lock before calling it. Each caller was not re-traced for
+  M14.
+- It is re-entrant within a transaction (taking it twice is a no-op) and is released only at commit or rollback.
+
+**Consequences.**
+- Movement writes, sync commands, imports and audit rows never wait on a limit check, billing action or settings
+  change.
+- Everything in the list above runs one at a time per company. A burst of user creations or billing actions queues;
+  each waiter holds a pooled connection while it waits. Ten parked `POST /users` need ten connections, so the e2e
+  `TEST_DATABASE_URL` runs with `connection_limit=15` (`.env.example`, both e2e jobs in `ci.yml`, M14 Task 3).
+- A future check that is read-then-decide on company-wide state must call `lockCompany()` before its read, and must
+  keep the order above. A plain `UPDATE` of a `companies` column that is not a key takes the same lock mode
+  implicitly, so it serialises with these callers too; a key change or a `DELETE` of a company takes `FOR UPDATE` and
+  waits for all of them.
+- Tests: `apps/api/test/entitlements.lock.e2e-spec.ts` "serialises two concurrent limit checks on the same company"
+  (and the seat check takes the same lock); `apps/api/test/users.e2e-spec.ts` "10 parallel adds at seat 2 of 3 give
+  exactly 1 success" (with `lockCompany` removed from `assertCanAddSeat` it fails with ten 201s);
+  `entitlements.limits.e2e-spec.ts` (five parallel creates with one slot left); `projects.e2e-spec.ts`. The parked
+  requests use `apps/api/test/helpers/company-lock.ts`, which holds the row with `FOR UPDATE` from outside.
+
+---
+
+## D-113 — argon2id cost is env-tunable at OWASP's minimum and upgraded at sign-in; no progressive delay; one rule for typed phones; archived-project users keep read-only sign-in (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings M14-a, M14-b and M14-c; owner ruling O5). Built on `m14-checklists-08-10`
+(Task 12, audit-08 items 1, 2, 7, 9, 11 and 41; audit-09 T-09e). Amends checklist 08's "argon2id tuned to roughly 250 to
+500 ms" line to "OWASP minimum, production time logged".
+
+**Context.** The argon2id parameters were constants (19 MiB, t=2, p=1: OWASP's minimum), about 15 to 20 ms per hash on
+the dev workstation, so roughly a tenth of the checklist's target. A stored hash could never move to a higher cost. The
+login form takes an email or a phone, but the phone was matched exactly, so `+254 712 345 678` or `00254712345678`
+failed with INVALID_CREDENTIALS. The login schema also held the typed password to the 12-character signup rule, so a
+password saved before that rule got a 422 instead of being compared.
+
+**Decision.**
+- **M14-a, argon2 cost.**
+  - `ARGON2_MEMORY_KIB` (default and floor 19456, max 262144) and `ARGON2_TIME_COST` (default and floor 2, max 10) are
+    validated at boot (`config/env.ts`), so a value below OWASP's minimum stops the API. Parallelism stays 1.
+  - `PasswordService` reads them on each hash, through `argon2Params()`, which validates only those two fields. The
+    operator CLIs that build the service with `new` get the same rule without the rest of the API's environment.
+  - **Upgrade on sign-in.** `AuthService.login` calls `needsRehash` once, after the password verified and the account
+    proved active, and before the MFA branch. Both the plain sign-in and the password step of an enrolled user upgrade.
+    - An unknown identifier, a wrong password and a deactivated account never reach it, so their timing is unchanged.
+    - The write is a separate tenant write, compare-and-set on the old hash (`updateMany where { id, passwordHash }`).
+      A password changed or reset in between is never overwritten with the old one.
+    - It never touches `sessionVersion`, so the MFA challenge (bound to `sv`) stays valid.
+    - It is best effort: a failure is logged with the user id only, and the sign-in goes on.
+  - **`needsRehash` upgrades only.** It is true for fewer KiB or passes, an older argon2 version, or a type other than
+    argon2id. A hash stronger than the current setting is kept, so lowering the env (still above the floor) never
+    weakens stored hashes. argon2's own `needsRehash` flags any difference, so it is not used.
+  - **Boot line.** `PasswordService.onModuleInit` logs `argon2id m=<KiB> KiB t=<passes> p=1: one hash took <n> ms`.
+    That one hash is the dummy hash that unknown-identifier logins verify against, so boot pays nothing extra. A
+    failure there warns and never stops boot; the dummy hash is retried at first use.
+  - **Left alone, deliberately.**
+    - Change-password and reset-password already write a fresh hash at the current cost.
+    - `MfaService.checkPassword` (TOTP enrol and disable) is a step-up check inside a signed-in session, not a
+      sign-in; the next sign-in upgrades.
+    - Platform-admin login is not rehashed. It would add a 21st cross-tenant platform write for one or two accounts.
+      `platform:reset-mfa --password-stdin` rewrites an admin's hash at the current cost.
+- **M14-b, progressive delay: not built.** The fixed per-account lock (10 failures per 15 minutes, D-109/M10-d) plus the
+  O2 lockout email is the control. Escalating windows make "keep someone locked out" easier for an attacker who only
+  knows the identifier. The cost is an attacker's 40 guesses an hour per account.
+- **M14-c, typed phones.** `normalizeLoginIdentifier` (`packages/shared`) is the one rule:
+  - An email (anything with `@`) is trimmed and lowercased.
+  - Anything else has spaces, dashes, dots and parentheses removed, and a leading `00` becomes `+`.
+  - A national number (`07…`) is not guessed into a country: there is no company at login to take one from. It stays
+    as typed and gets the generic 401. The login field's hint (en and ar) says to start with the country code.
+  - `loginSchema.identifier` uses it. `phoneField` (signup, user create, the `tenant:reset-mfa` CLI's `--phone`) uses
+    it before the E.164 check, so a number is stored exactly as login will look it up.
+  - Forgot-password is email only and is unchanged.
+  - The per-account lock keys an unknown identifier on the normalised value, so the typed variants of one number share
+    one budget.
+- **Login password `min(1).max(128)`** (audit-08 item 2). It is only compared, so any non-empty password up to the argon2
+  input cap reaches the 401 path. The 12-character rule stays on every password that is set.
+- **O5, archived-project users keep read-only sign-in.** This is the current behaviour (`UsersService` docblock,
+  HANDOVER §5.5). Users homed in an ARCHIVED project sign in and read; every write refuses them through the archived
+  check, and the offline scope narrows to ACTIVE projects. Checklist 08's "users of archived projects cannot log in" is
+  amended to this.
+
+**Consequences.**
+- Raising the cost is an env change on Railway; the boot line shows the price. Each user's hash moves up at their next
+  sign-in, at one extra hash and one small write, once. Memory per concurrent sign-in grows with `ARGON2_MEMORY_KIB`.
+- Raising the cost opens a temporary enumeration-timing gap. An unknown identifier verifies against the dummy hash at
+  the new cost, while a known account still holding a weaker hash verifies faster. The gap closes for each account at
+  its next sign-in.
+- If the compare-and-set matches nothing (the password changed during the sign-in), the API logs a warning with the user
+  id only, and the newer hash stands.
+- A user who types `07…` still fails sign-in; the hint tells them the form.
+- Tests:
+  - `password.service.test.ts`: env parameters, the floor, upgrade-only `needsRehash`, the boot line, and a boot that
+    survives a failed hash.
+  - `env.test.ts`.
+  - `auth.e2e-spec.ts`:
+    - A weak hash signs in and is upgraded, with exactly one `sessionVersion` bump.
+    - A wrong password or a deactivated account leaves it untouched.
+    - The MFA password step upgrades it and the challenge still verifies.
+    - The spaced, `00` and parenthesised phone forms sign in; `07…` is the generic 401.
+    - A spaced signup phone is stored as E.164.
+    - A short stored password signs in.
+  - Shared `auth.test.ts`.
+  - `Login.test.tsx` and `Users.test.tsx` (the STORES_MANAGER "View only" note, T-09e).
+  - The browser check `e2e/auth-session.spec.ts` "no token in localStorage or sessionStorage after sign-in and
+    refresh" (audit-08 item 41). It reads localStorage, sessionStorage and every IndexedDB store.
+
+---
+
+## D-112 — Import uploads are inflated and counted before exceljs loads them; at most 200 columns in any sheet (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling M14-j). Built on `m14-checklists-08-10` (Task 10, audit-10 item 14). Closes
+`docs/M4B-CLOSEOUT.md` known gap A2 (the zip-expansion memory gap) and amends D-039's upload checks.
+
+**Context.** The 5 MB upload cap (D-039) bounded the bytes on the wire, not what they expand to: exceljs (through
+JSZip) inflated every entry of the zip into memory before a row was counted, so a few kilobytes could expand to
+gigabytes before `IMPORT_TOO_LARGE` could refuse anything. The sizes in a zip's headers are written by the sender, so a
+check on them alone is no check. And `loadWorkbook` walked `ws.columnCount` (up to 16,384) cells for every row.
+
+**Decision.**
+- **Counted on the bytes actually inflated, before exceljs sees the buffer.** `checkZipLimits`
+  (`apps/api/src/imports/workbook/zip-limits.ts`) walks the zip and streams every entry through node's
+  `zlib.createInflateRaw`, counting and discarding the output, and destroys the stream at the first breach. No new
+  dependency. A stored (method 0) entry counts its real bytes. Refused with the existing `IMPORT_TOO_LARGE` (422) and
+  a `details.reason`:
+  - `INFLATED_SIZE` `{ maxBytes }`: more than 50 MiB (`IMPORT_MAX_INFLATED_BYTES`, 52,428,800) inflated in all,
+    across entries (the running total is checked on every chunk, so one large entry stops inside itself);
+  - `COMPRESSION_RATIO` `{ maxRatio }`: an entry past 1 MiB inflated at more than 100:1 to its compressed size;
+  - `ZIP_ENTRIES` `{ max }`: more than 10,000 central-directory entries, refused before anything is inflated. The
+    ruling names no entry cap; the dispatch asked for a too-many-entries refusal, so the number is this task's
+    choice: a workbook has tens of entries, and the 5 MB cap alone allows about 69,000 empty ones.
+  - Precedence: entries, then entry by entry in central-directory order, the total before the ratio on each chunk.
+- **The walk mirrors JSZip 3.10 (exceljs's zip reader)**, so every byte exceljs would inflate is counted first: the
+  last end-of-central-directory signature; zip64 records when its fields are saturated; the central directory walked
+  by signature, not by its declared count; sizes and offsets from the central directory (zip64 extra field
+  included), and the data after the LOCAL header's name and extra field. Shapes it does not mirror are
+  `IMPORT_FILE_INVALID`, never passed on unchecked: bytes before the zip (JSZip shifts every offset), encryption, a
+  method other than stored or deflate, a range past the buffer, two entries whose ranges overlap, a deflate stream
+  that does not inflate.
+- **Columns: at most 200 in any sheet** (`IMPORT_MAX_COLUMNS`), checked after the load and before the header and row
+  loops: `IMPORT_TOO_LARGE` `{ reason: 'COLUMNS', columns, max }`. Every worksheet counts, as the ruling says, not
+  only the first (the one read). The count is exceljs's `columnCount`: the widest row that holds a value, so a
+  formatted empty cell past column 200 in such a row counts (a row with no value is skipped by exceljs). The web
+  message says to delete empty formatted columns too.
+- **The row cap is unchanged** (`{ rows, max }`, no `reason`). The web names each reason (`imports.form.tooManyColumns`,
+  `imports.form.tooMuchData`, en and ar) instead of falling back to the row-cap text. No new error code.
+
+**Consequences.**
+- A legitimate workbook past the caps has to be split. Measured on exceljs-written files the worst entry ratio is
+  10-13:1; 5,000 rows x 200 columns of mixed values inflate to about 29 MB. The largest that could pass the 5 MB cap
+  (5,000 x 200 distinct strings, about 61 MB inflated) is already over 5 MB on the wire.
+- Every upload is inflated twice (once counted, once by exceljs): about 1.5 MB more inflation for a 5,000-row file.
+- Fixtures shaped like other writers' (data descriptors with and without the signature, stored entries, folder
+  entries, local-only extra fields, zip64 records) load the same rows as the exceljs original
+  (`read-workbook-limits.test.ts`, built by `test/helpers/zip.ts`, not by real Excel, LibreOffice or Google Sheets
+  saves: none is in the repo).
+- exceljs still builds the whole workbook in memory, now from at most 50 MiB of XML. Its heap cost for a worst-case
+  sheet (50 MiB of minimal cells) was not measured (the machine had no memory to spare), so whether a streaming reader
+  is still worth having is open, not settled.
+- Entries whose ranges overlap are `IMPORT_FILE_INVALID` (fix round 1): otherwise thousands of central records could
+  point at one local header whose data inflates to nothing, passing every cap while the walk spends minutes of
+  threadpool time on one upload.
+
+## D-111 — Per-user and per-company rate limits on signed-in routes, and one PDF render per company; rendering stays in the request (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling M14-i). Built on `m14-checklists-08-10` (Task 9, audit-10 items 10, 24 and 26).
+Amends D-033 (the PDF semaphore) and extends D-008/D-085 (the per-IP auth buckets, unchanged).
+
+**Context.** Only the pre-authentication routes were limited (per IP, D-008, D-085) plus the per-account sign-in lock
+(D-086). A signed-in user, or a script with a stolen token, could call any route, sync, import or export without limit,
+and one company printing PDFs could hold both Chromium slots, so every other company got 503 `EXPORT_FAILED` after the
+20 s queue wait. The audit's design traps: a global `ThrottlerGuard` would put every route under the login bucket
+(every route under that guard is counted by every named throttler it does not skip); routes already under
+`ThrottlerGuard` must not be counted twice by the same bucket; a per-user key needs `req.auth` first; `/auth/refresh`
+stays unlimited (D-085).
+
+**Decision.**
+- **A second guard class, its own buckets.** `UserThrottlerGuard` (`src/common/user-throttler.guard.ts`) extends
+  `ThrottlerGuard` with its own throttler list (`src/common/throttle/tenant-throttle.ts`), not the module's. The
+  route-level `ThrottlerGuard` on the auth routes still reads only login, signup, public and verify; the new guard
+  reads only `user`, `sync`, `import` and `export`. It is an `APP_GUARD` built by a factory (the parent's constructor
+  injects the module's options), registered right after `JwtAuthGuard` and before `RolesGuard`, so `req.auth` is set
+  and a refused (403) call is counted too.
+- **Who is counted.** Only a request with `req.auth` (a signed-in tenant token). Every `@Public` route (sign-in,
+  signup, password reset, `/auth/refresh`, health, the payment webhooks, the platform console) is passed untouched;
+  refresh, health and the webhooks also carry `@SkipThrottle(SKIP_TENANT_THROTTLERS)` where they are declared.
+  `POST /auth/logout` is signed in but carries the same skip (controller ruling, fix round 1): signing out always works.
+- **Revoked tokens still spend.** The guard runs before `TenantTransactionInterceptor` checks `sessionVersion` and the
+  device, so a token whose session was revoked or replaced still spends its user's bucket until it expires. Accepted:
+  the access token lives at most 15 minutes, and it can only exhaust its own user's budget.
+- **Limits** (env, with defaults; TTLs in seconds; same store and semantics as D-085: the limit is the count that
+  succeeds, every request counts; the N+1th is 429 `RATE_LIMITED`, and the bucket then stays blocked for one full
+  TTL from that refused hit (the throttler's `blockDuration` defaults to the TTL), not merely until the window ends):
+
+  | Bucket | Routes | Key | Default |
+  |---|---|---|---|
+  | `user` (`USER_RATE_*`) | every signed-in tenant route | user id (`auth.sub`) | 600 / 60 s |
+  | `sync` (`SYNC_RATE_*`) | `/sync/*` | user id | 60 / 60 s |
+  | `import` (`IMPORT_RATE_*`) | `POST /imports`, `POST /imports/:id/commit` | user id | 20 / 600 s |
+  | `export` (`EXPORT_RATE_*`) | every `.pdf` and `.xlsx` download (reports, item card, import template and issues) | company id (`auth.cid`) | 30 / 60 s |
+
+  `sync`, `import` and `export` are opt-in per route (`@TenantRateLimit(...)`); an e2e inventory fails if a tenant
+  `.pdf`/`.xlsx` route, a `/sync/*` route or the import upload/commit is not on its bucket, or another route is.
+- **Keys, never the IP.** The bucket key is the bucket name and the user (or company) id, not the route: `user` is one
+  budget across every route, and a company's PDF and Excel downloads share one `export` budget. The IP is never part
+  of it: a site office's phones share one NAT address, and two users behind it have two buckets.
+- **Counted by two buckets on purpose.** `/me/mfa/*` and `POST /auth/change-password` are signed-in routes already on
+  the per-IP `login` bucket; they are counted there and in `user`. Two different buckets, so nothing is counted twice
+  by one bucket. An enrolled user's sign-in costs 2 of the default 10-a-minute per-IP `login` allowance
+  (`POST /auth/login`, then `POST /auth/mfa/verify`), so one office behind a NAT gets about 5 two-step sign-ins a minute
+  before a 429; raise `AUTH_LOGIN_RATE_LIMIT` if a shared office sees 429 at shift start (final review, Minor 2).
+- **Sync clients.** A 429 refuses the batch as a whole and the web client keeps it queued, unnarrowed, and retries
+  later (`apps/web/src/offline/sync.ts` treats 408 and 429 as transient), so the limit loses no offline work.
+- **One PDF render per company.** `BrowserPool` keeps its 2 slots and gives any one company at most 1
+  (`PdfLimits.perCompany()`). A company's second render **waits** for its own slot, bounded by the existing queue wait
+  (20 s, then 503 `EXPORT_FAILED`); a freed slot goes to the longest waiter whose company is not already rendering, so
+  another company is never stuck behind it. `PdfRenderer.prepare` captures the company id inside the request's tenant
+  context (the render itself runs after the commit, outside it).
+- **Rendering stays in the request, not a job queue.** Checklist 10 item 10 asks for a job queue. At this scale the
+  in-request render is kept: inputs are bounded (`REPORT_MAX_ROWS`), the render runs after the commit and holds no DB
+  connection (D-033), each render has a 20 s budget and a wedged Chromium is killed, and the per-company slot plus the
+  `export` bucket stop one tenant from starving the others. A background queue (and a download link) is deferred until
+  renders get longer or instances many.
+
+**Consequences.**
+- **The auth pool now serves every signed-in request.** The store writes through `unsafeCrossTenantAuth`
+  (`raseed_auth`, `AUTH_DATABASE_URL`), which until now served only sign-in and signup. **Owner release step:** raise
+  production's `AUTH_DATABASE_URL` `connection_limit` from 5 to 10 before this release (`docs/DEPLOY-RAILWAY.md`). A
+  throttle-store failure (pool exhausted, database error) fails CLOSED, deliberately: the request answers 500 rather
+  than going on unlimited (the auth buckets share the store, and so the behaviour).
+- Every signed-in request now does one or two extra upserts in `rate_limit_buckets` (one for `user`, one more on a
+  `sync`/`import`/`export` route). The M13 load harness (`pnpm --filter @raseed/api test:perf`, concurrency 10, same
+  machine) measured p95 before / after: movement save 71 / 73 ms, sync batch of 5 281 / 276 ms, item card 1,867 /
+  1,850 ms, dashboard 481 / 378 ms: within run-to-run noise.
+- Too tight for a heavy user is an env change (no deploy of code). The test suites raise every limit
+  (`apps/api/test/setup-env.ts`, `playwright.config.ts`, `.env.test.example`) with the guard still running;
+  `test/tenant-throttle.e2e-spec.ts` lowers them per case and proves each 429.
+- The response carries `X-RateLimit-*-user` (and `-sync`/`-import`/`-export`) headers, as the auth buckets do.
+
+---
+
+## D-110 — Tenant users may turn on two-step sign-in (TOTP), with recovery codes, a MANAGEMENT reset and an operator CLI (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O1, controller ruling M14-g). **Amends Ruling M10-a (D-088)**: tenant-user 2FA is no
+longer deferred; gap 7 is closed for tenants too. Built on `m14-checklists-08-10` (Task 7, audit-08 items 33 and 34;
+migration `20261214110000_m14_tenant_mfa`). The web side is Task 8.
+
+**Context.** D-088 made TOTP mandatory for the two platform admins and deferred it for tenant users, so a tenant account
+could be taken over by its password alone. O1: optional TOTP for every tenant user, with recovery codes; a MANAGEMENT
+user can reset another user's lost authenticator; offline sign-in keeps working on a device that already signed in.
+
+**Decision.**
+- **Optional, every role.** Nobody is forced to enrol. `GET /me` reports `mfaEnrolled` (the web nudges MANAGEMENT).
+  `GET /users` reports each user's `mfaEnrolled` to a MANAGEMENT caller only (as D-109's last sign-in), so the reset
+  action shows only where it applies.
+- **Storage.** A separate tenant table `user_mfa` (one row per user, `companyId` NOT NULL, composite FK to
+  `users (companyId, id)` per D-014, ENABLE + FORCE RLS `tenant_isolation`, `raseed_app` SELECT/INSERT/UPDATE/DELETE,
+  **no `raseed_auth` grant**), so the pre-authentication role never reads a secret. The password step reads only
+  `users."mfaEnabled"`. Lock order in any transaction that writes both: `user_mfa`, then `users`.
+- **Shared code.** The pure TOTP, crypto and recovery-code helpers moved from `platform/mfa` to `common/mfa`, so `auth`
+  does not import `platform`. `otpauthUri` takes an issuer (`Raseed` for tenants, `Raseed Platform` unchanged).
+- **Key (`TENANT_MFA_KEY`).** Its own key, base64 of 32 bytes, required in production by the boot guard (D-058) with the
+  platform key's rules (no dev placeholder, exactly 32 bytes) and it must differ from `PLATFORM_MFA_KEY`. The blob is
+  `v2.<kid>.<iv>.<tag>.<ct>`: the key id is the first 8 base64url characters of sha256("raseed-mfa-kid" + key) and the
+  user id is bound as AES-GCM additional data (a blob copied to another user does not decrypt). An optional
+  `TENANT_MFA_KEY_PREVIOUS` is accepted on read, and a secret read under it is written back under the current key at
+  the user's next successful code. **Rotation needs no mass reset** (`credential-rotation.md`). Outside production a
+  missing key answers `INTERNAL` on the MFA routes, as the platform's does.
+- **Password step (`POST /auth/login`).** Unchanged up to the `ACCOUNT_INACTIVE` check. For an enrolled user it then
+  **writes nothing** (no `sessionVersion` bump, no device binding, no lock clear, no `USER_LOGGED_IN`, no cookie), so a
+  password alone cannot sign the real device out, and answers **401 `MFA_REQUIRED` with `details.mfaToken`**. A 401 makes
+  an old cached bundle fail closed with a generic error instead of mis-reading a 200 with no token; only users who
+  enrolled from a new bundle can meet it, so no `CLIENT_LEVEL` bump.
+- **Challenge.** `TokenService.signMfa`: HS256 with `JWT_ACCESS_SECRET`, issuer `raseed-api` (`TOKEN_ISSUER`, D-108), audience `raseed-tenant-mfa`,
+  `typ: 'mfa'`, 5 minutes, claims `{ sub, cid, sv, did }`. `verifyAccess` already checks `typ` and the access audience
+  positively, so a challenge is not a bearer token; `verifyMfa` checks both the other way round.
+- **Verify (`POST /auth/mfa/verify`).** Public, login-throttled, and same-origin checked like refresh (403
+  `CSRF_REJECTED`: it sets the refresh cookie). Body `{ mfaToken, code }` or `{ mfaToken, recoveryCode }`, exactly one.
+  It reads the user in the challenge's company (an ordinary tenant context), spends one unit of the per-account budget,
+  checks the code, then in **one transaction** claims the TOTP step (or removes the recovery code) and binds the session
+  with a **compare-and-set** on `sessionVersion = claims.sv`, `active`, `mfaEnabled`. Of two verifies on one challenge,
+  whatever codes they carry, exactly one signs in; the loser's spend rolls back with it. **The challenge is single use**,
+  which closes for tenants the platform's "the verify token is reusable for 5 minutes" gap (D-088). The answer is
+  login's, plus `recoveryCodesRemaining` after a recovery code. After the commit: the lock is cleared, `USER_LOGGED_IN`
+  carries `after.mfa: 'totp' | 'recovery'`, and `USER_RECOVERY_CODE_USED` `{ remaining }`. A wrong code is 401
+  `MFA_INVALID_CODE` and `USER_MFA_FAILED` (not awaited, as D-109's failures); a dead challenge is 401 `MFA_TOKEN_INVALID`.
+- **One budget.** Password and code guesses (at sign-in, on `/me/mfa`, and the current password of
+  `POST /auth/change-password`, which reserves before it verifies like login: a stolen session is no longer an
+  unbudgeted password oracle; amends D-086. **Amends M10-d's "a password change clears the lock":** a correct change
+  still clears the count, but once the account is locked change-password answers 429 like login; the ways past a lock
+  are the forgot-password link and a MANAGEMENT reset) share the per-account budget (D-086, R10):
+  10 per 15 minutes. A lock tripped by a code emails and audits as D-109's. A completed sign-in, a right code on a
+  `/me/mfa` route (the caller already holds a session and the authenticator), or a MANAGEMENT or CLI reset clears it;
+  the password step alone never does.
+- **`completeLogin`.** The password-only login and the verify step share one tail: bind the session, clear the lock,
+  write `USER_LOGGED_IN`, issue. **Order change:** the lock clear now runs after the session is bound and is
+  best-effort (logged, not thrown), as after a password change; before, it ran first and a store fault failed the login.
+- **mustChangePassword comes after the code.** Password, then code, then the forced-change screen. The `/me/mfa` routes
+  stay outside the password gate's four routes.
+- **Self-service (`/me/mfa`, every role, `@AllowWhenReadOnly`, `@ManualTenantTransaction`, login-throttled).**
+  `enroll/start` (a pending secret; 409 `MFA_ALREADY_ENROLLED` when on), `enroll/confirm { currentPassword, code }`
+  (ten recovery codes shown once; 409 `MFA_NOT_ENROLLED` with nothing pending; the password so that a stolen access
+  token alone cannot bind an attacker's authenticator, Task 7 fix round 1), `disable { currentPassword, code }` and
+  `recovery-codes { code }`. Each code check spends the per-account budget and claims the TOTP step, so the code that
+  just signed the user in cannot also turn MFA off. Enrolling and disabling keep the calling session. Audited
+  `USER_MFA_ENROLLED`, `USER_MFA_DISABLED`, `USER_RECOVERY_CODES_REGENERATED`.
+- **Lost authenticator.** A recovery code; or **`POST /users/:id/mfa/reset` (MANAGEMENT)**, which refuses oneself (409
+  `CANNOT_RESET_OWN_MFA`), and in one transaction deletes the `user_mfa` row, clears `mfaEnabled`, bumps
+  `sessionVersion` (the phone may be in someone else's hands; every session and pending challenge dies) and writes
+  `USER_MFA_RESET`; then clears the lock and emails the user (fire-and-forget, EN/AR `mfaResetEmail`). The sole
+  MANAGEMENT user's own lost phone goes to the operator: **`tenant:reset-mfa --company <uuid> --email <email>`** (or
+  `--phone <+E.164>` for a phone-only owner, exactly one of the two)
+  (`dist/scripts/reset-tenant-mfa.js` in the image). It takes the company explicitly and runs as an ordinary system
+  tenant context under RLS (no cross-tenant client), writes `USER_MFA_RESET` with a null actor and `via: 'cli'`, bumps
+  `sessionVersion` and clears the lock. The password is not touched and no email is sent (the operator is already in
+  contact). Runbook: `docs/runbooks/platform-mfa.md`.
+- **A forgot-password reset keeps TOTP.** The link proves the mailbox, not the second factor.
+- **Offline.** Nothing to gate: a device holds a snapshot only after a full online sign-in, which now includes the code.
+  `POST /auth/refresh` never asks for a code. **No "remember this device"**: the device id is not a secret.
+- **Error codes.** The platform's `MFA_INVALID_CODE` and `MFA_TOKEN_INVALID` are reused (append-only codes; same
+  meaning). New: `MFA_REQUIRED`, `MFA_NOT_ENROLLED`, `MFA_ALREADY_ENROLLED`, `CANNOT_RESET_OWN_MFA`.
+
+**Consequences.**
+- **Owner release step: set `TENANT_MFA_KEY` on the Railway `api` service BEFORE this release** (`openssl rand -base64 32`,
+  a copy in `out/railway/tenant-mfa-key.txt`), or the boot guard stops the deploy.
+- Losing `TENANT_MFA_KEY` (not rotating it) makes every tenant authenticator unreadable: those users sign in with a
+  recovery code, or a manager resets them. Keep it like the age key.
+- A user who loses both the phone and the recovery codes, and is the company's only MANAGEMENT user, needs the operator.
+- The challenge and the verify step add one short read and one transaction to an enrolled user's sign-in.
+
+## D-109 — Tenant sign-ins are audited, failures and lockouts included; the lock emails the user; MANAGEMENT sees the last sign-in device (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner rulings O2 and O6). **Amends D-009, D-086 and D-087.** Built on `m14-checklists-08-10`
+(Task 6, audit-08 items 9, 10, 22 and Task A; migration `20261214100000_m14_last_sign_in`).
+
+**Context.** D-009 audited a tenant sign-in only when it succeeded, and a test pinned "no row for a refused login".
+D-086's lock did not tell the user (its Consequences said so). D-087 wrote no platform row for a 429. A manager could
+not see where anyone last signed in from: `GET /users` returned `lastLoginAt` alone and the AuditLog screen hid the IP
+and device id it already received. O2: email the user when the per-account lock trips; audit sign-in success, failure
+and lockout with IP and device; MANAGEMENT sees the last sign-in device per user. O6: the last sign-in IP and device
+are for MANAGEMENT only; STORES_MANAGER keeps the plain user list.
+
+**Decision.**
+- **Device label.** Login reads the `User-Agent` header (`AuthRequestMeta.userAgent`) and keeps only a coarse
+  "Browser · OS" label (`auth/device-label.ts`), built from fixed words and at most four version digits, never text
+  copied from the header. No header, or nothing recognised: null.
+- **Rows (amends D-009).** Every row is written in the account's company, carrying `ip`, `deviceId` (the request's) and
+  `after.device` (the label). It never holds the typed identifier or password.
+  - A success writes `USER_LOGGED_IN`, as before, now also with `after: { device }`. It is still awaited and best
+    effort (D-009).
+  - A refused sign-in for an account that exists writes `USER_LOGIN_FAILED`, with `actorId` null (a system actor:
+    who typed it is unknown), `entityId` the account and `after: { reason, device }`. The reason is
+    `INVALID_CREDENTIALS` or `ACCOUNT_INACTIVE`.
+  - The refusal that trips the lock writes `USER_LOGIN_LOCKED`, once per window.
+  - An unknown identifier writes nothing: `audit_logs` needs a company. The lock bounds the rows to at most
+    `AUTH_ACCOUNT_FAIL_LIMIT` + 1 per account per window.
+  - The failure and lock rows are **started and never awaited** (`AuthService.inBackground`), so a known account's
+    refusal leaves in the same time as an unknown one's. `AuthService.settled()` lets tests wait for them; the e2e
+    helpers call it before each reset and on close. On shutdown `AuthService.onModuleDestroy` waits for them, at
+    most 3 s (`SHUTDOWN_DRAIN_MS`), so a stuck write cannot hang it.
+  - The lockout side effects are started inside a guard: if starting them ever throws, the original 429 is still
+    what the caller gets (a 500 only for known accounts would be an enumeration oracle), and the failure is logged
+    by user id only.
+- **The lockout email (amends D-086).** `reserveAttempt` throws `AccountLockedException`. Its `firstOfWindow` is true
+  for exactly the refusal whose atomic count is `AUTH_ACCOUNT_FAIL_LIMIT + 1`, so a window trips once, however many
+  refusals race. On that refusal, for a known, active user with an email, `accountLockedEmail` (EN/AR) goes out
+  through the fire-and-forget `deliver`. It names the attempts, the pause and the way out ("Forgot password?"),
+  carries no link, and puts the refused attempt's IP in the body, never the subject.
+  - A phone-only or deactivated account gets the row and no email.
+  - An unknown identifier gets neither, and the same 429.
+  - At most one email per window (4 an hour at the defaults); no separate hourly cap.
+  - The 429 body is unchanged: `firstOfWindow` is never serialised.
+- **Platform (amends D-087).** The tripping refusal at all three platform reserve points (password, MFA enrol, MFA
+  verify) writes `PLATFORM_SIGN_IN_LOCKED` (`PLATFORM_AUDIT_ACTIONS`, labelled en/ar). It carries the admin id when
+  the email matched one, else null, and never the typed email. It is awaited like every platform sign-in row, for a
+  known and an unknown email alike. Later refusals in the window still write nothing. Platform admins get no email.
+- **Last sign-in (O2, O6).** `users` gains `lastLoginDeviceId` (varchar 200), `lastLoginDevice` (varchar 200, the
+  label) and `lastLoginIp` (varchar 64, the value truncated to fit). They are written in the same `UPDATE` as
+  `lastLoginAt` (and by signup, the first sign-in, in its user insert, through the same `lastSignInColumns`
+  helper), so they are as reliable as the sign-in itself, not best effort. They are separate from
+  `activeDeviceId`, which logout clears and no response exposes.
+  - `GET /users` adds the three fields **for a MANAGEMENT caller only**; for a STORES_MANAGER the keys are absent.
+    `lastLoginAt` stays in both lists.
+  - The Users screen shows MANAGEMENT a "Last sign-in" line per user: time in the company zone, label, IP and short
+    device id.
+  - The AuditLog screen (MANAGEMENT only, D-023, unchanged) shows each row's IP, device label and device id when
+    opened, and gains an action filter (`GET /audit-logs?action=`, one code, up to 100 characters).
+
+**Consequences.**
+- A failure or lock row can be lost if the process dies before it is written (D-009's trade, now for refusals too).
+  An audit outage still cannot slow or fail a sign-in.
+- Anyone who knows a user's email can make the lock email them at most once per 15-minute window; that is the price
+  of telling the real owner.
+- The cancellation export (D-053, `FullExportService`) names its Users columns and does not add the three new ones; its Audit log sheet does carry the new rows with their IPs.
+- IPs of tenant users are now held on the user row and in the audit trail without end: retention moves to
+  checklist 15 with the platform's (D-087).
+- Tests: `auth.e2e-spec.ts` ("a refused login for a known account writes USER_LOGIN_FAILED with IP and device", "an
+  unknown identifier writes no row", "a login records its device label and IP..."); `auth-account-lock.e2e-spec.ts`
+  (one email and one lock row per window, silence for unknown and phone-only, `PLATFORM_SIGN_IN_LOCKED`, "the response
+  time does not wait on the email" with a held provider); `users.e2e-spec.ts`; `audit-log.e2e-spec.ts`;
+  `account-lock.service.test.ts`, `device-label.test.ts`, `templates.test.ts`; `Users.test.tsx`, `AuditLog.test.tsx`.
+
+---
+
+## D-108 — Tokens carry iss/aud/typ; the refresh cookie is `__Host-raseed_refresh`; refresh and logout refuse other sites (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (plan rulings M14-d, M14-e, M14-f). Amends D-005 and D-006. Built on `m14-checklists-08-10`
+(Task 5, audit-08 items 12, 15, 36, 37, 39 and Task B). **Follow-up due 2027-01-13** (below).
+
+**Context.** Tenant tokens had no `iss` or `aud`, and `verifyAccess` refused only a token whose `typ` was `refresh`, so
+any other token signed with `JWT_ACCESS_SECRET` (a later tenant MFA challenge, Task 7) would pass as access. The refresh
+cookie was `raseed_rt`: Secure, HttpOnly, Lax and `Path=/` with no Domain in production, but without the `__Host-`
+prefix, so a sibling subdomain could plant one. D-006 made SameSite=Lax the only CSRF control on `POST /auth/refresh`.
+
+**Decision.**
+- **Tokens (M14-d, `token.service.ts`).** Access and refresh tokens are signed with `iss: 'raseed-api'` and
+  `aud: 'raseed'` (`TOKEN_ISSUER`, `TOKEN_AUDIENCE`); access tokens now carry `typ: 'access'`. `verifyAccess` is strict
+  at once: it passes `issuer` and `audience` to the library AND checks `typ === 'access'` and `aud === 'raseed'`
+  exactly (the library accepts an audience array that merely contains `raseed`). An access token lives 15 minutes, so
+  one issued before the release costs its holder one refresh. `verifyRefresh` accepts a claim-less refresh token (no
+  `iss`, no `aud`: issued before M14); a token carrying either claim must carry both, exactly.
+- **Cookie (M14-e, `refresh-cookie.ts`).** Wherever the cookie is Secure (the condition that set Secure before:
+  `NODE_ENV === 'production'`, `refreshCookieIsSecure`), it is named `__Host-raseed_refresh`: HttpOnly, SameSite=Lax,
+  `Path=/`, no Domain. Where it is not Secure (dev and test over http) it stays `raseed_rt`, because a browser drops a
+  `__Host-` cookie without Secure; that remains the non-Secure name after the follow-up. For 30 days the API **writes
+  both names** with the same value where Secure, so a rollback to an API that reads only `raseed_rt` signs nobody out,
+  and **reads either**, the `__Host-` one first (it cannot be planted). Logout clears both; the `__Host-` deletion is
+  always sent with Secure and `Path=/`, without which a browser ignores it.
+- **CSRF (M14-f, `same-origin-check.ts`, amends D-006).** `POST /auth/refresh` and `POST /auth/logout` run
+  `assertSameOriginRequest` before anything else in the handler (on refresh, before the cookie is read). `Sec-Fetch-Site`,
+  when present, is decisive: `same-origin` and `none` pass, anything else is refused. Without it (Safari before 16.4),
+  an `Origin`, if sent, must equal the request's own origin (`req.protocol` plus the Host, or `X-Forwarded-Host` only
+  when `trust proxy` trusts the peer, port kept) or be in `CORS_ORIGINS`. Neither header passes (curl, server-side
+  callers, stale clients). The refusal is **403 `CSRF_REJECTED`**, not 401, so the web client does not read it as a
+  refused session and sign out. No custom header: an old cached bundle would not send one, and the browser sends
+  `Sec-Fetch-Site` and `Origin` whatever the bundle. SameSite=Lax stays the first control, and D-006's Condition stands.
+- **D-005 is unchanged in substance:** a stolen refresh cookie still works until the next login or logout; the prefix
+  stops planting, not theft.
+
+**Follow-up, after 2027-01-13** (30 days, `JWT_REFRESH_TTL`, after the release; dated TODOs in `token.service.ts`,
+`refresh-cookie.ts` and `auth.controller.ts`):
+1. `verifyRefresh` passes `issuer` and `audience` and drops the claim-less branch.
+2. Where Secure, write and read only `__Host-raseed_refresh`; elsewhere only `raseed_rt`. Logout clears the name in use.
+3. The pilot loader (`scripts/pilot/load.ts`) already accepts either name and needs no change.
+
+**Consequences.**
+- A browser that sends neither `Sec-Fetch-Site` nor `Origin` on a POST is protected by SameSite only (none in the
+  browser floor: each sends `Origin` on a POST fetch).
+- Rollback, then roll forward: a user who signed in on the rolled-back API has a fresh `raseed_rt` beside an older
+  `__Host-` cookie, which is read first and carries the old `sessionVersion`, so that user signs in once more. Accepted.
+- Behind Railway's edge the own-origin rule depends on the forwarded host and scheme Caddy passes on; it matters only
+  for browsers without `Sec-Fetch-Site` and is an owner check after the release, with the DevTools cookie screenshot.
+- Tests: `token.service.test.ts`, `refresh-cookie.test.ts` (production attributes, the only place Secure is proven),
+  `same-origin-check.test.ts` (a trusted proxy), and `auth.e2e-spec.ts` "token and cookie hardening (D-108)".
+- Today's production CORS_ORIGINS lists https://raseedstock.com, https://www.raseedstock.com and the Railway web host; that listing is what admits refreshes from browsers without Sec-Fetch-Site (Safari 15.4–16.3) if Railway's edge does not forward https. Keep the app's own origins in CORS_ORIGINS. Owner check after release: `curl -X POST https://raseedstock.com/api/auth/refresh -H 'Origin: https://raseedstock.com'` without a cookie answers 401, not 403.
+
+---
+
+## D-107 — A STOREKEEPER or ACCOUNTANT sees an asset only through their home project's assignments (M14)
+
+**Date:** 2026-12-13
+**Status:** Decided (owner ruling O4). Amends D-028 ("Every role reads"). Built on `m14-checklists-08-10` (Task 3,
+audit-09 T-09g).
+
+**Context.** D-028 let every role read every asset with every assignment, so a site's storekeeper saw which other projects
+held equipment, how much, and what was lost there. D-038 already refused the asset reports to ACCOUNTANT and STOREKEEPER.
+
+**Decision.**
+- **Who is scoped.** STOREKEEPER and ACCOUNTANT, through `ProjectAccessService.scopeFilter()` (the one scoping rule).
+  MANAGEMENT and STORES_MANAGER see everything, as before. Writes stay STORES_MANAGER-only and are unchanged: assign,
+  edit and return still judge every project's assignments (an assign past what is free is refused at the full figure).
+- **Which assets.** `GET /assets` lists an asset only if it has at least one assignment (open or returned) in the
+  caller's home project. `GET /assets/:id` for any other asset is 404 `NOT_FOUND`, the same answer as another company's
+  asset. An asset with no assignment at all, or assigned only to a person (`projectId` null), is not visible to them.
+- **Which figures.** `outstandingQty`, `lostQty`, `byCondition` and `assignments` count the home project's assignments
+  only. The asset's own fields (name, category, unit price, total, notes, serials, active) stay: they describe the asset,
+  not another project. `availableQty` and `value` are derived from every project's assignments (D-028: total less all
+  outstanding and lost), so a scoped reader could recover the other sites' figures by subtraction; served from the
+  project's tally they would be wrong numbers. **They are not served: both are `null` for a scoped reader.**
+- **Web.** The asset list and detail draw only what the server sends: no Available or Value column or figure when they
+  are null, never a 0 in their place. A scoped reader's intro and empty state say the list is their project's.
+- **One full-figure path.** `AssetsService.register()` returns the unscoped figures and refuses a scoped role (FORBIDDEN);
+  the ASSETS report (D-038) and `list()` for a company-wide role use it, so there is still one formula.
+- **`CLIENT_LEVEL` 1 → 2** (D-103): an old client would throw on a null `value` (`formatMoney`). The API's
+  `MIN_CLIENT_LEVEL` defaults to `CLIENT_LEVEL`, so the release that ships this asks old clients to update. The level
+  is advisory: until a scoped user reloads, an old open tab (level 1) fails to render the asset list and detail
+  (`formatMoney(null)` throws) and shows blank; a reload fixes it, and nothing is lost. If Railway pins
+  `MIN_CLIENT_LEVEL`, it goes to 2 with this release.
+
+**Consequences.**
+- A storekeeper cannot see that a piece of equipment exists until it is assigned to their project; asking the stores
+  manager is the way to find it.
+- Tests: `assets.e2e-spec.ts` "the asset scope (O4)" (two projects, a person, decoy figures that differ in every field;
+  each of the six scope sites (the list and detail asset filters, both tallies, the history filter and the null figures)
+  mutated in turn fails it); `tenancy-generated.e2e-spec.ts` now probes `GET /assets/:id`
+  cross-project and lists the fixture asset among P2's rows; `Assets.test.tsx` for the web.
+- **Cost if wrong:** a STOREKEEPER who needs to know what is free company-wide asks the stores manager. Reopening it is
+  a change to `AssetsService.list`/`get` only.
+
+---
+
+## D-106 — A storekeeper's price on entry is refused, not stripped, where the project forbids it (M14)
+
+**Date:** 2026-12-13
+**Status:** Decided (owner ruling O3). Built on `m14-checklists-08-10` (Task 1, audit-09 T-09a).
+
+**Context.** HANDOVER §4 lets a STOREKEEPER enter prices only where the project's `storekeeperCanEnterPrices` is on.
+`MovementsService.assertMayEnterPrices` enforced it on the late price (`PATCH /movements/:id/price`) only. A
+STOREKEEPER could still set a price by sending `unitPrice` on `POST /movements/receipt`, on a queued `RECEIPT` sync
+command (the same `createReceipt`), or on a RECEIPT correction's replacement. The UI hid the field; the server did not
+check it.
+
+**Decision.**
+- **Refused, never silently changed** (O3). Online the answer is 403 `PRICE_NOT_ALLOWED` with `details.projectId`, and
+  nothing is written. An offline-queued command becomes a REJECTED sync issue with the same code: the existing per-command
+  path (`rejectionOf`) maps the `DomainException`, and the next command in the batch still runs. The user retries the
+  entry from the sync issue without a price; the receipt then waits for one.
+- **One copy of the rule.** `createReceipt` and `CorrectionsService.correctMovement` both call `assertMayEnterPrices`
+  (now public), which passes every role but STOREKEEPER. ACCOUNTANT, STORES_MANAGER and MANAGEMENT are unchanged.
+- **"Carrying a price"** means `unitPrice` present (0 counts as a price).
+- **A correction is refused only when its price differs from the stored one.** The comparison is made under the ledger
+  lock, against the row being replaced, at the stored precision (4 dp). A storekeeper who fixes the quantity of a receipt
+  the accountant priced, and re-sends that price unchanged, is accepted. A storekeeper who prices a price-pending receipt
+  through a correction is refused. To make the first case real, the web correction and edit-request form now re-sends
+  the corrected receipt's stored price when the price field is hidden. Before, it sent none, and the replacement silently
+  went back to price-pending. The form re-sends it only while the item is unchanged.
+- **A price moved onto another item is a new price.** A storekeeper correction that changes the receipt's item and
+  sends any price (the stored one included) is refused while the setting is off: the stored price was per unit of the
+  original item.
+- **Edit and retry of a `PRICE_NOT_ALLOWED` sync issue hides the price field** whatever the project setting reads on the
+  device. Offline that setting comes from the cached snapshot, which can still say "allowed", and re-queuing the price
+  would only be refused again.
+- A storekeeper's CORRECT **edit request** with a changed price is not refused at submit. It is executed by the approver
+  (STORES_MANAGER), under the approver's role.
+- **Nothing retroactive.** A priced storekeeper receipt already written (online, or synced before this change) is left
+  as it is: no migration, no re-pricing, no audit sweep.
+
+**Consequences.**
+- An offline storekeeper with a stale project setting (allowed when they went offline, forbidden by the time they
+  synced) gets a REJECTED sync issue, not a quietly price-pending receipt.
+- The refusal order matches the late price: scope (FORBIDDEN), then an archived project (`PROJECT_ARCHIVED`), then
+  `PRICE_NOT_ALLOWED`.
+- Test fixtures where a storekeeper enters prices on purpose turn `storekeeperCanEnterPrices` on; fixtures about
+  something else drop the price.
+
+---
+
 ## D-105 — Indexes go in a plain migration at pilot size, and only those the EXPLAIN run justifies (M13)
 
 **Date:** 2026-12-13
@@ -1864,7 +2541,8 @@ deployed to Railway.
     run with plain `node`.
   - Size: 1.47 GB, about 394 MB compressed, mostly Chromium's system libraries.
 - **`apps/web/Dockerfile`**
-  - `caddy:2-alpine`, run as a non-root user, with `admin off` and `auto_https off`.
+  - `caddy:2-alpine`, run as a non-root user, with `admin off` and `auto_https off`. (Superseded: pinned to
+    `caddy:2.11.9-alpine` in M14 Task 11, D-115.)
   - `handle_path /api/*` reverse-proxies to `{$API_UPSTREAM}` with the prefix stripped.
   - Everything else is the SPA, with `try_files` fallback. A bare `/api` gets the shell.
   - `index.html`, `sw.js`, `registerSW.js` and the manifest are sent `no-cache`; `/assets/*` is
@@ -3382,7 +4060,8 @@ project. An assignment goes to a project and/or a named person. Returning is who
 a partial return is a return plus a new assignment. Condition on return is GOOD, NEEDS_MAINTENANCE,
 DAMAGED or LOST. LOST quantity never comes back to available; NEEDS_MAINTENANCE and DAMAGED come
 back and are counted per condition. available = totalQty − outstanding − lost, and
-value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.
+value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads (amended by D-107: a STOREKEEPER
+or ACCOUNTANT reads only their home project's assignments).
 - Outstanding (assignments with no return) and lost are derived on read from the assignment rows
   and never stored. Every write that depends on them (assign, edit, return) first takes the asset
   row `FOR UPDATE`, with an explicit `companyId` as well as RLS. Return locks the asset, then the
@@ -3713,6 +4392,11 @@ again at approval against the then-current ledger.
 `ProjectAccessService.assertWritable` on the target's project (the movement's, for VOID and
 CORRECT; the proposed issue's, for ISSUE), so a request against an archived project is refused
 `PROJECT_ARCHIVED` at submit rather than filed and then refused at approval.
+
+**Amendment (M14 Task 3, audit-09 T-09c, 2026-12-14): filing checks the ids the body names.** The proposed item (a
+CORRECT replacement's or an ISSUE's) must be the company's, else 404 `NOT_FOUND`; a RETURN_FROM_SITE replacement's
+`sourceMovementId` must be a live ISSUE of the same project and item, else 409 `RETURN_SOURCE_INVALID`
+(`MovementsService.assertReturnSource`). The returnable quantity is still judged at approval, after the target is voided.
 
 ---
 
@@ -4392,7 +5076,8 @@ forged value). It is unverified on Railway until the first-deploy check in `docs
 ## D-006 — CSRF protection for the refresh cookie is SameSite=Lax
 
 **Date:** 2026-11-07
-**Status:** Accepted for M0
+**Status:** Accepted for M0. Amended by D-108 (M14): a Sec-Fetch-Site / Origin check on refresh and logout (403
+`CSRF_REJECTED`), and the cookie is `__Host-raseed_refresh` where Secure.
 
 **Context.** `HANDOVER.md` section 13 requires CSRF protection on cookie-authenticated
 endpoints. `POST /auth/refresh` is cookie-authenticated (the `raseed_rt` cookie) and
@@ -4444,7 +5129,8 @@ covered; the supported baseline is evergreen browsers.
 ## D-005 — Refresh cookies are not theft-proof in M0
 
 **Date:** 2026-11-07
-**Status:** Accepted for M0
+**Status:** Accepted for M0. Amended by D-108 (M14): tokens carry `iss`/`aud`/`typ`; the cookie name and the dual write
+are there. Theft is still not prevented.
 
 **Context.** `POST /auth/refresh` authenticates with a signed, httpOnly cookie (path `/`,
 see D-006's correction) and compares the token's `sv` with the user's `sessionVersion`. It also compares

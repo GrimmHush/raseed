@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { AssetCondition, dayInZone, formatInt, formatMoney, Role, type LocaleValue } from '@raseed/shared';
+import { AssetCondition, COMPANY_WIDE_ROLES, dayInZone, formatInt, formatMoney, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi, type AssetDetail as AssetDetailData, type Project } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -17,8 +17,9 @@ import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 
 /**
- * One asset with its full history, newest first as the server orders it (D-028). A stores manager may
- * assign units and return an assignment; every other role only reads. Figures are the server's.
+ * One asset with its history, newest first as the server orders it (D-028). A stores manager may
+ * assign units and return an assignment; every other role only reads. Figures are the server's: a STOREKEEPER's or
+ * ACCOUNTANT's are their home project's only, with no available or value (O4, D-107), and those are not drawn.
  */
 export function AssetDetail() {
   const { id = '' } = useParams();
@@ -29,6 +30,8 @@ export function AssetDetail() {
   const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const canWrite = session?.user.role === Role.STORES_MANAGER;
+  // O4 (D-107): a STOREKEEPER's or ACCOUNTANT's figures and history are their project's only; the subtitle says so.
+  const projectScoped = session !== null && !COMPANY_WIDE_ROLES.includes(session.user.role as RoleValue);
   const [asset, setAsset] = useState<AssetDetailData | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -108,7 +111,14 @@ export function AssetDetail() {
             <PageHeader
               title={<bdi>{asset.name}</bdi>}
               docTitle={asset.name}
-              subtitle={asset.active ? undefined : <InactiveBadge />}
+              subtitle={
+                projectScoped || !asset.active ? (
+                  <>
+                    {projectScoped && t('assets:introProject')}
+                    {!asset.active && <> <InactiveBadge /></>}
+                  </>
+                ) : undefined
+              }
               actions={canWrite && (
                 <>
                   <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
@@ -129,10 +139,10 @@ export function AssetDetail() {
                   ['total', formatInt(asset.totalQty, locale)],
                   ['assigned', formatInt(asset.outstandingQty, locale)],
                   ['lost', formatInt(asset.lostQty, locale)],
-                  ['available', formatInt(asset.availableQty, locale)],
+                  ['available', asset.availableQty !== null ? formatInt(asset.availableQty, locale) : null],
                   ['unitPrice', formatMoney(asset.unitPrice, locale)],
-                  ['value', formatMoney(asset.value, locale)],
-                ] as const).map(([key, value]) => (
+                  ['value', asset.value !== null ? formatMoney(asset.value, locale) : null],
+                ] as const).filter((fig): fig is readonly [typeof fig[0], string] => fig[1] !== null).map(([key, value]) => (
                   <div key={key}>
                     <dt className="text-xs font-semibold text-ink-muted">{t(`assets:${key}`)}</dt>
                     <dd data-testid={`fig-${key}`} className="tabular-nums text-ink">{value}</dd>

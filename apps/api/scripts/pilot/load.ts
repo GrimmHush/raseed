@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { base32Decode, TOTP_PERIOD_SECONDS, totpAt } from '../../src/platform/mfa/totp';
+import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../../src/auth/refresh-cookie';
+import { base32Decode, TOTP_PERIOD_SECONDS, totpAt } from '../../src/common/mfa/totp';
 import type { MigrationSummary } from './index';
 
 /**
@@ -73,7 +74,6 @@ export class PilotLoadError extends Error {
 
 export const CREDENTIALS_FILE = 'stores-manager-credentials.txt';
 const REQUIRED_PROJECTS = 3;
-const REFRESH_COOKIE = 'raseed_rt';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 interface ImportJob {
@@ -146,9 +146,15 @@ class Api {
   }
 }
 
-/** The refresh cookie (`name=value`) from a response's Set-Cookie headers. */
+/**
+ * The refresh cookie (`name=value`) from a response's Set-Cookie headers: `__Host-raseed_refresh` from a production
+ * API, `raseed_rt` from one over plain http (D-108).
+ */
 function refreshCookie(setCookies: string[]): string {
-  const found = setCookies.map((c) => c.split(';')[0]!).find((c) => c.startsWith(`${REFRESH_COOKIE}=`));
+  const pairs = setCookies.map((c) => c.split(';')[0]!);
+  const found = [REFRESH_COOKIE, LEGACY_REFRESH_COOKIE]
+    .map((name) => pairs.find((c) => c.startsWith(`${name}=`)))
+    .find((c) => c !== undefined);
   if (!found) throw new PilotLoadError('PILOT_HTTP_FAILED', 'the API sent no refresh cookie');
   return found;
 }

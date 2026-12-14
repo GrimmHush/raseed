@@ -102,3 +102,72 @@ test('logging in on a second device signs the first one out with a translated me
     await second.close();
   }
 });
+
+/**
+ * Everything the page can persist, as one string: localStorage, sessionStorage and every IndexedDB database
+ * (the Dexie `session`, `reference`, `outbox` and `issues` tables included), read with the raw API so a new
+ * table or database is covered without editing this test.
+ */
+async function dumpBrowserStorage(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const parts: string[] = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })];
+    const req = <T,>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    for (const { name } of await indexedDB.databases()) {
+      if (!name) continue;
+      const db = await req(indexedDB.open(name));
+      for (const store of Array.from(db.objectStoreNames)) {
+        const rows = await req(db.transaction(store, 'readonly').objectStore(store).getAll());
+        parts.push(`${name}.${store}:${JSON.stringify(rows)}`);
+      }
+      db.close();
+    }
+    return parts.join('\n');
+  });
+}
+
+test('no token in localStorage or sessionStorage after sign-in and refresh', async ({ browser }) => {
+  // audit-08 item 41 (checklist 08 "manual check"): the access token lives in memory only (D-006). Both tokens a
+  // session sees are captured from the wire: the sign-in's and the one the reload's refresh mints.
+  const email = `e2e-${Date.now()}-storage@example.com`;
+  const signupContext = await browser.newContext({ baseURL: 'http://localhost:5173', storageState: './e2e/arabic-first.storage.json' });
+  const context = await browser.newContext({ baseURL: 'http://localhost:5173', storageState: './e2e/arabic-first.storage.json' });
+  try {
+    await signUp(await signupContext.newPage(), email, 'Storage Contractors');
+
+    const page = await context.newPage();
+    const loginResponse = page.waitForResponse((r) => r.url().endsWith('/api/auth/login') && r.request().method() === 'POST');
+    await logIn(page, email);
+    const signInToken = ((await (await loginResponse).json()) as { accessToken: string }).accessToken;
+    // Right after sign-in, before any reload: what the sign-in itself wrote.
+    await page.waitForLoadState('networkidle');
+    const afterSignIn = await dumpBrowserStorage(page);
+
+    const refreshResponse = page.waitForResponse((r) => r.url().endsWith('/api/auth/refresh') && r.request().method() === 'POST');
+    await page.reload();
+    await expect(page.getByRole('heading', { name: dashboardTitle })).toBeVisible();
+    const refreshed = await refreshResponse;
+    expect(refreshed.status()).toBe(200);
+    const refreshToken = ((await refreshed.json()) as { accessToken: string }).accessToken;
+    await page.waitForLoadState('networkidle');
+
+    const stored = await dumpBrowserStorage(page);
+    // The dump is real: the app did persist things (its device id, its locale, the offline snapshot).
+    expect(stored).toContain('raseed.deviceId');
+    expect(stored).toContain('raseed.session:');
+    expect(afterSignIn).toContain('raseed.deviceId');
+    for (const [dump, tokens] of [[afterSignIn, [signInToken]], [stored, [signInToken, refreshToken]]] as const) {
+      for (const token of tokens) {
+        expect(token.split('.')).toHaveLength(3);
+        // The whole token, and its signature alone (a token stored re-encoded or split would still carry it).
+        expect(dump).not.toContain(token);
+        expect(dump).not.toContain(token.split('.')[2]!);
+      }
+    }
+  } finally {
+    await signupContext.close();
+    await context.close();
+  }
+});

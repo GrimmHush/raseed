@@ -1,9 +1,14 @@
+import argon2 from 'argon2';
 import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
+import { AuthService } from '../src/auth/auth.service';
 import { PasswordService } from '../src/auth/password.service';
+import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../src/auth/refresh-cookie';
+import { getEnv } from '../src/config/env';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
+import { enrolUserDirectly } from './helpers/tenant-mfa';
 
 const signup = {
   companyName: 'Nairobi Contractors Ltd',
@@ -12,6 +17,8 @@ const signup = {
   password: 'correct horse battery',
   locale: 'ar',
 };
+
+const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const secondSignup = {
   companyName: 'Mombasa Builders Ltd',
@@ -278,6 +285,85 @@ describe('auth', () => {
         .send({ identifier: 'amina@example.com', password: signup.password, deviceId: 'device-x' })
         .expect(401);
       expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+
+    it('M14-c (D-113): logs in by phone typed with spaces, dashes, parentheses or a 00 prefix', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      for (const identifier of ['+254 712 345 678', '00254712345678', '(+254) 712-345-678']) {
+        await request(app.getHttpServer()).post('/auth/login').send({ identifier, password: secondSignup.password, deviceId: 'device-x' }).expect(200);
+      }
+    });
+
+    it('M14-c: a national number (07...) is not guessed into a country: the generic 401, as an unknown identifier', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: '0712345678', password: secondSignup.password, deviceId: 'device-x' })
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+
+    it('M14-c: a phone typed with spaces at signup is saved as E.164, so it signs in either way', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/signup').send({ ...secondSignup, phone: '00254 712 345 678' }).expect(201);
+      const row = await ctx.owner.user.findUniqueOrThrow({ where: { id: res.body.user.id }, select: { phone: true } });
+      expect(row.phone).toBe('+254712345678');
+      await request(app.getHttpServer()).post('/auth/login').send({ identifier: '+254712345678', password: secondSignup.password, deviceId: 'device-x' }).expect(200);
+    });
+
+    it('audit-08 item 2: a password shorter than 12 is compared, not refused: the right one signs in, a wrong one is the ordinary 401', async () => {
+      // A hash saved before the 12-character rule. 422 here would strand the user.
+      await ctx.owner.user.updateMany({ where: { email: 'saif@example.com' }, data: { passwordHash: await new PasswordService().hash('old pw') } });
+      await request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password: 'old pw', deviceId: 'device-a' }).expect(200);
+      const wrong = await request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password: 'nope', deviceId: 'device-a' }).expect(401);
+      expect(wrong.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+  });
+
+  describe('M14-a (D-113): a hash weaker than the current cost is upgraded at sign-in', () => {
+    /** argon2id at a cost below today's floor, as a hash written by an older build would be. */
+    const weakHash = (plain: string) => argon2.hash(plain, { type: argon2.argon2id, memoryCost: 8192, timeCost: 1, parallelism: 1 });
+    const saif = () => ctx.owner.user.findFirstOrThrow({ where: { email: 'saif@example.com' }, select: { id: true, companyId: true, passwordHash: true, sessionVersion: true } });
+    const login = (password = signup.password) =>
+      request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password, deviceId: 'device-a' });
+
+    beforeEach(async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await ctx.owner.user.updateMany({ where: { email: 'saif@example.com' }, data: { passwordHash: await weakHash(signup.password) } });
+    });
+
+    it('signs in with the weak hash, stores one at the current cost, and bumps sessionVersion only once (the sign-in\'s own)', async () => {
+      const before = await saif();
+      expect(before.passwordHash).toMatch(/^\$argon2id\$v=19\$m=8192,t=1,p=1\$/);
+      await login().expect(200);
+      const after = await saif();
+      expect(after.passwordHash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+      expect(after.sessionVersion).toBe(before.sessionVersion + 1);
+      // The upgraded hash is the same password, and a current hash is left alone at the next sign-in.
+      await login().expect(200);
+      expect((await saif()).passwordHash).toBe(after.passwordHash);
+    });
+
+    it('a wrong password, or the right one on a deactivated account, leaves the weak hash untouched', async () => {
+      const before = await saif();
+      await login('wrong password!!').expect(401);
+      expect((await saif()).passwordHash).toBe(before.passwordHash);
+      await ctx.owner.user.update({ where: { id: before.id }, data: { active: false } });
+      await login().expect(401);
+      expect((await saif()).passwordHash).toBe(before.passwordHash);
+    });
+
+    it('the password step of an enrolled user upgrades the hash without touching sessionVersion, so the challenge still verifies', async () => {
+      const before = await saif();
+      const { recoveryCodes } = await enrolUserDirectly(ctx, before);
+      const step = await login().expect(401);
+      expect(step.body.code).toBe(ERROR_CODES.MFA_REQUIRED);
+      const mid = await saif();
+      expect(mid.passwordHash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+      expect(mid.sessionVersion).toBe(before.sessionVersion);
+      await request(app.getHttpServer())
+        .post('/auth/mfa/verify')
+        .send({ mfaToken: step.body.details.mfaToken, recoveryCode: recoveryCodes[0] })
+        .expect(200);
     });
   });
 
@@ -577,23 +663,258 @@ describe('auth', () => {
       expect(row!.companyId).toBe(res.body.company.id);
     });
 
-    it('writes no login row for a refused login', async () => {
-      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+    it('a refused login for a known account writes USER_LOGIN_FAILED with IP and device', async () => {
+      const created = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       await request(app.getHttpServer())
         .post('/auth/login')
+        .set('User-Agent', CHROME_WINDOWS)
         .send({ identifier: signup.email, password: 'wrong password entirely', deviceId: 'device-x' })
         .expect(401);
+      await ctx.owner.user.update({ where: { id: created.body.user.id }, data: { active: false } });
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .set('User-Agent', CHROME_WINDOWS)
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-y' })
+        .expect(401);
+      // D-109: written after the answer, never awaited by it.
+      await app.get(AuthService).settled();
+
+      const failed = await ctx.owner.auditLog.findMany({ where: { action: 'USER_LOGIN_FAILED' }, orderBy: { at: 'asc' } });
+      expect(failed).toHaveLength(2);
+      expect(failed.map((r) => (r.after as { reason: string }).reason)).toEqual([ERROR_CODES.INVALID_CREDENTIALS, ERROR_CODES.ACCOUNT_INACTIVE]);
+      expect(failed.map((r) => r.deviceId)).toEqual(['device-x', 'device-y']);
+      for (const row of failed) {
+        expect(row).toMatchObject({ companyId: created.body.company.id, actorId: null, entity: 'User', entityId: created.body.user.id });
+        expect(row.ip).toEqual(expect.stringMatching(/\d|:/));
+        expect((row.after as { device: string }).device).toBe('Chrome 120 · Windows');
+        // Never what was typed.
+        expect(JSON.stringify(row)).not.toMatch(/saif@example\.com|wrong password|correct horse/);
+      }
+      expect(await rows('USER_LOGGED_IN')).toHaveLength(0);
+    });
+
+    it('an unknown identifier writes no row', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const before = await ctx.owner.auditLog.count();
       await request(app.getHttpServer())
         .post('/auth/login')
         .send({ identifier: 'nobody@example.com', password: signup.password, deviceId: 'device-x' })
         .expect(401);
-      expect(await rows('USER_LOGGED_IN')).toHaveLength(0);
+      await app.get(AuthService).settled();
+      expect(await ctx.owner.auditLog.count()).toBe(before);
+    });
+
+    it('a signup, the first sign-in, records the same last sign-in columns as a login (fix round 1)', async () => {
+      const created = await request(app.getHttpServer()).post('/auth/signup').set('User-Agent', CHROME_WINDOWS).send(signup).expect(201);
+      const user = await ctx.owner.user.findUniqueOrThrow({ where: { id: created.body.user.id } });
+      expect(user.lastLoginDeviceId).toBe(user.activeDeviceId);
+      expect(user.lastLoginDeviceId).toMatch(/^signup-/);
+      expect(user.lastLoginDevice).toBe('Chrome 120 · Windows');
+      expect(user.lastLoginIp).toEqual(expect.stringMatching(/\d|:/));
+      expect(user.lastLoginAt).toEqual(expect.any(Date));
+    });
+
+    it('a login records its device label and IP on the USER_LOGGED_IN row and the user row', async () => {
+      const created = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .set('User-Agent', CHROME_WINDOWS)
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-z' })
+        .expect(200);
+      const [row] = await rows('USER_LOGGED_IN');
+      expect((row!.after as { device: string }).device).toBe('Chrome 120 · Windows');
+      const user = await ctx.owner.user.findUniqueOrThrow({ where: { id: created.body.user.id } });
+      expect(user).toMatchObject({ lastLoginDeviceId: 'device-z', lastLoginDevice: 'Chrome 120 · Windows', lastLoginIp: row!.ip });
+      expect(user.lastLoginIp).toEqual(expect.stringMatching(/\d|:/));
     });
 
     it('writes no signup row for a refused signup', async () => {
       await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(409);
       expect(await rows('COMPANY_CREATED')).toHaveLength(1);
+    });
+  });
+  /**
+   * M14 (Rulings M14-d, M14-e, M14-f; D-108). Every hand-signed token below is right in every claim but the one
+   * under test, and each refusal has a passing control beside it, so a refusal cannot come from a claim the test
+   * forgot.
+   */
+  describe('token and cookie hardening (D-108)', () => {
+    let user: { id: string; companyId: string; sessionVersion: number; activeDeviceId: string | null; role: string; homeProjectId: string | null };
+    const jwt = new JwtService();
+
+    beforeEach(async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      user = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+    });
+
+    const access = (overrides: Record<string, unknown> = {}, expiresIn = 60) =>
+      jwt.sign(
+        { sub: user.id, cid: user.companyId, role: user.role, hpid: user.homeProjectId, sv: user.sessionVersion, did: user.activeDeviceId, typ: 'access', iss: 'raseed-api', aud: 'raseed', ...overrides },
+        { secret: process.env.JWT_ACCESS_SECRET!, expiresIn },
+      );
+    const refresh = (overrides: Record<string, unknown> = {}, expiresIn = 60) =>
+      jwt.sign(
+        { sub: user.id, cid: user.companyId, sv: user.sessionVersion, did: user.activeDeviceId, typ: 'refresh', iss: 'raseed-api', aud: 'raseed', ...overrides },
+        { secret: process.env.JWT_REFRESH_SECRET!, expiresIn },
+      );
+    const me = (token: string) => request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`);
+    const refreshWith = (cookie?: string, headers: Record<string, string> = {}) => {
+      const req = request(app.getHttpServer()).post('/auth/refresh');
+      if (cookie !== undefined) req.set('Cookie', cookie);
+      for (const [k, v] of Object.entries(headers)) req.set(k, v);
+      return req.send({});
+    };
+    const setCookieNames = (res: request.Response) =>
+      ((res.headers['set-cookie'] as unknown as string[] | undefined) ?? []).map((c) => c.split('=')[0]);
+
+    describe('access tokens (verified strictly)', () => {
+      it('a hand-signed access token right in every claim works (the control)', async () => {
+        await me(access()).expect(200);
+      });
+
+      it('an expired access token is 401 UNAUTHENTICATED', async () => {
+        expect((await me(access({}, -1)).expect(401)).body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      });
+
+      it('alg none, or the right claims under another secret, is 401', async () => {
+        const part = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+        const [, body] = access().split('.');
+        await me(`${part({ alg: 'none', typ: 'JWT' })}.${body}.`).expect(401);
+        const forged = jwt.sign(jwt.decode(access()) as object, { secret: 'x'.repeat(40) });
+        await me(forged).expect(401);
+      });
+
+      it('the wrong audience or issuer, or a token with neither (issued before M14), is 401', async () => {
+        await me(access({ aud: 'raseed-tenant-mfa' })).expect(401);
+        await me(access({ iss: 'raseed-platform' })).expect(401);
+        await me(access({ iss: undefined, aud: undefined, typ: undefined })).expect(401);
+      });
+
+      it('a typ other than access is 401', async () => {
+        await me(access({ typ: 'refresh' })).expect(401);
+      });
+
+      it('login issues an access token carrying iss, aud and typ', async () => {
+        const login = await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+          .expect(200);
+        expect(jwt.decode(login.body.accessToken)).toMatchObject({ iss: 'raseed-api', aud: 'raseed', typ: 'access' });
+      });
+    });
+
+    describe('refresh tokens and the cookie names', () => {
+      it('an expired refresh token is 401', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh()}`).expect(200);
+        expect((await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh({}, -1)}`).expect(401)).body).toEqual({
+          code: ERROR_CODES.UNAUTHENTICATED,
+        });
+      });
+
+      it('a refresh token with the wrong audience or issuer is 401', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh({ aud: 'raseed-tenant-mfa' })}`).expect(401);
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh({ iss: 'raseed-platform' })}`).expect(401);
+      });
+
+      it('a claim-less refresh token from before M14 (no iss, no aud) still refreshes, and the new one carries both', async () => {
+        const old = refresh({ iss: undefined, aud: undefined });
+        expect(jwt.decode(old)).not.toHaveProperty('iss');
+        const res = await refreshWith(`${LEGACY_REFRESH_COOKIE}=${old}`).expect(200);
+        const issued = ((res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!).split('=')[1]!;
+        expect(jwt.decode(issued)).toMatchObject({ iss: 'raseed-api', aud: 'raseed', typ: 'refresh' });
+      });
+
+      it('the legacy name raseed_rt refreshes, and so does __Host-raseed_refresh', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh()}`).expect(200);
+        await refreshWith(`${REFRESH_COOKIE}=${refresh()}`).expect(200);
+      });
+
+      it('with both names present, the __Host- one is the one read', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=garbage; ${REFRESH_COOKIE}=${refresh()}`).expect(200);
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh()}; ${REFRESH_COOKIE}=garbage`).expect(401);
+      });
+
+      it('under test (not Secure) a refresh sets raseed_rt only; production sets both (refresh-cookie.test.ts)', async () => {
+        expect(setCookieNames(await refreshWith(`${REFRESH_COOKIE}=${refresh()}`).expect(200))).toEqual([LEGACY_REFRESH_COOKIE]);
+      });
+
+      it('logout clears both names, and the refresh then fails', async () => {
+        const agent = request.agent(app.getHttpServer());
+        const login = await agent
+          .post('/auth/login')
+          .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+          .expect(200);
+        const out = await request(app.getHttpServer())
+          .post('/auth/logout')
+          .set('Authorization', `Bearer ${login.body.accessToken}`)
+          .expect(204);
+        const cleared = (out.headers['set-cookie'] as unknown as string[]).filter((c) => /Expires=Thu, 01 Jan 1970/.test(c));
+        expect(cleared.map((c) => c.split('=')[0])).toEqual([REFRESH_COOKIE, LEGACY_REFRESH_COOKIE]);
+        await agent.post('/auth/refresh').send({}).expect(401);
+      });
+    });
+
+    describe('Sec-Fetch-Site and Origin on refresh and logout (Ruling M14-f)', () => {
+      const cookie = () => `${LEGACY_REFRESH_COOKIE}=${refresh()}`;
+      const rejected = { code: ERROR_CODES.CSRF_REJECTED };
+
+      it('Sec-Fetch-Site cross-site or same-site is 403 CSRF_REJECTED and sets no cookie', async () => {
+        for (const site of ['cross-site', 'same-site']) {
+          const res = await refreshWith(cookie(), { 'Sec-Fetch-Site': site }).expect(403);
+          expect(res.body).toEqual(rejected);
+          expect(res.headers['set-cookie']).toBeUndefined();
+        }
+      });
+
+      it('is checked before the cookie: a cross-site refresh with no cookie is 403, not 401', async () => {
+        expect((await refreshWith(undefined, { 'Sec-Fetch-Site': 'cross-site' }).expect(403)).body).toEqual(rejected);
+      });
+
+      it('Sec-Fetch-Site same-origin or none is 200, even with a foreign Origin (the header is decisive)', async () => {
+        await refreshWith(cookie(), { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://evil.example' }).expect(200);
+        await refreshWith(cookie(), { 'Sec-Fetch-Site': 'none' }).expect(200);
+      });
+
+      it('without Sec-Fetch-Site, a foreign Origin is 403', async () => {
+        expect((await refreshWith(cookie(), { Origin: 'https://evil.example' }).expect(403)).body).toEqual(rejected);
+      });
+
+      it('without Sec-Fetch-Site, the app own origin passes though it is not in CORS_ORIGINS', async () => {
+        const own = 'http://raseed-own-origin.test:8080';
+        expect(getEnv().CORS_ORIGINS).not.toContain(own);
+        await refreshWith(cookie(), { Host: 'raseed-own-origin.test:8080', Origin: own }).expect(200);
+      });
+
+      it('without Sec-Fetch-Site, an Origin in CORS_ORIGINS passes', async () => {
+        await refreshWith(cookie(), { Host: 'api.internal', Origin: getEnv().CORS_ORIGINS[0]! }).expect(200);
+      });
+
+      it('X-Forwarded-Host is ignored without trust proxy: it cannot make a foreign Origin the own one', async () => {
+        await refreshWith(cookie(), { Host: 'api.internal', 'X-Forwarded-Host': 'evil.example', Origin: 'http://evil.example' }).expect(403);
+      });
+
+      it('neither header is 200 (curl, stale clients)', async () => {
+        await refreshWith(cookie()).expect(200);
+      });
+
+      it('logout from another site is 403 and the session survives; same-origin logs out', async () => {
+        const login = await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+          .expect(200);
+        const pair = (login.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+        const logout = (headers: Record<string, string>) => {
+          const req = request(app.getHttpServer()).post('/auth/logout').set('Authorization', `Bearer ${login.body.accessToken}`);
+          for (const [k, v] of Object.entries(headers)) req.set(k, v);
+          return req;
+        };
+        expect((await logout({ 'Sec-Fetch-Site': 'cross-site' }).expect(403)).body).toEqual(rejected);
+        expect((await logout({ Origin: 'https://evil.example' }).expect(403)).body).toEqual(rejected);
+        await refreshWith(pair).expect(200);
+        await logout({ 'Sec-Fetch-Site': 'same-origin' }).expect(204);
+        await refreshWith(pair).expect(401);
+      });
     });
   });
 });

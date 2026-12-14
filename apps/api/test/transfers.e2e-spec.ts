@@ -102,9 +102,10 @@ describe('transfers', () => {
       .expect(200);
     founderToken = login.body.accessToken;
 
-    projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
-    projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
-    projectC = (await ctx.owner.project.create({ data: { companyId, name: 'Site C' } })).id;
+    // The storekeepers here enter priced receipts on purpose (the valuation is under test), so storekeepers may enter prices (O3, D-106).
+    projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A', storekeeperCanEnterPrices: true } })).id;
+    projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B', storekeeperCanEnterPrices: true } })).id;
+    projectC = (await ctx.owner.project.create({ data: { companyId, name: 'Site C', storekeeperCanEnterPrices: true } })).id;
     sm = await newUser('STORES_MANAGER', projectA);
     skA = await newUser('STOREKEEPER', projectA);
     skB = await newUser('STOREKEEPER', projectB);

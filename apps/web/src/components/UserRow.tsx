@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ProjectStatus, type RoleValue, Role } from '@raseed/shared';
+import { ProjectStatus, type LocaleValue, type RoleValue, Role } from '@raseed/shared';
 import type { Project, User } from '../api/queries';
+import { useCompanyTimeZone } from '../auth/AuthProvider';
+import { formatInstant } from './relativeTime';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { SelectField } from './ui/SelectField';
@@ -24,10 +26,17 @@ interface Props {
   onReactivate: (user: User) => Promise<boolean>;
   /** M8 Task 10 (R8): asks for a temporary password for this user (the page confirms first). */
   onResetPassword: (user: User) => void;
+  /**
+   * M14 (O1, D-110): asks to reset this user's two-step sign-in (the page confirms first). Offered only when the API
+   * says it is on (`mfaEnrolled`, sent to MANAGEMENT only), and, as every control here, never on one's own row.
+   */
+  onResetMfa?: (user: User) => void;
+  /** O6 (D-109): MANAGEMENT only, the last sign-in's time, device and IP (the API sends them to MANAGEMENT only). */
+  showLastSignIn?: boolean;
 }
 
 /** One user: name, role, contact, and for MANAGEMENT the edit / deactivate / reactivate controls. */
-export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate, onResetPassword }: Props) {
+export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate, onResetPassword, onResetMfa, showLastSignIn = false }: Props) {
   const { t } = useTranslation(['settings', 'common']);
   const [draft, setDraft] = useState<{ role: RoleValue; homeProjectId: string } | null>(null);
 
@@ -63,6 +72,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             {t(`settings:users.roles.${user.role}`)}
             {contact && <> · <bdi>{contact}</bdi></>}
           </p>
+          {showLastSignIn && <LastSignIn user={user} />}
         </div>
         {canManage && !draft && (
           <div className="flex flex-wrap gap-1">
@@ -109,6 +119,18 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             >
               {t('settings:users.reset.action')}
             </Button>
+            {onResetMfa && user.mfaEnrolled === true && (
+              <Button
+                variant="ghost"
+                writes
+                className="min-h-11"
+                disabled={busy}
+                aria-label={t('settings:users.mfaReset.actionFor', { name: user.name })}
+                onClick={() => onResetMfa(user)}
+              >
+                {t('settings:users.mfaReset.action')}
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -143,5 +165,27 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * O2/O6 (D-109): when and from what the user last signed in, in the company's zone (D-024) with Western digits.
+ * The device label and IP come from the API as data and are isolated, so they cannot reorder an Arabic line. The
+ * short device id tells two devices with the same label apart.
+ */
+function LastSignIn({ user }: { user: User }) {
+  const { t, i18n } = useTranslation('settings');
+  const timeZone = useCompanyTimeZone();
+  if (!user.lastLoginAt) {
+    return <p data-testid="last-sign-in" className="text-xs text-ink-muted">{t('users.lastSignIn.never')}</p>;
+  }
+  const when = formatInstant(Date.parse(user.lastLoginAt), timeZone, i18n.language as LocaleValue);
+  return (
+    <p data-testid="last-sign-in" className="text-xs text-ink-muted">
+      {t('users.lastSignIn.label')} <bdi>{when}</bdi>
+      {user.lastLoginDevice && <> · <bdi>{user.lastLoginDevice}</bdi></>}
+      {user.lastLoginIp && <> · <bdi>{user.lastLoginIp}</bdi></>}
+      {user.lastLoginDeviceId && <> · {t('users.lastSignIn.deviceId', { id: user.lastLoginDeviceId.slice(0, 8) })}</>}
+    </p>
   );
 }

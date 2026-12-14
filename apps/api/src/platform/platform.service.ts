@@ -24,7 +24,7 @@ import {
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
-import { AccountLockService } from '../auth/account-lock.service';
+import { AccountLockService, isFirstLockout } from '../auth/account-lock.service';
 import { PasswordService } from '../auth/password.service';
 import { BillingService, toInvoice } from '../billing/billing.service';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
@@ -34,9 +34,9 @@ import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
 import { FullExportService } from './full-export.service';
-import { decryptSecret, encryptSecret } from './mfa/mfa-crypto';
-import { generateRecoveryCodes, hashRecoveryCode } from './mfa/recovery-codes';
-import { base32Encode, generateSecret, otpauthUri, verifyTotp } from './mfa/totp';
+import { decryptSecret, encryptSecret } from '../common/mfa/mfa-crypto';
+import { generateRecoveryCodes, hashRecoveryCode } from '../common/mfa/recovery-codes';
+import { base32Encode, generateSecret, otpauthUri, verifyTotp } from '../common/mfa/totp';
 import {
   PlatformDirectoryService,
   type DirectoryAdminMfa,
@@ -106,9 +106,10 @@ export class PlatformService {
     // M10-d / R6: the per-account limit, reserved before any verify as in tenant login, under the platform
     // scope (MFA guesses share the key).
     const lockKey = this.accountLock.keyFor('platform', admin?.id ?? null, input.email);
-    await this.accountLock.reserveAttempt(lockKey);
+    await this.reserveAttempt(lockKey, admin?.id ?? null, meta);
     // M10 Task 5 (Ruling M10-g): a failed sign-in is audited with the admin id when the email matched one, else
-    // null, and never the typed email. A refusal by the lock above (429) is not a sign-in attempt and writes nothing.
+    // null, and never the typed email. A refusal by the lock above (429) is not a sign-in attempt: only the one that
+    // trips the lock writes a row, PLATFORM_SIGN_IN_LOCKED (D-109).
     const failed = (platformAdminId: string | null, reason: string) =>
       this.trail('PLATFORM_SIGN_IN_FAILED', { platformAdminId, ...meta, details: { reason } });
     if (!admin) {
@@ -159,7 +160,7 @@ export class PlatformService {
     const key = mfaKey();
     const admin = await this.mfaAdmin(input.mfaToken, 'enroll');
     const lockKey = this.accountLock.keyFor('platform', admin.id, '');
-    await this.accountLock.reserveAttempt(lockKey);
+    await this.reserveAttempt(lockKey, admin.id, meta);
     const pending = admin.totpPendingEnc;
     const result = pending ? verifyTotp(decryptSecret(pending, key), input.code, this.clock.now().getTime(), null) : null;
     if (!pending || !result?.ok) {
@@ -191,7 +192,7 @@ export class PlatformService {
     const key = mfaKey();
     const admin = await this.mfaAdmin(input.mfaToken, 'verify');
     const lockKey = this.accountLock.keyFor('platform', admin.id, '');
-    await this.accountLock.reserveAttempt(lockKey);
+    await this.reserveAttempt(lockKey, admin.id, meta);
     let ok = false;
     let remaining: number | undefined;
     if (input.code !== undefined) {
@@ -230,6 +231,21 @@ export class PlatformService {
     // One-shot enrolment: an enrolled admin's enrol-stage token is dead; an unenrolled admin cannot verify.
     if ((stage === 'enroll') !== (admin.totpEnabledAt === null)) throw mfaTokenInvalid();
     return admin;
+  }
+
+  /**
+   * M10-d / R6: one attempt from the platform scope's budget, reserved before any verify. D-109 (amends D-087): the
+   * one refusal per window that trips the lock writes PLATFORM_SIGN_IN_LOCKED, with the admin id when the email
+   * matched one, else null (never the typed email), awaited like every other platform sign-in row, for a known and
+   * an unknown email alike. Later refusals in the window write nothing.
+   */
+  private async reserveAttempt(lockKey: string, platformAdminId: string | null, meta: RequestMeta): Promise<void> {
+    try {
+      await this.accountLock.reserveAttempt(lockKey);
+    } catch (error) {
+      if (isFirstLockout(error)) await this.trail('PLATFORM_SIGN_IN_LOCKED', { platformAdminId, ...meta });
+      throw error;
+    }
   }
 
   /** A wrong, replayed or already-spent code. Never the code itself in the row or the log. */

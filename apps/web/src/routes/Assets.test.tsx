@@ -238,6 +238,39 @@ describe('Assets', () => {
     expect(within(rows[1]!).queryByText('Inactive')).not.toBeInTheDocument();
   });
 
+  // O4 (D-107): a project-scoped reader gets no available or value; nothing is drawn in their place, not even 0.
+  it('a storekeeper\'s list says it is their project, and has no available or value column', async () => {
+    openList('STOREKEEPER', { '/assets': reply(200, [asset({ outstandingQty: 2, lostQty: 0, availableQty: null, value: null })]) });
+    const row = await screen.findByTestId('asset-row');
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Machinery', '12,345', '2', '0', '1,500.50']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Asset', 'Category', 'Total', 'Assigned', 'Lost', 'Unit price']);
+    expect(screen.getByText('Equipment assigned to your project. Assigned, lost and the history count your project\'s assignments only.')).toBeInTheDocument();
+  });
+
+  it('a storekeeper\'s empty list says no asset is assigned to their project', async () => {
+    openList('STOREKEEPER', { '/assets': reply(200, []) });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('No assets are assigned to your project.');
+  });
+
+  it('a storekeeper\'s detail shows their figures and no available or value', async () => {
+    openDetail('STOREKEEPER', {
+      [`/assets/${A1}`]: reply(200, detail([assignment()], { outstandingQty: 2, lostQty: 0, availableQty: null, value: null })),
+    });
+    await screen.findByTestId('assignment-row');
+    expect(screen.getByTestId('fig-assigned').textContent).toBe('2');
+    expect(screen.queryByTestId('fig-available')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fig-value')).not.toBeInTheDocument();
+    expect(screen.getByTestId('fig-unitPrice').textContent).toBe('1,500.50');
+    expect(screen.getByText('Equipment assigned to your project. Assigned, lost and the history count your project\'s assignments only.')).toBeInTheDocument();
+  });
+
+  it('a stores manager\'s detail has no project-only subtitle', async () => {
+    openDetail('STORES_MANAGER', { [`/assets/${A1}`]: reply(200, detail([assignment()])) });
+    await screen.findByTestId('assignment-row');
+    expect(screen.queryByText(/your project/)).not.toBeInTheDocument();
+  });
+
   it('storekeeper sees no write actions', async () => {
     openDetail('STOREKEEPER', { [`/assets/${A1}`]: reply(200, detail([assignment()])) });
     await screen.findByTestId('assignment-row');

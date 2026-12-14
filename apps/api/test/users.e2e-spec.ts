@@ -334,6 +334,32 @@ describe('/users', () => {
     await post(`/users/${target.body.user.id}/reactivate`, {}, t).expect(403);
   });
 
+  it('MANAGEMENT sees last sign-in device and IP; STORES_MANAGER does not', async () => {
+    const ua = 'Mozilla/5.0 (Linux; Android 13; SM-A515F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36';
+    token = (await login(founderEmail).set('User-Agent', ua).expect(200)).body.accessToken;
+    const lastSignIn = ['lastLoginDeviceId', 'lastLoginDevice', 'lastLoginIp', 'mfaEnrolled'];
+
+    const managed = (await get(`/users?projectId=${projectId}`).expect(200)).body.users as Record<string, unknown>[];
+    const founder = managed.find((u) => u.id === founderId)!;
+    expect(founder).toMatchObject({ lastLoginDeviceId: 'device-founder', lastLoginDevice: 'Chrome 119 · Android' });
+    expect(founder.lastLoginIp).toEqual(expect.stringMatching(/\d|:/));
+    expect(founder.lastLoginAt).toEqual(expect.any(String));
+    // M14 (D-110): whether two-step sign-in is on, for MANAGEMENT only.
+    expect(managed.every((u) => u.mfaEnrolled === false)).toBe(true);
+    await ctx.owner.user.update({ where: { id: founderId }, data: { mfaEnabled: true } });
+    expect(((await get(`/users?projectId=${projectId}`).expect(200)).body.users as Record<string, unknown>[]).find((u) => u.id === founderId)!.mfaEnrolled).toBe(true);
+    await ctx.owner.user.update({ where: { id: founderId }, data: { mfaEnabled: false } });
+
+    const t = await userToken('STORES_MANAGER', projectId);
+    const listed = (await get(`/users?projectId=${projectId}`, t).expect(200)).body.users as Record<string, unknown>[];
+    expect(listed.length).toBeGreaterThan(0);
+    for (const u of listed) {
+      for (const key of lastSignIn) expect(u).not.toHaveProperty(key);
+    }
+    // The plain list keeps what it had: the time of the last sign-in.
+    expect(listed.find((u) => u.id === founderId)!.lastLoginAt).toEqual(expect.any(String));
+  });
+
   it('refuses the user routes to a STOREKEEPER entirely', async () => {
     const t = await userToken('STOREKEEPER', projectId);
     await get('/users', t).expect(403);
@@ -423,6 +449,39 @@ describe('/users', () => {
     expect(refused).toHaveLength(2);
     expect(refused.every((r) => r.value.body.code === ERROR_CODES.SEAT_LIMIT)).toBe(true);
     // The load-bearing half: a service that inserted and then refused would pass the checks above.
+    expect(await activeIn(projectId)).toBe(3);
+    expect(await ctx.owner.user.count({ where: { companyId } })).toBe(3);
+  });
+
+  // Checklist 09's own shape (audit-09, T-09d): ten at once against the last free seat. Ten parked
+  // requests hold ten pooled connections, so TEST_DATABASE_URL's connection_limit is 15 (.env.example, ci.yml).
+  it('10 parallel adds at seat 2 of 3 give exactly 1 success', async () => {
+    await post('/users', newUser('second')).expect(201);
+    expect(await activeIn(projectId)).toBe(2);
+
+    const keys = Array.from({ length: 10 }, (_, i) => `ten-${i}`);
+    const results = await raceOnCompanyLock({
+      owner: ctx.owner,
+      companyId,
+      waiters: 10,
+      timeoutMs: 10_000,
+      fire: () =>
+        Promise.allSettled(
+          keys.map((k) =>
+            request(app.getHttpServer())
+              .post('/users')
+              .set('authorization', `Bearer ${token}`)
+              .send(newUser(k)),
+          ),
+        ),
+    });
+    const fulfilled = results.filter((r): r is PromiseFulfilledResult<Response> => r.status === 'fulfilled');
+    expect(fulfilled).toHaveLength(10);
+    const statuses = fulfilled.map((r) => r.value.status);
+    expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 409)).toHaveLength(9);
+    expect(fulfilled.filter((r) => r.value.status === 409).every((r) => r.value.body.code === ERROR_CODES.SEAT_LIMIT)).toBe(true);
+    // The persisted half: without the company lock every request counts 2 and inserts.
     expect(await activeIn(projectId)).toBe(3);
     expect(await ctx.owner.user.count({ where: { companyId } })).toBe(3);
   });

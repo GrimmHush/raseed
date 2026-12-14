@@ -106,23 +106,56 @@ export class AssetsService {
     private readonly audit: AuditService,
   ) {}
 
+  /**
+   * The asset screens (O4, D-107). A company-wide role sees every asset with the full figures. A STOREKEEPER or
+   * ACCOUNTANT sees only the assets with at least one assignment in their home project, with outstanding and lost
+   * counted from those assignments alone; `availableQty` and `value` need every project's assignments, so they are
+   * not served (null) rather than served wrong.
+   */
   async list() {
+    const scope = this.projects.scopeFilter();
+    if (scope.projectId === undefined) return this.register();
+    const assets = await this.prisma.db.asset.findMany({
+      where: { assignments: { some: scope } },
+      select: ASSET_SELECT,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    const tallies = await this.tallies(assets.map((a) => a.id), scope);
+    return assets.map((a) => this.scopedView(a, tallies.get(a.id) ?? emptyTally()));
+  }
+
+  /**
+   * Every asset with the full figures, for a company-wide role only: the ASSETS report (D-038) and `list` for those
+   * roles. Refuses a scoped role (FORBIDDEN) instead of trusting every caller to have checked.
+   */
+  async register() {
+    if (this.projects.scopeFilter().projectId !== undefined) throw DomainException.forbidden();
     const assets = await this.prisma.db.asset.findMany({ select: ASSET_SELECT, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
     const tallies = await this.tallies(assets.map((a) => a.id));
     return assets.map((a) => this.view(a, tallies.get(a.id) ?? emptyTally()));
   }
 
+  /**
+   * One asset and its history (D-028), scoped as `list` is (O4, D-107): for a STOREKEEPER or ACCOUNTANT, an asset with
+   * no assignment in their home project is NOT_FOUND, the same answer as another company's, and only their project's
+   * assignments are listed and counted.
+   */
   async get(id: string) {
-    const asset = await this.prisma.db.asset.findFirst({ where: { id }, select: ASSET_SELECT });
+    const scope = this.projects.scopeFilter();
+    const scoped = scope.projectId !== undefined;
+    const asset = await this.prisma.db.asset.findFirst({
+      where: { id, ...(scoped && { assignments: { some: scope } }) },
+      select: ASSET_SELECT,
+    });
     if (!asset) throw DomainException.notFound('asset');
-    const tally = (await this.tallies([id])).get(id) ?? emptyTally();
+    const tally = (await this.tallies([id], scope)).get(id) ?? emptyTally();
     const assignments = await this.prisma.db.assetAssignment.findMany({
-      where: { assetId: id },
+      where: { assetId: id, ...scope },
       select: ASSIGNMENT_SELECT,
       orderBy: [{ issuedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
     });
     return {
-      ...this.view(asset, tally),
+      ...(scoped ? this.scopedView(asset, tally) : this.view(asset, tally)),
       notes: asset.notes,
       serialNumbers: asset.serialNumbers,
       byCondition: tally.byCondition,
@@ -287,13 +320,21 @@ export class AssetsService {
     };
   }
 
-  /** Outstanding quantity (no return yet) and returned quantity per condition, per asset. */
-  private async tallies(assetIds: string[]): Promise<Map<string, Tally>> {
+  /** `view` for a STOREKEEPER or ACCOUNTANT (O4, D-107): the tally is their project's; available and value are not served. */
+  private scopedView(a: AssetRow, t: Tally) {
+    return { ...this.view(a, t), availableQty: null, value: null };
+  }
+
+  /**
+   * Outstanding quantity (no return yet) and returned quantity per condition, per asset. `scope` (O4) narrows it to
+   * one project's assignments; the writes never pass one, since their checks need every project's.
+   */
+  private async tallies(assetIds: string[], scope: { projectId?: string } = {}): Promise<Map<string, Tally>> {
     const result = new Map<string, Tally>();
     if (assetIds.length === 0) return result;
     const groups = await this.prisma.db.assetAssignment.groupBy({
       by: ['assetId', 'condition'],
-      where: { assetId: { in: assetIds } },
+      where: { assetId: { in: assetIds }, ...scope },
       _sum: { qty: true },
     });
     for (const g of groups) {

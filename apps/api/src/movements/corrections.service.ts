@@ -18,7 +18,7 @@ import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService, type LedgerKey } from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
-import { MovementsService, entryFor, type EntryInput } from './movements.service';
+import { MovementsService, entryFor, roundUnitCost, type EntryInput } from './movements.service';
 
 /** Everything the void path decides on, read under the ledger lock. */
 const TARGET_SELECT = {
@@ -139,6 +139,12 @@ export class CorrectionsService {
     const target = await this.readLocked(id);
     await this.assertVoidable(target);
     this.assertPermitted(target, 'correct');
+    // Owner ruling O3 (D-106): a RECEIPT replacement enters a price only where it differs from the one stored on
+    // the row it replaces (read under the lock), so re-sending the accountant's price with a new quantity passes.
+    // A price moved onto another item is a new price: it was set per unit of the original item.
+    if (entry.type === MovementType.RECEIPT && entersNewPrice(entry.input, target)) {
+      await this.movements.assertMayEnterPrices(target.projectId);
+    }
 
     const voidMovementId = await this.writeVoid(target, reason, ctx);
     if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnable(entry.input);
@@ -346,6 +352,20 @@ function parseReplacement(type: MovementTypeValue, replacement: unknown): EntryI
     throw new ZodError(parsed.error.issues.map((issue) => ({ ...issue, path: ['replacement', ...issue.path] })));
   }
   return { type, input: parsed.data } as EntryInput;
+}
+
+/**
+ * Whether a replacement carries a price (0 counts) other than the stored one, or the stored one moved onto another
+ * item; none sent is not a price.
+ */
+function entersNewPrice(
+  sent: { itemId: string; unitPrice?: string },
+  stored: { itemId: string; unitPrice: Prisma.Decimal | null },
+): boolean {
+  if (sent.unitPrice === undefined) return false;
+  // uuids: a client may send upper case for the same item.
+  if (sent.itemId.toLowerCase() !== stored.itemId.toLowerCase() || stored.unitPrice === null) return true;
+  return !roundUnitCost(sent.unitPrice).equals(stored.unitPrice.toString());
 }
 
 function summary(target: Target) {

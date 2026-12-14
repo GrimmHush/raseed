@@ -283,6 +283,8 @@ describe('error tracking boot guard (M9)', () => {
     JWT_REFRESH_SECRET: 'b'.repeat(40),
     PLATFORM_JWT_SECRET: 'c'.repeat(40),
     PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
+    TENANT_MFA_KEY: Buffer.alloc(32, 9).toString('base64'),
+    TENANT_MFA_KEY_PREVIOUS: undefined,
     PAYMENT_PROVIDER: undefined,
     FAKE_PAYMENT_SECRET: undefined,
     EMAIL_PROVIDER: undefined,
@@ -292,6 +294,11 @@ describe('error tracking boot guard (M9)', () => {
 
   it('production boots with SENTRY_* unset', () => {
     expect(bootEnv(production)).not.toThrow();
+  });
+
+  it('M14 (D-110): refuses production without TENANT_MFA_KEY, naming it; and with the published dev key', () => {
+    expect(bootEnv({ ...production, TENANT_MFA_KEY: undefined })).toThrow(/TENANT_MFA_KEY: required in production/);
+    expect(bootEnv({ ...production, TENANT_MFA_KEY: Buffer.from('raseed-dev-only-tenant-mfa-key-0').toString('base64') })).toThrow(/TENANT_MFA_KEY: .*dev-only/);
   });
 
   it('production boots with a well-formed SENTRY_DSN', () => {

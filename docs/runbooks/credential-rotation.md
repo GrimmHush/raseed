@@ -56,6 +56,32 @@ hashed and do not use the key, but the authenticator's own codes no longer verif
 Rotate on suspicion of exposure (a leaked key alone does not open the console: it is the second step, but it
 lets someone holding the database decrypt the secrets and compute codes). There is no scheduled rotation.
 
+## `TENANT_MFA_KEY` (tenant users' authenticators)
+
+The key (base64 of 32 random bytes, different from `PLATFORM_MFA_KEY`) encrypts every tenant user's authenticator
+secret (D-110). Each stored secret names the key it was written under, so **a rotation needs no reset**: the old key
+stays readable as `TENANT_MFA_KEY_PREVIOUS` while users sign in.
+
+1. Generate: `openssl rand -base64 32`. Save it in `out/railway/tenant-mfa-key.txt` (keep the old one until step 4).
+2. On `api`, set `TENANT_MFA_KEY_PREVIOUS` to the **current** key and `TENANT_MFA_KEY` to the new one
+   (`printf '%s' "$OLD" | railway variable set TENANT_MFA_KEY_PREVIOUS --stdin --service api`, then the same for
+   `TENANT_MFA_KEY` with `$NEW`), and redeploy. The boot guard refuses the two being equal.
+3. Each enrolled user's secret is re-encrypted under the new key at their next successful code. Leave the previous key
+   set for at least as long as you want sign-ins to keep working without a reset (a month covers active users).
+4. Remove `TENANT_MFA_KEY_PREVIOUS` and redeploy. Anyone who did not sign in with a code meanwhile gets
+   `INTERNAL` on the code step: they use a recovery code, or a manager (or `tenant:reset-mfa`,
+   `docs/runbooks/platform-mfa.md` section 6) resets them.
+
+A stored secret written under a key that is neither `TENANT_MFA_KEY` nor `TENANT_MFA_KEY_PREVIOUS` (two rotations
+inside one window, or the previous key dropped early) answers a 500 `INTERNAL` on that user's authenticator code, every
+time (a recovery code still signs them in: it is hashed, not encrypted). The recovery is `tenant:reset-mfa` for that
+user (section 6 of `docs/runbooks/platform-mfa.md`), or a MANAGEMENT colleague's reset; they then turn it on again
+under the current key.
+So never drop `TENANT_MFA_KEY_PREVIOUS` until every enrolled user has signed in with a code, or reset the rest.
+
+**Losing the key** (not rotating it) makes every tenant authenticator unreadable: every enrolled user needs a
+recovery code or a reset. Store it like the age key. Rotate on suspicion of exposure; there is no scheduled rotation.
+
 ## Paystack (`PAYSTACK_SECRET_KEY`)
 
 1. Paystack dashboard, Settings, API Keys & Webhooks: roll or regenerate the secret key (the live key for

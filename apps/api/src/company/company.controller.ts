@@ -1,7 +1,8 @@
-import { Body, Controller, Get, HttpStatus, Patch, type PipeTransform } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Patch, type ArgumentMetadata } from '@nestjs/common';
 import { ERROR_CODES, Role, updateCompanySchema, type UpdateCompanyInput } from '@raseed/shared';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { CompanyService } from './company.service';
 
 /**
@@ -9,8 +10,13 @@ import { CompanyService } from './company.service';
  * database does not know is INVALID_TIMEZONE, so the settings screen can say which field and
  * why. Every other failure stays VALIDATION_FAILED through the global filter.
  */
-export class UpdateCompanyPipe implements PipeTransform<unknown, UpdateCompanyInput> {
-  transform(value: unknown): UpdateCompanyInput {
+export class UpdateCompanyPipe extends ZodValidationPipe<UpdateCompanyInput> {
+  constructor() {
+    super(updateCompanySchema);
+  }
+
+  override transform(value: unknown, metadata?: ArgumentMetadata): UpdateCompanyInput {
+    if (metadata && metadata.type === 'custom') return value as UpdateCompanyInput;
     const result = updateCompanySchema.safeParse(value);
     if (result.success) return result.data;
     const unknownZone = result.error.issues.some((issue) => issue.path[0] === 'timezone' && issue.code === 'custom');
@@ -27,6 +33,7 @@ export class CompanyController {
 
   /** Every role: the day settings shape what each of them sees. */
   @Get()
+  @AnyTenantRole()
   get() {
     return this.company.get();
   }

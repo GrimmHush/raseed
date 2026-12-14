@@ -198,6 +198,9 @@ describe('apiFetch and the install prompt (M13-g, T8-b)', () => {
   it.each([
     ['switching language', '/me/locale', 'PATCH'],
     ['resending the verification email', '/me/verification-email', 'POST'],
+    // M14 (D-110): a sign-in setting, not work saved.
+    ['turning on two-step sign-in', '/me/mfa/enroll/confirm', 'POST'],
+    ['new recovery codes', '/me/mfa/recovery-codes', 'POST'],
   ])('%s does not', async (_name, path, method) => {
     expect(await run(path, { method })).toBe(false);
   });

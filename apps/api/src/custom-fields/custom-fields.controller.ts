@@ -9,7 +9,7 @@ import {
   type UpdateFieldDefinitionInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { CustomFieldsService } from './custom-fields.service';
 
@@ -21,6 +21,7 @@ export class CustomFieldsController {
   constructor(private readonly fields: CustomFieldsService) {}
 
   @Get()
+  @AnyTenantRole()
   list(@Query(new ZodValidationPipe(fieldDefinitionQuerySchema)) query: FieldDefinitionQuery) {
     return this.fields.list(query.entity);
   }

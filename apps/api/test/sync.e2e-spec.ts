@@ -67,8 +67,10 @@ describe('sync commands', () => {
       .send({ identifier: email, password: PASSWORD, deviceId: `device-founder-${slug}` })
       .expect(200);
     const founderToken: string = login.body.accessToken;
-    const projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
-    const projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
+    // The storekeepers here sync priced receipts to test the sync machinery, so both projects let storekeepers
+    // enter prices (O3, D-106). "a priced storekeeper RECEIPT ..." turns it off to test the refusal.
+    const projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A', storekeeperCanEnterPrices: true } })).id;
+    const projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B', storekeeperCanEnterPrices: true } })).id;
 
     const newUser = async (role: RoleValue, homeProjectId: string | null) => {
       const user = await ctx.owner.user.create({
@@ -155,6 +157,25 @@ describe('sync commands', () => {
     expect(again[2]!.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
     expect(await qtyOf()).toBe('6');
     expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(2);
+  });
+
+  it('O3: a priced storekeeper RECEIPT is REJECTED PRICE_NOT_ALLOWED when storekeepers may not enter prices; the next command applies', async () => {
+    await ctx.owner.project.update({ where: { id: c.projectA }, data: { storekeeperCanEnterPrices: false } });
+    await post('/movements/receipt', { projectId: c.projectA, itemId: c.itemId, qty: '10', occurredAt: ago(3 * HOUR) }, c.sm.token).expect(201);
+    const batch = [receiptCmd('5'), issueCmd('4')];
+    const results = (await sync(batch, c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(results[0]).toEqual({ id: batch[0]!.id, status: 'REJECTED', code: ERROR_CODES.PRICE_NOT_ALLOWED, details: { projectId: c.projectA } });
+    expect(results[1]).toMatchObject({ id: batch[1]!.id, status: 'APPLIED' });
+    // Refused, not stripped: no row carries the rejected command, and it is not recorded as applied.
+    expect(await ctx.owner.movement.count({ where: { clientCommandId: batch[0]!.id } })).toBe(0);
+    expect((await syncRows()).map((r) => r.id)).toEqual([batch[1]!.id]);
+    expect(await qtyOf()).toBe('6');
+
+    // The same receipt without a price applies, waiting for one.
+    const unpriced = receiptCmd('5', { unitPrice: undefined });
+    const retried = (await sync([unpriced], c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(retried[0]).toMatchObject({ status: 'APPLIED' });
+    expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: retried[0]!.resultId } })).pricePending).toBe(true);
   });
 
   describe('online endpoints with a clientCommandId share the ledger (Task 1b, Review Focus 1, B1)', () => {
@@ -490,6 +511,69 @@ describe('sync commands', () => {
     const sm = (await sync([{ ...adjustment, id: randomUUID() }], c.sm.token).expect(200)).body.results as SyncResult[];
     expect(sm[0]!.status).toBe('APPLIED');
     expect(await qtyOf()).toBe('13');
+  });
+
+  // audit-09 T-09c: the STOREKEEPER scope on sync push. Each command is the online service method, so
+  // assertCanAccess (or the transfer's destination check) judges it; nothing of project B is written.
+  it('a storekeeper command naming another project is FORBIDDEN', async () => {
+    // Stock in B for the ISSUE and the RETURN_TO_SUPPLIER, so only the project can refuse them.
+    await post('/movements/receipt', { projectId: c.projectB, itemId: c.itemId, qty: '50', unitPrice: '800', occurredAt: ago(10 * HOUR) }, c.sm.token).expect(201);
+    await post('/movements/receipt', { projectId: c.projectA, itemId: c.itemId, qty: '50', unitPrice: '800', occurredAt: ago(10 * HOUR) }, c.sm.token).expect(201);
+    // A transfer from A to B: B's to receive, never A's storekeeper.
+    const transfer = (
+      await post('/transfers', { fromProjectId: c.projectA, toProjectId: c.projectB, occurredAt: ago(5 * HOUR), lines: [{ itemId: c.itemId, qty: '10' }] }, c.skA.token).expect(201)
+    ).body as { id: string; lines: { id: string; sentQty: string }[] };
+    const movementsBefore = await ctx.owner.movement.count({ where: { companyId: c.companyId } });
+
+    const toB = { projectId: c.projectB };
+    const batch = [
+      command('RECEIPT', { projectId: c.projectB, itemId: c.itemId, qty: '5', occurredAt: ago(2 * HOUR) }),
+      issueCmd('5', toB),
+      command('RETURN_TO_SUPPLIER', { projectId: c.projectB, itemId: c.itemId, qty: '5', returnReason: 'DAMAGED', occurredAt: ago(HOUR) }),
+      command('TRANSFER_RECEIVE', {
+        transferId: transfer.id,
+        occurredAt: ago(4 * HOUR),
+        lines: transfer.lines.map((l) => ({ lineId: l.id, receivedQty: l.sentQty })),
+      }),
+      // The positive control in the same batch: the storekeeper's own project still applies.
+      command('RECEIPT', { projectId: c.projectA, itemId: c.itemId, qty: '7', occurredAt: ago(2 * HOUR) }),
+    ];
+    const results = (await sync(batch, c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(results.map((r) => [r.status, r.code])).toEqual([
+      ['REJECTED', ERROR_CODES.FORBIDDEN],
+      ['REJECTED', ERROR_CODES.FORBIDDEN],
+      ['REJECTED', ERROR_CODES.FORBIDDEN],
+      ['REJECTED', ERROR_CODES.FORBIDDEN],
+      ['APPLIED', undefined],
+    ]);
+    // Only the own-project receipt was written: B's stock is untouched and the transfer is still only dispatched.
+    expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(movementsBefore + 1);
+    expect(await qtyOf(c.projectB)).toBe('50');
+    expect(await qtyOf(c.projectA)).toBe('47');
+    expect((await ctx.owner.transfer.findUniqueOrThrow({ where: { id: transfer.id } })).status).toBe('DISPATCHED');
+  });
+
+  // The checklist's "ACCOUNTANT can change prices but not quantities", on the one route admitting every role.
+  it('an ACCOUNTANT RECEIPT command (a quantity) is REJECTED FORBIDDEN and writes no movement', async () => {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId: c.companyId,
+        homeProjectId: c.projectA,
+        role: 'ACCOUNTANT',
+        name: 'Accountant',
+        email: `accountant-${randomUUID()}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: DEVICE,
+      },
+    });
+    const accountant = forgeAccess(c.founderToken, { sub: user.id, role: 'ACCOUNTANT', hpid: c.projectA, sv: 1, did: DEVICE });
+    const res = await sync([receiptCmd('10')], accountant).expect(200);
+    expect(res.body.results[0]).toMatchObject({ status: 'REJECTED', code: ERROR_CODES.FORBIDDEN });
+    expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(0);
+    // The same command from the project's storekeeper applies: the refusal is the role's.
+    const sk = (await sync([receiptCmd('10')], c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(sk[0]!.status).toBe('APPLIED');
   });
 
   it('a role with no movement endpoint gets FORBIDDEN per command, not a refused batch', async () => {

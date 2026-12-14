@@ -160,17 +160,48 @@ describe('Users', () => {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
       expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+      // T-09e: the screen says why there are no controls.
+      expect(screen.getByRole('note')).toHaveTextContent('View only. Only management can add, edit or deactivate users.');
     });
 
     it('offers MANAGEMENT the controls on other users, but none on their own row', async () => {
       manage([ME, AMINA], { used: 2, total: 3 });
       renderScreen();
       const aminaRow = (await screen.findByText('Amina Wanjiru')).closest('li')!;
+      expect(screen.queryByText(/^View only/)).not.toBeInTheDocument();
       expect(within(aminaRow).getByRole('button', { name: /^Edit/ })).toBeInTheDocument();
       expect(within(aminaRow).getByRole('button', { name: /^Deactivate/ })).toBeInTheDocument();
       // The API refuses changing yourself (SELF_CHANGE), so the control is withheld.
       const myRow = screen.getByText('Saif').closest('li')!;
       expect(within(myRow).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('O6 (D-109): MANAGEMENT sees each user\'s last sign-in with device and IP; a user who never signed in says so', async () => {
+      const signedIn = user('u2', 'Amina Wanjiru', {
+        lastLoginAt: '2026-11-18T07:30:00.000Z', lastLoginDevice: 'Chrome 119 · Android', lastLoginIp: '203.0.113.7', lastLoginDeviceId: 'a1b2c3d4-e5f6-4000-8000-000000000000',
+      });
+      manage([ME, signedIn, user('u4', 'Never Here')], { used: 3, total: 3 });
+      renderScreen();
+      const row = (await screen.findByText('Amina Wanjiru')).closest('li')!;
+      const last = within(row).getByTestId('last-sign-in');
+      expect(last).toHaveTextContent('Last sign-in');
+      expect(last).toHaveTextContent('2026');
+      expect(last).toHaveTextContent('Chrome 119 · Android');
+      expect(last).toHaveTextContent('203.0.113.7');
+      expect(last).toHaveTextContent('a1b2c3d4');
+      expect(within(screen.getByText('Never Here').closest('li')!).getByTestId('last-sign-in')).toHaveTextContent('Never signed in');
+    });
+
+    it('O6 (D-109): STORES_MANAGER keeps the plain list, with no last sign-in line', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('STORES_MANAGER'),
+        '/projects': PROJECTS,
+        [LIST]: list([ME, user('u2', 'Amina Wanjiru', { lastLoginAt: '2026-11-18T07:30:00.000Z' })], { used: 2, total: 3 }),
+      });
+      renderScreen();
+      expect(await screen.findByText('Amina Wanjiru')).toBeInTheDocument();
+      expect(screen.queryByTestId('last-sign-in')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Last sign-in/)).not.toBeInTheDocument();
     });
 
     it('isolates a name and a contact so they cannot reorder an Arabic row', async () => {
@@ -634,6 +665,86 @@ describe('Users', () => {
     });
   });
 
+  describe('reset two-step sign-in (M14, O1, D-110)', () => {
+    const MFA_RESET = `/users/${AMINA.id}/mfa/reset`;
+    const AMINA_MFA = { ...AMINA, mfaEnrolled: true };
+    const ME_MFA = { ...ME, mfaEnrolled: true };
+
+    it('is offered only on another user whose two-step sign-in is on, never on one\'s own row', async () => {
+      manage([ME_MFA, AMINA_MFA, { ...OTIENO, mfaEnrolled: false }], { used: 2, total: 3 });
+      renderScreen();
+      expect(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reset two-step sign-in for Otieno Odhiambo' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reset two-step sign-in for Saif' })).not.toBeInTheDocument();
+    });
+
+    it('is not offered when the list does not say (an older server, or not MANAGEMENT\'s list)', async () => {
+      manage([ME, AMINA], { used: 2, total: 3 });
+      renderScreen();
+      expect(await screen.findByRole('button', { name: 'Reset password for Amina Wanjiru' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /two-step/ })).not.toBeInTheDocument();
+    });
+
+    it('offers a STORES_MANAGER nothing', async () => {
+      stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/projects': PROJECTS, [LIST]: list([ME, AMINA_MFA], { used: 2, total: 3 }) });
+      renderScreen();
+      expect(await screen.findByText('Amina Wanjiru')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /two-step/ })).not.toBeInTheDocument();
+    });
+
+    it('asks first, then resets, says so and re-reads the list', async () => {
+      let enrolled = true;
+      const mock = manage([], { used: 2, total: 3 }, {
+        [LIST]: () => list([ME, { ...AMINA, mfaEnrolled: enrolled }], { used: 2, total: 3 }),
+        [MFA_RESET]: () => { enrolled = false; return reply(201, {}); },
+      });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' }));
+
+      const confirm = await screen.findByRole('dialog', { name: 'Reset two-step sign-in for Amina Wanjiru?' });
+      expect(confirm).toHaveTextContent('Their password does not change.');
+      expect(callsTo(mock, MFA_RESET)).toHaveLength(0);
+      await u.click(within(confirm).getByRole('button', { name: 'Reset two-step sign-in' }));
+
+      expect(await screen.findByText(/Two-step sign-in was reset for/)).toHaveTextContent('Amina Wanjiru');
+      expect(callsTo(mock, MFA_RESET)).toHaveLength(1);
+      expect(callsTo(mock, MFA_RESET)[0]?.[1]?.method).toBe('POST');
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' })).not.toBeInTheDocument());
+      expect(callsTo(mock, LIST).length).toBeGreaterThanOrEqual(2);
+      // The button it was opened from is gone: focus is on the line that says it was done.
+      await waitFor(() => expect(document.activeElement).toHaveTextContent(/Two-step sign-in was reset for/));
+    });
+
+    it('cancelling the question sends nothing', async () => {
+      const mock = manage([ME, AMINA_MFA], { used: 2, total: 3 }, { [MFA_RESET]: reply(201, {}) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Reset two-step sign-in for Amina Wanjiru?' });
+      await u.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(callsTo(mock, MFA_RESET)).toHaveLength(0);
+    });
+
+    it.each(['MFA_NOT_ENROLLED', 'CANNOT_RESET_OWN_MFA'] as const)('shows %s as an error', async (code) => {
+      const mock = manage([ME, AMINA_MFA], { used: 2, total: 3 }, { [MFA_RESET]: reply(409, { code }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Reset two-step sign-in for Amina Wanjiru?' });
+      const before = callsTo(mock, LIST).length;
+      await u.click(within(confirm).getByRole('button', { name: 'Reset two-step sign-in' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(enErrors[code]);
+      // Already off: the row was out of date, so the list is read again.
+      if (code === 'MFA_NOT_ENROLLED') {
+        await waitFor(() => expect(callsTo(mock, LIST).length).toBe(before + 1));
+        // The opener is gone with the re-read: focus is on the error.
+        await waitFor(() => expect(document.activeElement).toHaveTextContent(enErrors.MFA_NOT_ENROLLED));
+      }
+    });
+  });
+
   it('shows the error and a retry when the list cannot be loaded', async () => {
     let fail = true;
     stubApi({
@@ -658,6 +769,12 @@ describe('Users', () => {
       expect(await screen.findByRole('heading', { name: 'المستخدمون', level: 1 })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'إضافة مستخدم' })).toBeInTheDocument();
       expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+    });
+
+    it('T-09e: tells a STORES_MANAGER the screen is view only, in Arabic', async () => {
+      stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/projects': PROJECTS, [LIST]: list([ME, AMINA], { used: 2, total: 3 }) });
+      renderScreen();
+      expect(await screen.findByRole('note')).toHaveTextContent('للعرض فقط. الإدارة وحدها تضيف المستخدمين وتعدّلهم وتعطّلهم.');
     });
 
     it('shows the seat counter with Western digits in Arabic', async () => {

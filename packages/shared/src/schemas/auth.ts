@@ -6,8 +6,23 @@ const E164 = /^\+[1-9]\d{7,14}$/;
 
 export const localeSchema = z.enum(LOCALES as [LocaleValue, ...LocaleValue[]]);
 
+/**
+ * M14-c (D-113): the one rule for a typed email or phone, used by login and by every phone that is saved
+ * (`phoneField`), so a number signs in exactly as it was stored. An email (anything with `@`) is trimmed and
+ * lowercased, nothing else: its dots and dashes are part of it. Anything else is a phone: spaces, dashes, dots and
+ * parentheses are dropped, and a leading `00` becomes `+`. A national number (`07…`) is NOT guessed into a country:
+ * there is no company at login to take one from, so it stays as typed and fails like any unknown identifier.
+ */
+export function normalizeLoginIdentifier(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.includes('@')) return trimmed.toLowerCase();
+  const compact = trimmed.replace(/[\s\-.()]/g, '');
+  return compact.startsWith('00') ? `+${compact.slice(2)}` : compact;
+}
+
 export const emailField = z.string().trim().toLowerCase().email().max(254);
-export const phoneField = z.string().trim().regex(E164, 'Phone must be E.164, e.g. +254712345678');
+/** E.164 after `normalizeLoginIdentifier`, so `+254 712 345 678` and `00254712345678` are saved as `+254712345678`. */
+export const phoneField = z.string().transform(normalizeLoginIdentifier).pipe(z.string().regex(E164, 'Phone must be E.164, e.g. +254712345678'));
 
 // 12 chars minimum: the client's storekeepers type on phones, so a long
 // passphrase beats a short one with character-class rules. Capped at 128 so a
@@ -36,14 +51,13 @@ export const signupSchema = z.object({
 export type SignupInput = z.infer<typeof signupSchema>;
 
 export const loginSchema = z.object({
-  /** Email or E.164 phone. Normalised to lowercase only when it looks like an email. */
-  identifier: z
-    .string()
-    .trim()
-    .min(3)
-    .max(254)
-    .transform((v) => (v.includes('@') ? v.toLowerCase() : v)),
-  password: passwordField,
+  /** Email or phone, through `normalizeLoginIdentifier` (M14-c): the same rule that saved the phone. */
+  identifier: z.string().trim().min(3).max(254).transform(normalizeLoginIdentifier),
+  /**
+   * Only compared, never stored, so not held to `passwordField` (audit-08 item 2): a password saved before the
+   * 12-character rule still signs in and gets the ordinary 401 when wrong, never a 422. 128 still caps argon2's input.
+   */
+  password: z.string().min(1).max(128),
   /** Stable per-install id. Sessions are bound to one device (HANDOVER section 5). */
   deviceId: z.string().trim().min(1).max(200),
 });
@@ -105,3 +119,77 @@ export interface VerifyEmailResult {
 export interface ResetPasswordResult {
   temporaryPassword: string;
 }
+
+// ---- M14 (O1, Ruling M14-g, D-110): optional two-step sign-in (TOTP) for tenant users ----
+
+/**
+ * The challenge token's lifetime, in seconds. `POST /auth/login` for an enrolled user answers 401
+ * `{ code: 'MFA_REQUIRED', details: { mfaToken } }` (a non-2xx, so an old client fails closed); the code then goes to
+ * `POST /auth/mfa/verify` within this time, once.
+ */
+export const MFA_TOKEN_TTL_SECONDS = 300;
+
+/** `details` of the 401 MFA_REQUIRED that the password step answers for an enrolled user. */
+export const mfaRequiredDetailsSchema = z.object({ mfaToken: z.string() }).strict();
+export type MfaRequiredDetails = z.infer<typeof mfaRequiredDetailsSchema>;
+
+const mfaTokenField = z.string().min(1).max(2048);
+/** Six digits; spaces a user may type between the groups are dropped. */
+export const totpCodeField = z
+  .string()
+  .max(16)
+  .transform((v) => v.replace(/\s/g, ''))
+  .pipe(z.string().regex(/^\d{6}$/));
+/** A recovery code as printed (`xxxxx-xxxxx`); case, hyphens and spaces are ignored when it is checked. */
+export const recoveryCodeField = z.string().trim().min(1).max(32);
+
+/** `POST /auth/mfa/verify`: the challenge token and exactly one of a code and a recovery code. */
+export const mfaVerifySchema = z
+  .object({ mfaToken: mfaTokenField, code: totpCodeField.optional(), recoveryCode: recoveryCodeField.optional() })
+  .strict()
+  .refine((v) => (v.code === undefined) !== (v.recoveryCode === undefined), {
+    message: 'Send exactly one of code and recoveryCode',
+    path: ['code'],
+  });
+export type MfaVerifyInput = z.infer<typeof mfaVerifySchema>;
+
+/** `POST /me/mfa/enroll/start` → the new secret, for the QR code (`otpauthUri`) and for typing in (`secret`, base32). */
+export interface MfaEnrollStartResult {
+  secret: string;
+  otpauthUri: string;
+}
+
+/**
+ * `POST /me/mfa/enroll/confirm`: the current password and the first code from the authenticator. The password is
+ * asked so that a stolen access token alone cannot bind an attacker's authenticator to the account (D-110).
+ */
+export const mfaEnrollConfirmSchema = z.object({ currentPassword: z.string().min(1).max(128), code: totpCodeField }).strict();
+export type MfaEnrollConfirmInput = z.infer<typeof mfaEnrollConfirmSchema>;
+
+/** `POST /me/mfa/disable`: the current password and a current code, both. */
+export const mfaDisableSchema = z.object({ currentPassword: z.string().min(1).max(128), code: totpCodeField }).strict();
+export type MfaDisableInput = z.infer<typeof mfaDisableSchema>;
+
+/** `POST /me/mfa/recovery-codes`: a current code; the earlier recovery codes stop working. */
+export const mfaRecoveryCodesSchema = z.object({ code: totpCodeField }).strict();
+export type MfaRecoveryCodesInput = z.infer<typeof mfaRecoveryCodesSchema>;
+
+/** `enroll/confirm` and `recovery-codes`: ten single-use codes, shown this once and never again. */
+export interface MfaRecoveryCodesResult {
+  recoveryCodes: string[];
+}
+
+/** `POST /me/mfa/disable`: an empty object. */
+export type MfaDisableResult = Record<string, never>;
+
+/** `POST /users/:id/mfa/reset` (MANAGEMENT): 201 with an empty object. */
+export type MfaResetResult = Record<string, never>;
+
+/**
+ * `POST /auth/mfa/verify` → 200: exactly what `POST /auth/login` answers (`accessToken`, `user`, `company`; the refresh
+ * cookie is set), plus `recoveryCodesRemaining` when a recovery code was spent. `user` and `company` are typed by the
+ * caller's existing login result type, which this extends.
+ */
+export type MfaVerifyResult<TLogin extends { accessToken: string } = { accessToken: string; user: unknown; company: unknown }> = TLogin & {
+  recoveryCodesRemaining?: number;
+};

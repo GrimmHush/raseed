@@ -7,6 +7,7 @@ import {
   formatInt,
   IMPORT_TEMPLATES,
   ImportKind,
+  ImportTooLargeReason,
   type CustomFieldEntityValue,
   type FieldDefinitionDto,
   type ImportJobDto,
@@ -131,7 +132,14 @@ export function Imports() {
       return out.length ? out : [forError(failure)];
     }
     if (failure instanceof ApiError && failure.code === ERROR_CODES.IMPORT_TOO_LARGE) {
-      const { rows, max } = failure.details ?? {};
+      const { rows, max, reason, columns } = failure.details ?? {};
+      // M14-j (D-112): the zip-expansion and column caps name their reason; the row cap sends `{ rows, max }`.
+      if (reason === ImportTooLargeReason.COLUMNS && typeof columns === 'number' && typeof max === 'number') {
+        return [t('form.tooManyColumns', { columns: formatInt(columns, locale), max: formatInt(max, locale) })];
+      }
+      if (reason === ImportTooLargeReason.INFLATED_SIZE || reason === ImportTooLargeReason.COMPRESSION_RATIO || reason === ImportTooLargeReason.ZIP_ENTRIES) {
+        return [t('form.tooMuchData')];
+      }
       if (typeof rows === 'number' && typeof max === 'number') {
         return [t('form.tooManyRows', { rows: formatInt(rows, locale), max: formatInt(max, locale) })];
       }

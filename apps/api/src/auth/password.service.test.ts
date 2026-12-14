@@ -1,3 +1,5 @@
+import argon2 from 'argon2';
+import { Logger } from '@nestjs/common';
 import { PasswordService } from './password.service';
 
 describe('PasswordService', () => {
@@ -57,4 +59,89 @@ describe('PasswordService', () => {
     // Same order of magnitude is enough; exact parity is not achievable.
     expect(dummy).toBeGreaterThan(real / 5);
   }, 20_000);
+  describe('M14-a (D-113): env-tunable cost and rehash on sign-in', () => {
+    const saved = { m: process.env.ARGON2_MEMORY_KIB, t: process.env.ARGON2_TIME_COST };
+    afterEach(() => {
+      for (const [k, v] of [['ARGON2_MEMORY_KIB', saved.m], ['ARGON2_TIME_COST', saved.t]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+
+    it('hashes with the OWASP minimum by default (19 MiB, t=2, p=1)', async () => {
+      delete process.env.ARGON2_MEMORY_KIB;
+      delete process.env.ARGON2_TIME_COST;
+      const hash = await new PasswordService().hash('correct horse battery');
+      expect(hash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+    });
+
+    it('honours ARGON2_MEMORY_KIB and ARGON2_TIME_COST', async () => {
+      process.env.ARGON2_MEMORY_KIB = '32768';
+      process.env.ARGON2_TIME_COST = '3';
+      const hash = await new PasswordService().hash('correct horse battery');
+      expect(hash).toMatch(/^\$argon2id\$v=19\$m=32768,t=3,p=1\$/);
+    });
+
+    it('refuses a cost below the floor rather than hashing weaker', async () => {
+      process.env.ARGON2_MEMORY_KIB = '8192';
+      await expect(new PasswordService().hash('correct horse battery')).rejects.toThrow(/ARGON2_MEMORY_KIB/);
+    });
+
+    it('needsRehash: a hash made with lower parameters than the current ones needs one; a current one does not', async () => {
+      const weak = await argon2.hash('correct horse battery', { type: argon2.argon2id, memoryCost: 8192, timeCost: 1, parallelism: 1 });
+      const current = await service.hash('correct horse battery');
+      expect(service.needsRehash(weak)).toBe(true);
+      expect(service.needsRehash(current)).toBe(false);
+    });
+
+    it('needsRehash: raising either parameter flags the hashes made before it', async () => {
+      const before = await service.hash('correct horse battery');
+      process.env.ARGON2_TIME_COST = '3';
+      expect(new PasswordService().needsRehash(before)).toBe(true);
+      delete process.env.ARGON2_TIME_COST;
+      process.env.ARGON2_MEMORY_KIB = '32768';
+      expect(new PasswordService().needsRehash(before)).toBe(true);
+    });
+
+    it('needsRehash: upgrades only, so a hash stronger than the current setting is kept (a lowered env never weakens it)', async () => {
+      const strong = await argon2.hash('correct horse battery', { type: argon2.argon2id, memoryCost: 32_768, timeCost: 3, parallelism: 1 });
+      expect(service.needsRehash(strong)).toBe(false);
+    });
+
+    it('needsRehash: an argon2i hash is replaced with argon2id', async () => {
+      const i = await argon2.hash('correct horse battery', { type: argon2.argon2i, memoryCost: 19_456, timeCost: 2, parallelism: 1 });
+      expect(service.needsRehash(i)).toBe(true);
+    });
+
+    it('needsRehash: false, never a throw, for a malformed hash (the caller only asks after a successful verify)', () => {
+      expect(service.needsRehash('not-a-hash')).toBe(false);
+    });
+
+    it('logs one boot line with the parameters and the measured time, and warms the dummy hash with that one hash', async () => {
+      delete process.env.ARGON2_MEMORY_KIB;
+      delete process.env.ARGON2_TIME_COST;
+      const fresh = new PasswordService();
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const hash = jest.spyOn(fresh, 'hash');
+      await fresh.onModuleInit();
+      expect(hash).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(String(log.mock.calls[0]![0])).toMatch(/^argon2id m=19456 KiB t=2 p=1: one hash took \d+ ms$/);
+      await fresh.dummyVerify('anything at all');
+      expect(hash).toHaveBeenCalledTimes(1);
+      log.mockRestore();
+    });
+
+    it('does not fail boot when the timing hash fails, and the dummy hash is retried later', async () => {
+      delete process.env.ARGON2_MEMORY_KIB;
+      delete process.env.ARGON2_TIME_COST;
+      const fresh = new PasswordService();
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const hash = jest.spyOn(fresh, 'hash').mockRejectedValueOnce(new Error('boom'));
+      await expect(fresh.onModuleInit()).resolves.toBeUndefined();
+      await fresh.dummyVerify('anything at all');
+      expect(hash).toHaveBeenCalledTimes(2);
+      warn.mockRestore();
+    });
+  });
 });

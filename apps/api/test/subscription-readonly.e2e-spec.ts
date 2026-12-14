@@ -23,11 +23,17 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/forgot-password', // M8 Task 11
   'POST /auth/reset-password', // M8 Task 11
   'POST /auth/verify-email', // M11 Task 4: the email-verification link, no session
+  'POST /auth/mfa/verify', // M14 (D-110): the second sign-in step, no session yet
   // D-049 exemptions.
   'POST /auth/logout',
   'POST /auth/change-password', // M8 Task 9: a personal credential, not company data
   'PATCH /me/locale',
   'POST /me/verification-email', // M11 Task 4: a personal credential, and a lapsed owner's way back to the trial
+  // M14 (D-110): the user's own two-step sign-in, a personal credential (as change-password).
+  'POST /me/mfa/enroll/start',
+  'POST /me/mfa/enroll/confirm',
+  'POST /me/mfa/disable',
+  'POST /me/mfa/recovery-codes',
   'POST /sync/commands', // @ReadOnlyCheckedPerCommand: each command is refused, the request is not
   // D-050/D-051 (Task 4): what a read-only or cancelled company needs to pay, cancel, or ask for its export.
   'POST /billing/checkout',
@@ -144,6 +150,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // M10 Task 5 adds GET /platform/audit, public to the tenant guard (@PlatformAuth on the class): 107 routes, 15 public.
       // M10 Task 7 adds the three @Public /platform/auth/mfa POSTs (enroll/start, enroll/confirm, verify): 110 routes, 18 public.
       // M11 Task 4 adds POST /auth/verify-email (public) and POST /me/verification-email (exempt): 112 routes, 19 public.
+      // M14 Task 7 adds POST /auth/mfa/verify (public) and the four POST /me/mfa routes (exempt).
       expect(counts.write).toBeGreaterThan(30);
       expect(counts.export).toBe(5);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);

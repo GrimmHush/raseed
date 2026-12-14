@@ -1,5 +1,5 @@
 import { CLIENT_LEVEL } from '@raseed/shared';
-import { parseEnv } from './env';
+import { argon2Params, parseEnv } from './env';
 
 const base = {
   DATABASE_URL: 'postgresql://raseed_app:p@localhost:5433/raseed_dev?schema=public',
@@ -33,6 +33,32 @@ describe('parseEnv', () => {
     expect(env.PUBLIC_RATE_TTL).toBe(60);
     expect(env.AUTH_VERIFY_RATE_LIMIT).toBe(10);
     expect(env.AUTH_VERIFY_RATE_TTL).toBe(60);
+  });
+
+  it('defaults the per-user and per-company limits to M14-i (D-111)', () => {
+    const env = parseEnv(base);
+    expect([env.USER_RATE_LIMIT, env.USER_RATE_TTL]).toEqual([600, 60]);
+    expect([env.SYNC_RATE_LIMIT, env.SYNC_RATE_TTL]).toEqual([60, 60]);
+    expect([env.IMPORT_RATE_LIMIT, env.IMPORT_RATE_TTL]).toEqual([20, 600]);
+    expect([env.EXPORT_RATE_LIMIT, env.EXPORT_RATE_TTL]).toEqual([30, 60]);
+    expect(() => parseEnv({ ...base, EXPORT_RATE_LIMIT: '0' })).toThrow(/EXPORT_RATE_LIMIT/);
+  });
+
+  it('M14-a (D-113): defaults argon2id to the OWASP minimum, reads raises, and refuses below the floor or above the cap', () => {
+    const env = parseEnv(base);
+    expect([env.ARGON2_MEMORY_KIB, env.ARGON2_TIME_COST]).toEqual([19_456, 2]);
+    const raised = parseEnv({ ...base, ARGON2_MEMORY_KIB: '65536', ARGON2_TIME_COST: '3' });
+    expect([raised.ARGON2_MEMORY_KIB, raised.ARGON2_TIME_COST]).toEqual([65_536, 3]);
+    expect(() => parseEnv({ ...base, ARGON2_MEMORY_KIB: '19455' })).toThrow(/ARGON2_MEMORY_KIB/);
+    expect(() => parseEnv({ ...base, ARGON2_TIME_COST: '1' })).toThrow(/ARGON2_TIME_COST/);
+    expect(() => parseEnv({ ...base, ARGON2_MEMORY_KIB: '262145' })).toThrow(/ARGON2_MEMORY_KIB/);
+    expect(() => parseEnv({ ...base, ARGON2_TIME_COST: '11' })).toThrow(/ARGON2_TIME_COST/);
+  });
+
+  it('M14-a: argon2Params reads only the two argon2 fields, for the CLIs that build PasswordService without a full env', () => {
+    expect(argon2Params({})).toEqual({ ARGON2_MEMORY_KIB: 19_456, ARGON2_TIME_COST: 2 });
+    expect(argon2Params({ ARGON2_TIME_COST: '4' }).ARGON2_TIME_COST).toBe(4);
+    expect(() => argon2Params({ ARGON2_MEMORY_KIB: '1024' })).toThrow(/ARGON2_MEMORY_KIB/);
   });
 
   it('reads the auth rate limits from the environment', () => {
@@ -152,6 +178,7 @@ describe('parseEnv', () => {
           PAYMENT_PROVIDER: 'paystack',
           PAYSTACK_SECRET_KEY: 'sk_live_x',
           PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
+          TENANT_MFA_KEY: Buffer.alloc(32, 9).toString('base64'),
         }).NODE_ENV,
       ).toBe('production');
     });
@@ -210,6 +237,7 @@ describe('parseEnv', () => {
       CORS_ORIGINS: 'https://app.raseed.example',
       PUBLIC_WEB_URL: 'https://app.raseed.example',
       PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
+      TENANT_MFA_KEY: Buffer.alloc(32, 9).toString('base64'),
     };
 
     it('M10: requires PLATFORM_MFA_KEY in production, as base64 of exactly 32 bytes', () => {
@@ -227,8 +255,35 @@ describe('parseEnv', () => {
       expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: devKey }).PLATFORM_MFA_KEY).toBe(devKey);
     });
 
+    it('M14 (D-110): requires TENANT_MFA_KEY in production, as base64 of exactly 32 bytes', () => {
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: undefined })).toThrow(/TENANT_MFA_KEY: required in production/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: '' })).toThrow(/TENANT_MFA_KEY: required in production/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/TENANT_MFA_KEY: must be base64 of exactly 32 bytes/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: 'not base64 at all!' })).toThrow(/TENANT_MFA_KEY: must be base64/);
+      expect(parseEnv(prod).TENANT_MFA_KEY).toBe(prod.TENANT_MFA_KEY);
+    });
+
+    it('M14 (D-110): refuses the published dev TENANT_MFA_KEY in production, and a tenant key equal to the platform key', () => {
+      const devKey = Buffer.from('raseed-dev-only-tenant-mfa-key-0').toString('base64');
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: devKey })).toThrow(/TENANT_MFA_KEY: .*dev-only/);
+      expect(parseEnv({ ...base, NODE_ENV: 'test', TENANT_MFA_KEY: devKey }).TENANT_MFA_KEY).toBe(devKey);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: prod.PLATFORM_MFA_KEY })).toThrow(/TENANT_MFA_KEY: must differ from PLATFORM_MFA_KEY/);
+    });
+
+    it('M14 (D-110): TENANT_MFA_KEY_PREVIOUS is optional, held to the same form in production, and must differ from the current key', () => {
+      expect(parseEnv(prod).TENANT_MFA_KEY_PREVIOUS).toBeUndefined();
+      const previous = Buffer.alloc(32, 3).toString('base64');
+      expect(parseEnv({ ...prod, TENANT_MFA_KEY_PREVIOUS: previous }).TENANT_MFA_KEY_PREVIOUS).toBe(previous);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY_PREVIOUS: Buffer.alloc(8).toString('base64') })).toThrow(/TENANT_MFA_KEY_PREVIOUS: must be base64/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY_PREVIOUS: prod.TENANT_MFA_KEY })).toThrow(/TENANT_MFA_KEY_PREVIOUS/);
+      expect(() => parseEnv({ ...base, NODE_ENV: 'test', TENANT_MFA_KEY: previous, TENANT_MFA_KEY_PREVIOUS: previous })).toThrow(
+        /TENANT_MFA_KEY_PREVIOUS/,
+      );
+    });
+
     it('M10: outside production PLATFORM_MFA_KEY is optional', () => {
       expect(parseEnv(base).PLATFORM_MFA_KEY).toBeUndefined();
+      expect(parseEnv(base).TENANT_MFA_KEY).toBeUndefined();
       expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: '' }).PLATFORM_MFA_KEY).toBeUndefined();
     });
 

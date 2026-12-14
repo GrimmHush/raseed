@@ -398,6 +398,28 @@ describe('outbox and sync engine (D-046)', () => {
       e.dispose();
     });
 
+    // M14-i (D-111): the API's per-user `sync` bucket answers 429 RATE_LIMITED. That refuses the request, not the
+    // entries: nothing is narrowed, set aside or skipped, and the next run sends the rest in order.
+    it('a 429 RATE_LIMITED mid-queue keeps every unsent entry queued, whole and in order, with no narrowing', async () => {
+      const rows = await queue(120);
+      let calls = 0;
+      const fetch = stubApi({ '/sync/commands': (init: RequestInit) => (++calls === 1 ? applyAll(init) : reply(429, { code: 'RATE_LIMITED' })) });
+      const e = engine();
+      await expect(e.syncNow()).resolves.toBe('retry');
+      expect(e.lastError).toEqual({ code: 'RATE_LIMITED', status: 429 });
+      // The first batch went through; the refused one was sent once, at full size, and nothing after it.
+      expect(sentIds(fetch).map((b) => b.length)).toEqual([SYNC_BATCH_MAX, SYNC_BATCH_MAX]);
+      expect(await listIssues(U.id)).toEqual([]);
+      const left = await listMine(U.id);
+      expect(left.map((r) => r.id)).toEqual(rows.slice(SYNC_BATCH_MAX).map((r) => r.id));
+      // Once the limit lifts, the rest goes in order.
+      const after = stubApi({ '/sync/commands': applyAll });
+      await expect(e.syncNow()).resolves.toBe('synced');
+      expect(sentIds(after).flat()).toEqual(rows.slice(SYNC_BATCH_MAX).map((r) => r.id));
+      expect(await listMine(U.id)).toEqual([]);
+      e.dispose();
+    });
+
     it('three runs in a row stopped at the same head command set it aside; network failures between them do not count', async () => {
       const [head, ...rest] = await queue(3);
       let network = false;
