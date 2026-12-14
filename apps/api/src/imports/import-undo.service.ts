@@ -34,14 +34,17 @@ export interface UndoResult {
 /** The audit action a late price entry writes (`MovementsService.setPrice`); its `entityId` is the receipt. */
 const PRICE_SET_ACTION = 'MOVEMENT_PRICE_SET';
 
-/**
- * EDITED_SINCE: a tagged row was edited by hand after the import wrote it when its `updatedAt` differs from its
+/*
+ * EDITED_SINCE (named by the comments below; the three reads are `("updatedAt" <> "createdAt") AS edited`): a tagged
+ * row was edited by hand after the import wrote it when its `updatedAt` differs from its
  * `createdAt`. The import's `createMany` stamps both with one instant, and every edit path (Prisma's `@updatedAt`:
  * `ItemsService.update`, `AssetsService.update`, `PlansService.update`; no raw UPDATE touches these tables) moves
  * `updatedAt` only. Not `updatedAt > committedAt` (the ruling's wording): `committedAt` and the row stamps are not one
  * clock reading, and a measured row was stamped 6 ms after its job's `committedAt`, so the fresh import itself
  * read as edited.
  */
+
+/** Orders the collected unsafe reasons stably, so the refusal's `reasons` list is the same on every run. */
 const byCode = (a: ImportUndoReasonDetail, b: ImportUndoReasonDetail) => JSON.stringify(a).localeCompare(JSON.stringify(b));
 
 /**

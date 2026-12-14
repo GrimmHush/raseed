@@ -102,7 +102,11 @@ export class ItemsImportPipeline implements ImportPipeline, OnModuleInit {
         data: chunk.map((c) => tenantCreate<Prisma.CategoryUncheckedCreateInput>({ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr, importJobId: ctx.jobId })),
       });
     }
-    for (const chunk of chunks(items)) {
+    // Inserted in categoryId order (stable within a category): each insert's foreign-key check takes FOR KEY SHARE on
+    // its category, so this takes those locks in the order an import undo takes its category FOR UPDATE locks (by id),
+    // and the two cannot deadlock on categories (T5 minor; before, a deadlock was a rare 500 plus rollback).
+    const byCategory = [...items].sort((a, b) => (a.input.categoryId < b.input.categoryId ? -1 : a.input.categoryId > b.input.categoryId ? 1 : 0));
+    for (const chunk of chunks(byCategory)) {
       await db.item.createMany({
         data: chunk.map(({ input, customFields }) =>
           tenantCreate<Prisma.ItemUncheckedCreateInput>({

@@ -137,7 +137,7 @@ export const ImportUndoReason = {
   LATE_PRICE: 'LATE_PRICE',
   ITEM_IN_USE: 'ITEM_IN_USE',
   ASSET_ASSIGNED: 'ASSET_ASSIGNED',
-  /** An imported item, asset or plan line was edited by hand since the commit (`updatedAt > committedAt`): deleting it would discard the edit. */
+  /** An imported item, asset or plan line was edited by hand since the commit (its `updatedAt` differs from its `createdAt`, D-121): deleting it would discard the edit. */
   ITEM_EDITED: 'ITEM_EDITED',
   ASSET_EDITED: 'ASSET_EDITED',
   PLAN_LINE_EDITED: 'PLAN_LINE_EDITED',

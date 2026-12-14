@@ -779,9 +779,9 @@ neighbour `20261215140100_m15_import_job_tags`) tagged every row an import write
   call; then, under the locks, every reason is collected (never only the first). A tagged row voided or corrected since
   is `MOVEMENT_ALREADY_VOIDED` (found by its flag and by the untagged VOID or replacement on top of it,
   `voidsMovementId`/`replacesMovementId`); a live RETURN_FROM_SITE the job did not write naming a tagged issue is
-  `MOVEMENT_HAS_DEPENDENTS` (a return the job wrote is voided with its issue); a PENDING edit request on a tagged row is
-  `EDIT_REQUEST_PENDING` (the returns query is `liveReturnsNaming`, the one `assertVoidableState` uses, with the job's
-  own rows excluded); a `MOVEMENT_PRICE_SET` audit row naming a tagged receipt is `LATE_PRICE`; an archived project
+  `MOVEMENT_HAS_DEPENDENTS` (a return the job wrote is voided with its issue; the returns query is `liveReturnsNaming`,
+  the one `assertVoidableState` uses, with the job's own rows excluded); a PENDING edit request on a tagged row is
+  `EDIT_REQUEST_PENDING`; a `MOVEMENT_PRICE_SET` audit row naming a tagged receipt is `LATE_PRICE`; an archived project
   is `PROJECT_ARCHIVED` (a reason, not a thrown refusal; a project the caller cannot see still throws). Then one VOID
   per live tagged row (`CorrectionsService.voidImported(jobId, ...)`: `createMany` of VOID rows and one
   `updateMany({ voided: true })` per 500 filtered on the ids, `companyId`, `importJobId = job` and `voided = false`, a
