@@ -23,6 +23,12 @@ One line per row: plan, `from` (the instant the row starts, UTC), the four KES p
   `--seat-usd`, `--project-usd`. A field you leave out copies the row in effect at `--from`.
 - `--by <name>` records who ran it (`createdBy` becomes `cli:<name>`); it defaults to the operating-system user.
 - Each run writes one `PLAN_PRICE_SCHEDULED` row to the platform audit log (details: plan, start instant, every price).
+  The price row and the audit row are two writes. If the command failed after `price row added` was printed, or `list`
+  shows a row you cannot find in the platform audit log, the row exists without its audit entry: do not add it again
+  (the CLI refuses a second row on that date). Record who added it and why in the incident notes, and check the row
+  with `list` before its date; cancel it with section 3 if it was not meant.
+- An error that is not a refusal (the database unreachable, a bug) prints its error class and stack, never its
+  message, which could quote a connection string. Nothing was written if no `price row added` line was printed.
 
 ### The 30-day rule
 

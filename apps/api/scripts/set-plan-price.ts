@@ -2,6 +2,7 @@ import { userInfo } from 'node:os';
 import { PlanId, type PlanIdValue, type PlatformAuditAction } from '@raseed/shared';
 import { raisesPrice, sortPriceRows, type PlanPrices } from '../src/billing/pricing';
 import { PlatformDirectoryService, type DirectoryPlanPrice } from '../src/platform/platform-directory.service';
+import { safeTrace } from '../src/common/errors/safe-error';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 /**
@@ -206,7 +207,9 @@ async function main(): Promise<void> {
 
 if (require.main === module) {
   main().catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : error);
+    // A refusal or a usage line is a plain Error whose message is written for the operator. Anything else (Prisma, the
+    // driver, a bug) goes through safeTrace: its class, code and frames, never a message that may quote a URL.
+    console.error(error instanceof Error && error.constructor === Error ? error.message : safeTrace(error));
     process.exit(1);
   });
 }

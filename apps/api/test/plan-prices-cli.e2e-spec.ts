@@ -69,6 +69,30 @@ describe('billing:set-price (M15 Task 2)', () => {
     });
   });
 
+  it('"today" turns at 00:00 Africa/Nairobi, not at UTC midnight', async () => {
+    // 2027-03-10 00:00 Nairobi is 2027-03-09 21:00 UTC.
+    const midnight = new Date(Date.UTC(2027, 2, 10) - NAIROBI_OFFSET);
+    const cut = ['--monthly-kes', '9000', '--annual-kes', '90000'];
+    // At midnight, 2027-03-09 is already the past; 1 ms before it, it is still today.
+    await expect(set(['--plan', 'BASIC', '--from', day(-1), ...cut], midnight)).rejects.toThrow(/in the past \(today is 2027-03-10 in Nairobi\)/);
+    await set(['--plan', 'BASIC', '--from', day(-1), ...cut], new Date(midnight.getTime() - 1));
+    expect(await rows()).toHaveLength(2);
+    // The 30 days count from that Nairobi day too: at midnight on 03-10 a rise for 04-09 is allowed, for 04-08 not.
+    await resetDb(ctx);
+    const rise = ['--monthly-kes', '11000', '--annual-kes', '110000'];
+    await expect(set(['--plan', 'BASIC', '--from', day(29), ...rise], midnight)).rejects.toThrow(/at least 30 days/);
+    await set(['--plan', 'BASIC', '--from', day(30), ...rise], midnight);
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it('a mixed change (one KES price down, another up) is an increase and needs the 30 days', async () => {
+    const mixed = ['--monthly-kes', '9000', '--annual-kes', '90000', '--seat-kes', '9999'];
+    await expect(set(['--plan', 'BASIC', '--from', day(5), ...mixed])).rejects.toThrow(/at least 30 days/);
+    expect(await rows()).toHaveLength(1);
+    await set(['--plan', 'BASIC', '--from', day(30), ...mixed]);
+    expect(await rows()).toHaveLength(2);
+  });
+
   it('refuses annual != 10 x monthly without --allow-non-10x', async () => {
     const args = ['--plan', 'BASIC', '--from', day(0), '--monthly-kes', '9000', '--annual-kes', '95000'];
     await expect(set(args)).rejects.toThrow(/10 x monthly/);
@@ -161,4 +185,16 @@ describe('billing:set-price (M15 Task 2)', () => {
       expect(usage.stderr).toContain('usage: billing:set-price');
     }
   }, 180_000);
+
+  it('an error that is not a refusal is printed through safeTrace: its class, never a connection string', async () => {
+    const down = spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/set-plan-price.ts', 'list'], {
+      cwd: apiRoot,
+      env: { ...process.env, DATABASE_URL: 'postgresql://raseed_app:sekrit-pw-123@127.0.0.1:1/raseed_test' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(down.status).toBe(1);
+    expect(down.stderr).toMatch(/PrismaClient\w*Error/);
+    expect(down.stderr).not.toContain('sekrit-pw-123');
+  }, 120_000);
 });
