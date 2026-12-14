@@ -6,7 +6,14 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-13, M13 released; M14 in progress)
+## 1. Where the build stands (updated 2026-12-14, M13 released; M14 merged; M15 in progress)
+
+> **Update 2026-12-14 (supersedes everything below where they differ):** M14 is merged to master (PR #29, `d95af8f`)
+> and **not released** (`release` = `cd8a4fe`, M13). Before releasing M14 the owner must set `TENANT_MFA_KEY` on the
+> Railway `api` service and raise `AUTH_DATABASE_URL`'s `connection_limit` from 5 to 10 (`docs/M14-CLOSEOUT.md`, "Owed to
+> you"). **M15 (checklists 11–14: data integrity, API design, billing, imports/exports/reports) is in progress on branch
+> `m15-checklists-11-14`**; plan `docs/superpowers/plans/2026-12-14-m15-checklists-11-14.md`, with the owner's rulings
+> O1–O8 in its header. M15 is left as an open PR.
 
 > **Update 2026-12-13 (night, supersedes everything below where they differ):** M13 is merged (PR #28, `cd8a4fe`) and
 > **released** (`release` = `cd8a4fe`; migration `20261213100000_m13_indexes` applied; the production role timeouts and
