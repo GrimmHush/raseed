@@ -97,9 +97,12 @@ It refuses, changing nothing:
 - a user already anonymised;
 - the **last active manager** of a company in use (trial, active or grace): the company must name another manager first.
   For a READ_ONLY company, only with `--company-deleted-next`;
-- the **signup owner** (their address is also the company's trial-abuse key, `signupEmailKey`, D-095, which goes only
-  with the company) unless `--company-deleted-next`: pass it only when the company itself is deleted next
-  (`docs/runbooks/tenant-deletion.md`; that deletion still needs its own retention rule and the owner's go).
+- the **signup owner** (their signup address is also the company's trial-abuse key, `signupEmailKey`, D-095, which goes
+  only with the company) unless `--company-deleted-next`: pass it only when the company itself is deleted next
+  (`docs/runbooks/tenant-deletion.md`; that deletion still needs its own retention rule and the owner's go). The signup
+  owner is the user whose address matches the key or the company's first user, even after an address change or a
+  demotion. With the flag, the CLI prints a reminder that the company and the key remain until `tenant:delete` runs:
+  record it in the request log.
 
 What it does not erase (tell the requester):
 - **Earlier audit rows keep the old values they recorded** (for example "user created: <name>"). Rewriting the audit
@@ -108,8 +111,8 @@ What it does not erase (tell the requester):
   rows) is the company's data; the managers edit it where the product allows.
 - Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs and Sentry (by
   plan), Resend and Paystack (by their policies), and the app on the person's own phone (at the next sign-out).
-- A signup owner who later changed their address: the company's `signupEmailKey` still holds the signup address and
-  is not detected as theirs; it goes only with the company.
+- A signup owner anonymised with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
+  until `tenant:delete` runs.
 
 ## Request log
 

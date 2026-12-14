@@ -38,8 +38,9 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  * Refusals (nothing is written): an unknown user; one already anonymised (a USER_ANONYMISED row names them); the last
  * active MANAGEMENT of a company in use (resolveSubscription gives TRIALING, ACTIVE or GRACE: nobody could manage users
  * or billing again), and of a READ_ONLY one unless `--company-deleted-next` (a lapsed company needs a manager to pay its
- * way back); the signup owner, whose address is also `companies.signupEmailKey` (D-095, never updated), unless
- * `--company-deleted-next`: the key goes only with the company (tenant:delete), so the operator states that is next.
+ * way back); the signup owner (`isSignupOwner`: the address matches `companies.signupEmailKey`, or the company's
+ * earliest-created user), whose signup address stays in that key (D-095, never updated), unless `--company-deleted-next`:
+ * the key goes only with the company (tenant:delete), so the operator states that is next.
  *
  * Role: the schema owner (`MIGRATION_DATABASE_URL`) with `app.current_company_id` set, through tenant-delete.ts's
  * `inCompany` (M16-e): owner is NOBYPASSRLS and every table here is FORCE RLS, so it reaches only that company. The app
@@ -128,7 +129,7 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
   });
   const companyStatus = subscription ? resolveSubscription(subscription, now).status : null;
 
-  if (user.email !== null && company.signupEmailKey !== null && company.signupEmailKey === emailIdentityKey(user.email) && !flags.companyDeletedNext) {
+  if (company.signupEmailKey !== null && !flags.companyDeletedNext && (await isSignupOwner(tx, companyId, user, company.signupEmailKey))) {
     throw new Error(
       'refusing: this is the signup owner, whose address is also the company\'s signupEmailKey (D-095), which goes only with the company; ' +
         'pass --company-deleted-next only when the company is deleted next (tenant:delete)',
@@ -157,6 +158,19 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
       emailVerificationTokens: await tx.emailVerificationToken.count({ where: { companyId, userId } }),
     },
   };
+}
+
+/**
+ * The signup owner: the user whose address matches `signupEmailKey`, OR the company's earliest-created user of any role,
+ * inactive included (signup creates exactly one user, in the company's creation transaction). The second test survives an
+ * email change (the key is never updated, D-095) and a demotion, where "the earliest MANAGEMENT user" would drift.
+ * Called only when the key is non-null: companies without one (created before M11, or by the pilot migration) hold no
+ * signup address.
+ */
+async function isSignupOwner(tx: Tx, companyId: string, user: { id: string; email: string | null }, signupEmailKey: string): Promise<boolean> {
+  if (user.email !== null && emailIdentityKey(user.email) === signupEmailKey) return true;
+  const first = await tx.user.findFirst({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } });
+  return first?.id === user.id;
 }
 
 /** The dry run: the checks and the plan, in a READ ONLY owner transaction. Throws a refusal as `--execute` would. */
@@ -265,6 +279,12 @@ async function main(): Promise<void> {
     const passwordHash = await new PasswordService().hash(randomBytes(32).toString('base64url'));
     const done = await anonymiseUser(owner, found.companyId, userId, flags, passwordHash, new Date());
     console.log(`${formatPlan(done, true)}\naudit USER_ANONYMISED ${done.auditId} (database role ${done.dbRole})`);
+    if (flags.companyDeletedNext) {
+      console.log(
+        `REMINDER: --company-deleted-next: company ${done.companyId} and its companies.signupEmailKey (the signup address) remain until ` +
+          `tenant:delete runs for it (docs/runbooks/tenant-deletion.md). Record it in the request log.`,
+      );
+    }
   } finally {
     await owner.$disconnect();
   }

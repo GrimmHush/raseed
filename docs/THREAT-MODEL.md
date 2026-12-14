@@ -776,8 +776,10 @@ operator inside the api container (`railway ssh`), after the routing and identit
 **Residual risk.**
 - Earlier audit rows keep the names and addresses they recorded (`before`/`after`); rewriting them waits for counsel
   (audit-15 question 6). Free text typed by other users is not touched.
-- The signup owner's address stays in `companies.signupEmailKey` until the company is deleted; a signup owner whose
-  address changed after signup is not recognised as the key's owner.
+- The signup owner's address stays in `companies.signupEmailKey` until the company is deleted. The CLI recognises the
+  signup owner by the key or as the company's earliest-created user (`privacy-anonymise-user.ts:isSignupOwner`, which
+  survives an address change and a demotion), and with `--company-deleted-next` prints that the key remains until
+  `tenant:delete` runs.
 - Whoever holds the owner URL can change a user by hand without the CLI's checks or its audit row (as in section 10).
 - Finding the company asks every company in turn: one short transaction per company, acceptable for an operator CLI at
   today's size.

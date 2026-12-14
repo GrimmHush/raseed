@@ -290,6 +290,16 @@ describe('privacy CLIs (M16 Task 4)', () => {
       });
       await ctx.owner.user.update({ where: { id: founder }, data: { active: false } });
       await unchanged(() => go(founder), 'refusing: this is the signup owner'); // inactive, not a manager any more: still the key's owner
+      // Address corrected (no longer matches signupEmailKey), demoted, then with no address at all: still the earliest user.
+      await ctx.owner.user.update({ where: { id: founder }, data: { email: 'corrected-ar-a@example.com', role: 'STOREKEEPER' } });
+      await unchanged(() => go(founder), 'refusing: this is the signup owner');
+      await ctx.owner.user.update({ where: { id: founder }, data: { email: null } });
+      await unchanged(() => go(founder), 'refusing: this is the signup owner');
+      // A non-founder whose address is a variant of the signup one (D-095 key match) is refused too.
+      const variant = await ctx.owner.user.create({
+        data: { companyId: a.companyId, homeProjectId: a.ids.projectP1, role: 'STOREKEEPER', name: 'Variant ar-a', email: 'ar-a+x@example.com', passwordHash: 'x' },
+      });
+      await unchanged(() => go(variant.id), 'refusing: this is the signup owner');
       await unchanged(() => go(second.id), 'refusing: the last active MANAGEMENT user of a company that is TRIALING');
       await unchanged(() => go(second.id, true), 'refusing: the last active MANAGEMENT user of a company that is TRIALING'); // the flag never covers a live company
       for (const status of ['ACTIVE', 'GRACE'] as const) {
@@ -331,6 +341,12 @@ describe('privacy CLIs (M16 Task 4)', () => {
       await ctx.owner.user.update({ where: { id: a.ids.founder! }, data: { active: false } });
       await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'CANCELLED', cancelledAt: ago(1) } });
       expect((await anonymiseUser(owner, a.companyId, second.id, { execute: true, companyDeletedNext: false }, 'x', new Date())).placeholder).toBe('Former user #1');
+
+      // The signup owner with --company-deleted-next: done, with a reminder that the company and its key remain.
+      const founderRun = runCli('privacy-anonymise-user', [a.ids.founder!, '--execute', '--company-deleted-next']);
+      expect(founderRun.status).toBe(0);
+      expect(founderRun.stdout).toContain(`REMINDER: --company-deleted-next: company ${a.companyId} and its companies.signupEmailKey`);
+      expect(founderRun.stdout).toContain('remain until tenant:delete runs');
 
       const unknown = runCli('privacy-anonymise-user', ['00000000-0000-4000-8000-000000000000', '--execute']);
       expect({ status: unknown.status, stdout: unknown.stdout }).toEqual({ status: 1, stdout: '' });
