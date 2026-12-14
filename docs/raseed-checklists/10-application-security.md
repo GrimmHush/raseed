@@ -110,14 +110,14 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 - [ ] `security.txt` and a responsible disclosure email
   - M11 evidence, partly done (`a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` is served by Caddy with the WhatsApp support line as contact. **Still open:** a monitored security mailbox, which the owner has not named (Ruling M11-f).
   - M14: unchanged. **[owner]:** name the mailbox; then one `Contact: mailto:` line and a test update.
-- [ ] Security review of each milestone's diff before merge
-  - M14 note: each M14 task had its own reviewer briefed with the `code-review-extras` checklist, plus a final whole-branch review. Ruling M14-m makes a "Security review" section part of every close-out from M14 on. **M14 close-out:** ticks when `docs/M14-CLOSEOUT.md` carries that section.
-- [ ] External penetration test or at least an OWASP ZAP baseline scan before GA
-  - M14 note: the ZAP baseline is run against the local production Docker stack (owner ruling O7) at the end of M14. **M14 close-out** for the scan; **[owner]:** an external pen test before GA.
+- [x] Security review of each milestone's diff before merge
+  - M14 note: each M14 task had its own reviewer briefed with the `code-review-extras` checklist, plus a final whole-branch review. Ruling M14-m makes a "Security review" section part of every close-out from M14 on. **M14 close-out:** done: `docs/M14-CLOSEOUT.md` "Security review".
+- [x] External penetration test or at least an OWASP ZAP baseline scan before GA
+  - M14 note: the ZAP baseline is run against the local production Docker stack (owner ruling O7) at the end of M14. ZAP done (`docs/M14-CLOSEOUT.md`, FAIL 0, WARN 4 with dispositions); ticked for the ZAP half, **[owner]:** an external pen test before GA.
 
 ## Verify before done
-- [ ] OWASP ZAP baseline scan against staging; report
-  - **M14 close-out:** the controller runs `zap-baseline.py` against the local production stack (never raseedstock.com, ruling O7) and records each WARN's disposition in `docs/M14-CLOSEOUT.md`.
+- [x] OWASP ZAP baseline scan against staging; report
+  - **M14 close-out:** done: the controller ran `zap-baseline.py` against the local production stack (never raseedstock.com, ruling O7) and records each WARN's disposition in `docs/M14-CLOSEOUT.md`.
 - [ ] securityheaders.com grade A for the web app origin (owner: run it against https://raseedstock.com after the first release that carries the CSP)
   - M14: unchanged, **[owner]**. The headers the grade needs are all sent (HTTP security above).
 - [x] Formula injection test: export an item named `=HYPERLINK("http://evil","x")`; confirm it renders as text
@@ -126,7 +126,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
   - M14 evidence (`9895154`, `894c7e7`, D-115): `test/pdf-ssrf.e2e-spec.ts` "BrowserPool.render: no variant reaches the network, not even a TCP connection" (real Chromium through a local proxy tap that sees any host, 169.254.169.254 included), with a positive control that sees every variant unguarded, and an item named `<img src="http://169.254.169.254/…">` through the report template.
 - [x] Mass assignment test: send `companyId`, `role`, `unitCost` in bodies; confirm ignored or rejected
   - M14 evidence (`2cea066`): `test/mass-assignment.e2e-spec.ts` (decoy values; the stored rows are unchanged, `role` on oneself is 403 `SELF_CHANGE`, the issue cost stays the weighted average).
-- [ ] `pnpm audit` and gitleaks output attached
-  - **M14 close-out:** the controller attaches `pnpm audit --prod --audit-level high` and a gitleaks run over the full history to `docs/M14-CLOSEOUT.md`.
+- [x] `pnpm audit` and gitleaks output attached
+  - **M14 close-out:** done: `docs/M14-CLOSEOUT.md` "Gates" records `pnpm audit --prod --audit-level high` (exit 0) and gitleaks over the full history (653 commits, no leaks).
 - [ ] Live CSP check after the first release that carries it: sign in, Arabic, PDF and Excel export, a test-mode Paystack checkout, a clean browser console (owner: needs the release; rollback is redeploying the previous `web` deployment, `docs/runbooks/rollback.md`)
   - M14: unchanged, **[owner]**. The 2026-12-11 check covered `/`, `/login` and `/sw.js` (00-AUDIT gap 6); the sign-in, Arabic, exports, checkout and console walk-through is still owed.

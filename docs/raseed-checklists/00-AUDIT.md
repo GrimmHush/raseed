@@ -124,7 +124,7 @@ Branch `m14-checklists-08-10` (not yet merged), record in `docs/M14-CLOSEOUT.md`
 |---|---|---|---|
 | 08 Authentication and sessions | 41 | 4 | progressive delay (not built, ruling M14-b, D-113); SMS/WhatsApp reset for phone-only users, one live reset email to the inbox, the DevTools cookie screenshot (owner); passkeys considered and deferred (D-116, ticked) |
 | 09 Authorization and multi-tenancy | 38 | 2 | Q2 ACCOUNTANT scope and Q1 seat rule (owner, with the client) |
-| 10 Application security | 38 | 12 | PDF job queue and memory cap (not built, D-111); CAPTCHA (Ruling M11-b); zero high in `pnpm audit` (zod, gap 26); SBOM (optional before GA); HTTP-to-HTTPS redirect check, security mailbox, securityheaders grade, live CSP walk-through, pen test (owner); ZAP baseline, audit and gitleaks output, the milestone security review (M14 close-out) |
+| 10 Application security | 42 | 8 | PDF job queue and memory cap (not built, D-111); CAPTCHA (Ruling M11-b); zero high in `pnpm audit` (zod, gap 26); SBOM (optional before GA); HTTP-to-HTTPS redirect check, security mailbox, securityheaders grade, live CSP walk-through, pen test (owner) |
 
 ## Open owner and client decisions (not code)
 
