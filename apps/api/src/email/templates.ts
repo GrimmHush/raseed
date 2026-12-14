@@ -111,8 +111,9 @@ export function mfaResetEmail(locale: string): EmailContent {
  * (`${PUBLIC_WEB_URL}/verify-email?token=...`), valid 48 hours and once. Verifying keeps the 7-day trial (a
  * signup that never verifies has 3 days). The link is the secret: never log what this returns.
  */
-export function verifyEmailEmail(locale: string, link: string): EmailContent {
+export function verifyEmailEmail(locale: string, link: string, changedBy?: { companyName: string }): EmailContent {
   const lang = langOf(locale);
+  if (changedBy) return verifyChangedEmail(lang, link, changedBy.companyName);
   const href = escapeHtml(link);
   const hours = EMAIL_VERIFICATION_LINK_HOURS;
   if (lang === 'en') {
@@ -148,6 +149,78 @@ export function verifyEmailEmail(locale: string, link: string): EmailContent {
       `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
       'إذا لم تنشئ حسابًا في رصيد فتجاهل هذه الرسالة.',
     ]),
+  };
+}
+
+/**
+ * M16 Task 5 (Ruling M16-h): the same verification link (`verifyEmailEmail` with `changedBy`), when a manager of the
+ * company set this address on the account. It says who did, and nothing about a trial: the reader may be any user.
+ * The company name is the tenant's own text, so it is escaped and, in the HTML, isolated (`<bdi>`).
+ */
+function verifyChangedEmail(lang: Lang, link: string, companyName: string): EmailContent {
+  const href = escapeHtml(link);
+  const company = `<bdi>${escapeHtml(companyName)}</bdi>`;
+  const hours = EMAIL_VERIFICATION_LINK_HOURS;
+  if (lang === 'en') {
+    return {
+      subject: 'Verify your new email for Raseed',
+      text: [
+        `A manager of ${companyName} set this address as the sign-in email of your Raseed account. Open this link to verify it:`,
+        link,
+        `The link works for ${hours} hours, and only once.`,
+        'If you do not have a Raseed account, ignore this email.',
+      ].join('\n\n'),
+      html: html('en', [
+        `A manager of ${company} set this address as the sign-in email of your Raseed account.`,
+        `<a href="${href}">Verify my email</a>`,
+        `Or copy this link into your browser:<br>${href}`,
+        `The link works for ${hours} hours, and only once.`,
+        'If you do not have a Raseed account, ignore this email.',
+      ]),
+    };
+  }
+  return {
+    subject: 'تحقق من بريدك الإلكتروني الجديد في رصيد',
+    text: [
+      `عيّن أحد مديري ${companyName} هذا العنوان بريدًا لتسجيل الدخول إلى حسابك في رصيد. افتح هذا الرابط للتحقق منه:`,
+      link,
+      `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
+      'إذا لم يكن لديك حساب في رصيد فتجاهل هذه الرسالة.',
+    ].join('\n\n'),
+    html: html('ar', [
+      `عيّن أحد مديري ${company} هذا العنوان بريدًا لتسجيل الدخول إلى حسابك في رصيد.`,
+      `<a href="${href}">تحقق من بريدي الإلكتروني</a>`,
+      `أو انسخ هذا الرابط في المتصفح:<br><span dir="ltr">${href}</span>`,
+      `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
+      'إذا لم يكن لديك حساب في رصيد فتجاهل هذه الرسالة.',
+    ]),
+  };
+}
+
+/**
+ * M16 Task 5 (Ruling M16-h): sent to the OLD address when a manager changed a user's sign-in email. No link, and not
+ * the new address (the old mailbox may no longer be the user's): only that it changed and who did it.
+ */
+export function emailChangedNoticeEmail(locale: string, companyName: string): EmailContent {
+  const lang = langOf(locale);
+  const company = `<bdi>${escapeHtml(companyName)}</bdi>`;
+  if (lang === 'en') {
+    const lead = 'Your sign-in email was changed by a manager of';
+    const rest = 'Emails about your Raseed account now go to the new address.';
+    const tail = "If you did not expect this, contact your company's administrator right away.";
+    return {
+      subject: 'The sign-in email of your Raseed account was changed',
+      text: [`${lead} ${companyName}. ${rest}`, tail].join('\n\n'),
+      html: html('en', [`${escapeHtml(lead)} ${company}. ${escapeHtml(rest)}`, escapeHtml(tail)]),
+    };
+  }
+  const lead = 'غيّر أحد مديري';
+  const mid = 'بريد تسجيل الدخول لحسابك في رصيد. تصل رسائل حسابك الآن إلى العنوان الجديد.';
+  const tail = 'إذا لم تكن تتوقع ذلك، فتواصل مع مسؤول شركتك فورًا.';
+  return {
+    subject: 'تم تغيير بريد تسجيل الدخول لحسابك في رصيد',
+    text: [`${lead} ${companyName} ${mid}`, tail].join('\n\n'),
+    html: html('ar', [`${escapeHtml(lead)} ${company} ${escapeHtml(mid)}`, escapeHtml(tail)]),
   };
 }
 

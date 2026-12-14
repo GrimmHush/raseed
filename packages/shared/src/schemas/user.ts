@@ -59,8 +59,15 @@ export const createUserSchema = z
   });
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 
+/**
+ * M16 Task 5 (audit-15 L25, Ruling M16-h): `email` and `phone` let MANAGEMENT correct ANOTHER user's contact, with the
+ * normalisation the signup and createUserSchema use (`emailField`, `phoneField`). Optional, not nullable: a correction
+ * replaces a contact and never removes one (CONTACT_REQUIRED stays true without re-checking it here).
+ */
 export const updateUserSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
+  email: emailField.optional(),
+  phone: phoneField.optional(),
   role: roleField.optional(),
   homeProjectId: z.string().uuid().optional(),
   locale: localeSchema.optional(),
