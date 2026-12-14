@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ImportIssueCode } from '../enums';
-import { importCommitBodySchema, importIssueSchema, importJobDtoSchema, importJobListItemSchema, importUploadBodySchema } from './issues';
+import { importCommitBodySchema, importIssueSchema, importUndoSchema, importJobDtoSchema, importJobListItemSchema, importUploadBodySchema } from './issues';
 
 describe('import issue schemas', () => {
   it('accepts an issue and rejects an unknown code', () => {
@@ -67,5 +67,16 @@ describe('import issue schemas', () => {
     expect(importCommitBodySchema.safeParse({ acceptNegative: true, negativeKey: 'nope' }).success).toBe(false);
     expect(importCommitBodySchema.safeParse({ acceptNegative: 'yes' }).success).toBe(false);
     expect(importCommitBodySchema.safeParse({ acceptNegative: true, force: true }).success).toBe(false);
+  });
+
+  it('reads the undo body: a reason of 1 to 500 characters after trimming, deactivateItems optional (D-121)', () => {
+    expect(importUndoSchema.parse({ reason: '  wrong file  ' })).toEqual({ reason: 'wrong file' });
+    expect(importUndoSchema.parse({ reason: 'x', deactivateItems: true })).toEqual({ reason: 'x', deactivateItems: true });
+    expect(importUndoSchema.safeParse({ reason: 'x'.repeat(500) }).success).toBe(true);
+    expect(importUndoSchema.safeParse({ reason: 'x'.repeat(501) }).success).toBe(false);
+    expect(importUndoSchema.safeParse({ reason: '   ' }).success).toBe(false);
+    expect(importUndoSchema.safeParse({}).success).toBe(false);
+    expect(importUndoSchema.safeParse({ reason: 'x', deactivateItems: 'yes' }).success).toBe(false);
+    expect(importUndoSchema.safeParse({ reason: 'x', force: true }).success).toBe(false);
   });
 });

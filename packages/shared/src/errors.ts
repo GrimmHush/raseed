@@ -277,6 +277,25 @@ export const ERROR_CODES = {
   MFA_ALREADY_ENROLLED: 'MFA_ALREADY_ENROLLED',
   /** M14 (D-110): POST /users/:id/mfa/reset on oneself. HTTP 409; a user turns their own off with /me/mfa/disable. */
   CANNOT_RESET_OWN_MFA: 'CANNOT_RESET_OWN_MFA',
+  /** M15 (O1, D-121): POST /imports/:id/undo on a job that is not COMMITTED (INVALID or VALIDATED). HTTP 409. details: { id, status }. */
+  IMPORT_NOT_COMMITTED: 'IMPORT_NOT_COMMITTED',
+  /**
+   * M15 (O1, D-121): POST /imports/:id/undo, or /commit, on a job already undone (REVERSED). HTTP 409. details: { id }.
+   * Re-import the file as a new job instead.
+   */
+  IMPORT_ALREADY_REVERSED: 'IMPORT_ALREADY_REVERSED',
+  /**
+   * M15 (O1, C24, D-121): POST /imports/:id/undo more than 7 x 24 hours after the commit, or on a job committed before
+   * imports were tagged (no row carries its id). HTTP 409. details: { id, committedAt }.
+   */
+  IMPORT_UNDO_EXPIRED: 'IMPORT_UNDO_EXPIRED',
+  /**
+   * M15 (O1, C22, C23, D-121): POST /imports/:id/undo refused because something since depends on what the import wrote.
+   * HTTP 409; nothing is written. details: { id, reasons: [{ code, projectId?, itemId?, movementId?, itemCode?, assetId? }],
+   * canDeactivate? } -- every reason, not only the first. `canDeactivate: true` (an ITEMS job whose only reasons are
+   * ITEM_IN_USE): send `deactivateItems: true` to deactivate the imported items instead.
+   */
+  IMPORT_UNDO_UNSAFE: 'IMPORT_UNDO_UNSAFE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

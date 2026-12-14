@@ -18,9 +18,11 @@ import {
   IMPORT_MAX_FILE_BYTES,
   importCommitBodySchema,
   ImportKind,
+  importUndoSchema,
   importUploadBodySchema,
   Role,
   type ImportCommitBody,
+  type ImportUndoBody,
   type ImportJobDto,
   type ImportJobListItem,
   type ImportKindValue,
@@ -127,5 +129,20 @@ export class ImportsController {
     @Body(new ZodValidationPipe(importCommitBodySchema)) body: ImportCommitBody,
   ): Promise<ImportJobDto> {
     return this.imports.commit(id, body.acceptNegative ?? false, body.negativeKey);
+  }
+
+  /**
+   * O1 (D-121): undo a COMMITTED job within 7 x 24 hours, all or nothing (`ImportsService.undo`). A write: refused
+   * while read-only (D-049), on the import bucket, with the commit's transaction budget.
+   */
+  @Post(':id/undo')
+  @TenantRateLimit(IMPORT_THROTTLER)
+  @HttpCode(200)
+  @TenantTransactionTimeout(COMMIT_TX_TIMEOUT_MS)
+  undo(
+    @Param('id', idParam) id: string,
+    @Body(new ZodValidationPipe(importUndoSchema)) body: ImportUndoBody,
+  ): Promise<ImportJobDto> {
+    return this.imports.undo(id, body);
   }
 }

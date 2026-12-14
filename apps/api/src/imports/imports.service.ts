@@ -6,16 +6,20 @@ import {
   dayInZone,
   ERROR_CODES,
   IMPORT_TEMPLATES,
+  IMPORT_UNDO_WINDOW_MS,
   ImportIssueCode,
+  ImportKind,
   ImportStatus,
   type CustomFieldEntityValue,
   type ImportIssue,
   type ImportJobDto,
   type ImportJobListItem,
   type ImportKindValue,
+  type ImportUndoBody,
 } from '@raseed/shared';
 import type { AccessPayload } from '../auth/token.service';
 import { AuditService } from '../audit/audit.service';
+import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,6 +29,7 @@ import { currentTenant, type TenantContext, requireUserId } from '../tenancy/ten
 import { tenantCreate } from '../tenancy/tenant-create';
 import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-session-check';
 import { canonicalJson, sha256Hex } from './canonical-json';
+import { ImportUndoService } from './import-undo.service';
 import { ImportPipelineRegistry } from './pipeline/registry';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/types';
 import { loadWorkbook, mapSheet, sheetRowsSha256 } from './workbook/read-workbook';
@@ -179,6 +184,8 @@ export class ImportsService {
     private readonly projects: ProjectAccessService,
     private readonly customFields: CustomFieldsService,
     private readonly audit: AuditService,
+    private readonly undoer: ImportUndoService,
+    private readonly clock: Clock,
   ) {}
 
   /** The company's active custom fields a kind's template offers, as the template names them. */
@@ -391,6 +398,8 @@ export class ImportsService {
     });
     if (!job) throw DomainException.notFound('importJob');
     if (job.status === ImportStatus.COMMITTED) throw DomainException.conflict(ERROR_CODES.IMPORT_ALREADY_COMMITTED, { id });
+    // D-121: an undone job is never written again (its stamps would break the status CHECKs); re-upload the file.
+    if (job.status === ImportStatus.REVERSED) throw DomainException.conflict(ERROR_CODES.IMPORT_ALREADY_REVERSED, { id });
     if (job.status === ImportStatus.INVALID) {
       throw new DomainException(ERROR_CODES.IMPORT_HAS_ERRORS, HttpStatus.UNPROCESSABLE_ENTITY, { id });
     }
@@ -491,5 +500,55 @@ export class ImportsService {
       after: { jobId: id, kind: job.kind, projectId: job.projectId, summary },
     });
     return toDto(committed);
+  }
+
+  /**
+   * POST /imports/:id/undo (O1, C22-C24, D-121), in the request transaction, all or nothing:
+   *
+   *  1. the job row `FOR UPDATE` (a concurrent undo or commit of the same job waits, then reads its outcome);
+   *  2. REVERSED is 409 IMPORT_ALREADY_REVERSED; INVALID or VALIDATED is 409 IMPORT_NOT_COMMITTED;
+   *     `deactivateItems` on a kind other than ITEMS is 422 VALIDATION_FAILED;
+   *  3. past `committedAt + 7 x 24 h` (`Clock`, exact milliseconds: the instant itself is still inside), or with
+   *     no row carrying the job's id (committed before imports were tagged, C24), 409 IMPORT_UNDO_EXPIRED;
+   *  4. the project's scope (`assertCanAccess`);
+   *  5. the kind's reversal (`ImportUndoService`): the ledger locks, every unsafe reason, the write, and the
+   *     final-state check -- any reason is 409 IMPORT_UNDO_UNSAFE and rolls everything back;
+   *  6. the job turns REVERSED with `reversedAt`/`reversedById`; one IMPORT_REVERSED audit row
+   *     `{ jobId, kind, projectId, counts, reason, mode }`.
+   *
+   * A reversed job no longer blocks a re-import of the same data: `alreadyImported` matches COMMITTED only (C24).
+   */
+  async undo(id: string, input: ImportUndoBody): Promise<ImportJobDto> {
+    const db = this.prisma.db;
+    const locked = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "import_jobs" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    if (locked.length === 0) throw DomainException.notFound('importJob');
+    const job = await db.importJob.findFirst({ where: { id }, select: DTO_SELECT });
+    if (!job) throw DomainException.notFound('importJob');
+    if (job.status === ImportStatus.REVERSED) throw DomainException.conflict(ERROR_CODES.IMPORT_ALREADY_REVERSED, { id });
+    if (job.status !== ImportStatus.COMMITTED || job.committedAt === null) {
+      throw DomainException.conflict(ERROR_CODES.IMPORT_NOT_COMMITTED, { id, status: job.status });
+    }
+    if (input.deactivateItems !== undefined && job.kind !== ImportKind.ITEMS) throw invalidField('deactivateItems');
+
+    const now = this.clock.now();
+    const expired = () => DomainException.conflict(ERROR_CODES.IMPORT_UNDO_EXPIRED, { id, committedAt: job.committedAt!.toISOString() });
+    if (now.getTime() > job.committedAt.getTime() + IMPORT_UNDO_WINDOW_MS) throw expired();
+    const target = { id, kind: job.kind, projectId: job.projectId };
+    if (!(await this.undoer.hasTaggedRows(target))) throw expired();
+    if (job.projectId !== null) await this.projects.assertCanAccess(job.projectId);
+
+    const { counts, mode } = await this.undoer.undo(target, input);
+    const reversed = await db.importJob.update({
+      where: { id },
+      data: { status: ImportStatus.REVERSED, reversedAt: now, reversedById: requireUserId() },
+      select: DTO_SELECT,
+    });
+    await this.audit.record({
+      action: 'IMPORT_REVERSED',
+      entity: 'ImportJob',
+      entityId: id,
+      after: { jobId: id, kind: job.kind, projectId: job.projectId, counts, reason: input.reason, mode },
+    });
+    return toDto(reversed);
   }
 }

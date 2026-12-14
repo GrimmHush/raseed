@@ -39,6 +39,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'GET /imports/:id:id': 'importJob',
   'GET /imports/:id/issues.xlsx:id': 'importJob',
   'POST /imports/:id/commit:id': 'importJob',
+  'POST /imports/:id/undo:id': 'importJob',
   'PATCH /movements/:id/price:id': 'movement',
   'POST /movements/:id/void:id': 'movement',
   'POST /movements/:id/correct:id': 'movement',
@@ -104,6 +105,7 @@ const bodies = (ids: Record<string, string>): Record<string, object> => {
     },
     'POST /transfers/:id/receive': { occurredAt: anHourAgo, lines: [{ lineId: ids.transferLine, receivedQty: '1' }] },
     'POST /transfers/:id/cancel': { reason: 'tenancy probe' },
+    'POST /imports/:id/undo': { reason: 'tenancy probe' },
     'POST /edit-requests/:id/approve': {},
     'POST /edit-requests/:id/reject': {},
     'PATCH /assets/:id': { name: 'Probe' },
@@ -341,6 +343,7 @@ export const NO_BODY_IDS = new Set([
   'POST /edit-requests/:id/cancel',
   'POST /transfers/:id/cancel',
   'POST /imports/:id/commit',
+  'POST /imports/:id/undo',
 ]);
 
 /** Every path in a zod schema whose last key ends in `Id` or `Ids` (`lines[].itemId` for an array of objects). */

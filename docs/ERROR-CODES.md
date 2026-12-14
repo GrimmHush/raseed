@@ -10,7 +10,7 @@ source files under `apps/web/src` (tests excluded) that name the code (`ERROR_CO
 more than show the text (highlights a field, offers a next step, keeps or drops an offline entry, signs out), and
 also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes they fall back to.
 
-102 codes.
+106 codes.
 
 | Code | English | Arabic | Handled in |
 | --- | --- | --- | --- |
@@ -116,6 +116,10 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 | `MFA_NOT_ENROLLED` | Two-step sign-in is not set up for this account. | التحقق بخطوتين غير مُعدّ لهذا الحساب. | `components/MfaSettings.tsx`, `routes/Users.tsx` |
 | `MFA_ALREADY_ENROLLED` | Two-step sign-in is already on. Turn it off first to set up a new authenticator. | التحقق بخطوتين مفعّل بالفعل. أوقفه أولًا لإعداد تطبيق مصادقة جديد. | `components/MfaSettings.tsx` |
 | `CANNOT_RESET_OWN_MFA` | You cannot reset your own two-step sign-in. Turn it off from your account instead. | لا يمكنك إعادة تعيين التحقق بخطوتين لحسابك. أوقفه من حسابك بدلًا من ذلك. | (text only) |
+| `IMPORT_NOT_COMMITTED` | Only an import that was committed can be undone. | لا يمكن التراجع إلا عن استيراد تم اعتماده. | (text only) |
+| `IMPORT_ALREADY_REVERSED` | This import has already been undone. Upload the file again to import it. | تم التراجع عن هذا الاستيراد من قبل. ارفع الملف مرة أخرى لاستيراده. | (text only) |
+| `IMPORT_UNDO_EXPIRED` | This import can no longer be undone: undo is possible for 7 days after it was committed, and only for imports made since undo was added. | لم يعد بالإمكان التراجع عن هذا الاستيراد: التراجع متاح خلال 7 أيام من اعتماده، وللاستيرادات التي تمت بعد إضافة التراجع فقط. | (text only) |
+| `IMPORT_UNDO_UNSAFE` | This import cannot be undone because later entries depend on it. Nothing was changed. | لا يمكن التراجع عن هذا الاستيراد لأن قيودًا لاحقة تعتمد عليه. لم يتغير شيء. | `components/imports/ImportUndo.tsx` |
 
 ## Client-side keys
 

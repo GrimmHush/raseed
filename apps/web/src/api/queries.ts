@@ -39,6 +39,7 @@ import type {
   CurrencyValue,
   FieldDefinitionDto,
   ImportJobDto,
+  ImportUndoBody,
   ImportJobListItem,
   ImportKindValue,
   UpdateFieldDefinitionInput,
@@ -795,6 +796,8 @@ export function createApi(fetcher: Fetcher) {
         // Ruling T6-c: an acknowledgement carries the displayed job's negativeKey, the set it covers.
         json('POST', acceptNegative && negativeKey ? { acceptNegative: true, negativeKey } : { acceptNegative: false }),
       ),
+    /** O1 (D-121): undo a COMMITTED job within 7 days; `deactivateItems` is the ITEMS fallback IMPORT_UNDO_UNSAFE offers. */
+    undoImport: (id: string, body: ImportUndoBody) => fetcher<ImportJobDto>(`/imports/${id}/undo`, json('POST', body)),
     /** The job's rows with an Issues column; fixed, it uploads again. */
     downloadImportIssues: (id: string) => fetcher<DownloadedFile>(`/imports/${id}/issues.xlsx`),
     /** D-044: at most SYNC_BATCH_MAX queued commands; one result per command the server got to, in order. */

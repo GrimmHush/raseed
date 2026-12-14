@@ -175,6 +175,7 @@
       "ASSET_ASSIGNED": "تم تخصيص أصل",
       "ASSET_RETURNED": "تمت إعادة أصل",
       "IMPORT_COMMITTED": "تم اعتماد استيراد",
+      "IMPORT_REVERSED": "تم التراجع عن استيراد",
       "PROJECT_CREATED": "إنشاء مشروع",
       "PROJECT_UPDATED": "تعديل مشروع",
       "PROJECT_ARCHIVED": "أرشفة مشروع",

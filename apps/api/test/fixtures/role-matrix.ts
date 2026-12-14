@@ -126,6 +126,8 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /imports': tenant([SM]),
   'GET /imports/:id': tenant([SM]),
   'POST /imports/:id/commit': tenant([SM]),
+  // O1 (D-121): STORES_MANAGER only; MANAGEMENT gets 403.
+  'POST /imports/:id/undo': tenant([SM]),
   'GET /imports/:id/issues.xlsx': tenant([SM]),
   'GET /imports/templates/:kind.xlsx': tenant([SM]),
 

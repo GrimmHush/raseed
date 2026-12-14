@@ -7,6 +7,77 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-121 — Import undo: VOIDs for the ledger kinds, deletes for the catalog kinds, all or nothing within 7 days (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O1; controller rulings C22-C24; advisor addition A5). Built on `m15-checklists-11-14`
+(Task 5). Amends D-039 (job states), D-041 (what each template does) and D-043 (T4b-b, the re-import guard).
+
+**Context.** Audit-14 T-14a. The owner ruled that a STORES_MANAGER can undo a whole import within 7 days of its commit,
+only while nothing on top of it would go negative, voided with a reason and audited (O1). Task 4 (D-120's migration
+neighbour `20261215140100_m15_import_job_tags`) tagged every row an import writes with its `importJobId` and added
+`ImportStatus.REVERSED`, `reversedAt`/`reversedById` and a DELETE grant on `assets`.
+
+**Decision.**
+- **Route.** `POST /imports/:id/undo`, body `importUndoSchema` `{ reason: 1-500 characters after trimming,
+  deactivateItems?: boolean }` (strict). STORES_MANAGER only (the controller's `@Roles`); MANAGEMENT gets 403. A write
+  (refused while read-only, D-049), on the `import` bucket, with the commit's 120 s transaction (`COMMIT_TX_TIMEOUT_MS`).
+  Answers 200 with the job, now REVERSED.
+- **Order** (`ImportsService.undo`): the job row `FOR UPDATE`; REVERSED is 409 `IMPORT_ALREADY_REVERSED`; INVALID or
+  VALIDATED is 409 `IMPORT_NOT_COMMITTED` `{ id, status }`; `deactivateItems` on another kind than ITEMS is 422
+  `VALIDATION_FAILED`; `now > committedAt + 7 x 24 h` (`Clock`, exact milliseconds, D-048's rule: the instant itself is
+  still inside) is 409 `IMPORT_UNDO_EXPIRED`, and so is a job no row carries the id of (committed before the tags, C24:
+  no backfill); then the project's scope; then the kind's reversal (`ImportUndoService`); then REVERSED with
+  `reversedAt`/`reversedById` and one audit row `IMPORT_REVERSED { jobId, kind, projectId, counts, reason, mode }`,
+  `mode` one of `VOIDED`, `DELETED`, `DEACTIVATED`.
+- **MOVEMENTS and OPENING_BALANCES (C22).** The ledgers the job wrote are locked in one `ValuationService.lockLedgers`
+  call; then, under the locks, every reason is collected (never only the first). A tagged row voided or corrected since
+  is `MOVEMENT_ALREADY_VOIDED` (found by its flag and by the untagged VOID or replacement on top of it,
+  `voidsMovementId`/`replacesMovementId`); a live RETURN_FROM_SITE the job did not write naming a tagged issue is
+  `MOVEMENT_HAS_DEPENDENTS` (a return the job wrote is voided with its issue); a PENDING edit request on a tagged row is
+  `EDIT_REQUEST_PENDING`; a `MOVEMENT_PRICE_SET` audit row naming a tagged receipt is `LATE_PRICE`; an archived project
+  is `PROJECT_ARCHIVED` (a reason, not a thrown refusal; a project the caller cannot see still throws). Then one VOID
+  per live tagged row (`CorrectionsService.voidImported`: `createMany` of VOID rows and one `updateMany({ voided: true })`
+  per 500, the D-120 trigger allows false to true; the VOIDs are untagged, they are the undo's rows) and each ledger is
+  judged on its own (`assertNoNewNegatives` with the VOIDs inserted and the targets voided, D-016): every ledger left
+  with a new negative position is `INSUFFICIENT_STOCK { projectId, itemId }`. Stock transferred to another project since
+  is one of these: the TRANSFER_OUT goes negative. Any reason throws 409 `IMPORT_UNDO_UNSAFE { id, reasons }` and the
+  transaction, VOIDs included, rolls back. The VOID pairs stay on the item card.
+- **ITEMS (C23).** The tagged items are locked `FOR UPDATE` in id order (it conflicts with the ledger lock and with the
+  `FOR KEY SHARE` of any row naming an item). An item with any movement (voided ones included: movements are never
+  deleted), balance row, plan line, project item setting or transfer line is `ITEM_IN_USE { itemCode }`, refused with
+  `details.canDeactivate: true`. `deactivateItems: true` instead sets `active = false` on every tagged item (codes stay
+  taken) and deletes nothing. Otherwise the tagged items are deleted, then the tagged categories no item uses any more:
+  a category the import created that a hand-made item was put in since is kept (it is not a refusal).
+- **ASSETS (C23).** The tagged assets are locked `FOR UPDATE`; an asset ever assigned, open or returned, is
+  `ASSET_ASSIGNED { assetId }` (the assignment row keeps it); otherwise they are deleted.
+- **PLAN_LINES.** The tagged lines are deleted (archived project: `PROJECT_ARCHIVED`). Nothing references a plan line.
+- **Every delete and deactivation** filters `importJobId = job.id` and `companyId`: an undo never touches a row made
+  by hand.
+- **Re-import (amends D-043 T4b-b).** `alreadyImported` matches COMMITTED only, so an undone job no longer blocks the same
+  file. `ImportsService.commit` refuses a REVERSED job with 409 `IMPORT_ALREADY_REVERSED` (it would otherwise reach the
+  status CHECKs as a 500).
+- **Offline (A5).** A device whose reference snapshot holds an item an undo deleted gets its queued command REJECTED
+  `NOT_FOUND` at sync, and the next command applies.
+- **Web.** `ImportPreview` offers "Undo import" on a COMMITTED job to a STORES_MANAGER until `committedAt + 7 x 24 h`
+  (`canUndoImport`), with a dialog for the reason; a refusal lists its reasons once per kind (item codes listed), and
+  `canDeactivate` offers "Deactivate the imported items". The history label for REVERSED stays "Undone" / "تم التراجع عنه".
+
+**Consequences.**
+- Error codes `IMPORT_NOT_COMMITTED`, `IMPORT_ALREADY_REVERSED`, `IMPORT_UNDO_EXPIRED`, `IMPORT_UNDO_UNSAFE` (409), en and
+  ar. Audit action `IMPORT_REVERSED` in both label catalogues.
+- D-120's A3 list gains `CorrectionsService.voidImported` (`voided` to true, in bulk); its `writeVoid` remark about the
+  undo is superseded.
+- Not built from audit-14's table: "the item edited since" and "the plan line edited since" (`updatedAt > committedAt`)
+  refuse nothing; the brief's reason list is the spec.
+- A job whose rows were all removed by hand since (plan lines can be deleted one by one) reads as having no tags and is
+  `IMPORT_UNDO_EXPIRED`.
+- Tests: `imports-undo.e2e-spec.ts` (one case per kind and per reason, each asserting nothing written; the 7-day
+  boundary; a re-import; the role; two races on the ledger lock), `sync.e2e-spec.ts` (A5), `ImportPreview.test.tsx`,
+  the route inventories.
+
+---
+
 ## D-120 — A database trigger enforces the movement value rules the grants cannot (M15)
 
 **Date:** 2026-12-14

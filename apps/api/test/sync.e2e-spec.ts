@@ -2,7 +2,8 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ZodError } from 'zod';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import ExcelJS from 'exceljs';
+import { bilingualHeader, ERROR_CODES, EXAMPLE_MARKER, IMPORT_TEMPLATES, type RoleValue } from '@raseed/shared';
 import { MovementsService } from '../src/movements/movements.service';
 import { DomainException } from '../src/common/errors/domain.exception';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -157,6 +158,38 @@ describe('sync commands', () => {
     expect(again[2]!.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
     expect(await qtyOf()).toBe('6');
     expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(2);
+  });
+
+  it('a queued issue naming an item deleted by an undo is REJECTED NOT_FOUND, the next command applies (A5, D-121)', async () => {
+    // The item came from an ITEMS import, reached a storekeeper's device in the reference snapshot (D-045),
+    // and the import was undone (deleted, C23) before the device synced its queued issue.
+    const columns = IMPORT_TEMPLATES.ITEMS.columns;
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('data');
+    ws.addRow(columns.map((col) => bilingualHeader(col)));
+    ws.addRow([EXAMPLE_MARKER, ...columns.slice(1).map((col) => col.example)]);
+    const cells: Record<string, string> = { code: 'NEW-001', nameEn: 'Imported', category: 'Cement', unit: 'bag' };
+    ws.addRow(columns.map((col) => cells[col.key] ?? null));
+    const file = Buffer.from(await wb.xlsx.writeBuffer());
+    const up = await http()
+      .post('/imports')
+      .set('authorization', `Bearer ${c.sm.token}`)
+      .field('kind', 'ITEMS')
+      .attach('file', file, { filename: 'items.xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      .expect(201);
+    await post(`/imports/${up.body.id}/commit`, {}, c.sm.token).expect(200);
+    const imported = await ctx.owner.item.findFirstOrThrow({ where: { companyId: c.companyId, code: 'NEW-001' } });
+    const queued = issueCmd('1', { itemId: imported.id });
+    const next = receiptCmd('5');
+
+    await post(`/imports/${up.body.id}/undo`, { reason: 'wrong list' }, c.sm.token).expect(200);
+    expect(await ctx.owner.item.count({ where: { id: imported.id } })).toBe(0);
+
+    const results = (await sync([queued, next], c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(results.map((r) => r.status)).toEqual(['REJECTED', 'APPLIED']);
+    expect(results[0]).toMatchObject({ id: queued.id, code: ERROR_CODES.NOT_FOUND });
+    expect(await qtyOf()).toBe('5');
+    expect(await ctx.owner.movement.count({ where: { companyId: c.companyId, itemId: imported.id } })).toBe(0);
   });
 
   it('O3: a priced storekeeper RECEIPT is REJECTED PRICE_NOT_ALLOWED when storekeepers may not enter prices; the next command applies', async () => {

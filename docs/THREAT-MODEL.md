@@ -217,8 +217,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 **Assets.** The API process memory and CPU; the catalog and ledger the import writes; other tenants sharing the
 instance.
 
-**Entry points.** `POST /imports` (multipart, STORES_MANAGER), `POST /imports/:id/commit`; the template and issue
-downloads.
+**Entry points.** `POST /imports` (multipart, STORES_MANAGER), `POST /imports/:id/commit`, `POST /imports/:id/undo`
+(M15, D-121); the template and issue downloads.
 
 **Threats.**
 
@@ -230,6 +230,7 @@ downloads.
 | E | An imported row names another company's or project's row. |
 | T | Formula injection: user text written back into an issue report becomes a formula. |
 | D | One user repeats large uploads. |
+| T | An undo deletes or voids rows the import did not write, or reverses rows later entries depend on. |
 
 **Controls.**
 - **Size before parsing.** Multer `memoryStorage` with `IMPORT_MAX_FILE_BYTES` (5 MB), one file
@@ -257,6 +258,14 @@ downloads.
   app role"). The same migration grants `raseed_app` DELETE on `assets` for an asset import's undo (C23): RLS keeps it
   to the company's rows, and `asset_assignments`' foreign key keeps any asset ever assigned (`rls.e2e-spec.ts`,
   `assets.e2e-spec.ts`).
+- **Undo (O1, D-121).** STORES_MANAGER only, within 7 x 24 h of the commit, on the `import` bucket, refused while
+  read-only. Every delete, deactivation and void is filtered on `importJobId = job.id` and `companyId`
+  (`imports/import-undo.service.ts`), so a hand-made row is never touched. All or nothing in the request transaction:
+  the ledger kinds lock their ledgers first and refuse (409 `IMPORT_UNDO_UNSAFE`, every reason) a row corrected since,
+  a return naming an imported issue, an open edit request, a late price, an archived project or any new negative
+  position; the catalog kinds lock the tagged rows `FOR UPDATE` and refuse an item in use or an asset ever assigned.
+  Tests: `apps/api/test/imports-undo.e2e-spec.ts` (each refusal writes nothing; hand-made rows survive; the
+  lock-ordering race against a concurrent return, mutation-proven).
 
 **Residual risk.**
 - exceljs still builds the whole workbook in memory, from up to 50 MiB of XML; the heap cost of a worst-case sheet
