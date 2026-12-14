@@ -9,6 +9,9 @@ import { PrismaClient } from '@prisma/client';
  * - companies (createdAt DESC, id): the platform companies keyset page, (createdAt DESC, id ASC) (D-129).
  * Invoices page on number DESC through the existing unique (companyId, number), asserted too so a later change to
  * either is noticed.
+ * M16 Task 6 (migration 20261215190000_m16_legal_acceptance): the partial platform_audit_logs (company_id) index the
+ * resolve-marker lookup uses (PlatformDirectoryService.listUnappliedResolutions: action = PAYMENT_UNAPPLIED_RESOLVED
+ * and company_id = $1). SQL only: Prisma cannot model the WHERE.
  */
 describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', () => {
   let admin: PrismaClient;
@@ -33,6 +36,10 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
     ['assets_companyId_name_id_idx', 'ON public.assets USING btree ("companyId", name, id)'],
     ['companies_createdAt_id_idx', 'ON public.companies USING btree ("createdAt" DESC, id)'],
     ['invoices_companyId_number_key', 'ON public.invoices USING btree ("companyId", number)'],
+    [
+      'platform_audit_logs_company_id_unapplied_resolved_idx',
+      "ON public.platform_audit_logs USING btree (company_id) WHERE ((action)::text = 'PAYMENT_UNAPPLIED_RESOLVED'::text)",
+    ],
   ])('%s', async (name, on) => {
     expect(await indexdef(name)).toMatch(new RegExp(` INDEX "?${name}"? ${on.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
   });

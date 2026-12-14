@@ -34,6 +34,7 @@ import { hashRecoveryCode } from '../common/mfa/recovery-codes';
 import { verifyTotp } from '../common/mfa/totp';
 import { getEnv } from '../config/env';
 import { isDisposableEmail } from './disposable-email';
+import { LegalVersionsProvider } from './legal-versions';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
@@ -141,6 +142,7 @@ export class AuthService implements OnModuleDestroy {
     private readonly accountLock: AccountLockService,
     private readonly breached: BreachedPasswordRegistry,
     private readonly rateLimits: PgThrottlerStorage,
+    private readonly legal: LegalVersionsProvider,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
@@ -224,6 +226,13 @@ export class AuthService implements OnModuleDestroy {
     if (isDisposableEmail(input.email)) {
       throw new DomainException(ERROR_CODES.DISPOSABLE_EMAIL, HttpStatus.BAD_REQUEST);
     }
+    // M16-g (O2): while LEGAL_VERSIONS is set, the owner accepts exactly the current Terms and Privacy versions.
+    // About the body alone, so it is answered before the breach check and the hash, and reveals nothing. While null,
+    // acceptTerms and the versions are ignored and nothing is recorded.
+    const legal = this.legal.current();
+    if (legal && !(input.acceptTerms === true && input.termsVersion === legal.terms && input.privacyVersion === legal.privacy)) {
+      throw new DomainException(ERROR_CODES.TERMS_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
     await this.assertNotBreached(input.password);
     // Hash BEFORE the contact pre-check. A taken address returns early, so if the
     // hash came after it, response time alone (~4 ms taken vs ~25 ms free) would
@@ -300,6 +309,10 @@ export class AuthService implements OnModuleDestroy {
             // The clock's instant, as the company's: the signup owner is the company's earliest-created
             // MANAGEMENT user (see restoreTrial), and a pinned test clock must not reorder that.
             createdAt: now,
+            // M16-g: the versions accepted, at the company's createdAt. Users a manager creates later are
+            // covered by this acceptance and keep these NULL. raseed_auth's table-level INSERT on users covers
+            // the columns (20261107054430_m0_rls; checked in 20261215190000_m16_legal_acceptance).
+            ...(legal ? { termsVersion: legal.terms, privacyVersion: legal.privacy, termsAcceptedAt: now } : {}),
           },
         });
         if (verifyToken) {
@@ -346,6 +359,19 @@ export class AuthService implements OnModuleDestroy {
           },
         },
       );
+      if (legal) {
+        // M16-g: its own row so the acceptance shows by name in the audit log. Best-effort like the one above:
+        // the users columns are the record; this is its trail.
+        await this.auditAuthEvent(
+          { companyId: company.id, userId: user.id, role: Role.MANAGEMENT, homeProjectId: null, deviceId, requestId: meta.requestId, ip: meta.ip },
+          {
+            action: 'TERMS_ACCEPTED',
+            entity: 'User',
+            entityId: user.id,
+            after: { termsVersion: legal.terms, privacyVersion: legal.privacy, acceptedAt: now.toISOString() },
+          },
+        );
+      }
 
       if (verifyToken && provider) {
         this.deliver(provider, { to: input.email, ...verifyEmailEmail(user.locale, this.verifyLink(verifyToken)) }, 'email verification', user.id, meta);

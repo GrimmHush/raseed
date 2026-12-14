@@ -276,6 +276,7 @@ const en = {
     USER_RECOVERY_CODES_REGENERATED: 'Recovery codes replaced',
     EMAIL_VERIFIED: 'Email verified',
     USER_ANONYMISED: 'User anonymised',
+    TERMS_ACCEPTED: 'Terms and privacy policy accepted',
   },
 };
 
@@ -532,6 +533,7 @@ const ar: ReportLabels = {
     USER_RECOVERY_CODES_REGENERATED: 'استبدال رموز الاسترداد',
     EMAIL_VERIFIED: 'التحقق من البريد الإلكتروني',
     USER_ANONYMISED: 'إخفاء هوية مستخدم',
+    TERMS_ACCEPTED: 'قبول الشروط وسياسة الخصوصية',
   },
 };
 

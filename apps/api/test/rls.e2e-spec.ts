@@ -171,6 +171,38 @@ describe('Postgres Row Level Security', () => {
     }
   });
 
+  it('M16-g: lets raseed_auth insert the signup owner with the terms-acceptance columns (table-level INSERT, m0_rls)', async () => {
+    // Signup writes users."termsVersion", "termsAcceptedAt" and "privacyVersion" as raseed_auth once LEGAL_VERSIONS
+    // is set. Its INSERT on users is table-level (20261107054430_m0_rls), so it covers columns added later; a
+    // column-level REVOKE would break signup only when the switch is turned on, so both are checked here.
+    const privileges = await admin.$queryRaw<{ col: string; ok: boolean }[]>`
+      SELECT col, has_column_privilege('raseed_auth', 'public.users', col, 'INSERT') AS ok
+      FROM unnest(ARRAY['termsVersion', 'termsAcceptedAt', 'privacyVersion']) AS col`;
+    expect(privileges).toEqual([
+      { col: 'termsVersion', ok: true },
+      { col: 'termsAcceptedAt', ok: true },
+      { col: 'privacyVersion', ok: true },
+    ]);
+    const auth = new PrismaClient({ datasourceUrl: authUrl });
+    const companyId = randomUUID();
+    const userId = randomUUID();
+    try {
+      await auth.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt")
+                             VALUES (${companyId}::uuid, 'auth-terms-probe', 'ar', now(), now())`;
+      await auth.$executeRaw`INSERT INTO users (id, "companyId", role, name, "passwordHash", "updatedAt",
+                                                "termsVersion", "termsAcceptedAt", "privacyVersion")
+                             VALUES (${userId}::uuid, ${companyId}::uuid, 'MANAGEMENT', 'Probe', 'x', now(),
+                                     'terms-probe', now(), 'privacy-probe')`;
+      const [row] = await admin.$queryRaw<{ termsVersion: string; privacyVersion: string }[]>`
+        SELECT "termsVersion", "privacyVersion" FROM users WHERE id = ${userId}::uuid`;
+      expect(row).toEqual({ termsVersion: 'terms-probe', privacyVersion: 'privacy-probe' });
+    } finally {
+      await admin.$executeRaw`DELETE FROM users WHERE id = ${userId}::uuid`;
+      await admin.$executeRaw`DELETE FROM companies WHERE id = ${companyId}::uuid`;
+      await auth.$disconnect();
+    }
+  });
+
   it('forbids updating or deleting audit rows: the privileges are revoked', async () => {
     await expect(
       app.$transaction(async (tx) => {

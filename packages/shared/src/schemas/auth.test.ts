@@ -12,6 +12,7 @@ import {
   signupSchema,
   verifyEmailSchema,
 } from './auth';
+import { LEGAL_VERSIONS } from '../legal';
 
 const valid = {
   companyName: 'Nairobi Contractors Ltd',
@@ -182,5 +183,29 @@ describe('tenant two-step sign-in schemas (M14, D-110)', () => {
     expect(mfaDisableSchema.safeParse({ code: '000000' }).success).toBe(false);
     expect(mfaRequiredDetailsSchema.parse({ mfaToken })).toEqual({ mfaToken });
     expect(MFA_TOKEN_TTL_SECONDS).toBe(300);
+  });
+});
+
+describe('signupSchema legal acceptance (M16-g, O2)', () => {
+  it('LEGAL_VERSIONS is null until counsel publishes the documents', () => {
+    expect(LEGAL_VERSIONS).toBeNull();
+  });
+
+  it('accepts the old body unchanged, adding no key', () => {
+    expect(signupSchema.parse(valid)).toEqual(valid);
+  });
+
+  it('carries acceptTerms and the two versions when sent', () => {
+    const body = { ...valid, acceptTerms: true, termsVersion: '2027-01-01', privacyVersion: '2027-01-02' };
+    expect(signupSchema.parse(body)).toEqual(body);
+  });
+
+  it('lets acceptTerms be false, so the API answers TERMS_NOT_ACCEPTED rather than a validation error', () => {
+    expect(signupSchema.parse({ ...valid, acceptTerms: false }).acceptTerms).toBe(false);
+  });
+
+  it('bounds the versions', () => {
+    expect(signupSchema.safeParse({ ...valid, termsVersion: '' }).success).toBe(false);
+    expect(signupSchema.safeParse({ ...valid, privacyVersion: 'x'.repeat(41) }).success).toBe(false);
   });
 });
