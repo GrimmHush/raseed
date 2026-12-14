@@ -40,7 +40,10 @@ Never export or anonymise on an unverified request. One of:
 - **The person themselves (Raseed's own processing):** they write from the email address on the account. If they no
   longer have that mailbox, ask for something only the account holder knows (the company name and the phone on the
   account) **and** a confirmation from the company's managers; if neither is possible, ask the owner.
-- Never send an export to an address other than the one on the account, or to the managers who asked for it.
+- Who receives an export: for a request routed through the company (O4), the MANAGEMENT user who asked, at the address
+  on their account (the company decides what to pass to its employee); for a request about Raseed's own processing, the
+  person, at the address on their account. Never any other address. Whether a manager-requested export should instead go
+  to the employee directly is an open question for the owner.
 
 ## Access: export one person's data
 
@@ -55,8 +58,8 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
 - It finds the user in whichever company holds the address or id, and, if the same address is a platform admin, that
   admin too. What it holds (an allowlist, `scripts/privacy-user-export.ts`): the user's account fields (no password
   hash, session version or device token), whether two-step sign-in is on (no secret), the times of reset and
-  verification links (no link), the audit rows they made or that are about them (with IP and device; the old and new
-  values only on the rows about them), their offline commands, and the ids and dates of the movements, transfers, edit
+  verification links (no link), the audit rows they made or that are about them (with IP and device, except on a row another
+  user made; the old and new values only on the rows about them), their offline commands, and the ids and dates of the movements, transfers, edit
   requests, imports, asset assignments and payments they recorded.
 - Send it encrypted (a password-protected zip with the password sent another way) to the verified address, then
   delete your local copy and record the date sent in the log.

@@ -29,7 +29,8 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  *     bytes nobody holds; `sessionVersion` + 1, so every access and refresh token of the user dies;
  *   - the user's `user_mfa` row, `password_reset_tokens` and `email_verification_tokens` (which hold the address) are
  *     deleted;
- *   - a USER_ANONYMISED tenant audit row: no actor, `after: { name: <placeholder>, via: 'cli', dbRole }`, no old value.
+ *   - a USER_ANONYMISED tenant audit row: no actor, `after: { name: <placeholder>, via: 'cli' }` (as USER_MFA_RESET from
+ *     reset-tenant-mfa.ts), no old value. The database role that ran it is printed, not stored: managers read this row.
  *   No CHECK constraint on `users` needs an email or a phone (the only constraints are the primary key and two foreign
  *   keys: 20261107054027_m0_core_tenancy, 20261108130000_m1_tenant_composite_fks), so NULL is used, not a placeholder
  *   address.
@@ -113,9 +114,11 @@ export interface AnonymisePlan {
  * or throws a plain refusal.
  */
 async function check(tx: Tx, companyId: string, userId: string, flags: AnonymiseFlags, now: Date): Promise<AnonymisePlan> {
-  const user = await tx.user.findFirst({ where: { id: userId }, select: { id: true, role: true, active: true, email: true } });
+  // Every query names the company as well as relying on the setting (as tenant-delete.ts does): were the URL ever a
+  // role that bypasses RLS, the guards below would still count one company only.
+  const user = await tx.user.findFirst({ where: { companyId, id: userId }, select: { id: true, role: true, active: true, email: true } });
   if (!user) throw new Error(`refusing: no user ${userId} in company ${companyId}`);
-  if ((await tx.auditLog.count({ where: { action: USER_ANONYMISED, entity: 'User', entityId: userId } })) > 0) {
+  if ((await tx.auditLog.count({ where: { companyId, action: USER_ANONYMISED, entity: 'User', entityId: userId } })) > 0) {
     throw new Error(`refusing: user ${userId} is already anonymised`);
   }
   const company = await tx.company.findFirstOrThrow({ where: { id: companyId }, select: { signupEmailKey: true } });
@@ -132,7 +135,7 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
     );
   }
   if (user.role === Role.MANAGEMENT && user.active) {
-    const managers = await tx.user.count({ where: { role: Role.MANAGEMENT, active: true } });
+    const managers = await tx.user.count({ where: { companyId, role: Role.MANAGEMENT, active: true } });
     // No subscription row is treated as in use (fail closed).
     const live = companyStatus === null || LIVE.includes(companyStatus);
     if (managers <= 1 && (live || (companyStatus === 'READ_ONLY' && !flags.companyDeletedNext))) {
@@ -142,16 +145,16 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
       );
     }
   }
-  const earlier = await tx.auditLog.count({ where: { action: USER_ANONYMISED } });
+  const earlier = await tx.auditLog.count({ where: { companyId, action: USER_ANONYMISED } });
   return {
     companyId,
     userId,
     placeholder: placeholderName(earlier + 1),
     companyStatus,
     rows: {
-      userMfa: await tx.userMfa.count({ where: { userId } }),
-      passwordResetTokens: await tx.passwordResetToken.count({ where: { userId } }),
-      emailVerificationTokens: await tx.emailVerificationToken.count({ where: { userId } }),
+      userMfa: await tx.userMfa.count({ where: { companyId, userId } }),
+      passwordResetTokens: await tx.passwordResetToken.count({ where: { companyId, userId } }),
+      emailVerificationTokens: await tx.emailVerificationToken.count({ where: { companyId, userId } }),
     },
   };
 }
@@ -163,6 +166,8 @@ export async function planAnonymise(owner: PrismaClient, companyId: string, user
 
 export interface AnonymiseResult extends AnonymisePlan {
   auditId: string;
+  /** The database role that ran it (`current_user`): printed, not stored in the tenant's audit row. */
+  dbRole: string;
 }
 
 /** Anonymises the user in one owner transaction (see the file comment). `passwordHash` is computed by the caller. */
@@ -179,9 +184,9 @@ export async function anonymiseUser(
     if (locked.length !== 1) throw new Error(`refusing: no company ${companyId}`);
     const plan = await check(tx, companyId, userId, flags, now);
     // user_mfa before users (tenant-mfa.ts LOCK ORDER).
-    const mfa = await tx.userMfa.deleteMany({ where: { userId } });
+    const mfa = await tx.userMfa.deleteMany({ where: { companyId, userId } });
     const updated = await tx.user.updateMany({
-      where: { id: userId },
+      where: { companyId, id: userId },
       data: {
         name: plan.placeholder,
         email: null,
@@ -199,8 +204,8 @@ export async function anonymiseUser(
       },
     });
     if (updated.count !== 1) throw new Error(`refusing: the update matched ${updated.count} users, not 1; nothing was changed`);
-    const resets = await tx.passwordResetToken.deleteMany({ where: { userId } });
-    const verifications = await tx.emailVerificationToken.deleteMany({ where: { userId } });
+    const resets = await tx.passwordResetToken.deleteMany({ where: { companyId, userId } });
+    const verifications = await tx.emailVerificationToken.deleteMany({ where: { companyId, userId } });
     const [who] = await tx.$queryRaw<{ role: string }[]>`SELECT current_user AS role`;
     const audit = await tx.auditLog.create({
       data: {
@@ -209,7 +214,7 @@ export async function anonymiseUser(
         action: USER_ANONYMISED,
         entity: 'User',
         entityId: userId,
-        after: { name: plan.placeholder, via: 'cli', dbRole: who!.role },
+        after: { name: plan.placeholder, via: 'cli' },
       },
       select: { id: true },
     });
@@ -217,6 +222,7 @@ export async function anonymiseUser(
       ...plan,
       rows: { userMfa: mfa.count, passwordResetTokens: resets.count, emailVerificationTokens: verifications.count },
       auditId: audit.id,
+      dbRole: who!.role,
     };
   });
 }
@@ -258,7 +264,7 @@ async function main(): Promise<void> {
     // for the transaction.
     const passwordHash = await new PasswordService().hash(randomBytes(32).toString('base64url'));
     const done = await anonymiseUser(owner, found.companyId, userId, flags, passwordHash, new Date());
-    console.log(`${formatPlan(done, true)}\naudit USER_ANONYMISED ${done.auditId}`);
+    console.log(`${formatPlan(done, true)}\naudit USER_ANONYMISED ${done.auditId} (database role ${done.dbRole})`);
   } finally {
     await owner.$disconnect();
   }

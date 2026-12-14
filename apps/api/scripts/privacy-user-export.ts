@@ -30,8 +30,9 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
  *   - `user_mfa`: the enabled-at time only, never the secret, the pending secret or the recovery-code hashes;
  *   - reset and verification links: created, expires and used times only, never `tokenHash`;
  *   - `audit_logs` where the user acted or the row is about the user (entity 'User', entityId = the user), with ip and
- *     deviceId. `before` and `after` are included only on the rows ABOUT the user: on a row where the user acted on
- *     something else they describe that thing, which can be another person (USER_CREATED carries the new user's name);
+ *     deviceId, except on a row another user made (a manager's change to this user: the ip and device are the manager's).
+ *     `before` and `after` are included only on the rows ABOUT the user: on a row where the user acted on something
+ *     else they describe that thing, which can be another person (USER_CREATED carries the new user's name);
  *   - `sync_commands` of the user (device id, type, time);
  *   - the ids and dates of what they created or decided: movements, transfers, edit requests, imports, asset
  *     assignments, payments recorded;
@@ -124,9 +125,12 @@ async function tenantUserData(db: TenantDb, userId: string) {
     select: { id: true, at: true, action: true, entity: true, entityId: true, actorId: true, ip: true, deviceId: true, before: true, after: true },
     orderBy: [{ at: 'asc' }, { id: 'asc' }],
   });
-  const auditLogs = audit.map(({ before, after, ...row }) => {
+  const auditLogs = audit.map(({ before, after, ip, deviceId, ...row }) => {
     const aboutUser = row.entity === 'User' && row.entityId === userId;
-    return { ...row, actedByUser: row.actorId === userId, ...(aboutUser ? { before, after } : {}) };
+    // Another user's action on this user (a manager's USER_UPDATED): the ip and device are that user's, not this one's.
+    // A row with no actor (a failed sign-in on this account, a system action) keeps them.
+    const byOther = row.actorId !== null && row.actorId !== userId;
+    return { ...row, actedByUser: row.actorId === userId, ...(byOther ? {} : { ip, deviceId }), ...(aboutUser ? { before, after } : {}) };
   });
 
   const syncCommands = await db.syncCommand.findMany({
