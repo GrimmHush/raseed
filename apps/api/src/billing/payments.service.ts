@@ -55,7 +55,14 @@ export function attemptNumber(providerRef: string): number {
   return match ? Number(match[1]) : 0;
 }
 
-/** A refusal that means nothing was started at the provider: the only initiate failures that release the hold. */
+/**
+ * A refusal that means nothing was started at the provider: the only initiate failures that release the hold.
+ * PAYMENT_REQUEST_DECLINED is the provider refusing to start it (Paystack: a 4xx other than 401, 403 and 429,
+ * `status: false`, a `failed` charge, or a step this app does not support); VALIDATION_FAILED is the phone refused
+ * before any call. Everything else, above all a 503 PAYMENT_PROVIDER_UNAVAILABLE (a timeout, a transport error, a 5xx,
+ * a 429, our key refused), is an UNKNOWN outcome:
+ * Paystack may already have sent the M-Pesa prompt, so the hold stands and verify or the webhook learns the truth.
+ */
 function isDefiniteRefusal(error: unknown): boolean {
   return (
     error instanceof DomainException &&
@@ -115,7 +122,7 @@ export class PaymentsService {
    *   1. the session check, the M-Pesa phone check and the country rule (MPESA for a company whose `country` is set
    *      and is not KE: 422 PAYMENT_METHOD_UNAVAILABLE), all before the company lock;
    *   2. the company lock, the invoice lookup (404) and INVOICE_NOT_PAYABLE (409);
-   *   3. the hold, per COMPANY (fix round 1 ruling): any attempt of the company, for any invoice, younger than
+   *   3. the hold, per COMPANY (fix round 1 ruling): any attempt of the company, for any still-OPEN invoice, younger than
    *      PAYMENT_HOLD_MS (180 s, Paystack's M-Pesa approval window) with no outcome row is 409 PAYMENT_IN_PROGRESS
    *      { retryAfterSeconds } (from the newest such attempt). Under the company lock, so two parallel pays write one
    *      attempt, and a renewal and an add-on quote cannot both send a prompt;
@@ -146,7 +153,9 @@ export class PaymentsService {
 
       const now = this.clock.now();
       const held = await db.paymentAttempt.findFirst({
-        where: { createdAt: { gt: new Date(now.getTime() - PAYMENT_HOLD_MS) }, outcomes: { none: {} } },
+        // Only an attempt on a still-OPEN invoice holds (T7 minor): one on an invoice paid or voided since (a superseding
+        // quote, a manual payment) can no longer charge anything, so it must not keep the company waiting.
+        where: { createdAt: { gt: new Date(now.getTime() - PAYMENT_HOLD_MS) }, outcomes: { none: {} }, invoice: { status: 'OPEN' } },
         orderBy: [{ createdAt: 'desc' }],
         select: { createdAt: true },
       });

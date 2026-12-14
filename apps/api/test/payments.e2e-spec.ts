@@ -205,6 +205,19 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       expect((await pay(a.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
     });
 
+    it.each(['VOID', 'PAID'] as const)('an attempt on an invoice that is no longer OPEN (%s) holds nothing (T7 minor)', async (status) => {
+      const a = await checkout();
+      const b = await secondInvoice(a);
+      await pay(a.id, mpesa).expect(200);
+      ctx.clock.advance(60_000);
+      // A was voided (superseded) or paid by another path, with no outcome row on its attempt.
+      await ctx.owner.invoice.update({ where: { id: a.id }, data: { status, ...(status === 'VOID' ? { voidedAt: ctx.clock.now() } : { paidAt: ctx.clock.now() }) } });
+      expect(await ctx.owner.paymentAttemptOutcome.count({ where: { companyId } })).toBe(0);
+      await pay(b.id, mpesa).expect(200);
+      // B's own attempt holds as before.
+      expect((await pay(b.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+    });
+
     it('two parallel pays: one attempt, one PAYMENT_IN_PROGRESS', async () => {
       const inv = await checkout();
       const results = await raceOnCompanyLock({
