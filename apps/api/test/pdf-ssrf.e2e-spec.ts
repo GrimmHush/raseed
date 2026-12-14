@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { chromium, type Browser } from 'playwright-core';
 import { BrowserLauncher, BrowserPool, PdfLimits } from '../src/reports/pdf/browser-pool';
+import { FONT_STACK, fontFaceCss } from '../src/reports/pdf/fonts';
 import { renderReportHtml } from '../src/reports/pdf/report.template';
 
 /**
@@ -98,6 +99,8 @@ interface Variant {
   html: (token: string) => string;
   /** The control needs JavaScript on to see it (the pool's context has it off). */
   needsJs?: boolean;
+  /** Suffixes of the separate requests the variant makes (default: one, the token itself); the control checks each. */
+  parts?: string[];
 }
 
 const local = (port: number, token: string, ext = '') => `http://127.0.0.1:${port}/${token}${ext}`;
@@ -125,9 +128,9 @@ const variants = (port: number): Variant[] => [
   { name: '<script> XMLHttpRequest', html: (t) => `<script>var x=new XMLHttpRequest();x.open("GET","${METADATA}/${t}");x.send()</script>`, needsJs: true },
   // The seam between the two guards: the route lets a data: document through, so a request nested in one
   // must still be stopped (the img by the route, the prefetch by offline).
-  { name: 'img + prefetch inside <iframe src=data:>', html: (t) => `<iframe src="data:text/html,${encodeURIComponent(nested(t))}"></iframe>` },
-  { name: 'img + prefetch inside <iframe srcdoc>', html: (t) => `<iframe srcdoc="${nested(t).replace(/"/g, '&quot;')}"></iframe>` },
-  { name: 'img + prefetch inside <object data=data:>', html: (t) => `<object type="text/html" data="data:text/html,${encodeURIComponent(nested(t))}"></object>` },
+  { name: 'img + prefetch inside <iframe src=data:>', parts: ['-img', '-prefetch'], html: (t) => `<iframe src="data:text/html,${encodeURIComponent(nested(t))}"></iframe>` },
+  { name: 'img + prefetch inside <iframe srcdoc>', parts: ['-img', '-prefetch'], html: (t) => `<iframe srcdoc="${nested(t).replace(/"/g, '&quot;')}"></iframe>` },
+  { name: 'img + prefetch inside <object data=data:>', parts: ['-img', '-prefetch'], html: (t) => `<object type="text/html" data="data:text/html,${encodeURIComponent(nested(t))}"></object>` },
   { name: 'prefetch inside <iframe srcdoc>', html: (t) => `<iframe srcdoc="${`<link rel=prefetch href=${METADATA}/${t}>`.replace(/"/g, '&quot;')}"></iframe>` },
 ];
 
@@ -179,7 +182,7 @@ describe('PDF rendering in real Chromium sends no request (audit-10 items 9, 44)
     for (const v of variants(listener.port)) {
       const token = `control-${v.name.replace(/[^a-z0-9]+/gi, '-')}-${Date.now()}`;
       await renderUnguarded(page(v.html(token)), Boolean(v.needsJs));
-      if (!listener.saw(token)) silent.push(v.name);
+      for (const part of v.parts ?? ['']) if (!listener.saw(`${token}${part}`)) silent.push(`${v.name}${part}`);
     }
     // The metadata address reached the tap as a proxied absolute URL: the tap sees every host.
     expect(listener.hits.some((h) => h.url.startsWith(`${METADATA}/`))).toBe(true);
@@ -219,5 +222,15 @@ describe('PDF rendering in real Chromium sends no request (audit-10 items 9, 44)
     await settle();
     expect(listener.hits).toEqual([]);
     expect(listener.connections).toBe(0);
+  }, 60_000);
+
+  // The guards must not cost the bundled font: it is a data: URL, which neither offline nor the route may drop.
+  // A fallback system font would still print, so the embedded font's name is what is checked.
+  it('the bundled Arabic font is still embedded in the PDF (offline and routed)', async () => {
+    const pdf = await pool.render(
+      page(`<style>${fontFaceCss()} body { font-family: ${FONT_STACK}; }</style><p>بلاط أرضي 123</p>`),
+      { landscape: false, companyId: 'ssrf-a' },
+    );
+    expect(pdf.toString('latin1')).toMatch(/\/BaseFont\s*\/[A-Z]{6}\+IBMPlexSansArabic/);
   }, 60_000);
 });
