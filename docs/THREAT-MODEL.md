@@ -195,7 +195,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 - **Amount.** A payment that does not cover the invoice's current price is recorded `UNAPPLIED` with a
   `PAYMENT_UNAPPLIED` audit row, not applied (`applyPayment`, D-050).
 - **Fake provider fenced.** `billing/payment-webhook.controller.ts:FakeProviderOnly` answers 404 unless the provider is
-  fake; production refuses to boot with the fake provider (`config/env.ts:productionProblems`, D-058).
+  fake; the API refuses to boot with the fake provider unless `NODE_ENV` is `development` or `test`
+  (`config/env.ts:parseEnv`, D-052).
 - **Logs** carry provider, event id, reference and outcome, never the body or the key.
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
@@ -206,7 +207,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 - Paystack's newer `Paystack-Signature` scheme (timestamped, per-endpoint secret) is not used; the documented
   `x-paystack-signature` has no timestamp, so replay protection rests on the event-id idempotency (D-052).
 - The same key signs outbound calls and webhooks; rotation is `docs/runbooks/credential-rotation.md` "Paystack".
-- Webhooks are not rate limited (public, skipped by the tenant buckets, D-111); a signature failure costs one HMAC.
+- Webhooks are never rate limited, on purpose (`billing/payment-webhook.controller.ts` `@SkipThrottle`, D-111: a
+  refused webhook would be retried or lost); a signature failure costs one HMAC.
 
 ---
 
