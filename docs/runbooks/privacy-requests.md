@@ -1,0 +1,119 @@
+# Runbook: privacy requests (access, correction, erasure)
+
+Owner: the platform operator. Added in M16 Task 4 (audit-15 L24, L25; owner ruling O4). The CLIs are
+`privacy:user-export` and `privacy:anonymise-user` (`apps/api/scripts/`).
+
+> **Deadlines are [counsel].** How long Raseed has to answer each kind of request, whether it can be extended, and
+> which law applies to which tenant (Kenya's Data Protection Act, Egypt's, Turkey's KVKK, the GDPR for EU residents)
+> are open questions for counsel. Until counsel answers, aim to answer **within 30 days of a verified request** and
+> record the dates in the request log. Do not quote a statutory deadline to a requester until counsel has given one.
+
+## Who decides (O4: tenant first)
+
+A tenant's users are the tenant's staff: Raseed processes their data **for the company**. So:
+
+1. **A request from a company user goes to the company's managers first.** Reply to the person that their company
+   (the employer) handles it, and copy the company's MANAGEMENT users. Most corrections the managers can make
+   themselves in Users (name, role, project, language, active; email and phone once M16 Task 5 ships).
+2. **Raseed assists when the managers ask**, in writing, from a MANAGEMENT user's address on record: an export of one
+   user's data, or the anonymisation of one user. Raseed does not act on a user's own request against the company's
+   wishes without counsel's advice.
+3. **A request about Raseed's own processing** (a signup owner about their account and billing, a platform admin, a
+   visitor, someone emailed by Raseed) is Raseed's to decide, after the identity check.
+4. **Anything else** (a request for another person's data, a law-enforcement request, a dispute between a company and
+   its user): stop and ask the owner; the owner asks counsel.
+
+## Intake
+
+- Requests arrive at **`info@raseedstock.com`** (the ImprovMX alias that forwards to the owner's mailbox;
+  `docs/DEPLOY-RAILWAY.md`). A request sent elsewhere (WhatsApp, `security@`, a support thread) is moved there: reply
+  asking the person to write to `info@` from the address on their account.
+- On the day it arrives, add a row to the request log (below) with status `received`, and acknowledge it.
+
+## Identity check
+
+Never export or anonymise on an unverified request. One of:
+
+- **Through the company (the usual path):** the request comes from, or is confirmed by, a MANAGEMENT user of that
+  company, writing from the email address on their account (check it: `privacy:user-export <their address>` must show a
+  MANAGEMENT user of that company). The manager confirms which user it is about.
+- **The person themselves (Raseed's own processing):** they write from the email address on the account. If they no
+  longer have that mailbox, ask for something only the account holder knows (the company name and the phone on the
+  account) **and** a confirmation from the company's managers; if neither is possible, ask the owner.
+- Never send an export to an address other than the one on the account, or to the managers who asked for it.
+
+## Access: export one person's data
+
+```bash
+railway ssh --service api -- node dist/scripts/privacy-user-export.js <email|userId> > export-<date>.json
+```
+
+Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|userId> > export.json`.
+
+- The JSON goes to stdout and everything else to stderr: nothing is written in the container (M16-c), so redirect it to
+  a file **on your machine**. Check it parses before sending: `jq . export-<date>.json > /dev/null`.
+- It finds the user in whichever company holds the address or id, and, if the same address is a platform admin, that
+  admin too. What it holds (an allowlist, `scripts/privacy-user-export.ts`): the user's account fields (no password
+  hash, session version or device token), whether two-step sign-in is on (no secret), the times of reset and
+  verification links (no link), the audit rows they made or that are about them (with IP and device; the old and new
+  values only on the rows about them), their offline commands, and the ids and dates of the movements, transfers, edit
+  requests, imports, asset assignments and payments they recorded.
+- Send it encrypted (a password-protected zip with the password sent another way) to the verified address, then
+  delete your local copy and record the date sent in the log.
+- A company-wide export (all of a company's data) is a different thing: the one export the platform console serves to
+  a CANCELLED company (D-053).
+
+## Correction
+
+- Name, role, project, language and active: the company's managers do it in Users. Email and phone: M16 Task 5 (until
+  it ships, a wrong address is corrected by the owner in SQL, recorded in the log).
+- A platform admin's own details: `docs/runbooks/platform-mfa.md` and the admin CLIs.
+
+## Erasure: anonymise one user
+
+A user is never deleted: movements, transfers, edit requests, imports, asset assignments, payments and offline commands
+point at them, and the audit trail keeps their id (O4). Erasure replaces what identifies the person.
+
+```bash
+railway ssh --service api -- node dist/scripts/privacy-anonymise-user.js <userId>            # dry run: the checks and the plan
+railway ssh --service api -- node dist/scripts/privacy-anonymise-user.js <userId> --execute  # does it
+```
+
+Find the user id with an export by email (`tenantUser.user.id`); the managers confirm it is the right person.
+
+What `--execute` does, in one transaction (`scripts/privacy-anonymise-user.ts`):
+- the name becomes `Former user #<n>` (n counts the company's earlier anonymisations: #1, #2, …); email, phone, the
+  last sign-in details, the active device and the email-verified date are cleared; the user is deactivated (the seat
+  is freed); two-step sign-in is removed; the password is replaced by one nobody knows; every session ends;
+- the user's authenticator row, password-reset links and email-verification links are deleted;
+- a `USER_ANONYMISED` row goes into the company's audit log (no actor, no old value).
+
+The company's reports, item cards and audit log keep working and show `Former user #<n>` where the name was.
+
+It refuses, changing nothing:
+- a user already anonymised;
+- the **last active manager** of a company in use (trial, active or grace): the company must name another manager first.
+  For a READ_ONLY company, only with `--company-deleted-next`;
+- the **signup owner** (their address is also the company's trial-abuse key, `signupEmailKey`, D-095, which goes only
+  with the company) unless `--company-deleted-next`: pass it only when the company itself is deleted next
+  (`docs/runbooks/tenant-deletion.md`; that deletion still needs its own retention rule and the owner's go).
+
+What it does not erase (tell the requester):
+- **Earlier audit rows keep the old values they recorded** (for example "user created: <name>"). Rewriting the audit
+  trail is not done pending counsel (audit-15 owner question 6: legal-obligation or legitimate-interest grounds).
+- Free text other users typed (a supervisor's name on a movement, an asset handed to a named person, an import file's
+  rows) is the company's data; the managers edit it where the product allows.
+- Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs and Sentry (by
+  plan), Resend and Paystack (by their policies), and the app on the person's own phone (at the next sign-out).
+- A signup owner who later changed their address: the company's `signupEmailKey` still holds the signup address and
+  is not detected as theirs; it goes only with the company.
+
+## Request log
+
+Kept by the owner outside the database (the same place as the deletion register), one row per request. No copy of the
+export or of identity documents goes in it.
+
+| Received | Channel | Requester (as written) | Company | Kind (access, correction, erasure, other) | Routed to managers on | Identity checked (how, by whom) | Decision (who) | Done on | Command run (ids only) | Answered on | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+
+Statuses in order: received, acknowledged, routed, verified, done or refused (with the reason), answered.

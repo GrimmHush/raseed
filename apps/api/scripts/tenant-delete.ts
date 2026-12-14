@@ -189,7 +189,7 @@ export function formatEligibleList(rows: ListedCompany[]): string {
 
 // ---------------------------------------------------------------------------------------------------- per company
 
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 
 /** Every TENANT_MODELS table with the column that holds its company, read from the Prisma schema. */
 export function tenantTables(): { model: string; table: string; column: string }[] {
@@ -211,7 +211,7 @@ export function ownerClient(url: string = getEnv().MIGRATION_DATABASE_URL): Pris
 const TX_TIMEOUT_MS = 10 * 60_000;
 
 /** Runs `fn` in one owner transaction scoped to `companyId` (M16-e). */
-async function inCompany<T>(owner: PrismaClient, companyId: string, readOnly: boolean, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export async function inCompany<T>(owner: PrismaClient, companyId: string, readOnly: boolean, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return owner.$transaction(
     async (tx) => {
       if (readOnly) await tx.$executeRaw`SET TRANSACTION READ ONLY`;

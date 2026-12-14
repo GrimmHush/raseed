@@ -208,7 +208,8 @@
       "USER_MFA_FAILED": "Sign-in code refused",
       "USER_RECOVERY_CODE_USED": "Recovery code used",
       "USER_RECOVERY_CODES_REGENERATED": "Recovery codes replaced",
-      "EMAIL_VERIFIED": "Email verified"
+      "EMAIL_VERIFIED": "Email verified",
+      "USER_ANONYMISED": "User anonymised"
     },
     "emptyAll": "Changes to items, movements, users and settings are recorded here as they happen.",
     "emptyFiltered": "Change or clear the filters to see more.",
