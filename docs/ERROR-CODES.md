@@ -11,7 +11,8 @@ more than show the text (highlights a field, offers a next step, keeps or drops 
 also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes they fall back to.
 
 "Status" is the HTTP status the API answers the code with (`ERROR_HTTP_STATUS`, D-127): validation is 422 (400 for a
-body that is not JSON); a business rule is 409 for a state or limit conflict, 403 for a permission-like rule, 422 for
+body that is not JSON, 415 for one in an unreadable charset or encoding); a business rule is 409 for a state or limit
+conflict, 403 for a permission-like rule, 422 for
 input acceptable in shape but refused. "(not a response code)" marks a code that only appears inside a 200 (a sync
 result), as a validation message, or on the client.
 
@@ -19,7 +20,7 @@ result), as a validation message, or on the client.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
-| `VALIDATION_FAILED` | 400, 422 | Please check the highlighted fields. | يرجى التحقق من الحقول المحددة. | `auth/formErrors.ts`, `components/CategoryPanel.tsx`, `routes/CompanySettings.tsx`, `routes/CustomFieldsSettings.tsx`, `routes/ItemForm.tsx`, `routes/TransferDetail.tsx` |
+| `VALIDATION_FAILED` | 400, 415, 422 | Please check the highlighted fields. | يرجى التحقق من الحقول المحددة. | `auth/formErrors.ts`, `components/CategoryPanel.tsx`, `routes/CompanySettings.tsx`, `routes/CustomFieldsSettings.tsx`, `routes/ItemForm.tsx`, `routes/TransferDetail.tsx` |
 | `NOT_FOUND` | 404 | That record was not found. | لم يتم العثور على السجل. | (text only) |
 | `UNAUTHENTICATED` | 401 | Please log in to continue. | يرجى تسجيل الدخول للمتابعة. | `auth/AuthProvider.tsx`, `offline/OfflineProvider.tsx`, `offline/sync.ts`, `platform/platformClient.ts`, `routes/MovementEntry.tsx` |
 | `FORBIDDEN` | 403 | You do not have permission to do that. | ليست لديك صلاحية للقيام بذلك. | (text only) |

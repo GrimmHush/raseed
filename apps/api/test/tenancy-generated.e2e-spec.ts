@@ -549,6 +549,7 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
    */
   it("cross-tenant: B's id and a random uuid get the same (status, code) on every tenant :id route", async () => {
     const differ: string[] = [];
+    const notRefused: string[] = [];
     const ownBodies = bodies(a.ids);
     let compared = 0;
     for (const route of byIdRoutes()) {
@@ -569,8 +570,12 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
       if (foreign.status !== unknown.status || foreign.code !== unknown.code) {
         differ.push(`${route.key}: B's id -> ${foreign.status} ${foreign.code}, a random uuid -> ${unknown.status} ${unknown.code}`);
       }
+      // Not vacuous: both sends reached the row lookup and were refused there (a body refused before it, the same for
+      // both, would make any lookup look oracle-free).
+      if (![403, 404].includes(foreign.status)) notRefused.push(`${route.key} ${JSON.stringify(body ?? null)} -> ${foreign.status} ${foreign.code}`);
     }
     expect(differ).toEqual([]);
+    expect(notRefused).toEqual([]);
     expect(compared).toBeGreaterThan(30);
     expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
   });

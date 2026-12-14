@@ -111,4 +111,15 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ requestId: expect.any(String), code: 'VALIDATION_FAILED' });
   });
+
+  // M15 (D-127): body-parser's 415s reach the filter's http-errors branch, which keeps the status. Recorded in
+  // ERROR_HTTP_STATUS as VALIDATION_FAILED [400, 415, 422]; the error contract checks the body and the pair.
+  it.each([
+    ['an unreadable charset', { 'content-type': 'application/json; charset=iso-8859-1' }],
+    ['an unknown Content-Encoding', { 'content-type': 'application/json', 'content-encoding': 'br-x' }],
+  ])('a body in %s is 415 VALIDATION_FAILED, not 500', async (_name, headers) => {
+    const res = await request(app.getHttpServer()).post('/auth/login').set(headers).send('{"identifier":"a"}');
+    expect(res.status).toBe(415);
+    expect(res.body).toEqual({ requestId: expect.any(String), code: 'VALIDATION_FAILED' });
+  });
 });

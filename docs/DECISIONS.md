@@ -33,8 +33,8 @@ answers 403 for a row that exists elsewhere and 404 for one that does not (an ex
   ("Reference: 3f2a9c1e", the id isolated in Arabic), and reports an INTERNAL answer once, at `apiFetch`, with
   `reportError(err, { requestId })` (a gateway 502/503/504 is not reported: it is the same doubt as being offline).
   Additive: no `CLIENT_LEVEL` bump.
-- **C10 — the status rule, written down, nothing re-mapped.** Validation is 422 (400 only for a body that is not
-  JSON). A business rule is 409 when it is a state or limit conflict, 403 when it is a permission-like rule
+- **C10 — the status rule, written down, nothing re-mapped.** Validation is 422 (400 for a body that is not JSON,
+  415 for one in a charset or content-encoding the parser cannot read). A business rule is 409 when it is a state or limit conflict, 403 when it is a permission-like rule
   (back-dating, the edit window, read-only), and 422 when the input is acceptable in shape but refused (imports, a
   declined payment). Existing codes keep the statuses they have, even where the rule would choose otherwise: the
   offline outbox's batch-halving and session rules key on statuses (D-046), and moving a code changes no screen.
@@ -43,6 +43,9 @@ answers 403 for a row that exists elsewhere and 404 for one that does not (an ex
   CONTACT_REQUIRED and EMAIL_REQUIRED, zod messages; TRANSFER_SAME_PROJECT, refused by the schema as
   VALIDATION_FAILED). `docs/ERROR-CODES.md` gains a generated Status column. A new code adds its line (the Record
   type refuses a missing one).
+- **Found while building it:** body-parser answers an unreadable charset or `Content-Encoding` 415, which the filter
+  renders VALIDATION_FAILED (its http-errors branch keeps the status). The e2e contract flagged it once probed; it is
+  recorded as `VALIDATION_FAILED: [400, 415, 422]`, not re-mapped (`http-security.e2e-spec.ts` pins it).
 - **C13 — no existence oracle.** For every tenant route whose path names a row, another company's id and a uuid
   nobody holds must get the same `(status, code)`.
 

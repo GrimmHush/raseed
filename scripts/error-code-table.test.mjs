@@ -77,6 +77,6 @@ test('refuses a status map missing a code, naming an unknown one, or absent', ()
 test("the generated doc carries each code's status", async () => {
   const doc = await buildDoc();
   assert.match(doc, /^\| `SEAT_LIMIT` \| 409 \|/m);
-  assert.match(doc, /^\| `VALIDATION_FAILED` \| 400, 422 \|/m);
+  assert.match(doc, /^\| `VALIDATION_FAILED` \| 400, 415, 422 \|/m);
   assert.match(doc, /^\| `SYNC_STUCK` \| \(not a response code\) \|/m);
 });

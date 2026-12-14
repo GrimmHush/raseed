@@ -143,7 +143,9 @@ describe('ERROR_HTTP_STATUS against the source (C10, D-127)', () => {
   it("every status the filter maps a non-domain exception to is in ERROR_HTTP_STATUS", () => {
     const filterPairs = Object.entries(HTTP_STATUS_TO_CODE).map(([status, code]) => ({ code: code!, status: Number(status), at: 'HTTP_STATUS_TO_CODE' }));
     expect(filterPairs.length).toBeGreaterThan(5);
-    // And the filter's literal answers: a body past its parser limit, and anything unexpected.
+    // And the filter's literal answers: a body past its parser limit, and anything unexpected; and body-parser's 415 (an
+    // unreadable charset or Content-Encoding), which the http-errors branch keeps as VALIDATION_FAILED.
+    filterPairs.push({ code: ERROR_CODES.VALIDATION_FAILED, status: 415, at: 'filter (http-errors 415)' });
     filterPairs.push({ code: ERROR_CODES.REQUEST_TOO_LARGE, status: 413, at: 'filter' }, { code: ERROR_CODES.INTERNAL, status: 500, at: 'filter' });
     expect(missingFromMap(filterPairs)).toEqual([]);
   });
