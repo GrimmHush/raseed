@@ -439,3 +439,48 @@ single active device binding (`sessionVersion`, `activeDeviceId`); reset links; 
 - No CAPTCHA on signup (Ruling M11-b, D-090); one trial per mailbox and email verification are the controls.
 - The private network hops (web to API, API to Postgres) are plain inside Railway's network; the API does not require
   `sslmode` (audit-10 item 23; production URLs not inspected).
+
+## 8. Plan prices (effective-dated price list)
+
+**Assets.** `plan_prices` (D-117): the price every quote, payment check and the public price list reads; the 30-day
+notice a price rise owes each existing customer (`billing_notices.sentAt`); open invoices honoured at their quoted
+price.
+
+**Entry points.** Inserts by `raseed_platform` (the `billing:set-price` CLI, Task 2); the owner connection (seed,
+migrations, the runbook's SQL to cancel a scheduled rise, P-e); reads by `raseed_app` (`PlanPricesService`) and the
+public `GET /public/plans`.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| T | A price row is rewritten or deleted after customers were quoted or notified at it. |
+| T | A deploy puts the code's prices back over the database's (the old upsert seed). |
+| T | A rise reaches a customer without 30 days' notice: a failed sweep, or a lower row scheduled after an unnoticed rise. |
+| E | The app or pre-auth role writes the price list. |
+| R | A price change cannot be traced to who made it. |
+
+**Controls.**
+- **Grants.** `raseed_platform` holds SELECT and INSERT on `plan_prices` and nothing else on it; `raseed_app` SELECT;
+  `raseed_auth` nothing (migration `20261215100000_m15_plan_prices`, its ACL-asserting DO-block). Tests:
+  `apps/api/test/platform-role.e2e-spec.ts` "reads and inserts plan_prices … but never updates or deletes" and the
+  ten-table catalog list; `apps/api/test/rls.e2e-spec.ts` "plan_prices has no RLS" (the app role's UPDATE and DELETE are
+  refused).
+- **Create-only seed.** `prisma/seed.ts:seedPlans` never updates (`apps/api/test/seed.e2e-spec.ts` "a re-seed leaves a
+  CLI price row and the plans row untouched").
+- **Notice cannot be shortened.** `billing/pricing.ts:resolvePriceDetailed` and `companyEffectiveFrom`: a rise judged
+  against what the company pays reaches an existing company only from `max(effectiveFrom, sentAt + 30 d)`, and never
+  without a sent notice (`pricing.test.ts`). `raseed_platform` holds nothing on `billing_notices`, so the CLI cannot
+  mark a notice sent.
+- **Quotes honoured.** `billing/billing.service.ts:subscriptionRequired` and `addOnPrices` (`billing.e2e-spec.ts`
+  "effective-dated prices").
+- **Traceability.** `plan_prices.createdBy` (`cli:<email>`); the CLI's platform audit row `PLAN_PRICE_SCHEDULED` (Task 2).
+
+**Residual risk.**
+- Whoever holds the owner URL can rewrite or delete price rows (by design: the runbook cancels a scheduled rise that
+  way, P-e). A cancelled row's notices lose their `planPriceId` (ON DELETE SET NULL).
+- The CLI runs on the operator's machine with the platform URL. A stolen platform URL can insert price rows directly,
+  bypassing the CLI's checks: a decrease applies at once, and a rise still needs each existing company's sent notice,
+  but the row's `createdAt` is caller-supplied, so a back-dated `createdAt` would make companies created since then
+  pay the rise at its `effectiveFrom` without notice. The platform audit trail does not see a raw insert.
+- A notice with zero recipients counts as sent (P-g, owner to confirm).

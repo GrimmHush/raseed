@@ -65,8 +65,8 @@ export async function createTestApp(
   const owner = new PrismaClient({ datasourceUrl: process.env.ADMIN_DATABASE_URL });
 
   // Plans are the platform price list, not tenant data: resetDb leaves them
-  // alone, and signup's subscription row has a foreign key into them. Upsert is
-  // idempotent, so a fresh test database needs no separate seed step.
+  // alone, and signup's subscription row has a foreign key into them. The seed is
+  // create-only (D-117), so a fresh test database needs no separate seed step.
   await seedPlans(owner);
 
   return {

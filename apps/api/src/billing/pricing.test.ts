@@ -210,6 +210,37 @@ describe('effective-dated prices (M15, O5, A4, D-117)', () => {
     expect(companyEffectiveFrom(baseline, null, existing, null)).toEqual(EPOCH);
   });
 
+  describe('a raise is judged against what the company pays, not the plan predecessor (fix round 1)', () => {
+    // 10,000 -> 12,000 (rise, 2027-01-15) -> 11,000 (2027-02-01). Against its predecessor row the 11,000 row is a
+    // decrease; against the 10,000 a company still pays it is a rise, and needs its own notice.
+    const cut = row('cut', '2027-02-01T00:00:00.000Z', '2026-12-10T00:00:00.000Z', { monthlyPriceKes: 11_000, annualPriceKes: 110_000 });
+
+    it('case 1: the rise was never noticed, so a later lower row is still a rise for this company', () => {
+      const rows = [baseline, rise, cut];
+      expect(resolvePrice(rows, at('2027-03-01T00:00:00.000Z'), existing, none).id).toBe('base');
+      // With its own notice it applies 30 days after that notice.
+      const sent = new Map([['cut', at('2027-02-10T00:00:00.000Z')]]);
+      expect(resolvePrice(rows, at('2027-03-11T23:59:59.999Z'), existing, sent).id).toBe('base');
+      expect(resolvePrice(rows, at('2027-03-12T00:00:00.000Z'), existing, sent).id).toBe('cut');
+    });
+
+    it('case 2: the rise slid past the lower row: the lower row cannot reach the company before the rise does', () => {
+      // The 12,000 notice was sent on 2027-01-20, so it reaches the company on 2027-02-19. The 11,000 row's own date
+      // (2027-02-01) is earlier; it must not apply then (that would be +1,000 with 11 days' notice).
+      const sent = new Map([['rise', at('2027-01-20T00:00:00.000Z')]]);
+      const rows = [baseline, rise, cut];
+      expect(resolvePrice(rows, at('2027-02-01T00:00:00.000Z'), existing, sent).id).toBe('base');
+      expect(resolvePrice(rows, at('2027-02-18T23:59:59.999Z'), existing, sent).id).toBe('base');
+      // Once the 12,000 reaches the company, the 11,000 row is a decrease for it, and applies.
+      expect(resolvePrice(rows, at('2027-02-19T00:00:00.000Z'), existing, sent).id).toBe('cut');
+    });
+
+    it('a decrease against what the company pays still applies at once', () => {
+      const lower = row('lower', '2027-02-01T00:00:00.000Z', '2026-12-10T00:00:00.000Z', { monthlyPriceKes: 9_000, annualPriceKes: 90_000 });
+      expect(resolvePrice([baseline, rise, lower], at('2027-02-01T00:00:00.000Z'), existing, none).id).toBe('lower');
+    });
+  });
+
   it('honourUntil is the later of period start and quote + 7 days', () => {
     const createdAt = at('2027-03-01T08:00:00.000Z');
     const sub = (periodStartsAt: string) => ({ kind: 'SUBSCRIPTION', createdAt, effect: { periodStartsAt } });

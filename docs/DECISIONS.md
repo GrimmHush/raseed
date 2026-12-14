@@ -41,11 +41,17 @@ instead of the prices of the period they prorate.
   `plans`. `billingPlanSchema`'s shape is unchanged (A2).
 - **Which date prices a charge (O5).** A new period: the prices in effect, for this company, on the period's start
   (`newPeriod(...).start`), so an annual subscriber keeps its price to the end of its period and the renewal pays the
-  new one. A proration (upgrade, extra seat, extra project): the prices in effect on the current period's start,
-  `subscriptions."periodStartsAt"` (new column, backfilled as `periodEndsAt` minus one interval; written by every
-  SUBSCRIPTION payment), or now when it is null.
+  new one. A proration (upgrade, extra seat, extra project, and `changePlan`'s comparison): the prices in effect on the
+  start of the period IN PROGRESS. That is `subscriptions."periodStartsAt"` (new column, backfilled as `periodEndsAt`
+  minus one interval; written by every SUBSCRIPTION payment) once it has begun. After an early renewal it is the coming
+  period's start, so the running period's start is kept in `subscriptions."previousPeriodStartsAt"` (migration
+  `20261215110000_m15_previous_period_start`, fix round 1) and used until the new period begins. Now when neither is
+  recorded.
 - **The 30-day notice, and the slide rule (O4, A4).** A row raises a price when any of its four KES amounts is above
-  its predecessor's (the row before it by `effectiveFrom`). A decrease applies at its `effectiveFrom`. A rise applies at
+  what the company would pay at that moment without it (`resolvePriceDetailed`: the same resolution over the older
+  rows), never merely its plan predecessor row (fix round 1). So 10,000 → 12,000 (notice never sent) → 11,000 is a rise
+  of 1,000 for a company still on 10,000 and needs its own notice; and a lower row dated before an earlier rise has
+  slid in cannot reach the company before that rise does. A decrease applies at its `effectiveFrom`. A rise applies at
   its `effectiveFrom` to a company created at or after the row was written; to a company that already existed it
   applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
   `max(effectiveFrom, sentAt + 30 days)` (`companyEffectiveFrom`). It is `sentAt`, not the reservation, that counts, so
@@ -53,12 +59,21 @@ instead of the prices of the period they prorate.
   sent (P-g, owner to confirm). The CLI refuses a rise dated less than 30 days ahead (Task 2).
 - **Honoured quotes (O5, A4).** Every quote stores the `plan_prices` row it used (`effect.priceId`; an upgrade also
   `fromPriceId`). `honourUntil(invoice)` is, for SUBSCRIPTION, the later of the period start it quoted and 7 days
-  after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. A SUBSCRIPTION paid within
+  after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. The window is judged at
+  the payment's `paidAt`, capped at now, and is inclusive (controller ruling, fix round 1): a manual payment entered
+  late for money paid in time is honoured. An upgrade, seat or project invoice paid within its window is priced at its
+  stored rows; outside it, at the period in progress. A SUBSCRIPTION paid within
   the window requires the amount at its quoted row, with seats and extra projects re-counted live as before (A3); if
   the live counts raised it, or the window has passed, it is re-priced at the prices in effect on the new period's
   start, and `PRICE_CHANGED { quoted, required }` stays for a genuinely stale quote. An open invoice from before this
   release (no `priceId`) is honoured at the row in effect when it was created, which is the baseline, so it keeps its
   amount.
+- **An honoured renewal is not superseded (fix round 1).** `checkout` returns an open SUBSCRIPTION invoice for the
+  same plan and interval when its amount equals the fresh quote (D-050 I3), and also when it is inside its honour
+  window, its quoted prices with today's seats and extra projects still give its amount, and the fresh quote is higher
+  (a rise since); a cheaper fresh quote still supersedes it. A seat or project quote no longer voids an open renewal
+  inside its window (controller ruling: an add-on must not cancel a renewal the customer may be paying); an upgrade
+  quote still voids it, because the renewal names the old plan. Two quotes may then be open together.
 - **`billing_notices`** (tenant, RLS forced, `TENANT_MODELS`, in `resetDb`): the billing email sent-log Task 9 writes.
   `kind` (CHECK: TRIAL_ENDING, RENEWAL_DUE_7, RENEWAL_DUE_1, GRACE_DAY, READ_ONLY, PRICE_CHANGE, PAYMENT_RECEIVED),
   `key`, `capDay date`, `planPriceId`, `reservedAt`, `sentAt`, `recipients`; `UNIQUE(companyId, kind, key)` and a
@@ -74,12 +89,12 @@ instead of the prices of the period they prorate.
   `plan-prices.service.test.ts`, `billing.e2e-spec.ts` "effective-dated prices" (Review Focus 1 both halves, annual,
   extra seat, a pre-release invoice), `seed.e2e-spec.ts` (create-only, fresh database), `plans-guard.e2e-spec.ts`,
   `public-plans.e2e-spec.ts`, `rls.e2e-spec.ts`, `platform-role.e2e-spec.ts`.
-- Known edges, accepted for now: (1) the raise test compares a row with its predecessor row, not with the price the
-  company currently pays, so a decrease scheduled after an unsent rise can still be above what that company pays
-  today; the CLI (Task 2) should refuse scheduling after a pending rise or compare with the effective price. (2) After
-  an early renewal `periodStartsAt` is the next period's start, so a proration bought before it begins is priced at
-  the next period's prices. (3) The renewal checkout's idempotency (D-050 I3) compares amounts, so a checkout after a
-  rise supersedes an open invoice that would still be honoured.
+- The three edges first recorded here (predecessor comparison, prorations after an early renewal, a second Renew
+  voiding an honoured invoice) are fixed in Task 1's fix round 1, above. Task 2's CLI also refuses a new row while an
+  earlier rise for the plan awaits its notice (controller ruling).
+- Owner item (controller ruling): O5's wording is kept, so an annual early renewal quoted before a noticed rise is
+  honoured until its period starts, up to a year at the old price for an early annual payer.
+- `docs/THREAT-MODEL.md` §8 records the price list's trust surface (the `raseed_platform` INSERT).
 
 ---
 

@@ -263,16 +263,24 @@ export class BillingService {
    * late approval of an M-Pesa prompt already sent for it into an UNAPPLIED payment while the company stays
    * read-only. Its stored period dates may be older than a fresh quote's; nothing reads them, because the
    * payment recomputes the period from the row (`planEffect`). Another plan, interval or price supersedes it.
+   *
+   * M15 (fix round 1, D-117): an open invoice still inside its honour window (`honourUntil`) for the same plan and
+   * interval is kept too when the fresh quote is higher (a price rise since): it would still be honoured at payment, so
+   * superseding it would turn a late M-Pesa approval into an UNAPPLIED payment. It is kept only while its quoted
+   * prices with today's seats and extra projects still give its amount (A3), and a cheaper fresh quote (a decrease)
+   * still supersedes it.
    */
   async checkout(input: CheckoutInput) {
     const sub = await this.locked();
     const priced = await this.price({ kind: InvoiceKind.SUBSCRIPTION, ...input }, sub);
     const open = await this.prisma.db.invoice.findMany({ where: { status: 'OPEN', kind: InvoiceKind.SUBSCRIPTION }, orderBy: { number: 'desc' } });
-    const same = open.find((row) => {
+    const now = this.clock.now();
+    for (const row of open) {
       const effect = row.effect as unknown as SubscriptionEffect;
-      return row.amountKes === priced.amountKes && effect.planId === priced.planId && effect.interval === priced.interval;
-    });
-    if (same) return toInvoice(same);
+      if (effect.planId !== priced.planId || effect.interval !== priced.interval) continue;
+      if (row.amountKes === priced.amountKes) return toInvoice(row);
+      if (priced.amountKes > row.amountKes && (await this.honouredAsQuoted(row, sub, now))) return toInvoice(row);
+    }
     return this.createInvoice(priced);
   }
 
@@ -413,7 +421,7 @@ export class BillingService {
    * compare-and-set on OPEN, and audits `INVOICE_VOIDED` with the reason. Takes the company lock.
    * Called when a quote goes stale (A3): another quote, a plan change, a trial seat change, an archive.
    */
-  async voidOpenInvoices(opts: { kinds: InvoiceKindValue[]; reason: string; projectId?: string }): Promise<number> {
+  async voidOpenInvoices(opts: { kinds: InvoiceKindValue[]; reason: string; projectId?: string; exceptIds?: string[] }): Promise<number> {
     await this.entitlements.lockCompany();
     const db = this.prisma.db;
     const now = this.clock.now();
@@ -422,6 +430,7 @@ export class BillingService {
         status: 'OPEN',
         kind: { in: opts.kinds },
         ...(opts.projectId ? { effect: { path: ['projectId'], equals: opts.projectId } } : {}),
+        ...(opts.exceptIds?.length ? { id: { notIn: opts.exceptIds } } : {}),
       },
       select: { id: true, number: true, kind: true },
     });
@@ -535,7 +544,10 @@ export class BillingService {
 
     const now = this.clock.now();
     const sub = await this.current();
-    const apply = await this.planEffect(invoice, sub, payment.amountKes, now);
+    // The honour window is judged when the money was paid (capped at now), so a manual payment entered late for money
+    // paid in time is still honoured (controller ruling, fix round 1). The period and proration still use now.
+    const honourAt = new Date(Math.min(payment.paidAt.getTime(), now.getTime()));
+    const apply = await this.planEffect(invoice, sub, payment.amountKes, now, honourAt);
     if ('reason' in apply) return unapplied(apply.reason, apply.details);
 
     const { count } = await db.invoice.updateMany({ where: { id: invoiceId, status: 'OPEN' }, data: { status: 'PAID', paidAt: now } });
@@ -650,6 +662,7 @@ export class BillingService {
     sub: CurrentSubscription,
     paidKes: number,
     now: Date,
+    honourAt: Date,
   ): Promise<{ reason: UnappliedReason; details: Record<string, unknown> } | { run: (actorId: string | null, by: ByAdmin) => Promise<void> }> {
     const db = this.prisma.db;
     switch (invoice.kind) {
@@ -658,7 +671,14 @@ export class BillingService {
         const plan = await this.plan(effect.planId);
         // The start is recomputed from the row at payment time (Review Focus 2), not taken from the quote.
         const period = newPeriod(sub, effect.interval, now);
-        const required = await this.subscriptionRequired(invoice, effect, sub, period.start, now);
+        const required = await this.subscriptionRequired(invoice, effect, sub, period.start, honourAt);
+        // After an early renewal the new period starts later: keep the start of the one still running for prorations.
+        const previousPeriodStartsAt =
+          period.start.getTime() > now.getTime()
+            ? sub.periodStartsAt && sub.periodStartsAt.getTime() <= now.getTime()
+              ? sub.periodStartsAt
+              : (sub.previousPeriodStartsAt ?? null)
+            : null;
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         if (plan.id !== sub.planId) {
           const fit = await this.entitlements.downgradeFit(plan);
@@ -676,6 +696,7 @@ export class BillingService {
                 planId: plan.id,
                 interval: effect.interval,
                 periodStartsAt: period.start,
+                previousPeriodStartsAt,
                 periodEndsAt: period.end,
                 graceEndsAt: null,
                 ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
@@ -715,9 +736,8 @@ export class BillingService {
             details: { status: sub.status, planId: sub.planId, interval: sub.interval, fromPlanId: effect.fromPlanId },
           };
         }
-        const at = this.prorationDate(sub);
-        const from = await this.prices.priceAt(effect.fromPlanId, effect.interval, at);
-        const to = await this.prices.priceAt(effect.planId, effect.interval, at);
+        const from = await this.addOnPrices(invoice, effect.fromPlanId, effect.interval, effect.fromPriceId, sub, honourAt);
+        const to = await this.addOnPrices(invoice, effect.planId, effect.interval, effect.priceId, sub, honourAt);
         const required = upgradeAmount(from, to, effect.interval, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
@@ -748,7 +768,7 @@ export class BillingService {
         if (!project || project.status !== ProjectStatus.ACTIVE) {
           return { reason: 'PROJECT_NOT_ACTIVE', details: { projectId: effect.projectId } };
         }
-        const prices = await this.prices.priceAt(effect.planId, effect.interval, this.prorationDate(sub));
+        const prices = await this.addOnPrices(invoice, effect.planId, effect.interval, effect.priceId, sub, honourAt);
         const required = extraSeatAmount(prices, effect.interval, effect.qty, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
@@ -784,7 +804,7 @@ export class BillingService {
         if (sub.extraProjects + effect.qty > EXTRA_PROJECTS_MAX) {
           return { reason: 'EXTRA_PROJECTS_MAX', details: { current: sub.extraProjects, qty: effect.qty, max: EXTRA_PROJECTS_MAX } };
         }
-        const prices = await this.prices.priceAt(effect.planId, effect.interval, this.prorationDate(sub));
+        const prices = await this.addOnPrices(invoice, effect.planId, effect.interval, effect.priceId, sub, honourAt);
         const required = extraProjectAmount(prices, effect.interval, effect.qty, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
@@ -922,11 +942,50 @@ export class BillingService {
   }
 
   /**
-   * The date whose prices a proration (upgrade, extra seat, extra project) uses: the start of the current paid
-   * period (O5), or now for a subscription that has none recorded.
+   * The date whose prices a proration (upgrade, extra seat, extra project) uses: the start of the period IN PROGRESS
+   * (O5). After an early renewal `periodStartsAt` is the coming period's start, so the running one's start
+   * (`previousPeriodStartsAt`) is used until it begins. Now for a subscription with neither recorded.
    */
   private prorationDate(sub: CurrentSubscription): Date {
-    return sub.periodStartsAt ?? this.clock.now();
+    const now = this.clock.now();
+    if (sub.periodStartsAt && sub.periodStartsAt.getTime() > now.getTime()) return sub.previousPeriodStartsAt ?? now;
+    return sub.periodStartsAt ?? now;
+  }
+
+  /**
+   * The prices an upgrade, seat or project invoice requires at payment (O5, fix round 1): within its honour window
+   * (judged at `honourAt`) the `plan_prices` row it quoted, so a price change since the quote does not strand the
+   * payment; otherwise, or for an invoice from before M15, the prices of the period in progress.
+   */
+  private async addOnPrices(
+    invoice: InvoiceRow,
+    planId: string,
+    interval: BillingIntervalValue,
+    priceId: string | undefined,
+    sub: CurrentSubscription,
+    honourAt: Date,
+  ): Promise<QuotedPrices> {
+    const until = honourUntil(invoice);
+    if (until !== null && honourAt.getTime() <= until.getTime() && priceId) {
+      const row = await this.priceRow(priceId, planId);
+      if (row) return row;
+    }
+    return this.prices.priceAt(planId, interval, this.prorationDate(sub));
+  }
+
+  /** A `plan_prices` row by id, if it belongs to the plan. */
+  private async priceRow(id: string, planId: string): Promise<QuotedPrices | null> {
+    const row = await this.prisma.db.planPrice.findUnique({ where: { id } });
+    return row && row.planId === planId ? quoted(row, row.effectiveFrom) : null;
+  }
+
+  /** True while an open SUBSCRIPTION invoice is inside its honour window and its quoted prices still give its amount. */
+  private async honouredAsQuoted(invoice: InvoiceRow, sub: CurrentSubscription, at: Date): Promise<boolean> {
+    const until = honourUntil(invoice);
+    if (until === null || at.getTime() > until.getTime()) return false;
+    const effect = invoice.effect as unknown as SubscriptionEffect;
+    const prices = await this.quotedPrices(invoice, effect);
+    return subscriptionAmount(prices, effect.interval, await this.activeExtraSeats(), sub.extraProjects) === invoice.amountKes;
   }
 
   /**
@@ -940,11 +999,11 @@ export class BillingService {
     effect: SubscriptionEffect,
     sub: CurrentSubscription,
     periodStart: Date,
-    now: Date,
+    honourAt: Date,
   ): Promise<number> {
     const seats = await this.activeExtraSeats();
     const until = honourUntil(invoice);
-    if (until !== null && now.getTime() <= until.getTime()) {
+    if (until !== null && honourAt.getTime() <= until.getTime()) {
       const quotedPrices = await this.quotedPrices(invoice, effect);
       const honoured = subscriptionAmount(quotedPrices, effect.interval, seats, sub.extraProjects);
       if (honoured <= invoice.amountKes) return honoured;
@@ -956,8 +1015,8 @@ export class BillingService {
   /** The prices an invoice quoted: its `priceId` row, or for an invoice from before M15 the row in effect when it was created. */
   private async quotedPrices(invoice: InvoiceRow, effect: SubscriptionEffect): Promise<QuotedPrices> {
     if (effect.priceId) {
-      const row = await this.prisma.db.planPrice.findUnique({ where: { id: effect.priceId } });
-      if (row && row.planId === effect.planId) return quoted(row, row.effectiveFrom);
+      const row = await this.priceRow(effect.priceId, effect.planId);
+      if (row) return row;
     }
     return this.prices.priceAt(effect.planId, effect.interval, invoice.createdAt);
   }
@@ -972,8 +1031,18 @@ export class BillingService {
   private async createInvoice(priced: Priced) {
     const db = this.prisma.db;
     const now = this.clock.now();
-    // One open quote at a time: a stale quote can never be applied.
-    await this.voidOpenInvoices({ kinds: QUOTE_KINDS, reason: 'SUPERSEDED' });
+    // One open quote at a time: a stale quote can never be applied. Except (fix round 1, controller ruling): a seat or
+    // project purchase spares an open renewal still inside its honour window, which the customer may be paying. An
+    // upgrade still voids it: the renewal names the old plan.
+    const spare: string[] = [];
+    if (priced.kind === InvoiceKind.EXTRA_SEAT || priced.kind === InvoiceKind.EXTRA_PROJECT) {
+      const open = await db.invoice.findMany({ where: { status: 'OPEN', kind: InvoiceKind.SUBSCRIPTION } });
+      for (const row of open) {
+        const until = honourUntil(row);
+        if (until !== null && now.getTime() <= until.getTime()) spare.push(row.id);
+      }
+    }
+    await this.voidOpenInvoices({ kinds: QUOTE_KINDS, reason: 'SUPERSEDED', exceptIds: spare });
     const { companyId } = currentTenant();
     // Read and incremented under the company lock, so two invoices never share a number.
     const { nextInvoiceNumber } = await db.company.update({

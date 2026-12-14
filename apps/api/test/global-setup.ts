@@ -6,7 +6,8 @@ import { seedPlans } from '../prisma/seed';
  * Plans are platform reference data that `db:deploy` does not seed, and
  * PrismaService now refuses to boot without the BASIC plan. Seeding once before
  * any e2e suite means a freshly migrated test database works with no manual
- * step. Idempotent upsert on the admin connection, never on an app role.
+ * step. Create-only (D-117): a missing plan or epoch baseline price is created, nothing existing is changed; on the
+ * admin connection, never on an app role.
  */
 export default async function globalSetup(): Promise<void> {
   config({ path: `${__dirname}/../../../.env` });

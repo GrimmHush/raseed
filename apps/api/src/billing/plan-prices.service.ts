@@ -4,7 +4,7 @@ import { ERROR_CODES, type BillingIntervalValue, type PlanIdValue } from '@rasee
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
-import { companyEffectiveFrom, resolvePrice, sortPriceRows, type PlanPrices, type PlanPriceRow } from './pricing';
+import { resolvePriceDetailed, type PlanPrices, type PlanPriceRow } from './pricing';
 
 /** The prices one charge is quoted at: a `plan_prices` row, and when it reached the company. */
 export type QuotedPrices = PlanPrices & {
@@ -75,17 +75,9 @@ export class PlanPricesService {
 
     const out = new Map<string, QuotedPrices>();
     for (const [planId, planRows] of groupByPlan(rows)) {
-      let row: PlanPriceRow;
-      try {
-        row = resolvePrice(planRows, at, company, sent);
-      } catch {
-        throw noPrice(planId, at);
-      }
-      const sorted = sortPriceRows(planRows);
-      const predecessor = sorted[sorted.findIndex((r) => r.id === row.id) - 1] ?? null;
-      // Non-null: resolvePrice returned this row because it applies at `at`.
-      const from = companyEffectiveFrom(row, predecessor, company, sent.get(row.id) ?? null)!;
-      out.set(planId, quoted(row, from));
+      const resolved = resolvePriceDetailed(planRows, at, company, sent);
+      if (!resolved) throw noPrice(planId, at);
+      out.set(planId, quoted(resolved.row, resolved.from));
     }
     return out;
   }

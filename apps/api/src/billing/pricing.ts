@@ -160,7 +160,8 @@ export function raisesPrice(row: PlanPrices, predecessor: PlanPrices | null): bo
  * - a rise, for a company that existed before the row: only once its PRICE_CHANGE notice was SENT, and then from
  *   `max(effectiveFrom, sentAt + 30 days)`. A notice that was never sent (a failed sweep) never shortens the
  *   notice; the date slides instead.
- * The predecessor is the row before it by `effectiveFrom` on the same plan.
+ * `predecessor` is the row the company would pay without this one (`resolvePriceDetailed` passes it), so a lower row
+ * after a rise that has not reached the company is judged against the price the company still pays.
  */
 export function companyEffectiveFrom(
   row: PlanPriceRow,
@@ -179,26 +180,57 @@ export function sortPriceRows<T extends { effectiveFrom: Date }>(rows: readonly 
   return [...rows].sort((a, b) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime());
 }
 
+/** The row that prices a charge for a company, and since when it has applied to that company. */
+export interface ResolvedPrice {
+  row: PlanPriceRow;
+  /** `companyEffectiveFrom` of the row against the price the company paid before it. */
+  from: Date;
+}
+
 /**
- * The row of ONE plan that prices a charge dated `at` for `company` (O5, A4). Walks the rows newest first among
- * those with `effectiveFrom <= at`, and returns the first that already applies to the company at `at`
- * (`companyEffectiveFrom`). `sentNotices` maps a row id to the `sentAt` of the company's PRICE_CHANGE notice for it.
- * Throws when no row applies (the plan has no price in effect at `at`; the boot check refuses that for BASIC now).
+ * The row of ONE plan that prices a charge dated `at` for `company` (O5, A4), with the date it reached the company.
+ * Takes the newest row with `effectiveFrom <= at`; whether it is a rise is judged against what the company would pay
+ * at `at` WITHOUT it (the same resolution over the older rows), never against the plan's previous row: a lower row
+ * scheduled after a rise that has not reached the company yet is still a rise for that company, and needs its own
+ * notice (fix round 1). If the row does not apply yet, the older rows decide. `sentNotices` maps a row id to the
+ * `sentAt` of the company's PRICE_CHANGE notice for it. Null when no row applies.
  */
+export function resolvePriceDetailed(
+  rows: readonly PlanPriceRow[],
+  at: Date,
+  company: { createdAt: Date },
+  sentNotices: ReadonlyMap<string, Date>,
+): ResolvedPrice | null {
+  return resolveAmong(sortPriceRows(rows), at, company, sentNotices);
+}
+
+function resolveAmong(
+  sorted: readonly PlanPriceRow[],
+  at: Date,
+  company: { createdAt: Date },
+  sentNotices: ReadonlyMap<string, Date>,
+): ResolvedPrice | null {
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const row = sorted[i]!;
+    if (row.effectiveFrom.getTime() > at.getTime()) continue;
+    const base = resolveAmong(sorted.slice(0, i), at, company, sentNotices);
+    const from = companyEffectiveFrom(row, base?.row ?? null, company, sentNotices.get(row.id) ?? null);
+    if (from !== null && from.getTime() <= at.getTime()) return { row, from };
+    return base;
+  }
+  return null;
+}
+
+/** `resolvePriceDetailed`'s row. Throws when no row applies (the boot check refuses that for BASIC now). */
 export function resolvePrice(
   rows: PlanPriceRow[],
   at: Date,
   company: { createdAt: Date },
   sentNotices: ReadonlyMap<string, Date>,
 ): PlanPriceRow {
-  const sorted = sortPriceRows(rows);
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const row = sorted[i]!;
-    if (row.effectiveFrom.getTime() > at.getTime()) continue;
-    const from = companyEffectiveFrom(row, sorted[i - 1] ?? null, company, sentNotices.get(row.id) ?? null);
-    if (from !== null && from.getTime() <= at.getTime()) return row;
-  }
-  throw new Error(`no price row in effect at ${at.toISOString()}`);
+  const resolved = resolvePriceDetailed(rows, at, company, sentNotices);
+  if (!resolved) throw new Error(`no price row in effect at ${at.toISOString()}`);
+  return resolved.row;
 }
 
 /**

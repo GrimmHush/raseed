@@ -36,11 +36,18 @@ describe('plan seed (M8)', () => {
 
   describe('create-only (M15, C15, D-117): a deploy never puts the code prices back', () => {
     const CLI_FROM = new Date('2031-01-01T00:00:00.000Z');
+    // The seed no longer heals a changed price, so the test puts BASIC back to the code's values itself: before it runs
+    // (a killed earlier run may have left 12,345 / 11,111 behind) and after.
+    const basic = PLANS.find((p) => p.id === 'BASIC')!;
     const restore = async () => {
       await admin.planPrice.deleteMany({ where: { planId: 'BASIC', effectiveFrom: CLI_FROM } });
-      await admin.plan.update({ where: { id: 'BASIC' }, data: { monthlyPriceKes: 10_000 } });
-      await admin.planPrice.update({ where: { planId_effectiveFrom: { planId: 'BASIC', effectiveFrom: BASELINE_EFFECTIVE_FROM } }, data: { monthlyPriceKes: 10_000 } });
+      await admin.plan.update({ where: { id: 'BASIC' }, data: { monthlyPriceKes: basic.monthlyPriceKes } });
+      await admin.planPrice.updateMany({
+        where: { planId: 'BASIC', effectiveFrom: BASELINE_EFFECTIVE_FROM },
+        data: { monthlyPriceKes: basic.monthlyPriceKes },
+      });
     };
+    beforeAll(restore);
 
     it('a re-seed leaves a CLI price row and the plans row untouched', async () => {
       try {

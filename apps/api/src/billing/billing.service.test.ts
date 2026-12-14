@@ -17,6 +17,7 @@ function sub(status: CurrentSubscription['status']): CurrentSubscription {
     trialEndsAt: null,
     periodEndsAt: null,
     periodStartsAt: null,
+    previousPeriodStartsAt: null,
     graceEndsAt: null,
     cancelledAt: null,
     exportUsed: false,
