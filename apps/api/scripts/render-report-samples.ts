@@ -10,6 +10,7 @@ import {
   type LocaleValue,
   type ReportIdValue,
 } from '@raseed/shared';
+import { BillingService } from '../src/billing/billing.service';
 import { PdfRenderer } from '../src/reports/pdf.renderer';
 import { renderReportHtml } from '../src/reports/pdf/report.template';
 import { renderExcel } from '../src/reports/excel.renderer';
@@ -127,6 +128,49 @@ export async function renderReportSamples(ctx: TestApp, opts: SampleTenantOption
     }
   }
   return samples;
+}
+
+export interface InvoiceSample {
+  locale: LocaleValue;
+  pdf: Buffer;
+}
+
+/**
+ * C20 (M15 Task 16, D-131): one PAID subscription invoice as the billing controller prints it
+ * (`BillingService.printableInvoice`, then `PdfRenderer.prepare`), in Arabic and in English, for the native-speaker
+ * read the close-out asks for. Checked out and paid through the services, so the period is the one the payment applied.
+ */
+export async function renderInvoiceSamples(ctx: TestApp, tenant: { companyId: string; userId: string }): Promise<InvoiceSample[]> {
+  const prisma = ctx.app.get(PrismaService);
+  const billing = ctx.app.get(BillingService);
+  const pdfRenderer = ctx.app.get(PdfRenderer);
+  const scope = { ...tenant, role: Role.MANAGEMENT, homeProjectId: null };
+  const invoice = await prisma.runInTenant(scope, () => billing.checkout({ planId: 'BASIC', interval: 'MONTHLY' }));
+  await prisma.runInTenant(scope, () =>
+    billing.applyPayment(invoice.id, { amountKes: invoice.amountKes, method: 'MPESA', providerRef: 'QK7SAMPLE01', paidAt: new Date() }),
+  );
+  const samples: InvoiceSample[] = [];
+  for (const locale of LOCALES) {
+    const file = await prisma.runInTenant(scope, async () => {
+      const { report } = await billing.printableInvoice(invoice.id, locale);
+      return pdfRenderer.prepare(report, 'invoice.pdf');
+    });
+    samples.push({ locale, pdf: await file.produce() });
+  }
+  return samples;
+}
+
+/** Writes `<outDir>/{ar,en}/invoice.pdf` and returns the paths. */
+export async function writeInvoiceSamples(samples: readonly InvoiceSample[], outDir: string): Promise<string[]> {
+  const written: string[] = [];
+  for (const s of samples) {
+    const dir = path.join(outDir, s.locale);
+    await mkdir(dir, { recursive: true });
+    const file = path.join(dir, 'invoice.pdf');
+    await writeFile(file, s.pdf);
+    written.push(file);
+  }
+  return written;
 }
 
 /** Writes `<outDir>/{ar,en}/<report>.{pdf,xlsx}` and returns the paths. */

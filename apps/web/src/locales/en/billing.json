@@ -138,7 +138,9 @@
     "status_PAID": "Paid",
     "status_VOID": "Void",
     "pay": "Pay",
-    "payLabel": "Pay {{number}}"
+    "payLabel": "Pay {{number}}",
+    "pdf": "PDF",
+    "pdfLabel": "Download {{number}} as PDF"
   },
   "pay": {
     "region": "Pay invoice {{number}}",

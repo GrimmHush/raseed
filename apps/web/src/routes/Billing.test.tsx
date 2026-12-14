@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { CANCELLED, READ_ONLY, sub, meReply, sessionAs } from '../test/subscriptionFixtures';
 import { AppRoutes } from '../App';
 import { Billing } from './Billing';
@@ -376,6 +376,42 @@ describe('Billing', () => {
     expect(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Basic/))).queryByRole('button', { name: 'Downgrade' })).toBeNull();
     expect(await screen.findByRole('button', { name: 'Pay INV-000007' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+  });
+
+  // C20 (P-b, D-131): every invoice row downloads its PDF, and a read-only company still may.
+  describe('invoice PDF', () => {
+    const PDF = `/billing/invoices/${INV}.pdf`;
+
+    it('each invoice row downloads its PDF under the server filename', async () => {
+      const { saved } = spyOnSave();
+      const mock = open(PRO_ACTIVE, { [PDF]: fileReply('invoice-INV-000007_2026-12-01.pdf') }, {}, [invoice({ status: 'PAID' })]);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Download INV-000007 as PDF' }));
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+      expect(callsTo(mock, PDF)).toHaveLength(1);
+    });
+
+    it.each([['READ_ONLY', READ_ONLY], ['CANCELLED', CANCELLED]] as const)('%s: the download stays open and is made', async (_name, status) => {
+      const { saved } = spyOnSave();
+      const mock = open(status, { [PDF]: fileReply('invoice-INV-000007_2026-12-01.pdf') }, {}, [invoice({ status: 'PAID' })]);
+      const button = await screen.findByRole('button', { name: 'Download INV-000007 as PDF' });
+      expect(button).toBeEnabled();
+      await userEvent.setup().click(button);
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+      expect(callsTo(mock, PDF)).toHaveLength(1);
+    });
+
+    it('an invoice loaded with Load more downloads too', async () => {
+      const { saved } = spyOnSave();
+      open(PRO_ACTIVE, {
+        '/billing/invoices?limit=50': reply(200, { invoices: [invoice({ id: 'i2', number: 8, displayNumber: 'INV-000008', status: 'PAID' })], nextCursor: 'c2' }),
+        '/billing/invoices?limit=50&cursor=c2': reply(200, { invoices: [invoice({ status: 'VOID' })], nextCursor: null }),
+        [PDF]: fileReply('invoice-INV-000007_2026-12-01.pdf'),
+      });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Load more' }));
+      await u.click(await screen.findByRole('button', { name: 'Download INV-000007 as PDF' }));
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+    });
   });
 
   it('ACTIVE but not writable: Upgrade, Downgrade and Buy are disabled with the reason', async () => {

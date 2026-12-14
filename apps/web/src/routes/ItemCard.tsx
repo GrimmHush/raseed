@@ -116,8 +116,10 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const latest = useRef(0);
   const pdf = useDownload();
+  const xlsx = useDownload();
   const canWrite = useCanWrite();
   const clearPdf = pdf.clear;
+  const clearXlsx = xlsx.clear;
 
   /**
    * Whether this user may price a row, by the row's own project. The same rule as the entry
@@ -167,7 +169,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   useEffect(() => { void load(); }, [load]);
   // A price notice belongs to the scope it was earned in: "price saved" must not sit over another
   // project's or another window's ledger.
-  useEffect(() => { setPriceNotice(null); clearPdf(); }, [pid, pFrom, pTo, clearPdf]);
+  useEffect(() => { setPriceNotice(null); clearPdf(); clearXlsx(); }, [pid, pFrom, pTo, clearPdf, clearXlsx]);
 
   async function loadMore() {
     if (!data?.nextCursor) return;
@@ -212,12 +214,18 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
 
       {canAsk && (
         <div className="space-y-2">
-          {/* The card's own filters, so the PDF is the window on screen (D-033). */}
-          <Button variant="ghost" className="min-h-11" disabled={pdf.busy || !canWrite} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
-            {t('card.pdf')}
-          </Button>
+          {/* The card's own filters, so the PDF and the workbook are the window on screen (D-033, C28). */}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" className="min-h-11" disabled={pdf.busy || !canWrite} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+              {t('card.pdf')}
+            </Button>
+            <Button variant="ghost" className="min-h-11" disabled={xlsx.busy || !canWrite} onClick={() => void xlsx.run(() => api.downloadItemCardXlsx(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+              {t('card.excel')}
+            </Button>
+          </div>
           <ReadOnlyReason kind="download" />
           {pdf.error && <Alert>{pdf.error}</Alert>}
+          {xlsx.error && <Alert>{xlsx.error}</Alert>}
         </div>
       )}
 

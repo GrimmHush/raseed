@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { bilingualCustomHeader, IMPORT_TEMPLATES, type ImportCell, type ImportIssue } from '@raseed/shared';
 import { renderExcel } from '../src/reports/excel.renderer';
+import { itemCardReport } from '../src/reports/pdf/item-card.view';
 import type { ReportResult } from '../src/reports/report.types';
 import { FILE_ISSUES_SHEET, writeIssuesWorkbook } from '../src/imports/workbook/write-issues';
 import { DATA_SHEET, GUIDE_SHEET, writeTemplate, type TemplateCustomDef } from '../src/imports/workbook/write-template';
@@ -12,7 +13,7 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
 /**
  * M14-l (audit-10 items 18 and 43): every xlsx the API writes puts user text in a STRING cell, never a
  * formula, and writes it unchanged: no `'` prefix (it would corrupt the issue-report round trip). One
- * table over the four writers; each puts every payload into each of its user-text sinks, and the saved
+ * table over the writers; each puts every payload into each of its user-text sinks, and the saved
  * workbook is reloaded with exceljs and read cell by cell.
  */
 const PAYLOADS = ['=HYPERLINK("http://evil","x")', '+1', '-1', '@SUM(1)', '\t=1+1', '\r=1+1'] as const;
@@ -60,6 +61,50 @@ const reportCase: WriterCase = {
         { sheet: 'Stock valuation', cell: `B${i + 2}`, expected: p },
         { sheet: 'Stock valuation', cell: `A${firstNote + i}`, expected: p },
       ]),
+    };
+  },
+};
+
+// ---- 1b. the item card workbook (M15 Task 16, C28): project names on the consolidated card, and the item line below the data ----
+const itemCardCase: WriterCase = {
+  name: 'item card xlsx (reports/pdf/item-card.view.ts through reports/excel.renderer.ts)',
+  write: async () => {
+    const zero = { qty: '0', avgCost: '0', value: '0' };
+    const item = { code: PAYLOADS[0], nameEn: PAYLOADS[1], nameAr: null, unit: PAYLOADS[3] };
+    const report = itemCardReport({
+      card: {
+        rows: PAYLOADS.map((_, i) => ({
+          type: 'RECEIPT',
+          direction: 'IN',
+          projectId: `project-${i}`,
+          qty: '1',
+          unitCost: '1',
+          totalValue: '1',
+          occurredAt: '2026-12-14T09:00:00.000Z',
+          voided: false,
+          inBalance: true,
+          negative: false,
+          pricePending: false,
+          runningBalance: { qty: String(i + 1), avgCost: '1', value: String(i + 1) },
+        })),
+        openingBalance: zero,
+        balance: { qty: '6', avgCost: '1', value: '6', provisional: false },
+      },
+      item,
+      filters: { from: null, to: null, projectId: null, projectName: null },
+      projectNames: new Map(PAYLOADS.map((p, i) => [`project-${i}`, p])),
+      locale: 'en',
+      timezone: 'Africa/Nairobi',
+      generatedAt: '2026-12-14T10:00:00.000Z',
+    });
+    // The header, the rows, a blank row, the closing balance, a blank row, then the item line.
+    const itemLine = PAYLOADS.length + 5;
+    return {
+      buffer: await renderExcel(report),
+      sinks: [
+        ...PAYLOADS.map((p, i) => ({ sheet: 'Item card', cell: `B${i + 2}`, expected: p })),
+        { sheet: 'Item card', cell: `A${itemLine}`, expected: `${item.code} · ${item.nameEn} (${item.unit})` },
+      ],
     };
   },
 };
@@ -159,7 +204,7 @@ function locate(ws: ExcelJS.Worksheet, at: Sink['cell']): ExcelJS.Cell {
 }
 
 describe('xlsx writers: user text is a string cell, never a formula (M14-l)', () => {
-  it.each([reportCase, issuesCase, templateCase, fullExportCase].map((c) => [c.name, c] as const))('%s', async (_name, writer) => {
+  it.each([reportCase, itemCardCase, issuesCase, templateCase, fullExportCase].map((c) => [c.name, c] as const))('%s', async (_name, writer) => {
     const { buffer, sinks } = await writer.write();
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer as unknown as ArrayBuffer);

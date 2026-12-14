@@ -63,8 +63,15 @@ const NOT_WRITE_ALLOWLIST = [
   'PUT /platform/companies/:id/country', // M15 (C18, D-123): the platform realm, as the routes above
 ];
 
-/** Any route serving a file. D-049: each must be `export`. */
+/** Any route serving a file. D-049: each must be `export`, except the ones below. */
 const FILE_ROUTE = /\.(pdf|xlsx|csv)$/i;
+
+/**
+ * File routes a READ_ONLY or CANCELLED company may still download. Adding a line here is a decision. P-b (D-131): the
+ * invoice PDF is the company's receipt, not company data taken out, and a lapsed company needs it to pay or to account
+ * for what it paid; `@AllowWhenReadOnly()` documents that on a GET, which classifies as `read` without `@SubscriptionExport`.
+ */
+const FILE_ROUTES_NOT_EXPORT = ['GET /billing/invoices/:id.pdf'];
 
 
 
@@ -154,17 +161,27 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // M11 Task 4 adds POST /auth/verify-email (public) and POST /me/verification-email (exempt): 112 routes, 19 public.
       // M14 Task 7 adds POST /auth/mfa/verify (public) and the four POST /me/mfa routes (exempt).
       expect(counts.write).toBeGreaterThan(30);
-      expect(counts.export).toBe(5);
+      // M15 Task 16 adds GET /items/:itemId/card.xlsx (export) and GET /billing/invoices/:id.pdf (read, P-b).
+      expect(counts.export).toBe(6);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);
       expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'GET /reports/:id.pdf']));
     });
 
-    it('classifies every file route (.pdf, .xlsx, .csv) as export', () => {
+    it('classifies every file route (.pdf, .xlsx, .csv) as export, except the invoice PDF, which is read (P-b)', () => {
       const files = routes.filter((r) => FILE_ROUTE.test(r.path));
       expect(files.map((r) => r.key).sort()).toEqual(
-        ['GET /imports/:id/issues.xlsx', 'GET /imports/templates/:kind.xlsx', 'GET /items/:itemId/card.pdf', 'GET /reports/:id.pdf', 'GET /reports/:id.xlsx'].sort(),
+        [
+          'GET /billing/invoices/:id.pdf',
+          'GET /imports/:id/issues.xlsx',
+          'GET /imports/templates/:kind.xlsx',
+          'GET /items/:itemId/card.pdf',
+          'GET /items/:itemId/card.xlsx',
+          'GET /reports/:id.pdf',
+          'GET /reports/:id.xlsx',
+        ].sort(),
       );
-      expect(files.filter((r) => r.access !== 'export').map((r) => r.key)).toEqual([]);
+      const notExport = files.filter((r) => r.access !== 'export');
+      expect(notExport.map((r) => [r.key, r.access])).toEqual(FILE_ROUTES_NOT_EXPORT.map((key) => [key, 'read']));
     });
 
     it('classifies every non-GET route as write unless it is on the allowlist, and the allowlist holds only public or exempt routes', () => {
@@ -191,6 +208,21 @@ describe('READ_ONLY enforcement (D-049)', () => {
         }
         expect(wrong).toEqual([]);
       });
+    });
+
+    it('a READ_ONLY company downloads its invoice PDF', async () => {
+      const invoice = await ctx.owner.invoice.create({
+        data: { companyId, number: 1, kind: 'SUBSCRIPTION', status: 'PAID', amountKes: 10_000, effect: {}, description: 'Renewal', paidAt: new Date() },
+      });
+      for (const status of ['READ_ONLY', 'CANCELLED'] as const) {
+        await setStatus(status);
+        const res = await auth(http().get(`/billing/invoices/${invoice.id}.pdf`)).expect(200);
+        expect(res.headers['content-type']).toBe('application/pdf');
+      }
+      // The download is audited even when every write is refused (O7): the audit row is not company data the gate guards.
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'INVOICE_DOWNLOADED', entityId: invoice.id } })).toBe(2);
+      // Other exports stay refused.
+      expect((await auth(http().get('/reports/STOCK_ON_HAND.pdf')).expect(403)).body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
     });
 
     it('a GRACE company is refused on no route', async () => {

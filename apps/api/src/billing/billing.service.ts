@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Invoice as InvoiceRow, Plan, Prisma } from '@prisma/client';
 import {
+  dayInZone,
   ERROR_CODES,
   EXTRA_PROJECTS_MAX,
   formatInvoiceNumber,
@@ -16,6 +17,8 @@ import {
   type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
   type InvoiceKindValue,
+  type InvoiceStatusValue,
+  type LocaleValue,
   type PageQuery,
   type PaymentMethodValue,
   type PlanChangeInput,
@@ -26,6 +29,8 @@ import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { invoiceReport } from '../reports/pdf/invoice.view';
+import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
@@ -296,6 +301,56 @@ export class BillingService {
     const row = await this.prisma.db.invoice.findFirst({ where: { id } });
     if (!row) throw DomainException.notFound('invoice');
     return toInvoice(row);
+  }
+
+  /**
+   * C20 (D-131): the invoice as the PDF prints it (`invoiceReport`), read in the request's tenant transaction, so RLS
+   * scopes every read: another company's id is `notFound('invoice')`, exactly as `getInvoice` answers a random one.
+   * The paid period is the one the payment applied, from the SUBSCRIPTION_RENEWED row that names this invoice; the
+   * payment is the one the INVOICE_PAID row names (an invoice may also carry short, unapplied payments).
+   */
+  async printableInvoice(id: string, locale: LocaleValue): Promise<{ report: PrintableReport; number: number; day: string }> {
+    const db = this.prisma.db;
+    const row = await db.invoice.findFirst({ where: { id } });
+    if (!row) throw DomainException.notFound('invoice');
+    const paid = row.status === 'PAID';
+    const [renewed, paidRow, company] = await Promise.all([
+      paid && row.kind === InvoiceKind.SUBSCRIPTION
+        ? db.auditLog.findFirst({
+            where: { action: 'SUBSCRIPTION_RENEWED', entity: 'Subscription', after: { path: ['invoiceId'], equals: id } },
+            orderBy: { at: 'desc' },
+            select: { after: true },
+          })
+        : null,
+      paid
+        ? db.auditLog.findFirst({ where: { action: 'INVOICE_PAID', entity: 'Invoice', entityId: id }, orderBy: { at: 'desc' }, select: { after: true } })
+        : null,
+      db.company.findFirstOrThrow({ select: { timezone: true } }),
+    ]);
+    const after = (r: { after: Prisma.JsonValue } | null): Record<string, unknown> =>
+      r && typeof r.after === 'object' && r.after !== null && !Array.isArray(r.after) ? (r.after as Record<string, unknown>) : {};
+    const text = (v: unknown) => (typeof v === 'string' ? v : null);
+    const paymentId = text(after(paidRow).paymentId);
+    const payment = paymentId
+      ? await db.payment.findFirst({ where: { id: paymentId, invoiceId: id }, select: { method: true, providerRef: true, paidAt: true } })
+      : null;
+    const now = this.clock.now();
+    const report = invoiceReport(
+      {
+        number: row.number,
+        kind: row.kind as InvoiceKindValue,
+        status: row.status as InvoiceStatusValue,
+        amountKes: row.amountKes,
+        effect: row.effect,
+        createdAt: row.createdAt,
+        appliedPeriod: renewed ? { startsAt: text(after(renewed).periodStartsAt), endsAt: text(after(renewed).periodEndsAt) } : null,
+      },
+      company,
+      payment ? { method: payment.method as PaymentMethodValue, providerRef: payment.providerRef, paidAt: payment.paidAt } : null,
+      locale,
+      now.toISOString(),
+    );
+    return { report, number: row.number, day: dayInZone(now, company.timezone) };
   }
 
   /** `GET /billing/quote`: the same pricing and refusals as the POST, and nothing written but `current()`'s write-through. */

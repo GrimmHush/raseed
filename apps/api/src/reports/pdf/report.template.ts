@@ -9,8 +9,15 @@ import { FONT_STACK, fontFaceCss } from './fonts';
  * printed through the same template. `subtitle` and `totalLabel` are print-only captions (the card's
  * item, and "Closing balance" in place of "Total"); neither carries a figure. `companyWide` marks a
  * report that never takes a project (the audit log, Ruling M3b-R7): its header names no project.
+ * `currency` names the currency the document's amounts are in when it is not the company's: an invoice
+ * is always in KES (D-131), whatever the company keeps its stock in.
  */
-export type PrintableReport = Omit<ReportResult, 'id'> & { subtitle?: string; totalLabel?: string; companyWide?: boolean };
+export type PrintableReport = Omit<ReportResult, 'id'> & {
+  subtitle?: string;
+  totalLabel?: string;
+  companyWide?: boolean;
+  currency?: CurrencyValue;
+};
 
 /** What the header needs beyond the report: who it is for and the zone its time is read in. */
 export interface PrintContext {
@@ -107,7 +114,7 @@ function filtersInWords(report: PrintableReport, ctx: PrintContext): string {
   if (f.from) parts.push(`${escapeHtml(labels.columns.from)}: ${ltr(f.from)}`);
   if (f.to) parts.push(`${escapeHtml(labels.columns.to)}: ${ltr(f.to)}`);
   parts.push(generatedByLine(labels.words.generatedBy, ctx.generatedBy, zonedStamp(new Date(report.generatedAt), ctx.timezone)));
-  parts.push(`${escapeHtml(labels.words.currency)}: ${escapeHtml(labels.currency[ctx.currency])}`);
+  parts.push(`${escapeHtml(labels.words.currency)}: ${escapeHtml(labels.currency[report.currency ?? ctx.currency])}`);
   return parts.map((p) => `<span>${p}</span>`).join('');
 }
 

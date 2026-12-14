@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, formatMoney, formatQty, itemCardResponseSchema, stockBalanceLookupSchema, type RoleValue } from '@raseed/shared';
@@ -521,6 +522,89 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       const res = await get(`/items/${itemId}/card.pdf?projectId=${projectId}`).expect(422);
       expect(res.body).toMatchObject({ code: 'REPORT_TOO_LARGE', details: { limit: 1 } });
       jest.restoreAllMocks();
+    });
+  });
+
+  // C28 (D-131): the card as a workbook beside its PDF: the same printable, the same scope, the same audit.
+  describe('GET /items/:itemId/card.xlsx', () => {
+    const cardXlsx = async (query: string, t = smToken) => {
+      const res = await get(`/items/${itemId}/card.xlsx${query}`, t)
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks: Buffer[] = [];
+          r.on('data', (c: Buffer) => chunks.push(c));
+          r.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(res.body as unknown as ArrayBuffer);
+      return { res, wb };
+    };
+    const values = (ws: ExcelJS.Worksheet) => {
+      const out: unknown[][] = [];
+      ws.eachRow({ includeEmpty: true }, (row) => out.push((row.values as unknown[]).slice(1)));
+      return out;
+    };
+
+    it("card.xlsx has the card's rows and closing balance; scoped roles keep the card's 403s", async () => {
+      await receipt(5, '100', '800');
+      await issue(4, '30');
+      await receipt(3, '50', '900');
+      const json = (await card(`?projectId=${projectId}`).expect(200)).body as { rows: CardRow[]; balance: { qty: string; value: string } };
+
+      const { res, wb } = await cardXlsx(`?projectId=${projectId}`, founderToken);
+      expect(res.headers['content-type']).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      // C27 (D-130): the same filename helper as the PDF.
+      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="item-card-CEM-01_Site-A_\d{4}-\d{2}-\d{2}\.xlsx"$/);
+      expect(res.headers['cache-control']).toBe('no-store');
+
+      const ws = wb.worksheets[0]!;
+      expect(ws.name).toBe('Item card');
+      const rows = values(ws);
+      expect(rows[0]).toEqual(['Date', 'Type', 'In', 'Out', 'Unit cost', 'Value', 'Balance quantity', 'Balance value', 'Notes']);
+      // One row per card row, the card's running balance as numbers.
+      const data = rows.slice(1, 1 + json.rows.length);
+      expect(data.map((r) => r[1])).toEqual(['Receipt', 'Issue', 'Receipt']);
+      expect(data.map((r) => [r[6], r[7]])).toEqual(json.rows.map((r) => [Number(r.runningBalance!.qty), Number(r.runningBalance!.value)]));
+      expect(data[1]![3]).toBe(30);
+      // The closing balance: the card's own figure, labelled as on the PDF.
+      const closing = rows.find((r) => r.includes('Closing balance'))!;
+      expect(closing[6]).toBe(Number(json.balance.qty));
+      expect(closing[7]).toBe(Number(json.balance.value));
+      const text = rows.flat().filter((v): v is string => typeof v === 'string');
+      expect(text).toContain('CEM-01 · Cement 50kg (bag)');
+      expect(text.some((v) => v.startsWith('Opening balance'))).toBe(true);
+
+      // O7 (D-130): audited as the PDF is, with format xlsx.
+      const audited = await ctx.owner.auditLog.findMany({ where: { companyId, action: 'ITEM_CARD_EXPORTED' } });
+      expect(audited).toHaveLength(1);
+      expect(audited[0]).toMatchObject({ entity: 'Item', entityId: itemId, after: { itemId, format: 'xlsx', filters: { from: null, to: null, projectId } } });
+
+      // The card's scope: 403 for a storekeeper on another project or on the consolidated card, and for an accountant's consolidated card.
+      await get(`/items/${itemId}/card.xlsx?projectId=${otherProjectId}`, skToken).expect(403);
+      await get(`/items/${itemId}/card.xlsx`, skToken).expect(403);
+      await get(`/items/${itemId}/card.xlsx`, accToken).expect(403);
+      await cardXlsx(`?projectId=${projectId}`, skToken);
+      // The consolidated card names each row's project, and its filename none.
+      const all = await cardXlsx('', founderToken);
+      expect(all.res.headers['content-disposition']).toMatch(/^attachment; filename="item-card-CEM-01_\d{4}-\d{2}-\d{2}\.xlsx"$/);
+      expect(values(all.wb.worksheets[0]!).flat()).toContain('Site A');
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'ITEM_CARD_EXPORTED' } })).toBe(3);
+
+      jest.spyOn(app.get(ReportLimits), 'maxRows').mockReturnValue(1);
+      expect((await get(`/items/${itemId}/card.xlsx?projectId=${projectId}`).expect(422)).body).toMatchObject({ code: 'REPORT_TOO_LARGE' });
+      jest.restoreAllMocks();
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'ITEM_CARD_EXPORTED' } })).toBe(3);
+    });
+
+    it('follows the reader language: an Arabic sheet, right to left', async () => {
+      await receipt(5, '10', '100');
+      await ctx.owner.user.update({ where: { id: smUserId }, data: { locale: 'ar' } });
+      const { wb } = await cardXlsx(`?projectId=${projectId}`);
+      const ws = wb.worksheets[0]!;
+      expect(ws.name).toBe('بطاقة الصنف');
+      expect(ws.views[0]).toMatchObject({ rightToLeft: true });
+      expect(values(ws).flat()).toContain('الرصيد الختامي');
     });
   });
 

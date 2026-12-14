@@ -139,6 +139,8 @@ describe('Audit log', () => {
       'Report exported',
       'Item card exported',
       'Import issue report downloaded',
+      // M15 Task 16 (C20, D-131).
+      'Invoice downloaded',
     ]) {
       expect(within(select).getByRole('option', { name })).toBeInTheDocument();
     }

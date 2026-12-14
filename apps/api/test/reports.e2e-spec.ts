@@ -535,6 +535,82 @@ describe('reports', () => {
   const day = (ms: number) => dayInZone(new Date(Date.now() - ms), 'Africa/Nairobi');
   const wide = () => ({ from: day(30 * 24 * HOUR), to: day(-24 * HOUR) });
 
+  /**
+   * T-14e (audit-14, D-131): every figure below is read from GET /items/:id/card for the same scope and compared with
+   * the report's, so a report that drifts from the ledger fails here. Two items, two projects, a received transfer, a
+   * voided issue and a return from site.
+   */
+  describe('reports reconcile with the item card', () => {
+    interface CardBody {
+      rows: { type: string; voided: boolean; inBalance: boolean; qty: string; totalValue: string | null }[];
+      balance: { qty: string; avgCost: string; value: string };
+      nextCursor: string | null;
+    }
+    const sumOf = (values: (string | null | undefined)[]) => values.reduce((s, v) => s.plus(dec(v ?? 0)), dec(0)).toString();
+
+    it('stock on hand, valuation, movers and consumption equal the item card for two items in two projects, one with a transfer and a void', async () => {
+      await stockFixture();
+      // The transfer A -> B (2 bags) arrives whole; B issues one of them.
+      const transferId = ((await get('/transfers', sm.token).expect(200)).body.items as { id: string }[])[0]!.id;
+      const detail = (await get(`/transfers/${transferId}`, sm.token).expect(200)).body;
+      await post(`/transfers/${transferId}/receive`, { occurredAt: ago(50 * 60_000), lines: [{ lineId: detail.lines[0].id, receivedQty: '2' }] }, sm.token).expect(201);
+      await issue({ projectId: projectB, itemId: cem, qty: '1', occurredAt: ago(40 * 60_000) });
+      // A tile issue in A entered twice and voided; another tile issue in B; a sourced return to A's store.
+      const twice = await issue({ itemId: tile, qty: '5', occurredAt: ago(3 * HOUR) });
+      await post(`/movements/${twice}/void`, { reason: 'entered twice' }, sm.token).expect(201);
+      const inB = await issue({ projectId: projectB, itemId: tile, qty: '4', occurredAt: ago(90 * 60_000) });
+      await returnFromSite({ projectId: projectB, itemId: tile, qty: '1', sourceMovementId: inB, occurredAt: ago(30 * 60_000) });
+
+      const period = wide();
+      const scopes: (string | null)[] = [projectA, projectB, null];
+      for (const scope of scopes) {
+        const q: Record<string, string> = scope ? { projectId: scope } : {};
+        const [soh, valuation, movers, consumption] = await Promise.all([
+          report('STOCK_ON_HAND', q, sm.token),
+          report('STOCK_VALUATION', q, sm.token),
+          report('MOVERS', { ...q, ...period }, sm.token),
+          report('CONSUMPTION', { ...q, ...period }, sm.token),
+        ]);
+        for (const [itemId, code] of [[tile, 'TIL-01'], [cem, 'CEM-01']] as const) {
+          const cardRes = (await get(`/items/${itemId}/card?${new URLSearchParams(q).toString()}`, sm.token).expect(200)).body as CardBody;
+          expect(cardRes.nextCursor).toBeNull();
+          const where = `${code} in ${scope ?? 'every project'}`;
+          const live = (type: string) => cardRes.rows.filter((r) => r.type === type && !r.voided && r.inBalance);
+
+          // Stock on hand and valuation: the card's closing balance.
+          const sohRow = byCode(soh.rows, code)[0];
+          expect({ where, qty: sohRow?.qty, value: sohRow?.value }).toEqual({ where, qty: cardRes.balance.qty, value: cardRes.balance.value });
+          expect({ where, avgCost: sohRow?.avgCost }).toEqual({ where, avgCost: cardRes.balance.avgCost });
+          expect({ where, value: one(valuation.rows, code).value }).toEqual({ where, value: cardRes.balance.value });
+
+          // Movers: the card's live issues, counted and summed (the voided one is in neither).
+          const issues = live('ISSUE');
+          const mover = byCode(movers.rows, code)[0];
+          expect({ where, issues: mover?.issues ?? '0', qty: dec(mover?.issuedQty ?? 0).toString(), value: dec(mover?.issuedValue ?? 0).toString() }).toEqual({
+            where,
+            issues: String(issues.length),
+            qty: sumOf(issues.map((r) => r.qty)),
+            value: sumOf(issues.map((r) => r.totalValue)),
+          });
+
+          // Consumption: the card's live issues less its live returns from site, over every block and element.
+          const returns = live('RETURN_FROM_SITE');
+          const lines = byCode(consumption.rows, code);
+          expect({ where, qty: sumOf(lines.map((l) => l.netQty)), value: sumOf(lines.map((l) => l.netValue)) }).toEqual({
+            where,
+            qty: dec(sumOf(issues.map((r) => r.qty))).minus(dec(sumOf(returns.map((r) => r.qty)))).toString(),
+            value: dec(sumOf(issues.map((r) => r.totalValue))).minus(dec(sumOf(returns.map((r) => r.totalValue)))).toString(),
+          });
+        }
+      }
+      // The fixture exercised what it names: a void on the card, a transfer at both ends, a return.
+      const tileA = (await get(`/items/${tile}/card?projectId=${projectA}`, sm.token).expect(200)).body as CardBody;
+      expect(tileA.rows.some((r) => r.type === 'ISSUE' && r.voided)).toBe(true);
+      const cemB = (await get(`/items/${cem}/card?projectId=${projectB}`, sm.token).expect(200)).body as CardBody;
+      expect(cemB.rows.map((r) => r.type)).toEqual(expect.arrayContaining(['TRANSFER_IN', 'ISSUE']));
+    });
+  });
+
   describe('plan vs actual', () => {
     it('is /plans/vs-actual row for row, per project, in one fixed order', async () => {
       await stockFixture();

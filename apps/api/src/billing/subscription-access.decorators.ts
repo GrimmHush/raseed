@@ -18,7 +18,9 @@ export const SubscriptionExport = () => SetMetadata(SUBSCRIPTION_EXPORT_KEY, tru
 
 /**
  * A non-GET route a read-only company may still call: a personal setting (`PATCH /me/locale`), logout, or
- * a billing route it needs to pay or cancel. Each use is listed in the route-inventory test's allowlist.
+ * a billing route it needs to pay or cancel. Each use is listed in the route-inventory test's allowlist. On a GET it
+ * changes nothing (`classifyAccess`) and only records the choice: the invoice PDF (P-b, D-131), listed in that test's
+ * `FILE_ROUTES_NOT_EXPORT`.
  */
 export const AllowWhenReadOnly = () => SetMetadata(ALLOW_WHEN_READ_ONLY_KEY, true);
 

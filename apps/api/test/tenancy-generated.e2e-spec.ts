@@ -30,6 +30,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'POST /assets/:id/assign:id': 'asset',
   'POST /assets/assignments/:id/return:id': 'assetAssignment',
   'GET /billing/invoices/:id:id': 'invoice',
+  'GET /billing/invoices/:id.pdf:id': 'invoice',
   'POST /billing/invoices/:id/pay:id': 'invoice',
   'GET /billing/invoices/:id/attempt:id': 'invoice',
   'PATCH /catalog/categories/:id:id': 'category',
@@ -80,6 +81,7 @@ const PROJECT_QUERY_ROUTES = new Set([
   'GET /reports/:id.xlsx',
   'GET /items/:itemId/card',
   'GET /items/:itemId/card.pdf',
+  'GET /items/:itemId/card.xlsx',
 ]);
 
 /** Company-wide resources: any project's storekeeper reaches them by design, so the cross-project test skips their routes. */

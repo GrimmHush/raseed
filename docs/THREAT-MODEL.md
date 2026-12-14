@@ -298,8 +298,8 @@ instance.
 **Assets.** The API host's network position (Railway private network, cloud metadata at 169.254.169.254); the
 Chromium process; tenant data inside the rendered report; render capacity shared by all tenants.
 
-**Entry points.** `GET /reports/:id.pdf`, `GET /items/:itemId/card.pdf`; user text that reaches the template (item
-names, notes, supplier and company names).
+**Entry points.** `GET /reports/:id.pdf`, `GET /items/:itemId/card.pdf`, `GET /billing/invoices/:id.pdf` (MANAGEMENT,
+M15, D-131); user text that reaches the template (item names, notes, supplier and company names, a payment reference).
 
 **Threats.**
 

@@ -166,7 +166,9 @@
     "status_PAID": "مدفوعة",
     "status_VOID": "ملغاة",
     "pay": "دفع",
-    "payLabel": "دفع {{number}}"
+    "payLabel": "دفع {{number}}",
+    "pdf": "ملف PDF",
+    "pdfLabel": "تنزيل {{number}} بصيغة PDF"
   },
   "pay": {
     "region": "دفع الفاتورة {{number}}",

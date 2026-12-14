@@ -537,6 +537,8 @@ export function createApi(fetcher: Fetcher) {
     /** M15 Task 13 (C12, D-129): one keyset page, newest first; `nextCursor` is null on the last. */
     billingInvoicePage: (params: PageParams) => fetcher<InvoicePage>(`/billing/invoices${qs({ ...params })}`),
     billingInvoice: (id: string) => fetcher<Invoice>(`/billing/invoices/${id}`),
+    /** C20 (D-131): the invoice as a PDF in the reader's language. Open to a read-only company (P-b). */
+    downloadInvoicePdf: (id: string) => fetcher<DownloadedFile>(`/billing/invoices/${id}.pdf`),
     billingCheckout: (input: CheckoutInput) => fetcher<Invoice>('/billing/checkout', json('POST', input)),
     billingUpgrade: (input: UpgradeInput) => fetcher<Invoice>('/billing/upgrade', json('POST', input)),
     billingBuyExtraSeats: (input: ExtraSeatsPurchaseInput) => fetcher<Invoice>('/billing/extra-seats', json('POST', input)),
@@ -649,6 +651,9 @@ export function createApi(fetcher: Fetcher) {
     /** The item card as a PDF with the card's filters (D-033). No cursor: the PDF is the window. */
     downloadItemCardPdf: (itemId: string, params: Omit<ItemCardParams, 'cursor'> = {}) =>
       fetcher<DownloadedFile>(`/items/${itemId}/card.pdf${qs({ ...params })}`),
+    /** C28 (D-131): the same window as an Excel workbook. */
+    downloadItemCardXlsx: (itemId: string, params: Omit<ItemCardParams, 'cursor'> = {}) =>
+      fetcher<DownloadedFile>(`/items/${itemId}/card.xlsx${qs({ ...params })}`),
     itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
     /** STORES_MANAGER only (D-039). The template in the caller's language, with the company's custom field columns. */
     downloadImportTemplate: (kind: ImportKindValue) => fetcher<DownloadedFile>(`/imports/templates/${kind}.xlsx`),

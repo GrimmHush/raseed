@@ -263,9 +263,11 @@ describe('per-user and per-company rate limits (M14-i, D-111)', () => {
     // The inventory found the routes it is about.
     expect(tagged.filter((r) => r.buckets.length > 0).map((r) => r.key).sort()).toEqual(
       [
+        'GET /billing/invoices/:id.pdf',
         'GET /imports/:id/issues.xlsx',
         'GET /imports/templates/:kind.xlsx',
         'GET /items/:itemId/card.pdf',
+        'GET /items/:itemId/card.xlsx',
         'GET /reports/:id.pdf',
         'GET /reports/:id.xlsx',
         'GET /sync/reference',

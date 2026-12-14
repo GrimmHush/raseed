@@ -31,6 +31,7 @@ import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
 import { isolateName, isolateValues } from '../components/isolateName';
+import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -100,6 +101,7 @@ export function Billing() {
   const [blocked, setBlocked] = useState<DowngradeBlock | null>(null);
   const [pending, setPending] = useState<PendingQuote | null>(null);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
+  const invoicePdf = useDownload({ allowWhenReadOnly: true });
   // I1: opened from a provider's return, the panel starts in the polling phase (the payment is in flight).
   const [returning, setReturning] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -589,11 +591,22 @@ export function Billing() {
                       </Badge>
                     </td>
                     <td className={TD}>
-                      {inv.status === InvoiceStatus.OPEN && (
-                        <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => openPay(inv)}>
-                          {t('billing:invoices.pay')}
+                      <div className="flex flex-wrap gap-2">
+                        {inv.status === InvoiceStatus.OPEN && (
+                          <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => openPay(inv)}>
+                            {t('billing:invoices.pay')}
+                          </Button>
+                        )}
+                        {/* C20 (D-131): every invoice as a PDF. P-b: open to a read-only company, so not gated on writing. */}
+                        <Button
+                          variant="ghost"
+                          aria-label={t('billing:invoices.pdfLabel', { number: inv.displayNumber })}
+                          disabled={invoicePdf.busy}
+                          onClick={() => void invoicePdf.run(() => api.downloadInvoicePdf(inv.id))}
+                        >
+                          {t('billing:invoices.pdf')}
                         </Button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -601,6 +614,7 @@ export function Billing() {
             </table>
           </TableWrap>
         )}
+        {invoicePdf.error && <Alert>{invoicePdf.error}</Alert>}
         {invoiceCursor && (
           <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMoreInvoices()}>{t('billing:invoices.more')}</Button>
         )}

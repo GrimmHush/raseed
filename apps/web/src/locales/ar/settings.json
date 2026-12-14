@@ -177,6 +177,7 @@
       "IMPORT_COMMITTED": "تم اعتماد استيراد",
       "IMPORT_REVERSED": "تم التراجع عن استيراد",
       "IMPORT_ISSUES_EXPORTED": "تنزيل تقرير مشكلات الاستيراد",
+      "INVOICE_DOWNLOADED": "تنزيل فاتورة",
       "REPORT_EXPORTED": "تصدير تقرير",
       "ITEM_CARD_EXPORTED": "تصدير بطاقة صنف",
       "PROJECT_CREATED": "إنشاء مشروع",

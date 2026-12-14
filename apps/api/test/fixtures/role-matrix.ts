@@ -84,6 +84,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /billing/extra-seats': tenant([M]),
   'POST /billing/fake/complete': PUBLIC,
   'GET /billing/invoices': tenant([M]),
+  'GET /billing/invoices/:id.pdf': tenant([M]), // M15 Task 16 (C20, P-b, D-131): the invoice document
   'GET /billing/invoices/:id': tenant([M]),
   'POST /billing/invoices/:id/pay': tenant([M]),
   'GET /billing/invoices/:id/attempt': tenant([M]), // M15 (C21, D-123): the pay panel's poll
@@ -138,6 +139,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // Item card: every role, scope and the consolidated view in the service.
   'GET /items/:itemId/card': tenant('ANY'),
   'GET /items/:itemId/card.pdf': tenant('ANY'),
+  'GET /items/:itemId/card.xlsx': tenant('ANY'), // M15 Task 16 (C28, D-131): the card's scope, as the PDF
   'GET /items/:itemId/project-settings': tenant([M, SM]),
   'PUT /items/:itemId/project-settings': tenant([SM]),
 

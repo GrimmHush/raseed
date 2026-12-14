@@ -120,6 +120,7 @@
   },
   "card": {
     "pdf": "PDF",
+    "excel": "Excel",
     "title": "Item card",
     "back": "Back to items",
     "project": "Project",
