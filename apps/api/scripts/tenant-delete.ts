@@ -16,8 +16,10 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  *   node dist/scripts/tenant-delete.js billing-export <companyId> > billing-<companyId>.json
  *   node dist/scripts/tenant-delete.js <companyId>                  dry run: the verdict and row counts, writes nothing
  *   node dist/scripts/tenant-delete.js <companyId> --execute --billing-saved [--export-offered]
+ *   node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <original deletedAt, ISO>
  *
- * O1: a CANCELLED company is eligible 12 months after `cancelledAt`; a formerly paying company 90 days + 12 months
+ * O1: a CANCELLED company is eligible 12 months after the later of `cancelledAt` and the end of the period it paid for
+ * (cancelling sets CANCELLED at once and keeps `periodEndsAt`, BillingService.cancel); a formerly paying company 90 days + 12 months
  * after its read-only start; a never-paid trial 6 months after `trialEndsAt`. The read-only start is derived, never
  * stored (M16-f): `resolveSubscription` (packages/shared/src/subscription.ts, the logic SubscriptionService.current
  * runs) must give READ_ONLY now; "never paid" is `periodEndsAt` null on a row stored TRIALING or READ_ONLY (the same
@@ -34,6 +36,14 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  * checks every TENANT_MODELS table is empty for the company, and inserts the COMPANY_DELETED platform audit row in
  * the same transaction, as the owner: the table's owner, which the m10 migration revokes nothing from (only PUBLIC,
  * raseed_app, raseed_auth and raseed_platform). Its `details` hold counts, flags and the database role, never a name.
+ *
+ * A company whose export was requested and not served (`exportRequestedAt` set, `exportUsed` false) is never deleted by
+ * `--execute`, even with `--export-offered`: serve the export first.
+ *
+ * `--reapply-register` re-applies a deletion from the owner's register after a restore brought the company back: no
+ * retention, export or billing check (they held when it was first deleted; the restored row may predate them), but the
+ * skip list is still refused and it is still one owner-role DELETE with the setting. Its audit row has `reapplied: true`
+ * and the original date.
  *
  * `list` reads every company through PlatformDirectoryService.listCompanies (cross-tenant call 4; the owner sees no
  * company without the setting). Companies in JOBS_SKIP_COMPANY_IDS (the synthetic monitoring tenant) are marked
@@ -56,8 +66,10 @@ export const USAGE = [
   '       tenant:delete billing-export <companyId>      the invoices and payments as JSON on stdout; redirect it to a file you keep',
   '       tenant:delete <companyId>                     dry run: eligibility and row counts per tenant table, writes nothing',
   '       tenant:delete <companyId> --execute --billing-saved [--export-offered]',
+  '       tenant:delete <companyId> --execute --reapply-register <deletedAt>   after a restore: re-apply a register line',
   '  --billing-saved   you ran billing-export for this company and kept its output',
   '  --export-offered  the company was offered its data export (not needed when its one export was already served)',
+  '  --reapply-register <deletedAt>  the ISO instant on the register line; skips the retention, export and billing checks',
   COUNSEL,
 ].join('\n');
 
@@ -101,7 +113,8 @@ export function retentionVerdict(sub: RetentionSubscription | null, now: Date): 
   if (status === 'CANCELLED') {
     if (!sub.cancelledAt) return { eligible: false, reason: 'CANCELLED without a cancelledAt date' };
     rule = 'cancelled';
-    since = sub.cancelledAt;
+    // A prepaid period runs on after a cancellation (BillingService.cancel keeps periodEndsAt): count from its end.
+    since = new Date(Math.max(sub.cancelledAt.getTime(), sub.periodEndsAt?.getTime() ?? sub.cancelledAt.getTime()));
     eligibleFrom = addUtcMonths(since, 12);
   } else if (status === 'READ_ONLY') {
     if (sub.periodEndsAt === null) {
@@ -128,6 +141,14 @@ export function retentionVerdict(sub: RetentionSubscription | null, now: Date): 
   return { eligible: true, rule, since, eligibleFrom };
 }
 
+/** The one export's state: a request not yet served blocks `--execute`. */
+export type ExportState = 'used' | 'requested, not served' | 'not used';
+
+export function exportState(sub: { exportUsed: boolean; exportRequestedAt: Date | null } | null): ExportState {
+  if (sub?.exportUsed) return 'used';
+  return sub?.exportRequestedAt ? 'requested, not served' : 'not used';
+}
+
 // ---------------------------------------------------------------------------------------------------- list
 
 export interface ListedCompany {
@@ -135,7 +156,7 @@ export interface ListedCompany {
   name: string;
   rule: DeletionRule;
   since: Date;
-  exportUsed: boolean;
+  export: ExportState;
   skip: boolean;
 }
 
@@ -149,7 +170,7 @@ export async function listEligible(directory: PlatformDirectoryService, now: Dat
     for (const c of page) {
       const verdict = retentionVerdict(c.subscription, now);
       if (!verdict.eligible) continue;
-      out.push({ id: c.id, name: c.name, rule: verdict.rule, since: verdict.since, exportUsed: c.subscription?.exportUsed ?? false, skip: skip.has(c.id) });
+      out.push({ id: c.id, name: c.name, rule: verdict.rule, since: verdict.since, export: exportState(c.subscription), skip: skip.has(c.id) });
     }
     if (page.length < 500) return out;
     const last = page[page.length - 1]!;
@@ -160,7 +181,7 @@ export async function listEligible(directory: PlatformDirectoryService, now: Dat
 /** The `list` table: a header and one line per eligible company. */
 export function formatEligibleList(rows: ListedCompany[]): string {
   const header = ['id', 'name', 'rule', 'since', 'export', 'note'];
-  const cells = rows.map((r) => [r.id, r.name, r.rule, r.since.toISOString(), r.exportUsed ? 'used' : 'not used', r.skip ? 'skip: monitoring tenant' : '']);
+  const cells = rows.map((r) => [r.id, r.name, r.rule, r.since.toISOString(), r.export, r.skip ? 'skip: monitoring tenant' : '']);
   const widths = header.map((h, i) => Math.max(h.length, ...cells.map((c) => c[i]!.length)));
   const line = (c: string[]) => c.map((v, i) => v.padEnd(widths[i]!)).join('  ').trimEnd();
   return [line(header), ...cells.map(line)].join('\n');
@@ -214,7 +235,7 @@ async function countRows(tx: Tx, companyId: string): Promise<Record<string, numb
 
 interface CompanyState {
   id: string;
-  subscription: (RetentionSubscription & { exportUsed: boolean }) | null;
+  subscription: (RetentionSubscription & { exportUsed: boolean; exportRequestedAt: Date | null }) | null;
 }
 
 async function readCompany(tx: Tx, companyId: string, lock: boolean): Promise<CompanyState | null> {
@@ -224,7 +245,7 @@ async function readCompany(tx: Tx, companyId: string, lock: boolean): Promise<Co
   if (found.length !== 1) return null;
   const subscription = await tx.subscription.findFirst({
     where: { companyId },
-    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelledAt: true, exportUsed: true },
+    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelledAt: true, exportUsed: true, exportRequestedAt: true },
   });
   return { id: companyId, subscription };
 }
@@ -242,7 +263,7 @@ export interface DryRunResult {
   companyId: string;
   verdict: Verdict;
   skip: boolean;
-  exportUsed: boolean;
+  export: ExportState;
   counts: Record<string, number>;
 }
 
@@ -255,7 +276,7 @@ export async function dryRun(owner: PrismaClient, companyId: string, now: Date, 
       companyId,
       verdict: retentionVerdict(company.subscription, now),
       skip: skipIds.includes(companyId),
-      exportUsed: company.subscription?.exportUsed ?? false,
+      export: exportState(company.subscription),
       counts: await countRows(tx, companyId),
     };
   });
@@ -272,7 +293,13 @@ export function formatDryRun(r: DryRunResult): string {
   return [
     `company ${r.companyId}`,
     verdict,
-    `export: ${r.exportUsed ? 'used' : 'not used (offer it, then pass --export-offered)'}`,
+    `export: ${
+      r.export === 'used'
+        ? 'used'
+        : r.export === 'not used'
+          ? 'not used (offer it, then pass --export-offered)'
+          : 'requested, not served (serve it first: --execute refuses until it is served)'
+    }`,
     'rows per tenant table:',
     ...Object.entries(r.counts).map(([t, n]) => `  ${t.padEnd(width)}  ${n}`),
     'DRY RUN: nothing was changed.',
@@ -292,6 +319,28 @@ export interface ExecuteResult {
   deletedAt: Date;
   auditId: string;
   counts: Record<string, number>;
+  /** How the export condition was met: its one export was served, or the operator offered it. */
+  export: 'used' | 'offered';
+}
+
+/**
+ * The deletion itself, inside the caller's owner transaction (setting set, company locked): count, `DELETE FROM
+ * companies` (exactly 1 row), nothing left in any tenant table, then the COMPANY_DELETED row. Throws to roll back.
+ */
+async function deleteAndAudit(tx: Tx, companyId: string, details: Record<string, unknown>): Promise<{ deletedAt: Date; auditId: string; counts: Record<string, number> }> {
+  const counts = await countRows(tx, companyId);
+  const deleted = await tx.$executeRaw`DELETE FROM companies WHERE id = ${companyId}::uuid`;
+  if (deleted !== 1) throw new Error(`refusing: the delete matched ${deleted} rows, not 1; nothing was changed`);
+  const left = Object.entries(await countRows(tx, companyId)).filter(([, n]) => n > 0);
+  if (left.length > 0) throw new Error(`refusing: rows survived the cascade (${left.map(([t, n]) => `${t} ${n}`).join(', ')}); nothing was changed`);
+  const auditId = randomUUID();
+  const [who] = await tx.$queryRaw<{ role: string }[]>`SELECT current_user AS role`;
+  const full = { via: 'cli', dbRole: who!.role, ...details, counts };
+  const [row] = await tx.$queryRaw<{ at: Date }[]>`
+    INSERT INTO platform_audit_logs (id, platform_admin_id, action, company_id, details)
+    VALUES (${auditId}::uuid, NULL, ${COMPANY_DELETED}, ${companyId}::uuid, ${JSON.stringify(full)}::jsonb)
+    RETURNING at`;
+  return { deletedAt: row!.at, auditId, counts };
 }
 
 /**
@@ -309,40 +358,60 @@ export async function executeDeletion(owner: PrismaClient, companyId: string, fl
     if (!company) throw new Error(`refusing: no company ${companyId}`);
     const verdict = retentionVerdict(company.subscription, now);
     if (!verdict.eligible) throw new Error(`refusing: ${companyId} is not eligible for deletion: ${verdict.reason}`);
-    const exportUsed = company.subscription?.exportUsed ?? false;
-    if (!exportUsed && !flags.exportOffered) {
+    const state = exportState(company.subscription);
+    if (state === 'requested, not served') {
+      throw new Error('refusing: the company requested its export and it has not been served; serve it first (--export-offered does not cover this)');
+    }
+    if (state === 'not used' && !flags.exportOffered) {
       throw new Error('refusing: the company has not used its export; offer it first, then pass --export-offered');
     }
-    const counts = await countRows(tx, companyId);
-
-    const deleted = await tx.$executeRaw`DELETE FROM companies WHERE id = ${companyId}::uuid`;
-    if (deleted !== 1) throw new Error(`refusing: the delete matched ${deleted} rows, not 1; nothing was changed`);
-    const left = Object.entries(await countRows(tx, companyId)).filter(([, n]) => n > 0);
-    if (left.length > 0) throw new Error(`refusing: rows survived the cascade (${left.map(([t, n]) => `${t} ${n}`).join(', ')}); nothing was changed`);
-
-    const auditId = randomUUID();
-    const [who] = await tx.$queryRaw<{ role: string }[]>`SELECT current_user AS role`;
-    const details = {
-      via: 'cli',
-      dbRole: who!.role,
+    const done = await deleteAndAudit(tx, companyId, {
       rule: verdict.rule,
       since: verdict.since.toISOString(),
-      exportUsed,
+      exportUsed: state === 'used',
       exportOffered: flags.exportOffered,
       billingSaved: flags.billingSaved,
-      counts,
-    };
-    const [row] = await tx.$queryRaw<{ at: Date }[]>`
-      INSERT INTO platform_audit_logs (id, platform_admin_id, action, company_id, details)
-      VALUES (${auditId}::uuid, NULL, ${COMPANY_DELETED}, ${companyId}::uuid, ${JSON.stringify(details)}::jsonb)
-      RETURNING at`;
-    return { companyId, rule: verdict.rule, since: verdict.since, deletedAt: row!.at, auditId, counts };
+    });
+    return { companyId, rule: verdict.rule, since: verdict.since, ...done, export: state === 'used' ? 'used' : 'offered' };
   });
 }
 
-/** The line the owner copies into the out-of-database deletion register (re-applied after any restore). */
+export interface ReapplyResult {
+  companyId: string;
+  originalDeletedAt: Date;
+  deletedAt: Date;
+  auditId: string;
+  counts: Record<string, number>;
+}
+
+/**
+ * Re-applies a register line after a restore (`--reapply-register`). Never refused for retention, export or billing:
+ * the deletion was decided when it was first made, and the restored row may predate it. Still refuses the skip list and
+ * a date in the future, and is still one owner-role DELETE with the setting. Null when the company is not in this
+ * database (the backup predates it, or it was already re-applied): nothing to do.
+ */
+export async function reapplyDeletion(owner: PrismaClient, companyId: string, originalDeletedAt: Date, now: Date, skipIds: readonly string[]): Promise<ReapplyResult | null> {
+  if (skipIds.includes(companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
+  if (originalDeletedAt.getTime() > now.getTime()) throw new Error(`refusing: --reapply-register ${originalDeletedAt.toISOString()} is in the future`);
+  return inCompany(owner, companyId, false, async (tx) => {
+    if (!(await readCompany(tx, companyId, true))) return null;
+    const done = await deleteAndAudit(tx, companyId, { reapplied: true, originalDeletedAt: originalDeletedAt.toISOString() });
+    return { companyId, originalDeletedAt, ...done };
+  });
+}
+
+/**
+ * The line the owner copies into the out-of-database deletion register: the date, the company, the rule and the flags
+ * the deletion was made with. `reapplyCommand` replays it after a restore.
+ */
 export function registerLine(r: ExecuteResult): string {
-  return ['REGISTER', r.deletedAt.toISOString(), r.companyId, r.rule, `since=${r.since.toISOString()}`, `audit=${r.auditId}`].join('\t');
+  const flags = r.export === 'used' ? '--billing-saved' : '--billing-saved,--export-offered';
+  return ['REGISTER', r.deletedAt.toISOString(), r.companyId, r.rule, `since=${r.since.toISOString()}`, `export=${r.export}`, `flags=${flags}`, `audit=${r.auditId}`].join('\t');
+}
+
+/** The command that re-applies a register line after a restore. */
+export function reapplyCommand(companyId: string, deletedAt: Date): string {
+  return `node dist/scripts/tenant-delete.js ${companyId} --execute --reapply-register ${deletedAt.toISOString()}`;
 }
 
 /** The company's invoices and payments, every column, for the operator to keep (M16-c). Throws for an unknown company. */
@@ -363,7 +432,17 @@ export type Command =
   | { kind: 'list' }
   | { kind: 'billing-export'; companyId: string }
   | { kind: 'dry-run'; companyId: string }
-  | { kind: 'execute'; companyId: string; flags: ExecuteFlags };
+  | { kind: 'execute'; companyId: string; flags: ExecuteFlags }
+  | { kind: 'reapply'; companyId: string; originalDeletedAt: Date };
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
+/** A register line's `deletedAt`: an ISO instant in UTC, as the CLI prints it. */
+export function parseRegisterDate(raw: string): Date {
+  const at = new Date(raw);
+  if (!ISO_INSTANT.test(raw) || Number.isNaN(at.getTime())) throw new Error('invalid input: --reapply-register needs the ISO instant from the register line, e.g. 2027-06-01T10:00:00.000Z');
+  return at;
+}
 
 export function parseArgs(argv: string[]): Command {
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) return { kind: 'help' };
@@ -377,14 +456,22 @@ export function parseArgs(argv: string[]): Command {
     return { kind: 'billing-export', companyId: parseCompanyId(rest[0]!) };
   }
   if (first === undefined || first.startsWith('-')) throw new Error(USAGE);
-  const flags = { execute: false, exportOffered: false, billingSaved: false };
-  for (const arg of rest) {
+  const flags = { execute: false, exportOffered: false, billingSaved: false, reapply: undefined as string | undefined };
+  for (let i = 0; i < rest.length; i++) {
+    const arg = rest[i]!;
     if (arg === '--execute') flags.execute = true;
     else if (arg === '--export-offered') flags.exportOffered = true;
     else if (arg === '--billing-saved') flags.billingSaved = true;
+    else if (arg === '--reapply-register' && rest[i + 1] !== undefined && flags.reapply === undefined) flags.reapply = rest[++i];
+    else if (arg.startsWith('--reapply-register=') && flags.reapply === undefined) flags.reapply = arg.slice('--reapply-register='.length);
     else throw new Error(USAGE);
   }
   const companyId = parseCompanyId(first);
+  if (flags.reapply !== undefined) {
+    // A re-apply is its own mode: --execute names the deletion, and the other flags do not apply.
+    if (!flags.execute || flags.exportOffered || flags.billingSaved) throw new Error(USAGE);
+    return { kind: 'reapply', companyId, originalDeletedAt: parseRegisterDate(flags.reapply) };
+  }
   if (!flags.execute) return { kind: 'dry-run', companyId };
   return { kind: 'execute', companyId, flags: { exportOffered: flags.exportOffered, billingSaved: flags.billingSaved } };
 }
@@ -413,6 +500,20 @@ async function main(): Promise<void> {
       process.stdout.write(`${JSON.stringify(await billingExport(owner, command.companyId, now), null, 2)}\n`);
     } else if (command.kind === 'dry-run') {
       console.log(formatDryRun(await dryRun(owner, command.companyId, now, env.JOBS_SKIP_COMPANY_IDS)));
+    } else if (command.kind === 'reapply') {
+      const done = await reapplyDeletion(owner, command.companyId, command.originalDeletedAt, now, env.JOBS_SKIP_COMPANY_IDS);
+      if (!done) {
+        console.log(`no company ${command.companyId} in this database: nothing to re-apply`);
+        return;
+      }
+      const width = Math.max(...Object.keys(done.counts).map((t) => t.length));
+      console.log(
+        [
+          `re-applied the deletion of company ${done.companyId} (originally ${done.originalDeletedAt.toISOString()}); rows removed:`,
+          ...Object.entries(done.counts).map(([t, n]) => `  ${t.padEnd(width)}  ${n}`),
+          ['REAPPLIED', done.deletedAt.toISOString(), done.companyId, `original=${done.originalDeletedAt.toISOString()}`, `audit=${done.auditId}`].join('\t'),
+        ].join('\n'),
+      );
     } else {
       const done = await executeDeletion(owner, command.companyId, command.flags, now, env.JOBS_SKIP_COMPANY_IDS);
       const width = Math.max(...Object.keys(done.counts).map((t) => t.length));
@@ -422,6 +523,7 @@ async function main(): Promise<void> {
           ...Object.entries(done.counts).map(([t, n]) => `  ${t.padEnd(width)}  ${n}`),
           'Copy this line into the deletion register (docs/runbooks/tenant-deletion.md):',
           registerLine(done),
+          `After a restore, re-apply it with: ${reapplyCommand(done.companyId, done.deletedAt)}`,
         ].join('\n'),
       );
     }

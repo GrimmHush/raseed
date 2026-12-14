@@ -1,5 +1,5 @@
 import { DAY_MS, GRACE_DAYS } from '@raseed/shared';
-import { addUtcMonths, parseArgs, retentionVerdict, USAGE, type RetentionSubscription } from './tenant-delete';
+import { addUtcMonths, exportState, parseArgs, retentionVerdict, USAGE, type RetentionSubscription } from './tenant-delete';
 
 /** M16 Task 3 (O1, M16-f): the retention verdict and the argument parser, without a database. */
 const at = (iso: string) => new Date(iso);
@@ -23,11 +23,28 @@ describe('addUtcMonths', () => {
 });
 
 describe('retentionVerdict (O1)', () => {
-  it('CANCELLED: eligible exactly 12 months after cancelledAt, not 1 ms before', () => {
-    const s = sub({ status: 'CANCELLED', cancelledAt: at('2025-03-10T12:00:00.000Z'), periodEndsAt: at('2025-04-01T00:00:00.000Z') });
+  it('CANCELLED with no period end: eligible exactly 12 months after cancelledAt, not 1 ms before', () => {
+    const s = sub({ status: 'CANCELLED', cancelledAt: at('2025-03-10T12:00:00.000Z') });
     const from = at('2026-03-10T12:00:00.000Z');
     expect(retentionVerdict(s, new Date(from.getTime() - MS))).toMatchObject({ eligible: false, rule: 'cancelled' });
     expect(retentionVerdict(s, from)).toEqual({ eligible: true, rule: 'cancelled', since: s.cancelledAt, eligibleFrom: from });
+  });
+
+  it('CANCELLED mid-way through a prepaid year: the 12 months count from the end of the paid period', () => {
+    // An annual subscriber cancels on day 1 (BillingService.cancel keeps periodEndsAt).
+    const s = sub({ status: 'CANCELLED', cancelledAt: at('2025-01-02T00:00:00.000Z'), periodEndsAt: at('2026-01-01T00:00:00.000Z') });
+    const from = at('2027-01-01T00:00:00.000Z');
+    expect(retentionVerdict(s, at('2026-01-02T00:00:00.000Z'))).toMatchObject({ eligible: false, since: s.periodEndsAt });
+    expect(retentionVerdict(s, new Date(from.getTime() - MS))).toMatchObject({ eligible: false, rule: 'cancelled' });
+    expect(retentionVerdict(s, from)).toEqual({ eligible: true, rule: 'cancelled', since: s.periodEndsAt, eligibleFrom: from });
+  });
+
+  it('CANCELLED after an early renewal: the period end about two years out is the start', () => {
+    const s = sub({ status: 'CANCELLED', cancelledAt: at('2025-01-10T00:00:00.000Z'), periodEndsAt: at('2027-01-01T00:00:00.000Z') });
+    // 12 months after cancelledAt (the old rule) is still inside the prepaid period: refused.
+    expect(retentionVerdict(s, at('2026-01-10T00:00:00.000Z'))).toMatchObject({ eligible: false });
+    expect(retentionVerdict(s, at('2027-12-31T23:59:59.999Z'))).toMatchObject({ eligible: false });
+    expect(retentionVerdict(s, at('2028-01-01T00:00:00.000Z'))).toMatchObject({ eligible: true, since: s.periodEndsAt });
   });
 
   it('CANCELLED without cancelledAt fails closed', () => {
@@ -81,6 +98,15 @@ describe('retentionVerdict (O1)', () => {
   });
 });
 
+describe('exportState', () => {
+  it('a request not yet served is its own state', () => {
+    expect(exportState({ exportUsed: true, exportRequestedAt: at('2026-01-01T00:00:00.000Z') })).toBe('used');
+    expect(exportState({ exportUsed: false, exportRequestedAt: at('2026-01-01T00:00:00.000Z') })).toBe('requested, not served');
+    expect(exportState({ exportUsed: false, exportRequestedAt: null })).toBe('not used');
+    expect(exportState(null)).toBe('not used');
+  });
+});
+
 describe('parseArgs', () => {
   const id = '0B0E1D7E-1111-4111-8111-111111111111';
   it('parses each command and lowercases the id', () => {
@@ -95,6 +121,19 @@ describe('parseArgs', () => {
       flags: { exportOffered: true, billingSaved: true },
     });
     expect(parseArgs([id, '--execute'])).toEqual({ kind: 'execute', companyId: id.toLowerCase(), flags: { exportOffered: false, billingSaved: false } });
+  });
+
+  it('--reapply-register takes the register line\'s ISO instant, with --execute and nothing else', () => {
+    const when = '2027-06-01T10:00:00.000Z';
+    for (const argv of [[id, '--execute', '--reapply-register', when], [id, `--reapply-register=${when}`, '--execute']]) {
+      expect(parseArgs(argv)).toEqual({ kind: 'reapply', companyId: id.toLowerCase(), originalDeletedAt: new Date(when) });
+    }
+    expect(() => parseArgs([id, '--reapply-register', when])).toThrow(USAGE);
+    expect(() => parseArgs([id, '--execute', '--billing-saved', '--reapply-register', when])).toThrow(USAGE);
+    expect(() => parseArgs([id, '--execute', '--reapply-register'])).toThrow(USAGE);
+    for (const bad of ['2027-06-01', '2027-06-01T10:00:00+03:00', '2027-13-01T10:00:00.000Z', 'yesterday']) {
+      expect(() => parseArgs([id, '--execute', '--reapply-register', bad])).toThrow(/ISO instant/);
+    }
   });
 
   it('refuses anything else with the usage, which states the counsel hold', () => {
