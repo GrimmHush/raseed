@@ -533,9 +533,17 @@ export class BillingService {
   /**
    * Voids OPEN invoices of these kinds (optionally only EXTRA_SEAT invoices for one project), each
    * compare-and-set on OPEN, and audits `INVOICE_VOIDED` with the reason. Takes the company lock.
-   * Called when a quote goes stale (A3): another quote, a plan change, a trial seat change, an archive.
+   * Called when a quote goes stale (A3): another quote, a plan change, a trial seat change, an archive. `actor` is
+   * given by `applyPayment` (a paid quote voiding its sibling), so the row names who recorded the payment as its
+   * INVOICE_PAID does: the tenant user, or no user and the platform admin (D-053). Otherwise the caller's user.
    */
-  async voidOpenInvoices(opts: { kinds: InvoiceKindValue[]; reason: string; projectId?: string; exceptIds?: string[] }): Promise<number> {
+  async voidOpenInvoices(opts: {
+    kinds: InvoiceKindValue[];
+    reason: string;
+    projectId?: string;
+    exceptIds?: string[];
+    actor?: { actorId: string | null; by: ByAdmin };
+  }): Promise<number> {
     await this.entitlements.lockCompany();
     const db = this.prisma.db;
     const now = this.clock.now();
@@ -557,8 +565,9 @@ export class BillingService {
         action: 'INVOICE_VOIDED',
         entity: 'Invoice',
         entityId: inv.id,
+        ...(opts.actor ? { actorId: opts.actor.actorId } : {}),
         before: { status: 'OPEN' },
-        after: { status: 'VOID', number: inv.number, kind: inv.kind, reason: opts.reason },
+        after: { status: 'VOID', number: inv.number, kind: inv.kind, reason: opts.reason, ...opts.actor?.by },
       });
     }
     return voided;
@@ -680,7 +689,7 @@ export class BillingService {
     // the subscription the other changes. Whichever applies first voids the other, in this transaction; paying the
     // voided one later is INVOICE_NOT_OPEN, as for any superseded quote (controller ruling, fix round 2).
     const siblings = SPARED_SIBLINGS[invoice.kind];
-    if (siblings) await this.voidOpenInvoices({ kinds: siblings, reason: 'SUPERSEDED' });
+    if (siblings) await this.voidOpenInvoices({ kinds: siblings, reason: 'SUPERSEDED', actor: { actorId, by } });
     // C20 (P-a, D-125): the receipt is reserved in this transaction, so it exists exactly when the payment applied; the
     // caller sends it after the commit (BillingNoticesService.sendReceipt), the sweep retries a lost send.
     await this.notices.reserveReceipt(recorded.id);

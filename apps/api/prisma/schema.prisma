@@ -232,8 +232,9 @@ model Subscription {
   periodStartsAt      DateTime?
   /// M15 (D-117, fix round 2): after early renewals `periodStartsAt` is the start of a period still to come. These
   /// are the starts of the paid periods before it that have not all ended: the one in progress and any later ones,
-  /// ascending. Prorations price the latest start <= now among these and `periodStartsAt`. Empty once the stored
-  /// period has begun.
+  /// ascending. Prorations price the latest start <= now among these and `periodStartsAt`. Rebuilt only by the next
+  /// SUBSCRIPTION payment (which prunes the starts whose periods ended), not when time passes: once `periodStartsAt`
+  /// has begun the older starts stay on the row but are never the latest start <= now, so they are not read.
   earlierPeriodStarts DateTime[]         @default([])
   graceEndsAt         DateTime?
   cancelledAt         DateTime?

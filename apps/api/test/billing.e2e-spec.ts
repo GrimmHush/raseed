@@ -17,6 +17,7 @@ import {
 } from '@raseed/shared';
 import { BillingService, type PaymentInput } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { systemTenantContext } from '../src/tenancy/tenant-context';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { raceOnCompanyLock } from './helpers/company-lock';
 import { withoutRequestId } from './helpers/error-contract';
@@ -1009,6 +1010,20 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
         expect(await audits('EXTRA_SEATS_PURCHASED')).toHaveLength(0);
         expect(await audits('SUBSCRIPTION_RENEWED')).toHaveLength(1);
         expect(await sub()).toEqual(before);
+      });
+
+      it('a platform-recorded payment: the sibling INVOICE_VOIDED names the platform admin, like INVOICE_PAID (D-053)', async () => {
+        const { seat, renewal } = await arrange();
+        const admin = await ctx.owner.platformAdmin.create({ data: { email: 'ops@sibling.test', name: 'Ops', passwordHash: 'x' } });
+        // The platform path runs in a system context: no tenant user.
+        const outcome = await prisma.runInTenant(systemTenantContext(companyId), () =>
+          billing.applyPayment(renewal.id, { amountKes: renewal.amountKes, method: 'BANK_TRANSFER', paidAt: ctx.clock.now(), platformAdminId: admin.id }),
+        );
+        expect(outcome).toMatchObject({ outcome: 'APPLIED' });
+        const [paid] = await audits('INVOICE_PAID');
+        const [voided] = await audits('INVOICE_VOIDED');
+        expect(paid).toMatchObject({ actorId: null, after: expect.objectContaining({ platformAdminId: admin.id }) });
+        expect(voided).toMatchObject({ entityId: seat.id, actorId: null, after: expect.objectContaining({ reason: 'SUPERSEDED', platformAdminId: admin.id }) });
       });
 
       it('the seat paid first voids the open renewal; paying the renewal later is INVOICE_NOT_OPEN', async () => {
