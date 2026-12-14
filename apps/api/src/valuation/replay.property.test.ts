@@ -280,6 +280,38 @@ function qtyFromMilli(value: bigint): string {
   return `${value / 1000n}.${(value % 1000n).toString().padStart(3, '0')}`;
 }
 
+/**
+ * HANDOVER 7.3's moving weighted average written out plainly, in Decimal, as a reference the replay is checked
+ * against. It shares no code with `replay` or `weightedAverage`, and it handles feasible ledgers only (the balance
+ * never goes below zero), so it needs none of the replay's negative-balance rules. Per contributing row: the unit cost
+ * it moved at and the average it left, both at 4 places; and the final quantity, average and value.
+ */
+function referenceValuation(ledger: readonly LedgerMovement[]) {
+  const out = cancelled(ledger);
+  let qty = dec(0);
+  let avg = dec(0);
+  const rows: string[] = [];
+  for (const m of [...ledger].sort(byLedgerOrder)) {
+    if (out.has(m.id)) continue;
+    const q = dec(m.qty);
+    let cost: typeof avg;
+    if (m.direction === MovementDirection.IN) {
+      // Pending enters at nothing; otherwise its own price, else (no cost of its own) the average on hand.
+      cost = m.pricePending ? dec(0) : m.unitPrice === null ? avg : dec(m.unitPrice);
+      const onHandCost = qty.times(avg);
+      qty = qty.plus(q);
+      avg = onHandCost.plus(q.times(cost)).dividedBy(qty);
+    } else {
+      cost = avg;
+      qty = qty.minus(q);
+      if (qty.isZero()) avg = dec(0);
+    }
+    rows.push(`${m.id} ${cost.toFixed(4)} ${avg.toFixed(4)}`);
+  }
+  const avgStored = avg.toFixed(4);
+  return { rows, qty: qty.toFixed(3), avgCost: avgStored, value: qty.times(avgStored).toFixed(2) };
+}
+
 /** Everything a replay stores or reports, as fixed-place strings, so two results compare exactly. */
 function snapshot(result: ReplayResult) {
   return {
@@ -330,7 +362,10 @@ describe(`replay properties (fast-check, seed ${SEED}, ${RUNS} runs each)`, () =
   );
 
   it(
-    `a late price gives the same answer as the price from the start, row for row (seed ${SEED})`,
+    // The row-for-row claim for a late price is the e2e's (valuation-property.e2e-spec.ts): there the price goes
+    // through PATCH /movements/:id/price and the stored ledger is compared with a fresh replay. In a pure engine a
+    // receipt priced late IS the row priced from the start, so this property claims only the state in between.
+    `a price-pending receipt counts its quantity at once and its cost not at all (seed ${SEED})`,
     () => {
       const arb = fc.tuple(ledgerArb, fc.nat(), fc.boolean());
       holds(
@@ -338,23 +373,16 @@ describe(`replay properties (fast-check, seed ${SEED}, ${RUNS} runs each)`, () =
           const priced = voidable(ledger).filter((m) => m.type === MovementType.RECEIPT && !m.pricePending);
           fc.pre(priced.length > 0);
           const target = priced[pick % priced.length]!;
-          const price = target.unitPrice!;
 
           // Entered without a price: pending, with or without a price left on the row by a half-applied update.
           const pendingLedger = ledger.map((m) =>
             m.id === target.id ? { ...m, pricePending: true, unitPrice: staleLeft ? '1234.5678' : null } : m,
           );
-          // The price entered later, as `MovementsService.setPrice` writes it: the flag cleared and the price set.
-          const lateLedger = pendingLedger.map((m) => (m.id === target.id ? { ...m, pricePending: false, unitPrice: price } : m));
-
           const fromStart = replay(ledger);
-          const late = replay(lateLedger);
           const pending = replay(pendingLedger);
 
-          expect(snapshot(late)).toEqual(snapshot(fromStart));
-
-          // And the pending state in between counts the quantity, not the cost: every quantity column and every
-          // negative position as priced, one more pending row, the row itself at zero, and nothing before it moved.
+          // Every quantity column and every negative position as priced, one more pending row, the row itself at
+          // zero, and nothing before it moved.
           expect(pending.pricePendingCount).toBe(fromStart.pricePendingCount + 1);
           expect(pending.negativeAt).toEqual(fromStart.negativeAt);
           expect(pending.qty.toFixed(3)).toBe(fromStart.qty.toFixed(3));
@@ -423,6 +451,25 @@ describe(`replay properties (fast-check, seed ${SEED}, ${RUNS} runs each)`, () =
             expect(m.balanceValue.toFixed(2)).toBe(roundMoney(m.balanceQty.times(m.balanceAvgCost)).toFixed(2));
           }
           expect(result.value.toFixed(2)).toBe(roundMoney(result.qty.times(result.avgCost)).toFixed(2));
+        }),
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    `agrees with a plainly written moving average on every feasible ledger (seed ${SEED})`,
+    () => {
+      holds(
+        fc.property(ledgerArb.map(feasible), (ledger) => {
+          const result = replay(ledger);
+          const reference = referenceValuation(ledger);
+          expect(result.movements.map((m) => `${m.id} ${m.unitCost.toFixed(4)} ${m.balanceAvgCost.toFixed(4)}`)).toEqual(reference.rows);
+          expect([result.qty.toFixed(3), result.avgCost.toFixed(4), result.value.toFixed(2)]).toEqual([
+            reference.qty,
+            reference.avgCost,
+            reference.value,
+          ]);
         }),
       );
     },
