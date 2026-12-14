@@ -1,0 +1,236 @@
+import fc from 'fast-check';
+import request from 'supertest';
+import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess } from './helpers/tenants';
+import { replay } from '../src/valuation/replay';
+import { toEngine } from '../src/valuation/valuation.service';
+
+const PASSWORD = 'correct horse battery';
+const HOUR = 3_600_000;
+const SEED = 20_261_214;
+const RUNS = 60;
+
+/**
+ * The valuation through HTTP under generated histories (M15 Task 14, audit-11 C3). Each run drives one new item's
+ * ledger with random receipts (priced and price-pending), issues, voids, corrections, back-dated entries and late
+ * prices, through the real routes as a STORES_MANAGER (who back-dates past the limit, voids, corrects and prices any
+ * row, so the 24h window and the storekeeper price setting never decide an outcome). Afterwards the stored `unitCost`
+ * and `totalValue` of every row the replay values, and the `item_balances` row, must equal a fresh `replay` of the
+ * stored ledger; and every refused request must have written nothing.
+ *
+ * Isolation: one company, signed up once; every run is a NEW item, so a new ledger, and no run reads another's rows.
+ * The file truncates once at the start, like every other spec, so the other specs in its shard are unaffected.
+ */
+describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${RUNS} runs)`, () => {
+  let ctx: TestApp;
+  let companyId: string;
+  let projectId: string;
+  let categoryId: string;
+  let sm: string;
+
+  const http = () => request(ctx.app.getHttpServer());
+  const post = (path: string, body: object) => http().post(path).set('authorization', `Bearer ${sm}`).send(body);
+  const patch = (path: string, body: object) => http().patch(path).set('authorization', `Bearer ${sm}`).send(body);
+
+  async function userToken(founderToken: string, role: RoleValue): Promise<string> {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId,
+        homeProjectId: projectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return forgeAccess(founderToken, { sub: user.id, role, hpid: projectId, sv: 1, did: 'device-x' });
+  }
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    await resetDb(ctx);
+    const email = 'founder@example.com';
+    const signup = await http()
+      .post('/auth/signup')
+      .send({ companyName: 'Company', name: 'Founder', email, password: PASSWORD, locale: 'en' })
+      .expect(201);
+    companyId = signup.body.company.id;
+    const login = await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-founder' }).expect(200);
+    projectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
+    sm = await userToken(login.body.accessToken, 'STORES_MANAGER');
+    categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }).expect(201)).body.id;
+  });
+  afterAll(() => ctx.close());
+
+  /** A non-negative integer count of 10^-dp units as a fixed-point string, so no float is ever sent. */
+  const fixed = (units: number, dp: number) => {
+    const digits = units.toString().padStart(dp + 1, '0');
+    return `${digits.slice(0, -dp)}.${digits.slice(-dp)}`;
+  };
+
+  type Op =
+    | { kind: 'receipt'; qty: number; price: number | null; halfDaysAgo: number }
+    | { kind: 'issue'; qty: number; halfDaysAgo: number }
+    | { kind: 'void'; pick: number }
+    | { kind: 'correct'; pick: number; qty: number; price: number | null; halfDaysAgo: number }
+    | { kind: 'price'; pick: number; price: number };
+
+  // Quantities 0.001 to 60.000, issues up to 20.000 so more of them fit the balance; prices 0 to 2,000.0000, absent (price pending) one time in three.
+  const qty = fc.oneof(fc.integer({ min: 1, max: 999 }), fc.integer({ min: 1, max: 60_000 }));
+  const issueQty = fc.oneof(fc.integer({ min: 1, max: 999 }), fc.integer({ min: 1, max: 20_000 }));
+  const price = fc.integer({ min: 0, max: 20_000_000 });
+  const maybePrice = fc.option(price, { nil: null, freq: 2 });
+  // Back-dating up to ten days, in half days, so many rows tie on occurredAt and order by createdAt.
+  const halfDaysAgo = fc.integer({ min: 0, max: 20 });
+  const op: fc.Arbitrary<Op> = fc.oneof(
+    { weight: 4, arbitrary: fc.record({ kind: fc.constant('receipt' as const), qty, price: maybePrice, halfDaysAgo }) },
+    { weight: 4, arbitrary: fc.record({ kind: fc.constant('issue' as const), qty: issueQty, halfDaysAgo }) },
+    { weight: 2, arbitrary: fc.record({ kind: fc.constant('void' as const), pick: fc.nat() }) },
+    { weight: 2, arbitrary: fc.record({ kind: fc.constant('correct' as const), pick: fc.nat(), qty, price: maybePrice, halfDaysAgo }) },
+    { weight: 2, arbitrary: fc.record({ kind: fc.constant('price' as const), pick: fc.nat(), price }) },
+  );
+
+  /** The domain refusals a generated history may meet. Anything else (a 400, a 403, a 5xx) is a broken run. */
+  const EXPECTED_REFUSALS: readonly string[] = [ERROR_CODES.INSUFFICIENT_STOCK, ERROR_CODES.PRICE_NOT_PENDING];
+
+  /** Every column a request could change for this item, as strings, plus the company's audit count. */
+  async function stored(itemId: string) {
+    const [rows, balance, audits] = await Promise.all([
+      ctx.owner.movement.findMany({ where: { itemId }, orderBy: { id: 'asc' } }),
+      ctx.owner.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId } } }),
+      ctx.owner.auditLog.count({ where: { companyId } }),
+    ]);
+    return {
+      rows: rows.map((r) =>
+        [r.id, r.type, r.qty.toFixed(3), r.voided, r.pricePending, r.unitPrice?.toFixed(4), r.unitCost?.toFixed(4), r.totalValue?.toFixed(2), r.occurredAt.toISOString()].join(' '),
+      ),
+      balance: balance && [balance.qty.toFixed(3), balance.avgCost.toFixed(4), balance.value.toFixed(2)].join(' '),
+      audits,
+    };
+  }
+
+  interface Tracked {
+    id: string;
+    type: 'RECEIPT' | 'ISSUE';
+    voided: boolean;
+  }
+
+  const tally: Record<string, number> = {};
+  const count = (key: string) => (tally[key] = (tally[key] ?? 0) + 1);
+
+  it(
+    `stores what a fresh replay computes, and a refused request writes nothing (seed ${SEED})`,
+    async () => {
+      let run = 0;
+      await fc.assert(
+        fc.asyncProperty(fc.array(op, { minLength: 4, maxLength: 12 }), async (ops) => {
+          run += 1;
+          const code = `PROP-${run.toString().padStart(4, '0')}`;
+          const itemId: string = (await post('/catalog/items', { code, nameEn: code, categoryId, unit: 'bag' }).expect(201)).body.id;
+          const base = Date.now();
+          const when = (halfDays: number) => new Date(base - halfDays * 12 * HOUR).toISOString();
+          const rows: Tracked[] = [];
+          const live = () => rows.filter((r) => !r.voided);
+          const receipts = () => rows.filter((r) => r.type === 'RECEIPT');
+
+          for (const o of ops) {
+            // Taken before every request, so a refusal can be compared with the state it was refused on.
+            const before = await stored(itemId);
+            let res: request.Response;
+            if (o.kind === 'receipt') {
+              res = await post('/movements/receipt', {
+                projectId,
+                itemId,
+                qty: fixed(o.qty, 3),
+                occurredAt: when(o.halfDaysAgo),
+                ...(o.price === null ? {} : { unitPrice: fixed(o.price, 4) }),
+              });
+            } else if (o.kind === 'issue') {
+              res = await post('/movements/issue', { projectId, itemId, qty: fixed(o.qty, 3), occurredAt: when(o.halfDaysAgo) });
+            } else if (o.kind === 'void' || o.kind === 'correct') {
+              const candidates = live();
+              if (candidates.length === 0) continue;
+              const target = candidates[o.pick % candidates.length]!;
+              if (o.kind === 'void') {
+                res = await post(`/movements/${target.id}/void`, { reason: 'generated void' });
+              } else {
+                const replacement = {
+                  projectId,
+                  itemId,
+                  qty: fixed(o.qty, 3),
+                  occurredAt: when(o.halfDaysAgo),
+                  ...(target.type === 'RECEIPT' && o.price !== null ? { unitPrice: fixed(o.price, 4) } : {}),
+                };
+                res = await post(`/movements/${target.id}/correct`, { reason: 'generated correction', replacement });
+              }
+            } else {
+              // Any receipt, priced, pending or voided: a priced or voided one is refused PRICE_NOT_PENDING.
+              const candidates = receipts();
+              if (candidates.length === 0) continue;
+              res = await patch(`/movements/${candidates[o.pick % candidates.length]!.id}/price`, { unitPrice: fixed(o.price, 4) });
+            }
+
+            if (res.status === 200 || res.status === 201) {
+              count(`${o.kind} accepted`);
+              if (o.kind === 'receipt' || o.kind === 'issue') {
+                rows.push({ id: res.body.id, type: o.kind === 'receipt' ? 'RECEIPT' : 'ISSUE', voided: false });
+              } else if (o.kind === 'void') {
+                rows.find((r) => r.id === res.body.void.voidsMovementId)!.voided = true;
+              } else if (o.kind === 'correct') {
+                rows.find((r) => r.id === res.body.void.voidsMovementId)!.voided = true;
+                rows.push({ id: res.body.replacement.id, type: res.body.replacement.type, voided: false });
+              }
+              continue;
+            }
+            // A refusal: it must be one a valid history can meet, and must leave everything as it was.
+            expect({ op: o.kind, status: res.status, code: res.body.code }).toEqual({
+              op: o.kind,
+              status: 409,
+              code: expect.stringMatching(new RegExp(`^(${EXPECTED_REFUSALS.join('|')})$`)),
+            });
+            count(`${o.kind} refused ${res.body.code}`);
+            expect(await stored(itemId)).toEqual(before);
+          }
+
+          // The oracle: a fresh replay of the stored ledger, read in the engine's own order.
+          const ledger = await ctx.owner.movement.findMany({
+            where: { itemId },
+            orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+          });
+          const fresh = replay(toEngine(ledger));
+          const byId = new Map(ledger.map((m) => [m.id, m]));
+          expect(fresh.negativeAt).toEqual([]);
+          expect(
+            fresh.movements.map((m) => {
+              const row = byId.get(m.id)!;
+              return `${m.id} ${row.unitCost?.toFixed(4)} ${row.totalValue?.toFixed(2)}`;
+            }),
+          ).toEqual(fresh.movements.map((m) => `${m.id} ${m.unitCost.toFixed(4)} ${m.totalValue.toFixed(2)}`));
+          const balance = await ctx.owner.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId } } });
+          if (ledger.length === 0) {
+            expect(balance).toBeNull();
+          } else {
+            expect([balance!.qty.toFixed(3), balance!.avgCost.toFixed(4), balance!.value.toFixed(2)]).toEqual([
+              fresh.qty.toFixed(3),
+              fresh.avgCost.toFixed(4),
+              fresh.value.toFixed(2),
+            ]);
+          }
+          count(fresh.pricePendingCount > 0 ? 'ledger provisional' : 'ledger priced');
+        }),
+        // Shrinking over HTTP would outrun the timeout and hide the counterexample: the first failure is reported as is.
+        { seed: SEED, numRuns: RUNS, endOnFailure: true },
+      );
+
+      // Not vacuous: every kind of request was accepted somewhere, and both refusals happened.
+      for (const kind of ['receipt', 'issue', 'void', 'correct', 'price']) expect(tally[`${kind} accepted`]).toBeGreaterThan(0);
+      expect(tally[`issue refused ${ERROR_CODES.INSUFFICIENT_STOCK}`]).toBeGreaterThan(0);
+      expect(tally[`price refused ${ERROR_CODES.PRICE_NOT_PENDING}`]).toBeGreaterThan(0);
+      process.stdout.write(`valuation property (seed ${SEED}, ${RUNS} runs): ${JSON.stringify(tally)}\n`);
+    },
+    240_000,
+  );
+});

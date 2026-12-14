@@ -530,6 +530,25 @@ describe('replay', () => {
     expect(result.value.toFixed(2)).toBe('0.00');
   });
 
+  // M15 Task 14 (C3): the fixed example of replay.property.test.ts's zero-then-receipt property.
+  it("returns to the new receipt's price after the balance reaches zero", () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+      outbound('i1', 'ISSUE', { qty: '100', occurredAt: day(2) }),
+      inbound('r2', 'RECEIPT', { qty: '10', unitPrice: '900', occurredAt: day(3) }),
+    ]);
+
+    const r2 = result.movements[2]!;
+    // 900, not a blend with the 800 the balance held before it reached zero.
+    expect(r2.unitCost.toFixed(4)).toBe('900.0000');
+    expect(r2.balanceAvgCost.toFixed(4)).toBe('900.0000');
+    expect(r2.balanceValue.toFixed(2)).toBe('9000.00');
+    expect(result.qty.toFixed(3)).toBe('10.000');
+    expect(result.avgCost.toFixed(4)).toBe('900.0000');
+    expect(result.value.toFixed(2)).toBe('9000.00');
+    expect(result.negativeAt).toEqual([]);
+  });
+
   it('keeps the average when a zero-quantity movement is replayed', () => {
     const result = replay([
       inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
