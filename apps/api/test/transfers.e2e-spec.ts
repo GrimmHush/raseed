@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -229,6 +230,44 @@ describe('transfers', () => {
       const sent = (await dispatch().expect(201)).body;
       await receive(sent.id, allOf(sent)).expect(201);
       expect(await qtyOf(projectB)).toBe('30');
+    });
+  });
+
+  describe('idempotent dispatch (C11, A2)', () => {
+    const transferOuts = (transferId: string) =>
+      ctx.owner.movement.findMany({ where: { type: 'TRANSFER_OUT', transferLine: { transferId } } });
+
+    it('a replayed dispatch answers 200 with the same transfer and one set of TRANSFER_OUT rows', async () => {
+      await receipt().expect(201);
+      const clientCommandId = randomUUID();
+      const first = await dispatch({ clientCommandId }).expect(201);
+      const replay = await dispatch({ clientCommandId }).expect(200);
+      expect(replay.body).toEqual(first.body);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(1);
+      expect(await transferOuts(first.body.id)).toHaveLength(1);
+      expect(await qtyOf(projectA)).toBe('70');
+    });
+
+    it('the id used by another user or for a RECEIPT is SYNC_ID_CONFLICT', async () => {
+      await receipt().expect(201);
+      const clientCommandId = randomUUID();
+      await dispatch({ clientCommandId }).expect(201);
+      const otherUser = await dispatch({ clientCommandId }, sm.token).expect(409);
+      expect(otherUser.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+
+      const asReceipt = randomUUID();
+      await receipt({ clientCommandId: asReceipt }).expect(201);
+      const reused = await dispatch({ clientCommandId: asReceipt }).expect(409);
+      expect(reused.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(1);
+    });
+
+    it('without clientCommandId two posts make two transfers (old client)', async () => {
+      await receipt().expect(201);
+      const a = await dispatch().expect(201);
+      const b = await dispatch().expect(201);
+      expect(a.body.id).not.toBe(b.body.id);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(2);
     });
   });
 

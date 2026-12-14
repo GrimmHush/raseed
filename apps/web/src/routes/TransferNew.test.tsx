@@ -112,6 +112,44 @@ describe('TransferNew', () => {
     expect(bodyOf(posts(mock)[0])).toMatchObject({ fromProjectId: P1, toProjectId: P2, lines: [{ itemId: I1, qty: '5' }] });
   });
 
+  it('sends one clientCommandId, the same on retry (C11)', async () => {
+    const u = userEvent.setup();
+    let attempts = 0;
+    const mock = open('STOREKEEPER', { '/transfers': () => (++attempts === 1 ? reply(500, { code: 'INTERNAL' }) : reply(200, { id: 'new-id' })) });
+    const to = await screen.findByLabelText('To project');
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.selectOptions(to, P2);
+    await pickCement(u);
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
+    await u.click(screen.getByRole('button', { name: 'Dispatch' }));
+    await waitFor(() => expect(posts(mock)).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dispatch' })).toBeEnabled());
+    await u.click(screen.getByRole('button', { name: 'Dispatch' }));
+    await screen.findByText('detail screen');
+    const [first, second] = posts(mock).map(bodyOf);
+    expect(first!.clientCommandId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second!.clientCommandId).toBe(first!.clientCommandId);
+  });
+
+  it('a changed form gets a new clientCommandId (a different transfer)', async () => {
+    const u = userEvent.setup();
+    let attempts = 0;
+    const mock = open('STOREKEEPER', { '/transfers': () => (++attempts === 1 ? reply(500, { code: 'INTERNAL' }) : reply(201, { id: 'new-id' })) });
+    const to = await screen.findByLabelText('To project');
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.selectOptions(to, P2);
+    await pickCement(u);
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
+    await u.click(screen.getByRole('button', { name: 'Dispatch' }));
+    await waitFor(() => expect(posts(mock)).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Dispatch' })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '6' } });
+    await u.click(screen.getByRole('button', { name: 'Dispatch' }));
+    await screen.findByText('detail screen');
+    const [first, second] = posts(mock).map(bodyOf);
+    expect(second!.clientCommandId).not.toBe(first!.clientCommandId);
+  });
+
   it('a duplicate item line is refused client-side by the shared schema', async () => {
     const u = userEvent.setup();
     const mock = open('STOREKEEPER');

@@ -37,8 +37,25 @@ export class TransfersController {
 
   @Post()
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
-  dispatch(@Body(new ZodValidationPipe(dispatchTransferSchema)) body: DispatchTransferInput) {
-    return this.transfers.dispatch(body);
+  /**
+   * An optional `clientCommandId` makes the dispatch idempotent (D-126, C11): the ledger's lock comes before the
+   * service's, and a replay of a recorded id answers 200 with the transfer re-read, the shape of the first answer.
+   * The id used for another type (a RECEIPT) or by another user is 409 `SYNC_ID_CONFLICT`. Online-only: the type is
+   * not an offline command type.
+   */
+  async dispatch(
+    @Body(new ZodValidationPipe(dispatchTransferSchema)) body: DispatchTransferInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { clientCommandId, ...input } = body;
+    const { replayed, result } = await this.ledger.online(
+      clientCommandId,
+      'TRANSFER_DISPATCH',
+      () => this.transfers.dispatch(input),
+      (resultId) => this.transfers.detail(resultId),
+    );
+    if (replayed) res.status(HttpStatus.OK);
+    return result;
   }
 
   @Get()

@@ -679,6 +679,13 @@ describe('sync commands', () => {
     expect(results[1]!.status).toBe('APPLIED');
   });
 
+  it('a TRANSFER_DISPATCH sync command is REJECTED SYNC_UNKNOWN_TYPE (online-only, C11)', async () => {
+    const payload = { fromProjectId: c.projectA, toProjectId: c.projectB, occurredAt: ago(HOUR), lines: [{ itemId: c.itemId, qty: '1' }] };
+    const res = await sync([command('TRANSFER_DISPATCH', payload)], c.skA.token).expect(200);
+    expect((res.body.results as SyncResult[])[0]).toMatchObject({ status: 'REJECTED', code: ERROR_CODES.SYNC_UNKNOWN_TYPE });
+    expect(await ctx.owner.transfer.count({ where: { companyId: c.companyId } })).toBe(0);
+  });
+
   it('refuses more than 50 commands with 422 SYNC_BATCH_TOO_LARGE', async () => {
     const batch = Array.from({ length: 51 }, () => receiptCmd('1'));
     const res = await sync(batch, c.skA.token).expect(422);

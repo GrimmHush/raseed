@@ -7,6 +7,38 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-126 — Transfer dispatch is idempotent: an optional clientCommandId through the sync command ledger (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling C11; advisor addition A2; coordinator ruling: one migration). Built on
+`m15-checklists-11-14` (Task 10). Audit-11 task 5; audit-12 T-12c.
+
+**Context.** `POST /transfers` had no idempotency key: a dispatch whose answer was lost and was sent again made a
+second transfer and a second set of TRANSFER_OUT rows. Receipt, and the six movement endpoints, already took a
+`clientCommandId` through `SyncCommandLedger` (D-044).
+
+**Decision.**
+- `dispatchTransferSchema` gains an optional `clientCommandId` (uuid). `TransfersController.dispatch` mirrors
+  `receive`: `ledger.online(clientCommandId, 'TRANSFER_DISPATCH', () => transfers.dispatch(input), (id) =>
+  transfers.detail(id))`. A replay answers 200 with the transfer re-read (the shape of the first 201); the id used by
+  another user or for another type (a RECEIPT) is 409 `SYNC_ID_CONFLICT`. Absent id: today's behaviour (A2, no
+  `CLIENT_LEVEL` bump).
+- The ledger's type widens to `LedgerCommandType = SyncCommandTypeValue | 'TRANSFER_DISPATCH'`. `SyncCommandType` and
+  `syncCommandTypeSchema` are unchanged, so `SyncService.handlers` needs no handler and `POST /sync/commands` still
+  refuses the type (REJECTED `SYNC_UNKNOWN_TYPE`). Dispatch is online-only; queueing it offline is a checklist 07 question.
+- **One migration**, `20261215160000_m15_sync_type_dispatch`: the audit assumed `sync_commands.type` (VarChar(32)) needed
+  none, but m5 added the CHECK `sync_commands_type_known`, which refused the new value. The migration drops and
+  re-adds it under the same name with 'TRANSFER_DISPATCH' added; the m5 migration is not edited. A test proves the new
+  value is accepted and an unknown one is still refused (23514, by constraint name).
+- **Web.** `TransferNew` sends one uuid per submit and reuses it on a retry of the same form (as `MovementEntry`);
+  any edit drops it, because an edited form is a different transfer.
+
+**Consequences.** A dispatch can be retried safely. A cached PWA without the field keeps working. Rolling the
+migration back needs no rows removed first only if no TRANSFER_DISPATCH row exists (the older CHECK would refuse
+re-adding while one does).
+
+---
+
 ## D-125 — Billing emails: a reserved sent-log, one capped reminder a company a day, price notices and receipts exempt (M15)
 
 **Date:** 2026-12-14

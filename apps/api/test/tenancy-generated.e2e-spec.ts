@@ -678,7 +678,7 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
   it('the schema reader finds nested, array and union ids', () => {
     const route = routes.find((r) => r.key === 'POST /edit-requests')!;
     expect(bodyIdPaths(route.body!.schema).sort()).toEqual(['movementId', 'proposed.clientCommandId', 'proposed.itemId', 'proposed.projectId'].sort());
-    expect(bodyIdPaths(routes.find((r) => r.key === 'POST /transfers')!.body!.schema)).toEqual(['fromProjectId', 'toProjectId', 'lines[].itemId']);
+    expect(bodyIdPaths(routes.find((r) => r.key === 'POST /transfers')!.body!.schema)).toEqual(['fromProjectId', 'toProjectId', 'clientCommandId', 'lines[].itemId']);
   });
 
   const tokenOf = (route: Route, f: TenantFixture) => {

@@ -640,6 +640,8 @@ export interface DispatchTransferBody {
   docNo?: string;
   note?: string;
   lines: { itemId: string; qty: string }[];
+  /** D-126: one uuid per submit, reused on a retry of the same submit; a replay answers the first transfer. */
+  clientCommandId?: string;
 }
 export interface ReceiveTransferBody {
   occurredAt: string;
