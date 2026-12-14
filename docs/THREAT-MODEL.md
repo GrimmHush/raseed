@@ -446,7 +446,7 @@ single active device binding (`sessionVersion`, `activeDeviceId`); reset links; 
 notice a price rise owes each existing customer (`billing_notices.sentAt`); open invoices honoured at their quoted
 price.
 
-**Entry points.** Inserts by `raseed_platform` (the `billing:set-price` CLI, Task 2); the owner connection (seed,
+**Entry points.** Inserts by `raseed_platform` (the `billing:set-price` CLI); the owner connection (seed,
 migrations, the runbook's SQL to cancel a scheduled rise, P-e); reads by `raseed_app` (`PlanPricesService`) and the
 public `GET /public/plans`.
 
@@ -474,7 +474,13 @@ public `GET /public/plans`.
   mark a notice sent.
 - **Quotes honoured.** `billing/billing.service.ts:subscriptionRequired` and `addOnPrices` (`billing.e2e-spec.ts`
   "effective-dated prices").
-- **Traceability.** `plan_prices.createdBy` (`cli:<email>`); the CLI's platform audit row `PLAN_PRICE_SCHEDULED` (Task 2).
+- **Traceability.** `plan_prices.createdBy` (`cli:<operator>`, `--by` or the OS user); the CLI's platform audit row
+  `PLAN_PRICE_SCHEDULED` (null admin id, `details.via = 'cli'`, the plan, start instant and every price;
+  `plan-prices-cli.e2e-spec.ts` "writes one PLAN_PRICE_SCHEDULED platform audit row").
+- **CLI checks (`scripts/set-plan-price.ts`).** Refuses a past date, a rise dated under 30 Nairobi days ahead, annual
+  not 10 x monthly, a duplicate plan and date, and any new row while a future-dated row for the plan exists, so one
+  mistyped command cannot stack rows or shorten a notice (same test file). Both inserts go through
+  `PlatformDirectoryService` (cross-tenant calls 21 and 22), the only `unsafeCrossTenantPlatform` consumer.
 
 **Residual risk.**
 - Whoever holds the owner URL can rewrite or delete price rows (by design: the runbook cancels a scheduled rise that

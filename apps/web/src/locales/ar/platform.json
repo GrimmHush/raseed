@@ -184,6 +184,7 @@
       "PLATFORM_SIGNED_IN": "تسجيل دخول",
       "PLATFORM_SIGN_IN_FAILED": "فشل تسجيل الدخول",
       "PLATFORM_SIGN_IN_LOCKED": "إيقاف تسجيل الدخول مؤقتًا",
+      "PLAN_PRICE_SCHEDULED": "جدولة سعر باقة",
       "PLATFORM_MFA_ENROLLED": "إعداد التحقق بخطوتين",
       "PLATFORM_MFA_FAILED": "فشل التحقق بخطوتين",
       "PLATFORM_RECOVERY_CODE_USED": "استخدام رمز استرداد",

@@ -11,7 +11,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 **Date:** 2026-12-14
 **Status:** Decided (owner rulings O3, O4, O5; controller ruling C15; advisor addition A4; plan rulings P-e, P-g). Built on
-`m15-checklists-11-14` (Task 1; Task 2 appends the `billing:set-price` CLI). **Amends D-050** ("Prices come from
+`m15-checklists-11-14` (Task 1; Task 2 added the `billing:set-price` CLI). **Amends D-050** ("Prices come from
 `plans`") **and D-067** (the price on each plan row).
 
 **Context.** Audit-13 headlines 1 and 2. `db:release` runs the seed on every deploy and `seedPlans` upserted every
@@ -106,6 +106,16 @@ instead of the prices of the period they prorate.
 - Owner item (controller ruling): O5's wording is kept, so an annual early renewal quoted before a noticed rise is
   honoured until its period starts, up to a year at the old price for an early annual payer.
 - `docs/THREAT-MODEL.md` §8 records the price list's trust surface (the `raseed_platform` INSERT).
+- **CLI (Task 2).** `pnpm --filter @raseed/api billing:set-price list | set --plan P --from YYYY-MM-DD [price flags]`
+  (`apps/api/scripts/set-plan-price.ts`, through `PlatformDirectoryService.listPlanPrices` / `insertPlanPrice`, cross-tenant
+  calls 21 and 22). `--from` is 00:00 Africa/Nairobi of that day; a field left out copies the row in effect at `--from`.
+  It refuses a date before today, an increase (any KES price above the row in effect at `--from`, the same `raisesPrice`
+  the resolver uses) dated less than 30 Nairobi calendar days ahead, annual KES not 10 x monthly without `--allow-non-10x`,
+  a row that changes nothing, a second row for the plan and date, and ANY new row for a plan while a future-dated row
+  for it exists (the platform role cannot see notices, so "awaiting notice" is read as "not yet effective"; rescheduling
+  is owner SQL, `docs/runbooks/plan-prices.md`). The per-company notice slide is enforced at read time by `resolvePrice`,
+  not by the CLI. Each run writes one `PLAN_PRICE_SCHEDULED` platform audit row (null admin id, `details.via = 'cli'`) and
+  `createdBy = cli:<operator>` (`--by`, default the OS user). Test: `plan-prices-cli.e2e-spec.ts`.
 
 ---
 

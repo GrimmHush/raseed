@@ -255,6 +255,8 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'PLATFORM_ADMIN_REACTIVATED',
   // M14 (D-109): the refusal that trips the per-account sign-in lock, once per window.
   'PLATFORM_SIGN_IN_LOCKED',
+  // M15 (D-117): a price row added by the billing:set-price CLI.
+  'PLAN_PRICE_SCHEDULED',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 
