@@ -102,6 +102,8 @@ export function Billing() {
   const [pending, setPending] = useState<PendingQuote | null>(null);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
   const invoicePdf = useDownload({ allowWhenReadOnly: true });
+  // T16 minor: the invoice whose PDF is being fetched, so only its own button shows busy.
+  const [pdfInvoiceId, setPdfInvoiceId] = useState<string | null>(null);
   // I1: opened from a provider's return, the panel starts in the polling phase (the payment is in flight).
   const [returning, setReturning] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -601,8 +603,12 @@ export function Billing() {
                         <Button
                           variant="ghost"
                           aria-label={t('billing:invoices.pdfLabel', { number: inv.displayNumber })}
+                          loading={invoicePdf.busy && pdfInvoiceId === inv.id}
                           disabled={invoicePdf.busy}
-                          onClick={() => void invoicePdf.run(() => api.downloadInvoicePdf(inv.id))}
+                          onClick={() => {
+                            setPdfInvoiceId(inv.id);
+                            void invoicePdf.run(() => api.downloadInvoicePdf(inv.id));
+                          }}
                         >
                           {t('billing:invoices.pdf')}
                         </Button>

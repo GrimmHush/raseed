@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { CANCELLED, READ_ONLY, sub, meReply, sessionAs } from '../test/subscriptionFixtures';
 import { AppRoutes } from '../App';
 import { Billing } from './Billing';
@@ -398,6 +398,25 @@ describe('Billing', () => {
       await userEvent.setup().click(button);
       await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
       expect(callsTo(mock, PDF)).toHaveLength(1);
+    });
+
+    it('only the row being downloaded shows busy; the others wait (T16 minor)', async () => {
+      const { saved } = spyOnSave();
+      const gate = deferred<ReturnType<typeof fileReply>>();
+      open(PRO_ACTIVE, { [PDF]: () => gate.promise }, {}, [
+        invoice({ status: 'PAID' }),
+        invoice({ id: 'i2', number: 8, displayNumber: 'INV-000008', status: 'PAID' }),
+      ]);
+      const mine = await screen.findByRole('button', { name: 'Download INV-000007 as PDF' });
+      const other = screen.getByRole('button', { name: 'Download INV-000008 as PDF' });
+      await userEvent.setup().click(mine);
+      await waitFor(() => expect(mine).toHaveAttribute('aria-busy', 'true'));
+      expect(other).not.toHaveAttribute('aria-busy');
+      expect(other).toBeDisabled();
+      gate.resolve(fileReply('invoice-INV-000007_2026-12-01.pdf'));
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+      await waitFor(() => expect(mine).not.toHaveAttribute('aria-busy'));
+      expect(other).toBeEnabled();
     });
 
     it('an invoice loaded with Load more downloads too', async () => {

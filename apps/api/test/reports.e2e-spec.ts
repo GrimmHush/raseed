@@ -572,7 +572,8 @@ describe('reports', () => {
           report('CONSUMPTION', { ...q, ...period }, sm.token),
         ]);
         for (const [itemId, code] of [[tile, 'TIL-01'], [cem, 'CEM-01']] as const) {
-          const cardRes = (await get(`/items/${itemId}/card?${new URLSearchParams(q).toString()}`, sm.token).expect(200)).body as CardBody;
+          // The card over the same 30-day window as movers and consumption (T16 minor), so its rows are what they summed.
+          const cardRes = (await get(`/items/${itemId}/card?${new URLSearchParams({ ...q, ...period }).toString()}`, sm.token).expect(200)).body as CardBody;
           expect(cardRes.nextCursor).toBeNull();
           const where = `${code} in ${scope ?? 'every project'}`;
           const live = (type: string) => cardRes.rows.filter((r) => r.type === type && !r.voided && r.inBalance);
