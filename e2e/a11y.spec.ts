@@ -866,6 +866,11 @@ for (const lang of ['en', 'ar'] as const) {
       page = await newPage(browser);
       // D-100: a storekeeper lands on Record.
       await signIn(page, copy, seeded.storekeeper, movements.entry.title);
+      // A fresh context installs the service worker on this first document, and its "ready to work offline" status
+      // lands above <main> whenever precaching ends. Landing mid-scan, it moved the h1 and axe could not place it
+      // (heading-order: "Unable to determine previous heading"). Let it land first; the scan then includes it.
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await expect(page.getByRole('status').filter({ hasText: common.update.offlineReady })).toBeVisible();
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `keeper-movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
       const offered = await eachMovementType(page, copy, `keeper-movement-entry-${lang}`);
