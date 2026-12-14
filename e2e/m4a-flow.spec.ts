@@ -236,12 +236,12 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
       await expect(report).toContainText(ASSET_NAME);
 
       const pdf = await download(page, () => report.getByRole('button', { name: arReports.pdf, exact: true }).click());
-      expect(pdf.name).toMatch(new RegExp(`^assets-${DAY}\\.pdf$`));
+      expect(pdf.name).toMatch(new RegExp(`^assets_${DAY}\\.pdf$`));
       expect(pdf.bytes.length).toBeGreaterThan(1000);
       expect(pdf.bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
 
       const xlsx = await download(page, () => report.getByRole('button', { name: arReports.excel, exact: true }).click());
-      expect(xlsx.name).toMatch(new RegExp(`^assets-${DAY}\\.xlsx$`));
+      expect(xlsx.name).toMatch(new RegExp(`^assets_${DAY}\\.xlsx$`));
       expect(xlsx.bytes.length).toBeGreaterThan(1000);
       expect(xlsx.bytes.subarray(0, 2).toString('latin1')).toBe('PK');
       await expect(report.getByRole('alert')).toHaveCount(0);
