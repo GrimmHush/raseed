@@ -326,6 +326,13 @@ model User {
   /// instead of a session. Kept on users because login runs as raseed_auth, which may not read user_mfa (the
   /// secret's table). Set and cleared in the same transaction as the user_mfa row it mirrors.
   mfaEnabled         Boolean   @default(false)
+  /// M16 (O2, Ruling M16-g): the Terms of Service and Privacy Policy versions the signup owner accepted, and when
+  /// (the company's createdAt). Written by signup only while LEGAL_VERSIONS (packages/shared/src/legal.ts) is set;
+  /// NULL for every other user: users a manager creates are covered by the company's acceptance, and companies
+  /// created before the switch have no record.
+  termsVersion       String?   @db.VarChar(40)
+  termsAcceptedAt    DateTime? @db.Timestamptz(3)
+  privacyVersion     String?   @db.VarChar(40)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -1212,5 +1219,8 @@ model PlatformAuditLog {
   platformAdmin PlatformAdmin? @relation(fields: [platformAdminId], references: [id], onDelete: NoAction)
 
   @@index([at(sort: Desc)])
+  // Also in SQL only (Prisma cannot model a partial index), migration 20261215190000_m16_legal_acceptance:
+  // "platform_audit_logs_company_id_unapplied_resolved_idx" ("company_id") WHERE action = 'PAYMENT_UNAPPLIED_RESOLVED',
+  // the resolve-marker lookup (PlatformDirectoryService.listUnappliedResolutions).
   @@map("platform_audit_logs")
 }

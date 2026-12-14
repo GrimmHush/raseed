@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { ERROR_CODES, signupSchema } from '@raseed/shared';
+import { ERROR_CODES, LEGAL_VERSIONS, signupSchema, type LegalVersions } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -11,10 +11,19 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
-export function Signup() {
+interface SignupProps {
+  /**
+   * M16-g (O2): the Terms and Privacy versions to accept. Defaults to the shared LEGAL_VERSIONS, which is null until
+   * counsel-reviewed text is published: no checkbox is rendered and nothing is sent. A prop only so a test can switch
+   * it on.
+   */
+  legalVersions?: LegalVersions | null;
+}
+
+export function Signup({ legalVersions = LEGAL_VERSIONS }: SignupProps = {}) {
   const { t, i18n } = useTranslation(['auth', 'common']);
   const { signup, loading } = useAuth();
-  const { forError, forIssues } = useErrorText();
+  const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -33,10 +42,17 @@ export function Signup() {
       password: form.get('password'),
       // The language on screen, so an English user is not flipped to the server's Arabic default.
       locale: i18n.language,
+      // M16-g: only while versions are published; the API ignores these otherwise.
+      ...(legalVersions
+        ? { acceptTerms: form.get('acceptTerms') === 'on', termsVersion: legalVersions.terms, privacyVersion: legalVersions.privacy }
+        : {}),
     });
 
-    if (!parsed.success) {
-      setFieldErrors(forIssues(parsed.error.issues));
+    // An unticked box is refused here as the API would (422 TERMS_NOT_ACCEPTED), beside any other field's problem.
+    const termsError: Record<string, string> =
+      legalVersions && form.get('acceptTerms') !== 'on' ? { acceptTerms: forCode(ERROR_CODES.TERMS_NOT_ACCEPTED) } : {};
+    if (!parsed.success || 'acceptTerms' in termsError) {
+      setFieldErrors({ ...(parsed.success ? {} : forIssues(parsed.error.issues)), ...termsError });
       return;
     }
 
@@ -48,6 +64,11 @@ export function Signup() {
       // D-095: a throwaway domain is about the email field alone, so its text sits under that field.
       if (error instanceof ApiError && error.code === ERROR_CODES.DISPOSABLE_EMAIL) {
         setFieldErrors({ email: forError(error) });
+        return;
+      }
+      // M16-g: a version published while the form was open. Its text (reload first) sits under the checkbox.
+      if (error instanceof ApiError && error.code === ERROR_CODES.TERMS_NOT_ACCEPTED) {
+        setFieldErrors({ acceptTerms: forError(error) });
         return;
       }
       setFormError(forError(error));
@@ -79,6 +100,26 @@ export function Signup() {
         <Field id="password" label={t('auth:signup.password')} hint={t('auth:signup.passwordHint')} error={fieldErrors['password']}>
           <Input name="password" type="password" autoComplete="new-password" required />
         </Field>
+
+        {legalVersions && (
+          <div className="space-y-1.5">
+            <label className="flex min-h-11 items-start gap-3 text-sm text-ink">
+              <input
+                id="acceptTerms"
+                name="acceptTerms"
+                type="checkbox"
+                required
+                aria-invalid={fieldErrors['acceptTerms'] ? true : undefined}
+                aria-describedby={fieldErrors['acceptTerms'] ? 'acceptTerms-error' : undefined}
+                className="mt-0.5 size-5 shrink-0"
+              />
+              <span>{t('auth:signup.acceptTerms', { terms: legalVersions.terms, privacy: legalVersions.privacy })}</span>
+            </label>
+            {fieldErrors['acceptTerms'] && (
+              <p id="acceptTerms-error" className="text-xs font-medium text-danger-700">{fieldErrors['acceptTerms']}</p>
+            )}
+          </div>
+        )}
 
         <Button type="submit" loading={loading} className="w-full">
           {t('auth:signup.submit')}
