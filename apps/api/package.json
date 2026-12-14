@@ -24,6 +24,7 @@
     "tenant:reset-mfa": "dotenv -e ../../.env -- tsx scripts/reset-tenant-mfa.ts",
     "billing:set-price": "dotenv -e ../../.env -- tsx scripts/set-plan-price.ts",
     "platform:admin": "dotenv -e ../../.env -- tsx scripts/platform-admin.ts",
+    "tenant:delete": "dotenv -e ../../.env -- tsx scripts/tenant-delete.ts",
     "pilot:migrate": "tsx --no-experimental-require-module scripts/migrate-pilot.ts",
     "pilot:load": "tsx scripts/load-pilot.ts",
     "reports:samples": "dotenv -v REPORT_SAMPLES_OUT=1 -- jest --config jest-e2e.config.js --runInBand test/report-samples.e2e-spec.ts",

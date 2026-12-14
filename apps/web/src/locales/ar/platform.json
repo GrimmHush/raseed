@@ -207,6 +207,7 @@
       "PLAN_PRICE_SCHEDULED": "جدولة سعر باقة",
       "PLATFORM_COMPANY_COUNTRY_SET": "تعيين بلد الشركة",
       "PAYMENT_UNAPPLIED_RESOLVED": "تسوية دفعة غير مطبّقة",
+      "COMPANY_DELETED": "حذف الشركة",
       "PLATFORM_MFA_ENROLLED": "إعداد التحقق بخطوتين",
       "PLATFORM_MFA_FAILED": "فشل التحقق بخطوتين",
       "PLATFORM_RECOVERY_CODE_USED": "استخدام رمز استرداد",
