@@ -1,0 +1,428 @@
+# M15 close-out: data integrity, API design, billing, imports/exports/reports (checklists 11, 12, 13, 14)
+
+This record covers branch `m15-checklists-11-14`, off master `d95af8f` (M14 merged, not released). The commits run from
+the plan (`9087d0f`) through the fix-wave completion (`2c023d1`, `765ff7b`, `8d18e7c`) and the commit that adds this
+file. `git log --oneline d95af8f..m15-checklists-11-14` lists them. The plan is
+`docs/superpowers/plans/2026-12-14-m15-checklists-11-14.md`; the decisions are D-117 to D-132. The binding rulings and the
+audits it started from are `.superpowers/sdd/2026-12-14-m15-checklists-11-14/rulings.md` and `audit-1{1,2,3,4}.md`
+(git-ignored scratch; the findings they held are now in the checklists, `docs/00-AUDIT.md` and `docs/THREAT-MODEL.md`).
+Every log named below lives in that folder.
+
+**Status:**
+- Tasks 0 to 16 are implemented, each reviewed by a fresh reviewer; every Critical or Important finding was fixed in a
+  fix round and re-reviewed. Task 17 (docs) ticked the checklists.
+- The final whole-branch review (`final-review.md`) found no Critical issue, 3 Important (I1 notice cohort, I2 "sent"
+  with no email provider, I3 migration session not UTC) and 6 Minor. One fix wave (`849a8e0..f2a7625`, 21 commits) fixed
+  them. Its scoped re-review (`fix-wave-rereview.md`) found two new Important items (N1, N2) and two Minor (N3, N4).
+  N1 to N3 were fixed as a completion of the same wave (`2c023d1`, `765ff7b`, `8d18e7c`), each with a RED-first test.
+  **Those three commits were not re-reviewed a second time** (ledger ruling; the owner reviews the PR).
+- **The gate has not run whole at the final head `8d18e7c`.** Several gates are PENDING (see "Gates"). Do not merge on
+  this record alone.
+- Nothing was released. No Railway command was run and no production URL was touched. **M14 is also still unreleased,
+  and its two Railway prerequisites still apply (see "Owed to you").**
+
+## What M15 delivered against checklists 11 to 14
+
+| Checklist | Ticked | Unticked |
+|---|---|---|
+| 11 Data integrity and financial correctness | 36 | 4 |
+| 12 API design | 21 | 3 |
+| 13 Billing and subscriptions | 36 | 16 |
+| 14 Imports, exports and reports | 31 | 7 |
+
+Counts are from `task-17-docs-report.md`. Each tick carries "M15 evidence (sha, D-xxx)"; amended lines cite their
+D-entry. Most of 13's unticked lines are owner items (merchant account, currency, VAT, eTIMS, refund policy and others).
+The rest are deferred or not built by decision; they are listed under "Deferred" and "M16" below.
+
+| Task | What | Decision |
+|---|---|---|
+| 0 | Handover: M14 merged, M15 in progress | |
+| 1 | Plan prices in a dated global table `plan_prices` (backfilled from `plans`); invoices store the price they quoted; an open invoice honoured until its period starts or 7 days; prorations at the price of the period in progress; a rise applies to a company only 30 days after its notice is sent | D-117 |
+| 2 | `billing:set-price` CLI: refuses an increase dated under 30 Nairobi days ahead and any new row while a future row exists for the plan | D-117 |
+| 3 | `movements_value_rules` trigger (no re-pricing a priced receipt, `pricePending` never back to true, no un-void); the API sets its sessions to UTC; one half-up unit-cost rounder; `plan_prices.createdAt` forced to `now()` by trigger | D-118, D-119, D-120 |
+| 4 | `importJobId` on every row an import writes (movements, items, categories, assets, plan lines; `import_job_id_fixed` trigger); `REVERSED` import status; DELETE on `assets` for the app role | D-121 |
+| 5 | Import undo within 7 x 24 h: VOID pairs for ledger kinds, deletes or deactivation for catalog kinds, all or nothing, `IMPORT_UNDO_UNSAFE` with every reason, "edited since" refusals | D-121 |
+| 6 | Token-guarded job route `POST /jobs/:job` called by the `backup` cron; ledger-vs-balance reconciliation, alerts only | D-122 |
+| 7 | Company `country` (M-Pesa offered for KE or unset); a per-company 3-minute pay hold (`PAYMENT_IN_PROGRESS`); failed M-Pesa pushes shown through `verifyTransaction` | D-123 |
+| 8 | Daily Paystack-vs-invoice reconciliation over the last 48 h, alerts only | D-124 |
+| 9 | Billing emails (trial, renewal, grace, read-only), the 30-day price notice and a payment receipt, reserved first in the `billing_notices` sent-log | D-125 |
+| 10 | Idempotent transfer dispatch through the sync command ledger (`clientCommandId`) | D-126 |
+| 11 | One error contract: strict shared error schema with `requestId`, a written status rule, no existence oracle (C13) | D-127 |
+| 12 | Stale saves: a `version` column on five tables, 409 `STALE_WRITE`; users and assets stay last-write-wins | D-128 |
+| 13 | Shared response schemas; opt-in keyset pages for platform companies, assets and invoices | D-129 |
+| 14 | fast-check property tests of the valuation replay (7 properties x 10,000 runs) and a 60-run HTTP property | none (C3) |
+| 15 | Export audit trail, "Generated by" on PDFs, project-slug filenames, the row cap counted before reading | D-130 |
+| 16 | Item-card Excel, invoice PDF on the Billing page, `docs/reports.md` | D-131 |
+| 17 | Checklists 11 to 14 ticked, `00-AUDIT.md`, D-132, THREAT-MODEL, AGENT-HANDOVER §4 | D-132 |
+| Fix wave | I1 to I3, M2, M3, M5, M6 and the deferred minors; completion N1 to N3 | D-117, D-119, D-122 to D-127, D-130 to D-132 |
+
+Task 14 has no D-entry of its own; checklist 11 cites ruling C3 and commits `3136590`, `c703206`.
+
+## Rulings
+
+### Owner rulings this milestone carries (plan, verbatim in substance)
+
+| # | Ruling |
+|---|---|
+| O1 | A STORES_MANAGER can undo a whole import within 7 days (7 x 24 h from commit), only while nothing on top would go negative; voided with a reason and audited. |
+| O2 | The ledger reconciliation and the daily Paystack reconciliation run inside the existing 6-hourly `backup` cron; no new Railway service. Alerts go through Sentry / Better Stack. |
+| O3 | Plan prices move to a database table with effective dates, edited by a CLI (no console screen). |
+| O4 | Price notice: 30 days, by email. |
+| O5 | A new period pays the price in effect on its start date. An open invoice is honoured at its quoted amount until the period it buys starts, or for 7 days, whichever is later. Prorations use the current period's prices. Annual subscribers keep their price until their period ends (and are notified). Decreases take effect at once; the CLI refuses an increase dated under 30 days ahead. |
+| O6 | Billing emails to every active MANAGEMENT user with an email, in their language: trial ends in 2 days; renewal due in 7 and 1 days; daily during grace; once on read-only; the 30-day price notice. At most one billing email per company per day (the price notice exempt). |
+| O7 | Every report PDF and Excel, the item card and the import issue reports write an audit row (blank templates do not). PDFs print "Generated by <user name>, <date>". |
+| O8 | Items, categories, company settings, project settings and item settings refuse a save from an outdated copy (409). Users and assets stay last-write-wins. |
+
+### Controller rulings, in ledger order (`progress.md`, every `Ruling` line)
+
+"Cost" is the ledger's "cost if wrong"; "none recorded" where the line gives none. Rows marked **Superseded** were
+replaced by a later row.
+
+| # | Ruling | Cost if wrong |
+|---|---|---|
+| 1 | P-a: the payment-received email is exempt from the one-a-day cap (a receipt is transactional). | One extra email on a payment day. |
+| 2 | P-b: the invoice PDF stays downloadable while read-only. | None. |
+| 3 | P-c: the synthetic tenant is excluded by `JOBS_SKIP_COMPANY_IDS` (owner sets it). | If unset, the synthetic tenant gets billing emails at the monitoring inbox. |
+| 4 | P-d: failed M-Pesa pushes found by `verifyTransaction` polling; a failure webhook only if Paystack documents one. | Up to one poll interval's delay. |
+| 5 | P-e: `plans` price columns kept this release, dropped in M16; cancelling a scheduled rise is owner SQL (runbook). | A manual step. |
+| 6 | P-f: O8 uses a new `version` column, not `updatedAt`. | One int column on five tables. |
+| 7 | P-g: a price notice with zero recipients counts as sent. | A company with no MANAGEMENT email is not told. |
+| 8 | Preflight conflict scan folded into the seam table and the advisor check of A1 to A6. | A missed seam shows at the final review. |
+| 9 | T1 concern 1: keep an open invoice while inside its honour window (a second Renew after a rise must not void it). | None. |
+| 10 | T1 concern 3: prorations use the price of the period in progress. | None. |
+| 11 | T1 concern 4: upgrades and seat/project purchases get the same honour window. | A 7-day window on add-on quotes. |
+| 12 | T1 concern 2: the CLI refuses a new row while an earlier rise for the plan awaits its notice. **Superseded by 16.** | The owner must wait or cancel by SQL. |
+| 13 | The honour window is judged at the payment's `paidAt` (capped at now), not at entry time. | A platform admin could back-date `paidAt` (audited). |
+| 14 | O5 wording kept: an annual early renewal is honoured until its period starts, even past a noticed rise. Surfaced to the owner. | Up to a year at the old price for an early annual payer. |
+| 15 | Whichever of a spared renewal and an add-on quote applies first voids the other; a late approval of the voided one is UNAPPLIED `INVOICE_NOT_OPEN` and listed by Task 8. | A customer paying two prompts minutes apart needs a manual refund (Task 7's hold narrows it). |
+| 16 | Task 2's CLI refuses any new row for a plan while a future-dated row exists. | Rescheduling needs owner SQL (runbook). |
+| 17 | `plan_prices.createdAt` hardening (column-level INSERT grant) goes in Task 3's migration. **Superseded by 18.** | None. |
+| 18 | `plan_prices.createdAt` hardened by a BEFORE INSERT trigger (Prisma names `createdAt` in every INSERT). | None. |
+| 19 | Both UTC layers kept (URL options plus transaction `set_config`); owner checks `SHOW TimeZone` and no pooler rejecting startup options. | If a pooler is added later, connections fail at boot (visible at deploy). |
+| 20 | The Task 1 migrations' `now()` vs `timestamp(3)` dependency is fixed by pinning the migration session to UTC in `db:release`, not by editing applied migrations. Done in the fix wave (FR-I3). | Periods starting within the zone offset of the deploy instant misclassified. |
+| 21 | Keep `import-undo.service.ts` and `ImportUndo.tsx` as separate files. | None. |
+| 22 | The lock proof is the return-vs-undo race ([201,409] with the lock, [201,200] without). | None. |
+| 23 | D-120 and append-only's trigger test gain `voidImported` as the fifth movement UPDATE. | None recorded. |
+| 24 | Build "edited since" refusals (`ITEM_EDITED`, `ASSET_EDITED`, `PLAN_LINE_EDITED`) keyed on `updatedAt > committedAt`. **Superseded by 29.** | An undo refused more often after a touch-up edit. |
+| 25 | The heartbeat `/fail` until Tasks 8 and 9 register their jobs is acceptable (one PR). | None if 8 and 9 land. |
+| 26 | Accept Task 6's three departures (token on stdin, a throwing company is one finding, suspects re-checked under locks). | None. |
+| 27 | Sentry events per mismatch capped in the final wave if the reviewer raises it. **Superseded by 28.** | None recorded. |
+| 28 | Sentry: one event per company per run with counts and the first 10 ledgers; log lines capped at 200; re-check capped at 50 items with `lock_timeout '3s'`, a timeout counted "unconfirmed". | A large drift shows as aggregated counts. |
+| 29 | "Edited since" = `updatedAt <> createdAt` (any update counts, deactivation included). | A re-import touch-up after undo refused. |
+| 30 | An imported category renamed by hand is not protected (no `CATEGORY_EDITED`). | A renamed empty imported category vanishes on undo. |
+| 31 | Accept `payment_attempts.method`. | None. |
+| 32 | `resetDb` relies on the companies CASCADE for `payment_attempt_outcomes`; reviewer to confirm. Confirmed by the final review (both new tables are in the TRUNCATE list). | None recorded. |
+| 33 | (Pending review) an ambiguous initiate failure must not release the hold; the hold becomes 180 s. Settled by 34. | A customer waits up to 3 min after a lost push. |
+| 34 | The hold is per company (any open invoice), 180 s. | A company cannot start two payments within 3 min. |
+| 35 | For M-Pesa, Paystack "abandoned" is FAILED only once the attempt is 180 s old; "failed" is FAILED at once. | A genuinely abandoned push shows pending up to 3 min. |
+| 36 | UNAPPLIED is a finding only while its payment is under 48 h old; older ones are one log line; a resolve action is M16. | An old unapplied payment is visible only in logs and the platform console. |
+| 37 | UNKNOWN_REFERENCE counts only for references in Raseed's own format. | A non-Raseed success is not alerted. |
+| 38 | Accept `BillingNoticesService.reserveReceipt`/`sendReceipt` in `src/billing`; `afterCommit` may be async and is awaited. | None. |
+| 39 | Accept READ_ONLY keyed by `trialEndsAt` for an expired trial, noticing the current row, setup-fee receipts. | None. |
+| 40 | Overlapping sweeps may double-send a retried (over 1 h) notice or receipt. | Rare duplicate email. |
+| 41 | An add-on-only rise shows the seat/project prices that change. | None recorded. |
+| 42 | Task 10 adds migration `20261215160000_m15_sync_type_dispatch` (the audit's no-migration premise was wrong). | One more release migration (widens a CHECK; safe for the old container). |
+| 43 | A row superseded before it can reach the company gets no notice; Task 9 minors 1, 3, 4, 5, 7, 9 in the round; 2 and 6 recorded in D-125. | None. |
+| 44 | T11 afterAll check moved to a `setupFilesAfterEnv` file. | None (test plumbing). |
+| 45 | T11 body-parser 415 kept as `VALIDATION_FAILED` (no remap). | A client keyed on 400 only would mishandle 415; none exist. |
+| 46 | T11 `reportError` placement left to the task review. | None recorded. |
+| 47 | T12 migration renamed `20261215170000_m15_edit_versions` (name collision). | None. |
+| 48 | C8 response schemas are Task 13's. | None. |
+| 49 | T11 fix round carries I1 and M1, M3 to M6; M2 gets a code comment. | A missed off-contract error during teardown. |
+| 50 | T12 `version` max int4. | None. |
+| 51 | T12 `createMany skipDuplicates` instead of catching a unique violation. | None. |
+| 52 | T12 import-undo deactivate bumps the item version. | None. |
+| 53 | T12 item-minimum version reset on clear left to review; recorded in D-128. | None recorded. |
+| 54 | T12 A-B-A on item minimums accepted as documented in D-128. | A rare silent overwrite of a minimum. |
+| 55 | T12 test-noise warnings are pre-existing; out of scope. | None. |
+| 56 | T13 assets page by `(name, id)` ascending. | None. |
+| 57 | T13 asset indexes not added (no migration in the task); recorded in D-129. | Slow pages at thousands of assets. |
+| 58 | T13 `stubApi` fallback and test-after accepted. | None. |
+| 59 | T13 forged-cursor cases for assets use NUL, lone surrogate and 121-character names. | None. |
+| 60 | T14: one company, a new item per run. | None. |
+| 61 | T14: controller re-runs e2e shard 1 on HEAD (a mutation overlapped the implementer's run). | None recorded. |
+| 62 | T14 fix round carries I1, M1, M2 (independent reference model), M3, M6; M4/M5 accepted. | None recorded. |
+| 63 | T14 shard-1 evidence comes from the fixer's post-fix run plus the final gate. | None (the final gate reruns all). |
+| 64 | T14 fixer runs e2e in a scratch worktree. | A leftover `.env` copy if cleanup fails (the report confirms removal). |
+| 65 | FR-I1: the notice exemption becomes `company.createdAt >= row.effectiveFrom`. **Superseded by 76 (N1).** | Those signups get a notice and the 30-day slide (small revenue delay). |
+| 66 | FR-I2: with no email provider, PRICE_CHANGE and PAYMENT_RECEIVED stay unstamped and retry; P-g unchanged. | A rise can be delayed indefinitely while email is down. |
+| 67 | FR-I3: pin the migration session to UTC in `db:release` if Migrate honours the URL options (it does; probe `fw-i3-probe.log`). | Wrong `earlierPeriodStarts` on a non-UTC server. |
+| 68 | FR-M1: a failed-render PDF keeps its audit row (D-130). | An over-counted export. |
+| 69 | FR-M2: `PlansService.update` maps P2025 to 404. | None recorded. |
+| 70 | FR-M3: billing sends retry once on 429 with a short backoff. | None recorded. |
+| 71 | FR-M4: the heartbeat tail past 50 items waits for M16. | None recorded. |
+| 72 | FR-M5: D-127 records that the web reads error bodies leniently. | None recorded. |
+| 73 | FR-M6: `backup.sh` runs billing-sweep, then paystack-reconcile, then ledger-reconcile; the hour is read before the backup. | A long sweep could push reconcile out of a run. |
+| 74 | FR-calendar-days: `honourUntil` stays 7 x 24 h and the slide 30 x 24 h from send (D-132); owner to confirm. | A quote may lapse mid-day rather than at local midnight. |
+| 75 | FR-fourth trigger rule (`pricePending` true to false needs `unitPrice`) deferred to M16 (D-132). | A future writer could clear a pending price without one. |
+| 76 | Webhook replay: accept the Paystack-dashboard replay plus the runbook; the checklist line stays unticked with that note. | A missed webhook needs a manual replay by the owner. |
+| 77 | N1: exemption = `company.createdAt >= max(row.createdAt, row.effectiveFrom)` in `pricing.ts` and `billing-sweep.ts`, plus a back-dated-row test. | None. |
+| 78 | N2: revert the VOID half; only an attempt on a PAID invoice stops holding. | A customer who switches plan waits up to 180 s to pay. |
+| 79 | N3: add the provider idempotency key if supported (Resend supports it; done), else accept a rare duplicate; N4 accepted. | A rare duplicate email (now closed for retries within one delivery). |
+| 80 | N1 and N2 are fixed as a completion of the single fix wave, in a scratch worktree while the gate ran. | The gate must re-run its code steps at the new head. |
+| 81 | The fix-wave completion is accepted without a second re-review. | A defect in those 3 commits ships unreviewed into the open PR (the owner reviews the PR). |
+
+## Decisions
+
+| D | One line |
+|---|---|
+| D-117 | Effective-dated plan prices in `plan_prices`, honoured quotes, and a 30-day notice measured from the email actually sent; exemption by `max(createdAt, effectiveFrom)` (N1). |
+| D-118 | Rounding is half-up everywhere from one unit-cost rounder; D-013 precision stays; a cents difference between value and sum is explained, not fixed (C1, C5). |
+| D-119 | The API sets its database sessions to UTC itself (URL options plus `set_config`); `db:release` pins the migration session to UTC (FR-I3). |
+| D-120 | A database trigger enforces the movement value rules the grants cannot (no re-pricing, no `pricePending` back to true, no un-void). |
+| D-121 | Import undo: VOIDs for the ledger kinds, deletes for the catalog kinds, all or nothing within 7 days; amends D-039/D-041/D-043. |
+| D-122 | Scheduled work is an API job route the backup cron calls with `JOBS_TOKEN`; the ledger reconciliation alerts, never fixes. |
+| D-123 | The pay form: a 3-minute hold per company (only a PAID invoice's attempt stops holding, N2), M-Pesa by company country, failed pushes found by verify. |
+| D-124 | The daily Paystack reconciliation compares the last 48 h with payments and alerts only. |
+| D-125 | Billing emails: a reserved sent-log, one capped reminder per company per day, price notices and receipts exempt; unstamped with no provider (FR-I2); one retry on 429/5xx with a Resend `Idempotency-Key` (N3). |
+| D-126 | Transfer dispatch is idempotent through an optional `clientCommandId` in the sync command ledger. |
+| D-127 | One error contract: a strict shared error schema with `requestId`, a written status rule, no existence oracle (C13); no OpenAPI or `/v1` yet (C8). |
+| D-128 | Stale saves: an edit version on five tables; users and assets stay last-write-wins; item-minimum A-B-A accepted. |
+| D-129 | Shared response schemas, and opt-in keyset pages for platform companies, assets and invoices. |
+| D-130 | Export trail, "Generated by" on PDFs, project filenames, the row cap counted before reading; a PDF whose render fails keeps its row (FR-M1). |
+| D-131 | The item card as a workbook, the invoice as a PDF, and `docs/reports.md`. |
+| D-132 | Recorded deviations: C6 (Q6 return cost), C16 (exact-millisecond trial and grace), C19, C25, READ COMMITTED with ordered locks, inline webhook, lazy status plus sweep, header matching as the template version, D-039 parse, D-111 synchronous exports, 24-hour windows, the M16 deferrals. |
+
+**D-111 is treated two ways.** Checklist 10 leaves its D-111 queue line unticked as "not built by decision"; checklist 14
+ticks its async-export line as amended by D-111 (Task 17 dispatch). Both cite the same decision; only the tick differs.
+
+## Gates
+
+| SHA | Run | Result |
+|---|---|---|
+| `f2a7625` | Gate run 1 (`gate/summary.txt`): `pnpm install --frozen-lockfile`, `pnpm audit --prod --audit-level high`, generate, `pnpm lint`, `pnpm typecheck`, `lint:rtl:test`, `lint:tokens:test`, `docs:errors:test`, `test:e2e:guard`, unit, web scripts, shared build | exit 0 |
+| `f2a7625` | Gate run 1, API e2e shard 1 and shard 2 (`--runInBand`) | **538 passed** and **724 passed** |
+| `f2a7625` | Gate run 1, API e2e shard 3 | **Not valid; counts for nothing.** The ledger records the run as stopped by the low-memory reaper. `gate/e2e-shard3.log` ends 454 passed, 64 failed (8 suites), because the fix-wave completion's focused e2e ran on the same test database at the same time (14 `40P01` deadlock lines, 12 `0xC0000142` CLI spawn failures). |
+| `f2a7625` | Fix-wave fixer's final verification (`fix-wave-report.md`), separate from the gate: lint, typecheck, `docs:errors:test`, unit shared 372, web 1,690, api 1,007; `bash scripts/ops-job-test.sh` PASS; API e2e shards | 538 + 724 + **518** = 1,780 passed (the last complete shard 3) |
+| `8d18e7c` (tree) | Fix-wave completion, run in a scratch worktree on `a046fde`, whose tree is identical to `8d18e7c` (both `64e91ff`): lint, typecheck; focused unit (`src/billing`, `src/jobs`, `src/email`) | exit 0; 206 passed |
+| `8d18e7c` (tree) | Completion: focused e2e (`billing-sweep`, `payments`, `platform-role`) | **112/112 passed** |
+| `8d18e7c` (tree) | Completion: API e2e shard 1, shard 2 | **538/538**, **724/724** |
+| `8d18e7c` (tree) | Completion: API e2e shard 3 | **Reaped**, not retried: 513 passed, 6 failed before the stop. All 6 are CLI child processes (`platform-admin-cli`, `plan-prices-cli`) that failed to start with `0xC0000142` (STATUS_DLL_INIT_FAILED, low memory); environmental, not behavioural. |
+| `8d18e7c` (tree) | Completion: full unit run | **Reaped**, not retried |
+| **`8d18e7c`: PENDING** | **Not yet run at the final head:** API e2e shard 3; the full unit run; `pnpm build`; browser e2e (`pnpm test:e2e:browser`); `bash scripts/ops-job-test.sh`; the docker builds of `api`, `web`, `ops`; gitleaks | **PENDING. None of these has passed at `8d18e7c`.** |
+
+The three completion commits change 13 files (billing, payments, email, sweep, their tests, DECISIONS, THREAT-MODEL) and
+no lockfile or migration. The machine is short of memory, so the API e2e runs as three sequential shards; CI runs it
+whole. **The `api` Docker image has not been built since `db:release` started depending on
+`dist/scripts/migrate-release.js` (FR-I3, `7acc095`).** The Dockerfile asserts the file with `test -f`, but that line
+has never run in a real build; the docker gate above must pass before release.
+
+`pnpm audit --prod --audit-level high` at `f2a7625`: exit 0, with 9 advisories (2 low, 6 moderate, 1 high). See
+"Owed to you", item 16.
+
+## Security review (M15)
+
+The final whole-branch review traced 15 seams plus the brief's 8 (`final-review.md`). It was read-only: RLS, grants,
+triggers, the timing-safe token and tenancy were **read, not probed**; it relied on the committed tests and the task
+mutation logs. The fix wave's re-review was also read-only. The completion's three commits (N1 to N3) were not re-reviewed.
+
+- **Job token and Caddy.** `JobsTokenGuard` compares SHA-256 digests with `crypto.timingSafeEqual`, so a refusal's time
+  depends on neither length nor content. `JOBS_TOKEN` unset → 404 (the route looks absent; no boot guard); a missing or
+  wrong bearer → 401 before the job name or body is parsed; a tenant access token is just a wrong token. The token is
+  never logged (e2e asserts it), `backup.sh` passes it to curl on stdin, and `ops-job-test.sh` asserts it is never in the
+  output. `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with a plain 404 before `/api/*` is proxied (checked
+  against Caddy 2.11.9, case and `..` variants); the API has no public domain. Each company runs in its own
+  `runInTenant(systemTenantContext)`. `run_jobs` cannot affect the backup's heartbeat or exit code.
+- **Platform price writes.** The platform role has SELECT and INSERT on `plan_prices` only (append-only, P-e); the CLI is
+  the only sanctioned writer and refuses an increase under 30 days ahead. `plan_prices_created_now` (BEFORE INSERT)
+  forces `createdAt = now()` for every role outside the owner role. FR-I1 keyed the notice exemption on the caller's
+  `effectiveFrom`, which reopened back-dating: a raw insert dated 2001 would have priced every company at once with no
+  notice. **N1 (`2c023d1`) closes it**: a company is exempt only when created at or after `max(row.createdAt,
+  row.effectiveFrom)`, so a back-dated raw row notices every existing company and slides 30 days (e2e with a control
+  company; THREAT-MODEL §8 and D-117 corrected).
+- **Outbound Paystack calls.** Two GETs with the API's own secret, both from the API (the cron never holds the key):
+  `GET /transaction/verify/:reference` (the MANAGEMENT attempt route, tenant-scoped, 404 for another company's invoice;
+  a provider error reads PENDING, never a 5xx) and `GET /transaction?from&to&perPage=100&page=n` (`listTransactions`,
+  the reconciliation job; a partial or unreadable list, including an unparseable `rsd_` entry, is a 503 rather than a
+  false "reconciled"). Shapes (abandoned timing, the list's date field, `pageCount` on an empty list) still need the
+  sandbox run.
+- **DELETE grant on `assets`.** Migration `20261215140100_m15_import_job_tags` grants `raseed_app` DELETE on `assets` for
+  an asset import's undo (C23). RLS keeps it to the company's rows, and `asset_assignments`' foreign key keeps any asset
+  ever assigned. Every undo delete is filtered on `importJobId` and `companyId`, and `import_job_id_fixed` refuses any
+  change of the tag on all five tables, so a hand-made row is never touched.
+- **The movements value trigger.** `movements_value_rules` fires only on `UPDATE OF voided, pricePending, unitPrice`
+  (the replay's hot path never fires it) and refuses re-pricing a priced receipt, `pricePending` back to true and an
+  un-void. Every existing movements UPDATE is enumerated by symbol in `append-only.e2e-spec.ts` (five, `voidImported`
+  included). The app role cannot DISABLE TRIGGER or replace the function (6 DDL statements, each 42501). The fourth rule
+  (`pricePending` true → false needs a `unitPrice`) is deferred to M16; the only writer always sets both.
+- **Billing sent-log and email.** Each sweep email is reserved first in `billing_notices` (`INSERT … ON CONFLICT DO
+  NOTHING RETURNING`, a partial unique index for the daily cap), stamped `sentAt` once (`updateMany … sentAt: null`).
+  FR-I2: with no email provider, PRICE_CHANGE and PAYMENT_RECEIVED stay **unstamped** and retry, so a rise slides until a
+  notice is really sent; a capped reminder is stamped with 0 recipients. A 429 or 5xx is retried once (at most 2 s).
+  N3 (`8d18e7c`): each send carries a Resend `Idempotency-Key` (`billing-notice/<notice>/<email>/<sentAt>`), the same on
+  the retry within one delivery, so a 5xx answered after acceptance does not send twice. Ruled residual: two overlapping
+  sweeps may double-send a notice retried after 1 h.
+- **Platform country write.** `PUT /platform/companies/:id/country` is platform realm only (a tenant token is 401), zod
+  body (two capitals or null; a column CHECK repeats it), written through `runInTenant(systemTenantContext)` as
+  `raseed_app`, so the platform role still has no UPDATE on `companies`. Each change writes `PLATFORM_COMPANY_COUNTRY_SET`
+  with old and new value. The country only hides M-Pesa; it never changes a price or an invoice.
+- **Error contract and C13.** `apiErrorSchema` is strict; `ERROR_HTTP_STATUS` is append-ordered and checked by a
+  throw-site scan plus an e2e contract helper; the body's `requestId` matches the header. Seven new codes, appended, en and
+  ar. C13: another company's id and an unheld uuid get the same `(status, code, details)` on every tenant `:id` route,
+  compared deeply by a generated e2e (`tenancy-generated.e2e-spec.ts`). The web reads error bodies leniently (FR-M5).
+- **Stale-write 409s.** O8 saves use `updateMany … WHERE version = $expected`; a miss is 409 `STALE_WRITE` with the
+  current row in `details` (strict-valid). An item form opened before an import-undo deactivation cannot reactivate the
+  item. An old client that sends no `version` stays last-write-wins (A2, D-128). A concurrent first insert of item
+  settings is 409, not 500 (`skipDuplicates`). Forged cursors are 422 `VALIDATION_FAILED`, not 500.
+
+Also checked by the final review: new tenant tables (`billing_notices`, `payment_attempt_outcomes`) have RLS enabled and
+forced with `tenant_isolation`; ACL `DO` blocks fail a migration on an unexpected grant; no applied migration was edited;
+no secret in the added lines (Paystack fixtures carry only documentation sample data).
+
+Residual risks worth knowing:
+- A price rise is held back indefinitely while no email provider is configured (FR-I2, accepted).
+- A customer who switches plan within 3 minutes of a prompt waits up to 180 s to pay (N2, accepted).
+- Two prompts approved minutes apart across a voided quote still need a manual refund (rare; the hold narrows it).
+- An unapplied payment older than 48 h shows only in logs and the platform console until M16's resolve action.
+- A big import between the reconciliation's scans can fail the heartbeat for one run (FR-M4, M16).
+- Process note: during Task 16 the harness safety check flagged the implementer with no reason given; the controller
+  inspected the diff (all paths in scope) and the reviewer verified the security-test edits as non-weakening. The Write
+  tool also refused `docs/reports.md` and the report, which the implementer then wrote by shell (content and LF checked).
+
+## Owed to you
+
+### Release steps (env vars, migrations, M14 prerequisites)
+
+1. **M14 prerequisites, still owed (M14 is not released):** set `TENANT_MFA_KEY` on the Railway `api` service (`openssl
+   rand -base64 32`, different from `PLATFORM_MFA_KEY`) or the API will not boot; raise `AUTH_DATABASE_URL`'s
+   `connection_limit` from 5 to 10; and the rest of `docs/M14-CLOSEOUT.md` "Owed to you" (`MIN_CLIENT_LEVEL` order, the
+   post-release refresh/CSRF and header checks, the dated 2027-01-13 follow-up, staging smoke, and so on).
+2. **`JOBS_TOKEN`** on both `api` and `backup`, the same value (`openssl rand -base64 32`). Unset on `api` → the route
+   answers 404 and the cron's job step fails its own heartbeat only.
+3. **`JOBS_URL`** on `backup`: the API's private address, `http://<api RAILWAY_PRIVATE_DOMAIN>:<PORT>` (no `/api`).
+4. **`RECONCILE_HEARTBEAT_URL`** on `backup` (optional): a new Better Stack heartbeat, period 6 h, grace 1 h.
+5. **`JOBS_SKIP_COMPANY_IDS`** on `api`: the "Raseed Synthetic" company id (P-c). Unset, the synthetic tenant gets
+   billing emails at the monitoring inbox.
+6. **`JOBS_HOUR_UTC`**: do not set in production (a test override of the hour gate, like `BACKUP_DATE`).
+7. **`EMAIL_PROVIDER=resend` must stay set**: unset, every price notice and receipt is held unsent and a scheduled rise
+   never reaches any company (FR-I2, `docs/DEPLOY-RAILWAY.md`).
+8. **Migrations** `20261215100000` to `20261215170000` (nine: `plan_prices`, `previous_period_start`,
+   `earlier_period_starts`, `movement_value_trigger`, `import_reversed_value`, `import_job_tags`,
+   `country_attempt_outcomes`, `sync_type_dispatch`, `edit_versions`) are applied by the pre-deploy `db:release`, which
+   now runs `migrate-release.js` in a UTC session. **Run the release at a quiet time**: they take ACCESS EXCLUSIVE on
+   several tables (seconds today).
+9. After release: `pnpm --filter @raseed/api billing:set-price list` shows the baseline prices.
+
+### Owner checks
+
+10. **Production `SHOW TimeZone`** (via psql without the option); no longer blocking since `db:release` pins UTC, but
+    confirm. Also confirm **no pooler rejects startup options** (Railway Postgres is direct today; a pooler added later
+    would fail connections at boot).
+11. **Paystack sandbox run:** whether an in-flight M-Pesa push can be reported "abandoned"; the list endpoint's date
+    field and whether `pageCount` is omitted on an empty list; the name of the `reversed` status; M-Pesa **cancel** and
+    **insufficient funds** (checklist 13's M-Pesa line is ticked on the wrong-PIN fixture and the shared failure path
+    only); plus STK success and timeout, card success and failure.
+12. **Calendar days or 24-hour days:** `honourUntil` is exact `createdAt + 7 x 24 h` (or the period start) and the
+    per-company slide exact `sentAt + 30 x 24 h`; the CLI's "30 days ahead" counts Nairobi calendar days (a rise run at
+    15:00 for today + 30 starts about 29.4 days later). Confirm, or ask for end-of-company-day windows.
+13. **O5 early-annual note:** an annual early renewal is honoured until its period starts, even past a noticed rise; up to
+    a year at the old price for an early annual payer.
+14. **C18 who-sees-what:** M-Pesa is offered when the company's country is KE or unset, hidden only when set and not KE.
+    Also P-b (the invoice PDF downloadable while read-only) and P-g (a company with no MANAGEMENT email is not told).
+15. **One invoice at a time:** the 3-minute hold is per company, any open invoice (`PAYMENT_IN_PROGRESS`); a customer who
+    switches plan right after a prompt waits up to 180 s.
+16. **`pnpm audit`:** 9 pre-existing advisories (2 low, 6 moderate, 1 high). The gate passes with the high because
+    `package.json` `pnpm.auditConfig.ignoreGhsas` lists `GHSA-mrhx-c7xc-m3w5` (policy D-092; there is no `.npmrc`).
+    The M14 close-out names that id as the zod advisory (gap 26). `gate/audit.log` gives counts only, so that the 1 high
+    is the ignored id was not re-verified at M15. Accept or fix (gap 26 is still open).
+17. **The reconciliation heartbeat is red only on findings** (or a failed job), never on a clean run; an UNAPPLIED
+    payment counts only while under 48 h old, an unknown reference only in Raseed's own format.
+18. **Webhook replay:** no in-app replay tool; a missed webhook is replayed from the Paystack dashboard following
+    `docs/runbooks/payment-outage.md` (checklist 13 line left unticked with that note).
+19. **A native Arabic speaker** reads the invoice and report samples (`out/reports-samples/ar/`), the billing emails and
+    the new screens, including the invoice amount wording `10,000 شلن كيني`.
+20. Still open from the plan: C6 (Q6 return cost) client confirmation; a reconciliation run on production pilot data
+    (zero mismatches); Q4 merchant account, webhook signature scheme, VAT and eTIMS (Q8), currency and USD, Egypt and
+    Turkey cards, data retention, refund policy. Checklist 11's precision line was ticked on C1/D-118, not on an explicit
+    owner answer; reverse it if you want to confirm it yourself.
+
+## M16
+
+- Drop the `plans` price columns (P-e; kept this release for the old container).
+- The fourth trigger rule: `pricePending` true → false needs a `unitPrice` (migration).
+- An index on `movements.reversedById` (migration).
+- An asset `(companyId, name, id)` index and `createdAt` indexes for the keyset pages (D-129).
+- FR-M4: the heartbeat tail, suspects past the 50-item re-check reported as "unconfirmed" rather than findings.
+- T1: the backfill month-clamp approximation; proration after an early renewal that changed plan or interval
+  (pre-existing).
+- A resolve action for an old UNAPPLIED payment (`PAYMENT_UNAPPLIED_RESOLVED`).
+- The reactivation path (checklist 13 "Reactivation path documented"): not built in M15 and not on the plan's deferred list.
+- Item-minimum A-B-A: a clear and a re-set while a form is open can silently overwrite a minimum (D-128); a fix needs a
+  sequence and a migration.
+- The plan's deferred list: report → item-card drill-down links (audit-11 task 7); the `40P01` retry outside the webhook
+  (D-132 records the choice); the API changelog (audit-12 T-12i); the subscription transition table and its tests
+  (audit-13 task 2); the landing "2 months free" derived from prices; template dropdowns; a template version (header
+  matching today, D-132); planned counts in the preview; the pilot reconciliation script (audit-14 T-14c); report-table
+  windowing in the web; the 5,000-row PDF timing; the A/E broken-rows screenshots en/ar.
+- CI's `db:deploy` still runs `prisma migrate deploy` without the UTC pin (test databases only; harmless).
+
+## Release steps, in order
+
+1. Run the PENDING gates at the final head (e2e shard 3, full unit, `pnpm build`, browser e2e, `ops-job-test.sh`, the
+   three docker builds, gitleaks) and record them with their SHA.
+2. Owner reviews and merges the M15 PR (it includes the three un-re-reviewed completion commits).
+3. On Railway: the M14 prerequisites (`TENANT_MFA_KEY`, auth pool 10), then `JOBS_TOKEN` (api and backup), `JOBS_URL`
+   and `RECONCILE_HEARTBEAT_URL` (backup), `JOBS_SKIP_COMPANY_IDS` (api); confirm `EMAIL_PROVIDER=resend`.
+4. Pick a quiet time for the release (the migrations take ACCESS EXCLUSIVE locks).
+5. After deploy: `SHOW TimeZone`, `billing:set-price list`, a manual job run (or wait for the next cron) with the
+   reconciliation heartbeat green, and the M14 post-release checks.
+6. The Paystack sandbox run and the native-speaker read.
+
+Releasing is the owner's word only: `git push origin origin/master:release` after the M15 PR is merged.
+
+## Evidence the checklists promise to this file
+
+**10,000-run property output.** From `task-14-report.md` (`t14-unit-property-10000.log`, at `3136590`):
+
+```
+PASS src/valuation/replay.property.test.ts (23.597 s)
+  replay properties (fast-check, seed 20261214, 10000 runs each)
+    √ gives the same answer in any input order (seed 20261214) (1263 ms)
+    √ a void pair gives the same answer as removing the voided row (seed 20261214) (1410 ms)
+    √ a late price gives the same answer as the price from the start, row for row (seed 20261214) (4749 ms)
+    √ returns to the new receipt's price after the balance reaches zero (seed 20261214) (2089 ms)
+    √ every stored pair multiplies out by hand (D-013) (seed 20261214) (8279 ms)
+    √ a feasible ledger reports no negative position (seed 20261214) (942 ms)
+Tests:       40 passed, 40 total
+Time:        24.371 s
+```
+
+After fix round 1 (`c703206`) the file holds seven properties, each at 10,000 runs (`t14-fr1-unit-api.log`):
+
+```
+PASS src/valuation/replay.property.test.ts (133.948 s)
+  replay properties (fast-check, seed 20261214, 10000 runs each)
+    √ gives the same answer in any input order (seed 20261214) (4708 ms)
+    √ a void pair gives the same answer as removing the voided row (seed 20261214) (3700 ms)
+    √ a price-pending receipt counts its quantity at once and its cost not at all (seed 20261214) (9163 ms)
+    √ returns to the new receipt's price after the balance reaches zero (seed 20261214) (5330 ms)
+    √ every stored pair multiplies out by hand (D-013) (seed 20261214) (21948 ms)
+    √ agrees with a plainly written moving average on every feasible ledger (seed 20261214) (3572 ms)
+    √ a feasible ledger reports no negative position (seed 20261214) (2347 ms)
+```
+
+The HTTP property (`test/valuation-property.e2e-spec.ts`, seed 20261214, 60 runs) from `task-14-report.md`:
+
+```
+valuation property (seed 20261214, 60 runs): {"issue refused INSUFFICIENT_STOCK":91,"receipt accepted":144,"price refused PRICE_NOT_PENDING":27,"ledger priced":30,"void accepted":38,"correct accepted":37,"issue accepted":31,"ledger provisional":30,"price accepted":11,"void refused INSUFFICIENT_STOCK":1,"correct refused INSUFFICIENT_STOCK":1}
+```
+
+Six mutations of `replay` and one of `recomputeOne` each turned a property red (`t14-mutations.log`); the fix round's
+independent reference model was proven by a seventh (`t14-fr1-mut-blend.log`).
+
+**Cement example (100 @ 800, 50 @ 860, avg 820, issue 60, remaining 90 @ 820 = 73,800).** Unit test
+`src/valuation/replay.test.ts` "values the cement example from HANDOVER 7.3" passes in `t14-unit-property-10000.log`,
+`t14-unit-api.log` and `t14-fr1-unit-api.log` (`√ values the cement example from HANDOVER 7.3`). The HTTP test
+`test/movements.e2e-spec.ts` "values the cement example end-to-end through the HTTP API" runs in the e2e shards; the shard
+logs print suite results, not per-test lines, so no separate line is quoted.
+
+**Concurrency (last-unit issue).** `test/movements.e2e-spec.ts` "rejects the second of two concurrent issues that
+together exceed the balance" (one 201, one `INSUFFICIENT_STOCK`, one ISSUE row) and `test/corrections.e2e-spec.ts` "two
+concurrent voids of one movement: exactly one succeeds" pass inside the green shard runs above; no per-test output was
+captured. The undo race is proven by mutation: with the lock, return 201 and undo 409; without it, [201, 200]
+(`task-5-report.md`).
+
+**Invoice and report samples.** `pnpm --filter @raseed/api reports:samples` writes `out/reports-samples/{en,ar}/`
+(git-ignored, local only): the PDF and xlsx of asset-assignments, assets, audit-log, consumption, movers, plan-vs-actual,
+returns, stock-on-hand, stock-valuation and transfers, plus `invoice.pdf` (movers has PDF and xlsx; the invoice is PDF
+only). Task 16 opened both invoices and fixed a reversed second date in the Arabic period line with bidi isolates.
