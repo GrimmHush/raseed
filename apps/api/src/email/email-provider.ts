@@ -4,6 +4,12 @@ export interface EmailMessage {
   subject: string;
   text: string;
   html: string;
+  /**
+   * Re-review N3: the same key on a retry of the same message, so a service that accepted the first attempt but
+   * answered 5xx does not send it twice. Resend honours it as `Idempotency-Key` (24 hours); a service without one
+   * ignores it.
+   */
+  idempotencyKey?: string;
 }
 
 /**

@@ -37,7 +37,12 @@ export class ResendEmailProvider implements EmailProvider {
     try {
       res = await this.fetchFn(ENDPOINT, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...(msg.idempotencyKey ? { 'Idempotency-Key': msg.idempotencyKey } : {}),
+        },
         body: JSON.stringify({ from: this.from, to: msg.to, subject: msg.subject, html: msg.html, text: msg.text }),
         signal: controller.signal,
       });

@@ -499,7 +499,9 @@ company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enfo
   can wait indefinitely while email is down; that is the ruling's accepted cost). With no provider P-g is not yet
   judged: a company with no MANAGEMENT email is stamped `recipients = 0` once a provider exists. A send the provider
   refuses with 429 or a 5xx is retried once, after its `Retry-After` (default 1 s, at most 2 s; FR-M3); a transport
-  failure, a timeout or any other status is not. At least one recipient reached: sent, `recipients` = how many (a
+  failure, a timeout or any other status is not. Both attempts carry one `Idempotency-Key`
+  (`billing-notice/<notice>/<email>/<sentAt>`; Resend keeps it 24 hours), so a 5xx answered after Resend accepted the
+  first does not send it twice (re-review N3). A later sweep's attempt has its own `sentAt`, so its own key. At least one recipient reached: sent, `recipients` = how many (a
   partial failure is a warning). Every send failed, the retry included: nothing stamped, an error line and a Sentry event; a capped reminder is then never
   retried (at most once), an exempt one is sent by the next sweep an hour or more later (a failed price notice slides
   the rise to 30 days after the retry; it never shortens notice). The job's `findings` stay 0: a failed email never

@@ -34,6 +34,17 @@ describe('ResendEmailProvider (M8 Task 11)', () => {
     });
   });
 
+  it('sends Idempotency-Key when the message carries one, and no such header otherwise (re-review N3)', async () => {
+    const fetch = jest.fn<ReturnType<ResendFetch>, Parameters<ResendFetch>>().mockResolvedValue(answer(200));
+    const provider = new ResendEmailProvider('re_key_123', 'no-reply@raseed.example', { fetch });
+    await provider.send({ ...msg, idempotencyKey: 'billing-notice/n1/user@example.com/2027-03-01T08:00:00.000Z' });
+    await provider.send(msg);
+    expect(new Headers(fetch.mock.calls[0]![1]?.headers).get('idempotency-key')).toBe('billing-notice/n1/user@example.com/2027-03-01T08:00:00.000Z');
+    expect(new Headers(fetch.mock.calls[1]![1]?.headers).get('idempotency-key')).toBeNull();
+    // The key is a header, never part of the message body.
+    expect(JSON.parse(fetch.mock.calls[0]![1]?.body as string)).not.toHaveProperty('idempotencyKey');
+  });
+
   it.each([400, 401, 403, 422, 429, 500, 503])('throws on a %i answer, naming the status but never the message body', async (status) => {
     const fetch = jest.fn<ReturnType<ResendFetch>, Parameters<ResendFetch>>().mockResolvedValue(answer(status, { message: 'nope' }));
     const provider = new ResendEmailProvider('re_key_123', 'no-reply@raseed.example', { fetch });

@@ -184,7 +184,10 @@ export class BillingNoticesService {
           let lastError: unknown = null;
           for (const r of read.recipients) {
             try {
-              await this.sendWithRetry(provider, { to: r.email, ...n.content(r.locale) });
+              // N3: one key per notice, recipient and delivery (sentAt), shared by the retry inside this call only; a
+              // later sweep's attempt builds new content (its own sentAt) and so gets its own key.
+              const idempotencyKey = `billing-notice/${n.id}/${r.email}/${sentAt.toISOString()}`;
+              await this.sendWithRetry(provider, { to: r.email, ...n.content(r.locale), idempotencyKey });
               reached += 1;
             } catch (err) {
               lastError = err;

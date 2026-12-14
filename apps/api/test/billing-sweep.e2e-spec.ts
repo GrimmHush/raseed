@@ -457,7 +457,11 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       await sweep();
       expect(calls).toHaveBeenCalledTimes(2);
       expect(pauses).toEqual([1_000]);
-      expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'RENEWAL_DUE_7', sentAt: T0, recipients: 1 })]);
+      const [notice] = await notices(id);
+      expect(notice).toEqual(expect.objectContaining({ kind: 'RENEWAL_DUE_7', sentAt: T0, recipients: 1 }));
+      // N3: the retry carries the first attempt's idempotency key, one per notice, recipient and delivery.
+      const key = `billing-notice/${notice!.id}/m@limited.test/${T0.toISOString()}`;
+      expect(calls.mock.calls.map(([m]) => m.idempotencyKey)).toEqual([key, key]);
     });
 
     it('a 503 is retried once with the default pause; a long Retry-After is capped at 2 s; a 422 is not retried', async () => {
