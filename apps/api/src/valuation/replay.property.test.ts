@@ -54,6 +54,7 @@ type Kind =
   | 'RECEIPT'
   | 'OPENING_BALANCE'
   | 'RETURN_FROM_SITE'
+  | 'TRANSFER_IN'
   | 'ADJUSTMENT_IN'
   | 'ISSUE'
   | 'RETURN_TO_SUPPLIER'
@@ -63,6 +64,7 @@ const KIND_TYPE: Record<Kind, [MovementTypeValue, MovementDirectionValue]> = {
   RECEIPT: [MovementType.RECEIPT, MovementDirection.IN],
   OPENING_BALANCE: [MovementType.OPENING_BALANCE, MovementDirection.IN],
   RETURN_FROM_SITE: [MovementType.RETURN_FROM_SITE, MovementDirection.IN],
+  TRANSFER_IN: [MovementType.TRANSFER_IN, MovementDirection.IN],
   ADJUSTMENT_IN: [MovementType.ADJUSTMENT, MovementDirection.IN],
   ISSUE: [MovementType.ISSUE, MovementDirection.OUT],
   RETURN_TO_SUPPLIER: [MovementType.RETURN_TO_SUPPLIER, MovementDirection.OUT],
@@ -77,8 +79,15 @@ interface RowSpec {
   pending: boolean;
   /** RECEIPT only, when pending: a price left on the pending row (a half-applied update), which must not count. */
   stalePrice: boolean;
-  /** ADJUSTMENT_IN and RETURN_FROM_SITE: no cost of their own, so they enter at the running average. */
+  /** ADJUSTMENT_IN, RETURN_FROM_SITE and TRANSFER_IN: no cost of their own, so they enter at the running average. */
   noCost: boolean;
+  /**
+   * RETURN_FROM_SITE only (T14 minor): the return names an ISSUE of the ledger (`sourceMovementId`, D-019), the
+   * `source`-th one, whichever it is: earlier, later, voided or dropped, so the issue-cost branch and its fall-throughs
+   * are both generated.
+   */
+  namesIssue: boolean;
+  source: number;
   /** Few days and few seconds, so ties on occurredAt and on createdAt are common. */
   day: number;
   second: number;
@@ -90,6 +99,8 @@ const rowSpec: fc.Arbitrary<RowSpec> = fc.record({
     'RECEIPT',
     'OPENING_BALANCE',
     'RETURN_FROM_SITE',
+    'RETURN_FROM_SITE',
+    'TRANSFER_IN',
     'ADJUSTMENT_IN',
     'ISSUE',
     'ISSUE',
@@ -103,6 +114,8 @@ const rowSpec: fc.Arbitrary<RowSpec> = fc.record({
   pending: fc.boolean(),
   stalePrice: fc.boolean(),
   noCost: fc.boolean(),
+  namesIssue: fc.boolean(),
+  source: fc.nat(),
   day: fc.integer({ min: 1, max: 6 }),
   second: fc.integer({ min: 0, max: 4 }),
 });
@@ -115,6 +128,8 @@ const FIXED_ROW: RowSpec = {
   pending: false,
   stalePrice: false,
   noCost: false,
+  namesIssue: false,
+  source: 0,
   day: 1,
   second: 0,
 };
@@ -123,11 +138,15 @@ function toRow(spec: RowSpec, index: number): LedgerMovement {
   const [type, direction] = KIND_TYPE[spec.kind];
   const price = fixed(spec.priceUnits, 4);
   let unitPrice: string | null = null;
+  let sourceUnitCost: string | null = null;
   let pricePending = false;
   if (direction === MovementDirection.IN) {
     if (spec.kind === 'RECEIPT' && spec.pending) {
       pricePending = true;
       unitPrice = spec.stalePrice ? price : null;
+    } else if (spec.kind === 'TRANSFER_IN') {
+      // A transfer carries its source project's cost (D-018), or none when the source's cost was not known.
+      sourceUnitCost = spec.noCost ? null : price;
     } else if ((spec.kind === 'ADJUSTMENT_IN' || spec.kind === 'RETURN_FROM_SITE') && spec.noCost) {
       unitPrice = null;
     } else {
@@ -141,7 +160,7 @@ function toRow(spec: RowSpec, index: number): LedgerMovement {
     qty: fixed(spec.qtyMilli, 3),
     unitPrice,
     pricePending,
-    sourceUnitCost: null,
+    sourceUnitCost,
     sourceMovementId: null,
     voided: false,
     voidsMovementId: null,
@@ -202,6 +221,12 @@ const ledgerArb: fc.Arbitrary<LedgerMovement[]> = fc
   .tuple(fc.array(rowSpec, { minLength: 1, maxLength: 20 }), fc.array(voidSpec, { maxLength: 5 }))
   .map(([specs, voids]) => {
     let ledger = specs.map(toRow);
+    const issues = ledger.filter((m) => m.type === MovementType.ISSUE);
+    ledger = ledger.map((m, i) =>
+      m.type === MovementType.RETURN_FROM_SITE && specs[i]!.namesIssue && issues.length > 0
+        ? { ...m, sourceMovementId: issues[specs[i]!.source % issues.length]!.id }
+        : m,
+    );
     voids.forEach((spec, i) => {
       const candidates = voidable(ledger);
       if (candidates.length === 0) return;
@@ -291,13 +316,20 @@ function referenceValuation(ledger: readonly LedgerMovement[]) {
   let qty = dec(0);
   let avg = dec(0);
   const rows: string[] = [];
+  // The cost each counted row moved at, so far: a return takes the cost of the issue it names when that issue has
+  // already moved (D-019, T14 minor); an issue later in the ledger, voided or gone is not here, and the return falls
+  // through to its own cost, else the average.
+  const movedAt = new Map<string, typeof avg>();
   for (const m of [...ledger].sort(byLedgerOrder)) {
     if (out.has(m.id)) continue;
     const q = dec(m.qty);
     let cost: typeof avg;
     if (m.direction === MovementDirection.IN) {
-      // Pending enters at nothing; otherwise its own price, else (no cost of its own) the average on hand.
-      cost = m.pricePending ? dec(0) : m.unitPrice === null ? avg : dec(m.unitPrice);
+      // Pending enters at nothing; a return at its issue's cost; otherwise the cost carried in (a transfer), its own
+      // price, else (no cost of its own) the average on hand.
+      const own = m.sourceUnitCost ?? m.unitPrice;
+      const issueCost = m.type === MovementType.RETURN_FROM_SITE && m.sourceMovementId !== null ? movedAt.get(m.sourceMovementId) : undefined;
+      cost = m.pricePending ? dec(0) : issueCost !== undefined ? issueCost : own === null ? avg : dec(own);
       const onHandCost = qty.times(avg);
       qty = qty.plus(q);
       avg = onHandCost.plus(q.times(cost)).dividedBy(qty);
@@ -306,6 +338,7 @@ function referenceValuation(ledger: readonly LedgerMovement[]) {
       qty = qty.minus(q);
       if (qty.isZero()) avg = dec(0);
     }
+    movedAt.set(m.id, cost);
     rows.push(`${m.id} ${cost.toFixed(4)} ${avg.toFixed(4)}`);
   }
   const avgStored = avg.toFixed(4);
