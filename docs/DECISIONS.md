@@ -7,6 +7,82 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-117 — Effective-dated plan prices, honoured quotes, and the 30-day notice (M15)
+
+**Date:** 2026-12-15
+**Status:** Decided (owner rulings O3, O4, O5; controller ruling C15; advisor addition A4; plan rulings P-e, P-g). Built on
+`m15-checklists-11-14` (Task 1; Task 2 appends the `billing:set-price` CLI). **Amends D-050** ("Prices come from
+`plans`") **and D-067** (the price on each plan row).
+
+**Context.** Audit-13 headlines 1 and 2. `db:release` runs the seed on every deploy and `seedPlans` upserted every
+plan, so a price edited in the database went back to the code's `PLANS` at the next deploy: the database held the
+prices in name only. And `BillingService.planEffect` re-quoted every invoice at payment from today's `plans` row, so a
+price rise between a quote and its payment (an M-Pesa prompt approved late) recorded the money UNAPPLIED
+(`PRICE_CHANGED`) and left the company unrenewed. Upgrades and seat or project prorations also read today's row
+instead of the prices of the period they prorate.
+
+**Decision.**
+- **`plan_prices`** (migration `20261215100000_m15_plan_prices`): `id`, `planId → plans.id` (ON UPDATE CASCADE),
+  `effectiveFrom timestamptz`, the four KES prices and the four USD display prices, `createdAt`, `createdBy`
+  (`migration`, `seed`, `cli:<email>`); `UNIQUE(planId, effectiveFrom)`; every amount `>= 0`. Platform-global like
+  `plans`: no RLS, `GLOBAL_MODELS`. `raseed_app` SELECT; `raseed_platform` SELECT and INSERT (the CLI); `raseed_auth`
+  nothing. Append-only by grant (P-e): nobody but the owner updates or deletes, so a scheduled rise is cancelled by
+  owner SQL from a runbook, not by the CLI. The migration copies each `plans` row's prices in at the epoch
+  (`createdBy 'migration'`). The price columns on `plans` stay this release, unread by the new code, because the old
+  container reads them during the pre-deploy window; M16 drops them.
+- **The seed is create-only (C15).** `seedPlans` creates a missing plan and a missing epoch baseline price
+  (`createdBy 'seed'`, `skipDuplicates` on the unique key) and updates nothing, so a deploy never puts the code prices
+  back. Boot refuses when BASIC has no price row with `effectiveFrom <= now()` (`PrismaService.assertPlansSeeded`).
+- **One reader: `PlanPricesService`.** `priceAt(planId, interval, at)` (tenant context required) and
+  `companyPricesAt(at)` resolve with the pure `resolvePrice` (`pricing.ts`); `publicPricesAt(at)` is the latest row
+  with `effectiveFrom <= at` per plan, with no company. `GET /billing/plans`, `GET /billing/summary`'s plan, the
+  quotes, `planEffect`'s four price reads (SUBSCRIPTION, UPGRADE, EXTRA_SEAT, EXTRA_PROJECT), `changePlan`'s
+  downgrade-or-upgrade comparison and `GET /public/plans` read it. Limits (`maxProjects`, `seatsPerProject`) stay on
+  `plans`. `billingPlanSchema`'s shape is unchanged (A2).
+- **Which date prices a charge (O5).** A new period: the prices in effect, for this company, on the period's start
+  (`newPeriod(...).start`), so an annual subscriber keeps its price to the end of its period and the renewal pays the
+  new one. A proration (upgrade, extra seat, extra project): the prices in effect on the current period's start,
+  `subscriptions."periodStartsAt"` (new column, backfilled as `periodEndsAt` minus one interval; written by every
+  SUBSCRIPTION payment), or now when it is null.
+- **The 30-day notice, and the slide rule (O4, A4).** A row raises a price when any of its four KES amounts is above
+  its predecessor's (the row before it by `effectiveFrom`). A decrease applies at its `effectiveFrom`. A rise applies at
+  its `effectiveFrom` to a company created at or after the row was written; to a company that already existed it
+  applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
+  `max(effectiveFrom, sentAt + 30 days)` (`companyEffectiveFrom`). It is `sentAt`, not the reservation, that counts, so
+  a failed or late sweep slides the date and can never shorten the notice. A notice with zero recipients counts as
+  sent (P-g, owner to confirm). The CLI refuses a rise dated less than 30 days ahead (Task 2).
+- **Honoured quotes (O5, A4).** Every quote stores the `plan_prices` row it used (`effect.priceId`; an upgrade also
+  `fromPriceId`). `honourUntil(invoice)` is, for SUBSCRIPTION, the later of the period start it quoted and 7 days
+  after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. A SUBSCRIPTION paid within
+  the window requires the amount at its quoted row, with seats and extra projects re-counted live as before (A3); if
+  the live counts raised it, or the window has passed, it is re-priced at the prices in effect on the new period's
+  start, and `PRICE_CHANGED { quoted, required }` stays for a genuinely stale quote. An open invoice from before this
+  release (no `priceId`) is honoured at the row in effect when it was created, which is the baseline, so it keeps its
+  amount.
+- **`billing_notices`** (tenant, RLS forced, `TENANT_MODELS`, in `resetDb`): the billing email sent-log Task 9 writes.
+  `kind` (CHECK: TRIAL_ENDING, RENEWAL_DUE_7, RENEWAL_DUE_1, GRACE_DAY, READ_ONLY, PRICE_CHANGE, PAYMENT_RECEIVED),
+  `key`, `capDay date`, `planPriceId`, `reservedAt`, `sentAt`, `recipients`; `UNIQUE(companyId, kind, key)` and a
+  partial `UNIQUE(companyId, capDay) WHERE capDay IS NOT NULL` (O6's one capped email a day; SQL only, Prisma cannot
+  express it). `raseed_app` SELECT, INSERT and UPDATE of `sentAt` and `recipients` only; `raseed_auth` and
+  `raseed_platform` nothing.
+
+**Consequences.**
+- Prices change only by adding `plan_prices` rows; the seed is a fresh-database starting list. HANDOVER §8 and audit
+  gap 17 ("a deploy resets prices") are closed.
+- Tests: `pricing.test.ts` (the slide rule with the 2027-01-01 notice and 2027-01-15 rise: old price at
+  2027-01-30T23:59:59.999Z, new at 2027-01-31; no notice; a later company; a decrease; `honourUntil`),
+  `plan-prices.service.test.ts`, `billing.e2e-spec.ts` "effective-dated prices" (Review Focus 1 both halves, annual,
+  extra seat, a pre-release invoice), `seed.e2e-spec.ts` (create-only, fresh database), `plans-guard.e2e-spec.ts`,
+  `public-plans.e2e-spec.ts`, `rls.e2e-spec.ts`, `platform-role.e2e-spec.ts`.
+- Known edges, accepted for now: (1) the raise test compares a row with its predecessor row, not with the price the
+  company currently pays, so a decrease scheduled after an unsent rise can still be above what that company pays
+  today; the CLI (Task 2) should refuse scheduling after a pending rise or compare with the effective price. (2) After
+  an early renewal `periodStartsAt` is the next period's start, so a proration bought before it begins is priced at
+  the next period's prices. (3) The renewal checkout's idempotency (D-050 I3) compares amounts, so a checkout after a
+  rise supersedes an open invoice that would still be honoured.
+
+---
+
 ## D-116 — Passkeys (WebAuthn) considered, deferred (M14)
 
 **Date:** 2026-12-14

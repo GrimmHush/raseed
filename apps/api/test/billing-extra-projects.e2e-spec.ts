@@ -119,7 +119,9 @@ describe('billing: extra projects (M8 R1-R5)', () => {
 
       const inv = invoiceSchema.parse((await purchase(2).expect(201)).body);
       expect(inv).toMatchObject({ kind: 'EXTRA_PROJECT', status: 'OPEN', amountKes: 5_000 });
-      expect(inv.effect).toEqual({ qty: 2, planId: 'ENTERPRISE', interval: 'MONTHLY', periodEndsAt: new Date(T0.getTime() + 15 * DAY_MS).toISOString() });
+      // M15 (D-117): the quote names the plan_prices row it used, the ENTERPRISE baseline.
+      const baseline = await ctx.owner.planPrice.findFirstOrThrow({ where: { planId: 'ENTERPRISE', effectiveFrom: new Date(0) } });
+      expect(inv.effect).toEqual({ qty: 2, planId: 'ENTERPRISE', interval: 'MONTHLY', periodEndsAt: new Date(T0.getTime() + 15 * DAY_MS).toISOString(), priceId: baseline.id });
 
       expect(await payViaFakeWebhook(inv.id)).toEqual({ outcome: 'APPLIED' });
       expect(await invoice(inv.id)).toMatchObject({ status: 'PAID' });

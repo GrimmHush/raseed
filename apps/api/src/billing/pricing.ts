@@ -126,3 +126,91 @@ export function newPeriod(basis: PeriodBasis, interval: BillingIntervalValue, no
   const start = periodStart(basis, now);
   return { start, end: addInterval(start, interval) };
 }
+
+// ---------------------------------------------------------------- effective-dated prices (M15, D-117)
+
+/** A `plan_prices` row as the resolver reads it: the KES prices plus the USD display prices. */
+export interface PlanPriceRow extends PlanPrices {
+  id: string;
+  planId: string;
+  effectiveFrom: Date;
+  createdAt: Date;
+  monthlyPriceUsd: number;
+  annualPriceUsd: number;
+  extraSeatPriceUsd: number;
+  extraProjectPriceUsd: number;
+}
+
+/** O4/A4: the notice a rise needs before it reaches a company that already existed. */
+export const PRICE_NOTICE_MS = 30 * DAY_MS;
+/** O5: an open invoice is honoured for at least this long after it was quoted. */
+export const QUOTE_HONOUR_MS = 7 * DAY_MS;
+
+const KES_COLUMNS = ['monthlyPriceKes', 'annualPriceKes', 'extraSeatPriceKes', 'extraProjectPriceKes'] as const;
+
+/** A row raises a price when any of its KES amounts is above its predecessor's (USD prices are display only). */
+export function raisesPrice(row: PlanPrices, predecessor: PlanPrices | null): boolean {
+  return predecessor !== null && KES_COLUMNS.some((column) => row[column] > predecessor[column]);
+}
+
+/**
+ * When `row` starts to apply to `company` (O4, O5, A4), or null while it does not apply yet:
+ * - the plan's first row, a decrease, or a row that changes nothing upwards: at its `effectiveFrom`;
+ * - a rise, for a company created at or after the row was written (it signed up on the new list): at `effectiveFrom`;
+ * - a rise, for a company that existed before the row: only once its PRICE_CHANGE notice was SENT, and then from
+ *   `max(effectiveFrom, sentAt + 30 days)`. A notice that was never sent (a failed sweep) never shortens the
+ *   notice; the date slides instead.
+ * The predecessor is the row before it by `effectiveFrom` on the same plan.
+ */
+export function companyEffectiveFrom(
+  row: PlanPriceRow,
+  predecessor: PlanPriceRow | null,
+  company: { createdAt: Date },
+  sentAt: Date | null,
+): Date | null {
+  if (!raisesPrice(row, predecessor)) return new Date(row.effectiveFrom.getTime());
+  if (company.createdAt.getTime() >= row.createdAt.getTime()) return new Date(row.effectiveFrom.getTime());
+  if (sentAt === null) return null;
+  return new Date(Math.max(row.effectiveFrom.getTime(), sentAt.getTime() + PRICE_NOTICE_MS));
+}
+
+/** The rows of one plan, oldest `effectiveFrom` first. */
+export function sortPriceRows<T extends { effectiveFrom: Date }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => a.effectiveFrom.getTime() - b.effectiveFrom.getTime());
+}
+
+/**
+ * The row of ONE plan that prices a charge dated `at` for `company` (O5, A4). Walks the rows newest first among
+ * those with `effectiveFrom <= at`, and returns the first that already applies to the company at `at`
+ * (`companyEffectiveFrom`). `sentNotices` maps a row id to the `sentAt` of the company's PRICE_CHANGE notice for it.
+ * Throws when no row applies (the plan has no price in effect at `at`; the boot check refuses that for BASIC now).
+ */
+export function resolvePrice(
+  rows: PlanPriceRow[],
+  at: Date,
+  company: { createdAt: Date },
+  sentNotices: ReadonlyMap<string, Date>,
+): PlanPriceRow {
+  const sorted = sortPriceRows(rows);
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const row = sorted[i]!;
+    if (row.effectiveFrom.getTime() > at.getTime()) continue;
+    const from = companyEffectiveFrom(row, sorted[i - 1] ?? null, company, sentNotices.get(row.id) ?? null);
+    if (from !== null && from.getTime() <= at.getTime()) return row;
+  }
+  throw new Error(`no price row in effect at ${at.toISOString()}`);
+}
+
+/**
+ * Until when an OPEN invoice is honoured at its quoted price (O5): a SUBSCRIPTION until the period it buys starts or
+ * 7 days after the quote, whichever is later; an upgrade, seat or project purchase 7 days after the quote. A setup fee
+ * is entered by the platform admin, never quoted: null.
+ */
+export function honourUntil(invoice: { kind: string; createdAt: Date; effect: unknown }): Date | null {
+  if (invoice.kind === 'SETUP_FEE') return null;
+  const week = invoice.createdAt.getTime() + QUOTE_HONOUR_MS;
+  if (invoice.kind !== 'SUBSCRIPTION') return new Date(week);
+  const raw = (invoice.effect as { periodStartsAt?: unknown } | null)?.periodStartsAt;
+  const start = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
+  return new Date(Number.isNaN(start) ? week : Math.max(week, start));
+}

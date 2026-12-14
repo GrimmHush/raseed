@@ -127,14 +127,20 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * a foreign key into `plans`. `db:deploy` migrates without seeding, so on a
    * fresh database signup would fail as an unexplained 500. Fail at boot instead,
    * and say what to run. Fail-closed: any error also aborts boot.
+   *
+   * M15 (D-117): every quote reads `plan_prices`, so BASIC must also have a price row
+   * in effect now (`effectiveFrom <= now()`); the seed writes the epoch baseline.
    */
   private async assertPlansSeeded(): Promise<void> {
     const plan = PlanId.BASIC;
     let found: number;
+    let priced: number;
     try {
-      const rows = await this.raw.$queryRaw<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM plans WHERE id = ${plan}`;
+      const rows = await this.raw.$queryRaw<{ n: number; priced: number }[]>`
+        SELECT (SELECT count(*)::int FROM plans WHERE id = ${plan}) AS n,
+               (SELECT count(*)::int FROM plan_prices WHERE "planId" = ${plan} AND "effectiveFrom" <= now()) AS priced`;
       found = rows[0]?.n ?? 0;
+      priced = rows[0]?.priced ?? 0;
     } catch (error) {
       throw new Error(
         `could not verify that the ${plan} plan exists: ${error instanceof Error ? error.message : String(error)}`,
@@ -142,6 +148,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
     if (found !== 1) {
       throw new Error(`the ${plan} plan is missing from the plans table; run \`pnpm --filter @raseed/api db:seed\``);
+    }
+    if (priced < 1) {
+      throw new Error(`the ${plan} plan has no price in effect in plan_prices; run \`pnpm --filter @raseed/api db:seed\``);
     }
   }
 

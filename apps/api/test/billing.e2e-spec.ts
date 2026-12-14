@@ -85,10 +85,10 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
   const sub = () => ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
   const invoice = (id: string) => ctx.owner.invoice.findUniqueOrThrow({ where: { id } });
   const audits = (action: string) => ctx.owner.auditLog.findMany({ where: { companyId, action }, orderBy: { at: 'asc' } });
-  const setActive = (planId: string, periodEndsAt: Date, interval: 'MONTHLY' | 'ANNUAL' = 'MONTHLY') =>
+  const setActive = (planId: string, periodEndsAt: Date, interval: 'MONTHLY' | 'ANNUAL' = 'MONTHLY', periodStartsAt: Date | null = null) =>
     ctx.owner.subscription.update({
       where: { companyId },
-      data: { status: 'ACTIVE', planId, interval, periodEndsAt, trialEndsAt: null, graceEndsAt: null },
+      data: { status: 'ACTIVE', planId, interval, periodStartsAt, periodEndsAt, trialEndsAt: null, graceEndsAt: null },
     });
   const makeProject = (name: string, extra: { extraSeats?: number; status?: 'ACTIVE' | 'ARCHIVED' } = {}) =>
     ctx.owner.project.create({ data: { companyId, name, ...extra } });
@@ -634,6 +634,162 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       await ctx.owner.subscription.update({ where: { companyId }, data: { exportUsed: true, exportRequestedAt: null } });
       const used = await auth(http().post('/billing/export-request')).send({}).expect(409);
       expect(used.body.code).toBe(ERROR_CODES.EXPORT_ALREADY_USED);
+    });
+  });
+
+  describe('effective-dated prices (M15, O5, A4, D-117)', () => {
+    // The company existed before every price row below was written, so a rise reaches it only 30 days after its
+    // PRICE_CHANGE notice was sent (A4). Set explicitly: signup stamps the wall clock, not the FakeClock.
+    const BORN = new Date(T0.getTime() - 120 * DAY_MS);
+    beforeEach(async () => {
+      await ctx.owner.company.update({ where: { id: companyId }, data: { createdAt: BORN } });
+    });
+
+    /** A price row as the CLI writes it, after the company was created. Annual is 10 x monthly. */
+    const addPrice = (planId: string, effectiveFrom: Date, monthly: number, extraSeat = 2_000) =>
+      ctx.owner.planPrice.create({
+        data: {
+          planId,
+          effectiveFrom,
+          monthlyPriceKes: monthly,
+          annualPriceKes: monthly * 10,
+          extraSeatPriceKes: extraSeat,
+          extraProjectPriceKes: 5_000,
+          monthlyPriceUsd: 90,
+          annualPriceUsd: 900,
+          extraSeatPriceUsd: 15,
+          extraProjectPriceUsd: 40,
+          createdAt: new Date(BORN.getTime() + DAY_MS),
+          createdBy: 'cli:ops@billing.test',
+        },
+      });
+    /** The sweep's sent-log row for a rise (Task 9 writes it; here the fixture does). */
+    const sendNotice = (planPriceId: string, sentAt: Date) =>
+      ctx.owner.billingNotice.create({
+        data: { companyId, kind: 'PRICE_CHANGE', key: planPriceId, planPriceId, reservedAt: sentAt, sentAt, recipients: 1 },
+      });
+    const quoteNow = async (planId: string, interval = 'MONTHLY') =>
+      billingQuoteSchema.parse((await auth(http().get(`/billing/quote?kind=SUBSCRIPTION&planId=${planId}&interval=${interval}`)).expect(200)).body);
+
+    describe('Review Focus 1: a rise during an open prompt', () => {
+      // READ_ONLY, so the quoted period starts at the quote (Q). The rise takes effect a day later, its notice sent
+      // 40 days before Q: it reaches this company on its own date.
+      const missed = new Date(T0.getTime() + 2 * DAY_MS);
+      const Q = new Date(missed.getTime() + 6 * DAY_MS);
+      const RISE_FROM = new Date(Q.getTime() + DAY_MS);
+      const arrange = async () => {
+        await setActive('BASIC', missed);
+        ctx.clock.set(Q);
+        const rise = await addPrice('BASIC', RISE_FROM, 12_000);
+        await sendNotice(rise.id, new Date(Q.getTime() - 40 * DAY_MS));
+        const inv = await checkout('BASIC');
+        expect((await sub()).status).toBe('READ_ONLY');
+        expect(inv.amountKes).toBe(10_000);
+        return inv;
+      };
+
+      it('quoted before the rise, paid 3 days after it took effect: applied at the quoted amount', async () => {
+        const inv = await arrange();
+        ctx.clock.set(new Date(RISE_FROM.getTime() + 3 * DAY_MS));
+        // The rise really reaches the company now: a fresh quote is the new price.
+        expect((await quoteNow('BASIC')).amountKes).toBe(12_000);
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED', invoiceId: inv.id });
+        expect(await sub()).toMatchObject({
+          status: 'ACTIVE',
+          periodStartsAt: ctx.clock.now(),
+          periodEndsAt: addInterval(ctx.clock.now(), 'MONTHLY'),
+        });
+      });
+
+      it('the same invoice paid 8 days after quoting, past its period start: PRICE_CHANGED at the new price', async () => {
+        const inv = await arrange();
+        ctx.clock.set(new Date(Q.getTime() + 8 * DAY_MS));
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'PRICE_CHANGED' });
+        expect((await audits('PAYMENT_UNAPPLIED'))[0]!.after).toMatchObject({ reason: 'PRICE_CHANGED', quoted: 10_000, required: 12_000 });
+        expect((await invoice(inv.id)).status).toBe('OPEN');
+      });
+    });
+
+    it("a rise whose notice was never sent does not reach the company: the quote stays at today's price", async () => {
+      await addPrice('BASIC', new Date(T0.getTime() + DAY_MS), 12_000);
+      ctx.clock.set(new Date(T0.getTime() + 60 * DAY_MS));
+      expect((await quoteNow('BASIC')).amountKes).toBe(10_000);
+      const plans = (await auth(http().get('/billing/plans')).expect(200)).body.plans.map((p: unknown) => billingPlanSchema.parse(p));
+      expect(plans[0]).toMatchObject({ id: 'BASIC', monthlyPriceKes: 10_000 });
+      // The public list has no company: it shows the new price.
+      const pub = (await http().get('/public/plans').expect(200)).body.plans.map((p: unknown) => billingPlanSchema.parse(p));
+      expect(pub[0]).toMatchObject({ id: 'BASIC', monthlyPriceKes: 12_000, annualPriceKes: 120_000, monthlyPriceUsd: 90 });
+    });
+
+    it('an annual period keeps its price to its end; the renewal pays the new price', async () => {
+      const start = new Date(T0.getTime() - 100 * DAY_MS);
+      const end = new Date(T0.getTime() + 265 * DAY_MS);
+      await setActive('BASIC', end, 'ANNUAL', start);
+      const p = await makeProject('Site A');
+      // Plan and seat prices rise 10 days from now, notice sent 30 days ago.
+      const rise = await addPrice('BASIC', new Date(T0.getTime() + 10 * DAY_MS), 12_000, 3_000);
+      await sendNotice(rise.id, new Date(T0.getTime() - 30 * DAY_MS));
+      ctx.clock.set(new Date(T0.getTime() + 20 * DAY_MS));
+      // A seat bought now prorates at the period's own (old) price: ceil(2,000 x 12 x 245 / 365) = 16,110, not the
+      // 24,165 the new 3,000 would give.
+      const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+      expect(seat.amountKes).toBe(16_110);
+      expect(await pay(seat.id, 16_110)).toMatchObject({ outcome: 'APPLIED' });
+      // The renewal starts at the period end, after the rise: the new plan and seat prices.
+      const renewal = await checkout('BASIC', 'ANNUAL');
+      expect(renewal.amountKes).toBe(120_000 + 3_000 * 12);
+    });
+
+    it("an extra seat mid-period uses the current period's price after a rise", async () => {
+      // The period started 10 days ago; the seat price rose 5 days ago (notice sent well before).
+      await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 10 * DAY_MS));
+      const p = await makeProject('Site A');
+      const rise = await addPrice('BASIC', new Date(T0.getTime() - 5 * DAY_MS), 10_000, 3_000);
+      await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+      const inv = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+      // ceil(2,000 x 20 / 30) = 1,334 at the period's price, not 2,000 at today's 3,000.
+      expect(inv.amountKes).toBe(1_334);
+      expect(await pay(inv.id, 1_334)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p.id } })).extraSeats).toBe(1);
+    });
+
+    it('an open invoice created before this release keeps its amount', async () => {
+      // An M14 invoice: no priceId in its effect. READ_ONLY company, quoted at Q; a rise reaches it a day later.
+      const missed = new Date(T0.getTime() + 2 * DAY_MS);
+      const Q = new Date(missed.getTime() + 6 * DAY_MS);
+      await setActive('BASIC', missed);
+      ctx.clock.set(Q);
+      const legacy = await ctx.owner.invoice.create({
+        data: {
+          companyId,
+          number: 1,
+          kind: 'SUBSCRIPTION',
+          status: 'OPEN',
+          amountKes: 10_000,
+          effect: {
+            planId: 'BASIC',
+            interval: 'MONTHLY',
+            periodStartsAt: Q.toISOString(),
+            periodEndsAt: addInterval(Q, 'MONTHLY').toISOString(),
+            activeExtraSeats: 0,
+          },
+          description: 'BASIC plan, monthly',
+          createdAt: Q,
+        },
+      });
+      await ctx.owner.company.update({ where: { id: companyId }, data: { nextInvoiceNumber: 2 } });
+      const rise = await addPrice('BASIC', new Date(Q.getTime() + DAY_MS), 12_000);
+      await sendNotice(rise.id, new Date(Q.getTime() - 40 * DAY_MS));
+      ctx.clock.set(new Date(Q.getTime() + 4 * DAY_MS));
+      expect((await quoteNow('BASIC')).amountKes).toBe(12_000);
+      expect(await pay(legacy.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await sub()).status).toBe('ACTIVE');
+    });
+
+    it('a quote stores the price row it used', async () => {
+      const inv = await checkout('BASIC');
+      const baseline = await ctx.owner.planPrice.findFirstOrThrow({ where: { planId: 'BASIC', effectiveFrom: new Date(0) } });
+      expect(inv.effect).toMatchObject({ priceId: baseline.id });
     });
   });
 

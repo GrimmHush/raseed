@@ -16,6 +16,10 @@ export default async function globalSetup(): Promise<void> {
   try {
     // Self-heal a plan parked by a plans-guard run that was killed mid-test:
     // re-adding BASIC alongside BASIC_PARKED would leave the table subtly wrong.
+    // plan_prices.planId references plans (ON UPDATE CASCADE, D-117): the parked plan's price rows go with it.
+    await admin.$executeRawUnsafe(
+      `DELETE FROM plan_prices WHERE "planId" = 'BASIC_PARKED' AND EXISTS (SELECT 1 FROM plans WHERE id = 'BASIC')`,
+    );
     await admin.$executeRawUnsafe(
       `DELETE FROM plans WHERE id = 'BASIC_PARKED' AND EXISTS (SELECT 1 FROM plans WHERE id = 'BASIC')`,
     );

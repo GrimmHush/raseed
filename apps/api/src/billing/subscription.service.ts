@@ -13,6 +13,8 @@ export interface SubscriptionRow {
   status: SubscriptionStatus;
   trialEndsAt: Date | null;
   periodEndsAt: Date | null;
+  /** M15 (D-117): the start of the paid period; picks the prices a proration uses. */
+  periodStartsAt: Date | null;
   graceEndsAt: Date | null;
   cancelledAt: Date | null;
   exportUsed: boolean;
@@ -30,6 +32,7 @@ const SELECT = {
   status: true,
   trialEndsAt: true,
   periodEndsAt: true,
+  periodStartsAt: true,
   graceEndsAt: true,
   cancelledAt: true,
   exportUsed: true,

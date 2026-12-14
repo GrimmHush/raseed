@@ -1,15 +1,19 @@
 import { DAY_MS } from '@raseed/shared';
 import {
   INTERVAL_MS,
+  companyEffectiveFrom,
   extraProjectAmount,
   extraSeatAmount,
+  honourUntil,
   newPeriod,
   periodStart,
   planPrice,
   prorate,
+  resolvePrice,
   seatMultiplier,
   subscriptionAmount,
   upgradeAmount,
+  type PlanPriceRow,
   type PlanPrices,
 } from './pricing';
 
@@ -144,5 +148,78 @@ describe('pricing (D-050), integer shillings, one ceil division', () => {
         new Date('2028-03-10T09:00:00.000Z'),
       );
     });
+  });
+});
+
+describe('effective-dated prices (M15, O5, A4, D-117)', () => {
+  const EPOCH = new Date('1970-01-01T00:00:00.000Z');
+  const row = (id: string, effectiveFrom: string, createdAt: string, prices: Partial<PlanPrices> = {}): PlanPriceRow => ({
+    id,
+    planId: 'BASIC',
+    effectiveFrom: new Date(effectiveFrom),
+    createdAt: new Date(createdAt),
+    ...BASIC,
+    ...prices,
+    monthlyPriceUsd: 75,
+    annualPriceUsd: 750,
+    extraSeatPriceUsd: 15,
+    extraProjectPriceUsd: 40,
+  });
+  const baseline: PlanPriceRow = { ...row('base', EPOCH.toISOString(), '2026-01-01T00:00:00.000Z') };
+  // A rise scheduled on 2026-12-01 for 2027-01-15.
+  const rise = row('rise', '2027-01-15T00:00:00.000Z', '2026-12-01T00:00:00.000Z', { monthlyPriceKes: 12_000, annualPriceKes: 120_000 });
+  const existing = { createdAt: new Date('2026-06-01T00:00:00.000Z') };
+  const none = new Map<string, Date>();
+  const at = (iso: string) => new Date(iso);
+
+  it('resolvePrice: a rise applies 30 days after the notice was sent, not before', () => {
+    const sent = new Map([['rise', at('2027-01-01T00:00:00.000Z')]]);
+    // Rows in any order.
+    const rows = [rise, baseline];
+    expect(resolvePrice(rows, at('2027-01-15T00:00:00.000Z'), existing, sent).id).toBe('base');
+    expect(resolvePrice(rows, at('2027-01-30T23:59:59.999Z'), existing, sent).id).toBe('base');
+    expect(resolvePrice(rows, at('2027-01-31T00:00:00.000Z'), existing, sent).id).toBe('rise');
+    expect(companyEffectiveFrom(rise, baseline, existing, at('2027-01-01T00:00:00.000Z'))).toEqual(at('2027-01-31T00:00:00.000Z'));
+    // A notice sent more than 30 days ahead: the rise applies on its own date, not earlier.
+    const early = new Map([['rise', at('2026-12-01T00:00:00.000Z')]]);
+    expect(resolvePrice(rows, at('2027-01-14T23:59:59.999Z'), existing, early).id).toBe('base');
+    expect(resolvePrice(rows, at('2027-01-15T00:00:00.000Z'), existing, early).id).toBe('rise');
+  });
+
+  it('a rise with no sent notice never applies', () => {
+    expect(resolvePrice([baseline, rise], at('2030-01-01T00:00:00.000Z'), existing, none).id).toBe('base');
+    expect(companyEffectiveFrom(rise, baseline, existing, null)).toBeNull();
+    // A rise in any one KES amount is a rise, even beside a decrease.
+    const mixed = row('mixed', '2027-01-15T00:00:00.000Z', '2026-12-01T00:00:00.000Z', { monthlyPriceKes: 9_000, extraSeatPriceKes: 2_500 });
+    expect(resolvePrice([baseline, mixed], at('2030-01-01T00:00:00.000Z'), existing, none).id).toBe('base');
+  });
+
+  it('a company created after the row is priced at effectiveFrom', () => {
+    const later = { createdAt: new Date('2026-12-02T00:00:00.000Z') };
+    expect(resolvePrice([baseline, rise], at('2027-01-14T23:59:59.999Z'), later, none).id).toBe('base');
+    expect(resolvePrice([baseline, rise], at('2027-01-15T00:00:00.000Z'), later, none).id).toBe('rise');
+    expect(companyEffectiveFrom(rise, baseline, later, null)).toEqual(rise.effectiveFrom);
+  });
+
+  it('a decrease applies at effectiveFrom', () => {
+    const cut = row('cut', '2027-01-15T00:00:00.000Z', '2027-01-14T00:00:00.000Z', { monthlyPriceKes: 9_000, annualPriceKes: 90_000 });
+    expect(resolvePrice([baseline, cut], at('2027-01-14T23:59:59.999Z'), existing, none).id).toBe('base');
+    expect(resolvePrice([baseline, cut], at('2027-01-15T00:00:00.000Z'), existing, none).id).toBe('cut');
+    expect(companyEffectiveFrom(cut, baseline, existing, null)).toEqual(cut.effectiveFrom);
+    // The baseline has no predecessor: it applies from its own date.
+    expect(companyEffectiveFrom(baseline, null, existing, null)).toEqual(EPOCH);
+  });
+
+  it('honourUntil is the later of period start and quote + 7 days', () => {
+    const createdAt = at('2027-03-01T08:00:00.000Z');
+    const sub = (periodStartsAt: string) => ({ kind: 'SUBSCRIPTION', createdAt, effect: { periodStartsAt } });
+    // The period starts 3 days after the quote: honoured for 7 days.
+    expect(honourUntil(sub('2027-03-04T08:00:00.000Z'))).toEqual(at('2027-03-08T08:00:00.000Z'));
+    // An annual renewal quoted 20 days early: honoured until the period it buys starts.
+    expect(honourUntil(sub('2027-03-21T08:00:00.000Z'))).toEqual(at('2027-03-21T08:00:00.000Z'));
+    expect(honourUntil({ kind: 'UPGRADE', createdAt, effect: {} })).toEqual(at('2027-03-08T08:00:00.000Z'));
+    expect(honourUntil({ kind: 'EXTRA_SEAT', createdAt, effect: {} })).toEqual(at('2027-03-08T08:00:00.000Z'));
+    // A setup fee is entered, not quoted.
+    expect(honourUntil({ kind: 'SETUP_FEE', createdAt, effect: {} })).toBeNull();
   });
 });

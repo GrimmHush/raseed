@@ -19,6 +19,7 @@ function stored(over: Partial<SubscriptionRow>): SubscriptionRow {
     status: 'TRIALING',
     trialEndsAt: null,
     periodEndsAt: null,
+    periodStartsAt: null,
     graceEndsAt: null,
     cancelledAt: null,
     exportUsed: false,

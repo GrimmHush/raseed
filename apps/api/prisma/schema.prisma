@@ -154,6 +154,7 @@ model Company {
   invoices                Invoice[]
   payments                Payment[]
   paymentAttempts         PaymentAttempt[]
+  billingNotices          BillingNotice[]
 
   @@map("companies")
 }
@@ -176,8 +177,38 @@ model Plan {
   extraProjectPriceUsd Int    @default(40)
 
   subscriptions Subscription[]
+  prices        PlanPrice[]
 
   @@map("plans")
+}
+
+/// M15 (O3, C15, D-117): the effective-dated price list. Platform-global like `plans` (no RLS). Append-only by
+/// grant: raseed_app reads, raseed_platform reads and inserts (the `billing:set-price` CLI), nobody updates or
+/// deletes but the owner (P-e: cancelling a scheduled rise is owner SQL). The price columns on `plans` are
+/// stale from this release and dropped in M16; every reader goes through `PlanPricesService`.
+model PlanPrice {
+  id                   String   @id @default(uuid()) @db.Uuid
+  planId               String   @db.VarChar(20)
+  effectiveFrom        DateTime @db.Timestamptz(3)
+  monthlyPriceKes      Int
+  annualPriceKes       Int
+  /// The MONTHLY price of one extra seat.
+  extraSeatPriceKes    Int
+  /// The MONTHLY price of one extra project.
+  extraProjectPriceKes Int
+  monthlyPriceUsd      Int
+  annualPriceUsd       Int
+  extraSeatPriceUsd    Int
+  extraProjectPriceUsd Int
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+  /// 'migration', 'seed' or 'cli:<email>'.
+  createdBy            String   @db.VarChar(100)
+
+  plan    Plan            @relation(fields: [planId], references: [id], onUpdate: Cascade)
+  notices BillingNotice[]
+
+  @@unique([planId, effectiveFrom])
+  @@map("plan_prices")
 }
 
 model Subscription {
@@ -188,6 +219,9 @@ model Subscription {
   status            SubscriptionStatus
   trialEndsAt       DateTime?
   periodEndsAt      DateTime?
+  /// M15 (O5, D-117): the start of the paid period `periodEndsAt` ends; picks the price row prorations use.
+  /// Backfilled as periodEndsAt minus one interval; written by every SUBSCRIPTION payment.
+  periodStartsAt    DateTime?
   graceEndsAt       DateTime?
   cancelledAt       DateTime?
   /// A cancelled tenant may request exactly one full export (HANDOVER section 6).
@@ -924,6 +958,29 @@ model PaymentAttempt {
   @@unique([provider, providerRef])
   @@index([companyId, invoiceId])
   @@map("payment_attempts")
+}
+
+/// M15 (A1, A4, D-117): the billing email sent-log. One row per (company, kind, key), reserved before the send
+/// and stamped `sentAt` after it, so a 6-hourly sweep sends at most once. `capDay` (company-zone date) carries
+/// O6's one-capped-email-a-day rule as a partial unique index (SQL only). A PRICE_CHANGE row names its
+/// `planPriceId`; its `sentAt` (not `reservedAt`) starts the 30-day notice `PlanPricesService.priceAt` reads.
+/// kind: TRIAL_ENDING | RENEWAL_DUE_7 | RENEWAL_DUE_1 | GRACE_DAY | READ_ONLY | PRICE_CHANGE | PAYMENT_RECEIVED (CHECK).
+model BillingNotice {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  kind        String    @db.VarChar(30)
+  key         String    @db.VarChar(100)
+  capDay      DateTime? @db.Date
+  planPriceId String?   @db.Uuid
+  reservedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  sentAt      DateTime? @db.Timestamptz(3)
+  recipients  Int?
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  planPrice PlanPrice? @relation(fields: [planPriceId], references: [id])
+
+  @@unique([companyId, kind, key])
+  @@map("billing_notices")
 }
 
 /// Platform-global: one row per provider webhook event received, for idempotency. No tenant

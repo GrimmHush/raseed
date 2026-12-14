@@ -25,8 +25,9 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
-import { planView } from './plan-view';
-import { extraProjectAmount, extraSeatAmount, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
+import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
+import { planList, planView } from './plan-view';
+import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
 /**
@@ -77,19 +78,26 @@ export type PaymentOutcome =
    */
   | { outcome: 'DUPLICATE'; paymentId: string; invoiceId: string; original: 'APPLIED' | 'UNAPPLIED' };
 
+/**
+ * `priceId` (M15, D-117) is the `plan_prices` row the quote used; absent on invoices created before M15, which are
+ * honoured at the row in effect when they were created.
+ */
 interface SubscriptionEffect {
   planId: string;
   interval: BillingIntervalValue;
-  /** As quoted. Payment recomputes the start from the row (Review Focus 2). */
+  /** As quoted. Payment recomputes the start from the row (Review Focus 2); `honourUntil` reads this one. */
   periodStartsAt: string;
   periodEndsAt: string;
   activeExtraSeats: number;
+  priceId?: string;
 }
 interface UpgradeEffect {
   planId: string;
   fromPlanId: string;
   interval: BillingIntervalValue;
   periodEndsAt: string;
+  priceId?: string;
+  fromPriceId?: string;
 }
 interface ExtraSeatEffect {
   projectId: string;
@@ -97,6 +105,7 @@ interface ExtraSeatEffect {
   planId: string;
   interval: BillingIntervalValue;
   periodEndsAt: string;
+  priceId?: string;
 }
 /** M8 R4: `qty` projects beyond the plan's limit, priced for one ACTIVE plan and interval, like a seat. */
 interface ExtraProjectEffect {
@@ -104,6 +113,7 @@ interface ExtraProjectEffect {
   planId: string;
   interval: BillingIntervalValue;
   periodEndsAt: string;
+  priceId?: string;
 }
 
 interface Priced {
@@ -160,19 +170,22 @@ export class BillingService {
     private readonly audit: AuditService,
     private readonly entitlements: EntitlementsService,
     private readonly subscriptions: SubscriptionService,
+    private readonly prices: PlanPricesService,
   ) {}
 
   // ---------------------------------------------------------------- reads
 
+  /** Every plan at the prices that reach THIS company now (the 30-day notice rule applies, D-117). */
   async plans() {
-    const plans = await this.prisma.db.plan.findMany({ orderBy: [{ monthlyPriceKes: 'asc' }, { id: 'asc' }] });
-    return { plans: plans.map(planView) };
+    const plans = await this.prisma.db.plan.findMany();
+    return { plans: planList(plans, await this.prices.companyPricesAt(this.clock.now())) };
   }
 
   async summary() {
     const sub = await this.current();
     const db = this.prisma.db;
     const plan = await this.plan(sub.planId);
+    const prices = await this.prices.priceAt(sub.planId, sub.interval, this.clock.now());
     const projects = await db.project.findMany({
       where: { status: ProjectStatus.ACTIVE },
       select: { id: true, name: true, extraSeats: true },
@@ -200,7 +213,7 @@ export class BillingService {
         exportUsed: sub.exportUsed,
         extraProjects: sub.extraProjects,
       },
-      plan: planView(plan),
+      plan: planView(plan, prices),
       usage: {
         projects: { used: projects.length, max: plan.maxProjects === null ? null : plan.maxProjects + sub.extraProjects },
         seats: projects.map((p) => ({
@@ -338,8 +351,11 @@ export class BillingService {
     if (input.planId === sub.planId) return this.summary();
 
     const [from, to] = await Promise.all([this.plan(sub.planId), this.plan(input.planId)]);
-    if (sub.status === 'ACTIVE' && planPrice(to, sub.interval) > planPrice(from, sub.interval)) {
-      throw unavailable(sub.status, 'USE_UPGRADE');
+    if (sub.status === 'ACTIVE') {
+      // Compared at the current period's prices, as the upgrade it would otherwise be (O5).
+      const at = this.prorationDate(sub);
+      const [fromPrices, toPrices] = [await this.prices.priceAt(from.id, sub.interval, at), await this.prices.priceAt(to.id, sub.interval, at)];
+      if (planPrice(toPrices, sub.interval) > planPrice(fromPrices, sub.interval)) throw unavailable(sub.status, 'USE_UPGRADE');
     }
     await this.assertFits(to);
 
@@ -640,14 +656,14 @@ export class BillingService {
       case 'SUBSCRIPTION': {
         const effect = invoice.effect as unknown as SubscriptionEffect;
         const plan = await this.plan(effect.planId);
-        const required = subscriptionAmount(plan, effect.interval, await this.activeExtraSeats(), sub.extraProjects);
+        // The start is recomputed from the row at payment time (Review Focus 2), not taken from the quote.
+        const period = newPeriod(sub, effect.interval, now);
+        const required = await this.subscriptionRequired(invoice, effect, sub, period.start, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         if (plan.id !== sub.planId) {
           const fit = await this.entitlements.downgradeFit(plan);
           if (!fit.fits) return { reason: 'PLAN_DOWNGRADE_BLOCKED', details: fit.details };
         }
-        // The start is recomputed from the row at payment time (Review Focus 2), not taken from the quote.
-        const period = newPeriod(sub, effect.interval, now);
         // M1 (final review): a company resubscribing from CANCELLED starts afresh, so a later cancellation
         // gets its one export again. Only then are the export columns written and audited.
         const fromCancelled = sub.status === 'CANCELLED';
@@ -659,6 +675,7 @@ export class BillingService {
                 status: 'ACTIVE',
                 planId: plan.id,
                 interval: effect.interval,
+                periodStartsAt: period.start,
                 periodEndsAt: period.end,
                 graceEndsAt: null,
                 ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
@@ -698,19 +715,21 @@ export class BillingService {
             details: { status: sub.status, planId: sub.planId, interval: sub.interval, fromPlanId: effect.fromPlanId },
           };
         }
-        const [from, to] = await Promise.all([this.plan(effect.fromPlanId), this.plan(effect.planId)]);
+        const at = this.prorationDate(sub);
+        const from = await this.prices.priceAt(effect.fromPlanId, effect.interval, at);
+        const to = await this.prices.priceAt(effect.planId, effect.interval, at);
         const required = upgradeAmount(from, to, effect.interval, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
           run: async (actorId, by) => {
-            await db.subscription.updateMany({ where: { id: sub.id }, data: { planId: to.id } });
+            await db.subscription.updateMany({ where: { id: sub.id }, data: { planId: effect.planId } });
             await this.audit.record({
               action: 'SUBSCRIPTION_PLAN_CHANGED',
               entity: 'Subscription',
               entityId: sub.id,
               actorId,
-              before: { planId: from.id },
-              after: { planId: to.id, reason: 'UPGRADE', invoiceId: invoice.id, ...by },
+              before: { planId: effect.fromPlanId },
+              after: { planId: effect.planId, reason: 'UPGRADE', invoiceId: invoice.id, ...by },
             });
           },
         };
@@ -729,8 +748,8 @@ export class BillingService {
         if (!project || project.status !== ProjectStatus.ACTIVE) {
           return { reason: 'PROJECT_NOT_ACTIVE', details: { projectId: effect.projectId } };
         }
-        const plan = await this.plan(effect.planId);
-        const required = extraSeatAmount(plan, effect.interval, effect.qty, sub.periodEndsAt, now);
+        const prices = await this.prices.priceAt(effect.planId, effect.interval, this.prorationDate(sub));
+        const required = extraSeatAmount(prices, effect.interval, effect.qty, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
           run: async (actorId, by) => {
@@ -765,8 +784,8 @@ export class BillingService {
         if (sub.extraProjects + effect.qty > EXTRA_PROJECTS_MAX) {
           return { reason: 'EXTRA_PROJECTS_MAX', details: { current: sub.extraProjects, qty: effect.qty, max: EXTRA_PROJECTS_MAX } };
         }
-        const plan = await this.plan(effect.planId);
-        const required = extraProjectAmount(plan, effect.interval, effect.qty, sub.periodEndsAt, now);
+        const prices = await this.prices.priceAt(effect.planId, effect.interval, this.prorationDate(sub));
+        const required = extraProjectAmount(prices, effect.interval, effect.qty, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
           run: async (actorId, by) => {
@@ -807,9 +826,11 @@ export class BillingService {
         if (plan.id !== sub.planId) await this.assertFits(plan);
         const seats = await this.activeExtraSeats();
         const period = newPeriod(sub, interval, now);
+        // O5: a new period pays the price in effect (for this company) on its start date.
+        const prices = await this.prices.priceAt(plan.id, interval, period.start);
         return {
           kind: 'SUBSCRIPTION',
-          amountKes: subscriptionAmount(plan, interval, seats, sub.extraProjects),
+          amountKes: subscriptionAmount(prices, interval, seats, sub.extraProjects),
           planId: plan.id,
           interval,
           periodStartsAt: period.start,
@@ -820,6 +841,7 @@ export class BillingService {
             periodStartsAt: period.start.toISOString(),
             periodEndsAt: period.end.toISOString(),
             activeExtraSeats: seats,
+            priceId: prices.priceId,
           },
           description: `${plan.id} plan, ${interval.toLowerCase()}, ${day(period.start)} to ${day(period.end)}`,
         };
@@ -827,15 +849,26 @@ export class BillingService {
       case 'UPGRADE': {
         const periodEndsAt = this.activePeriod(sub, 'TRIAL_PLAN_CHANGE_IS_FREE');
         const [from, to] = await Promise.all([this.plan(sub.planId), this.plan(query.planId!)]);
-        if (planPrice(to, sub.interval) <= planPrice(from, sub.interval)) throw unavailable(sub.status, 'NOT_AN_UPGRADE');
+        // O5: a proration uses the current period's prices.
+        const at = this.prorationDate(sub);
+        const fromPrices = await this.prices.priceAt(from.id, sub.interval, at);
+        const toPrices = await this.prices.priceAt(to.id, sub.interval, at);
+        if (planPrice(toPrices, sub.interval) <= planPrice(fromPrices, sub.interval)) throw unavailable(sub.status, 'NOT_AN_UPGRADE');
         return {
           kind: 'UPGRADE',
-          amountKes: upgradeAmount(from, to, sub.interval, periodEndsAt, now),
+          amountKes: upgradeAmount(fromPrices, toPrices, sub.interval, periodEndsAt, now),
           planId: to.id,
           interval: sub.interval,
           periodStartsAt: null,
           periodEndsAt,
-          effect: { planId: to.id, fromPlanId: from.id, interval: sub.interval, periodEndsAt: periodEndsAt.toISOString() },
+          effect: {
+            planId: to.id,
+            fromPlanId: from.id,
+            interval: sub.interval,
+            periodEndsAt: periodEndsAt.toISOString(),
+            priceId: toPrices.priceId,
+            fromPriceId: fromPrices.priceId,
+          },
           description: `Upgrade ${from.id} to ${to.id} until ${day(periodEndsAt)}`,
         };
       }
@@ -845,15 +878,23 @@ export class BillingService {
         if (!project) throw DomainException.notFound('project');
         if (project.status === ProjectStatus.ARCHIVED) throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: project.id });
         const plan = await this.plan(sub.planId);
+        const prices = await this.prices.priceAt(plan.id, sub.interval, this.prorationDate(sub));
         const qty = query.qty!;
         return {
           kind: 'EXTRA_SEAT',
-          amountKes: extraSeatAmount(plan, sub.interval, qty, periodEndsAt, now),
+          amountKes: extraSeatAmount(prices, sub.interval, qty, periodEndsAt, now),
           planId: plan.id,
           interval: sub.interval,
           periodStartsAt: null,
           periodEndsAt,
-          effect: { projectId: project.id, qty, planId: plan.id, interval: sub.interval, periodEndsAt: periodEndsAt.toISOString() },
+          effect: {
+            projectId: project.id,
+            qty,
+            planId: plan.id,
+            interval: sub.interval,
+            periodEndsAt: periodEndsAt.toISOString(),
+            priceId: prices.priceId,
+          },
           description: `${qty} extra seat${qty === 1 ? '' : 's'} for ${project.name} until ${day(periodEndsAt)}`,
         };
       }
@@ -865,18 +906,60 @@ export class BillingService {
           throw DomainException.conflict(ERROR_CODES.EXTRA_PROJECTS_MAX, { current: sub.extraProjects, qty, max: EXTRA_PROJECTS_MAX });
         }
         const plan = await this.plan(sub.planId);
+        const prices = await this.prices.priceAt(plan.id, sub.interval, this.prorationDate(sub));
         return {
           kind: 'EXTRA_PROJECT',
-          amountKes: extraProjectAmount(plan, sub.interval, qty, periodEndsAt, now),
+          amountKes: extraProjectAmount(prices, sub.interval, qty, periodEndsAt, now),
           planId: plan.id,
           interval: sub.interval,
           periodStartsAt: null,
           periodEndsAt,
-          effect: { qty, planId: plan.id, interval: sub.interval, periodEndsAt: periodEndsAt.toISOString() },
+          effect: { qty, planId: plan.id, interval: sub.interval, periodEndsAt: periodEndsAt.toISOString(), priceId: prices.priceId },
           description: `${qty} extra project${qty === 1 ? '' : 's'} until ${day(periodEndsAt)}`,
         };
       }
     }
+  }
+
+  /**
+   * The date whose prices a proration (upgrade, extra seat, extra project) uses: the start of the current paid
+   * period (O5), or now for a subscription that has none recorded.
+   */
+  private prorationDate(sub: CurrentSubscription): Date {
+    return sub.periodStartsAt ?? this.clock.now();
+  }
+
+  /**
+   * What a SUBSCRIPTION invoice requires at payment (O5, A4). Live seats and extra projects are re-counted as before
+   * (A3). Within its honour window (`honourUntil`) the invoice is priced at the row it quoted, so a price rise since
+   * the quote does not strand the payment; if the live counts raised that amount, or the window has passed, it is
+   * re-priced at the prices in effect on the new period's start.
+   */
+  private async subscriptionRequired(
+    invoice: InvoiceRow,
+    effect: SubscriptionEffect,
+    sub: CurrentSubscription,
+    periodStart: Date,
+    now: Date,
+  ): Promise<number> {
+    const seats = await this.activeExtraSeats();
+    const until = honourUntil(invoice);
+    if (until !== null && now.getTime() <= until.getTime()) {
+      const quotedPrices = await this.quotedPrices(invoice, effect);
+      const honoured = subscriptionAmount(quotedPrices, effect.interval, seats, sub.extraProjects);
+      if (honoured <= invoice.amountKes) return honoured;
+    }
+    const current = await this.prices.priceAt(effect.planId, effect.interval, periodStart);
+    return subscriptionAmount(current, effect.interval, seats, sub.extraProjects);
+  }
+
+  /** The prices an invoice quoted: its `priceId` row, or for an invoice from before M15 the row in effect when it was created. */
+  private async quotedPrices(invoice: InvoiceRow, effect: SubscriptionEffect): Promise<QuotedPrices> {
+    if (effect.priceId) {
+      const row = await this.prisma.db.planPrice.findUnique({ where: { id: effect.priceId } });
+      if (row && row.planId === effect.planId) return quoted(row, row.effectiveFrom);
+    }
+    return this.prices.priceAt(effect.planId, effect.interval, invoice.createdAt);
   }
 
   /** UPGRADE, EXTRA_SEAT and EXTRA_PROJECT are ACTIVE only: the trial changes freely, the other states renew first. */

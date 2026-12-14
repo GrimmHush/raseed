@@ -111,6 +111,9 @@ export async function resetDb(ctx: TestApp): Promise<void> {
   // payment_events, platform_admins, platform_audit_logs and rate_limit_buckets are platform-global: the cascade from
   // companies does not reach them, so they are named here.
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, user_mfa, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE billing_notices, platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, user_mfa, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
+  // plan_prices is the platform price list (D-117): a test's scheduled price rows go, the epoch baselines stay. After
+  // the TRUNCATE, so no billing_notices row still names a deleted price.
+  await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" > 'epoch'`);
 }

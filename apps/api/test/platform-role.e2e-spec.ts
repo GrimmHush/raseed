@@ -97,6 +97,30 @@ describe('raseed_platform (D-055)', () => {
       expect(refusal.code).toBe('42501');
     });
 
+    it('reads and inserts plan_prices (the billing:set-price CLI, D-117), but never updates or deletes', async () => {
+      const at = '2031-06-01T00:00:00Z';
+      try {
+        await platform.$executeRawUnsafe(
+          `INSERT INTO plan_prices (id, "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+             "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd", "createdBy")
+           VALUES (gen_random_uuid(), 'BASIC', '${at}', 11000, 110000, 2000, 5000, 80, 800, 15, 40, 'cli:ops@example.com')`,
+        );
+        const rows = await platform.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM plan_prices WHERE "createdBy" = 'cli:ops@example.com'`;
+        expect(rows[0]?.n).toBe(1);
+        for (const sql of [`UPDATE plan_prices SET "monthlyPriceKes" = 1`, `DELETE FROM plan_prices`]) {
+          const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
+          expect(refusal.code).toBe('42501');
+        }
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" = '${at}'`);
+      }
+    });
+
+    it('holds nothing on billing_notices (42501)', async () => {
+      const refusal = await pgRejection(platform.$queryRawUnsafe(`SELECT 1 FROM billing_notices LIMIT 1`));
+      expect(refusal.code).toBe('42501');
+    });
+
     it('reads, inserts and updates payment_events and platform_admins, but never deletes', async () => {
       await platform.$executeRaw`
         INSERT INTO payment_events (provider, "eventId", outcome, "updatedAt") VALUES ('fake', 'e-1', 'RECEIVED', now())`;
@@ -110,7 +134,7 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
-    it('holds no privilege outside its nine tables (catalog)', async () => {
+    it('holds no privilege outside its ten tables (catalog)', async () => {
       const rows = await ctx.owner.$queryRaw<{ relname: string }[]>`
         SELECT c.relname::text AS relname
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -122,7 +146,7 @@ describe('raseed_platform (D-055)', () => {
             OR has_table_privilege('raseed_platform', c.oid, 'TRUNCATE'))
         ORDER BY 1`;
       expect(rows.map((r) => r.relname)).toEqual(
-        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions'],
+        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plan_prices', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions'],
       );
     });
 

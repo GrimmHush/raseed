@@ -120,6 +120,23 @@ describe('Postgres Row Level Security', () => {
     ).rejects.toThrow(/permission denied/i);
   });
 
+  it('billing_notices (D-117): the app role reserves and stamps a notice, and can change nothing else', async () => {
+    await app.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyA}, true)`;
+      await tx.$executeRaw`INSERT INTO billing_notices (id, "companyId", kind, key) VALUES (gen_random_uuid(), ${companyA}::uuid, 'TRIAL_ENDING', 'k-1')`;
+      expect(await tx.$executeRaw`UPDATE billing_notices SET "sentAt" = now(), recipients = 2 WHERE key = 'k-1'`).toBe(1);
+    });
+    for (const sql of [`UPDATE billing_notices SET key = 'k-2'`, `UPDATE billing_notices SET "reservedAt" = now()`, `DELETE FROM billing_notices`]) {
+      await expect(
+        app.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyA}, true)`;
+          await tx.$executeRawUnsafe(sql);
+        }),
+      ).rejects.toThrow(/permission denied/i);
+    }
+    await admin.$executeRaw`DELETE FROM billing_notices WHERE "companyId" = ${companyA}::uuid`;
+  });
+
   it('forbids the app roles from rewriting migration history', async () => {
     await expect(app.$executeRaw`DELETE FROM _prisma_migrations`).rejects.toThrow(/permission denied/i);
   });
@@ -666,6 +683,18 @@ describe('Postgres Row Level Security', () => {
         SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_class
         WHERE relname = 'plans' AND relnamespace = 'public'::regnamespace`;
       expect(plans).toEqual({ rls: false, forced: false });
+    });
+
+    it('plan_prices has no RLS: the effective-dated price list is platform-global like plans (D-117)', async () => {
+      const [prices] = await admin.$queryRaw<{ rls: boolean; forced: boolean }[]>`
+        SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_class
+        WHERE relname = 'plan_prices' AND relnamespace = 'public'::regnamespace`;
+      expect(prices).toEqual({ rls: false, forced: false });
+      // The app role reads it with no tenant context, and cannot write it.
+      const rows = await app.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM plan_prices`;
+      expect(rows[0]?.n).toBeGreaterThan(0);
+      await expect(app.$executeRaw`UPDATE plan_prices SET "monthlyPriceKes" = 1 WHERE "planId" = 'BASIC'`).rejects.toThrow(/permission denied/i);
+      await expect(app.$executeRaw`DELETE FROM plan_prices WHERE "planId" = 'BASIC'`).rejects.toThrow(/permission denied/i);
     });
   });
 });

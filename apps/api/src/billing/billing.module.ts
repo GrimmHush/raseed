@@ -6,6 +6,7 @@ import { BillingService } from './billing.service';
 import { FakeProviderOnly, PaymentWebhookController } from './payment-webhook.controller';
 import { PaymentWebhookService } from './payment-webhook.service';
 import { PaymentsService } from './payments.service';
+import { PlanPricesService } from './plan-prices.service';
 import { PaymentProviderRegistry } from './providers/provider.registry';
 import { SubscriptionService } from './subscription.service';
 
@@ -16,7 +17,7 @@ import { SubscriptionService } from './subscription.service';
 @Module({
   imports: [EntitlementsModule, PlatformDirectoryModule],
   controllers: [BillingController, PaymentWebhookController],
-  providers: [SubscriptionService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly],
-  exports: [SubscriptionService, BillingService],
+  providers: [SubscriptionService, PlanPricesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly],
+  exports: [SubscriptionService, BillingService, PlanPricesService],
 })
 export class BillingModule {}
