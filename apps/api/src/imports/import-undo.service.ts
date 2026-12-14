@@ -9,6 +9,7 @@ import {
   type ImportUndoReasonDetail,
 } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
+import { BUMP_VERSION } from '../common/errors/stale-write';
 import { CorrectionsService, liveReturnsNaming } from '../movements/corrections.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -252,7 +253,8 @@ export class ImportUndoService {
       ORDER BY "id" FOR UPDATE`;
 
     if (deactivate) {
-      const { count } = await db.item.updateMany({ where: mine, data: { active: false } });
+      // O8 (D-128): a change to the items like any save, so an item form opened before the undo cannot reactivate them.
+      const { count } = await db.item.updateMany({ where: mine, data: { active: false, ...BUMP_VERSION } });
       return { counts: { items: count }, mode: 'DEACTIVATED' };
     }
 

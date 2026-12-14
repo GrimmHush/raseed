@@ -336,7 +336,8 @@ describe('transfers, transfer lines and edit requests are insert-once documents 
 const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
   project_list_entries: { update: [], delete: true },
   plan_lines: { update: ['plannedQty', 'updatedAt'], delete: true },
-  project_item_settings: { update: ['minQty'], delete: true },
+  // M15 (O8, D-128): the edit version is bumped with the minimum (migration 20261215170000_m15_edit_versions).
+  project_item_settings: { update: ['minQty', 'version'], delete: true },
   assets: {
     update: ['active', 'category', 'createdAt', 'name', 'notes', 'serialNumbers', 'totalQty', 'unitPrice', 'updatedAt'],
     // C23 (M15 Task 4): an asset import's undo deletes the never-assigned assets it wrote; an assigned one is kept by

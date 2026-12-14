@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
+import { isStaleWrite, StaleWriteAlert } from '../components/StaleWriteAlert';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -43,11 +44,19 @@ export function CompanySettings() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  // O8 (D-128): the version the form was loaded at, sent back with the save; a newer one on the server refuses it.
+  const [version, setVersion] = useState<number | undefined>(undefined);
+  const [stale, setStale] = useState(false);
 
   const signedIn = session !== null;
   const load = useCallback(async () => {
     try {
-      setValues(toValues(await api.getCompany()));
+      const company = await api.getCompany();
+      setValues(toValues(company));
+      setVersion(company.version);
+      setStale(false);
+      setErrors({});
+      setFormError(null);
       setLoadError(null);
     } catch (error) {
       setLoadError(forError(error));
@@ -71,10 +80,11 @@ export function CompanySettings() {
     if (!values) return;
     setErrors({});
     setFormError(null);
+    setStale(false);
     setSaved(false);
 
     const digits = (v: string) => westernDigits(v).trim();
-    const input: Record<string, unknown> = { timezone: values.timezone.trim(), currency: values.currency, hiddenIssueFields: values.hiddenIssueFields };
+    const input: Record<string, unknown> = { timezone: values.timezone.trim(), currency: values.currency, hiddenIssueFields: values.hiddenIssueFields, version };
     const next: Errors = {};
     for (const key of NUMBER_FIELDS) {
       const raw = digits(values[key]);
@@ -99,11 +109,13 @@ export function CompanySettings() {
     try {
       const after = await api.updateCompany(parsed.data);
       setValues(toValues(after));
+      setVersion(after.version);
       // The saving user's own screens must count days in the new zone straight away, not after a refresh.
       updateSessionCompany({ timezone: after.timezone, name: after.name, currency: after.currency ?? DEFAULT_CURRENCY });
       setSaved(true);
     } catch (error) {
-      if (error instanceof ApiError && error.code === ERROR_CODES.INVALID_TIMEZONE) setErrors({ timezone: forError(error) });
+      if (isStaleWrite(error)) setStale(true);
+      else if (error instanceof ApiError && error.code === ERROR_CODES.INVALID_TIMEZONE) setErrors({ timezone: forError(error) });
       else {
         // CURRENCY_LOCKED: the company already has movements. The select goes back to what is saved.
         if (error instanceof ApiError && error.code === ERROR_CODES.CURRENCY_LOCKED) {
@@ -132,6 +144,7 @@ export function CompanySettings() {
           <Card>
             <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
               {formError && <Alert>{formError}</Alert>}
+              {stale && <StaleWriteAlert onReload={() => { setSaved(false); void load(); }} />}
               {saved && <p role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('settings:company.saved')}</p>}
               <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone}>
                 <Input ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />

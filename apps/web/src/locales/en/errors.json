@@ -110,5 +110,6 @@
   "MFA_ALREADY_ENROLLED": "Two-step sign-in is already on. Turn it off first to set up a new authenticator.",
   "CANNOT_RESET_OWN_MFA": "You cannot reset your own two-step sign-in. Turn it off from your account instead.",
   "PAYMENT_IN_PROGRESS": "A payment for your company was started a moment ago. Check your phone, then try again in a few minutes.",
-  "PAYMENT_METHOD_UNAVAILABLE": "This payment method is not available for your company. Pay by card instead."
+  "PAYMENT_METHOD_UNAVAILABLE": "This payment method is not available for your company. Pay by card instead.",
+  "STALE_WRITE": "Someone changed this since you opened it. Reload to see their changes, then save again."
 }

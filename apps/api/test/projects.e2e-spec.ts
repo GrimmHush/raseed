@@ -270,6 +270,53 @@ describe('/projects', () => {
       expect(res.body).toMatchObject({ name: 'Renamed', extraSeats: 2 });
     });
 
+    describe('stale saves (O8, D-128)', () => {
+      const stored = () => ctx.owner.project.findUniqueOrThrow({ where: { id: p } });
+
+      it('two saves from the same version: 200 then 409 STALE_WRITE with the current row', async () => {
+        const t = await userToken('STORES_MANAGER', null);
+        const loaded = (await get('/projects', t).expect(200)).body.projects.find((x: { id: string }) => x.id === p);
+        expect(loaded.version).toBe(0);
+        // A STORES_MANAGER may send the version with the two settings: it is not a third field.
+        const first = await patch(`/projects/${p}`, { storekeeperCanEnterPrices: true, version: loaded.version }, t).expect(200);
+        expect(first.body).toMatchObject({ storekeeperCanEnterPrices: true, version: 1 });
+
+        // The second save changes the other setting, so only the version condition can refuse it.
+        const second = await patch(`/projects/${p}`, { requireApprovalOverPlan: true, version: loaded.version }, t).expect(409);
+        expect(second.body).toMatchObject({
+          code: ERROR_CODES.STALE_WRITE,
+          details: { current: { id: p, name: 'A', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false, version: 1 } },
+        });
+        expect(await stored()).toMatchObject({ requireApprovalOverPlan: false, version: 1 });
+        const audits = await ctx.owner.auditLog.findMany({ where: { companyId, action: 'PROJECT_UPDATED' } });
+        expect(audits).toHaveLength(1);
+        // The version is a precondition, not a field: it is never audited.
+        expect(audits[0]).toMatchObject({ before: { storekeeperCanEnterPrices: false }, after: { storekeeperCanEnterPrices: true } });
+        expect(Object.keys(audits[0]!.after as object)).toEqual(['storekeeperCanEnterPrices']);
+      });
+
+      it('a save without version still succeeds (old client) and bumps the version', async () => {
+        const res = await patch(`/projects/${p}`, { name: 'Renamed' }).expect(200);
+        expect(res.body).toMatchObject({ name: 'Renamed', version: 1 });
+        await patch(`/projects/${p}`, { requireApprovalOverPlan: true }).expect(200);
+        expect(await stored()).toMatchObject({ name: 'Renamed', requireApprovalOverPlan: true, version: 2 });
+      });
+
+      it('a stale save that changes nothing is refused too, and writes nothing', async () => {
+        await patch(`/projects/${p}`, { name: 'Renamed' }).expect(200);
+        const res = await patch(`/projects/${p}`, { name: 'Renamed', version: 0 }).expect(409);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { name: 'Renamed', version: 1 } } });
+        expect((await patch(`/projects/${p}`, { name: 'Renamed', version: 1 }).expect(200)).body.version).toBe(1);
+        expect(await stored()).toMatchObject({ version: 1 });
+      });
+
+      it('an archived project answers PROJECT_ARCHIVED, not STALE_WRITE', async () => {
+        await ctx.owner.project.update({ where: { id: p }, data: { status: 'ARCHIVED' } });
+        const res = await patch(`/projects/${p}`, { name: 'Renamed', version: 7 }).expect(409);
+        expect(res.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+      });
+    });
+
     async function seatUsers(projectId: string, active: number, inactive = 0) {
       const rows = Array.from({ length: active + inactive }, (_, i) => ({
         companyId,

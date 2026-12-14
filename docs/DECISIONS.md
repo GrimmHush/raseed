@@ -7,6 +7,64 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-128 — Stale saves: an edit version on five tables; users and assets stay last-write-wins (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O8; plan ruling P-f; addition A2). Built on `m15-checklists-11-14` (Task 12).
+Audit-12 T-12d.
+
+**Context.** Two people editing the same item, category, company settings, project settings or per-project item
+minimum each saved over the other without knowing: the last save won and the first person's change vanished. The
+audit proposed comparing `updatedAt`, but other writes move that stamp: an invoice takes its number from the company
+row (`nextInvoiceNumber`), and an extra-seat purchase writes the project row. Either would have made an open settings
+form refuse to save for a reason the user had nothing to do with. `project_item_settings` has no `updatedAt` at all.
+
+**Decision.**
+- **A dedicated `"version" integer NOT NULL DEFAULT 0`** on `items`, `categories`, `companies`, `projects` and
+  `project_item_settings` (migration `20261215170000_m15_edit_versions`). The other four tables' table-level UPDATE
+  grant covers it; `project_item_settings` gains `GRANT UPDATE ("version")` beside `("minQty")`. Overrides that already
+  existed get version 1 (the column is added with default 1, then the default drops to 0), so a row that exists is
+  always at least 1 and never looks like an absent one.
+- **The covered saves** are PATCH `/catalog/items/:id`, PATCH `/catalog/categories/:id`, PATCH `/company`, PATCH
+  `/projects/:id` and PUT `/items/:itemId/project-settings`. Each takes an optional `version` (`z.number().int().min(0)`,
+  capped at the integer column's maximum so a huge number is a 422, not a database error). Their responses, and the
+  reads they are loaded from (the item, the item list, the category list, GET `/company`, GET `/projects`, the
+  per-project minimum list), carry `version`.
+- **How a save is written.** `updateMany({ where: { id, version: <sent> }, data: { ...changes, version: { increment: 1
+  } } })`: the database decides, under the row lock the UPDATE takes, whether the row still has the version the client
+  loaded. A count of 0 is **409 `STALE_WRITE`** with `details: { current: <the row as the route answers it> }`, and
+  nothing is written or audited. A save without `version` (a cached PWA, A2) is written as before and still bumps the
+  version, so a newer client's copy goes stale; no `CLIENT_LEVEL` bump. `version` is a precondition, never a value:
+  it is not written from the input, not audited, and not a field the STORES_MANAGER-only project check counts.
+- **A save that changes nothing** writes nothing, as before (no bump; import undo reads `updatedAt <> createdAt` as
+  "edited"), but from an outdated copy it is still refused, as the same save would be had it changed a field. PATCH
+  `/company` always writes, so it always bumps.
+- **Per-project minimums.** An absent override is version 0; the insert writes 1, an update bumps it, and a clear
+  deletes the row (version 0 again). A save naming a version other than 0 for an absent override, or a clear naming
+  an outdated one, is refused the same way. The insert is `INSERT ... ON CONFLICT DO NOTHING` (`createMany` with
+  `skipDuplicates`): an insert racing another for the same override waits for it and then skips, and the skip is
+  answered 409 `STALE_WRITE` with the row the other wrote, with or without a version. Catching the unique violation
+  instead would leave the request's transaction aborted, so the 409's row could not be read.
+- **Only these saves bump the version.** No trigger. Invoice numbering, the extra-seat payment effect and the platform
+  admin's country edit write these rows without touching it, so none of them makes an open form stale. Import undo's
+  "deactivate the imported items" does bump it: it changes the items as a save would, and an item form opened before
+  the undo would otherwise save `active: true` over it.
+- **The web** sends the loaded version from the item form, company settings, the project settings toggles and each row
+  of the per-project minimum table. On `STALE_WRITE` it shows "Someone changed this since you opened it" with a Reload
+  action that reads the row again (the minimum table reloads only that row and leaves other rows' typed input alone).
+  Categories have no web edit today; the API covers them. None of these saves can be queued offline (the outbox holds
+  movements and transfer receipts only), so a 409 is always an answer on an open form, never a sync issue.
+- **Users and assets stay last-write-wins** (O8): no version, no stale check. Their edits are rare, made by MANAGEMENT
+  or the stores manager alone, and a lost edit there is visible and cheap to redo; this is revisited if a client
+  reports one.
+
+**Consequences.**
+- Deleting and re-creating a per-project minimum starts its version again at 0 then 1, so a copy loaded at version 1
+  before a clear and a re-set saves over the re-set (an A-B-A the deleted row cannot remember). Accepted: keeping a
+  cleared override as a row would change what import undo reads as the item being in use.
+- A STALE_WRITE carries the whole current row; the web does not use it yet (Reload reads again), but a later client
+  can show the other person's values without a round trip.
+
 ## D-127 — One error contract: a shared strict error schema with a request id, a written status rule, no existence oracle (M15)
 
 **Date:** 2026-12-14

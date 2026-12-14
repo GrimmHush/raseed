@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ERROR_CODES } from '../errors';
 import { QTY_DP } from '../money';
 import { decimalString, positiveDecimalString } from './decimal';
+import { editVersion } from './edit-version';
 
 /** Blank after trimming means "not provided", so a cleared form field is not a name. */
 const optionalName = z
@@ -35,7 +36,7 @@ const clearableName = z
   .nullable()
   .optional();
 
-export const updateCategorySchema = z.object({ nameEn: clearableName, nameAr: clearableName });
+export const updateCategorySchema = z.object({ nameEn: clearableName, nameAr: clearableName, version: editVersion });
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 
 // Uppercased and trimmed here so 'cement-01' and 'CEMENT-01' cannot both exist:
@@ -93,6 +94,7 @@ export const updateItemSchema = z
     nameEn: clearableName,
     nameAr: clearableName,
     active: z.boolean().optional(),
+    version: editVersion,
   });
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 

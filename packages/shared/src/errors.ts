@@ -307,6 +307,13 @@ export const ERROR_CODES = {
   PAYMENT_IN_PROGRESS: 'PAYMENT_IN_PROGRESS',
   /** M15 (C18, D-123): POST /billing/invoices/:id/pay with MPESA for a company whose country is set and is not KE. HTTP 422. */
   PAYMENT_METHOD_UNAVAILABLE: 'PAYMENT_METHOD_UNAVAILABLE',
+  /**
+   * M15 (O8, D-128): a save made from an outdated copy. HTTP 409 from PATCH /catalog/items/:id, PATCH
+   * /catalog/categories/:id, PATCH /company, PATCH /projects/:id and PUT /items/:itemId/project-settings when the
+   * request's `version` is not the row's: someone changed it since it was loaded. Nothing is written.
+   * details: { current } (the row as the route answers it, with its current `version`). Reload and save again.
+   */
+  STALE_WRITE: 'STALE_WRITE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -459,5 +466,6 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   IMPORT_UNDO_UNSAFE: [409],
   PAYMENT_IN_PROGRESS: [409],
   PAYMENT_METHOD_UNAVAILABLE: [422],
-  // A code added to ERROR_CODES is added here too, at the end, in the same order (M15 Task 12: STALE_WRITE: [409]).
+  STALE_WRITE: [409],
+  // A code added to ERROR_CODES is added here too, at the end, in the same order.
 };

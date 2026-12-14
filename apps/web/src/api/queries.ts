@@ -128,6 +128,8 @@ export interface Project {
   extraSeats: number;
   storekeeperCanEnterPrices: boolean;
   requireApprovalOverPlan: boolean;
+  /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
+  version?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -205,6 +207,8 @@ export interface Category {
   id: string;
   nameEn: string | null;
   nameAr: string | null;
+  /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
+  version?: number;
 }
 
 /** Quantities are decimal strings on the wire, never numbers. */
@@ -224,6 +228,8 @@ export interface Item {
   notes: string | null;
   customFields: Record<string, string | null> | null;
   active: boolean;
+  /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
+  version?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -466,6 +472,8 @@ export interface CompanySettings {
   expiryAlertDays: number;
   transferOverdueDays: number;
   hiddenIssueFields: HideableIssueField[];
+  /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
+  version?: number;
 }
 
 /** One active project with the item's own minimum there (null: the item's general minimum applies). */
@@ -473,6 +481,8 @@ export interface ItemProjectMin {
   projectId: string;
   projectName: string;
   minQty: string | null;
+  /** M15 (O8, D-128): the override's edit version, 0 where there is none. Absent from an older server. */
+  version?: number;
 }
 
 /** One asset as GET /assets answers (D-028). Quantities are whole numbers; price and value are decimal strings. Every figure is the server's. */
@@ -693,8 +703,8 @@ export function createApi(fetcher: Fetcher) {
     updateCustomField: (id: string, input: UpdateFieldDefinitionInput) =>
       fetcher<FieldDefinitionDto>(`/custom-fields/${id}`, json('PATCH', input)),
     listItemProjectMins: (itemId: string) => fetcher<ItemProjectMin[]>(`/items/${itemId}/project-settings`),
-    setItemProjectMin: (itemId: string, input: { projectId: string; minQty: string | null }) =>
-      fetcher<{ projectId: string; itemId: string; minQty: string | null }>(`/items/${itemId}/project-settings`, json('PUT', input)),
+    setItemProjectMin: (itemId: string, input: { projectId: string; minQty: string | null; version?: number }) =>
+      fetcher<{ projectId: string; itemId: string; minQty: string | null; version?: number }>(`/items/${itemId}/project-settings`, json('PUT', input)),
     listProjects: () => fetcher<ProjectList>('/projects'),
     getProjectLists: (projectId: string) => fetcher<ProjectLists>(`/projects/${projectId}/lists`),
     addProjectListEntry: (projectId: string, input: { kind: ProjectListKindValue; value: string }) =>

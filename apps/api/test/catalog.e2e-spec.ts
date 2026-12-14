@@ -372,7 +372,8 @@ describe('/catalog', () => {
       const after = await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } });
       const { customFields: _c, updatedAt: _u, ...restAfter } = after;
       const { customFields: _c0, updatedAt: _u0, ...restBefore } = before;
-      expect(restAfter).toEqual(restBefore);
+      // The save's own edit version moves on (D-128); no other column does.
+      expect(restAfter).toEqual({ ...restBefore, version: restBefore.version + 1 });
     });
 
     it('treats LIKE metacharacters in a search term as literal text', async () => {
@@ -584,6 +585,94 @@ describe('/catalog', () => {
       await patch(`/catalog/items/${item.id}`, { code: 'NEW-1' }).expect(200);
       const row = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'ITEM_UPDATED' } });
       expect(row).toMatchObject({ before: { code: 'CEM-01' }, after: { code: 'NEW-1' } });
+    });
+  });
+
+  describe('stale saves (O8, D-128)', () => {
+    const audits = (action: string) => ctx.owner.auditLog.count({ where: { companyId, action } });
+
+    describe('items', () => {
+      it('two saves from the same version: 200 then 409 STALE_WRITE with the current row', async () => {
+        const item = await createItem();
+        const loaded = (await get(`/catalog/items/${item.id}`).expect(200)).body;
+        expect(loaded.version).toBe(0);
+        const first = await patch(`/catalog/items/${item.id}`, { unit: 'sack', version: loaded.version }).expect(200);
+        expect(first.body).toMatchObject({ unit: 'sack', version: 1 });
+
+        // The second save changes another field, so only the version condition can refuse it.
+        const second = await patch(`/catalog/items/${item.id}`, { notes: 'from the old copy', version: loaded.version }).expect(409);
+        expect(second.body).toMatchObject({
+          code: ERROR_CODES.STALE_WRITE,
+          details: { current: { id: item.id, code: 'CEM-01', unit: 'sack', notes: null, version: 1 } },
+        });
+        expect(await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ unit: 'sack', notes: null, version: 1 });
+        expect(await audits('ITEM_UPDATED')).toBe(1);
+
+        // Reloaded, the same change saves.
+        await patch(`/catalog/items/${item.id}`, { notes: 'from the old copy', version: 1 }).expect(200);
+        expect(await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ notes: 'from the old copy', version: 2 });
+      });
+
+      it('a stale save that changes nothing is refused too, and writes nothing', async () => {
+        const item = await createItem();
+        await patch(`/catalog/items/${item.id}`, { unit: 'sack' }).expect(200);
+        const before = await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } });
+        const res = await patch(`/catalog/items/${item.id}`, { unit: 'sack', version: 0 }).expect(409);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { unit: 'sack', version: 1 } } });
+        // A current one that changes nothing is a 200 with no write (no bump, no audit).
+        const same = await patch(`/catalog/items/${item.id}`, { unit: 'sack', version: 1 }).expect(200);
+        expect(same.body.version).toBe(1);
+        expect(await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).toEqual(before);
+      });
+
+      it('a save without version still succeeds (old client) and bumps the version', async () => {
+        const item = await createItem();
+        const res = await patch(`/catalog/items/${item.id}`, { unit: 'sack' }).expect(200);
+        expect(res.body.version).toBe(1);
+        await patch(`/catalog/items/${item.id}`, { code: 'CEM-02' }).expect(200);
+        expect(await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ unit: 'sack', code: 'CEM-02', version: 2 });
+        // The list carries the version too.
+        expect((await get('/catalog/items').expect(200)).body.items[0]).toMatchObject({ id: item.id, version: 2 });
+      });
+
+      it('another company\'s item or category is NOT_FOUND, never STALE_WRITE', async () => {
+        const other = await makeTenant(app, ctx, 'stale-other');
+        const theirs = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Theirs' } });
+        const item = await ctx.owner.item.create({
+          data: { companyId: other.companyId, code: 'THEIRS-1', nameEn: 'Theirs', categoryId: theirs.id, unit: 'bag' },
+        });
+        for (const version of [0, 5]) {
+          const res = await patch(`/catalog/items/${item.id}`, { unit: 'sack', version }).expect(404);
+          expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+          const cat = await patch(`/catalog/categories/${theirs.id}`, { nameEn: 'Mine', version }).expect(404);
+          expect(cat.body.code).toBe(ERROR_CODES.NOT_FOUND);
+        }
+        expect(await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ unit: 'bag', version: 0 });
+      });
+    });
+
+    describe('categories', () => {
+      it('two saves from the same version: 200 then 409 STALE_WRITE with the current row', async () => {
+        const loaded = (await get('/catalog/categories').expect(200)).body.find((c: { id: string }) => c.id === categoryId);
+        expect(loaded.version).toBe(0);
+        const first = await patch(`/catalog/categories/${categoryId}`, { nameEn: 'Cement bags', version: loaded.version }).expect(200);
+        expect(first.body).toMatchObject({ nameEn: 'Cement bags', version: 1 });
+
+        const second = await patch(`/catalog/categories/${categoryId}`, { nameAr: 'إسمنت', version: loaded.version }).expect(409);
+        expect(second.body).toMatchObject({
+          code: ERROR_CODES.STALE_WRITE,
+          details: { current: { id: categoryId, nameEn: 'Cement bags', nameAr: null, version: 1 } },
+        });
+        expect(await ctx.owner.category.findUniqueOrThrow({ where: { id: categoryId } })).toMatchObject({ nameAr: null, version: 1 });
+        expect(await audits('CATEGORY_UPDATED')).toBe(1);
+      });
+
+      it('a save without version still succeeds (old client) and bumps the version', async () => {
+        const res = await patch(`/catalog/categories/${categoryId}`, { nameEn: 'Cement bags' }).expect(200);
+        expect(res.body.version).toBe(1);
+        await patch(`/catalog/categories/${categoryId}`, { nameAr: 'إسمنت' }).expect(200);
+        expect(await ctx.owner.category.findUniqueOrThrow({ where: { id: categoryId } })).toMatchObject({ version: 2 });
+      });
     });
   });
 });

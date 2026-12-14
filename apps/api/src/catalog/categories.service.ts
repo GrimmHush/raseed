@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { ERROR_CODES, type CreateCategoryInput, type UpdateCategoryInput } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
+import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
 import { PrismaService } from '../prisma/prisma.service';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { isCheckViolation, isUniqueViolation, nameRequired } from './catalog-errors';
@@ -11,6 +12,7 @@ const CATEGORY_SELECT = {
   id: true,
   nameEn: true,
   nameAr: true,
+  version: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.CategorySelect;
@@ -57,8 +59,7 @@ export class CategoriesService {
   async update(id: string, input: UpdateCategoryInput) {
     // Categories are never deleted, so this read cannot go stale in a way that matters: it only
     // chooses which fields differ. The CHECK and the unique indexes decide under the write itself.
-    const before = await this.prisma.db.category.findFirst({ where: { id }, select: CATEGORY_SELECT });
-    if (!before) throw DomainException.notFound('category');
+    const before = await this.find(id);
 
     const data: Record<string, string | null> = {};
     const previous: Record<string, string | null> = {};
@@ -68,16 +69,30 @@ export class CategoriesService {
       data[key] = value;
       previous[key] = before[key];
     }
-    if (Object.keys(data).length === 0) return before;
+    // O8 (D-128): nothing to change writes nothing, but an outdated copy is refused all the same.
+    if (Object.keys(data).length === 0) {
+      if (input.version !== undefined && input.version !== before.version) throw staleWrite(before);
+      return before;
+    }
 
-    let after;
+    let count;
     try {
-      after = await this.prisma.db.category.update({ where: { id }, data, select: CATEGORY_SELECT });
+      ({ count } = await this.prisma.db.category.updateMany({
+        where: { id, ...expectVersion(input.version) },
+        data: { ...data, ...BUMP_VERSION },
+      }));
     } catch (error) {
       throw this.translate(error);
     }
+    if (count === 0) throw staleWrite(await this.find(id));
     await this.audit.record({ action: 'CATEGORY_UPDATED', entity: 'Category', entityId: id, before: previous, after: data });
-    return after;
+    return this.find(id);
+  }
+
+  private async find(id: string) {
+    const category = await this.prisma.db.category.findFirst({ where: { id }, select: CATEGORY_SELECT });
+    if (!category) throw DomainException.notFound('category');
+    return category;
   }
 
   /**

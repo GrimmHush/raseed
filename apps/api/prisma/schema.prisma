@@ -129,6 +129,9 @@ model Company {
   /// (`countryForTimezone`: Africa/Nairobi -> KE) and edited by the platform admin. M-Pesa is offered unless it is
   /// set and is not KE; NULL keeps M-Pesa offered.
   country             String?  @db.VarChar(2)
+  /// M15 (O8, D-128): the settings' edit version. PATCH /company must name it to write (409 STALE_WRITE otherwise) and
+  /// bumps it. Only that save bumps it: invoices, billing and the platform never do, so they cannot make a save stale.
+  version             Int      @default(0)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -259,6 +262,9 @@ model Project {
   extraSeats                Int           @default(0)
   storekeeperCanEnterPrices Boolean       @default(false)
   requireApprovalOverPlan   Boolean       @default(false)
+  /// M15 (O8, D-128): the edit version PATCH /projects/:id names (409 STALE_WRITE otherwise) and bumps. Billing's
+  /// extra-seat effect does not bump it.
+  version                   Int           @default(0)
   createdAt                 DateTime      @default(now())
   updatedAt                 DateTime      @updatedAt
 
@@ -378,6 +384,8 @@ model Category {
   companyId   String   @db.Uuid
   nameEn      String?  @db.VarChar(120)
   nameAr      String?  @db.VarChar(120)
+  /// M15 (O8, D-128): the edit version PATCH /catalog/categories/:id names (409 STALE_WRITE otherwise) and bumps.
+  version     Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
@@ -416,6 +424,8 @@ model Item {
   customFields Json?
   /// Items with movements are deactivated, never deleted (HANDOVER 7.1).
   active       Boolean  @default(true)
+  /// M15 (O8, D-128): the edit version PATCH /catalog/items/:id names (409 STALE_WRITE otherwise) and bumps.
+  version      Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
@@ -717,6 +727,9 @@ model ProjectItemSetting {
   projectId String   @db.Uuid
   itemId    String   @db.Uuid
   minQty    Decimal? @db.Decimal(18, 3)
+  /// M15 (O8, D-128): the edit version PUT /items/:itemId/project-settings names (409 STALE_WRITE otherwise). An
+  /// absent row is version 0; the insert writes 1 and each update bumps it.
+  version   Int      @default(0)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
