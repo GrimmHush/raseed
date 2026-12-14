@@ -4,8 +4,13 @@
 #
 #   bash scripts/ops-job-test.sh
 #
-# Needs Docker, Node and the local Postgres (pnpm db:up). The superuser URL comes from ADMIN_DATABASE_URL
-# (environment, else .env); the source database is raseed_test (OPS_SOURCE_DB to change it), which it
+# Needs Docker, Node and the local Postgres (pnpm db:up), and raseed_test holding at least 2 companies from a prior
+# API e2e run: the isolation checks compare one company's extract with the others'. Every e2e spec resets the
+# database first, so the LAST spec run decides; one that leaves too few makes this script stop early with "needs at
+# least 2". Re-seed with any spec that builds several companies, for example:
+#   pnpm --filter @raseed/api exec jest --config jest-e2e.config.js --runInBand test/jobs.e2e-spec.ts -t "pages companies"
+# (Not self-seeding: the source is only READ here, and seeding it means booting the API test app.)
+# The superuser URL comes from ADMIN_DATABASE_URL (environment, else .env); the source database is raseed_test (OPS_SOURCE_DB to change it), which it
 # only READS, apart from creating the raseed_backup role on it for the duration of the run (the role must
 # not exist beforehand). On exit, also on failure, it drops that role (DROP OWNED BY, then DROP ROLE),
 # stops its stub server, removes its throwaway Postgres container and deletes its temp directory.

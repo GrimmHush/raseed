@@ -75,7 +75,7 @@ export class JobsController {
 
     const state = (await runner.prepare?.()) ?? {};
     let findings = 0;
-    if (cursor === null && runner.runGlobal) findings += (await runner.runGlobal(state)).findings;
+    if (cursor === null && runner.runGlobal) findings += (await runner.runGlobal(state, requestId ? { requestId } : {})).findings;
 
     const skip = new Set(getEnv().JOBS_SKIP_COMPANY_IDS);
     const { companiesPerCall, callBudgetMs } = JOB_LIMITS;

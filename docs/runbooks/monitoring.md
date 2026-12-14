@@ -201,9 +201,13 @@ event per company (counts by kind, the first 10 references or payment ids) and l
 company=… kind=…`. Kinds: `PAID_NOT_RECORDED` (Paystack took the money, no payment row: replay the webhook from the
 Paystack dashboard, `docs/runbooks/payment-outage.md`, or record it manually), `AMOUNT_MISMATCH`, `RECORDED_NOT_PAID`
 (a webhook payment Paystack does not list as paid: check the transaction in the dashboard before anything else),
-`UNAPPLIED` (a payment that did not apply: refund or apply it by hand; it is listed on every run until then), and
-`UNKNOWN_REFERENCE` (`company=none`: a success no attempt owns, e.g. another integration on the same Paystack
-account). A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
+`UNAPPLIED` (a payment that did not apply, recorded in the last 48 h: refund or apply it by hand), and
+`UNKNOWN_REFERENCE` (`company=none`: a success in Raseed's `rsd_…` format that no attempt owns). Not findings (info
+lines `paystack info …`, never counted): unapplied payments older than 48 h (one line per company per run with the count
+and the first 10 payment ids; they are not alerted again, and nothing marks one resolved until M16, so work them from
+this line or the platform console), an unapplied payment Paystack lists as `reversed` (refunded), and the count of
+successes in other reference formats (another integration on the same Paystack account). A reference with unusual
+characters is logged as `<invalid len=N>`; look it up in the dashboard by date. A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
 was compared; the next 00 UTC run tries again. Nothing is fixed automatically.
 
 ### Synthetic service

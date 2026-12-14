@@ -1,5 +1,5 @@
 import { Clock } from '../common/clock';
-import { PaymentsService, VERIFY_INTERVAL_MS } from './payments.service';
+import { parseProviderReference, PaymentsService, providerReference, VERIFY_INTERVAL_MS } from './payments.service';
 
 /** A Clock the test moves. */
 class TestClock extends Clock {
@@ -53,5 +53,15 @@ describe('PaymentsService verify rate map (M15, C21, D-123)', () => {
     const t0 = Date.UTC(2027, 2, 1);
     expect(slots.takeVerifySlot('a', t0 + 60_000)).toBe(true);
     expect(slots.takeVerifySlot('a', t0)).toBe(true);
+  });
+});
+
+describe('parseProviderReference (M15 Task 8, D-124)', () => {
+  it('reads back exactly what providerReference writes, and nothing else', () => {
+    const invoiceId = '0f8b5c2e-6a4d-4c1e-9b7a-3d2c1b0a9f8e';
+    for (const n of [1, 2, 17, 999]) expect(parseProviderReference(providerReference(invoiceId, n))).toEqual({ invoiceHex: invoiceId.replace(/-/g, ''), attempt: n });
+    for (const other of ['ext_123', 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_0', 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8_1', 'RSD_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', 'rsd_0F8B5C2E6A4D4C1E9B7A3D2C1B0A9F8E_1', 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1 ', '']) {
+      expect(parseProviderReference(other)).toBeNull();
+    }
   });
 });

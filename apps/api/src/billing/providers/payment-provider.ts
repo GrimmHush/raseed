@@ -38,7 +38,8 @@ export interface VerifyResult {
 /** M15 (C14, D-123): one provider transaction in a time window, for the reconciliation (Task 8). */
 export interface ProviderTransaction {
   reference: string;
-  status: 'SUCCESS' | 'FAILED' | 'PENDING';
+  /** REVERSED: Paystack `reversed`, a refunded payment (M15 Task 8 fix round 1). */
+  status: 'SUCCESS' | 'FAILED' | 'PENDING' | 'REVERSED';
   /** In whole shillings when the currency is KES; the provider's amount divided by 100 (it may carry cents). */
   amountKes: number;
   currency: string;

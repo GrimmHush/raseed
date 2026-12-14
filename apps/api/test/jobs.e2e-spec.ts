@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import { addDays, bilingualHeader, dayInZone, ERROR_CODES, EXAMPLE_MARKER, IMPORT_TEMPLATES, jobRunResultSchema } from '@raseed/shared';
 import * as errorReporter from '../src/common/errors/error-reporter';
 import { resetEnvCache } from '../src/config/env';
+import { providerReference } from '../src/billing/payments.service';
 import { PaystackPaymentProvider } from '../src/billing/providers/paystack.provider';
 import { PaymentProviderRegistry } from '../src/billing/providers/provider.registry';
 import { JOB_LIMITS } from '../src/jobs/jobs.controller';
@@ -385,48 +386,62 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
     it('paystack-reconcile pages the provider list (2 pages) and reports one finding per mismatch', async () => {
       const a = await company('Paystack A');
       const b = await company('Paystack B');
+      // References in Raseed's own format (providerReference), as the pay route writes them.
+      const ra = (n: number) => providerReference(a.invoiceId, n);
+      const rb = (n: number) => providerReference(b.invoiceId, n);
       // A: clean, paid-not-recorded, amount mismatch, recorded-not-paid, a failed push, an old payment, one in flight.
       for (const [ref, started] of [
-        ['rsd_a_1', ago(6 * HOUR)],
-        ['rsd_a_2', ago(6 * HOUR)],
-        ['rsd_a_3', ago(6 * HOUR)],
-        ['rsd_a_4', ago(6 * HOUR)],
-        ['rsd_a_5', ago(6 * HOUR)],
-        ['rsd_a_6', ago(47.5 * HOUR)],
-        ['rsd_a_7', ago(3 * 60_000)],
+        [ra(1), ago(6 * HOUR)],
+        [ra(2), ago(6 * HOUR)],
+        [ra(3), ago(6 * HOUR)],
+        [ra(4), ago(6 * HOUR)],
+        [ra(5), ago(6 * HOUR)],
+        [ra(6), ago(47.5 * HOUR)],
+        [ra(7), ago(3 * 60_000)],
       ] as const) {
         await attempt(a, ref, started);
       }
-      await payment(a, 'rsd_a_1', 4500, ago(5 * HOUR));
-      await payment(a, 'rsd_a_3', 4000, ago(5 * HOUR));
-      await payment(a, 'rsd_a_4', 4500, ago(5 * HOUR));
-      await payment(a, 'rsd_a_6', 4500, ago(47.4 * HOUR));
-      // B: a success recorded by a manual payment with its reference (clean), and an unapplied payment of long ago.
-      await attempt(b, 'rsd_b_1', ago(6 * HOUR));
-      await payment(b, 'rsd_b_1', 4500, ago(5 * HOUR), false);
-      const unapplied = await payment(b, 'BANK-7', 100, new Date('2026-01-05T09:00:00.000Z'), false);
-      await ctx.owner.auditLog.create({
-        data: { companyId: b.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: unapplied.id, after: { reason: 'SHORT_PAYMENT' } },
-      });
+      await payment(a, ra(1), 4500, ago(5 * HOUR));
+      await payment(a, ra(3), 4000, ago(5 * HOUR));
+      await payment(a, ra(4), 4500, ago(5 * HOUR));
+      await payment(a, ra(6), 4500, ago(47.4 * HOUR));
+      // B: a success recorded by a manual payment with its reference (clean); an unapplied payment recorded 47 h ago (a
+      // finding) and one 49 h ago (informational, fix round 1); a webhook payment that never applied and that Paystack
+      // lists as reversed (refunded: informational, not RECORDED_NOT_PAID; still UNAPPLIED while recent).
+      await attempt(b, rb(1), ago(6 * HOUR));
+      await payment(b, rb(1), 4500, ago(5 * HOUR), false);
+      const markUnapplied = (paymentId: string, at: Date) =>
+        ctx.owner.auditLog.create({ data: { companyId: b.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: paymentId, at, after: { reason: 'SHORT_PAYMENT' } } });
+      const unapplied = await payment(b, 'BANK-8', 100, ago(47 * HOUR), false);
+      await markUnapplied(unapplied.id, ago(47 * HOUR));
+      const older = await payment(b, 'BANK-7', 100, new Date('2026-01-05T09:00:00.000Z'), false);
+      await markUnapplied(older.id, ago(49 * HOUR));
+      await attempt(b, rb(2), ago(6 * HOUR));
+      const refunded = await payment(b, rb(2), 4500, ago(5 * HOUR));
+      await markUnapplied(refunded.id, ago(5 * HOUR));
+      // A success in Raseed's format that no attempt owns (UNKNOWN_REFERENCE) and one in another format (informational).
+      const unknownRef = `rsd_${randomUUID().replace(/-/g, '')}_1`;
       const before = { a: await snapshotTenant(ctx, a.id), b: await snapshotTenant(ctx, b.id), ...(await counts()) };
 
       const pages = [
         body(
           [
-            ptx('rsd_a_1', 'success', 4500, ago(5 * HOUR)),
-            ptx('rsd_a_2', 'success', 4500, ago(5 * HOUR)),
-            ptx('rsd_a_3', 'success', 4500, ago(5 * HOUR)),
-            ptx('rsd_a_5', 'failed', 4500, null),
+            ptx(ra(1), 'success', 4500, ago(5 * HOUR)),
+            ptx(ra(2), 'success', 4500, ago(5 * HOUR)),
+            ptx(ra(3), 'success', 4500, ago(5 * HOUR)),
+            ptx(ra(5), 'failed', 4500, null),
           ],
           1,
           2,
         ),
         body(
           [
-            ptx('rsd_a_7', 'success', 4500, ago(2 * 60_000)),
-            ptx('rsd_b_1', 'success', 4500, ago(5 * HOUR)),
+            ptx(ra(7), 'success', 4500, ago(2 * 60_000)),
+            ptx(rb(1), 'success', 4500, ago(5 * HOUR)),
             ptx('ext_other_1', 'success', 900, ago(3 * HOUR)),
             ptx('ext_other_2', 'abandoned', 900, null),
+            ptx(unknownRef, 'success', 900, ago(3 * HOUR)),
+            ptx(rb(2), 'reversed', 4500, ago(5 * HOUR)),
           ],
           2,
           2,
@@ -441,7 +456,7 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       }
 
       // A: PAID_NOT_RECORDED + AMOUNT_MISMATCH + RECORDED_NOT_PAID; B: UNAPPLIED; no company: UNKNOWN_REFERENCE.
-      expect(jobRunResultSchema.parse(res.body)).toEqual({ job: 'paystack-reconcile', processed: 2, findings: 5, nextCursor: null });
+      expect(jobRunResultSchema.parse(res.body)).toEqual({ job: 'paystack-reconcile', processed: 2, findings: 6, nextCursor: null });
       // Both pages, once, for the last 48 h by the app's clock, with the key.
       expect(http.calls.map((c) => c.url.searchParams.get('page'))).toEqual(['1', '2']);
       for (const { url, auth } of http.calls) {
@@ -453,26 +468,35 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
 
       const log = lines.join('\n');
       for (const expected of [
-        `company=${a.id} kind=PAID_NOT_RECORDED reference=rsd_a_2`,
-        `company=${a.id} kind=AMOUNT_MISMATCH reference=rsd_a_3`,
-        `company=${a.id} kind=RECORDED_NOT_PAID reference=rsd_a_4`,
+        `company=${a.id} kind=PAID_NOT_RECORDED reference=${ra(2)}`,
+        `company=${a.id} kind=AMOUNT_MISMATCH reference=${ra(3)}`,
+        `company=${a.id} kind=RECORDED_NOT_PAID reference=${ra(4)}`,
         `company=${b.id} kind=UNAPPLIED payment=${unapplied.id} invoice=${b.invoiceId}`,
-        'company=none kind=UNKNOWN_REFERENCE reference=ext_other_1',
+        `company=${b.id} kind=UNAPPLIED payment=${refunded.id} invoice=${b.invoiceId}`,
+        `company=none kind=UNKNOWN_REFERENCE reference=${unknownRef}`,
       ]) {
         expect(log).toContain(`paystack mismatch ${expected}`);
       }
-      expect(log.match(/paystack mismatch company=[^ ]+ kind=/g)).toHaveLength(5);
+      expect(log.match(/paystack mismatch company=[^ ]+ kind=/g)).toHaveLength(6);
+      // Informational, never counted: the 49 h old unapplied payment, the refund, the reference in another format.
+      expect(log).toContain(`paystack info company=${b.id} unapplied older than 48 h (not counted; resolve by hand): count=1 first=${older.id}`);
+      expect(log).toContain(`paystack info company=${b.id} refunded (unapplied payment reversed at Paystack; not counted) reference=${rb(2)} payment=${refunded.id}`);
+      expect(log).toContain("paystack info company=none references outside Raseed's format (not counted): count=1");
+      expect(log).not.toContain('ext_other_1');
+      expect(log).not.toContain(`payment=${older.id}`);
       // ONE event per company with findings, and one for the references nobody owns (no company).
       const events = reports.filter((r) => r.err instanceof PaystackMismatchError);
       expect(events).toHaveLength(3);
       expect(reports).toHaveLength(3);
       const eventOf = (companyId: string | undefined) => events.find((r) => r.ctx.companyId === companyId)!;
       expect((eventOf(a.id).err as Error).message).toBe(
-        `paystack mismatch company=${a.id} findings=3 ids=3 kinds=PAID_NOT_RECORDED:1,AMOUNT_MISMATCH:1,RECORDED_NOT_PAID:1 first=rsd_a_2,rsd_a_3,rsd_a_4`,
+        `paystack mismatch company=${a.id} findings=3 ids=3 kinds=PAID_NOT_RECORDED:1,AMOUNT_MISMATCH:1,RECORDED_NOT_PAID:1 first=${ra(2)},${ra(3)},${ra(4)}`,
       );
-      expect((eventOf(b.id).err as Error).message).toBe(`paystack mismatch company=${b.id} findings=1 ids=1 kinds=UNAPPLIED:1 first=${unapplied.id}`);
-      expect((eventOf(undefined).err as Error).message).toBe('paystack mismatch company=none findings=1 ids=1 kinds=UNKNOWN_REFERENCE:1 first=ext_other_1');
-      expect(eventOf(undefined).ctx).toEqual({});
+      expect((eventOf(b.id).err as Error).message).toBe(`paystack mismatch company=${b.id} findings=2 ids=2 kinds=UNAPPLIED:2 first=${unapplied.id},${refunded.id}`);
+      expect((eventOf(undefined).err as Error).message).toBe(`paystack mismatch company=none findings=1 ids=1 kinds=UNKNOWN_REFERENCE:1 first=${unknownRef}`);
+      // The global event carries the call's request id (fix round 1), and no company.
+      expect(eventOf(undefined).ctx).toEqual({ requestId: expect.any(String) });
+      expect(eventOf(a.id).ctx).toEqual({ companyId: a.id, requestId: expect.any(String) });
 
       // Alerts only: nothing written anywhere.
       expect({ a: await snapshotTenant(ctx, a.id), b: await snapshotTenant(ctx, b.id), ...(await counts()) }).toEqual(before);
@@ -496,7 +520,7 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
         paged.restore();
       }
       expect(calls).toHaveLength(2);
-      expect(calls[0]!.findings + calls[1]!.findings).toBe(5);
+      expect(calls[0]!.findings + calls[1]!.findings).toBe(6);
       expect(paged.calls.map((c) => c.url.searchParams.get('page'))).toEqual(['1', '2', '1', '2']);
       expect(reports.filter((r) => r.ctx.companyId === undefined)).toHaveLength(1);
       expect(reports).toHaveLength(3);
@@ -534,7 +558,7 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
     it('with no payment provider configured, only unapplied payments are checked (no outbound call)', async () => {
       const c = await company('No provider');
       const unapplied = await payment(c, 'BANK-2', 100, ago(HOUR), false);
-      await ctx.owner.auditLog.create({ data: { companyId: c.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: unapplied.id } });
+      await ctx.owner.auditLog.create({ data: { companyId: c.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: unapplied.id, at: ago(HOUR) } });
       const fetchSpy = jest.spyOn(globalThis, 'fetch');
       const registrySpy = jest.spyOn(ctx.app.get(PaymentProviderRegistry), 'active').mockReturnValue(null);
       try {

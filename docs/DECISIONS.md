@@ -25,16 +25,25 @@ did not apply (UNAPPLIED, refunded by hand, M6-b) stayed invisible unless someon
   reconcile heartbeat gets `/fail`: a partial list never reads as a clean run. No provider configured: no outbound call,
   only UNAPPLIED is checked (a warning line per run).
 - **Findings** (pure `comparePaystack(txs, payments, unapplied, window)`; only Paystack SUCCESS counts, so FAILED,
-  `abandoned` and PENDING are never a finding by themselves):
-  - `UNKNOWN_REFERENCE` (`runGlobal`, once per run, no company): a success whose reference is no company's attempt,
-    found with `PlatformDirectoryService.findAttemptOwners(provider, references)` (cross-tenant call 24 of 24: reference
-    to company id only).
+  `abandoned`, `reversed` (REVERSED, fix round 1) and PENDING are never a finding by themselves):
+  - `UNKNOWN_REFERENCE` (`runGlobal`, once per run, no company): a success in Raseed's own reference format
+    (`billing/payments.service.ts:parseProviderReference`, the exact shape `providerReference` writes) whose reference
+    is no company's attempt, found with `PlatformDirectoryService.findAttemptOwners(provider, references)` (cross-tenant
+    call 24 of 24: reference to company id only). A success in any other format (another integration on a shared
+    Paystack account) is one informational line per run with the count, never a finding (fix round 1 ruling).
   - `PAID_NOT_RECORDED`: a success of the company with no `payments` row for its reference (any payment: a manual one
     entered with the Paystack reference records it too).
   - `AMOUNT_MISMATCH`: the company's payments for the reference add up to another amount, or the transaction is not KES.
   - `RECORDED_NOT_PAID`: a webhook payment (the provider's id, `providerEventId` set) whose reference the list does not
-    show as a success.
-  - `UNAPPLIED`: every payment of the company with a `PAYMENT_UNAPPLIED` audit row, all time (C14), so none is missed.
+    show as a success. A payment that never applied whose transaction Paystack lists as `reversed` is a refund: one
+    informational line, not a finding (fix round 1).
+  - `UNAPPLIED`: a payment of the company with a `PAYMENT_UNAPPLIED` audit row recorded less than 48 h before the list
+    was read (`UNAPPLIED_ALERT_MS`; the audit row's `at`, written in the payment's own transaction, is when the payment
+    row was recorded, since `payments` has no `createdAt`): it alerts on about two daily runs. Every older one is one
+    informational line per company and run (count and the first 10 payment ids), not counted and no Sentry event (fix
+    round 1 ruling: `PAYMENT_UNAPPLIED` rows are append-only and nothing marks one resolved, so counting them for ever
+    would keep the heartbeat failed and hide new findings and outages). A resolve action
+    (`PAYMENT_UNAPPLIED_RESOLVED`) is an M16 follow-up.
 - **The window's edges.** Paystack may date a list entry by when it was created or when it was paid. RECORDED_NOT_PAID
   is judged only for a payment paid at least 1 h after the window opens (`PAYSTACK_EDGE_MS`) AND whose attempt (written
   just before the provider call: Paystack's created date, near enough) was created at least 1 h after it, so the
@@ -46,15 +55,22 @@ did not apply (UNAPPLIED, refunded by hand, M6-b) stayed invisible unless someon
   its payments for those plus its webhook payments in the judged span, the attempts' dates, and its unapplied payments.
 - **Alerts only, never a write** (as C7): per finding a log line `paystack mismatch company=<id|none> kind=<KIND>
   reference=… payment=… invoice=…` (at most 200 per company per run) and ONE `PaystackMismatchError` Sentry event per
-  company per run (and one for the run's unknown references, with no company): counts by kind and the first 10 ids or
-  references, never an amount. Sent from `afterCommit`. The caps are shared with the ledger job
+  company per run (and one for the run's unknown references, with no company and the call's request id): counts by
+  kind and the first 10 ids or references, never an amount. A reference is written only when it matches
+  `^[A-Za-z0-9._=-]{1,100}$`, else as `<invalid len=N>` (`loggableReference`). Informational lines are
+  `paystack info company=… …` at info level.
+- **The list (fix round 1).** One list entry that does not parse (a reference over 100 characters, say) is skipped and
+  counted in a warning rather than failing the page; an unreadable page or `meta`, and an empty page before
+  `meta.pageCount` (only page 1 with `meta.total` 0, or a page at or past `pageCount`, ends the list empty), stay 503. Sent from `afterCommit`. The caps are shared with the ledger job
   (`jobs/finding-summary.ts:summarizeFindings`; `summarizeMismatches` now delegates to it, unchanged output).
 - **Fake provider.** `FakePaymentProvider.listTransactions` lists the paid webhooks the process parsed (process memory,
   like its method map), so a development run does not read every fake payment as RECORDED_NOT_PAID.
 
 **Consequences.**
-- An unapplied payment is a finding on every daily run until the money is refunded and someone accepts the alert: the
-  reconcile heartbeat stays `/fail` meanwhile (C14 asked for every one, all time). There is no "resolved" mark.
+- An unapplied payment alerts (heartbeat `/fail`, Sentry) for its first 48 h only; after that it is visible in the
+  daily informational log line and the platform console, until refunded or applied by hand. Marking one resolved is an
+  M16 follow-up.
+- A success in another reference format is never alerted (only counted in a log line).
 - A payment whose checkout was opened more than 47 h before it was paid is never judged for RECORDED_NOT_PAID.
 - The audit's "platform audit row" per mismatch is not written: the brief says alerts never write. Sentry and the log
   are the record.

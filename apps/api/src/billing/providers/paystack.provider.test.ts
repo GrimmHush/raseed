@@ -280,6 +280,8 @@ describe('PaystackPaymentProvider.verifyTransaction (M15, C21, P-d, D-123)', () 
       ['pending', 'PENDING'],
       ['processing', 'PENDING'],
       ['queued', 'PENDING'],
+      // A refund is no failed push (Task 8 fix round 1): verify still reads it PENDING.
+      ['reversed', 'PENDING'],
     ];
     for (const [status, expected] of cases) {
       const http = fakeFetch(200, withStatus(status, 'Some text'));
@@ -359,9 +361,43 @@ describe('PaystackPaymentProvider.listTransactions (M15, C14, D-123)', () => {
       expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
       expect(http.calls).toHaveLength(1);
     }
-    // An empty page needs no meta: it is the end.
+    // An empty page without a readable meta is unreadable too (Task 8 fix round 1): it may not be the end.
     const empty = fakeFetch(200, { status: true, data: [] });
-    expect(await new PaystackPaymentProvider(SECRET, { fetch: empty.fn }).listTransactions(from, to)).toEqual([]);
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: empty.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('an empty page before the last is PAYMENT_PROVIDER_UNAVAILABLE; page 1 empty with total 0 is an empty list (Task 8 fix round 1)', async () => {
+    const entry = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', amount: 100 };
+    const pages: PaystackFetch = async (url) => {
+      const page = Number(new URL(String(url)).searchParams.get('page'));
+      return new Response(JSON.stringify({ status: true, data: page === 2 ? [] : [entry], meta: { total: 201, page, pageCount: 3 } }), { status: 200 });
+    };
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: pages }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    // Empty at or past pageCount ends the list; page 1 empty with total 0 too, whatever pageCount says.
+    const lastEmpty: PaystackFetch = async (url) => {
+      const page = Number(new URL(String(url)).searchParams.get('page'));
+      return new Response(JSON.stringify({ status: true, data: page === 2 ? [] : [entry], meta: { total: 1, page, pageCount: 2 } }), { status: 200 });
+    };
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: lastEmpty }).listTransactions(from, to)).toHaveLength(1);
+    const none = fakeFetch(200, { status: true, data: [], meta: { total: 0, page: 1, pageCount: 1 } });
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: none.fn }).listTransactions(from, to)).toEqual([]);
+    const notTotalZero = fakeFetch(200, { status: true, data: [], meta: { total: 5, page: 1, pageCount: 2 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: notTotalZero.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('an entry that does not parse is skipped and counted, not a 503; reversed maps to REVERSED (Task 8 fix round 1)', async () => {
+    const good = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', amount: 450_000 };
+    const refunded = { status: 'reversed', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2', amount: 450_000 };
+    const odd = [{ status: 'success', reference: 'x'.repeat(101), amount: 100 }, { status: 'success', amount: 100 }, 'junk'];
+    const http = fakeFetch(200, { status: true, data: [good, ...odd, refunded], meta: { total: 5, page: 1, pageCount: 1 } });
+    const provider = new PaystackPaymentProvider(SECRET, { fetch: http.fn });
+    const warn = jest.spyOn((provider as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn').mockImplementation(() => undefined);
+    const txs = await provider.listTransactions(from, to);
+    expect(txs.map((t) => [t.reference, t.status])).toEqual([
+      [good.reference, 'SUCCESS'],
+      [refunded.reference, 'REVERSED'],
+    ]);
+    expect(warn).toHaveBeenCalledWith('paystack list page 1: skipped 3 unreadable entries');
   });
 
   it('stops after 50 pages with PAYMENT_PROVIDER_UNAVAILABLE rather than loop', async () => {

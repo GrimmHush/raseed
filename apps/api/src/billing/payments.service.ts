@@ -33,6 +33,15 @@ export function providerReference(invoiceId: string, attempt: number): string {
   return `rsd_${invoiceId.replace(/-/g, '')}_${attempt}`;
 }
 
+/** `providerReference`'s exact shape: the invoice uuid's 32 lower-case hex digits and an attempt number from 1. */
+const PROVIDER_REFERENCE = /^rsd_([0-9a-f]{32})_([1-9][0-9]{0,8})$/;
+
+/** The parts of a reference `providerReference` wrote; null for any other string (M15 Task 8, D-124). */
+export function parseProviderReference(reference: string): { invoiceHex: string; attempt: number } | null {
+  const match = PROVIDER_REFERENCE.exec(reference);
+  return match ? { invoiceHex: match[1]!, attempt: Number(match[2]) } : null;
+}
+
 /** C21 (D-123): an MPESA attempt is first verified with the provider once it is this old (the push takes a moment). */
 export const VERIFY_AFTER_MS = 15_000;
 /** C21: at most one provider verify call per attempt per this many milliseconds, whatever the number of pollers. */

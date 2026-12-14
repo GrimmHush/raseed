@@ -12,7 +12,12 @@ export interface JobRunner {
   readonly name: JobName;
   prepare?(): Promise<JobCallState>;
   runCompany(companyId: string, state: JobCallState): Promise<JobCompanyResult>;
-  runGlobal?(state: JobCallState): Promise<{ findings: number }>;
+  runGlobal?(state: JobCallState, ctx: JobRunContext): Promise<{ findings: number }>;
+}
+
+/** What `runGlobal` knows of the HTTP call (it runs outside any tenant context, so `currentTenant()` has nothing). */
+export interface JobRunContext {
+  requestId?: string;
 }
 
 /**

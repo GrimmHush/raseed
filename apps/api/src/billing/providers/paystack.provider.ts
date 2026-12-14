@@ -86,28 +86,31 @@ const transactionSchema = z.object({
   // Read leniently: a list must not fail on one odd date (an unreadable one is null).
   paid_at: z.string().nullish(),
 });
-const listMetaSchema = z.object({ pageCount: z.number().int().nonnegative() }).passthrough();
+const listMetaSchema = z.object({ pageCount: z.number().int().nonnegative(), total: z.number().int().nonnegative().optional() }).passthrough();
 /** perPage for the list call; and a stop, so a provider that keeps answering pages cannot loop the job forever. */
 const LIST_PER_PAGE = 100;
 const LIST_MAX_PAGES = 50;
 
 /**
  * Paystack's transaction status for a list (the reconcile job reads old rows): failed and abandoned ended unpaid;
- * success; anything else pending.
+ * success; reversed (refunded, M15 Task 8 fix round 1); anything else pending.
  */
 function transactionStatus(status: string): ProviderTransaction['status'] {
   if (status === 'success') return 'SUCCESS';
   if (status === 'failed' || status === 'abandoned') return 'FAILED';
+  if (status === 'reversed') return 'REVERSED';
   return 'PENDING';
 }
 
 /**
  * The same for verify (fix round 1): `abandoned` stays ABANDONED, since an M-Pesa push may still be on the phone; the
- * caller counts it as failed only past the approval window.
+ * caller counts it as failed only past the approval window. `reversed` reads PENDING there, as before: a refund is not
+ * a failed push, and only the webhook pays.
  */
 function verifyStatus(status: string): VerifyResult['status'] {
   if (status === 'abandoned') return 'ABANDONED';
-  return transactionStatus(status);
+  const mapped = transactionStatus(status);
+  return mapped === 'REVERSED' ? 'PENDING' : mapped;
 }
 
 /**
@@ -215,10 +218,12 @@ export class PaystackPaymentProvider implements PaymentProvider {
   }
 
   /**
-   * M15 (C14): `GET /transaction?from&to&perPage=100&page=n`, every page (stops at `meta.pageCount`, an empty page or
-   * 50 pages). Any refusal or failure is 503 PAYMENT_PROVIDER_UNAVAILABLE: a partial list must never read as complete.
-   * So is an unreadable `meta` on a non-empty page (fix round 1): without pageCount there is no telling whether more
-   * pages follow.
+   * M15 (C14): `GET /transaction?from&to&perPage=100&page=n`, every page (stops at `meta.pageCount`, or 50 pages). Any
+   * refusal or failure is 503 PAYMENT_PROVIDER_UNAVAILABLE: a partial list must never read as complete. So is an
+   * unreadable `meta` (without pageCount there is no telling whether more pages follow), and an empty page before the
+   * last (Task 8 fix round 1: only page 1 with `meta.total` 0, or a page at or past `pageCount`, ends the list empty).
+   * One entry that does not parse (a reference over 100 characters, say) is skipped and counted in a warning, not a 503:
+   * a single odd transaction of another integration must not fail every daily run. An entry this app wrote always parses.
    */
   async listTransactions(from: Date, to: Date): Promise<ProviderTransaction[]> {
     const out: ProviderTransaction[] = [];
@@ -232,9 +237,22 @@ export class PaystackPaymentProvider implements PaymentProvider {
         if (error instanceof DomainException && error.code === ERROR_CODES.PAYMENT_REQUEST_DECLINED) throw this.unavailable('/transaction', `list page ${page}`, 'refused');
         throw error;
       }
-      const rows = z.array(transactionSchema).safeParse(envelope.data);
-      if (!rows.success) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable list');
-      for (const tx of rows.data) {
+      const entries = z.array(z.unknown()).safeParse(envelope.data);
+      if (!entries.success) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable list');
+      const meta = listMetaSchema.safeParse(envelope.meta);
+      if (!meta.success) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable meta');
+      if (entries.data.length === 0) {
+        if (page >= meta.data.pageCount || (page === 1 && meta.data.total === 0)) return out;
+        throw this.unavailable('/transaction', `list page ${page}`, `empty page of ${meta.data.pageCount}`);
+      }
+      let skipped = 0;
+      for (const entry of entries.data) {
+        const parsed = transactionSchema.safeParse(entry);
+        if (!parsed.success) {
+          skipped += 1;
+          continue;
+        }
+        const tx = parsed.data;
         out.push({
           reference: tx.reference,
           status: transactionStatus(tx.status),
@@ -244,9 +262,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
           reason: outcomeReason(tx.gateway_response),
         });
       }
-      if (rows.data.length === 0) return out;
-      const meta = listMetaSchema.safeParse(envelope.meta);
-      if (!meta.success) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable meta');
+      if (skipped > 0) this.logger.warn(`paystack list page ${page}: skipped ${skipped} unreadable entries`);
       if (page >= meta.data.pageCount) return out;
     }
     throw this.unavailable('/transaction', 'list', `more than ${LIST_MAX_PAGES} pages`);
