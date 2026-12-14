@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { replay, type ReplayResult, type ValuedMovement } from '../valuation/replay';
 import { ledgerKey, toEngine, ValuationService, type LedgerKey, type LedgerRow } from '../valuation/valuation.service';
+import { summarizeFindings } from './finding-summary';
 import type { JobCompanyResult, JobRunner } from './job-runner';
 
 /** A stored decimal as Prisma returns it (a Prisma Decimal), or as a test writes it. */
@@ -152,10 +153,8 @@ export class LedgerMismatchError extends Error {
 export type LedgerFinding = LedgerMismatch & LedgerKey;
 type Finding = LedgerFinding;
 
-/** Mismatch log lines per company per run; past it one line says how many more there were (`findings` stays exact). */
-export const LOG_LINE_CAP = 200;
-/** Ledgers named in the company's Sentry event. */
-export const EVENT_LEDGER_CAP = 10;
+/** Mismatch log lines per company per run, and ledgers named in its Sentry event: the shared caps (finding-summary.ts). */
+export { LOG_LINE_CAP, EVENT_ITEM_CAP as EVENT_LEDGER_CAP } from './finding-summary';
 /** Items re-checked under their locks per company per run; items past it are reported from the unlocked scan. */
 export const RECHECK_ITEM_CAP = 50;
 /** How long the re-check waits for one batch of item locks before leaving those items for the next run. */
@@ -171,20 +170,13 @@ const mismatchLine = (companyId: string, f: Finding): string =>
  * and the message of the one Sentry event (null when there is nothing to report).
  */
 export function summarizeMismatches(companyId: string, findings: readonly Finding[]): { lines: string[]; event: string | null } {
-  if (findings.length === 0) return { lines: [], event: null };
-  const lines = findings.slice(0, LOG_LINE_CAP).map((f) => mismatchLine(companyId, f));
-  if (findings.length > LOG_LINE_CAP) {
-    lines.push(`reconcile mismatch company=${companyId}: ${findings.length - LOG_LINE_CAP} more not logged (${findings.length} in all)`);
-  }
-  const byField = new Map<string, number>();
-  for (const f of findings) byField.set(f.field, (byField.get(f.field) ?? 0) + 1);
-  const ledgers = [...new Set(findings.map((f) => ledgerKey(f)))];
-  const named = ledgers.slice(0, EVENT_LEDGER_CAP).join(',') + (ledgers.length > EVENT_LEDGER_CAP ? ` (+${ledgers.length - EVENT_LEDGER_CAP} more)` : '');
-  const fields = [...byField].map(([field, n]) => `${field}:${n}`).join(',');
-  return {
-    lines,
-    event: `ledger mismatch company=${companyId} findings=${findings.length} ledgers=${ledgers.length} fields=${fields} first=${named}`,
-  };
+  return summarizeFindings(findings, {
+    line: (f) => mismatchLine(companyId, f),
+    more: (notLogged, total) => `reconcile mismatch company=${companyId}: ${notLogged} more not logged (${total} in all)`,
+    countBy: (f) => f.field,
+    item: (f) => ledgerKey(f),
+    event: ({ findings: n, items, counts, first }) => `ledger mismatch company=${companyId} findings=${n} ledgers=${items} fields=${counts} first=${first}`,
+  });
 }
 
 /** Postgres 55P03 (lock_not_available: `lock_timeout` expired), as Prisma reports a failed raw query. */

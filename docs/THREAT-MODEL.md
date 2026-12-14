@@ -538,8 +538,9 @@ integrity alerts themselves (a reconciliation that is silenced or faked hides dr
 (`docker/ops/backup.sh` `run_jobs`) over Railway's private network at `http://api.railway.internal:3000`. The public
 web service never forwards it: `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with a plain 404 before
 `/api/*` is proxied (checked against Caddy 2.11.9 in M15 Task 6, case and `..` variants included). The API has no
-public domain of its own (`docs/DEPLOY-RAILWAY.md`). No outbound call is made by this route in Task 6 (Task 8's
-`paystack-reconcile` adds one and updates this section).
+public domain of its own (`docs/DEPLOY-RAILWAY.md`). `paystack-reconcile` (Task 8, D-124) makes the route's one
+outbound call: `GET https://api.paystack.co/transaction?from&to&perPage=100&page=n` with the API's own Paystack secret,
+from the API (the cron never holds the key).
 
 **Threats.**
 
@@ -552,6 +553,8 @@ public domain of its own (`docs/DEPLOY-RAILWAY.md`). No outbound call is made by
 | T | A reconciliation "repairs" a ledger and destroys the evidence of what went wrong. |
 | D | The route is called in a loop, or one company's run holds a connection or locks for too long. |
 | R | A finding cannot be traced to the company and ledger it is about. |
+| T/D | Paystack's list is unreachable, partial or forged in transit, so money taken reads as reconciled (or a flood of false findings). |
+| I | The list's contents (another integration's references, amounts) leak into logs or Sentry, or one company's payments into another's findings. |
 
 **Controls.**
 - **The token, and nothing else.** `jobs/jobs-token.guard.ts:JobsTokenGuard`: `JOBS_TOKEN` unset → 404 `NOT_FOUND`
@@ -569,7 +572,7 @@ public domain of its own (`docs/DEPLOY-RAILWAY.md`). No outbound call is made by
 - **Tenancy.** Each company runs in its own `runInTenant(systemTenantContext(companyId, requestId))` (60 s
   transaction, `JOB_COMPANY_TIMEOUT_MS`), as `raseed_app` under RLS, the webhook's pattern (section 3). The only
   cross-tenant read is the company id list, `platform/platform-directory.service.ts:listCompanyIdsAfter` (cross-tenant
-  call 23 of 23: ids only, keyset by id). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
+  call 23 of 24: ids only, keyset by id; call 24 is the Paystack job's reference owners, below). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
 - **Alert, never fix (C7).** `jobs/ledger-reconcile.ts:LedgerReconcileJob` reads through `ValuationService.readLedgers`
   and the pure `replay`, never `recompute`; a mismatch is a log line naming company, project, item and field plus a
   `LedgerMismatchError` Sentry event per company per run (ids and counts only; at most 200 log lines), sent after the
@@ -581,6 +584,17 @@ public domain of its own (`docs/DEPLOY-RAILWAY.md`). No outbound call is made by
   most 200 calls per job with a 120 s timeout each, stops a job whose cursor does not advance, and starts no call
   after the step's 45-minute deadline. `@SkipThrottle` for the
   tenant buckets (no tenant is charged for the cron's work); the token is the limit.
+- **The Paystack list (Task 8, D-124).** `jobs/paystack-reconcile.ts:PaystackReconcileJob.prepare` reads it once per
+  call through `PaystackPaymentProvider.listTransactions` over HTTPS to the fixed base URL (10 s timeout per page, at
+  most 50 pages, bearer key never logged). Any failure on any page (transport, timeout, 5xx, 429, a refused key, an
+  unreadable body or `meta`) is 503 `PAYMENT_PROVIDER_UNAVAILABLE` out of the whole call before a company runs, so the
+  cron's reconcile heartbeat gets `/fail`; a partial list is never compared (`apps/api/test/jobs.e2e-spec.ts` "a
+  provider outage makes the job call 503 and the cron pings /fail"; `scripts/ops-job-test.sh` step 8
+  `jobs-paystackdown`). The comparison only alerts; it never pays, voids or writes (the e2e snapshots both companies,
+  `payment_events` and `platform_audit_logs`). Which company a reference belongs to is read under RLS in that company's
+  transaction; the one cross-tenant read is `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 24:
+  reference to company id, nothing else), used only to tell references no company owns (`UNKNOWN_REFERENCE`, reported
+  with no company). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).

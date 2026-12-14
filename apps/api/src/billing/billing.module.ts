@@ -18,6 +18,7 @@ import { SubscriptionService } from './subscription.service';
   imports: [EntitlementsModule, PlatformDirectoryModule],
   controllers: [BillingController, PaymentWebhookController],
   providers: [SubscriptionService, PlanPricesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly],
-  exports: [SubscriptionService, BillingService, PlanPricesService],
+  // PaymentProviderRegistry: the one provider instance, also read by the Paystack reconciliation (JobsModule, D-124).
+  exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry],
 })
 export class BillingModule {}

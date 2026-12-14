@@ -5,8 +5,11 @@ import ExcelJS from 'exceljs';
 import { addDays, bilingualHeader, dayInZone, ERROR_CODES, EXAMPLE_MARKER, IMPORT_TEMPLATES, jobRunResultSchema } from '@raseed/shared';
 import * as errorReporter from '../src/common/errors/error-reporter';
 import { resetEnvCache } from '../src/config/env';
+import { PaystackPaymentProvider } from '../src/billing/providers/paystack.provider';
+import { PaymentProviderRegistry } from '../src/billing/providers/provider.registry';
 import { JOB_LIMITS } from '../src/jobs/jobs.controller';
 import { LedgerMismatchError, LedgerReconcileJob } from '../src/jobs/ledger-reconcile';
+import { PaystackMismatchError } from '../src/jobs/paystack-reconcile';
 import { ValuationService } from '../src/valuation/valuation.service';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helpers/tenancy-fixtures';
@@ -120,7 +123,6 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       expect((await job('drop-tables').expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect((await job('ledger-reconcile', { cursor: 'x', companyId: randomUUID() }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect((await job('ledger-reconcile', { cursor: 'not-a-uuid' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
-      expect((await job('paystack-reconcile').expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
       expect((await job('billing-sweep').expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
     });
   });
@@ -302,6 +304,224 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       lines.length = 0;
       expect((await runAll())[0]!.findings).toBe(1);
     }, 30_000);
+  });
+
+  describe('paystack-reconcile (C14, D-124)', () => {
+    const SECRET = 'sk_test_jobs_paystack_0123456789abcdef';
+    const T0 = new Date('2027-03-03T00:00:00.000Z');
+    const ago = (ms: number) => new Date(T0.getTime() - ms);
+    const HOUR = 3_600_000;
+    const body = (data: unknown[], page: number, pageCount: number) => ({
+      status: true,
+      message: 'Transactions retrieved',
+      data,
+      meta: { total: 7, skipped: (page - 1) * 100, perPage: 100, page, pageCount },
+    });
+    const ptx = (reference: string, status: string, amountKes: number, paidAt: Date | null) => ({
+      id: 1,
+      status,
+      reference,
+      amount: amountKes * 100,
+      currency: 'KES',
+      gateway_response: status === 'success' ? 'Approved' : 'Declined',
+      paid_at: paidAt?.toISOString() ?? null,
+    });
+    const json = (status: number, payload: unknown) => new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+
+    /** The configured provider becomes a real Paystack adapter over global fetch, which `answer` replaces. */
+    function paystack(answer: (url: URL) => Response) {
+      const calls: { url: URL; auth: string | undefined }[] = [];
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = new URL(String(input));
+        calls.push({ url, auth: (init?.headers as Record<string, string> | undefined)?.Authorization ?? (init?.headers as Record<string, string> | undefined)?.authorization });
+        return answer(url);
+      });
+      const registrySpy = jest.spyOn(ctx.app.get(PaymentProviderRegistry), 'active').mockReturnValue(new PaystackPaymentProvider(SECRET));
+      return {
+        calls,
+        restore: () => {
+          fetchSpy.mockRestore();
+          registrySpy.mockRestore();
+        },
+      };
+    }
+
+    let number = 0;
+    async function company(name: string) {
+      const id = randomUUID();
+      await ctx.owner.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt") VALUES (${id}::uuid, ${name}, 'en', now(), now())`;
+      const invoice = await ctx.owner.invoice.create({
+        data: { companyId: id, number: ++number, kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 4500, effect: {}, description: 'test' },
+      });
+      return { id, invoiceId: invoice.id };
+    }
+    async function attempt(c: { id: string; invoiceId: string }, providerRef: string, createdAt: Date) {
+      await ctx.owner.paymentAttempt.create({ data: { companyId: c.id, invoiceId: c.invoiceId, provider: 'paystack', providerRef, method: 'MPESA', createdAt } });
+    }
+    async function payment(c: { id: string; invoiceId: string }, providerRef: string, amountKes: number, paidAt: Date, webhook = true) {
+      return ctx.owner.payment.create({
+        data: {
+          companyId: c.id,
+          invoiceId: c.invoiceId,
+          amountKes,
+          method: webhook ? 'MPESA' : 'BANK_TRANSFER',
+          provider: webhook ? 'paystack' : null,
+          providerRef,
+          providerEventId: webhook ? `charge.success:1:${providerRef}` : null,
+          paidAt,
+        },
+      });
+    }
+    const counts = async () => ({
+      events: await ctx.owner.paymentEvent.count(),
+      platformAudit: await ctx.owner.platformAuditLog.count(),
+    });
+
+    beforeEach(() => {
+      number = 0;
+      ctx.clock.set(T0);
+    });
+
+    it('paystack-reconcile pages the provider list (2 pages) and reports one finding per mismatch', async () => {
+      const a = await company('Paystack A');
+      const b = await company('Paystack B');
+      // A: clean, paid-not-recorded, amount mismatch, recorded-not-paid, a failed push, an old payment, one in flight.
+      for (const [ref, started] of [
+        ['rsd_a_1', ago(6 * HOUR)],
+        ['rsd_a_2', ago(6 * HOUR)],
+        ['rsd_a_3', ago(6 * HOUR)],
+        ['rsd_a_4', ago(6 * HOUR)],
+        ['rsd_a_5', ago(6 * HOUR)],
+        ['rsd_a_6', ago(47.5 * HOUR)],
+        ['rsd_a_7', ago(3 * 60_000)],
+      ] as const) {
+        await attempt(a, ref, started);
+      }
+      await payment(a, 'rsd_a_1', 4500, ago(5 * HOUR));
+      await payment(a, 'rsd_a_3', 4000, ago(5 * HOUR));
+      await payment(a, 'rsd_a_4', 4500, ago(5 * HOUR));
+      await payment(a, 'rsd_a_6', 4500, ago(47.4 * HOUR));
+      // B: a success recorded by a manual payment with its reference (clean), and an unapplied payment of long ago.
+      await attempt(b, 'rsd_b_1', ago(6 * HOUR));
+      await payment(b, 'rsd_b_1', 4500, ago(5 * HOUR), false);
+      const unapplied = await payment(b, 'BANK-7', 100, new Date('2026-01-05T09:00:00.000Z'), false);
+      await ctx.owner.auditLog.create({
+        data: { companyId: b.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: unapplied.id, after: { reason: 'SHORT_PAYMENT' } },
+      });
+      const before = { a: await snapshotTenant(ctx, a.id), b: await snapshotTenant(ctx, b.id), ...(await counts()) };
+
+      const pages = [
+        body(
+          [
+            ptx('rsd_a_1', 'success', 4500, ago(5 * HOUR)),
+            ptx('rsd_a_2', 'success', 4500, ago(5 * HOUR)),
+            ptx('rsd_a_3', 'success', 4500, ago(5 * HOUR)),
+            ptx('rsd_a_5', 'failed', 4500, null),
+          ],
+          1,
+          2,
+        ),
+        body(
+          [
+            ptx('rsd_a_7', 'success', 4500, ago(2 * 60_000)),
+            ptx('rsd_b_1', 'success', 4500, ago(5 * HOUR)),
+            ptx('ext_other_1', 'success', 900, ago(3 * HOUR)),
+            ptx('ext_other_2', 'abandoned', 900, null),
+          ],
+          2,
+          2,
+        ),
+      ];
+      const http = paystack((url) => json(200, pages[Number(url.searchParams.get('page')) - 1]));
+      let res;
+      try {
+        res = await job('paystack-reconcile').expect(200);
+      } finally {
+        http.restore();
+      }
+
+      // A: PAID_NOT_RECORDED + AMOUNT_MISMATCH + RECORDED_NOT_PAID; B: UNAPPLIED; no company: UNKNOWN_REFERENCE.
+      expect(jobRunResultSchema.parse(res.body)).toEqual({ job: 'paystack-reconcile', processed: 2, findings: 5, nextCursor: null });
+      // Both pages, once, for the last 48 h by the app's clock, with the key.
+      expect(http.calls.map((c) => c.url.searchParams.get('page'))).toEqual(['1', '2']);
+      for (const { url, auth } of http.calls) {
+        expect(url.origin + url.pathname).toBe('https://api.paystack.co/transaction');
+        expect(url.searchParams.get('from')).toBe(ago(48 * HOUR).toISOString());
+        expect(url.searchParams.get('to')).toBe(T0.toISOString());
+        expect(auth).toBe(`Bearer ${SECRET}`);
+      }
+
+      const log = lines.join('\n');
+      for (const expected of [
+        `company=${a.id} kind=PAID_NOT_RECORDED reference=rsd_a_2`,
+        `company=${a.id} kind=AMOUNT_MISMATCH reference=rsd_a_3`,
+        `company=${a.id} kind=RECORDED_NOT_PAID reference=rsd_a_4`,
+        `company=${b.id} kind=UNAPPLIED payment=${unapplied.id} invoice=${b.invoiceId}`,
+        'company=none kind=UNKNOWN_REFERENCE reference=ext_other_1',
+      ]) {
+        expect(log).toContain(`paystack mismatch ${expected}`);
+      }
+      expect(log.match(/paystack mismatch company=[^ ]+ kind=/g)).toHaveLength(5);
+      // ONE event per company with findings, and one for the references nobody owns (no company).
+      const events = reports.filter((r) => r.err instanceof PaystackMismatchError);
+      expect(events).toHaveLength(3);
+      expect(reports).toHaveLength(3);
+      const eventOf = (companyId: string | undefined) => events.find((r) => r.ctx.companyId === companyId)!;
+      expect((eventOf(a.id).err as Error).message).toBe(
+        `paystack mismatch company=${a.id} findings=3 ids=3 kinds=PAID_NOT_RECORDED:1,AMOUNT_MISMATCH:1,RECORDED_NOT_PAID:1 first=rsd_a_2,rsd_a_3,rsd_a_4`,
+      );
+      expect((eventOf(b.id).err as Error).message).toBe(`paystack mismatch company=${b.id} findings=1 ids=1 kinds=UNAPPLIED:1 first=${unapplied.id}`);
+      expect((eventOf(undefined).err as Error).message).toBe('paystack mismatch company=none findings=1 ids=1 kinds=UNKNOWN_REFERENCE:1 first=ext_other_1');
+      expect(eventOf(undefined).ctx).toEqual({});
+
+      // Alerts only: nothing written anywhere.
+      expect({ a: await snapshotTenant(ctx, a.id), b: await snapshotTenant(ctx, b.id), ...(await counts()) }).toEqual(before);
+    });
+
+    it('a provider outage makes the job call 503 and the cron pings /fail', async () => {
+      const c = await company('Paystack down');
+      const unapplied = await payment(c, 'BANK-1', 100, ago(HOUR), false);
+      await ctx.owner.auditLog.create({ data: { companyId: c.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: unapplied.id } });
+
+      // Down on the first page, and down on the second page after a good first one: a partial list is never a run.
+      const answers: ((url: URL) => Response)[] = [
+        () => json(500, { status: false, message: 'Server error' }),
+        (url) =>
+          url.searchParams.get('page') === '1'
+            ? json(200, body([ptx('ext_1', 'success', 900, ago(HOUR))], 1, 2))
+            : json(502, { status: false, message: 'Bad gateway' }),
+      ];
+      for (const answer of answers) {
+        const http = paystack(answer);
+        try {
+          const res = await job('paystack-reconcile').expect(503);
+          expect(res.body.code).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+        } finally {
+          http.restore();
+        }
+      }
+      // No company ran and nothing was reported as a finding (the unapplied payment is found on the next good run).
+      expect(lines.join('\n')).not.toContain('paystack mismatch');
+      expect(reports.filter((r) => r.err instanceof PaystackMismatchError)).toEqual([]);
+      // docker/ops/backup.sh calls the route with `curl -f`: a 503 is a failed call, so the reconcile heartbeat gets
+      // /fail (scripts/ops-job-test.sh "jobs-paystackdown").
+    });
+
+    it('with no payment provider configured, only unapplied payments are checked (no outbound call)', async () => {
+      const c = await company('No provider');
+      const unapplied = await payment(c, 'BANK-2', 100, ago(HOUR), false);
+      await ctx.owner.auditLog.create({ data: { companyId: c.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: unapplied.id } });
+      const fetchSpy = jest.spyOn(globalThis, 'fetch');
+      const registrySpy = jest.spyOn(ctx.app.get(PaymentProviderRegistry), 'active').mockReturnValue(null);
+      try {
+        expect((await job('paystack-reconcile').expect(200)).body).toEqual({ job: 'paystack-reconcile', processed: 1, findings: 1, nextCursor: null });
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+        registrySpy.mockRestore();
+      }
+      expect(lines.join('\n')).toContain(`paystack mismatch company=${c.id} kind=UNAPPLIED payment=${unapplied.id}`);
+    });
   });
 
   it('pages companies with nextCursor and skips JOBS_SKIP_COMPANY_IDS', async () => {

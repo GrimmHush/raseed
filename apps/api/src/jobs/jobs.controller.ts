@@ -68,7 +68,7 @@ export class JobsController {
     @Req() req: Request,
   ): Promise<JobRunResult> {
     const runner = this.runners.find((r) => r.name === job);
-    // Named but not built yet (paystack-reconcile is Task 8's, billing-sweep Task 9's).
+    // Named but not built yet (billing-sweep is Task 9's).
     if (!runner) throw DomainException.notFound('job');
     const cursor = companyCursor.parse(body).cursor ?? null;
     const requestId = req.requestId;

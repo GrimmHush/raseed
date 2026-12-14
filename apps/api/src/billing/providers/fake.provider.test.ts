@@ -96,4 +96,16 @@ describe('FakePaymentProvider verify and list (M15, D-123)', () => {
     expect(await p.verifyTransaction('rsd_x_2')).toEqual({ status: 'PENDING', reason: null });
     expect(await p.listTransactions(new Date(0), new Date())).toEqual([]);
   });
+
+  it('lists the paid webhooks it parsed, by paid date in [from, to]; an unpaid one is never listed (D-124)', async () => {
+    const p = fake();
+    p.parseWebhook(Buffer.from(body), { 'x-fake-signature': sig(body) });
+    const unpaid = JSON.stringify({ ...JSON.parse(body), id: 'evt-2', reference: 'rsd_x_2', status: 'failed' });
+    p.parseWebhook(Buffer.from(unpaid), { 'x-fake-signature': sig(unpaid) });
+    const paidAt = new Date('2027-03-01T08:00:00.000Z');
+    const listed = { reference: 'rsd_x_1', status: 'SUCCESS', amountKes: 10_000, currency: 'KES', paidAt, reason: null };
+    expect(await p.listTransactions(paidAt, paidAt)).toEqual([listed]);
+    expect(await p.listTransactions(new Date(paidAt.getTime() + 1), new Date(paidAt.getTime() + 60_000))).toEqual([]);
+    expect(await p.listTransactions(new Date(0), new Date(paidAt.getTime() - 1))).toEqual([]);
+  });
 });

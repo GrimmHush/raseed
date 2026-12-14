@@ -196,6 +196,16 @@ finding: a ledger lock was busy, and the next run checks it again. Nothing is fi
 stored balance or cost disagrees with the replayed ledger, so find the cause (a hand edit, a bug) before anything is
 rewritten; the replay is the truth, and the next movement on that ledger rewrites its balance from it.
 
+`paystack-reconcile` (00 UTC run, D-124) compares Paystack's last 48 h with the payments: ONE `PaystackMismatchError`
+event per company (counts by kind, the first 10 references or payment ids) and log lines `paystack mismatch
+company=… kind=…`. Kinds: `PAID_NOT_RECORDED` (Paystack took the money, no payment row: replay the webhook from the
+Paystack dashboard, `docs/runbooks/payment-outage.md`, or record it manually), `AMOUNT_MISMATCH`, `RECORDED_NOT_PAID`
+(a webhook payment Paystack does not list as paid: check the transaction in the dashboard before anything else),
+`UNAPPLIED` (a payment that did not apply: refund or apply it by hand; it is listed on every run until then), and
+`UNKNOWN_REFERENCE` (`company=none`: a success no attempt owns, e.g. another integration on the same Paystack
+account). A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
+was compared; the next 00 UTC run tries again. Nothing is fixed automatically.
+
 ### Synthetic service
 
 Variables: `SYNTHETIC_BASE_URL` (`https://raseedstock.com`), `SYNTHETIC_EMAIL`, `SYNTHETIC_PASSWORD`,

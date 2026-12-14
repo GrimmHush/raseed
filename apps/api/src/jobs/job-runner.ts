@@ -24,5 +24,5 @@ export interface JobCompanyResult {
   afterCommit?: () => void;
 }
 
-/** The injection token of the registered runners (`JobsModule`); Tasks 8 and 9 add theirs to it. */
+/** The injection token of the registered runners (`JobsModule`): ledger-reconcile, paystack-reconcile; Task 9 adds its own. */
 export const JOB_RUNNERS = Symbol('JOB_RUNNERS');

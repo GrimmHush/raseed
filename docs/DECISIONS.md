@@ -7,6 +7,61 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-124 — The daily Paystack reconciliation: the last 48 h compared with payments, alerts only (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O2; controller rulings C14, C17). Built on `m15-checklists-11-14` (Task 8). Audit-13
+task 3 (option (b), shared with D-122).
+
+**Context.** Nothing compared what Paystack took with what Raseed recorded (audit-13 "Reconciliation job ... daily:
+MISSING"): a webhook lost past Paystack's 72 h of retries, a payment recorded for a different amount, or a payment that
+did not apply (UNAPPLIED, refunded by hand, M6-b) stayed invisible unless someone opened the platform console.
+
+**Decision.**
+- **Job.** `jobs/paystack-reconcile.ts:PaystackReconcileJob`, `paystack-reconcile` on the job route (D-122), which the
+  backup cron calls on its 00 UTC run. `prepare`, once per HTTP call: `PaymentProvider.listTransactions(now - 48 h,
+  now)` by the app's Clock (every page, D-123). A list that cannot be read (any page) throws 503
+  `PAYMENT_PROVIDER_UNAVAILABLE` out of the call before any company runs, so the cron's `curl -f` fails and the
+  reconcile heartbeat gets `/fail`: a partial list never reads as a clean run. No provider configured: no outbound call,
+  only UNAPPLIED is checked (a warning line per run).
+- **Findings** (pure `comparePaystack(txs, payments, unapplied, window)`; only Paystack SUCCESS counts, so FAILED,
+  `abandoned` and PENDING are never a finding by themselves):
+  - `UNKNOWN_REFERENCE` (`runGlobal`, once per run, no company): a success whose reference is no company's attempt,
+    found with `PlatformDirectoryService.findAttemptOwners(provider, references)` (cross-tenant call 24 of 24: reference
+    to company id only).
+  - `PAID_NOT_RECORDED`: a success of the company with no `payments` row for its reference (any payment: a manual one
+    entered with the Paystack reference records it too).
+  - `AMOUNT_MISMATCH`: the company's payments for the reference add up to another amount, or the transaction is not KES.
+  - `RECORDED_NOT_PAID`: a webhook payment (the provider's id, `providerEventId` set) whose reference the list does not
+    show as a success.
+  - `UNAPPLIED`: every payment of the company with a `PAYMENT_UNAPPLIED` audit row, all time (C14), so none is missed.
+- **The window's edges.** Paystack may date a list entry by when it was created or when it was paid. RECORDED_NOT_PAID
+  is judged only for a payment paid at least 1 h after the window opens (`PAYSTACK_EDGE_MS`) AND whose attempt (written
+  just before the provider call: Paystack's created date, near enough) was created at least 1 h after it, so the
+  transaction is in the list whichever date Paystack filters by; and only when paid at least 10 min before the list
+  was read (`PAYSTACK_SETTLE_MS`), so a transaction PENDING at the read is not judged. A success paid in the last
+  10 min is not PAID_NOT_RECORDED yet (its webhook may be in flight). The judged span (46 h 50 min) is more than a day,
+  so the daily run judges every payment at least once; the next run judges what this one left.
+- **Company work** runs in the company's `runInTenant` as the app role (RLS): its attempts among the listed references,
+  its payments for those plus its webhook payments in the judged span, the attempts' dates, and its unapplied payments.
+- **Alerts only, never a write** (as C7): per finding a log line `paystack mismatch company=<id|none> kind=<KIND>
+  reference=… payment=… invoice=…` (at most 200 per company per run) and ONE `PaystackMismatchError` Sentry event per
+  company per run (and one for the run's unknown references, with no company): counts by kind and the first 10 ids or
+  references, never an amount. Sent from `afterCommit`. The caps are shared with the ledger job
+  (`jobs/finding-summary.ts:summarizeFindings`; `summarizeMismatches` now delegates to it, unchanged output).
+- **Fake provider.** `FakePaymentProvider.listTransactions` lists the paid webhooks the process parsed (process memory,
+  like its method map), so a development run does not read every fake payment as RECORDED_NOT_PAID.
+
+**Consequences.**
+- An unapplied payment is a finding on every daily run until the money is refunded and someone accepts the alert: the
+  reconcile heartbeat stays `/fail` meanwhile (C14 asked for every one, all time). There is no "resolved" mark.
+- A payment whose checkout was opened more than 47 h before it was paid is never judged for RECORDED_NOT_PAID.
+- The audit's "platform audit row" per mismatch is not written: the brief says alerts never write. Sentry and the log
+  are the record.
+- The 25-companies-per-call paging reads the provider list once per call (one page of 100 in practice).
+
+---
+
 ## D-123 — The pay form: a 3-minute hold per company, M-Pesa by company country, failed pushes found by verify (M15)
 
 **Date:** 2026-12-14
@@ -154,7 +209,7 @@ the Paystack key and the email sender (Tasks 8 and 9) live in the API (C17).
   (`JOB_LIMITS.callBudgetMs` = 0: one company per call, `nextCursor` the company it ran); ops step 8 adds a repeated
   cursor and the deadline; `apps/web/security-headers.test.ts` holds the Caddy block before the `/api/*` proxy.
 - Until Tasks 8 and 9 register `paystack-reconcile` and `billing-sweep`, those calls answer 404 and the reconcile
-  heartbeat reports `/fail`; nothing ships before the milestone does.
+  heartbeat reports `/fail`; nothing ships before the milestone does. (Task 8 registered `paystack-reconcile`, D-124.)
 - Release items: set `JOBS_TOKEN` on `api` and `backup`, `JOBS_URL` and `RECONCILE_HEARTBEAT_URL` on `backup`,
   `JOBS_SKIP_COMPANY_IDS` on `api`; create the `reconcile` heartbeat (`docs/runbooks/monitoring.md`).
 - A drifted ledger alerts every run until someone fixes its cause; the next movement on it rewrites the balance from
