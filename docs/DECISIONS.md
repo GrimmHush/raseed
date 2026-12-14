@@ -7,6 +7,86 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-113 — argon2id cost is env-tunable at OWASP's minimum and upgraded at sign-in; no progressive delay; one rule for typed phones; archived-project users keep read-only sign-in (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings M14-a, M14-b and M14-c; owner ruling O5). Built on `m14-checklists-08-10`
+(Task 12, audit-08 items 1, 2, 7, 9, 11 and 41; audit-09 T-09e). Amends checklist 08's "argon2id tuned to roughly 250 to
+500 ms" line to "OWASP minimum, production time logged".
+
+**Context.** The argon2id parameters were constants (19 MiB, t=2, p=1: OWASP's minimum), about 15 to 20 ms per hash on
+the dev workstation, so roughly a tenth of the checklist's target. A stored hash could never move to a higher cost. The
+login form takes an email or a phone, but the phone was matched exactly, so `+254 712 345 678` or `00254712345678`
+failed with INVALID_CREDENTIALS. The login schema also held the typed password to the 12-character signup rule, so a
+password saved before that rule got a 422 instead of being compared.
+
+**Decision.**
+- **M14-a, argon2 cost.**
+  - `ARGON2_MEMORY_KIB` (default and floor 19456, max 262144) and `ARGON2_TIME_COST` (default and floor 2, max 10) are
+    validated at boot (`config/env.ts`), so a value below OWASP's minimum stops the API. Parallelism stays 1.
+  - `PasswordService` reads them on each hash, through `argon2Params()`, which validates only those two fields. The
+    operator CLIs that build the service with `new` get the same rule without the rest of the API's environment.
+  - **Upgrade on sign-in.** `AuthService.login` calls `needsRehash` once, after the password verified and the account
+    proved active, and before the MFA branch. Both the plain sign-in and the password step of an enrolled user upgrade.
+    - An unknown identifier, a wrong password and a deactivated account never reach it, so their timing is unchanged.
+    - The write is a separate tenant write, compare-and-set on the old hash (`updateMany where { id, passwordHash }`).
+      A password changed or reset in between is never overwritten with the old one.
+    - It never touches `sessionVersion`, so the MFA challenge (bound to `sv`) stays valid.
+    - It is best effort: a failure is logged with the user id only, and the sign-in goes on.
+  - **`needsRehash` upgrades only.** It is true for fewer KiB or passes, an older argon2 version, or a type other than
+    argon2id. A hash stronger than the current setting is kept, so lowering the env (still above the floor) never
+    weakens stored hashes. argon2's own `needsRehash` flags any difference, so it is not used.
+  - **Boot line.** `PasswordService.onModuleInit` logs `argon2id m=<KiB> KiB t=<passes> p=1: one hash took <n> ms`.
+    That one hash is the dummy hash that unknown-identifier logins verify against, so boot pays nothing extra. A
+    failure there warns and never stops boot; the dummy hash is retried at first use.
+  - **Left alone, deliberately.**
+    - Change-password and reset-password already write a fresh hash at the current cost.
+    - `MfaService.checkPassword` (TOTP enrol and disable) is a step-up check inside a signed-in session, not a
+      sign-in; the next sign-in upgrades.
+    - Platform-admin login is not rehashed. It would add a 21st cross-tenant platform write for one or two accounts.
+      `platform:reset-mfa --password-stdin` rewrites an admin's hash at the current cost.
+- **M14-b, progressive delay: not built.** The fixed per-account lock (10 failures per 15 minutes, D-109/M10-d) plus the
+  O2 lockout email is the control. Escalating windows make "keep someone locked out" easier for an attacker who only
+  knows the identifier. The cost is an attacker's 40 guesses an hour per account.
+- **M14-c, typed phones.** `normalizeLoginIdentifier` (`packages/shared`) is the one rule:
+  - An email (anything with `@`) is trimmed and lowercased.
+  - Anything else has spaces, dashes, dots and parentheses removed, and a leading `00` becomes `+`.
+  - A national number (`07…`) is not guessed into a country: there is no company at login to take one from. It stays
+    as typed and gets the generic 401. The login field's hint (en and ar) says to start with the country code.
+  - `loginSchema.identifier` uses it. `phoneField` (signup, user create, the `tenant:reset-mfa` CLI's `--phone`) uses
+    it before the E.164 check, so a number is stored exactly as login will look it up.
+  - Forgot-password is email only and is unchanged.
+  - The per-account lock keys an unknown identifier on the normalised value, so the typed variants of one number share
+    one budget.
+- **Login password `min(1).max(128)`** (audit-08 item 2). It is only compared, so any non-empty password up to the argon2
+  input cap reaches the 401 path. The 12-character rule stays on every password that is set.
+- **O5, archived-project users keep read-only sign-in.** This is the current behaviour (`UsersService` docblock,
+  HANDOVER §5.5). Users homed in an ARCHIVED project sign in and read; every write refuses them through the archived
+  check, and the offline scope narrows to ACTIVE projects. Checklist 08's "users of archived projects cannot log in" is
+  amended to this.
+
+**Consequences.**
+- Raising the cost is an env change on Railway; the boot line shows the price. Each user's hash moves up at their next
+  sign-in, at one extra hash and one small write, once. Memory per concurrent sign-in grows with `ARGON2_MEMORY_KIB`.
+- A user who types `07…` still fails sign-in; the hint tells them the form.
+- Tests:
+  - `password.service.test.ts`: env parameters, the floor, upgrade-only `needsRehash`, the boot line, and a boot that
+    survives a failed hash.
+  - `env.test.ts`.
+  - `auth.e2e-spec.ts`:
+    - A weak hash signs in and is upgraded, with exactly one `sessionVersion` bump.
+    - A wrong password or a deactivated account leaves it untouched.
+    - The MFA password step upgrades it and the challenge still verifies.
+    - The spaced, `00` and parenthesised phone forms sign in; `07…` is the generic 401.
+    - A spaced signup phone is stored as E.164.
+    - A short stored password signs in.
+  - Shared `auth.test.ts`.
+  - `Login.test.tsx` and `Users.test.tsx` (the STORES_MANAGER "View only" note, T-09e).
+  - The browser check `e2e/auth-session.spec.ts` "no token in localStorage or sessionStorage after sign-in and
+    refresh" (audit-08 item 41). It reads localStorage, sessionStorage and every IndexedDB store.
+
+---
+
 ## D-115 — The PDF render context is offline as well as routed; the API's CSP allows nothing; pinned images and install scripts (M14)
 
 **Date:** 2026-12-14

@@ -103,8 +103,8 @@ export function Login() {
       }
     >
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
-        {/* Email or an E.164 phone number: both read LTR. */}
-        <Field id="identifier" label={t('auth:login.identifier')} error={fieldErrors['identifier']}>
+        {/* Email or a phone number (normalised to E.164 by the shared schema, M14-c): both read LTR. */}
+        <Field id="identifier" label={t('auth:login.identifier')} hint={t('auth:login.identifierHint')} error={fieldErrors['identifier']}>
           <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr required />
         </Field>
         <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']}>

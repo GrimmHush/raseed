@@ -7,6 +7,8 @@ import {
   mfaRecoveryCodesSchema,
   mfaRequiredDetailsSchema,
   mfaVerifySchema,
+  normalizeLoginIdentifier,
+  phoneField,
   signupSchema,
   verifyEmailSchema,
 } from './auth';
@@ -99,6 +101,53 @@ describe('loginSchema', () => {
 
   it('requires a device id, because sessions are device-bound', () => {
     expect(() => loginSchema.parse({ identifier: 'saif@example.com', password: 'x'.repeat(12) })).toThrow();
+  });
+
+  it('M14-c: normalises a phone typed with spaces, dashes, dots, parentheses or a 00 prefix to E.164', () => {
+    for (const typed of ['+254 712 345 678', '00254712345678', '(+254) 712-345-678', '+254.712.345.678', ' 00254 712 345 678 ']) {
+      expect(loginSchema.parse({ identifier: typed, password: 'x'.repeat(12), deviceId: 'd' }).identifier).toBe('+254712345678');
+    }
+  });
+
+  it('M14-c: a national number starting with 0 is not guessed into a country', () => {
+    expect(loginSchema.parse({ identifier: '0712345678', password: 'x'.repeat(12), deviceId: 'd' }).identifier).toBe('0712345678');
+  });
+
+  it('M14-c: an email keeps its dots and dashes; only case and surrounding space change', () => {
+    expect(loginSchema.parse({ identifier: ' Jo.Ann-Smith@Example.CO.KE ', password: 'x'.repeat(12), deviceId: 'd' }).identifier)
+      .toBe('jo.ann-smith@example.co.ke');
+  });
+
+  it('audit-08 item 2: the login password is only compared, so any non-empty password up to 128 is accepted', () => {
+    expect(loginSchema.parse({ identifier: 'saif@example.com', password: 'short', deviceId: 'd' }).password).toBe('short');
+    expect(() => loginSchema.parse({ identifier: 'saif@example.com', password: '', deviceId: 'd' })).toThrow();
+    expect(() => loginSchema.parse({ identifier: 'saif@example.com', password: 'x'.repeat(129), deviceId: 'd' })).toThrow();
+  });
+});
+
+describe('normalizeLoginIdentifier (M14-c)', () => {
+  it.each([
+    ['+254 712 345 678', '+254712345678'],
+    ['00254712345678', '+254712345678'],
+    ['(+254) 712-345-678', '+254712345678'],
+    ['0712345678', '0712345678'],
+    ['  SAIF@Example.com ', 'saif@example.com'],
+  ])('%j -> %j', (typed, stored) => {
+    expect(normalizeLoginIdentifier(typed)).toBe(stored);
+  });
+});
+
+describe('phoneField (M14-c: the same rule as login, so a number signs in as it was saved)', () => {
+  it('stores a spaced or 00-prefixed number as E.164', () => {
+    expect(phoneField.parse('+254 712 345 678')).toBe('+254712345678');
+    expect(phoneField.parse('00254 712 345 678')).toBe('+254712345678');
+    expect(signupSchema.parse({ ...valid, phone: '(+254) 712-345-678' }).phone).toBe('+254712345678');
+  });
+
+  it('still refuses a national number or anything that is not E.164 after normalising', () => {
+    expect(phoneField.safeParse('0712345678').success).toBe(false);
+    expect(phoneField.safeParse('254712345678').success).toBe(false);
+    expect(phoneField.safeParse('+254 712 abc').success).toBe(false);
   });
 });
 

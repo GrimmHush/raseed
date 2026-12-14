@@ -30,8 +30,37 @@ function checkSentryDsn(value: string, ctx: z.RefinementCtx): void {
   else if (!url!.hostname.endsWith(SENTRY_EU_HOST)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: SENTRY_EU_MESSAGE });
 }
 
+/**
+ * The argon2id cost (M14-a, docs/DECISIONS.md D-113). The defaults are OWASP's minimum profile (19 MiB, 2 passes)
+ * and are also the floor: a lower value is refused at boot. Raising either is an env change; every password hashed
+ * after it uses the new cost, and an older hash is upgraded at the user's next successful sign-in
+ * (`PasswordService.needsRehash`). The memory cap (256 MiB) keeps a typo from exhausting the box: every concurrent
+ * sign-in holds this much memory while it hashes.
+ */
+export const ARGON2_MIN_MEMORY_KIB = 19_456;
+export const ARGON2_MIN_TIME_COST = 2;
+const argon2Fields = {
+  ARGON2_MEMORY_KIB: z.coerce.number().int().min(ARGON2_MIN_MEMORY_KIB).max(262_144).default(ARGON2_MIN_MEMORY_KIB),
+  ARGON2_TIME_COST: z.coerce.number().int().min(ARGON2_MIN_TIME_COST).max(10).default(ARGON2_MIN_TIME_COST),
+};
+const argon2Schema = z.object(argon2Fields);
+export type Argon2Params = z.infer<typeof argon2Schema>;
+
+/**
+ * Only the argon2 parameters, for `PasswordService`, which the operator CLIs construct without the rest of the API's
+ * environment. Boot validates the same fields as part of `envSchema`, so the API never starts on a bad value.
+ */
+export function argon2Params(source: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env): Argon2Params {
+  const result = argon2Schema.safeParse({ ARGON2_MEMORY_KIB: source.ARGON2_MEMORY_KIB, ARGON2_TIME_COST: source.ARGON2_TIME_COST });
+  if (result.success) return result.data;
+  const lines = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
+  throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
+}
+
 const envSchema = z
   .object({
+    ...argon2Fields,
+
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(3000),
 

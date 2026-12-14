@@ -1,5 +1,5 @@
 import { CLIENT_LEVEL } from '@raseed/shared';
-import { parseEnv } from './env';
+import { argon2Params, parseEnv } from './env';
 
 const base = {
   DATABASE_URL: 'postgresql://raseed_app:p@localhost:5433/raseed_dev?schema=public',
@@ -42,6 +42,23 @@ describe('parseEnv', () => {
     expect([env.IMPORT_RATE_LIMIT, env.IMPORT_RATE_TTL]).toEqual([20, 600]);
     expect([env.EXPORT_RATE_LIMIT, env.EXPORT_RATE_TTL]).toEqual([30, 60]);
     expect(() => parseEnv({ ...base, EXPORT_RATE_LIMIT: '0' })).toThrow(/EXPORT_RATE_LIMIT/);
+  });
+
+  it('M14-a (D-113): defaults argon2id to the OWASP minimum, reads raises, and refuses below the floor or above the cap', () => {
+    const env = parseEnv(base);
+    expect([env.ARGON2_MEMORY_KIB, env.ARGON2_TIME_COST]).toEqual([19_456, 2]);
+    const raised = parseEnv({ ...base, ARGON2_MEMORY_KIB: '65536', ARGON2_TIME_COST: '3' });
+    expect([raised.ARGON2_MEMORY_KIB, raised.ARGON2_TIME_COST]).toEqual([65_536, 3]);
+    expect(() => parseEnv({ ...base, ARGON2_MEMORY_KIB: '19455' })).toThrow(/ARGON2_MEMORY_KIB/);
+    expect(() => parseEnv({ ...base, ARGON2_TIME_COST: '1' })).toThrow(/ARGON2_TIME_COST/);
+    expect(() => parseEnv({ ...base, ARGON2_MEMORY_KIB: '262145' })).toThrow(/ARGON2_MEMORY_KIB/);
+    expect(() => parseEnv({ ...base, ARGON2_TIME_COST: '11' })).toThrow(/ARGON2_TIME_COST/);
+  });
+
+  it('M14-a: argon2Params reads only the two argon2 fields, for the CLIs that build PasswordService without a full env', () => {
+    expect(argon2Params({})).toEqual({ ARGON2_MEMORY_KIB: 19_456, ARGON2_TIME_COST: 2 });
+    expect(argon2Params({ ARGON2_TIME_COST: '4' }).ARGON2_TIME_COST).toBe(4);
+    expect(() => argon2Params({ ARGON2_MEMORY_KIB: '1024' })).toThrow(/ARGON2_MEMORY_KIB/);
   });
 
   it('reads the auth rate limits from the environment', () => {

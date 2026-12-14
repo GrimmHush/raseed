@@ -160,12 +160,15 @@ describe('Users', () => {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
       expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+      // T-09e: the screen says why there are no controls.
+      expect(screen.getByRole('note')).toHaveTextContent('View only. Only management can add, edit or deactivate users.');
     });
 
     it('offers MANAGEMENT the controls on other users, but none on their own row', async () => {
       manage([ME, AMINA], { used: 2, total: 3 });
       renderScreen();
       const aminaRow = (await screen.findByText('Amina Wanjiru')).closest('li')!;
+      expect(screen.queryByText(/^View only/)).not.toBeInTheDocument();
       expect(within(aminaRow).getByRole('button', { name: /^Edit/ })).toBeInTheDocument();
       expect(within(aminaRow).getByRole('button', { name: /^Deactivate/ })).toBeInTheDocument();
       // The API refuses changing yourself (SELF_CHANGE), so the control is withheld.
@@ -766,6 +769,12 @@ describe('Users', () => {
       expect(await screen.findByRole('heading', { name: 'المستخدمون', level: 1 })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'إضافة مستخدم' })).toBeInTheDocument();
       expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+    });
+
+    it('T-09e: tells a STORES_MANAGER the screen is view only, in Arabic', async () => {
+      stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/projects': PROJECTS, [LIST]: list([ME, AMINA], { used: 2, total: 3 }) });
+      renderScreen();
+      expect(await screen.findByRole('note')).toHaveTextContent('للعرض فقط. الإدارة وحدها تضيف المستخدمين وتعدّلهم وتعطّلهم.');
     });
 
     it('shows the seat counter with Western digits in Arabic', async () => {
