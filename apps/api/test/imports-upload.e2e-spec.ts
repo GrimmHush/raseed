@@ -635,13 +635,23 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
 
       beforeEach(async () => {
         jobId = ((await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string }).id;
-        const ids = { categories: randomUUID(), items: randomUUID(), movements: randomUUID(), assets: randomUUID(), plan_lines: randomUUID(), handItem: randomUUID() };
+        const ids = {
+          categories: randomUUID(),
+          items: randomUUID(),
+          movements: randomUUID(),
+          assets: randomUUID(),
+          plan_lines: randomUUID(),
+          handItem: randomUUID(),
+          handCategory: randomUUID(),
+        };
         Object.assign(rows, ids);
         const o = ctx.owner;
         await o.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "updatedAt", "importJobId")
           VALUES (${ids.categories}::uuid, ${a.companyId}::uuid, 'Imported', now(), ${jobId}::uuid)`;
         await o.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "updatedAt", "importJobId")
           VALUES (${ids.items}::uuid, ${a.companyId}::uuid, 'IMP-1', 'Imported', ${ids.categories}::uuid, 'bag', now(), ${jobId}::uuid)`;
+        await o.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "updatedAt")
+          VALUES (${ids.handCategory}::uuid, ${a.companyId}::uuid, 'By hand', now())`;
         await o.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "updatedAt")
           VALUES (${ids.handItem}::uuid, ${a.companyId}::uuid, 'HAND-1', 'By hand', ${ids.categories}::uuid, 'bag', now())`;
         await o.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty, "unitPrice",
@@ -673,6 +683,9 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
 
       it('a row made by hand cannot be tagged after the fact, and an untouched tag lets other columns change', async () => {
         expect((await pgRejection(asApp(`UPDATE "items" SET "importJobId" = $2::uuid WHERE "id" = $1::uuid`, rows['handItem'], jobId))).code).toBe('P0001');
+        // T4 minor: the same NULL -> value refusal on categories (table-level UPDATE, so only the trigger stops it).
+        expect((await pgRejection(asApp(`UPDATE "categories" SET "importJobId" = $2::uuid WHERE "id" = $1::uuid`, rows['handCategory'], jobId))).code).toBe('P0001');
+        expect((await ctx.owner.category.findUniqueOrThrow({ where: { id: rows['handCategory'] } })).importJobId).toBeNull();
         // Control: the item's ordinary edit, and writing the tag back unchanged (no change, so nothing to refuse).
         await expect(asApp(`UPDATE "items" SET "nameEn" = 'Renamed', "importJobId" = "importJobId" WHERE "id" = $1::uuid`, rows['items'])).resolves.toBe(1);
         await expect(asApp(`UPDATE "categories" SET "nameEn" = 'Renamed' WHERE "id" = $1::uuid`, rows['categories'])).resolves.toBe(1);
