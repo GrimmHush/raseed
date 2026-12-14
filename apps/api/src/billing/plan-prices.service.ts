@@ -10,7 +10,10 @@ import { resolvePriceDetailed, type PlanPrices, type PlanPriceRow } from './pric
 export type QuotedPrices = PlanPrices & {
   priceId: string;
   effectiveFrom: Date;
-  /** When this row started to apply to the company (`companyEffectiveFrom`); `effectiveFrom` on the public list. */
+  /**
+   * When this row reached the company: the start of the unbroken run, up to the charge date, in which it has priced
+   * the company (`resolvePriceDetailed`, fix round 2). `effectiveFrom` on the public list.
+   */
   effectiveForCompanyFrom: Date;
   monthlyPriceUsd: number;
   annualPriceUsd: number;

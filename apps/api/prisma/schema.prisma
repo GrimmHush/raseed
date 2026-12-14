@@ -222,9 +222,11 @@ model Subscription {
   /// M15 (O5, D-117): the start of the paid period `periodEndsAt` ends; picks the price row prorations use.
   /// Backfilled as periodEndsAt minus one interval; written by every SUBSCRIPTION payment.
   periodStartsAt    DateTime?
-  /// M15 fix round 1 (D-117): after an early renewal `periodStartsAt` is the coming period's start; this is the
-  /// start of the period still in progress, so prorations keep pricing it. Null when the period has begun.
-  previousPeriodStartsAt DateTime?
+  /// M15 (D-117, fix round 2): after early renewals `periodStartsAt` is the start of a period still to come. These
+  /// are the starts of the paid periods before it that have not all ended: the one in progress and any later ones,
+  /// ascending. Prorations price the latest start <= now among these and `periodStartsAt`. Empty once the stored
+  /// period has begun.
+  earlierPeriodStarts    DateTime[]         @default([])
   graceEndsAt       DateTime?
   cancelledAt       DateTime?
   /// A cancelled tenant may request exactly one full export (HANDOVER section 6).

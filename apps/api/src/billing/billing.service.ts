@@ -39,6 +39,16 @@ export const PAYMENT_LOCK_CLASS = 4_046;
 /** The kinds a company quotes itself. Creating one voids every other OPEN one (one open quote at a time). */
 const QUOTE_KINDS: InvoiceKindValue[] = [InvoiceKind.SUBSCRIPTION, InvoiceKind.UPGRADE, InvoiceKind.EXTRA_SEAT, InvoiceKind.EXTRA_PROJECT];
 
+/**
+ * D-117 (fix round 2): the open quotes a payment of this kind voids when it applies. A seat or project quote spares an
+ * open renewal (createInvoice), so the two can be open together; neither can be priced after the other applies.
+ */
+const SPARED_SIBLINGS: Partial<Record<InvoiceKindValue, InvoiceKindValue[]>> = {
+  [InvoiceKind.SUBSCRIPTION]: [InvoiceKind.EXTRA_SEAT, InvoiceKind.EXTRA_PROJECT],
+  [InvoiceKind.EXTRA_SEAT]: [InvoiceKind.SUBSCRIPTION],
+  [InvoiceKind.EXTRA_PROJECT]: [InvoiceKind.SUBSCRIPTION],
+};
+
 /** The platform admin named on every audit row of a manual payment; empty for a webhook or a tenant payment. */
 type ByAdmin = { platformAdminId?: string };
 
@@ -128,6 +138,27 @@ interface Priced {
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
+
+/** The paid period starts on record, ascending: `earlierPeriodStarts` then `periodStartsAt`. */
+function paidStarts(sub: Pick<CurrentSubscription, 'periodStartsAt' | 'earlierPeriodStarts'>): Date[] {
+  const all = [...(sub.earlierPeriodStarts ?? []), ...(sub.periodStartsAt ? [sub.periodStartsAt] : [])];
+  return all.sort((a, b) => a.getTime() - b.getTime());
+}
+
+/** The start of the paid period in progress at `now` (the latest paid start at or before it), or null if none has begun. */
+function inProgressStart(sub: Pick<CurrentSubscription, 'periodStartsAt' | 'earlierPeriodStarts'>, now: Date): Date | null {
+  const begun = paidStarts(sub).filter((d) => d.getTime() <= now.getTime());
+  return begun.length ? begun[begun.length - 1]! : null;
+}
+
+/**
+ * What `earlierPeriodStarts` becomes when a renewal paid at `now` buys a period starting later (D-117, fix round 2): the
+ * paid starts on record from the one in progress on, ascending. Older ones can no longer be in progress.
+ */
+function unendedStarts(sub: Pick<CurrentSubscription, 'periodStartsAt' | 'earlierPeriodStarts'>, now: Date): Date[] {
+  const current = inProgressStart(sub, now);
+  return paidStarts(sub).filter((d) => current === null || d.getTime() >= current.getTime());
+}
 
 function unavailable(status: string, reason: string): DomainException {
   return DomainException.conflict(ERROR_CODES.BILLING_ACTION_UNAVAILABLE, { status, reason });
@@ -562,6 +593,11 @@ export class BillingService {
       after: { status: 'PAID', paymentId: recorded.id, amountKes: invoice.amountKes, number: invoice.number, ...by },
     });
     await apply.run(actorId, by);
+    // A renewal spared by a seat or project quote (D-117) and that quote cannot both apply: each is priced against
+    // the subscription the other changes. Whichever applies first voids the other, in this transaction; paying the
+    // voided one later is INVOICE_NOT_OPEN, as for any superseded quote (controller ruling, fix round 2).
+    const siblings = SPARED_SIBLINGS[invoice.kind];
+    if (siblings) await this.voidOpenInvoices({ kinds: siblings, reason: 'SUPERSEDED' });
     return { outcome: 'APPLIED', paymentId: recorded.id, invoiceId };
   }
 
@@ -672,13 +708,10 @@ export class BillingService {
         // The start is recomputed from the row at payment time (Review Focus 2), not taken from the quote.
         const period = newPeriod(sub, effect.interval, now);
         const required = await this.subscriptionRequired(invoice, effect, sub, period.start, honourAt);
-        // After an early renewal the new period starts later: keep the start of the one still running for prorations.
-        const previousPeriodStartsAt =
-          period.start.getTime() > now.getTime()
-            ? sub.periodStartsAt && sub.periodStartsAt.getTime() <= now.getTime()
-              ? sub.periodStartsAt
-              : (sub.previousPeriodStartsAt ?? null)
-            : null;
+        // After an early renewal the new period starts later: keep the starts of the periods before it that have not
+        // all ended (the one in progress and any later one already paid), so prorations keep pricing the period in
+        // progress however many renewals were paid ahead (fix round 2).
+        const earlierPeriodStarts = period.start.getTime() > now.getTime() ? unendedStarts(sub, now) : [];
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         if (plan.id !== sub.planId) {
           const fit = await this.entitlements.downgradeFit(plan);
@@ -696,7 +729,7 @@ export class BillingService {
                 planId: plan.id,
                 interval: effect.interval,
                 periodStartsAt: period.start,
-                previousPeriodStartsAt,
+                earlierPeriodStarts,
                 periodEndsAt: period.end,
                 graceEndsAt: null,
                 ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
@@ -943,13 +976,13 @@ export class BillingService {
 
   /**
    * The date whose prices a proration (upgrade, extra seat, extra project) uses: the start of the period IN PROGRESS
-   * (O5). After an early renewal `periodStartsAt` is the coming period's start, so the running one's start
-   * (`previousPeriodStartsAt`) is used until it begins. Now for a subscription with neither recorded.
+   * (O5): the latest paid start at or before now. After early renewals `periodStartsAt` is a coming period's start,
+   * and the starts before it (`earlierPeriodStarts`) say which period is in progress. Now when no paid period has
+   * begun (a trial, or a subscription with none recorded).
    */
   private prorationDate(sub: CurrentSubscription): Date {
     const now = this.clock.now();
-    if (sub.periodStartsAt && sub.periodStartsAt.getTime() > now.getTime()) return sub.previousPeriodStartsAt ?? now;
-    return sub.periodStartsAt ?? now;
+    return inProgressStart(sub, now) ?? now;
   }
 
   /**
@@ -1033,7 +1066,8 @@ export class BillingService {
     const now = this.clock.now();
     // One open quote at a time: a stale quote can never be applied. Except (fix round 1, controller ruling): a seat or
     // project purchase spares an open renewal still inside its honour window, which the customer may be paying. An
-    // upgrade still voids it: the renewal names the old plan.
+    // upgrade still voids it: the renewal names the old plan. Whichever of the pair is paid first voids the other
+    // (applyPayment, fix round 2).
     const spare: string[] = [];
     if (priced.kind === InvoiceKind.EXTRA_SEAT || priced.kind === InvoiceKind.EXTRA_PROJECT) {
       const open = await db.invoice.findMany({ where: { status: 'OPEN', kind: InvoiceKind.SUBSCRIPTION } });

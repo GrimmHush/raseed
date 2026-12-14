@@ -44,9 +44,13 @@ instead of the prices of the period they prorate.
   new one. A proration (upgrade, extra seat, extra project, and `changePlan`'s comparison): the prices in effect on the
   start of the period IN PROGRESS. That is `subscriptions."periodStartsAt"` (new column, backfilled as `periodEndsAt`
   minus one interval; written by every SUBSCRIPTION payment) once it has begun. After an early renewal it is the coming
-  period's start, so the running period's start is kept in `subscriptions."previousPeriodStartsAt"` (migration
-  `20261215110000_m15_previous_period_start`, fix round 1) and used until the new period begins. Now when neither is
-  recorded.
+  period's start, so the paid starts before it that have not all ended (the one in progress and any later one, after
+  several early renewals) are kept in `subscriptions."earlierPeriodStarts"` (`timestamp[]`, ascending; migration
+  `20261215120000_m15_earlier_period_starts`, fix round 2, replacing fix round 1's single
+  `previousPeriodStartsAt`, which pointed two periods back after two early renewals). The proration date is the latest
+  of these and `periodStartsAt` at or before now; now when none has begun (a trial). Each SUBSCRIPTION payment rebuilds
+  the list (empty when the new period starts at once). The migration backfills it by the same rule (never a start
+  before the trial's end, at most one start at or before now) and so also corrects fix round 1's backfill.
 - **The 30-day notice, and the slide rule (O4, A4).** A row raises a price when any of its four KES amounts is above
   what the company would pay at that moment without it (`resolvePriceDetailed`: the same resolution over the older
   rows), never merely its plan predecessor row (fix round 1). So 10,000 → 12,000 (notice never sent) → 11,000 is a rise
@@ -56,7 +60,10 @@ instead of the prices of the period they prorate.
   applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
   `max(effectiveFrom, sentAt + 30 days)` (`companyEffectiveFrom`). It is `sentAt`, not the reservation, that counts, so
   a failed or late sweep slides the date and can never shorten the notice. A notice with zero recipients counts as
-  sent (P-g, owner to confirm). The CLI refuses a rise dated less than 30 days ahead (Task 2).
+  sent (P-g, owner to confirm). The CLI refuses a rise dated less than 30 days ahead (Task 2). The date a row reached
+  the company (`effectiveForCompanyFrom`, which Task 9 dates notices with) is the first instant of the unbroken run,
+  up to the charge date, in which it has priced that company (fix round 2): a lower row behind a rise that slid reaches
+  the company with the rise, not on its own `effectiveFrom`.
 - **Honoured quotes (O5, A4).** Every quote stores the `plan_prices` row it used (`effect.priceId`; an upgrade also
   `fromPriceId`). `honourUntil(invoice)` is, for SUBSCRIPTION, the later of the period start it quoted and 7 days
   after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. The window is judged at
@@ -73,7 +80,11 @@ instead of the prices of the period they prorate.
   window, its quoted prices with today's seats and extra projects still give its amount, and the fresh quote is higher
   (a rise since); a cheaper fresh quote still supersedes it. A seat or project quote no longer voids an open renewal
   inside its window (controller ruling: an add-on must not cancel a renewal the customer may be paying); an upgrade
-  quote still voids it, because the renewal names the old plan. Two quotes may then be open together.
+  quote still voids it, because the renewal names the old plan. The two cannot both be paid, since each is priced
+  against the subscription the other changes, so whichever of the spared renewal and the seat or project quote is
+  applied first voids the other open one, in the same transaction (`INVOICE_VOIDED`, reason `SUPERSEDED`; controller
+  ruling, fix round 2). A late payment of the voided one is recorded `UNAPPLIED INVOICE_NOT_OPEN`, as for any
+  superseded quote, and nothing is applied twice.
 - **`billing_notices`** (tenant, RLS forced, `TENANT_MODELS`, in `resetDb`): the billing email sent-log Task 9 writes.
   `kind` (CHECK: TRIAL_ENDING, RENEWAL_DUE_7, RENEWAL_DUE_1, GRACE_DAY, READ_ONLY, PRICE_CHANGE, PAYMENT_RECEIVED),
   `key`, `capDay date`, `planPriceId`, `reservedAt`, `sentAt`, `recipients`; `UNIQUE(companyId, kind, key)` and a

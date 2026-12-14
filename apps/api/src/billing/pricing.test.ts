@@ -10,6 +10,7 @@ import {
   planPrice,
   prorate,
   resolvePrice,
+  resolvePriceDetailed,
   seatMultiplier,
   subscriptionAmount,
   upgradeAmount,
@@ -238,6 +239,44 @@ describe('effective-dated prices (M15, O5, A4, D-117)', () => {
     it('a decrease against what the company pays still applies at once', () => {
       const lower = row('lower', '2027-02-01T00:00:00.000Z', '2026-12-10T00:00:00.000Z', { monthlyPriceKes: 9_000, annualPriceKes: 90_000 });
       expect(resolvePrice([baseline, rise, lower], at('2027-02-01T00:00:00.000Z'), existing, none).id).toBe('lower');
+    });
+  });
+
+  describe('effectiveForCompanyFrom is when the row actually reached the company (fix round 2)', () => {
+    const cut = row('cut', '2027-02-01T00:00:00.000Z', '2026-12-10T00:00:00.000Z', { monthlyPriceKes: 11_000, annualPriceKes: 110_000 });
+    const from = (rows: PlanPriceRow[], when: string, sent: Map<string, Date>) => {
+      const resolved = resolvePriceDetailed(rows, at(when), existing, sent);
+      return { id: resolved?.row.id, from: resolved?.from.toISOString() };
+    };
+
+    it('a lower row behind a rise that slid reaches the company with the rise, not on its own date', () => {
+      // case 2 above: the 12,000 reaches the company on 2027-02-19, and the 11,000 with it.
+      const sent = new Map([['rise', at('2027-01-20T00:00:00.000Z')]]);
+      expect(from([baseline, rise, cut], '2027-02-19T00:00:00.000Z', sent)).toEqual({ id: 'cut', from: '2027-02-19T00:00:00.000Z' });
+      expect(from([baseline, rise, cut], '2027-04-01T00:00:00.000Z', sent)).toEqual({ id: 'cut', from: '2027-02-19T00:00:00.000Z' });
+    });
+
+    it('a cut below what the company still pays reaches it on its own date, however far the rise slid', () => {
+      const lower = row('lower', '2027-02-01T00:00:00.000Z', '2026-12-10T00:00:00.000Z', { monthlyPriceKes: 9_000, annualPriceKes: 90_000 });
+      const sent = new Map([['rise', at('2027-02-01T00:00:00.000Z')]]); // the rise would reach it on 2027-03-03
+      expect(from([baseline, rise, lower], '2027-04-01T00:00:00.000Z', sent)).toEqual({ id: 'lower', from: '2027-02-01T00:00:00.000Z' });
+    });
+
+    it('a second rise with its own earlier notice reaches the company when that notice matures', () => {
+      const rise2 = row('rise2', '2027-02-01T00:00:00.000Z', '2026-12-10T00:00:00.000Z', { monthlyPriceKes: 13_000, annualPriceKes: 130_000 });
+      // The first rise's notice matures on 2027-03-03; the second's on 2027-02-17.
+      const sent = new Map([
+        ['rise', at('2027-02-01T00:00:00.000Z')],
+        ['rise2', at('2027-01-18T00:00:00.000Z')],
+      ]);
+      expect(from([baseline, rise, rise2], '2027-02-16T23:59:59.999Z', sent)).toEqual({ id: 'base', from: EPOCH.toISOString() });
+      expect(from([baseline, rise, rise2], '2027-04-01T00:00:00.000Z', sent)).toEqual({ id: 'rise2', from: '2027-02-17T00:00:00.000Z' });
+    });
+
+    it('the baseline reached the company at the epoch; a decrease on its own date', () => {
+      const lower = row('lower', '2027-02-01T00:00:00.000Z', '2026-12-10T00:00:00.000Z', { monthlyPriceKes: 9_000, annualPriceKes: 90_000 });
+      expect(from([baseline, lower], '2027-01-31T00:00:00.000Z', none)).toEqual({ id: 'base', from: EPOCH.toISOString() });
+      expect(from([baseline, lower], '2027-03-01T00:00:00.000Z', none)).toEqual({ id: 'lower', from: '2027-02-01T00:00:00.000Z' });
     });
   });
 

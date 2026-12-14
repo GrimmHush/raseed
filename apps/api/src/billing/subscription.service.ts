@@ -15,8 +15,8 @@ export interface SubscriptionRow {
   periodEndsAt: Date | null;
   /** M15 (D-117): the start of the paid period; picks the prices a proration uses. */
   periodStartsAt: Date | null;
-  /** M15 fix round 1: the running period's start while `periodStartsAt` is in the future (an early renewal). */
-  previousPeriodStartsAt: Date | null;
+  /** M15 (fix round 2): the paid starts before `periodStartsAt` that have not all ended, ascending (early renewals). */
+  earlierPeriodStarts: Date[];
   graceEndsAt: Date | null;
   cancelledAt: Date | null;
   exportUsed: boolean;
@@ -35,7 +35,7 @@ const SELECT = {
   trialEndsAt: true,
   periodEndsAt: true,
   periodStartsAt: true,
-  previousPeriodStartsAt: true,
+  earlierPeriodStarts: true,
   graceEndsAt: true,
   cancelledAt: true,
   exportUsed: true,

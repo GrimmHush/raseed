@@ -183,7 +183,11 @@ export function sortPriceRows<T extends { effectiveFrom: Date }>(rows: readonly 
 /** The row that prices a charge for a company, and since when it has applied to that company. */
 export interface ResolvedPrice {
   row: PlanPriceRow;
-  /** `companyEffectiveFrom` of the row against the price the company paid before it. */
+  /**
+   * When the row reached the company: the first instant of the unbroken run, ending at `at`, in which it has priced
+   * this company's charges (fix round 2). Not simply its `companyEffectiveFrom`: a lower row behind a rise that slid
+   * reaches the company only when the rise does.
+   */
   from: Date;
 }
 
@@ -201,7 +205,19 @@ export function resolvePriceDetailed(
   company: { createdAt: Date },
   sentNotices: ReadonlyMap<string, Date>,
 ): ResolvedPrice | null {
-  return resolveAmong(sortPriceRows(rows), at, company, sentNotices);
+  const sorted = sortPriceRows(rows);
+  const row = resolveAmong(sorted, at, company, sentNotices);
+  if (!row) return null;
+  // Which row applies changes only at a row's effectiveFrom or a notice's sentAt + 30 days, and holds from each such
+  // point until the next. Walk back over them while the same row applies: the last one is when it reached the company.
+  const points = new Set<number>(sorted.map((r) => r.effectiveFrom.getTime()));
+  for (const sentAt of sentNotices.values()) points.add(sentAt.getTime() + PRICE_NOTICE_MS);
+  let from = row.effectiveFrom;
+  for (const point of [...points].filter((p) => p <= at.getTime()).sort((a, b) => b - a)) {
+    if (resolveAmong(sorted, new Date(point), company, sentNotices)?.id !== row.id) break;
+    from = new Date(point);
+  }
+  return { row, from };
 }
 
 function resolveAmong(
@@ -209,13 +225,13 @@ function resolveAmong(
   at: Date,
   company: { createdAt: Date },
   sentNotices: ReadonlyMap<string, Date>,
-): ResolvedPrice | null {
+): PlanPriceRow | null {
   for (let i = sorted.length - 1; i >= 0; i--) {
     const row = sorted[i]!;
     if (row.effectiveFrom.getTime() > at.getTime()) continue;
     const base = resolveAmong(sorted.slice(0, i), at, company, sentNotices);
-    const from = companyEffectiveFrom(row, base?.row ?? null, company, sentNotices.get(row.id) ?? null);
-    if (from !== null && from.getTime() <= at.getTime()) return { row, from };
+    const from = companyEffectiveFrom(row, base, company, sentNotices.get(row.id) ?? null);
+    if (from !== null && from.getTime() <= at.getTime()) return row;
     return base;
   }
   return null;
