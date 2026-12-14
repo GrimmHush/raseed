@@ -48,7 +48,18 @@ class PlantedModule {}
 
 const PLANTED = '/__planted';
 
-/** audit-10 items 1 and 2: every client argument is parsed by a shared zod schema at the boundary. */
+/**
+ * audit-10 items 1 and 2: every client argument is parsed by a shared zod schema at the boundary.
+ *
+ * Limits (M14 final review, T4-a): the check reads the route metadata Nest's built-in decorators write, so it sees
+ * `@Body`, `@Query`, `@Param` (and the like) and their pipes, nothing else. It does not see:
+ * - a body read through `@Req()` (`req.body`): the webhook's raw Buffer is one, and its MANUAL_PARSES line is
+ *   documentation, not a check; an untyped `@Req().body` on any other route would pass unnoticed;
+ * - an argument read through a custom param decorator (`createParamDecorator`), which is skipped;
+ * - a pipe passed as a class (`@Body(ZodValidationPipe)`) rather than an instance, which counts as no zod pipe (so
+ *   it is reported, not missed), and a global pipe, which this check does not read.
+ * No route reads `@Req().body` untyped today; /me/mfa uses `@Body(pipe)`.
+ */
 describe('validation coverage', () => {
   let ctx: TestApp;
   let routes: Route[];

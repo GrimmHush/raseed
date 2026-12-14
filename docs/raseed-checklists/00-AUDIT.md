@@ -118,11 +118,11 @@ Branch `m13-checklists-04-07` (not yet merged), record in `docs/M13-CLOSEOUT.md`
 
 ### Checklists 08 to 10 (M14, 2026-12-14)
 
-Branch `m14-checklists-08-10` (not yet merged), record in `docs/M14-CLOSEOUT.md`, decisions D-106 to D-115, threat model `docs/THREAT-MODEL.md`. Each checklist is ticked item by item with an evidence pointer; N/A items are ticked with their reason (invitations D-011, impersonation, background jobs, stored uploads and image re-encoding); lines a decision amends (argon2 cost and archived-project sign-in, D-113) keep their wording with the amendment under them. What is left is marked there as **[owner]**, not built by decision, or M14 close-out. Gaps 7, 8, 13 and 20 are updated above.
+Branch `m14-checklists-08-10` (not yet merged), record in `docs/M14-CLOSEOUT.md`, decisions D-106 to D-116, threat model `docs/THREAT-MODEL.md`. Each checklist is ticked item by item with an evidence pointer; N/A items are ticked with their reason (invitations D-011, impersonation, background jobs, stored uploads and image re-encoding); lines a decision amends (argon2 cost and archived-project sign-in, D-113) keep their wording with the amendment under them. What is left is marked there as **[owner]**, not built by decision, or M14 close-out. Gaps 7, 8, 13 and 20 are updated above.
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 08 Authentication and sessions | 40 | 5 | progressive delay (not built, ruling M14-b, D-113); SMS/WhatsApp reset for phone-only users, one live reset email to the inbox, the DevTools cookie screenshot (owner); passkeys not yet recorded as considered (no D-entry) |
+| 08 Authentication and sessions | 41 | 4 | progressive delay (not built, ruling M14-b, D-113); SMS/WhatsApp reset for phone-only users, one live reset email to the inbox, the DevTools cookie screenshot (owner); passkeys considered and deferred (D-116, ticked) |
 | 09 Authorization and multi-tenancy | 38 | 2 | Q2 ACCOUNTANT scope and Q1 seat rule (owner, with the client) |
 | 10 Application security | 38 | 12 | PDF job queue and memory cap (not built, D-111); CAPTCHA (Ruling M11-b); zero high in `pnpm audit` (zod, gap 26); SBOM (optional before GA); HTTP-to-HTTPS redirect check, security mailbox, securityheaders grade, live CSP walk-through, pen test (owner); ZAP baseline, audit and gitleaks output, the milestone security review (M14 close-out) |
 

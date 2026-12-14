@@ -72,6 +72,13 @@ stays readable as `TENANT_MFA_KEY_PREVIOUS` while users sign in.
    `INTERNAL` on the code step: they use a recovery code, or a manager (or `tenant:reset-mfa`,
    `docs/runbooks/platform-mfa.md` section 6) resets them.
 
+A stored secret written under a key that is neither `TENANT_MFA_KEY` nor `TENANT_MFA_KEY_PREVIOUS` (two rotations
+inside one window, or the previous key dropped early) answers a 500 `INTERNAL` on that user's authenticator code, every
+time (a recovery code still signs them in: it is hashed, not encrypted). The recovery is `tenant:reset-mfa` for that
+user (section 6 of `docs/runbooks/platform-mfa.md`), or a MANAGEMENT colleague's reset; they then turn it on again
+under the current key.
+So never drop `TENANT_MFA_KEY_PREVIOUS` until every enrolled user has signed in with a code, or reset the rest.
+
 **Losing the key** (not rotating it) makes every tenant authenticator unreadable: every enrolled user needs a
 recovery code or a reset. Store it like the age key. Rotate on suspicion of exposure; there is no scheduled rotation.
 

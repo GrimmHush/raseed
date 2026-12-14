@@ -7,6 +7,96 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-116 — Passkeys (WebAuthn) considered, deferred (M14)
+
+**Date:** 2026-12-14
+**Status:** Considered, deferred (controller ruling at M14 Task 13). Records checklist 08's "Passkeys (WebAuthn)
+considered for a later version" (audit-08 item 35). Nothing is built.
+
+**Context.** Passkeys would let a user sign in with the phone's screen lock instead of a password, and resist phishing
+better than a password plus a TOTP code. M14 shipped optional TOTP with recovery codes for every tenant user (D-110,
+owner ruling O1), which closes "a password alone takes over the account" for anyone who turns it on.
+
+**Decision.** Not in this milestone. Revisit after the pilot's feedback on TOTP. Why not now:
+- **Per-device enrolment.** A passkey lives on one device (or one platform's synced keychain). Raseed binds a session to
+  one active device (D-005), site staff often move between phones, and low-end Android phones vary in authenticator
+  support, so every device change would need a fresh enrolment.
+- **No recovery story yet for shared phones.** Site staff share phones at a store; a passkey on a shared phone signs in
+  whoever holds it, and a lost or wiped phone needs a fallback (a password, recovery codes or a manager reset) that
+  has to be designed with the same care as D-110's.
+- **Offline-first.** The PWA boots offline on a trusted device and never re-authenticates there; passkeys add nothing to
+  that path, and the online sign-in already has TOTP.
+
+**Consequences.**
+- Cost: none now. Building it later is a new credential type (a WebAuthn table per user, registration and assertion
+  routes, a server library, a browser flow per role, recovery and MANAGEMENT reset paths, and tests on real devices).
+- Checklist 08's passkeys line is ticked as "considered" citing this entry.
+
+---
+
+## D-115 — The PDF render context is offline as well as routed; the API's CSP allows nothing; pinned images and install scripts (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings M14-k and M14-l). Built on `m14-checklists-08-10` (Task 11, audit-10 items 9/44,
+11, 20, 34 and 35). Amends D-033 (the PDF context) and the web image of the M7 deployment entry (`caddy:2-alpine`).
+
+**Context.** The PDF renderer's network guard was believed to be the `page.route` handler that aborts everything but
+`data:` URLs, and the only test drove it on a fake browser. A real-Chromium test (`apps/api/test/pdf-ssrf.e2e-spec.ts`)
+routes the browser through a local proxy tap, so a request to any host (169.254.169.254 included) is seen. It renders
+17 element variants and 4 requests nested in `data:` and `srcdoc` documents. A positive control renders each
+unguarded and requires the tap to see every request, both nested requests included.
+- **The route alone let `<link rel=prefetch>` out.** Chromium sends it without asking the route.
+- **Offline alone (route removed) let `<iframe>`, `<object>` and `<embed>` load** their frames.
+- **Both together stop every variant**, the nested ones included.
+- **`data:` URLs never reach `page.route`.** A route that aborts everything still lets the bundled font load, so the
+  route's `data:` exception is not what keeps the font.
+
+Not exploitable before the change: the template escapes every user value, so no user text becomes an element. It
+was a gap in the defence-in-depth layer.
+
+**Decision.**
+- **Two network guards.** `BrowserPool` renders in `newContext({ javaScriptEnabled: false, offline: true })` and keeps
+  the route.
+  - Which guard covers which case is Chromium's behaviour and may change with a Playwright bump. The SSRF spec is the
+    signal: it fails if either guard stops covering its share.
+  - Template escaping stays the first layer.
+  - The spec also checks that the PDF still embeds the bundled font (`/BaseFont /…+IBMPlexSansArabic`).
+  - Rejected: a CSP `<meta>` injected into the HTML. It also stopped the prefetch, but it edits the caller's
+    document, and `setContent` has no response to carry a header.
+- **The API's helmet CSP is `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`**, with
+  `useDefaults: false`, plus `X-Frame-Options: DENY`.
+  - The API serves JSON and attachments only. The web downloads them with fetch into a blob, and frames none.
+  - helmet's merged defaults (`script-src 'self'`, `style-src … 'unsafe-inline'`, …) would only loosen a policy that
+    has nothing to allow.
+  - helmet's other defaults are unchanged. HSTS is 1 year with includeSubDomains and no preload (an owner item).
+  - The web origin's CSP is Caddy's, unchanged.
+- **The Caddy image is pinned to `caddy:2.11.9-alpine`**, the release `caddy:2-alpine` resolved to on 2026-12-14
+  (same digest). Dependabot's docker ecosystem watches `/apps/api`, `/apps/web` and `/docker/ops`: monthly, grouped,
+  majors held.
+- **Node base image: a manual bump.** Both app Dockerfiles take the node base from `ARG NODE_IMAGE=…` /
+  `FROM ${NODE_IMAGE}`, and Dependabot's docker updater may not follow an `ARG` default. Check its first monthly run;
+  until it proposes a node bump, bump `NODE_IMAGE` by hand.
+- **Install scripts are an allowlist.** The root `package.json` sets `pnpm.onlyBuiltDependencies` to `@prisma/client`,
+  `@prisma/engines`, `argon2`, `esbuild` and `prisma`.
+  - These are exactly the locked packages whose scripts do work.
+  - `@nestjs/core` is excluded on purpose: its postinstall is a donation banner. The install prints "build scripts
+    that were ignored: @nestjs/core".
+  - A new package that needs its script is added only after the new-dependency review (AGENT-HANDOVER section 4).
+- **The Playwright pins move together.** `apps/api/test/playwright-version.test.ts` fails unless these three agree:
+  - the `npx -y playwright-core@…` line in `apps/api/Dockerfile`;
+  - the API's `playwright-core`;
+  - the root `@playwright/test`.
+
+  Dependabot now proposes their minors and patches as one `playwright` group (majors stay held). Its PR stays red
+  until the Dockerfile line is edited by hand.
+
+**Consequences.**
+- A Playwright bump that changes request handling shows up as a failing SSRF spec, not as a silent leak.
+- A grouped Dependabot playwright PR needs a one-line Dockerfile edit before it merges.
+- The npm Dependabot entry allows 3 open PRs, one per group.
+
+---
+
 ## D-114 — The company lock is `SELECT … FOR NO KEY UPDATE` on the company row, not `FOR UPDATE` (M14)
 
 **Date:** 2026-12-14
@@ -151,69 +241,6 @@ password saved before that rule got a 422 instead of being compared.
 
 ---
 
-## D-115 — The PDF render context is offline as well as routed; the API's CSP allows nothing; pinned images and install scripts (M14)
-
-**Date:** 2026-12-14
-**Status:** Decided (controller rulings M14-k and M14-l). Built on `m14-checklists-08-10` (Task 11, audit-10 items 9/44,
-11, 20, 34 and 35). Amends D-033 (the PDF context) and the web image of the M7 deployment entry (`caddy:2-alpine`).
-
-**Context.** The PDF renderer's network guard was believed to be the `page.route` handler that aborts everything but
-`data:` URLs, and the only test drove it on a fake browser. A real-Chromium test (`apps/api/test/pdf-ssrf.e2e-spec.ts`)
-routes the browser through a local proxy tap, so a request to any host (169.254.169.254 included) is seen. It renders
-17 element variants and 4 requests nested in `data:` and `srcdoc` documents. A positive control renders each
-unguarded and requires the tap to see every request, both nested requests included.
-- **The route alone let `<link rel=prefetch>` out.** Chromium sends it without asking the route.
-- **Offline alone (route removed) let `<iframe>`, `<object>` and `<embed>` load** their frames.
-- **Both together stop every variant**, the nested ones included.
-- **`data:` URLs never reach `page.route`.** A route that aborts everything still lets the bundled font load, so the
-  route's `data:` exception is not what keeps the font.
-
-Not exploitable before the change: the template escapes every user value, so no user text becomes an element. It
-was a gap in the defence-in-depth layer.
-
-**Decision.**
-- **Two network guards.** `BrowserPool` renders in `newContext({ javaScriptEnabled: false, offline: true })` and keeps
-  the route.
-  - Which guard covers which case is Chromium's behaviour and may change with a Playwright bump. The SSRF spec is the
-    signal: it fails if either guard stops covering its share.
-  - Template escaping stays the first layer.
-  - The spec also checks that the PDF still embeds the bundled font (`/BaseFont /…+IBMPlexSansArabic`).
-  - Rejected: a CSP `<meta>` injected into the HTML. It also stopped the prefetch, but it edits the caller's
-    document, and `setContent` has no response to carry a header.
-- **The API's helmet CSP is `default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`**, with
-  `useDefaults: false`, plus `X-Frame-Options: DENY`.
-  - The API serves JSON and attachments only. The web downloads them with fetch into a blob, and frames none.
-  - helmet's merged defaults (`script-src 'self'`, `style-src … 'unsafe-inline'`, …) would only loosen a policy that
-    has nothing to allow.
-  - helmet's other defaults are unchanged. HSTS is 1 year with includeSubDomains and no preload (an owner item).
-  - The web origin's CSP is Caddy's, unchanged.
-- **The Caddy image is pinned to `caddy:2.11.9-alpine`**, the release `caddy:2-alpine` resolved to on 2026-12-14
-  (same digest). Dependabot's docker ecosystem watches `/apps/api`, `/apps/web` and `/docker/ops`: monthly, grouped,
-  majors held.
-- **Node base image: a manual bump.** Both app Dockerfiles take the node base from `ARG NODE_IMAGE=…` /
-  `FROM ${NODE_IMAGE}`, and Dependabot's docker updater may not follow an `ARG` default. Check its first monthly run;
-  until it proposes a node bump, bump `NODE_IMAGE` by hand.
-- **Install scripts are an allowlist.** The root `package.json` sets `pnpm.onlyBuiltDependencies` to `@prisma/client`,
-  `@prisma/engines`, `argon2`, `esbuild` and `prisma`.
-  - These are exactly the locked packages whose scripts do work.
-  - `@nestjs/core` is excluded on purpose: its postinstall is a donation banner. The install prints "build scripts
-    that were ignored: @nestjs/core".
-  - A new package that needs its script is added only after the new-dependency review (AGENT-HANDOVER section 4).
-- **The Playwright pins move together.** `apps/api/test/playwright-version.test.ts` fails unless these three agree:
-  - the `npx -y playwright-core@…` line in `apps/api/Dockerfile`;
-  - the API's `playwright-core`;
-  - the root `@playwright/test`.
-
-  Dependabot now proposes their minors and patches as one `playwright` group (majors stay held). Its PR stays red
-  until the Dockerfile line is edited by hand.
-
-**Consequences.**
-- A Playwright bump that changes request handling shows up as a failing SSRF spec, not as a silent leak.
-- A grouped Dependabot playwright PR needs a one-line Dockerfile edit before it merges.
-- The npm Dependabot entry allows 3 open PRs, one per group.
-
----
-
 ## D-112 — Import uploads are inflated and counted before exceljs loads them; at most 200 columns in any sheet (M14)
 
 **Date:** 2026-12-14
@@ -315,7 +342,9 @@ stays unlimited (D-085).
   of it: a site office's phones share one NAT address, and two users behind it have two buckets.
 - **Counted by two buckets on purpose.** `/me/mfa/*` and `POST /auth/change-password` are signed-in routes already on
   the per-IP `login` bucket; they are counted there and in `user`. Two different buckets, so nothing is counted twice
-  by one bucket.
+  by one bucket. An enrolled user's sign-in costs 2 of the default 10-a-minute per-IP `login` allowance
+  (`POST /auth/login`, then `POST /auth/mfa/verify`), so one office behind a NAT gets about 5 two-step sign-ins a minute
+  before a 429; raise `AUTH_LOGIN_RATE_LIMIT` if a shared office sees 429 at shift start (final review, Minor 2).
 - **Sync clients.** A 429 refuses the batch as a whole and the web client keeps it queued, unnarrowed, and retries
   later (`apps/web/src/offline/sync.ts` treats 408 and 429 as transient), so the limit loses no offline work.
 - **One PDF render per company.** `BrowserPool` keeps its 2 slots and gives any one company at most 1
