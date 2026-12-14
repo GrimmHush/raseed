@@ -1,4 +1,4 @@
-import type { EmailMessage, EmailProvider } from './email-provider';
+import { EmailSendError, type EmailMessage, type EmailProvider } from './email-provider';
 
 /*
  * M8 Task 11: Resend's send-email endpoint, `POST https://api.resend.com/emails` with
@@ -37,7 +37,12 @@ export class ResendEmailProvider implements EmailProvider {
     try {
       res = await this.fetchFn(ENDPOINT, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          ...(msg.idempotencyKey ? { 'Idempotency-Key': msg.idempotencyKey } : {}),
+        },
         body: JSON.stringify({ from: this.from, to: msg.to, subject: msg.subject, html: msg.html, text: msg.text }),
         signal: controller.signal,
       });
@@ -49,6 +54,14 @@ export class ResendEmailProvider implements EmailProvider {
     } finally {
       clearTimeout(timer);
     }
-    if (res.status < 200 || res.status >= 300) throw new Error(`resend: send refused (http ${res.status})`);
+    if (res.status < 200 || res.status >= 300) {
+      throw new EmailSendError(`resend: send refused (http ${res.status})`, res.status, retryAfterMs(res.headers.get('retry-after')));
+    }
   }
+}
+
+/** `Retry-After` given as whole seconds, in milliseconds; null when absent or in any other form (an HTTP date). */
+function retryAfterMs(header: string | null): number | null {
+  if (header === null || !/^\d{1,6}$/.test(header.trim())) return null;
+  return Number(header.trim()) * 1_000;
 }

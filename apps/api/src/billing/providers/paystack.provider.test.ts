@@ -252,3 +252,175 @@ describe('PaystackPaymentProvider.parseWebhook (D-052, Task 5c)', () => {
     expect(parse(event('charge-success-card', { id: '302961' }))).toMatchObject({ eventId: 'charge.success:302961:rsd_abc_1' });
   });
 });
+
+describe('PaystackPaymentProvider.verifyTransaction (M15, C21, P-d, D-123)', () => {
+  const ref = 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2';
+  const withStatus = (status: string, gateway: string | null = null) => ({
+    status: true,
+    message: 'Verification successful',
+    data: { status, reference: ref, amount: 1_250_000, gateway_response: gateway, currency: 'KES' },
+  });
+
+  it('GETs /transaction/verify/:reference with the bearer key and no body; a failed push is FAILED with gateway_response', async () => {
+    const http = fakeFetch(200, json('verify-failed-mpesa'));
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: http.fn }).verifyTransaction(ref)).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
+    const [call] = http.calls;
+    expect(call!.url).toBe(`https://api.paystack.co/transaction/verify/${ref}`);
+    expect(call!.init.method).toBe('GET');
+    expect(call!.init.body).toBeUndefined();
+    expect(call!.init.headers).toEqual({ Authorization: `Bearer ${SECRET}`, Accept: 'application/json' });
+  });
+
+  it('failed is FAILED; abandoned is ABANDONED (the caller waits out the approval window); success is SUCCESS (information only); ongoing, pending and anything else are PENDING', async () => {
+    const cases: [string, string][] = [
+      ['abandoned', 'ABANDONED'],
+      ['failed', 'FAILED'],
+      ['success', 'SUCCESS'],
+      ['ongoing', 'PENDING'],
+      ['pending', 'PENDING'],
+      ['processing', 'PENDING'],
+      ['queued', 'PENDING'],
+      // A refund is no failed push (Task 8 fix round 1): verify still reads it PENDING.
+      ['reversed', 'PENDING'],
+    ];
+    for (const [status, expected] of cases) {
+      const http = fakeFetch(200, withStatus(status, 'Some text'));
+      const answer = await new PaystackPaymentProvider(SECRET, { fetch: http.fn }).verifyTransaction(ref);
+      expect([status, answer.status]).toEqual([status, expected]);
+      expect(answer.reason).toBe(expected === 'FAILED' || expected === 'ABANDONED' ? 'Some text' : null);
+    }
+  });
+
+  it('the reason is cut to 60 characters (the column) and an empty one is null', async () => {
+    const long = 'x'.repeat(80);
+    expect((await new PaystackPaymentProvider(SECRET, { fetch: fakeFetch(200, withStatus('failed', long)).fn }).verifyTransaction(ref)).reason).toBe('x'.repeat(60));
+    expect((await new PaystackPaymentProvider(SECRET, { fetch: fakeFetch(200, withStatus('failed', '  ')).fn }).verifyTransaction(ref)).reason).toBeNull();
+  });
+
+  it('a reference Paystack refuses (400/404, status false) is PENDING: the push may not be recorded yet', async () => {
+    for (const [status, body] of [[400, { status: false, message: 'Transaction reference not found' }], [404, { status: false, message: 'Not found' }], [200, { status: false, message: 'No' }]] as const) {
+      expect(await new PaystackPaymentProvider(SECRET, { fetch: fakeFetch(status, body).fn }).verifyTransaction(ref)).toEqual({ status: 'PENDING', reason: null });
+    }
+  });
+
+  it('an unreachable or misbehaving provider is PAYMENT_PROVIDER_UNAVAILABLE (the caller reads PENDING)', async () => {
+    for (const [status, body] of [[500, { status: false }], [429, { status: false }], [401, { status: false }], [200, 'not json'], [200, { status: true, data: {} }]] as const) {
+      const http = fakeFetch(status, body);
+      expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).verifyTransaction(ref))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    }
+  });
+});
+
+describe('PaystackPaymentProvider.listTransactions (M15, C14, D-123)', () => {
+  const from = new Date('2027-03-01T00:00:00.000Z');
+  const to = new Date('2027-03-03T00:00:00.000Z');
+
+  it('pages through every page (perPage 100) and maps each transaction', async () => {
+    const calls: string[] = [];
+    const fn: PaystackFetch = async (url) => {
+      calls.push(String(url));
+      const page = new URL(String(url)).searchParams.get('page');
+      return new Response(fixture(page === '1' ? 'transaction-list-page1' : 'transaction-list-page2'), { status: 200 });
+    };
+    const txs = await new PaystackPaymentProvider(SECRET, { fetch: fn }).listTransactions(from, to);
+    expect(calls).toHaveLength(2);
+    const first = new URL(calls[0]!);
+    expect(first.origin + first.pathname).toBe('https://api.paystack.co/transaction');
+    expect(Object.fromEntries(first.searchParams)).toEqual({ from: from.toISOString(), to: to.toISOString(), perPage: '100', page: '1' });
+    expect(new URL(calls[1]!).searchParams.get('page')).toBe('2');
+    expect(txs).toEqual([
+      { reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', status: 'SUCCESS', amountKes: 12_500, currency: 'KES', paidAt: new Date('2027-03-01T08:01:00.000Z'), reason: 'Approved' },
+      { reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2', status: 'FAILED', amountKes: 12_500, currency: 'KES', paidAt: null, reason: 'The transaction was not completed' },
+      { reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_3', status: 'PENDING', amountKes: 12_500.5, currency: 'KES', paidAt: null, reason: null },
+    ]);
+  });
+
+  it('an empty first page is an empty list after one call', async () => {
+    const http = fakeFetch(200, { status: true, message: 'Transactions retrieved', data: [], meta: { total: 0, skipped: 0, perPage: 100, page: 1, pageCount: 0 } });
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: http.fn }).listTransactions(from, to)).toEqual([]);
+    expect(http.calls).toHaveLength(1);
+  });
+
+  it('a refusal or failure on any page is PAYMENT_PROVIDER_UNAVAILABLE: a partial list never reads as complete', async () => {
+    let n = 0;
+    const second500: PaystackFetch = async () => {
+      n += 1;
+      return n === 1 ? new Response(fixture('transaction-list-page1'), { status: 200 }) : new Response('{}', { status: 500 });
+    };
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: second500 }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    for (const [status, body] of [[400, { status: false, message: 'Invalid' }], [200, { status: true, data: 'nope' }]] as const) {
+      expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: fakeFetch(status, body).fn }).listTransactions(from, to))).toBe(
+        ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE,
+      );
+    }
+  });
+
+  it('an unreadable meta on a non-empty page is PAYMENT_PROVIDER_UNAVAILABLE: no telling whether more pages follow', async () => {
+    for (const meta of [undefined, {}, { pageCount: 'two' }]) {
+      const http = fakeFetch(200, { status: true, data: [{ status: 'success', reference: 'r', amount: 100 }], meta });
+      expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+      expect(http.calls).toHaveLength(1);
+    }
+    // An empty page without a readable meta is unreadable too (Task 8 fix round 1): it may not be the end.
+    const empty = fakeFetch(200, { status: true, data: [] });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: empty.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('an empty page before the last is PAYMENT_PROVIDER_UNAVAILABLE; page 1 empty with total 0 is an empty list (Task 8 fix round 1)', async () => {
+    const entry = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', amount: 100 };
+    const pages: PaystackFetch = async (url) => {
+      const page = Number(new URL(String(url)).searchParams.get('page'));
+      return new Response(JSON.stringify({ status: true, data: page === 2 ? [] : [entry], meta: { total: 201, page, pageCount: 3 } }), { status: 200 });
+    };
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: pages }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    // Empty at or past pageCount ends the list; page 1 empty with total 0 too, whatever pageCount says.
+    const lastEmpty: PaystackFetch = async (url) => {
+      const page = Number(new URL(String(url)).searchParams.get('page'));
+      return new Response(JSON.stringify({ status: true, data: page === 2 ? [] : [entry], meta: { total: 1, page, pageCount: 2 } }), { status: 200 });
+    };
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: lastEmpty }).listTransactions(from, to)).toHaveLength(1);
+    const none = fakeFetch(200, { status: true, data: [], meta: { total: 0, page: 1, pageCount: 1 } });
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: none.fn }).listTransactions(from, to)).toEqual([]);
+    const notTotalZero = fakeFetch(200, { status: true, data: [], meta: { total: 5, page: 1, pageCount: 2 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: notTotalZero.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('an entry that does not parse is skipped and counted, not a 503; reversed maps to REVERSED (Task 8 fix round 1)', async () => {
+    const good = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', amount: 450_000 };
+    const refunded = { status: 'reversed', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2', amount: 450_000 };
+    const odd = [{ status: 'success', reference: 'x'.repeat(101), amount: 100 }, { status: 'success', amount: 100 }, 'junk'];
+    const http = fakeFetch(200, { status: true, data: [good, ...odd, refunded], meta: { total: 5, page: 1, pageCount: 1 } });
+    const provider = new PaystackPaymentProvider(SECRET, { fetch: http.fn });
+    const warn = jest.spyOn((provider as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn').mockImplementation(() => undefined);
+    const txs = await provider.listTransactions(from, to);
+    expect(txs.map((t) => [t.reference, t.status])).toEqual([
+      [good.reference, 'SUCCESS'],
+      [refunded.reference, 'REVERSED'],
+    ]);
+    expect(warn).toHaveBeenCalledWith('paystack list page 1: skipped 3 unreadable entries');
+  });
+
+  it('an unreadable entry with one of OUR references (rsd_) is PAYMENT_PROVIDER_UNAVAILABLE, not skipped (T8 minor)', async () => {
+    const good = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', amount: 450_000 };
+    // Ours, but the amount is not a number: skipping it would hide a payment this app started.
+    const oursBroken = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2', amount: 'lots' };
+    const http = fakeFetch(200, { status: true, data: [good, oursBroken], meta: { total: 2, page: 1, pageCount: 1 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('an empty first page with total 0 and no pageCount is an empty list; a non-empty one without pageCount is not (T8 minor)', async () => {
+    const quiet = fakeFetch(200, { status: true, data: [], meta: { total: 0, page: 1 } });
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: quiet.fn }).listTransactions(from, to)).toEqual([]);
+    expect(quiet.calls).toHaveLength(1);
+    const notQuiet = fakeFetch(200, { status: true, data: [], meta: { total: 3, page: 1 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: notQuiet.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    const entries = fakeFetch(200, { status: true, data: [{ status: 'success', reference: 'r', amount: 100 }], meta: { total: 0 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: entries.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('stops after 50 pages with PAYMENT_PROVIDER_UNAVAILABLE rather than loop', async () => {
+    const endless: PaystackFetch = async () =>
+      new Response(JSON.stringify({ status: true, data: [{ status: 'success', reference: 'r', amount: 100 }], meta: { pageCount: 1_000 } }), { status: 200 });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: endless }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+});

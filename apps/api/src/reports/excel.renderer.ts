@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs';
 import type { CurrencyValue } from '@raseed/shared';
 import { reportLabels } from './report-labels';
-import type { ReportColumn, ReportColumnKind, ReportResult } from './report.types';
+import type { PrintableReport } from './pdf/report.template';
+import type { ReportColumn, ReportColumnKind } from './report.types';
 
 /** D-033: the number format of each column kind. Text and date are handled apart. */
 export const NUM_FMT: Record<Exclude<ReportColumnKind, 'text' | 'date' | 'datetime'>, string> = {
@@ -56,8 +57,8 @@ function format(cell: ExcelJS.Cell, kind: ReportColumnKind): void {
 function writeSheet(
   wb: ExcelJS.Workbook,
   name: string,
-  result: ReportResult,
-  rows: ReportResult['rows'],
+  result: PrintableReport,
+  rows: PrintableReport['rows'],
   withTotals: boolean,
   currency?: CurrencyValue,
 ): void {
@@ -91,8 +92,13 @@ function writeSheet(
     const row = ws.addRow(cols.map((c) => cellValue(c.kind, totals[c.key])));
     cols.forEach((c, i) => format(row.getCell(i + 1), c.kind));
     const firstText = cols.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined);
-    if (firstText >= 0) row.getCell(firstText + 1).value = reportLabels(result.locale).words.total;
+    if (firstText >= 0) row.getCell(firstText + 1).value = result.totalLabel ?? reportLabels(result.locale).words.total;
     row.font = { bold: true };
+  }
+  // The item card's item line (C28, D-131), below the data like the notes: the header row stays the column labels.
+  if (withTotals && result.subtitle) {
+    ws.addRow([]);
+    ws.addRow([result.subtitle]).font = { bold: true };
   }
   if (withTotals && result.provisional) {
     ws.addRow([]);
@@ -113,11 +119,12 @@ function writeSheet(
 
 /**
  * D-033: one sheet per section (one sheet for a report without sections), rendered unchanged from the
- * `ReportResult`: the renderer formats, never computes, filters or reorders. The end-of-report
+ * `ReportResult`, or the item card's `PrintableReport` (C28, D-131: its closing-balance label and its item line):
+ * the renderer formats, never computes, filters or reorders. The end-of-report
  * material (totals, the provisional note, notes) goes on the LAST section's sheet only, as in the PDF
  * and on screen, so summing the workbook never counts the totals twice.
  */
-export async function renderExcel(result: ReportResult, ctx?: { currency: CurrencyValue }): Promise<Buffer> {
+export async function renderExcel(result: PrintableReport, ctx?: { currency: CurrencyValue }): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Raseed';
   wb.created = new Date(result.generatedAt);

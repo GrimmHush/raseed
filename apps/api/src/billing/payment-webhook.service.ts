@@ -5,6 +5,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { PlatformDirectoryService, type AttemptOwner } from '../platform/platform-directory.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
+import { BillingNoticesService } from './billing-notices.service';
 import { BillingService, type PaymentOutcome } from './billing.service';
 import { FAKE_SIGNATURE_HEADER, type FakeWebhookBody } from './providers/fake.provider';
 import type { ParsedWebhook, PaymentProvider } from './providers/payment-provider';
@@ -49,6 +50,7 @@ export class PaymentWebhookService {
     private readonly billing: BillingService,
     private readonly directory: PlatformDirectoryService,
     private readonly providers: PaymentProviderRegistry,
+    private readonly notices: BillingNoticesService,
   ) {}
 
   async handle(
@@ -71,7 +73,7 @@ export class PaymentWebhookService {
     }
 
     await this.directory.recordEvent({ provider: provider.id, eventId: event.eventId, reference: event.reference, outcome: 'RECEIVED' });
-    const { outcome, original } = await this.decide(provider, event, requestId);
+    const { outcome, original, receipt } = await this.decide(provider, event, requestId);
     if (outcome === 'DUPLICATE') {
       // A replay never overwrites what the event already records. Only a row a crash left at RECEIVED
       // (the first delivery committed but its outcome update was lost) gets the first payment's real
@@ -81,6 +83,10 @@ export class PaymentWebhookService {
       await this.directory.updateEventOutcome(provider.id, event.eventId, outcome);
     }
     this.logger.log(`webhook provider=${provider.id} eventId=${event.eventId} reference=${event.reference} outcome=${outcome}`);
+    // C20 (D-125): the receipt, after the payment's commit AND the event's outcome write (fix round 1), so a slow email
+    // provider never delays the record. Only the delivery that applied it sends (a replay is DUPLICATE); a failed send
+    // never fails the webhook (sendReceipt never throws) and is retried by the billing sweep.
+    if (receipt) await this.notices.sendReceipt(receipt.companyId, receipt.paymentId, requestId);
     return { outcome };
   }
 
@@ -119,11 +125,12 @@ export class PaymentWebhookService {
     provider: PaymentProvider,
     event: ParsedWebhook,
     requestId: string | undefined,
-  ): Promise<{ outcome: WebhookOutcome; original?: 'APPLIED' | 'UNAPPLIED' }> {
+  ): Promise<{ outcome: WebhookOutcome; original?: 'APPLIED' | 'UNAPPLIED'; receipt?: { companyId: string; paymentId: string } }> {
     const owner = await this.directory.findAttemptByRef(provider.id, event.reference);
     if (!owner) return { outcome: 'UNMATCHED' };
     if (event.currency !== 'KES' || !event.paid) return { outcome: 'IGNORED' };
     const result = await this.apply(provider, event, owner, requestId);
+    if (result.outcome === 'APPLIED') return { outcome: 'APPLIED', receipt: { companyId: owner.companyId, paymentId: result.paymentId } };
     return result.outcome === 'DUPLICATE' ? { outcome: 'DUPLICATE', original: result.original } : { outcome: result.outcome };
   }
 

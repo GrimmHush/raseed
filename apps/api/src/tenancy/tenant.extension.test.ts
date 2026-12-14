@@ -103,6 +103,19 @@ describe('TENANT_MODELS registry', () => {
     }
   });
 
+  it('registers the M15 price tables: billing_notices per company, plan_prices global (D-117)', () => {
+    const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
+    expect(models).toEqual(expect.arrayContaining(['BillingNotice', 'PlanPrice']));
+    expect(TENANT_MODELS['BillingNotice']).toBe('companyId');
+    expect(GLOBAL_MODELS).toContain('PlanPrice');
+    expect('PlanPrice' in TENANT_MODELS).toBe(false);
+  });
+
+  it('registers payment_attempt_outcomes per company (M15, D-123)', () => {
+    expect(Prisma.dmmf.datamodel.models.map((m) => m.name)).toContain('PaymentAttemptOutcome');
+    expect(TENANT_MODELS['PaymentAttemptOutcome']).toBe('companyId');
+  });
+
   it('accounts for every Prisma model as either tenant-scoped or explicitly global', () => {
     const unaccounted = Prisma.dmmf.datamodel.models
       .map((m) => m.name)

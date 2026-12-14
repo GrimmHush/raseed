@@ -1,9 +1,11 @@
 import { ERROR_CODES, type ImportIssue } from '@raseed/shared';
 import type { AuditService } from '../audit/audit.service';
+import type { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import type { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
+import type { ImportUndoService } from './import-undo.service';
 import { decodeFileName, ImportsService, negativeKeyOf } from './imports.service';
 import type { ImportPipelineRegistry } from './pipeline/registry';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
@@ -39,7 +41,7 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     const job = {
       id: JOB, kind: opts.kind ?? 'MOVEMENTS', projectId: opts.kind === 'ASSETS' || opts.kind === 'ITEMS' ? null : PROJECT, rowsSha256: 'a'.repeat(64), status: 'VALIDATED', fileName: 'm.xlsx', rowCount: 1,
       issues: [{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }, ...(opts.stored ?? [])], summary: null,
-      createdAt: new Date('2026-12-01T00:00:00Z'), createdById: JOB, committedAt: null, committedById: null,
+      createdAt: new Date('2026-12-01T00:00:00Z'), createdById: JOB, committedAt: null, committedById: null, reversedAt: null, reversedById: null,
       rows: [{ row: 3, cells: {}, custom: {} }], date1904: false,
     };
     const db = {
@@ -77,6 +79,8 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
       projects as unknown as ProjectAccessService,
       {} as CustomFieldsService,
       {} as AuditService,
+      {} as ImportUndoService,
+      {} as Clock,
     );
     // The commit reads the tenant (the advisory lock's key, the audit's user) as a request would.
     const run = <T>(fn: () => Promise<T>) => tenantStorage.run({ companyId: 'c1', userId: 'u1', db } as unknown as TenantContext, fn);
@@ -203,6 +207,8 @@ describe('ImportsService.upload: the pipeline registry', () => {
       {} as ProjectAccessService,
       {} as CustomFieldsService,
       {} as AuditService,
+      {} as ImportUndoService,
+      {} as Clock,
     );
     const error = await service.upload(undefined, 'OPENING_BALANCES', null, {} as never).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(DomainException);
@@ -217,7 +223,7 @@ describe('ImportsService.list (Ruling T2-c)', () => {
     const JOB = '22222222-2222-4222-8222-222222222222';
     const row = {
       id: JOB, kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'items.xlsx', rowCount: 3, summary: null,
-      createdAt: new Date('2026-12-01T08:00:00Z'), createdById: JOB, committedAt: null, committedById: null,
+      createdAt: new Date('2026-12-01T08:00:00Z'), createdById: JOB, committedAt: null, committedById: null, reversedAt: null, reversedById: null,
     };
     const db = {
       importJob: { findMany: jest.fn(async () => [row]) },
@@ -229,6 +235,8 @@ describe('ImportsService.list (Ruling T2-c)', () => {
       {} as ProjectAccessService,
       {} as CustomFieldsService,
       {} as AuditService,
+      {} as ImportUndoService,
+      {} as Clock,
     );
     const listed = await service.list();
     const args = (db.importJob.findMany.mock.calls[0] as unknown as [{ select: Record<string, unknown> }])[0];
@@ -238,7 +246,7 @@ describe('ImportsService.list (Ruling T2-c)', () => {
     expect(listed).toEqual([
       {
         id: JOB, kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'items.xlsx', rowCount: 3, summary: null,
-        createdAt: '2026-12-01T08:00:00.000Z', createdById: JOB, committedAt: null, committedById: null, errorCount: 2, warningCount: 1,
+        createdAt: '2026-12-01T08:00:00.000Z', createdById: JOB, committedAt: null, committedById: null, reversedAt: null, reversedById: null, errorCount: 2, warningCount: 1,
       },
     ]);
   });

@@ -63,7 +63,7 @@ const text = (v: CellValue | undefined): string | undefined => (v === undefined 
  *   `detail.firstRow`);
  * - ITEM custom fields through `validateCustomFields` in create mode.
  * The commit writes categories, then items, with `createMany`, exactly the columns
- * `ItemsService.create` writes; the import's single audit row stands for them (D-039).
+ * `ItemsService.create` writes, plus the job's `importJobId` on both (C24); the import's single audit row stands for them (D-039).
  */
 @Injectable()
 export class ItemsImportPipeline implements ImportPipeline, OnModuleInit {
@@ -94,15 +94,19 @@ export class ItemsImportPipeline implements ImportPipeline, OnModuleInit {
     return judgeItemRows(read, { defs, existingCategories, existingCodes, date1904: ctx.date1904 });
   }
 
-  async commit(plan: unknown): Promise<Record<string, number>> {
+  async commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>> {
     const { categories, items } = plan as ItemsPlan;
     const db = this.prisma.db;
     for (const chunk of chunks(categories)) {
       await db.category.createMany({
-        data: chunk.map((c) => tenantCreate<Prisma.CategoryUncheckedCreateInput>({ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr })),
+        data: chunk.map((c) => tenantCreate<Prisma.CategoryUncheckedCreateInput>({ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr, importJobId: ctx.jobId })),
       });
     }
-    for (const chunk of chunks(items)) {
+    // Inserted in categoryId order (stable within a category): each insert's foreign-key check takes FOR KEY SHARE on
+    // its category, so this takes those locks in the order an import undo takes its category FOR UPDATE locks (by id),
+    // and the two cannot deadlock on categories (T5 minor; before, a deadlock was a rare 500 plus rollback).
+    const byCategory = [...items].sort((a, b) => (a.input.categoryId < b.input.categoryId ? -1 : a.input.categoryId > b.input.categoryId ? 1 : 0));
+    for (const chunk of chunks(byCategory)) {
       await db.item.createMany({
         data: chunk.map(({ input, customFields }) =>
           tenantCreate<Prisma.ItemUncheckedCreateInput>({
@@ -119,6 +123,7 @@ export class ItemsImportPipeline implements ImportPipeline, OnModuleInit {
             imageUrl: input.imageUrl ?? null,
             notes: input.notes ?? null,
             customFields: (customFields as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
+            importJobId: ctx.jobId,
           }),
         ),
       });

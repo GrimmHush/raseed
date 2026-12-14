@@ -22,6 +22,8 @@ const item = (over: Partial<ImportJobListItem>): ImportJobListItem => ({
   createdById: U1,
   committedAt: null,
   committedById: null,
+  reversedAt: null,
+  reversedById: null,
   errorCount: 0,
   warningCount: 0,
   ...over,

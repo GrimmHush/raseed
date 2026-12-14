@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
@@ -267,7 +267,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
     it('Ruling T2-a: the untouched template uploaded back gives 422 IMPORT_NO_ROWS and no job', async () => {
       const tpl = await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
       const res = await upload(smA, tpl.body as Buffer, { kind: 'ITEMS' }).expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_NO_ROWS });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_NO_ROWS });
       expect(items.validated).toHaveLength(0);
       expect(await ctx.owner.importJob.count()).toBe(0);
     });
@@ -302,7 +302,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
         throw e;
       });
       expect(res.status).toBe(413);
-      expect(res.body).toEqual({ code: ERROR_CODES.FILE_TOO_LARGE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.FILE_TOO_LARGE });
       restore();
       // Only the A4 pre-check (the default timeout, not the upload's 60 s), already committed.
       expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
@@ -313,7 +313,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const { seen, restore } = watchTransactions();
       const res = await upload(smA, Buffer.from('code,name\nA-1,One\n'), { kind: 'ITEMS' }, 'items.txt').expect(422);
       restore();
-      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_FILE_INVALID });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_FILE_INVALID });
       expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
       expect(await ctx.owner.importJob.count()).toBe(0);
     });
@@ -330,6 +330,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const res = await upload(smA, bomb, { kind: 'ITEMS' }).expect(422);
       restore();
       expect(res.body).toEqual({
+        requestId: expect.any(String),
         code: ERROR_CODES.IMPORT_TOO_LARGE,
         details: { reason: ImportTooLargeReason.INFLATED_SIZE, maxBytes: IMPORT_MAX_INFLATED_BYTES },
       });
@@ -341,6 +342,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const wide = await itemsWorkbook([['A-1', 'One', null, 'Cat', 'pcs']], Array.from({ length: IMPORT_MAX_COLUMNS + 1 - ITEMS.columns.length }, (_, i) => `extra ${i}`));
       const res = await upload(smA, wide, { kind: 'ITEMS' }).expect(422);
       expect(res.body).toEqual({
+        requestId: expect.any(String),
         code: ERROR_CODES.IMPORT_TOO_LARGE,
         details: { reason: ImportTooLargeReason.COLUMNS, columns: IMPORT_MAX_COLUMNS + 1, max: IMPORT_MAX_COLUMNS },
       });
@@ -351,7 +353,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const wb = new ExcelJS.Workbook();
       wb.addWorksheet('data').addRow(['code', 'nameEn']);
       const res = await upload(smA, Buffer.from(await wb.xlsx.writeBuffer()), { kind: 'ITEMS' }).expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { missing: ['category', 'unit'] } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { missing: ['category', 'unit'] } });
     });
 
     it('no file or an unknown kind gives 422 VALIDATION_FAILED', async () => {
@@ -450,7 +452,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const user = await ctx.owner.user.findFirstOrThrow({ where: { companyId: a.companyId, role: 'STORES_MANAGER' } });
       await ctx.owner.user.update({ where: { id: user.id }, data: { sessionVersion: 2 } });
       const res = await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
       const demoted = await roleToken(a, 'STORES_MANAGER');
       const row = await ctx.owner.user.findFirstOrThrow({ where: { companyId: a.companyId, role: 'STORES_MANAGER', sessionVersion: 1 } });
       await ctx.owner.user.update({ where: { id: row.id }, data: { role: 'MANAGEMENT' } });
@@ -567,7 +569,15 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
          WHERE table_schema = 'public' AND table_name = 'import_jobs'
            AND has_column_privilege('raseed_app', 'public.import_jobs', column_name, 'UPDATE')`,
       );
-      expect(granted.map((r) => r.column_name).sort()).toEqual(['committedAt', 'committedById', 'issues', 'status', 'summary']);
+      expect(granted.map((r) => r.column_name).sort()).toEqual([
+        'committedAt',
+        'committedById',
+        'issues',
+        'reversedAt',
+        'reversedById',
+        'status',
+        'summary',
+      ]);
       const table = await ctx.owner.$queryRawUnsafe<{ s: boolean; i: boolean; u: boolean; d: boolean; auth: boolean }[]>(
         `SELECT has_table_privilege('raseed_app', 'public.import_jobs', 'SELECT') AS s,
                 has_table_privilege('raseed_app', 'public.import_jobs', 'INSERT') AS i,
@@ -583,6 +593,109 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect((await pgRejection(asApp(`UPDATE "import_jobs" SET "rows" = '[]'::jsonb WHERE "id" = $1::uuid`))).code).toBe('42501');
       expect((await pgRejection(asApp(`UPDATE "import_jobs" SET "rowsSha256" = "rowsSha256" WHERE "id" = $1::uuid`))).code).toBe('42501');
       await expect(asApp(`UPDATE "import_jobs" SET "status" = 'INVALID', "issues" = '[]'::jsonb WHERE "id" = $1::uuid`)).resolves.toBe(1);
+    });
+
+    // C24, Task 4: a REVERSED job keeps its commit stamp and carries its own; no other status carries a reversal.
+    it('the status CHECKs: COMMITTED and REVERSED carry the commit stamp, REVERSED and only REVERSED the reversal', async () => {
+      const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      const tenant = { companyId: a.companyId, userId: a.userId, role: 'STORES_MANAGER' as const, homeProjectId: null };
+      const asApp = (sql: string, ...params: unknown[]) => prisma.runInTenant(tenant, (db) => db.$executeRawUnsafe(sql, job.id, ...params));
+      const stamp = `"committedAt" = now(), "committedById" = $2::uuid`;
+      const reversal = `"reversedAt" = now(), "reversedById" = $2::uuid`;
+
+      // REVERSED without its reversal stamp, or without its commit stamp.
+      for (const set of [`"status" = 'REVERSED', ${stamp}`, `"status" = 'REVERSED', ${reversal}`]) {
+        const refusal = await pgRejection(asApp(`UPDATE "import_jobs" SET ${set} WHERE "id" = $1::uuid`, a.userId));
+        expect(refusal.code).toBe('23514');
+      }
+      // A reversal stamp on a COMMITTED or VALIDATED job.
+      for (const set of [`"status" = 'COMMITTED', ${stamp}, ${reversal}`, `${reversal}`]) {
+        const refusal = await pgRejection(asApp(`UPDATE "import_jobs" SET ${set} WHERE "id" = $1::uuid`, a.userId));
+        expect(refusal.code).toBe('23514');
+      }
+      // Another company's user as the reverser: the composite foreign key (D-014).
+      const foreign = await pgRejection(asApp(`UPDATE "import_jobs" SET "status" = 'REVERSED', ${stamp}, ${reversal} WHERE "id" = $1::uuid`, b.userId));
+      expect(foreign.code).toBe('23503');
+      // Control: the app role may write the whole reversal (the column grant), and the row then reads REVERSED.
+      await expect(asApp(`UPDATE "import_jobs" SET "status" = 'REVERSED', ${stamp}, ${reversal} WHERE "id" = $1::uuid`, a.userId)).resolves.toBe(1);
+      const dto = importJobDtoSchema.parse((await request(server()).get(`/imports/${job.id}`).set(auth(smA)).expect(200)).body);
+      expect(dto).toMatchObject({ status: 'REVERSED', committedById: a.userId, reversedById: a.userId, reversedAt: expect.any(String) });
+    });
+
+    /**
+     * C24: a row an import wrote is tagged once, at insert. movements, assets and plan_lines have column UPDATE grants
+     * without importJobId, so the grant refuses first (42501); items and categories hold table-level UPDATE, so the
+     * trigger refuses (P0001). The superuser owner is refused by the trigger on all five, which proves it is there.
+     */
+    describe('importJobId cannot be updated by the app role', () => {
+      let jobId: string;
+      const rows: Record<string, string> = {};
+      const tenant = () => ({ companyId: a.companyId, userId: a.userId, role: 'STORES_MANAGER' as const, homeProjectId: null });
+      const asApp = (sql: string, ...params: unknown[]) => prisma.runInTenant(tenant(), (db) => db.$executeRawUnsafe(sql, ...params));
+
+      beforeEach(async () => {
+        jobId = ((await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string }).id;
+        const ids = {
+          categories: randomUUID(),
+          items: randomUUID(),
+          movements: randomUUID(),
+          assets: randomUUID(),
+          plan_lines: randomUUID(),
+          handItem: randomUUID(),
+          handCategory: randomUUID(),
+        };
+        Object.assign(rows, ids);
+        const o = ctx.owner;
+        await o.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "updatedAt", "importJobId")
+          VALUES (${ids.categories}::uuid, ${a.companyId}::uuid, 'Imported', now(), ${jobId}::uuid)`;
+        await o.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "updatedAt", "importJobId")
+          VALUES (${ids.items}::uuid, ${a.companyId}::uuid, 'IMP-1', 'Imported', ${ids.categories}::uuid, 'bag', now(), ${jobId}::uuid)`;
+        await o.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "updatedAt")
+          VALUES (${ids.handCategory}::uuid, ${a.companyId}::uuid, 'By hand', now())`;
+        await o.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "updatedAt")
+          VALUES (${ids.handItem}::uuid, ${a.companyId}::uuid, 'HAND-1', 'By hand', ${ids.categories}::uuid, 'bag', now())`;
+        await o.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty, "unitPrice",
+            "occurredAt", "createdById", "importJobId")
+          VALUES (${ids.movements}::uuid, ${a.companyId}::uuid, ${a.projectId}::uuid, ${ids.items}::uuid, 'RECEIPT', 'IN', 5, 2,
+            now(), ${a.userId}::uuid, ${jobId}::uuid)`;
+        await o.$executeRaw`INSERT INTO assets (id, "companyId", name, "unitPrice", "totalQty", "updatedAt", "importJobId")
+          VALUES (${ids.assets}::uuid, ${a.companyId}::uuid, 'Mixer', 100, 1, now(), ${jobId}::uuid)`;
+        await o.$executeRaw`INSERT INTO plan_lines (id, "companyId", "projectId", "itemId", "plannedQty", "updatedAt", "importJobId")
+          VALUES (${ids.plan_lines}::uuid, ${a.companyId}::uuid, ${a.projectId}::uuid, ${ids.items}::uuid, 10, now(), ${jobId}::uuid)`;
+      });
+
+      it.each([
+        ['movements', '42501'],
+        ['assets', '42501'],
+        ['plan_lines', '42501'],
+        ['items', 'P0001'],
+        ['categories', 'P0001'],
+      ])('%s: the app role is refused (%s), and so is the owner (the trigger)', async (table, appCode) => {
+        const sql = `UPDATE "${table}" SET "importJobId" = NULL WHERE "id" = $1::uuid`;
+        expect((await pgRejection(asApp(sql, rows[table]))).code).toBe(appCode);
+        expect((await pgRejection(ctx.owner.$executeRawUnsafe(sql, rows[table]))).code).toBe('P0001');
+        const [row] = await ctx.owner.$queryRawUnsafe<{ importJobId: string | null }[]>(
+          `SELECT "importJobId" FROM "${table}" WHERE "id" = $1::uuid`,
+          rows[table],
+        );
+        expect(row?.importJobId).toBe(jobId);
+      });
+
+      it('a row made by hand cannot be tagged after the fact, and an untouched tag lets other columns change', async () => {
+        expect((await pgRejection(asApp(`UPDATE "items" SET "importJobId" = $2::uuid WHERE "id" = $1::uuid`, rows['handItem'], jobId))).code).toBe('P0001');
+        // T4 minor: the same NULL -> value refusal on categories (table-level UPDATE, so only the trigger stops it).
+        expect((await pgRejection(asApp(`UPDATE "categories" SET "importJobId" = $2::uuid WHERE "id" = $1::uuid`, rows['handCategory'], jobId))).code).toBe('P0001');
+        expect((await ctx.owner.category.findUniqueOrThrow({ where: { id: rows['handCategory'] } })).importJobId).toBeNull();
+        // Control: the item's ordinary edit, and writing the tag back unchanged (no change, so nothing to refuse).
+        await expect(asApp(`UPDATE "items" SET "nameEn" = 'Renamed', "importJobId" = "importJobId" WHERE "id" = $1::uuid`, rows['items'])).resolves.toBe(1);
+        await expect(asApp(`UPDATE "categories" SET "nameEn" = 'Renamed' WHERE "id" = $1::uuid`, rows['categories'])).resolves.toBe(1);
+      });
+
+      // Task 5 voids imported movements; Task 3's value trigger (BEFORE UPDATE OF voided, ...) and this one are separate.
+      it('a tagged movement can still be voided and revalued by the app role', async () => {
+        await expect(asApp(`UPDATE "movements" SET "voided" = true WHERE "id" = $1::uuid`, rows['movements'])).resolves.toBe(1);
+        await expect(asApp(`UPDATE "movements" SET "unitCost" = 2, "totalValue" = 10 WHERE "id" = $1::uuid`, rows['movements'])).resolves.toBe(1);
+      });
     });
   });
 });

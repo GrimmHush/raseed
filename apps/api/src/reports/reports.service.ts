@@ -390,6 +390,8 @@ export class ReportsService {
         ['avgCost', 'money'],
         ['value', 'money'],
       ]),
+      // C5 (D-118): the value is rounded per row, as each movement's is, so the two sums can differ by cents.
+      notes: [ctx.labels.words.valuationNote],
       rows,
       totals: { value: str(total) },
     };
@@ -660,15 +662,23 @@ export class ReportsService {
    * `rowKind: 'SUBTOTAL'` row (quantities null) carrying `discrepancy().discrepancyValue`. A line's
    * short qty and value are `shortfall`, the transfer detail's own, blank until the line is received.
    * A scoped role, or a named project, sees the transfers that leave or enter it. Sorted by dispatch
-   * time, then id; lines by item code, then line id. Total: short value.
+   * time, then id; lines by item code, then line id. Total: short value. C26 (D-130): the rows (each
+   * line plus one subtotal per transfer) are COUNTed first and a result over the cap is refused
+   * REPORT_TOO_LARGE before any row is read.
    */
   private async transfers(ctx: Ctx) {
     const { start, end } = ctx.period!;
+    const where: Prisma.TransferWhereInput = {
+      occurredAt: { gte: start, lte: end },
+      ...(ctx.scope ? { OR: [{ fromProjectId: ctx.scope }, { toProjectId: ctx.scope }] } : {}),
+    };
+    const [transferCount, lineCount] = await Promise.all([
+      this.prisma.db.transfer.count({ where }),
+      this.prisma.db.transferLine.count({ where: { transfer: where } }),
+    ]);
+    assertWithinLimit(transferCount + lineCount, this.limits.maxRows());
     const found = await this.prisma.db.transfer.findMany({
-      where: {
-        occurredAt: { gte: start, lte: end },
-        ...(ctx.scope ? { OR: [{ fromProjectId: ctx.scope }, { toProjectId: ctx.scope }] } : {}),
-      },
+      where,
       select: {
         id: true,
         docNo: true,
@@ -757,17 +767,20 @@ export class ReportsService {
   /**
    * Returns (D-032): live RETURN_FROM_SITE and RETURN_TO_SUPPLIER rows in the period, with the
    * reason (in the reader's language), the note, the quantity and the value. Sorted by time, then
-   * id. Total: value.
+   * id. Total: value. C26 (D-130): the rows are COUNTed first and a result over the cap is refused
+   * REPORT_TOO_LARGE before any row is read.
    */
   private async returns(ctx: Ctx) {
     const { start, end } = ctx.period!;
+    const where: Prisma.MovementWhereInput = {
+      type: { in: [MovementType.RETURN_FROM_SITE, MovementType.RETURN_TO_SUPPLIER] },
+      voided: false,
+      occurredAt: { gte: start, lte: end },
+      ...(ctx.scope ? { projectId: ctx.scope } : {}),
+    };
+    assertWithinLimit(await this.prisma.db.movement.count({ where }), this.limits.maxRows());
     const found = await this.prisma.db.movement.findMany({
-      where: {
-        type: { in: [MovementType.RETURN_FROM_SITE, MovementType.RETURN_TO_SUPPLIER] },
-        voided: false,
-        occurredAt: { gte: start, lte: end },
-        ...(ctx.scope ? { projectId: ctx.scope } : {}),
-      },
+      where,
       select: {
         id: true,
         type: true,

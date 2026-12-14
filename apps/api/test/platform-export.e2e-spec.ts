@@ -145,7 +145,7 @@ describe('platform full export (D-053)', () => {
     expect(active.body.toString()).toContain(ERROR_CODES.BILLING_ACTION_UNAVAILABLE);
     await bearer(http().post('/billing/cancel'), founder).send({ confirm: true }).expect(200);
     const res = await exportCall().expect(409);
-    expect(JSON.parse(res.body.toString())).toEqual({ code: ERROR_CODES.EXPORT_NOT_REQUESTED });
+    expect(JSON.parse(res.body.toString())).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EXPORT_NOT_REQUESTED });
     expect((await sub()).exportUsed).toBe(false);
   });
 
@@ -206,7 +206,7 @@ describe('platform full export (D-053)', () => {
     expect(audit.after).toMatchObject({ platformAdminId: adminId });
 
     const again = await exportCall().expect(409);
-    expect(JSON.parse(again.body.toString())).toEqual({ code: ERROR_CODES.EXPORT_ALREADY_USED });
+    expect(JSON.parse(again.body.toString())).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EXPORT_ALREADY_USED });
   });
 
   it('a failed build leaves exportUsed false and writes no EXPORT_FULFILLED', async () => {
@@ -303,7 +303,7 @@ describe('platform full export (D-053)', () => {
     it('is refused when the export has not been used (BILLING_ACTION_UNAVAILABLE EXPORT_NOT_USED) or the company is not cancelled', async () => {
       await cancelAndRequest();
       const res = await bearer(http().post(`/platform/companies/${companyId}/export/reset`), token).send({}).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { status: 'CANCELLED', reason: 'EXPORT_NOT_USED' } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { status: 'CANCELLED', reason: 'EXPORT_NOT_USED' } });
       expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'EXPORT_RESET' } })).toBe(0);
     });
   });

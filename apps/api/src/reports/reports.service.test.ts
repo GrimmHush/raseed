@@ -1,6 +1,13 @@
 import { ERROR_CODES, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
-import { assertWithinLimit, rankMovers, withCategorySubtotals, withRunSubtotals } from './reports.service';
+import type { AssetsService } from '../assets/assets.service';
+import type { AuditService } from '../audit/audit.service';
+import type { PlansService } from '../plans/plans.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { ProjectAccessService } from '../projects/project-access.service';
+import { reportLabels } from './report-labels';
+import { ReportLimits } from './report-limits';
+import { ReportsService, assertWithinLimit, rankMovers, withCategorySubtotals, withRunSubtotals } from './reports.service';
 
 const mover = (code: string, issues: number, issuedQty = issues) => ({
   itemId: code,
@@ -100,5 +107,78 @@ describe('assertWithinLimit', () => {
       expect(d.getStatus()).toBe(422);
       expect(d.details).toEqual({ count: 6, limit: 5 });
     }
+  });
+});
+
+/**
+ * C26 (D-130): transfers and returns COUNT their rows first and refuse over the cap before any row is read, so a
+ * long period on a big tenant never loads everything only to refuse it. The fake client fails the test if
+ * `findMany` runs on a refused request.
+ */
+describe('row cap before reading rows', () => {
+  const period = { start: new Date('2026-01-01T00:00:00Z'), end: new Date('2026-12-31T23:59:59Z') };
+  const ctx = { id: 'TRANSFERS', locale: 'en', labels: reportLabels('en'), scope: 'p1', timezone: 'UTC', period, filters: {} };
+  type Private = { transfers(c: unknown): Promise<unknown>; returns(c: unknown): Promise<unknown> };
+
+  function build(counts: { transfers: number; lines: number; movements: number }) {
+    const db = {
+      transfer: { count: jest.fn().mockResolvedValue(counts.transfers), findMany: jest.fn().mockResolvedValue([]) },
+      transferLine: { count: jest.fn().mockResolvedValue(counts.lines) },
+      movement: { count: jest.fn().mockResolvedValue(counts.movements), findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const limits = new ReportLimits();
+    const service = new ReportsService(
+      { db } as unknown as PrismaService,
+      {} as unknown as ProjectAccessService,
+      limits,
+      {} as unknown as PlansService,
+      {} as unknown as AuditService,
+      {} as unknown as AssetsService,
+    );
+    return { db, limits, service: service as unknown as Private };
+  }
+
+  const refusal = async (p: Promise<unknown>) => {
+    const e = await p.then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(e).toBeInstanceOf(DomainException);
+    return e as DomainException;
+  };
+
+  it('transfers over the cap refuse before reading rows: lines plus one subtotal per transfer are counted first', async () => {
+    const { db, limits, service } = build({ transfers: 2, lines: 4, movements: 0 });
+    jest.spyOn(limits, 'maxRows').mockReturnValue(5);
+    const e = await refusal(service.transfers(ctx));
+    expect(e.code).toBe(ERROR_CODES.REPORT_TOO_LARGE);
+    expect(e.details).toEqual({ count: 6, limit: 5 });
+    expect(db.transfer.findMany).not.toHaveBeenCalled();
+    // The count uses the report's own filter: the period and the project on either side.
+    const where = { occurredAt: { gte: period.start, lte: period.end }, OR: [{ fromProjectId: 'p1' }, { toProjectId: 'p1' }] };
+    expect(db.transfer.count).toHaveBeenCalledWith({ where });
+    expect(db.transferLine.count).toHaveBeenCalledWith({ where: { transfer: where } });
+  });
+
+  it('transfers at the cap read their rows', async () => {
+    const { db, limits, service } = build({ transfers: 2, lines: 4, movements: 0 });
+    jest.spyOn(limits, 'maxRows').mockReturnValue(6);
+    await service.transfers(ctx);
+    expect(db.transfer.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns over the cap refuse before reading rows; at the cap they read', async () => {
+    const over = build({ transfers: 0, lines: 0, movements: 4 });
+    jest.spyOn(over.limits, 'maxRows').mockReturnValue(3);
+    const e = await refusal(over.service.returns(ctx));
+    expect(e.details).toEqual({ count: 4, limit: 3 });
+    expect(over.db.movement.findMany).not.toHaveBeenCalled();
+    const whereArg = (over.db.movement.count.mock.calls[0] as [{ where: Record<string, unknown> }])[0].where;
+    expect(whereArg).toMatchObject({ voided: false, projectId: 'p1', occurredAt: { gte: period.start, lte: period.end } });
+
+    const at = build({ transfers: 0, lines: 0, movements: 3 });
+    jest.spyOn(at.limits, 'maxRows').mockReturnValue(3);
+    await at.service.returns(ctx);
+    expect(at.db.movement.findMany).toHaveBeenCalledTimes(1);
   });
 });

@@ -539,6 +539,26 @@ describe('ItemCard', () => {
       expect(callsTo(mock, `${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
       await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'));
     });
+
+    // C28 (D-131): the same window as a workbook, beside the PDF.
+    it('downloads card.xlsx with the project and days on screen, saved under the server filename', async () => {
+      const { saved: names } = spyOnSave();
+      const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const mock = open('STORES_MANAGER', {
+        [CARD]: card([row('m1')]),
+        [`${CARD}?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: card([row('m1')]),
+        [`${CARD}.xlsx?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: fileReply('item-card-CEM-01_Westlands_2026-11-20.xlsx', XLSX),
+      });
+      const u = userEvent.setup();
+      await screen.findByTestId('balance-qty');
+      await u.selectOptions(screen.getByLabelText('Project'), P1);
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01' } });
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-10' } });
+      await u.click(await screen.findByRole('button', { name: 'Excel' }));
+      await waitFor(() => expect(names).toEqual(['item-card-CEM-01_Westlands_2026-11-20.xlsx']));
+      expect(callsTo(mock, `${CARD}.xlsx?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
+      expect(callsTo(mock, `${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(0);
+    });
   });
 
   /** Default-hide: a project the loaded list does not name cannot be shown to allow pricing. */

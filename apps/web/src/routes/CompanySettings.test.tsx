@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { STALE_TEXT, staleBody } from '../test/staleText';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { CompanySettings } from './CompanySettings';
 
@@ -152,5 +153,45 @@ describe('CompanySettings hidden issue fields', () => {
     await u.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(bodyOf(patches(mock)[0]).hiddenIssueFields).toEqual(['apartment', 'supervisor']);
+  });
+});
+
+describe('CompanySettings stale saves (O8, D-128)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it.each(['en', 'ar'] as const)('on STALE_WRITE offers reload (%s)', async (locale) => {
+    await setLocale(locale);
+    const text = STALE_TEXT[locale];
+    let reads = 0;
+    const mock = open({
+      '/company': (init) => {
+        if (init.method === 'PATCH') return reply(409, staleBody(company({ timezone: 'Asia/Dubai', version: 4 })));
+        reads += 1;
+        return reply(200, reads === 1 ? company({ version: 3 }) : company({ timezone: 'Asia/Dubai', version: 4 }));
+      },
+    });
+    const u = userEvent.setup();
+    const zone = await screen.findByDisplayValue('Africa/Nairobi');
+    await u.clear(zone);
+    await u.type(zone, 'Asia/Riyadh');
+    await u.click(screen.getByRole('button', { name: text.save }));
+
+    // The save carried the version the form was loaded at, and the refusal says so with a Reload.
+    expect(await screen.findByText(text.message)).toBeInTheDocument();
+    expect(bodyOf(patches(mock)[0])).toMatchObject({ timezone: 'Asia/Riyadh', version: 3 });
+    expect(screen.getByTestId('zone')).toHaveTextContent('Africa/Nairobi');
+
+    await u.click(screen.getByRole('button', { name: text.reload }));
+    // Reload shows what is saved now and the message goes; the next save sends the new version.
+    expect(await screen.findByDisplayValue('Asia/Dubai')).toBeInTheDocument();
+    expect(screen.queryByText(text.message)).not.toBeInTheDocument();
+    expect(reads).toBe(2);
+    await u.click(screen.getByRole('button', { name: text.save }));
+    await waitFor(() => expect(patches(mock)).toHaveLength(2));
+    expect(bodyOf(patches(mock)[1])).toMatchObject({ timezone: 'Asia/Dubai', version: 4 });
   });
 });

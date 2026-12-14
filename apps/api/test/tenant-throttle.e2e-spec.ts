@@ -247,7 +247,7 @@ describe('per-user and per-company rate limits (M14-i, D-111)', () => {
   });
 
   // The buckets are opt-in per route: a route that should be on one and is not would go unlimited.
-  it('every tenant .pdf/.xlsx route is on export, /sync/* on sync, import upload and commit on import, and nothing else', () => {
+  it('every tenant .pdf/.xlsx route is on export, /sync/* on sync, import upload, commit and undo on import, and nothing else', () => {
     const tagged = discoverRoutes(app)
       .filter((r) => !r.isPublic)
       .map((r) => ({ key: r.key, buckets: [...(r.meta<OptInThrottler[]>(TENANT_RATE_LIMIT_KEY) ?? [])].sort() }));
@@ -255,7 +255,7 @@ describe('per-user and per-company rate limits (M14-i, D-111)', () => {
       const path = key.split(' ')[1]!;
       if (/\.(pdf|xlsx)$/.test(path)) return [EXPORT_THROTTLER];
       if (path.startsWith('/sync/')) return [SYNC_THROTTLER];
-      if (key === 'POST /imports' || key === 'POST /imports/:id/commit') return [IMPORT_THROTTLER];
+      if (key === 'POST /imports' || key === 'POST /imports/:id/commit' || key === 'POST /imports/:id/undo') return [IMPORT_THROTTLER];
       return [];
     };
     const wrong = tagged.filter((r) => JSON.stringify(r.buckets) !== JSON.stringify(expected(r.key)));
@@ -263,14 +263,17 @@ describe('per-user and per-company rate limits (M14-i, D-111)', () => {
     // The inventory found the routes it is about.
     expect(tagged.filter((r) => r.buckets.length > 0).map((r) => r.key).sort()).toEqual(
       [
+        'GET /billing/invoices/:id.pdf',
         'GET /imports/:id/issues.xlsx',
         'GET /imports/templates/:kind.xlsx',
         'GET /items/:itemId/card.pdf',
+        'GET /items/:itemId/card.xlsx',
         'GET /reports/:id.pdf',
         'GET /reports/:id.xlsx',
         'GET /sync/reference',
         'POST /imports',
         'POST /imports/:id/commit',
+        'POST /imports/:id/undo',
         'POST /sync/commands',
       ].sort(),
     );

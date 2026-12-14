@@ -6,6 +6,7 @@ import enErrors from '../locales/en/errors.json';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
+import { STALE_TEXT, staleBody } from '../test/staleText';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Projects } from './Projects';
 import { meReply, READ_ONLY, sub } from '../test/subscriptionFixtures';
@@ -383,6 +384,45 @@ describe('Projects', () => {
       renderScreen();
       expect(within(await rowOf('Old Site')).queryByRole('checkbox')).not.toBeInTheDocument();
       expect(within(await rowOf('Kilimani Villas')).getAllByRole('checkbox')).toHaveLength(2);
+    });
+
+    it.each(['en', 'ar'] as const)('on STALE_WRITE offers reload (%s)', async (locale) => {
+      await setLocale(locale);
+      const text = STALE_TEXT[locale];
+      let reads = 0;
+      const mock = stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': () => {
+          reads += 1;
+          const p1 = reads === 1 ? { ...TWO[0], version: 2 } : { ...TWO[0], storekeeperCanEnterPrices: true, version: 3 };
+          return reply(200, { projects: [p1], usage: { used: 1, max: 3 } });
+        },
+        '/projects/p1': (init) => {
+          const sent = JSON.parse(init.body as string) as { version?: number };
+          return sent.version === 3
+            ? reply(200, { ...TWO[0], storekeeperCanEnterPrices: true, requireApprovalOverPlan: true, version: 4 })
+            : reply(409, staleBody({ ...TWO[0], storekeeperCanEnterPrices: true, version: 3 }));
+        },
+      });
+      renderScreen();
+      const row = await rowOf('Westlands Tower');
+      const [approval] = within(row).getAllByRole('checkbox');
+      await userEvent.setup().click(approval!);
+
+      // The save carried the loaded version; refused, the box keeps the stored value and Reload is offered.
+      expect(await within(row).findByText(text.message)).toBeInTheDocument();
+      expect(bodyOf(patches(mock, 'p1')[0])).toEqual({ requireApprovalOverPlan: true, version: 2 });
+      expect(approval).not.toBeChecked();
+
+      await userEvent.setup().click(within(row).getByRole('button', { name: text.reload }));
+      // The list is read again: the other user's change shows, the message goes, and the next save is from version 3.
+      await waitFor(() => expect(reads).toBe(2));
+      const [again, prices] = within(await rowOf('Westlands Tower')).getAllByRole('checkbox');
+      await waitFor(() => expect(prices).toBeChecked());
+      expect(screen.queryByText(text.message)).not.toBeInTheDocument();
+      await userEvent.setup().click(again!);
+      await waitFor(() => expect(again).toBeChecked());
+      expect(bodyOf(patches(mock, 'p1')[1])).toEqual({ requireApprovalOverPlan: true, version: 3 });
     });
 
     it('labels the toggles in Arabic', async () => {

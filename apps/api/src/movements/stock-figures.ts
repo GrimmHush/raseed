@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { MovementType, TransferStatus, UNIT_COST_DP, dec, roundMoney, type Decimal } from '@raseed/shared';
+import { MovementType, TransferStatus, dec, roundMoney, roundUnitCost, type Decimal } from '@raseed/shared';
 import { currentTenant } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
 
@@ -25,7 +25,7 @@ export function combineBalances(balances: readonly Balance[]): Balance {
   if (balances.length === 1) return balances[0]!;
   const qty = balances.reduce((sum, b) => sum.plus(b.qty), dec(0));
   const value = balances.reduce((sum, b) => sum.plus(b.value), dec(0));
-  const avgCost = qty.greaterThan(0) ? value.dividedBy(qty).toDecimalPlaces(UNIT_COST_DP) : dec(0);
+  const avgCost = qty.greaterThan(0) ? roundUnitCost(value.dividedBy(qty)) : dec(0);
   return { qty, avgCost, value };
 }
 

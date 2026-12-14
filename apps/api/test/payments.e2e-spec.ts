@@ -1,9 +1,12 @@
 import request from 'supertest';
 import { createHmac, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import { DAY_MS, ERROR_CODES, invoiceSchema, Role, type RoleValue } from '@raseed/shared';
+import { DAY_MS, ERROR_CODES, invoiceSchema, PAYMENT_HOLD_MS, paymentAttemptStatusSchema, Role, type RoleValue } from '@raseed/shared';
 import { AuditService } from '../src/audit/audit.service';
 import { resetEnvCache } from '../src/config/env';
+import { mpesaPhoneRequired, paymentRequestDeclined, providerUnavailable } from '../src/billing/providers/payment-provider';
+import { PaymentsService } from '../src/billing/payments.service';
+import { PaymentProviderRegistry } from '../src/billing/providers/provider.registry';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { raceOnCompanyLock } from './helpers/company-lock';
 import { forgeAccess } from './helpers/tenants';
@@ -100,7 +103,8 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       const attempts = await ctx.owner.paymentAttempt.findMany({ where: { invoiceId: inv.id } });
       expect(attempts).toEqual([expect.objectContaining({ provider: 'fake', providerRef: ref, companyId })]);
 
-      // A second attempt replaces the invoice's ref; both stay in payment_attempts.
+      // A second attempt (after the 3-minute hold, C14) replaces the invoice's ref; both stay in payment_attempts.
+      ctx.clock.advance(PAYMENT_HOLD_MS);
       await pay(inv.id, { method: 'MPESA', phone: '+254700000000' }).expect(200);
       expect((await invoice(inv.id)).providerRef).toBe(refOf(inv.id, 2));
       expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(2);
@@ -141,6 +145,295 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       expect(done.body).toEqual({ outcome: 'APPLIED' });
       expect(await sub()).toMatchObject({ status: 'ACTIVE' });
       expect(await invoice(inv.id)).toMatchObject({ status: 'PAID' });
+    });
+  });
+
+  describe('the 3-minute company hold, the country rule and the attempt route (M15, C14, C18, C21, D-123)', () => {
+    const fake = () => ctx.app.get(PaymentProviderRegistry).fake()!;
+    const attemptOf = (invoiceId: string) => auth(http().get(`/billing/invoices/${invoiceId}/attempt`));
+    const outcomes = () => ctx.owner.paymentAttemptOutcome.findMany({ where: { companyId } });
+    const mpesa = { method: 'MPESA', phone: '+254700000000' };
+    /** A second OPEN invoice of the same company (checkout would void the first), written as the owner. */
+    const secondInvoice = async (first: { id: string }) => {
+      const a = await invoice(first.id);
+      return ctx.owner.invoice.create({
+        data: {
+          companyId,
+          number: a.number + 1,
+          kind: a.kind,
+          status: 'OPEN',
+          amountKes: a.amountKes,
+          effect: a.effect as object,
+          description: a.description,
+          createdAt: ctx.clock.now(),
+        },
+      });
+    };
+
+    it('a second pay within 3 minutes is PAYMENT_IN_PROGRESS; at 180 s + 1 ms it is accepted', async () => {
+      expect(PAYMENT_HOLD_MS).toBe(180_000);
+      const inv = await checkout();
+      await pay(inv.id, mpesa).expect(200);
+      ctx.clock.advance(30_000);
+      const refused = await pay(inv.id, mpesa).expect(409);
+      expect(refused.body).toMatchObject({ code: ERROR_CODES.PAYMENT_IN_PROGRESS, details: { retryAfterSeconds: 150 } });
+      // Card too: the hold is per company, whatever the method.
+      ctx.clock.advance(PAYMENT_HOLD_MS - 30_000 - 1); // 179.999 s after the first
+      expect((await pay(inv.id).expect(409)).body.details).toEqual({ retryAfterSeconds: 1 });
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(1);
+      ctx.clock.advance(2); // 180.001 s
+      await pay(inv.id, mpesa).expect(200);
+      expect((await invoice(inv.id)).providerRef).toBe(refOf(inv.id, 2));
+      // The new attempt starts its own hold.
+      expect((await pay(inv.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+    });
+
+    it("the hold is per company: a pay on invoice B while invoice A's attempt is in flight is PAYMENT_IN_PROGRESS", async () => {
+      const a = await checkout();
+      const b = await secondInvoice(a);
+      await pay(a.id, mpesa).expect(200);
+      ctx.clock.advance(60_000);
+      const refused = await pay(b.id, mpesa).expect(409);
+      expect(refused.body).toMatchObject({ code: ERROR_CODES.PAYMENT_IN_PROGRESS, details: { retryAfterSeconds: 120 } });
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: b.id } })).toBe(0);
+      expect((await invoice(b.id)).providerRef).toBeNull();
+      // A's attempt failing releases the company: B can pay at once.
+      fake().setVerifyAnswer(refOf(a.id, 1), { status: 'FAILED', reason: 'Wrong PIN entered' });
+      expect((await attemptOf(a.id).expect(200)).body).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
+      await pay(b.id, mpesa).expect(200);
+      // And now B's attempt holds A.
+      expect((await pay(a.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+    });
+
+    it('an attempt on an invoice PAID since by another path holds nothing (T7 minor)', async () => {
+      const a = await checkout();
+      const b = await secondInvoice(a);
+      await pay(a.id, mpesa).expect(200);
+      ctx.clock.advance(60_000);
+      // A was paid by another path, with no outcome row on its attempt.
+      await ctx.owner.invoice.update({ where: { id: a.id }, data: { status: 'PAID', paidAt: ctx.clock.now() } });
+      expect(await ctx.owner.paymentAttemptOutcome.count({ where: { companyId } })).toBe(0);
+      await pay(b.id, mpesa).expect(200);
+      // B's own attempt holds as before.
+      expect((await pay(b.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+    });
+
+    it('an attempt on an invoice VOIDED since still holds for 180 s: its prompt may still be live (re-review N2, D-123)', async () => {
+      const a = await checkout();
+      const b = await secondInvoice(a);
+      await pay(a.id, mpesa).expect(200);
+      ctx.clock.advance(60_000);
+      // A was superseded and voided while its prompt was out, with no outcome row on its attempt.
+      await ctx.owner.invoice.update({ where: { id: a.id }, data: { status: 'VOID', voidedAt: ctx.clock.now() } });
+      const held = await pay(b.id, mpesa).expect(409);
+      expect(held.body).toMatchObject({ code: ERROR_CODES.PAYMENT_IN_PROGRESS, details: { retryAfterSeconds: 120 } });
+      ctx.clock.advance(120_000 - 1);
+      expect((await pay(b.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+      ctx.clock.advance(1);
+      await pay(b.id, mpesa).expect(200);
+    });
+
+    it('two parallel pays: one attempt, one PAYMENT_IN_PROGRESS', async () => {
+      const inv = await checkout();
+      const results = await raceOnCompanyLock({
+        owner: ctx.owner,
+        companyId,
+        waiters: 2,
+        fire: () => Promise.all([pay(inv.id, mpesa), pay(inv.id, mpesa)]),
+      });
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(results.find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(1);
+    });
+
+    it('a declined initiate releases the hold at once (an INITIATE outcome)', async () => {
+      const inv = await checkout();
+      const spy = jest.spyOn(fake(), 'initiate').mockRejectedValueOnce(paymentRequestDeclined());
+      try {
+        expect((await pay(inv.id, mpesa).expect(422)).body.code).toBe(ERROR_CODES.PAYMENT_REQUEST_DECLINED);
+      } finally {
+        spy.mockRestore();
+      }
+      const [attempt] = await ctx.owner.paymentAttempt.findMany({ where: { invoiceId: inv.id } });
+      expect(await outcomes()).toEqual([expect.objectContaining({ attemptId: attempt!.id, outcome: 'FAILED', source: 'INITIATE' })]);
+      expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: null });
+      await pay(inv.id, mpesa).expect(200); // no clock move: the failed attempt holds nothing
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(2);
+    });
+
+    it('a phone refusal at initiate (VALIDATION_FAILED) releases the hold too', async () => {
+      const inv = await checkout();
+      const spy = jest.spyOn(fake(), 'initiate').mockRejectedValueOnce(mpesaPhoneRequired());
+      try {
+        expect((await pay(inv.id, mpesa).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await outcomes()).toEqual([expect.objectContaining({ source: 'INITIATE' })]);
+      await pay(inv.id, mpesa).expect(200);
+    });
+
+    it('an initiate that fails with 503 (timeout, transport, 5xx) records nothing and the hold stands', async () => {
+      const inv = await checkout();
+      const spy = jest.spyOn(fake(), 'initiate').mockRejectedValueOnce(providerUnavailable());
+      try {
+        expect((await pay(inv.id, mpesa).expect(503)).body.code).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(1);
+      expect(await outcomes()).toEqual([]);
+      // The prompt may be on the phone: an immediate retry is refused.
+      expect((await pay(inv.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+      expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+      ctx.clock.advance(PAYMENT_HOLD_MS);
+      await pay(inv.id, mpesa).expect(200);
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(2);
+    });
+
+    it('a VERIFY failure releases the hold', async () => {
+      const inv = await checkout();
+      await pay(inv.id, mpesa).expect(200);
+      fake().setVerifyAnswer(refOf(inv.id, 1), { status: 'FAILED', reason: 'Wrong PIN entered' });
+      ctx.clock.advance(15_000);
+      const res = await attemptOf(inv.id).expect(200);
+      expect(paymentAttemptStatusSchema.parse(res.body)).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
+      expect(await outcomes()).toEqual([expect.objectContaining({ outcome: 'FAILED', source: 'VERIFY', reason: 'Wrong PIN entered' })]);
+      await pay(inv.id, mpesa).expect(200);
+    });
+
+    it('a VERIFY failure, then the charge.success webhook for the same attempt: PAID, APPLIED, the route reads PAID', async () => {
+      const inv = await checkout();
+      await pay(inv.id, mpesa).expect(200);
+      fake().setVerifyAnswer(refOf(inv.id, 1), { status: 'FAILED', reason: 'Wrong PIN entered' });
+      ctx.clock.advance(15_000);
+      expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
+      // Paystack's answer was wrong, or the customer retried on the same push: the signed webhook still pays.
+      expect((await complete(refOf(inv.id, 1)).expect(200)).body).toEqual({ outcome: 'APPLIED' });
+      expect(await invoice(inv.id)).toMatchObject({ status: 'PAID' });
+      const [payment] = await payments();
+      expect(payment).toMatchObject({ invoiceId: inv.id, providerRef: refOf(inv.id, 1) });
+      expect(await event(payment!.providerEventId!)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PAID', reason: null });
+    });
+
+    it('an abandoned M-Pesa push counts as failed only once the attempt is 180 s old (Paystack may still be prompting)', async () => {
+      const inv = await checkout();
+      await pay(inv.id, mpesa).expect(200);
+      const { createdAt } = await ctx.owner.paymentAttempt.findFirstOrThrow({ where: { invoiceId: inv.id } });
+      fake().setVerifyAnswer(refOf(inv.id, 1), { status: 'ABANDONED', reason: 'The transaction was not completed' });
+      // Lift the 10 s rate limit so both sides of the boundary are asked.
+      const slot = jest.spyOn(ctx.app.get(PaymentsService) as unknown as { takeVerifySlot: () => boolean }, 'takeVerifySlot').mockReturnValue(true);
+      const verify = jest.spyOn(fake(), 'verifyTransaction');
+      try {
+        ctx.clock.set(new Date(createdAt.getTime() + 15_000));
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        ctx.clock.set(new Date(createdAt.getTime() + PAYMENT_HOLD_MS - 1));
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        expect(verify).toHaveBeenCalledTimes(2);
+        expect(await outcomes()).toEqual([]);
+        ctx.clock.set(new Date(createdAt.getTime() + PAYMENT_HOLD_MS));
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: 'The transaction was not completed' });
+        expect(await outcomes()).toEqual([expect.objectContaining({ source: 'VERIFY', reason: 'The transaction was not completed' })]);
+      } finally {
+        verify.mockRestore();
+        slot.mockRestore();
+      }
+    });
+
+    it('the latest attempt is the highest attempt number, even when attempts share a createdAt', async () => {
+      const inv = await checkout();
+      // Six attempts at the same instant (the clock does not move): each one's failure releases the hold for the next.
+      // Ordered by (createdAt, random uuid), all six rounds would read the newest with odds of 1 in 720.
+      for (let n = 1; n <= 6; n++) {
+        await pay(inv.id, mpesa).expect(200);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        const attempt = await ctx.owner.paymentAttempt.findFirstOrThrow({ where: { providerRef: refOf(inv.id, n) } });
+        await ctx.owner.paymentAttemptOutcome.create({
+          data: { companyId, attemptId: attempt.id, outcome: 'FAILED', reason: `attempt ${n}`, source: 'VERIFY', recordedAt: ctx.clock.now() },
+        });
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: `attempt ${n}` });
+      }
+      expect(new Set((await ctx.owner.paymentAttempt.findMany({ where: { invoiceId: inv.id } })).map((a) => a.createdAt.getTime())).size).toBe(1);
+    });
+
+    it("a non-KE company's MPESA pay is PAYMENT_METHOD_UNAVAILABLE; null country is accepted", async () => {
+      // Signup in the default zone (Africa/Nairobi) set KE.
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).country).toBe('KE');
+      expect((await auth(http().get('/billing/summary')).expect(200)).body.paymentMethods).toEqual(['MPESA', 'CARD']);
+      const inv = await checkout();
+      await ctx.owner.company.update({ where: { id: companyId }, data: { country: 'EG' } });
+      expect((await auth(http().get('/billing/summary')).expect(200)).body.paymentMethods).toEqual(['CARD']);
+      const refused = await pay(inv.id, mpesa).expect(422);
+      expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PAYMENT_METHOD_UNAVAILABLE });
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(0);
+      await ctx.owner.company.update({ where: { id: companyId }, data: { country: null } });
+      expect((await auth(http().get('/billing/summary')).expect(200)).body.paymentMethods).toEqual(['MPESA', 'CARD']);
+      await pay(inv.id, mpesa).expect(200);
+      // Card is never refused by country.
+      await ctx.owner.company.update({ where: { id: companyId }, data: { country: 'TR' } });
+      ctx.clock.advance(PAYMENT_HOLD_MS);
+      await pay(inv.id).expect(200);
+    });
+
+    it('the attempt route: NONE, then PENDING without a provider call for 15 s, at most one call per 10 s, then PAID', async () => {
+      const inv = await checkout();
+      expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'NONE', reason: null });
+      await pay(inv.id, mpesa).expect(200);
+      const verify = jest.spyOn(fake(), 'verifyTransaction');
+      try {
+        ctx.clock.advance(14_999);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        expect(verify).not.toHaveBeenCalled();
+        ctx.clock.advance(1);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        expect(verify).toHaveBeenCalledTimes(1);
+        expect(verify).toHaveBeenCalledWith(refOf(inv.id, 1));
+        ctx.clock.advance(9_999);
+        await attemptOf(inv.id).expect(200);
+        expect(verify).toHaveBeenCalledTimes(1);
+        ctx.clock.advance(1);
+        await attemptOf(inv.id).expect(200);
+        expect(verify).toHaveBeenCalledTimes(2);
+        // A provider SUCCESS is not a payment: only the signed webhook pays (D-052).
+        fake().setVerifyAnswer(refOf(inv.id, 1), { status: 'SUCCESS', reason: null });
+        ctx.clock.advance(10_000);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        expect(await outcomes()).toEqual([]);
+        await complete(refOf(inv.id, 1)).expect(200);
+        ctx.clock.advance(10_000);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PAID', reason: null });
+        expect(verify).toHaveBeenCalledTimes(3);
+      } finally {
+        verify.mockRestore();
+      }
+    });
+
+    it('a card attempt is never verified with the provider; a provider error reads PENDING, never 5xx', async () => {
+      const inv = await checkout();
+      await pay(inv.id).expect(200);
+      const verify = jest.spyOn(fake(), 'verifyTransaction').mockRejectedValue(new Error('provider down'));
+      try {
+        ctx.clock.advance(60_000);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        expect(verify).not.toHaveBeenCalled();
+        ctx.clock.advance(PAYMENT_HOLD_MS);
+        await pay(inv.id, mpesa).expect(200);
+        ctx.clock.advance(15_000);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        expect(verify).toHaveBeenCalledTimes(1);
+      } finally {
+        verify.mockRestore();
+      }
+      expect(await outcomes()).toEqual([]);
+    });
+
+    it('the attempt route is MANAGEMENT only and 404 for an unknown invoice', async () => {
+      await attemptOf(randomUUID()).expect(404);
+      const inv = await checkout();
+      for (const role of [Role.STORES_MANAGER, Role.STOREKEEPER, Role.ACCOUNTANT]) {
+        await auth(http().get(`/billing/invoices/${inv.id}/attempt`), tokens[role]).expect(403);
+      }
     });
   });
 
@@ -215,6 +508,7 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
     it('a replay after a lost outcome update (row still RECEIVED) writes the original outcome', async () => {
       const inv = await checkout();
       await pay(inv.id).expect(200);
+      ctx.clock.advance(PAYMENT_HOLD_MS); // past the 3-minute hold (C14)
       await pay(inv.id, { method: 'MPESA' }).expect(200);
       const a = randomUUID();
       const b = randomUUID();
@@ -236,6 +530,7 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
     it('two attempts both paid (two event ids): one applied, the other recorded UNAPPLIED', async () => {
       const inv = await checkout();
       await pay(inv.id).expect(200);
+      ctx.clock.advance(PAYMENT_HOLD_MS); // past the 3-minute hold (C14)
       await pay(inv.id, { method: 'MPESA' }).expect(200);
       const a = randomUUID();
       const b = randomUUID();

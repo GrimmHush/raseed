@@ -113,7 +113,8 @@ describe('mass assignment', () => {
 
     const { updatedAt: _u, ...after } = await ctx.owner.company.findUniqueOrThrow({ where: { id: a.companyId } });
     const { updatedAt: _b, ...before } = companyBefore;
-    expect(after).toEqual({ ...before, name: 'Renamed Builders' });
+    // The edit version moves on by one (D-128); it is the server's, like the rest.
+    expect(after).toEqual({ ...before, name: 'Renamed Builders', version: before.version + 1 });
     expect(await ctx.owner.subscription.findUniqueOrThrow({ where: { companyId: a.companyId } })).toEqual(subBefore);
     expect(await ctx.owner.company.findUniqueOrThrow({ where: { id: b.companyId } })).toEqual(otherBefore);
   });
@@ -143,8 +144,30 @@ describe('mass assignment', () => {
     await send('patch', `/catalog/items/${itemId}`, { nameEn: 'Cement 50kg', ...forged(), active: true }, sm.token).expect(200);
     const { updatedAt: _u, ...after } = await ctx.owner.item.findUniqueOrThrow({ where: { id: itemId } });
     const { updatedAt: _b, ...rest } = before;
-    expect(after).toEqual({ ...rest, nameEn: 'Cement 50kg' });
+    expect(after).toEqual({ ...rest, nameEn: 'Cement 50kg', version: rest.version + 1 });
     expect(await ctx.owner.item.count({ where: { companyId: b.companyId } })).toBe(0);
+  });
+
+  it('version is not a free write: a forged one is refused STALE_WRITE, the current one is bumped by one (D-128)', async () => {
+    // Each route with its row read and a change to make. The forged version is a decoy far from the real one.
+    const projectId = a.projectId;
+    const routes = [
+      { method: 'patch' as const, path: `/catalog/items/${itemId}`, body: { unit: 'sack' }, token: sm.token, read: async () => (await ctx.owner.item.findUniqueOrThrow({ where: { id: itemId } })).version },
+      { method: 'patch' as const, path: `/catalog/categories/${categoryId}`, body: { nameAr: 'إسمنت' }, token: sm.token, read: async () => (await ctx.owner.category.findUniqueOrThrow({ where: { id: categoryId } })).version },
+      { method: 'patch' as const, path: '/company', body: { expiryAlertDays: 12 }, token: a.token, read: async () => (await ctx.owner.company.findUniqueOrThrow({ where: { id: a.companyId } })).version },
+      { method: 'patch' as const, path: `/projects/${projectId}`, body: { requireApprovalOverPlan: true }, token: a.token, read: async () => (await ctx.owner.project.findUniqueOrThrow({ where: { id: projectId } })).version },
+      { method: 'put' as const, path: `/items/${itemId}/project-settings`, body: { projectId, minQty: '4' }, token: sm.token, read: async () => (await ctx.owner.projectItemSetting.findUnique({ where: { projectId_itemId: { projectId, itemId } } }))?.version ?? 0 },
+    ];
+    for (const route of routes) {
+      const at = await route.read();
+      const call = (version: number) => http()[route.method](route.path).set('authorization', `Bearer ${route.token}`).send({ ...route.body, version });
+      const forgedRes = await call(at + 1000);
+      expect({ path: route.path, status: forgedRes.status, code: forgedRes.body.code }).toEqual({ path: route.path, status: 409, code: ERROR_CODES.STALE_WRITE });
+      expect(await route.read()).toBe(at);
+      const ok = await call(at);
+      expect({ path: route.path, status: ok.status, version: ok.body.version }).toEqual({ path: route.path, status: 200, version: at + 1 });
+      expect(await route.read()).toBe(at + 1);
+    }
   });
 
   it('PATCH /users/:id: a manager renames a colleague and nothing else moves; their own role change is refused', async () => {
@@ -159,7 +182,7 @@ describe('mass assignment', () => {
     // `role` is a real field here (MANAGEMENT only), so on oneself it meets the self-change guard, not the strip.
     const selfBefore = await ctx.owner.user.findUniqueOrThrow({ where: { id: a.userId } });
     const res = await send('patch', `/users/${a.userId}`, { name: 'Self', ...forged(), role: 'STOREKEEPER' });
-    expect({ status: res.status, body: res.body }).toEqual({ status: 403, body: { code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
+    expect({ status: res.status, body: res.body }).toEqual({ status: 403, body: { requestId: expect.any(String), code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
     expect(await ctx.owner.user.findUniqueOrThrow({ where: { id: a.userId } })).toEqual(selfBefore);
   });
 
@@ -205,7 +228,7 @@ describe('mass assignment', () => {
 
   it('a 150 KB JSON body on an ordinary route is 413 REQUEST_TOO_LARGE and writes nothing', async () => {
     const res = await send('patch', '/me/locale', { locale: 'ar', pad: 'x'.repeat(150 * 1024) }).expect(413);
-    expect(res.body).toEqual({ code: ERROR_CODES.REQUEST_TOO_LARGE });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.REQUEST_TOO_LARGE });
     expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: a.userId } })).locale).toBe('en');
   });
 });

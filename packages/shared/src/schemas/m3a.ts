@@ -11,6 +11,7 @@ import {
 import { QTY_DP, UNIT_COST_DP } from '../money';
 import { isValidTimeZone } from '../time';
 import { decimalString, positiveDecimalString } from './decimal';
+import { editVersion } from './edit-version';
 import { calendarDay, occurredAt } from './movement';
 
 export const updateCompanySchema = z.object({
@@ -31,6 +32,8 @@ export const updateCompanySchema = z.object({
     .max(5)
     .transform((fields) => [...new Set(fields)])
     .optional(),
+  /** M15 (O8, D-128): the settings' `version` as loaded; absent keeps last-write-wins. */
+  version: editVersion,
 });
 export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;
 
@@ -61,6 +64,8 @@ export const upsertItemMinSchema = z.object({
   itemId: z.string().uuid(),
   /** null clears the minimum. */
   minQty: decimalString(QTY_DP).nullable(),
+  /** M15 (O8, D-128): the override's `version` as loaded (0 when there was none); absent keeps last-write-wins. */
+  version: editVersion,
 });
 export type UpsertItemMinInput = z.infer<typeof upsertItemMinSchema>;
 

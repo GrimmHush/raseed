@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
+import { STALE_TEXT, staleBody } from '../test/staleText';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { ItemForm } from './ItemForm';
 
@@ -477,5 +478,72 @@ describe('ItemForm custom fields (D-035)', () => {
     await u.type(await screen.findByLabelText('Unit'), 's');
     await u.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Some custom field values are not valid. Check them and try again.')).toBeInTheDocument();
+  });
+});
+
+describe('ItemForm stale saves (O8, D-128)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it.each(['en', 'ar'] as const)('on STALE_WRITE offers reload (%s)', async (locale) => {
+    await setLocale(locale);
+    const text = STALE_TEXT[locale];
+    let reads = 0;
+    const mock = open('/items/i1/edit', {
+      '/items/i1/project-settings': reply(200, []),
+      '/catalog/items/i1': (init) => {
+        if (init.method === 'PATCH') return reply(409, staleBody(item({ unit: 'sack', version: 6 })));
+        reads += 1;
+        return reply(200, reads === 1 ? item({ version: 5 }) : item({ unit: 'sack', version: 6 }));
+      },
+    });
+    const u = userEvent.setup();
+    const unit = await screen.findByDisplayValue('bag');
+    await u.clear(unit);
+    await u.type(unit, 'box');
+    await u.click(screen.getByRole('button', { name: text.save }));
+
+    expect(await screen.findByText(text.message)).toBeInTheDocument();
+    expect(bodyOf(patches(mock)[0])).toMatchObject({ unit: 'box', version: 5 });
+    // Refused, the form stays where it was: no navigation to the list.
+    expect(screen.queryByText('Items list')).not.toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: text.reload }));
+    // The item is read again and the form shows what is saved now, at its new version.
+    expect(await screen.findByDisplayValue('sack')).toBeInTheDocument();
+    expect(screen.queryByText(text.message)).not.toBeInTheDocument();
+    expect(reads).toBe(2);
+    await u.click(screen.getByRole('button', { name: text.save }));
+    await waitFor(() => expect(patches(mock)).toHaveLength(2));
+    expect(bodyOf(patches(mock)[1])).toMatchObject({ unit: 'sack', version: 6 });
+  });
+
+  it('a Reload of the item keeps the per-project minimums typed but not saved', async () => {
+    await setLocale('en');
+    let reads = 0;
+    let minReads = 0;
+    open('/items/i1/edit', {
+      '/items/i1/project-settings': () => {
+        minReads += 1;
+        return reply(200, [{ projectId: P1, projectName: 'Westlands', minQty: null, version: 0 }]);
+      },
+      '/catalog/items/i1': (init) => {
+        if (init.method === 'PATCH') return reply(409, staleBody(item({ unit: 'sack', version: 6 })));
+        reads += 1;
+        return reply(200, reads === 1 ? item({ version: 5 }) : item({ unit: 'sack', version: 6 }));
+      },
+    });
+    const u = userEvent.setup();
+    const westlands = await screen.findByLabelText('Minimum for Westlands');
+    await u.type(westlands, '12');
+    await u.click(screen.getByRole('button', { name: STALE_TEXT.en.save }));
+    await u.click(await screen.findByRole('button', { name: STALE_TEXT.en.reload }));
+    expect(await screen.findByDisplayValue('sack')).toBeInTheDocument();
+    // The item form was rebuilt from the new version; the minimum table was not, and was not read again.
+    expect(screen.getByLabelText('Minimum for Westlands')).toHaveValue('12');
+    expect(minReads).toBe(1);
   });
 });

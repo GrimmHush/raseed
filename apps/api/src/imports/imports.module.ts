@@ -9,6 +9,7 @@ import { ProjectListsModule } from '../project-lists/project-lists.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { ValuationModule } from '../valuation/valuation.module';
 import { ImportsController } from './imports.controller';
+import { ImportUndoService } from './import-undo.service';
 import { ImportsService } from './imports.service';
 import { AssetsImportPipeline } from './pipeline/assets.pipeline';
 import { ItemsImportPipeline } from './pipeline/items.pipeline';
@@ -24,7 +25,7 @@ import { ImportPipelineRegistry } from './pipeline/registry';
 @Module({
   imports: [BillingModule, ProjectsModule, CustomFieldsModule, CatalogModule, AssetsModule, PlansModule, ProjectListsModule, MovementsModule, ValuationModule],
   controllers: [ImportsController],
-  providers: [ImportsService, ImportPipelineRegistry, ItemsImportPipeline, AssetsImportPipeline, PlanLinesImportPipeline, MovementsImportPipeline, OpeningBalancesImportPipeline],
+  providers: [ImportsService, ImportUndoService, ImportPipelineRegistry, ItemsImportPipeline, AssetsImportPipeline, PlanLinesImportPipeline, MovementsImportPipeline, OpeningBalancesImportPipeline],
   exports: [ImportPipelineRegistry],
 })
 export class ImportsModule {}

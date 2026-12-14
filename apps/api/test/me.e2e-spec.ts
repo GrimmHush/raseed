@@ -74,7 +74,7 @@ describe('/me', () => {
 
   it('rejects a request with no token', async () => {
     const res = await request(app.getHttpServer()).get('/me').expect(401);
-    expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
   });
 
   it('rejects a garbage token', async () => {
@@ -120,7 +120,7 @@ describe('/me', () => {
         .get('/me')
         .set('Authorization', `Bearer ${forge({ cid: 'not-a-uuid' })}`)
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
     });
 
     it('rejects a validly signed token whose sub is not a UUID with 401, not 500', async () => {
@@ -144,7 +144,7 @@ describe('/me', () => {
     it('rejects a deactivated user with ACCOUNT_INACTIVE', async () => {
       await ctx.owner.$executeRawUnsafe('UPDATE users SET active = false');
       const res = await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`).expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.ACCOUNT_INACTIVE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.ACCOUNT_INACTIVE });
     });
   });
 
@@ -192,7 +192,7 @@ describe('/me', () => {
   describe('POST /auth/logout', () => {
     it('is not publicly reachable: no token is 401, not a 500', async () => {
       const res = await request(app.getHttpServer()).post('/auth/logout').expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
     });
 
     it('rejects a garbage token with 401', async () => {
@@ -219,7 +219,7 @@ describe('/me', () => {
       expect(after[0]!.did).toBeNull();
 
       const old = await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`).expect(401);
-      expect(old.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(old.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
     });
 
     it('reuses the request transaction instead of opening a second one (currentTenantOrNull branch)', async () => {

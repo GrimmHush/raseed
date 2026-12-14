@@ -48,6 +48,7 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /billing/invoices/:id/pay',
   'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
   'POST /billing/fake/complete', // @Public: the fake provider only (404 otherwise)
+  'POST /jobs/:job', // @Public to the tenant guard: the job realm, bearer JOBS_TOKEN, no company session (D-122)
   // D-053 (Task 6): the platform-admin realm. @Public to the tenant guard (no company session, so no
   // subscription to check); login is throttled, the rest carry @PlatformAuth() and the platform token.
   'POST /platform/auth/login',
@@ -59,10 +60,18 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /platform/companies/:id/setup-fee',
   'POST /platform/companies/:id/export',
   'POST /platform/companies/:id/export/reset',
+  'PUT /platform/companies/:id/country', // M15 (C18, D-123): the platform realm, as the routes above
 ];
 
-/** Any route serving a file. D-049: each must be `export`. */
+/** Any route serving a file. D-049: each must be `export`, except the ones below. */
 const FILE_ROUTE = /\.(pdf|xlsx|csv)$/i;
+
+/**
+ * File routes a READ_ONLY or CANCELLED company may still download. Adding a line here is a decision. P-b (D-131): the
+ * invoice PDF is the company's receipt, not company data taken out, and a lapsed company needs it to pay or to account
+ * for what it paid; `@AllowWhenReadOnly()` documents that on a GET, which classifies as `read` without `@SubscriptionExport`.
+ */
+const FILE_ROUTES_NOT_EXPORT = ['GET /billing/invoices/:id.pdf'];
 
 
 
@@ -152,17 +161,27 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // M11 Task 4 adds POST /auth/verify-email (public) and POST /me/verification-email (exempt): 112 routes, 19 public.
       // M14 Task 7 adds POST /auth/mfa/verify (public) and the four POST /me/mfa routes (exempt).
       expect(counts.write).toBeGreaterThan(30);
-      expect(counts.export).toBe(5);
+      // M15 Task 16 adds GET /items/:itemId/card.xlsx (export) and GET /billing/invoices/:id.pdf (read, P-b).
+      expect(counts.export).toBe(6);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);
       expect(routes.map((r) => r.key)).toEqual(expect.arrayContaining(['POST /movements/receipt', 'GET /reports/:id.pdf']));
     });
 
-    it('classifies every file route (.pdf, .xlsx, .csv) as export', () => {
+    it('classifies every file route (.pdf, .xlsx, .csv) as export, except the invoice PDF, which is read (P-b)', () => {
       const files = routes.filter((r) => FILE_ROUTE.test(r.path));
       expect(files.map((r) => r.key).sort()).toEqual(
-        ['GET /imports/:id/issues.xlsx', 'GET /imports/templates/:kind.xlsx', 'GET /items/:itemId/card.pdf', 'GET /reports/:id.pdf', 'GET /reports/:id.xlsx'].sort(),
+        [
+          'GET /billing/invoices/:id.pdf',
+          'GET /imports/:id/issues.xlsx',
+          'GET /imports/templates/:kind.xlsx',
+          'GET /items/:itemId/card.pdf',
+          'GET /items/:itemId/card.xlsx',
+          'GET /reports/:id.pdf',
+          'GET /reports/:id.xlsx',
+        ].sort(),
       );
-      expect(files.filter((r) => r.access !== 'export').map((r) => r.key)).toEqual([]);
+      const notExport = files.filter((r) => r.access !== 'export');
+      expect(notExport.map((r) => [r.key, r.access])).toEqual(FILE_ROUTES_NOT_EXPORT.map((key) => [key, 'read']));
     });
 
     it('classifies every non-GET route as write unless it is on the allowlist, and the allowlist holds only public or exempt routes', () => {
@@ -189,6 +208,21 @@ describe('READ_ONLY enforcement (D-049)', () => {
         }
         expect(wrong).toEqual([]);
       });
+    });
+
+    it('a READ_ONLY company downloads its invoice PDF', async () => {
+      const invoice = await ctx.owner.invoice.create({
+        data: { companyId, number: 1, kind: 'SUBSCRIPTION', status: 'PAID', amountKes: 10_000, effect: {}, description: 'Renewal', paidAt: new Date() },
+      });
+      for (const status of ['READ_ONLY', 'CANCELLED'] as const) {
+        await setStatus(status);
+        const res = await auth(http().get(`/billing/invoices/${invoice.id}.pdf`)).expect(200);
+        expect(res.headers['content-type']).toBe('application/pdf');
+      }
+      // The download is audited even when every write is refused (O7): the audit row is not company data the gate guards.
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'INVOICE_DOWNLOADED', entityId: invoice.id } })).toBe(2);
+      // Other exports stay refused.
+      expect((await auth(http().get('/reports/STOCK_ON_HAND.pdf')).expect(403)).body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
     });
 
     it('a GRACE company is refused on no route', async () => {
@@ -222,7 +256,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
 
     const refused = (res: request.Response) => {
       expect(res.status).toBe(403);
-      expect(res.body).toEqual({ code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } });
     };
 
     it('reads: GET /catalog/items is 200', async () => {
@@ -311,7 +345,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
         req.write(head);
         req.write(Buffer.alloc(64 * 1024, 0x41)); // the rest of the declared body is never sent
       });
-      expect(answer).toEqual({ status: 403, body: { code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } } });
+      expect(answer).toEqual({ status: 403, body: { requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } } });
       expect(await ctx.owner.importJob.count({ where: { companyId } })).toBe(0);
     });
 
@@ -329,7 +363,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
     ctx.clock.advance(UNVERIFIED_TRIAL_DAYS * DAY_MS);
     const res = await auth(http().post('/catalog/categories'), tokens.STORES_MANAGER).send({ nameEn: 'Cement' });
     expect(res.status).toBe(403);
-    expect(res.body).toEqual({ code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status: 'READ_ONLY' } });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status: 'READ_ONLY' } });
     expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('READ_ONLY');
     expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'SUBSCRIPTION_STATUS_CHANGED' } })).toBe(1);
     expect(await ctx.owner.category.count({ where: { companyId } })).toBe(0);

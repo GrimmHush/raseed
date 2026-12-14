@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { CANCELLED, READ_ONLY, sub, meReply, sessionAs } from '../test/subscriptionFixtures';
 import { AppRoutes } from '../App';
 import { Billing } from './Billing';
@@ -64,7 +64,8 @@ function open(
     '/me': meReply(real(subscription)),
     '/billing/plans': reply(200, plans),
     '/billing/summary': reply(200, summaryOf(subscription, summaryOver)),
-    '/billing/invoices': reply(200, { invoices }),
+    // M15 Task 13 (D-129): the screen asks for a page.
+    '/billing/invoices': reply(200, { invoices, nextCursor: null }),
     ...handlers,
   });
   render(
@@ -97,6 +98,19 @@ describe('Billing', () => {
     open(PRO_ACTIVE);
     await screen.findByText('20 days left');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('Load more fetches the next page of invoices (M15 Task 13, C12, D-129)', async () => {
+    const mock = open(PRO_ACTIVE, {
+      '/billing/invoices?limit=50': reply(200, { invoices: [invoice({ id: 'i2', number: 8, displayNumber: 'INV-000008', status: 'PAID' })], nextCursor: 'c2' }),
+      '/billing/invoices?limit=50&cursor=c2': reply(200, { invoices: [invoice({ status: 'PAID' })], nextCursor: null }),
+    });
+    const table = await screen.findByRole('table', { name: 'Invoices' });
+    expect(within(table).getAllByRole('rowheader').map((c) => c.textContent)).toEqual(['INV-000008']);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(within(table).getAllByRole('rowheader').map((c) => c.textContent)).toEqual(['INV-000008', 'INV-000007']));
+    expect(callsTo(mock, '/billing/invoices?limit=50&cursor=c2')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
   it('shows the status, days left, plan, period end and usage', async () => {
@@ -184,7 +198,7 @@ describe('Billing', () => {
     expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore);
   });
 
-  it('M-Pesa: gives up after 2 minutes with a timeout message', async () => {
+  it('M-Pesa: gives up after 3 minutes (the server hold) with a timeout message', async () => {
     let polls = 0;
     open(PRO_ACTIVE, {
       [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
@@ -196,13 +210,96 @@ describe('Billing', () => {
     await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
     await u.click(screen.getByRole('button', { name: 'Send payment request' }));
     await screen.findByText(/Waiting for the M-Pesa prompt/);
-    await act(async () => { await vi.advanceTimersByTimeAsync(117_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(177_000); });
     expect(screen.queryByText(/did not receive the payment confirmation/)).not.toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(screen.getByText(/did not receive the payment confirmation/)).toBeInTheDocument();
-    expect(polls).toBe(40);
+    expect(polls).toBe(60);
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(polls).toBe(40);
+    expect(polls).toBe(60);
+  });
+
+  it('hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen', async () => {
+    const mock = open(PRO_ACTIVE, {
+      '/billing/summary': reply(200, { ...summaryOf(PRO_ACTIVE), paymentMethods: ['CARD'] }),
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'REDIRECT', url: 'https://checkout.example/x' }),
+    }, {}, [invoice()]);
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    expect(screen.queryByRole('radio', { name: 'M-Pesa' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('M-Pesa phone number')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Card' })).toBeChecked();
+    await u.click(screen.getByRole('button', { name: 'Continue to card payment' }));
+    expect(bodyOf(posts(mock, `/billing/invoices/${INV}/pay`)[0])).toEqual({ method: 'CARD' });
+  });
+
+  it('offers M-Pesa first when paymentMethods has it', async () => {
+    open(PRO_ACTIVE, { '/billing/summary': reply(200, { ...summaryOf(PRO_ACTIVE), paymentMethods: ['MPESA', 'CARD'] }) }, {}, [invoice()]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    expect(screen.getByRole('radio', { name: 'M-Pesa' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Card' })).not.toBeChecked();
+  });
+
+  it.each([
+    ['en', 'Pay INV-000007', 'M-Pesa phone number', 'Send payment request', 'The M-Pesa payment did not go through. The provider said: Wrong PIN entered'],
+    ['ar', 'دفع INV-000007', 'رقم هاتف إم-بيسا', 'إرسال طلب الدفع', 'لم تتم عملية الدفع عبر إم-بيسا. رسالة مزوّد الدفع: Wrong PIN entered'],
+  ])('stops polling and shows the failure reason (%s; M15, C21)', async (locale, payName, phoneLabel, sendName, message) => {
+    await setLocale(locale as 'en' | 'ar');
+    let polls = 0;
+    let checks = 0;
+    open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
+      [`/billing/invoices/${INV}/attempt`]: () => { checks += 1; return reply(200, { status: 'FAILED', reason: 'Wrong PIN entered' }); },
+      [`/billing/invoices/${INV}`]: () => { polls += 1; return reply(200, invoice()); },
+    }, {}, [invoice()]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await u.click(await screen.findByRole('button', { name: payName }));
+    await u.type(screen.getByLabelText(phoneLabel), '0712345678');
+    await u.click(screen.getByRole('button', { name: sendName }));
+    // Ticks 1-4 read the invoice only; tick 5 (15 s) also asks how the attempt stands.
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+    expect([polls, checks]).toEqual([4, 0]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(checks).toBe(1);
+    // The provider's text is isolated (<bdi>), so Latin text cannot reorder the Arabic sentence around it.
+    const reason = await screen.findByText('Wrong PIN entered', { selector: 'bdi' });
+    expect(reason.closest('[role="alert"]')?.textContent).toBe(message);
+    // Stopped: no more polls.
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect([polls, checks]).toEqual([5, 1]);
+  });
+
+  it('a failure with no reason says so plainly, and Try again goes back to the form', async () => {
+    open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
+      [`/billing/invoices/${INV}/attempt`]: reply(200, { status: 'FAILED', reason: null }),
+      [`/billing/invoices/${INV}`]: reply(200, invoice()),
+    }, {}, [invoice()]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
+    await u.click(screen.getByRole('button', { name: 'Send payment request' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(await screen.findByText('The M-Pesa payment did not go through.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('button', { name: 'Send payment request' })).toBeInTheDocument();
+  });
+
+  it('PAYMENT_IN_PROGRESS shows its message and stays on the form', async () => {
+    open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(409, { code: 'PAYMENT_IN_PROGRESS', details: { retryAfterSeconds: 90 } }),
+    }, {}, [invoice()]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
+    await u.click(screen.getByRole('button', { name: 'Send payment request' }));
+    expect(await screen.findByText(/A payment for your company was started a moment ago/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send payment request' })).toBeInTheDocument();
   });
 
   it('card: redirects to the provider url', async () => {
@@ -279,6 +376,61 @@ describe('Billing', () => {
     expect(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Basic/))).queryByRole('button', { name: 'Downgrade' })).toBeNull();
     expect(await screen.findByRole('button', { name: 'Pay INV-000007' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+  });
+
+  // C20 (P-b, D-131): every invoice row downloads its PDF, and a read-only company still may.
+  describe('invoice PDF', () => {
+    const PDF = `/billing/invoices/${INV}.pdf`;
+
+    it('each invoice row downloads its PDF under the server filename', async () => {
+      const { saved } = spyOnSave();
+      const mock = open(PRO_ACTIVE, { [PDF]: fileReply('invoice-INV-000007_2026-12-01.pdf') }, {}, [invoice({ status: 'PAID' })]);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Download INV-000007 as PDF' }));
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+      expect(callsTo(mock, PDF)).toHaveLength(1);
+    });
+
+    it.each([['READ_ONLY', READ_ONLY], ['CANCELLED', CANCELLED]] as const)('%s: the download stays open and is made', async (_name, status) => {
+      const { saved } = spyOnSave();
+      const mock = open(status, { [PDF]: fileReply('invoice-INV-000007_2026-12-01.pdf') }, {}, [invoice({ status: 'PAID' })]);
+      const button = await screen.findByRole('button', { name: 'Download INV-000007 as PDF' });
+      expect(button).toBeEnabled();
+      await userEvent.setup().click(button);
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+      expect(callsTo(mock, PDF)).toHaveLength(1);
+    });
+
+    it('only the row being downloaded shows busy; the others wait (T16 minor)', async () => {
+      const { saved } = spyOnSave();
+      const gate = deferred<ReturnType<typeof fileReply>>();
+      open(PRO_ACTIVE, { [PDF]: () => gate.promise }, {}, [
+        invoice({ status: 'PAID' }),
+        invoice({ id: 'i2', number: 8, displayNumber: 'INV-000008', status: 'PAID' }),
+      ]);
+      const mine = await screen.findByRole('button', { name: 'Download INV-000007 as PDF' });
+      const other = screen.getByRole('button', { name: 'Download INV-000008 as PDF' });
+      await userEvent.setup().click(mine);
+      await waitFor(() => expect(mine).toHaveAttribute('aria-busy', 'true'));
+      expect(other).not.toHaveAttribute('aria-busy');
+      expect(other).toBeDisabled();
+      gate.resolve(fileReply('invoice-INV-000007_2026-12-01.pdf'));
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+      await waitFor(() => expect(mine).not.toHaveAttribute('aria-busy'));
+      expect(other).toBeEnabled();
+    });
+
+    it('an invoice loaded with Load more downloads too', async () => {
+      const { saved } = spyOnSave();
+      open(PRO_ACTIVE, {
+        '/billing/invoices?limit=50': reply(200, { invoices: [invoice({ id: 'i2', number: 8, displayNumber: 'INV-000008', status: 'PAID' })], nextCursor: 'c2' }),
+        '/billing/invoices?limit=50&cursor=c2': reply(200, { invoices: [invoice({ status: 'VOID' })], nextCursor: null }),
+        [PDF]: fileReply('invoice-INV-000007_2026-12-01.pdf'),
+      });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Load more' }));
+      await u.click(await screen.findByRole('button', { name: 'Download INV-000007 as PDF' }));
+      await waitFor(() => expect(saved).toEqual(['invoice-INV-000007_2026-12-01.pdf']));
+    });
   });
 
   it('ACTIVE but not writable: Upgrade, Downgrade and Buy are disabled with the reason', async () => {
@@ -493,9 +645,32 @@ describe('Billing', () => {
     });
 
     it('a reference that names no invoice of this company opens nothing', async () => {
-      open(READ_ONLY, {}, {}, [invoice()], 'MANAGEMENT', '/settings/billing?ref=rsd_ffffffffffffffffffffffffffffffff_1');
+      const mock = open(READ_ONLY, {
+        '/billing/invoices/ffffffff-ffff-ffff-ffff-ffffffffffff': reply(404, { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' }),
+      }, {}, [invoice()], 'MANAGEMENT', '/settings/billing?ref=rsd_ffffffffffffffffffffffffffffffff_1');
       await screen.findByRole('table', { name: 'Plans' });
+      await waitFor(() => expect(callsTo(mock, '/billing/invoices/ffffffff-ffff-ffff-ffff-ffffffffffff')).toHaveLength(1));
       expect(screen.queryByRole('region', { name: /Pay invoice/ })).not.toBeInTheDocument();
+    });
+
+    // M15 Task 13 fix round 1 (M3): the invoices card holds one page; an older invoice is still found.
+    it('an invoice not on the loaded page is taken from the summary\'s open invoices', async () => {
+      const mock = open(READ_ONLY, {
+        '/billing/summary': reply(200, { ...summaryOf(READ_ONLY), openInvoices: [invoice()] }),
+        [`/billing/invoices/${INV}`]: reply(200, invoice()),
+      }, {}, [], 'MANAGEMENT', `/settings/billing?ref=${REF}`);
+      expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+      expect(screen.getByText('Confirming your payment with the provider…')).toBeInTheDocument();
+      expect(callsTo(mock, '/billing/invoices?limit=50')).toHaveLength(1);
+      // Found in the summary: not read on its own (the panel's poll comes later, every 3 s).
+      expect(callsTo(mock, `/billing/invoices/${INV}`)).toHaveLength(0);
+    });
+
+    it('an invoice on neither the page nor the summary is read on its own', async () => {
+      const mock = open(READ_ONLY, { [`/billing/invoices/${INV}`]: reply(200, invoice()) }, {}, [], 'MANAGEMENT', `/settings/billing?ref=${REF}`);
+      expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+      expect(screen.getByText('Confirming your payment with the provider…')).toBeInTheDocument();
+      expect(callsTo(mock, `/billing/invoices/${INV}`).length).toBeGreaterThanOrEqual(1);
     });
   });
 

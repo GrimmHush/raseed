@@ -66,6 +66,10 @@
   "IMPORT_HAS_ERRORS": "This import has errors. Fix the file and upload it again.",
   "IMPORT_NEGATIVE_NOT_ACCEPTED": "This import takes some stock below zero. Confirm that you accept this to import it.",
   "IMPORT_ALREADY_COMMITTED": "This import has already been committed.",
+  "IMPORT_NOT_COMMITTED": "Only an import that was committed can be undone.",
+  "IMPORT_ALREADY_REVERSED": "This import has already been undone. Upload the file again to import it.",
+  "IMPORT_UNDO_EXPIRED": "This import can no longer be undone: undo is possible for 7 days after it was committed, and only for imports made since undo was added.",
+  "IMPORT_UNDO_UNSAFE": "This import cannot be undone because later entries depend on it. Nothing was changed.",
   "SYNC_WRONG_DEVICE": "This entry was saved under a different device id (this phone's storage was reset, or it came from another device). Retry sends it again from this phone.",
   "SYNC_BATCH_TOO_LARGE": "Too many entries were sent at once. They will be sent again in smaller groups.",
   "SYNC_UNKNOWN_TYPE": "This entry is of a kind the server does not recognise. Update the app and try again.",
@@ -99,9 +103,13 @@
   "CSRF_REJECTED": "This request came from another site and was refused. Open the app from its own address and try again.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again.",
+  "reference": "Reference: {{id}}",
   "chunkLoad": "This page could not be loaded. Check your connection, then reload.",
   "MFA_REQUIRED": "Enter the code from your authenticator app to finish signing in.",
   "MFA_NOT_ENROLLED": "Two-step sign-in is not set up for this account.",
   "MFA_ALREADY_ENROLLED": "Two-step sign-in is already on. Turn it off first to set up a new authenticator.",
-  "CANNOT_RESET_OWN_MFA": "You cannot reset your own two-step sign-in. Turn it off from your account instead."
+  "CANNOT_RESET_OWN_MFA": "You cannot reset your own two-step sign-in. Turn it off from your account instead.",
+  "PAYMENT_IN_PROGRESS": "A payment for your company was started a moment ago. Check your phone, then try again in a few minutes.",
+  "PAYMENT_METHOD_UNAVAILABLE": "This payment method is not available for your company. Pay by card instead.",
+  "STALE_WRITE": "Someone changed this since you opened it. Reload to see their changes, then save again."
 }

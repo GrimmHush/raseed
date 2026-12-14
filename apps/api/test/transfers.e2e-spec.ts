@@ -1,6 +1,7 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, transferViewSchema, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -129,6 +130,8 @@ describe('transfers', () => {
           { itemId: item2Id, qty: '20' },
         ],
       }).expect(201);
+      // M15 Task 13 (C8, D-129): dispatch, detail, receipt and cancel answers parse strictly with the shared schema.
+      transferViewSchema.parse(sent.body);
       expect(sent.body).toMatchObject({
         status: 'DISPATCHED',
         from: { id: projectA, name: 'Site A' },
@@ -149,13 +152,14 @@ describe('transfers', () => {
       expect(await stockBalance(projectC, skC.token)).toMatchObject({ inTransitQty: '0' });
       expect((await get(`/stock/balance?itemId=${itemId}`, mgmt.token).expect(200)).body).toMatchObject({ qty: '70', inTransitQty: '30' });
 
-      const asB = (await get(`/transfers/${sent.body.id}`, skB.token).expect(200)).body;
+      const asB = transferViewSchema.parse((await get(`/transfers/${sent.body.id}`, skB.token).expect(200)).body);
       expect(asB).toMatchObject({ canReceive: true, canCancel: false });
 
       const res = await receive(sent.body.id, [
         { lineId: line1.id, receivedQty: '30' },
         { lineId: line2.id, receivedQty: '15' },
       ]).expect(201);
+      transferViewSchema.parse(res.body);
       expect(res.body.status).toBe('PARTIALLY_RECEIVED');
       expect(res.body).toMatchObject({ canReceive: false, canCancel: false, hasDiscrepancy: true, discrepancyValue: '50' });
       expect(res.body.lines.find((l: { id: string }) => l.id === line2.id)).toMatchObject({
@@ -232,6 +236,76 @@ describe('transfers', () => {
     });
   });
 
+  describe('idempotent dispatch (C11, A2)', () => {
+    const transferOuts = (transferId: string) =>
+      ctx.owner.movement.findMany({ where: { type: 'TRANSFER_OUT', transferLine: { transferId } } });
+
+    it('a replayed dispatch answers 200 with the same transfer and one set of TRANSFER_OUT rows', async () => {
+      await receipt().expect(201);
+      const clientCommandId = randomUUID();
+      const first = await dispatch({ clientCommandId }).expect(201);
+      const replay = await dispatch({ clientCommandId }).expect(200);
+      expect(replay.body).toEqual(first.body);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(1);
+      expect(await transferOuts(first.body.id)).toHaveLength(1);
+      expect(await qtyOf(projectA)).toBe('70');
+    });
+
+    it('the id used by another user or for a RECEIPT is SYNC_ID_CONFLICT', async () => {
+      await receipt().expect(201);
+      const clientCommandId = randomUUID();
+      await dispatch({ clientCommandId }).expect(201);
+      const otherUser = await dispatch({ clientCommandId }, sm.token).expect(409);
+      expect(otherUser.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+
+      const asReceipt = randomUUID();
+      await receipt({ clientCommandId: asReceipt }).expect(201);
+      const reused = await dispatch({ clientCommandId: asReceipt }).expect(409);
+      expect(reused.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(1);
+    });
+
+    it('a first attempt that failed records nothing: a retry under the same id applies fresh (201), then replays (T10 minor)', async () => {
+      const clientCommandId = randomUUID();
+      // No stock yet: the first attempt is refused, and its ledger row rolls back with it.
+      const refused = await dispatch({ clientCommandId }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(await ctx.owner.syncCommand.count({ where: { companyId, id: clientCommandId } })).toBe(0);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(0);
+      await receipt().expect(201);
+      const applied = await dispatch({ clientCommandId }).expect(201);
+      expect(await ctx.owner.syncCommand.count({ where: { companyId, id: clientCommandId, type: 'TRANSFER_DISPATCH' } })).toBe(1);
+      const replay = await dispatch({ clientCommandId }).expect(200);
+      expect(replay.body).toEqual(applied.body);
+      expect(await transferOuts(applied.body.id)).toHaveLength(1);
+      expect(await qtyOf(projectA)).toBe('70');
+    });
+
+    it('a multi-line dispatch replays as the same transfer with one TRANSFER_OUT per line (T10 minor)', async () => {
+      await receipt().expect(201);
+      await receipt({ itemId: item2Id, qty: '50' }).expect(201);
+      const clientCommandId = randomUUID();
+      const lines = [
+        { itemId, qty: '30' },
+        { itemId: item2Id, qty: '20' },
+      ];
+      const first = await dispatch({ clientCommandId, lines }).expect(201);
+      expect(first.body.lines).toHaveLength(2);
+      const replay = await dispatch({ clientCommandId, lines }).expect(200);
+      expect(replay.body).toEqual(first.body);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(1);
+      expect((await transferOuts(first.body.id)).map((m) => m.itemId).sort()).toEqual([itemId, item2Id].sort());
+    });
+
+    it('without clientCommandId two posts make two transfers (old client)', async () => {
+      await receipt().expect(201);
+      const a = await dispatch().expect(201);
+      const b = await dispatch().expect(201);
+      expect(a.body.id).not.toBe(b.body.id);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(2);
+    });
+  });
+
   describe('cancel', () => {
     it('cancel restores A\'s balance and leaves the transfer CANCELLED; the out rows are struck through on A\'s card', async () => {
       await receipt().expect(201);
@@ -239,7 +313,7 @@ describe('transfers', () => {
       expect(await qtyOf(projectA)).toBe('70');
 
       const res = await cancel(sent.id).expect(201);
-      expect(res.body).toMatchObject({ status: 'CANCELLED', cancelReason: 'sent to the wrong site', canReceive: false, canCancel: false });
+      expect(transferViewSchema.parse(res.body)).toMatchObject({ status: 'CANCELLED', cancelReason: 'sent to the wrong site', canReceive: false, canCancel: false });
       expect(res.body.cancelledAt).not.toBeNull();
       expect(await qtyOf(projectA)).toBe('100');
       expect(await stockBalance(projectA, skA.token)).toMatchObject({ qty: '100', inTransitQty: '0' });

@@ -187,12 +187,12 @@ test.describe.serial('M3b: dashboard, stock on hand report and exports, in Arabi
       const report = page.getByRole('region', { name: arReports.names.STOCK_ON_HAND, exact: true });
 
       const pdf = await download(page, () => report.getByRole('button', { name: arReports.pdf, exact: true }).click());
-      expect(pdf.name).toMatch(new RegExp(`^stock-on-hand-${DAY}\\.pdf$`));
+      expect(pdf.name).toMatch(new RegExp(`^stock-on-hand_${DAY}\\.pdf$`));
       expect(pdf.bytes.length).toBeGreaterThan(1000);
       expect(pdf.bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
 
       const xlsx = await download(page, () => report.getByRole('button', { name: arReports.excel, exact: true }).click());
-      expect(xlsx.name).toMatch(new RegExp(`^stock-on-hand-${DAY}\\.xlsx$`));
+      expect(xlsx.name).toMatch(new RegExp(`^stock-on-hand_${DAY}\\.xlsx$`));
       expect(xlsx.bytes.length).toBeGreaterThan(1000);
       // An .xlsx is a zip archive.
       expect(xlsx.bytes.subarray(0, 2).toString('latin1')).toBe('PK');
@@ -206,7 +206,7 @@ test.describe.serial('M3b: dashboard, stock on hand report and exports, in Arabi
       await page.goto(`/items/${seeded.itemId}/card`);
       await expect(page.getByTestId('balance-qty')).toHaveText(ON_HAND);
       const card = await download(page, () => page.getByRole('button', { name: arMovements.card.pdf, exact: true }).click());
-      expect(card.name).toMatch(new RegExp(`^item-card-${ITEM_CODE}-${DAY}\\.pdf$`));
+      expect(card.name).toMatch(new RegExp(`^item-card-${ITEM_CODE}_${DAY}\\.pdf$`));
       expect(card.bytes.length).toBeGreaterThan(1000);
       expect(card.bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     });

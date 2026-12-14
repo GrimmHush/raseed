@@ -11,6 +11,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DomainException } from '../common/errors/domain.exception';
+import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
@@ -32,13 +33,14 @@ const ITEM_SELECT = {
   notes: true,
   customFields: true,
   active: true,
+  version: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ItemSelect;
 
 type ItemRow = Prisma.ItemGetPayload<{ select: typeof ITEM_SELECT }>;
 
-/** Fields an update may change; createdAt and updatedAt are bookkeeping, not catalog data. */
+/** Fields an update may change; createdAt, updatedAt and version are bookkeeping, not catalog data. */
 const EDITABLE = [
   'code',
   'nameEn',
@@ -238,20 +240,27 @@ export class ItemsService {
       previous[key] = plain(before[key]);
       after[key] = plain(value);
     }
-    if (Object.keys(data).length === 0) return before;
+    // O8 (D-128): a save that changes nothing writes nothing (no bump: import undo reads updatedAt as "edited"), but
+    // from an outdated copy it is still refused, as the same save would be had it changed a field.
+    if (Object.keys(data).length === 0) {
+      if (input.version !== undefined && input.version !== before.version) throw staleWrite(before);
+      return before;
+    }
 
-    let updated;
+    let count;
     try {
-      updated = await this.prisma.db.item.update({
-        where: { id },
-        data: data as Prisma.ItemUncheckedUpdateInput,
-        select: ITEM_SELECT,
-      });
+      ({ count } = await this.prisma.db.item.updateMany({
+        where: { id, ...expectVersion(input.version) },
+        data: { ...(data as Prisma.ItemUncheckedUpdateManyInput), ...BUMP_VERSION },
+      }));
     } catch (error) {
       throw this.translate(error);
     }
+    // The version condition is the only one that can miss here: the row exists (read above, items are never deleted
+    // outside an import undo, which a re-read reports as NOT_FOUND).
+    if (count === 0) throw staleWrite(await this.find(id));
     await this.audit.record({ action: 'ITEM_UPDATED', entity: 'Item', entityId: id, before: previous, after });
-    return updated;
+    return this.find(id);
   }
 
   private async find(id: string): Promise<ItemRow> {

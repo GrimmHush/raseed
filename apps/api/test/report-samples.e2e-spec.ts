@@ -1,7 +1,18 @@
 import ExcelJS from 'exceljs';
 import { ReportId, reportsFor, Role } from '@raseed/shared';
 import { reportLabels } from '../src/reports/report-labels';
-import { assertTestDatabaseEnv, defaultSamplesDir, renderReportSamples, sampleFileName, writeSamples, type ReportSample } from '../scripts/render-report-samples';
+import {
+  assertTestDatabaseEnv,
+  defaultSamplesDir,
+  renderInvoiceSamples,
+  renderReportSamples,
+  sampleFileName,
+  writeInvoiceSamples,
+  writeSamples,
+  type InvoiceSample,
+  type ReportSample,
+} from '../scripts/render-report-samples';
+import { readPdfText } from './helpers/pdf-text';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 
 /**
@@ -11,6 +22,7 @@ import { createTestApp, resetDb, type TestApp } from './helpers/app';
 describe('report samples (checklist 06)', () => {
   let ctx: TestApp;
   let samples: ReportSample[];
+  let invoices: InvoiceSample[];
 
   beforeAll(async () => {
     assertTestDatabaseEnv(process.env);
@@ -19,8 +31,13 @@ describe('report samples (checklist 06)', () => {
     // `pnpm reports:samples` sets REPORT_SAMPLES_OUT: the files are kept for a person to open.
     const out = process.env['REPORT_SAMPLES_OUT'];
     samples = await renderReportSamples(ctx, out ? {} : { items: 12, projects: 2, movements: 60 });
+    // The sample tenant is the only company; its MANAGEMENT user prints the invoice (M15 Task 16).
+    const company = await ctx.owner.company.findFirstOrThrow({ select: { id: true } });
+    const manager = await ctx.owner.user.findFirstOrThrow({ where: { companyId: company.id, role: Role.MANAGEMENT }, select: { id: true } });
+    invoices = await renderInvoiceSamples(ctx, { companyId: company.id, userId: manager.id });
     if (out) {
-      const written = await writeSamples(samples, out === '1' ? defaultSamplesDir() : out);
+      const dir = out === '1' ? defaultSamplesDir() : out;
+      const written = [...(await writeSamples(samples, dir)), ...(await writeInvoiceSamples(invoices, dir))];
       for (const f of written) process.stdout.write(`${f}\n`);
     }
   }, 120_000);
@@ -49,6 +66,13 @@ describe('report samples (checklist 06)', () => {
       // Named in the failure: which report, which language.
       expect({ id, locale, empty: s.result.rows.length === 0 }).toEqual({ id, locale, empty: false });
     }
+  });
+
+  it('the invoice sample prints in both languages (C20, D-131)', () => {
+    expect(invoices.map((s) => s.locale).sort()).toEqual(['ar', 'en']);
+    const en = readPdfText(invoices.find((s) => s.locale === 'en')!.pdf).text;
+    for (const word of ['Invoice', 'INV-', 'Paid', 'QK7SAMPLE01', 'KES ']) expect(en).toContain(word);
+    expect(readPdfText(invoices.find((s) => s.locale === 'ar')!.pdf).rtlRuns).toContain('مدفوعة');
   });
 
   it('the returns sample has both kinds of return', () => {

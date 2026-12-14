@@ -47,3 +47,23 @@ describe('security headers (M9 checklist 10)', () => {
     expect(head).toMatch(/<script src="\/locale-boot\.js"><\/script>/);
   });
 });
+
+/**
+ * M15 Task 6 (D-122): the scheduled-job route is never served through the public web service. Checked against a real
+ * Caddy 2.11.9 when written (case, `//` and `..` variants all 404); this keeps the block from being dropped or moved
+ * after the `/api/*` proxy, where it would never match.
+ */
+describe('Caddyfile: /api/jobs is blocked (D-122)', () => {
+  it('declares @jobs for /api/jobs and /api/jobs/*, answered with a plain 404', () => {
+    expect(caddyfile).toMatch(/^\s*@jobs path \/api\/jobs \/api\/jobs\/\*\s*$/m);
+    expect(caddyfile).toMatch(/handle @jobs \{\s*respond 404\s*\}/);
+  });
+
+  it('the @jobs handle precedes handle_path /api/*', () => {
+    const block = caddyfile.indexOf('handle @jobs {');
+    const proxy = caddyfile.indexOf('handle_path /api/* {');
+    expect(block).toBeGreaterThan(-1);
+    expect(proxy).toBeGreaterThan(-1);
+    expect(block).toBeLessThan(proxy);
+  });
+});

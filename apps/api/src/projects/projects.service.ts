@@ -14,6 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { BillingService } from '../billing/billing.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
+import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant, requireUserId } from '../tenancy/tenant-context';
@@ -27,6 +28,7 @@ const PROJECT_SELECT = {
   extraSeats: true,
   storekeeperCanEnterPrices: true,
   requireApprovalOverPlan: true,
+  version: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ProjectSelect;
@@ -113,7 +115,10 @@ export class ProjectsService {
   }
 
   async update(id: string, input: UpdateProjectInput) {
-    const keys = (Object.keys(input) as (keyof UpdateProjectInput)[]).filter((k) => input[k] !== undefined);
+    // O8 (D-128): `version` is the save's precondition, not a field: never written from the input, never audited, and
+    // not a third setting a STORES_MANAGER would be refused for.
+    const { version: expected, ...fields } = input;
+    const keys = (Object.keys(fields) as (keyof typeof fields)[]).filter((k) => fields[k] !== undefined);
     // The route admits STORES_MANAGER for the two settings only; anything else is MANAGEMENT's.
     if (
       currentTenant().role !== Role.MANAGEMENT &&
@@ -121,7 +126,8 @@ export class ProjectsService {
     ) {
       throw DomainException.forbidden();
     }
-    // ARCHIVED never reverts, so this early read cannot go stale in a way that matters.
+    // ARCHIVED never reverts, so an early read of it is final; a project archived after it is caught by the write's
+    // own WHERE below.
     const current = await this.find(id);
     if (current.status === ProjectStatus.ARCHIVED) {
       throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: id });
@@ -151,22 +157,36 @@ export class ProjectsService {
     const data: Record<string, unknown> = {};
     const previous: Record<string, unknown> = {};
     for (const key of keys) {
-      if (input[key] === before[key]) continue;
-      data[key] = input[key];
+      if (fields[key] === before[key]) continue;
+      data[key] = fields[key];
       previous[key] = before[key];
     }
-    if (Object.keys(data).length === 0) return before;
+    // Nothing to change writes nothing, but an outdated copy is refused all the same.
+    if (Object.keys(data).length === 0) {
+      if (expected !== undefined && expected !== before.version) throw staleWrite(before);
+      return before;
+    }
 
-    let after;
+    // Written only while the row still has the version the client loaded, if it sent one; every save bumps it. The
+    // extra-seat payment effect (BillingService) writes this row without bumping it, so a purchase never makes an open
+    // settings form stale.
+    let count;
     try {
-      after = await this.prisma.db.project.update({
-        where: { id },
-        data: data as Prisma.ProjectUpdateInput,
-        select: PROJECT_SELECT,
-      });
+      ({ count } = await this.prisma.db.project.updateMany({
+        // ACTIVE in the same WHERE: the ARCHIVED check above is an unlocked read, and archive does not bump the version,
+        // so a PATCH racing an archive would otherwise write to the project it just archived.
+        where: { id, status: ProjectStatus.ACTIVE, ...expectVersion(expected) },
+        data: { ...(data as Prisma.ProjectUpdateManyMutationInput), ...BUMP_VERSION },
+      }));
     } catch (error) {
       throw this.translateUniqueViolation(error);
     }
+    if (count === 0) {
+      const now = await this.find(id);
+      if (now.status === ProjectStatus.ARCHIVED) throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: id });
+      throw staleWrite(now);
+    }
+    const after = await this.find(id);
     await this.audit.record({
       action: 'PROJECT_UPDATED',
       entity: 'Project',

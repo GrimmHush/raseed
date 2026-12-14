@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ERROR_CODES, type UpdateCompanyInput } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
+import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -15,6 +16,8 @@ const COMPANY_SELECT = {
   expiryAlertDays: true,
   transferOverdueDays: true,
   hiddenIssueFields: true,
+  /** M15 (O8, D-128): sent back with a save; PATCH answers 409 STALE_WRITE when it is no longer the row's. */
+  version: true,
 } as const;
 
 /**
@@ -33,9 +36,15 @@ export class CompanyService {
     return this.prisma.db.company.findFirstOrThrow({ select: COMPANY_SELECT });
   }
 
-  /** Audited inside the request transaction with the changed fields only, before and after. */
+  /**
+   * Audited inside the request transaction with the changed fields only, before and after. O8 (D-128): written only
+   * while the row still has the `version` the client sent, if it sent one (409 STALE_WRITE otherwise), and every save
+   * bumps it. Nothing else bumps it: invoice numbering and the platform's country edit write this row too, and must
+   * not make an open settings form stale.
+   */
   async update(input: UpdateCompanyInput) {
     const { companyId } = currentTenant();
+    const { version: expected, ...settings } = input;
     // R7: the currency is a label with no conversion, so it may change only while the company has no
     // movements. The company lock serialises concurrent settings updates; movement creation does not
     // take it (T7-a), and a movement committing concurrently is harmless because the currency is only
@@ -48,10 +57,15 @@ export class CompanyService {
         if (movements > 0) throw DomainException.conflict(ERROR_CODES.CURRENCY_LOCKED, { movements });
       }
     }
-    const data = settingsOf(input);
+    const data = settingsOf(settings);
     const before = await this.get();
-    const after = await this.prisma.db.company.update({ where: { id: companyId }, data, select: COMPANY_SELECT });
-    const changed = (Object.keys(data) as (keyof UpdateCompanyInput)[]).filter(
+    const { count } = await this.prisma.db.company.updateMany({
+      where: { id: companyId, ...expectVersion(expected) },
+      data: { ...data, ...BUMP_VERSION },
+    });
+    if (count === 0) throw staleWrite(await this.get());
+    const after = await this.get();
+    const changed = (Object.keys(data) as (keyof CompanySettingsInput)[]).filter(
       (key) => data[key] !== undefined && JSON.stringify(before[key]) !== JSON.stringify(after[key]),
     );
     if (changed.length > 0) {
@@ -67,13 +81,16 @@ export class CompanyService {
   }
 }
 
+/** The settings a save writes. `version` is its precondition (D-128), never a value written from the input. */
+type CompanySettingsInput = Omit<UpdateCompanyInput, 'version'>;
+
 /**
  * The columns PATCH /company may write, each named (audit-10 item 2): the row is never written from the input object
  * itself, so a key the schema did not name (or a future `.passthrough()`) cannot reach `nextInvoiceNumber`,
  * `signupEmailKey` or any other column. The mapped type makes a field added to `updateCompanySchema` a compile error
  * here until it is listed.
  */
-function settingsOf(input: UpdateCompanyInput): { [K in keyof Required<UpdateCompanyInput>]: UpdateCompanyInput[K] } {
+function settingsOf(input: CompanySettingsInput): { [K in keyof Required<CompanySettingsInput>]: CompanySettingsInput[K] } {
   return {
     name: input.name,
     timezone: input.timezone,

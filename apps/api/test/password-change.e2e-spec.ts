@@ -69,7 +69,7 @@ describe('password change and reset', () => {
 
       const items = await bearer(http().get('/catalog/items'), t);
       expect(items.status).toBe(403);
-      expect(items.body).toEqual({ code: ERROR_CODES.PASSWORD_CHANGE_REQUIRED });
+      expect(items.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PASSWORD_CHANGE_REQUIRED });
 
       await bearer(http().get('/me'), t).expect(200);
       const locale = await bearer(http().patch('/me/locale'), t).send({ locale: 'ar' }).expect(200);
@@ -111,7 +111,7 @@ describe('password change and reset', () => {
     it('refuses a wrong current password with 401 WRONG_CURRENT_PASSWORD and changes nothing', async () => {
       const res = await changePassword(tempToken, { currentPassword: 'not the password!!', newPassword: NEW_PASSWORD });
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.WRONG_CURRENT_PASSWORD });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.WRONG_CURRENT_PASSWORD });
       const row = await ctx.owner.user.findUniqueOrThrow({ where: { id: keeper.id } });
       expect(row.mustChangePassword).toBe(true);
       // The session survives a mistyped password.
@@ -137,7 +137,7 @@ describe('password change and reset', () => {
 
       const old = await bearer(http().get('/me'), tempToken);
       expect(old.status).toBe(401);
-      expect(old.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(old.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
 
       await bearer(http().get('/catalog/items'), res.body.accessToken).expect(200);
       // The new cookie refreshes on this device.
@@ -197,7 +197,7 @@ describe('password change and reset', () => {
 
       const next = await bearer(http().get('/catalog/items'), keeperToken);
       expect(next.status).toBe(401);
-      expect(next.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(next.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
 
       const relog = await login(keeper.email, temporaryPassword).expect(200);
       expect(relog.body.user.mustChangePassword).toBe(true);
@@ -212,7 +212,7 @@ describe('password change and reset', () => {
     it('refuses a reset of oneself with 409 CANNOT_RESET_OWN_PASSWORD', async () => {
       const res = await bearer(http().post(`/users/${founderId}/reset-password`), founderToken).send({});
       expect(res.status).toBe(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.CANNOT_RESET_OWN_PASSWORD });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.CANNOT_RESET_OWN_PASSWORD });
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).mustChangePassword).toBe(false);
     });
 
@@ -220,7 +220,7 @@ describe('password change and reset', () => {
       const before = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
       const res = await bearer(http().post(`/users/${founderId.toUpperCase()}/reset-password`), founderToken).send({});
       expect(res.status).toBe(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.CANNOT_RESET_OWN_PASSWORD });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.CANNOT_RESET_OWN_PASSWORD });
       const after = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
       expect([after.passwordHash, after.mustChangePassword, after.sessionVersion]).toEqual([before.passwordHash, false, before.sessionVersion]);
       await bearer(http().get('/catalog/items'), founderToken).expect(200);
@@ -254,7 +254,7 @@ describe('password change and reset', () => {
     const expectLinkDead = async () => {
       const res = await reset(link);
       expect(res.status).toBe(400);
-      expect(res.body).toEqual({ code: ERROR_CODES.RESET_LINK_INVALID });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RESET_LINK_INVALID });
       expect((await login(keeper.email, 'the attacker passphrase')).status).toBe(401);
     };
 
@@ -335,7 +335,7 @@ describe('password change and reset', () => {
       };
       const res = await bearer(http().post('/sync/commands'), temp).send({ commands: [command] });
       expect(res.status).toBe(403);
-      expect(res.body).toEqual({ code: ERROR_CODES.PASSWORD_CHANGE_REQUIRED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PASSWORD_CHANGE_REQUIRED });
       const syncRows = await ctx.owner.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM sync_commands`;
       expect(Number(syncRows[0]!.n)).toBe(0);
       expect(await ctx.owner.movement.count({ where: { companyId } })).toBe(0);

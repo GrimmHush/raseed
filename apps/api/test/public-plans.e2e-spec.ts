@@ -64,11 +64,49 @@ describe('GET /public/plans (D-064)', () => {
     expect(basic.annualPriceKes).toBe(100000);
   });
 
+  it('shows the plan_prices row in effect now: a scheduled price appears on its date, in the same shape (D-117, A2)', async () => {
+    const now = new Date('2027-05-01T00:00:00.000Z');
+    ctx.clock.set(now);
+    await ctx.owner.planPrice.create({
+      data: {
+        planId: 'BASIC',
+        effectiveFrom: new Date(now.getTime() + 1),
+        monthlyPriceKes: 11_000,
+        annualPriceKes: 110_000,
+        extraSeatPriceKes: 2_500,
+        extraProjectPriceKes: 5_500,
+        monthlyPriceUsd: 85,
+        annualPriceUsd: 850,
+        extraSeatPriceUsd: 20,
+        extraProjectPriceUsd: 45,
+        createdBy: 'cli:ops@example.com',
+      },
+    });
+    const before = z.object({ plans: z.array(billingPlanSchema) }).strict().parse((await read()).body);
+    expect(before.plans[0]).toMatchObject({ id: 'BASIC', monthlyPriceKes: 10_000, extraSeatPriceKes: 2_000 });
+    ctx.clock.set(new Date(now.getTime() + 1));
+    const after = z.object({ plans: z.array(billingPlanSchema) }).strict().parse((await read()).body);
+    expect(after.plans.map((p) => p.id)).toEqual(['BASIC', 'PROFESSIONAL', 'ENTERPRISE']);
+    expect(after.plans[0]).toEqual({
+      id: 'BASIC',
+      monthlyPriceKes: 11_000,
+      annualPriceKes: 110_000,
+      maxProjects: 1,
+      seatsPerProject: 3,
+      extraSeatPriceKes: 2_500,
+      extraProjectPriceKes: 5_500,
+      monthlyPriceUsd: 85,
+      annualPriceUsd: 850,
+      extraSeatPriceUsd: 20,
+      extraProjectPriceUsd: 45,
+    });
+  });
+
   it('throttles on its own bucket', async () => {
     for (let i = 0; i < PUBLIC_LIMIT; i += 1) expect((await read()).status).toBe(200);
     const refused = await read();
     expect(refused.status).toBe(429);
-    expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
   });
 
   it('does not spend login attempts', async () => {

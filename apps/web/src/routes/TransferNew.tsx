@@ -9,6 +9,7 @@ import { AppShell } from '../components/shell/AppShell';
 import { ItemPicker } from '../components/ItemPicker';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { earliestAllowedDay, instantFor } from '../components/movementBody';
+import { newId } from '../auth/deviceId';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -139,7 +140,10 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   // One empty line at a time: its picker is the only search box on the page.
   const canAdd = lines.every((l) => l.item !== null);
 
-  const touch = () => setFormError(null);
+  // One id per submit (D-126, C11): a retry of the same form reuses it, so a dispatch whose answer was lost is not made twice;
+  // any edit makes it a different transfer and drops the id.
+  const commandId = useRef<string | null>(null);
+  const touch = () => { commandId.current = null; setFormError(null); };
   const patch = (key: number, change: Partial<Line>) => { setLines((all) => all.map((l) => (l.key === key ? { ...l, ...change } : l))); touch(); };
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -167,7 +171,9 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
     setErrors({ line: {} });
     setSaving(true);
     try {
+      commandId.current ??= newId();
       const created = await api.dispatchTransfer({
+        clientCommandId: commandId.current,
         fromProjectId: fromId,
         toProjectId: toId,
         occurredAt: instantFor(date, new Date(), timeZone),

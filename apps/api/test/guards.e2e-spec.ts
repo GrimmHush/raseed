@@ -58,13 +58,13 @@ describe('guards through the real pipeline', () => {
         .get('/__probe/undeclared')
         .set('Authorization', `Bearer ${token}`)
         .expect(403);
-      expect(res.body).toEqual({ code: ERROR_CODES.FORBIDDEN, details: { reason: 'NO_ROLE_DECLARED' } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.FORBIDDEN, details: { reason: 'NO_ROLE_DECLARED' } });
     });
 
     it('answers an unauthenticated request with 401, not 403 (guard ordering)', async () => {
       // JwtAuthGuard must run before RolesGuard; the reverse order would say 403.
       const res = await request(app.getHttpServer()).get('/__probe/roles').expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
     });
   });
 
@@ -78,7 +78,7 @@ describe('guards through the real pipeline', () => {
         .get('/__probe/roles')
         .set('Authorization', `Bearer ${token}`)
         .expect(401);
-      expect(gated.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(gated.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
       await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`).expect(401);
     });
 

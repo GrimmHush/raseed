@@ -20,11 +20,12 @@ export function saveFile({ blob, filename }: DownloadedFile): void {
 }
 
 /**
- * Runs a file download (report PDF/Excel, item card PDF) and keeps its busy flag and error text.
+ * Runs a file download (report PDF/Excel, item card PDF/Excel, invoice PDF) and keeps its busy flag and error text.
  * REPORT_TOO_LARGE names its count; every other code, EXPORT_FAILED (HTTP 503) included, is the
- * errors.json text for its code. A read-only subscription (D-049, D-054) refuses without making a request.
+ * errors.json text for its code. A read-only subscription (D-049, D-054) refuses without making a request, unless
+ * `allowWhenReadOnly` (P-b, D-131: the invoice PDF, which the server serves a read-only company too).
  */
-export function useDownload() {
+export function useDownload({ allowWhenReadOnly = false }: { allowWhenReadOnly?: boolean } = {}) {
   const { t, i18n } = useTranslation(['reports', 'billing']);
   const canWrite = useCanWrite();
   const { forError } = useErrorText();
@@ -41,7 +42,7 @@ export function useDownload() {
   const run = useCallback(
     async (get: () => Promise<DownloadedFile>) => {
       const mine = ++latest.current;
-      if (!canWrite) {
+      if (!canWrite && !allowWhenReadOnly) {
         // D-049: a read-only company may not export. Refused here without a request; the server refuses it too.
         setBusy(false);
         setError(t('billing:readOnly.download'));
@@ -64,7 +65,7 @@ export function useDownload() {
         if (mine === latest.current) setBusy(false);
       }
     },
-    [canWrite, forError, i18n.language, t],
+    [allowWhenReadOnly, canWrite, forError, i18n.language, t],
   );
 
   return { busy, error, run, clear };

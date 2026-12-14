@@ -120,6 +120,23 @@ describe('Postgres Row Level Security', () => {
     ).rejects.toThrow(/permission denied/i);
   });
 
+  it('billing_notices (D-117): the app role reserves and stamps a notice, and can change nothing else', async () => {
+    await app.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyA}, true)`;
+      await tx.$executeRaw`INSERT INTO billing_notices (id, "companyId", kind, key) VALUES (gen_random_uuid(), ${companyA}::uuid, 'TRIAL_ENDING', 'k-1')`;
+      expect(await tx.$executeRaw`UPDATE billing_notices SET "sentAt" = now(), recipients = 2 WHERE key = 'k-1'`).toBe(1);
+    });
+    for (const sql of [`UPDATE billing_notices SET key = 'k-2'`, `UPDATE billing_notices SET "reservedAt" = now()`, `DELETE FROM billing_notices`]) {
+      await expect(
+        app.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyA}, true)`;
+          await tx.$executeRawUnsafe(sql);
+        }),
+      ).rejects.toThrow(/permission denied/i);
+    }
+    await admin.$executeRaw`DELETE FROM billing_notices WHERE "companyId" = ${companyA}::uuid`;
+  });
+
   it('forbids the app roles from rewriting migration history', async () => {
     await expect(app.$executeRaw`DELETE FROM _prisma_migrations`).rejects.toThrow(/permission denied/i);
   });
@@ -355,6 +372,26 @@ describe('Postgres Row Level Security', () => {
       const refusal = await pgRejection(inTenant(b.companyId, (tx) => tx.$executeRawUnsafe(sql, ...params)));
       expect(refusal.code).toBe('42501');
       expect(refusal.message).toMatch(/row-level security/i);
+    });
+
+    // C23 (Task 4): an asset import's undo deletes the assets it wrote that were never assigned. The DELETE grant is
+    // the app role's; RLS keeps it to its own company.
+    it('the app role may DELETE an unassigned asset of its own company and none of another', async () => {
+      const spare = randomUUID();
+      await admin.$executeRaw`INSERT INTO assets (id, "companyId", name, "unitPrice", "totalQty", "updatedAt")
+        VALUES (${spare}::uuid, ${a.companyId}::uuid, 'Spare mixer', 100, 1, now())`;
+      const exists = async () =>
+        (await admin.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM assets WHERE id = ${spare}::uuid`)[0]?.n;
+
+      // Company B names A's asset: RLS hides it, so nothing is deleted.
+      await expect(inTenant(b.companyId, (tx) => tx.$executeRaw`DELETE FROM assets WHERE id = ${spare}::uuid`)).resolves.toBe(0);
+      expect(await exists()).toBe(1);
+      // Company B deleting with no filter at all still reaches none of A's assets.
+      await expect(inTenant(b.companyId, (tx) => tx.$executeRaw`DELETE FROM assets`)).resolves.toBe(0);
+      expect(await exists()).toBe(1);
+      // Company A deletes its own.
+      await expect(inTenant(a.companyId, (tx) => tx.$executeRaw`DELETE FROM assets WHERE id = ${spare}::uuid`)).resolves.toBe(1);
+      expect(await exists()).toBe(0);
     });
   });
 
@@ -666,6 +703,18 @@ describe('Postgres Row Level Security', () => {
         SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_class
         WHERE relname = 'plans' AND relnamespace = 'public'::regnamespace`;
       expect(plans).toEqual({ rls: false, forced: false });
+    });
+
+    it('plan_prices has no RLS: the effective-dated price list is platform-global like plans (D-117)', async () => {
+      const [prices] = await admin.$queryRaw<{ rls: boolean; forced: boolean }[]>`
+        SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_class
+        WHERE relname = 'plan_prices' AND relnamespace = 'public'::regnamespace`;
+      expect(prices).toEqual({ rls: false, forced: false });
+      // The app role reads it with no tenant context, and cannot write it.
+      const rows = await app.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM plan_prices`;
+      expect(rows[0]?.n).toBeGreaterThan(0);
+      await expect(app.$executeRaw`UPDATE plan_prices SET "monthlyPriceKes" = 1 WHERE "planId" = 'BASIC'`).rejects.toThrow(/permission denied/i);
+      await expect(app.$executeRaw`DELETE FROM plan_prices WHERE "planId" = 'BASIC'`).rejects.toThrow(/permission denied/i);
     });
   });
 });

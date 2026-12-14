@@ -92,14 +92,14 @@ describe('auth rate limiting (D-008)', () => {
     for (let i = 0; i < LOGIN_LIMIT; i += 1) {
       const res = await login('wrong password entirely');
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
     }
 
     const refused = await login('wrong password entirely');
     expect(refused.status).toBe(429);
     // The code is the point, not the status: without the HTTP_STATUS_TO_CODE entry
     // this body would read INTERNAL and the user would be told the service broke.
-    expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
     expect(refused.headers['retry-after-login']).toBeDefined();
   });
 
@@ -109,7 +109,7 @@ describe('auth rate limiting (D-008)', () => {
     for (let i = 0; i < LOGIN_LIMIT + 1; i += 1) await login('wrong password entirely');
     const res = await login(founder.password);
     expect(res.status).toBe(429);
-    expect(res.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
   });
 
   it('counts successful logins too, so the limit cannot be dodged by getting the password right', async () => {
@@ -140,15 +140,15 @@ describe('auth rate limiting (D-008)', () => {
       .post('/auth/signup')
       .send({ ...founder, companyName: 'Too many', email: 'too-many@example.com' });
     expect(refused.status).toBe(429);
-    expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
   });
 
   it('throttles POST /auth/verify-email on its own bucket, leaving the login budget whole (M11 Task 4)', async () => {
     const verify = () => request(app.getHttpServer()).post('/auth/verify-email').send({ token: 'A'.repeat(43) });
-    for (let i = 0; i < VERIFY_LIMIT; i += 1) expect((await verify()).body).toEqual({ code: ERROR_CODES.VERIFICATION_TOKEN_INVALID });
+    for (let i = 0; i < VERIFY_LIMIT; i += 1) expect((await verify()).body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.VERIFICATION_TOKEN_INVALID });
     const refused = await verify();
     expect(refused.status).toBe(429);
-    expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
     // The verify bucket is spent; login's is untouched (LOGIN_LIMIT successes still pass).
     for (let i = 0; i < LOGIN_LIMIT; i += 1) expect((await login(founder.password)).status).toBe(200);
   });
@@ -261,7 +261,7 @@ describe('auth rate limiting across instances (D-085)', () => {
     const last = await login(two);
     // The 11th attempt overall, and only the 5th this instance has seen.
     expect(last.status).toBe(429);
-    expect(last.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(last.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
     // And the first instance refuses too: the block is shared, not just the count.
     expect((await login(one)).status).toBe(429);
   });

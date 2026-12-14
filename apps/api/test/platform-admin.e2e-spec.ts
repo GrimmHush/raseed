@@ -12,12 +12,16 @@ import {
   Role,
   platformCompanyDetailSchema,
   platformCompanyListSchema,
+  platformCompanyPageSchema,
+  platformCompanyRowSchema,
   platformLoginResultSchema,
   platformPaymentResultSchema,
   platformUnmatchedEventsSchema,
   TRIAL_DAYS,
 } from '@raseed/shared';
 import { BillingService } from '../src/billing/billing.service';
+import { EmailRegistry } from '../src/email/email.registry';
+import { FakeEmailProvider } from '../src/email/fake.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PasswordService } from '../src/auth/password.service';
 import { OffChecker } from '../src/auth/breached-password/breached-password.checker';
@@ -51,6 +55,12 @@ describe('platform admin (D-053)', () => {
 
   const login = (email = ADMIN_EMAIL, password = ADMIN_PASSWORD) => http().post('/platform/auth/login').send({ email, password });
   const adminToken = async () => (await platformLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD)).accessToken;
+  /** The receipts the fake email provider sent (C20, D-125): to whom, with which subject. */
+  const receipts = () => {
+    const fake = ctx.app.get(EmailRegistry).provider();
+    if (!(fake instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+    return fake.sent.filter((m) => m.subject.startsWith('Payment received')).map((m) => ({ to: m.to, subject: m.subject }));
+  };
 
   const signup = async (companyName: string, email: string) => {
     const res = await http().post('/auth/signup').send({ companyName, name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
@@ -73,6 +83,8 @@ describe('platform admin (D-053)', () => {
     });
     adminId = admin.id;
     ({ companyId, token: founder } = await signup('Platform Co', 'founder@platform.test'));
+    const fake = ctx.app.get(EmailRegistry).provider();
+    if (fake instanceof FakeEmailProvider) fake.sent.length = 0;
   });
 
   describe('login', () => {
@@ -196,6 +208,70 @@ describe('platform admin (D-053)', () => {
       expect(await ctx.owner.auditLog.count({ where: { action: 'SUBSCRIPTION_STATUS_CHANGED' } })).toBe(0);
     });
 
+    describe('opt-in pages (M15 Task 13, C12, D-129)', () => {
+      /** 119 companies sharing one createdAt (with the signup's, 120), so only the id tie-break orders them. */
+      const seed = async (n: number) => {
+        const data = Array.from({ length: n }, (_, i) => ({ id: randomUUID(), name: `Seeded ${i}`, createdAt: new Date('2026-11-01T08:00:00.000Z') }));
+        await ctx.owner.company.createMany({ data });
+        return data.map((c) => c.id);
+      };
+      const list = (token: string, query = '') => bearer(http().get(`/platform/companies${query}`), token);
+
+      it('pages through 120 companies in 3 pages with no gap or repeat', async () => {
+        const ids = [...(await seed(119)), companyId];
+        const token = await adminToken();
+        const seen: string[] = [];
+        const sizes: number[] = [];
+        let cursor: string | null = null;
+        do {
+          const query: string = `?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+          const page = platformCompanyPageSchema.parse((await list(token, query).expect(200)).body);
+          sizes.push(page.companies.length);
+          seen.push(...page.companies.map((c) => c.id));
+          cursor = page.nextCursor;
+        } while (cursor !== null);
+
+        expect(sizes).toEqual([50, 50, 20]);
+        expect(new Set(seen).size).toBe(120);
+        expect([...seen].sort()).toEqual([...ids].sort());
+        // Newest first (the signup is newer than the seeded day), the same order as the unpaged list.
+        expect(seen[0]).toBe(companyId);
+        const all = platformCompanyListSchema.parse((await list(token).expect(200)).body);
+        expect(seen).toEqual(all.companies.map((c) => c.id));
+      });
+
+      it('a page carries each company\'s open invoice total; a cursor alone pages at 50', async () => {
+        await seed(60);
+        const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+        const token = await adminToken();
+        const first = platformCompanyPageSchema.parse((await list(token, '?limit=1').expect(200)).body);
+        expect(first.companies).toHaveLength(1);
+        expect(first.companies[0]).toMatchObject({ id: companyId, openInvoiceTotalKes: inv.amountKes });
+        const rest = platformCompanyPageSchema.parse((await list(token, `?cursor=${encodeURIComponent(first.nextCursor!)}`).expect(200)).body);
+        expect(rest.companies).toHaveLength(50);
+        expect(rest.companies.map((c) => c.id)).not.toContain(companyId);
+        expect(rest.nextCursor).not.toBeNull();
+      });
+
+      it('limit 101 is 422', async () => {
+        const token = await adminToken();
+        const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+        // Fix round 1 (I1): the last two are well formed, but past what Prisma or Postgres accepts (a 500 before).
+        const forged = [b64(['x', 'y']), b64([3_000_000_000]), b64(['+275760-09-13T00:00:00.000Z', randomUUID()])];
+        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', ...forged.map((c) => `cursor=${c}`)]) {
+          const res = await list(token, `?${query}`).expect(422);
+          expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        }
+      });
+
+      it('no limit or cursor gives today\'s shape', async () => {
+        const token = await adminToken();
+        const res = await list(token, '?unrelated=1').expect(200);
+        expect(Object.keys(res.body)).toEqual(['companies']);
+        expect(platformCompanyListSchema.parse(res.body).companies.map((c) => c.id)).toEqual([companyId]);
+      });
+    });
+
     it('shows the open invoice total', async () => {
       const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
       const token = await adminToken();
@@ -236,6 +312,43 @@ describe('platform admin (D-053)', () => {
     });
   });
 
+  describe('company country (M15, C18, D-123)', () => {
+    const setCountry = (token: string, country: unknown, id = companyId) => bearer(http().put(`/platform/companies/${id}/country`), token).send({ country });
+
+    it('the platform admin sets and clears country, audited', async () => {
+      const token = await adminToken();
+      // Signup in Africa/Nairobi set KE.
+      const listed = platformCompanyListSchema.parse((await bearer(http().get('/platform/companies'), token).expect(200)).body);
+      expect(listed.companies.find((c) => c.id === companyId)!.country).toBe('KE');
+
+      const set = platformCompanyRowSchema.parse((await setCountry(token, 'eg').expect(200)).body);
+      expect(set).toMatchObject({ id: companyId, country: 'EG' });
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).country).toBe('EG');
+      // The tenant sees it at once: M-Pesa is gone from its pay form.
+      expect((await bearer(http().get('/billing/summary'), founder).expect(200)).body.paymentMethods).toEqual(['CARD']);
+
+      expect((await setCountry(token, null).expect(200)).body.country).toBeNull();
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).country).toBeNull();
+      expect((await bearer(http().get('/billing/summary'), founder).expect(200)).body.paymentMethods).toEqual(['MPESA', 'CARD']);
+
+      const trail = await ctx.owner.platformAuditLog.findMany({ where: { action: 'PLATFORM_COMPANY_COUNTRY_SET' }, orderBy: { at: 'asc' } });
+      expect(trail.map((r) => [r.platformAdminId, r.companyId, r.details])).toEqual([
+        [adminId, companyId, { from: 'KE', to: 'EG' }],
+        [adminId, companyId, { from: 'EG', to: null }],
+      ]);
+    });
+
+    it('refuses a bad body (422) and an unknown company (404), writing nothing; a tenant token is 401', async () => {
+      const token = await adminToken();
+      for (const country of ['KEN', 'K', '12', undefined]) await setCountry(token, country).expect(422);
+      await bearer(http().put(`/platform/companies/${companyId}/country`), token).send({ country: 'KE', extra: 1 }).expect(422);
+      await setCountry(token, 'KE', randomUUID()).expect(404);
+      await setCountry(founder, 'EG').expect(401);
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).country).toBe('KE');
+      expect(await ctx.owner.platformAuditLog.count({ where: { action: 'PLATFORM_COMPANY_COUNTRY_SET' } })).toBe(0);
+    });
+  });
+
   describe('manual payments', () => {
     const checkout = async () =>
       invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
@@ -259,6 +372,31 @@ describe('platform admin (D-053)', () => {
       const paid = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'INVOICE_PAID' } });
       expect(paid.actorId).toBeNull();
       expect(paid.requestId).not.toBeNull();
+      // C20 (D-125): the receipt went to the company's MANAGEMENT user after the commit, once.
+      expect(receipts()).toEqual([{ to: 'founder@platform.test', subject: `Payment received for INV-${String(inv.number).padStart(6, '0')}` }]);
+    });
+
+    it('the receipt is sent after the platform trail is written, for a manual payment and a setup fee (T9 minor, D-125)', async () => {
+      const inv = await checkout();
+      const token = await adminToken();
+      const fake = ctx.app.get(EmailRegistry).provider() as FakeEmailProvider;
+      const send = fake.send.bind(fake);
+      // At each receipt's send: the platform trail actions already written for this company.
+      const seen: string[][] = [];
+      jest.spyOn(fake, 'send').mockImplementation(async (msg) => {
+        const rows = await ctx.owner.platformAuditLog.findMany({ where: { companyId }, orderBy: { at: 'asc' }, select: { action: true } });
+        seen.push(rows.map((r) => r.action));
+        return send(msg);
+      });
+      await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'EQUITY-ORDER', paidAt: T0.toISOString() })
+        .expect(200);
+      await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
+        .send({ withMigration: false, amountKes: 20_000, reference: 'EQUITY-ORDER-FEE', paidAt: T0.toISOString() })
+        .expect(201);
+      jest.restoreAllMocks();
+      expect(seen).toEqual([['PAYMENT_RECORDED'], ['PAYMENT_RECORDED', 'SETUP_FEE_RECORDED']]);
+      expect(receipts()).toHaveLength(2);
     });
 
     it('records the platform admin on every effect audit of a manual payment, and reads "Platform admin" in the audit log; a tenant-side payment reads "System"', async () => {
@@ -334,6 +472,8 @@ describe('platform admin (D-053)', () => {
       const detail = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
       expect(detail.payments).toHaveLength(1);
       expect(detail.payments[0]).toMatchObject({ applied: false, unappliedReason: 'SHORT_PAYMENT', platformAdminId: adminId });
+      // Unapplied: no receipt (D-125).
+      expect(receipts()).toEqual([]);
     });
 
     it("another company's invoice is 404 and records nothing; an unknown company is 404; a card method is 422", async () => {
@@ -354,7 +494,7 @@ describe('platform admin (D-053)', () => {
       const res = await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
         .send({ ...body, paidAt: new Date(T0.getTime() + 5 * 60_000 + 1_000).toISOString() })
         .expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
       expect(await ctx.owner.payment.count()).toBe(0);
       // Within the 5-minute allowance (a clock a little ahead of the server's) it is accepted.
       await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
@@ -388,6 +528,8 @@ describe('platform admin (D-053)', () => {
       expect(audit.after).toMatchObject({ platformAdminId: adminId, invoiceId: invoice.id, amountKes: 30_000, withMigration: true });
       expect((await ctx.owner.invoice.findUniqueOrThrow({ where: { id: quote.id } })).status).toBe('OPEN');
       expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('TRIALING');
+      // C20 (D-125): a setup fee is a payment too: one receipt.
+      expect(receipts()).toEqual([{ to: 'founder@platform.test', subject: `Payment received for INV-${String(invoice.number).padStart(6, '0')}` }]);
     });
 
     it('M2: refuses a paidAt more than 5 minutes in the future: 422 VALIDATION_FAILED on paidAt, nothing recorded', async () => {
@@ -396,7 +538,7 @@ describe('platform admin (D-053)', () => {
       const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
         .send({ ...body, paidAt: new Date(T0.getTime() + 5 * 60_000 + 1_000).toISOString() })
         .expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
       expect(await ctx.owner.invoice.count({ where: { companyId } })).toBe(0);
       expect(await ctx.owner.payment.count()).toBe(0);
       await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
@@ -409,7 +551,7 @@ describe('platform admin (D-053)', () => {
       const body = { withMigration: false, amountKes: 20_000, reference: 'EQUITY-77', paidAt: T0.toISOString() };
       const first = invoiceSchema.parse((await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token).send(body).expect(201)).body);
       const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token).send(body).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.SETUP_FEE_ALREADY_RECORDED, details: { reference: 'EQUITY-77', invoiceId: first.id } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SETUP_FEE_ALREADY_RECORDED, details: { reference: 'EQUITY-77', invoiceId: first.id } });
       expect(await ctx.owner.invoice.count({ where: { companyId, kind: 'SETUP_FEE' } })).toBe(1);
       expect(await ctx.owner.payment.count({ where: { companyId } })).toBe(1);
 

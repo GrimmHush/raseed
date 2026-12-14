@@ -5,6 +5,7 @@ import { ERROR_CODES } from '@raseed/shared';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { tenantCreate } from '../src/tenancy/tenant-create';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { withoutRequestId } from './helpers/error-contract';
 import { forgeAccess, forgeRefresh, makeTenant, type Tenant } from './helpers/tenants';
 
 describe('tenant isolation (HANDOVER section 13)', () => {
@@ -337,7 +338,7 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       it('rejects a forged token the same way as a garbage one', async () => {
         const forged = await get(forgeAccess(a.token, { cid: b.companyId })).expect(401);
         const garbage = await get('not.a.jwt').expect(401);
-        expect(forged.body).toEqual(garbage.body);
+        expect(withoutRequestId(forged.body)).toEqual(withoutRequestId(garbage.body));
       });
     });
 
@@ -432,7 +433,7 @@ describe('tenant isolation (HANDOVER section 13)', () => {
         ];
         for (const token of crossed) {
           const res = await request(app.getHttpServer()).post('/auth/refresh').set('Cookie', `raseed_rt=${token}`).send({}).expect(401);
-          expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+          expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
           expect(res.headers['set-cookie']).toBeUndefined();
         }
       });

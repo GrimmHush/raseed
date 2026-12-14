@@ -1,6 +1,7 @@
 import { CLIENT_LEVEL, ERROR_CODES, MIN_CLIENT_HEADER } from '@raseed/shared';
 import { markEngaged } from '../pwa/installStore';
 import { requireUpdate } from '../pwa/updateStore';
+import { reportError } from '../observability/sentry';
 
 // Always the page's own origin. There is deliberately no VITE_API_URL: Vite reads
 // .env from apps/web (not the repo root), so it never took effect, and a
@@ -73,6 +74,11 @@ export class ApiError extends Error {
     readonly code: string,
     readonly status: number,
     readonly details?: Record<string, unknown>,
+    /**
+     * M15 (C9, D-127): the id the API gave the request (the error body's `requestId`, else the `x-request-id` header),
+     * so a user can quote it and support can find the server log. Absent for a client-side error (NETWORK, ...).
+     */
+    readonly requestId?: string,
   ) {
     // The message is for developers only. User-facing text comes from
     // errors.json keyed on `code` (HANDOVER section 12).
@@ -158,7 +164,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
   if (response.ok) noteSave(path, init.method);
 
   if (!response.ok) {
-    let body: { code?: string; details?: Record<string, unknown> } = {};
+    let body: { code?: string; details?: Record<string, unknown>; requestId?: unknown } = {};
     try {
       body = (await response.json()) as typeof body;
     } catch {
@@ -166,7 +172,12 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
     }
     const code = body.code ?? ERROR_CODES.INTERNAL;
     if (code === ERROR_CODES.SUBSCRIPTION_READ_ONLY) notifySubscriptionReadOnly();
-    throw new ApiError(code, response.status, body.details);
+    const requestId = typeof body.requestId === 'string' && body.requestId !== '' ? body.requestId : (response.headers.get('x-request-id') ?? undefined);
+    const error = new ApiError(code, response.status, body.details, requestId);
+    // M15 (C9): an unexpected server failure is reported once, here, tagged with its request id so the web event and the
+    // API's own report meet. A gateway 502/503/504 is not: it is the same doubt as being offline (isGatewayError).
+    if (code === ERROR_CODES.INTERNAL && !isGatewayError(error)) reportError(error, requestId ? { requestId } : undefined);
+    throw error;
   }
 
   if (response.status === 204) return undefined as T;

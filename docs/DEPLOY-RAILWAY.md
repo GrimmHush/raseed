@@ -128,7 +128,8 @@ railway api 'mutation { serviceInstanceUpdate(serviceId: "<api id>", environment
 `.railway/railway.ts`, is not adopted yet.
 
 The pre-deploy command `npm run db:release` is
-`prisma migrate deploy && node dist/prisma/seed.js`: the migrations, then the plan rows (signup needs
+`node dist/scripts/migrate-release.js && node dist/prisma/seed.js`: the migrations (`prisma migrate deploy` with
+`MIGRATION_DATABASE_URL` pinned to a UTC session, D-119), then the plan rows (signup needs
 them; the seed is an upsert and safe on every deploy). The schema's `directUrl =
 env("MIGRATION_DATABASE_URL")` sends the migrations through `raseed_owner`, so no override is needed.
 
@@ -163,7 +164,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
 | `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` on staging) | Paystack dashboard, API keys. Required with `paystack`. |
-| `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. |
+| `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. Unset also holds every price-change email and receipt unsent, so a scheduled price rise does not reach any company until email works again (FR-I2, D-125). |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `EMAIL_FROM` | `Raseed <no-reply@<your domain>>` or `no-reply@<your domain>` | An address on a domain verified in Resend (see below). Required with `resend`. `MAIL_FROM` is older and sends nothing; keep it set. |
 | `BREACHED_PASSWORD_CHECK` | optional: `hibp` or `off` | M10 gap 10 (Ruling M10-f). Refuses a chosen password found in a known breach (400 `PASSWORD_BREACHED`) through the Have I Been Pwned range API: only a 5-character hash prefix leaves the server. Fail-open with a 3 s timeout. Default `hibp` in production, `off` elsewhere. |
@@ -259,6 +260,17 @@ Two more services in the same project run the ops image (`docker/ops/Dockerfile`
 offsite backup and the 15-minute synthetic login check. Their settings, variables, the one-time
 `raseed_backup` role and the Better Stack heartbeats are in `docs/runbooks/monitoring.md`. They are
 created only with the owner's go and are not needed for the app to run.
+
+**Scheduled jobs (M15, C17, D-122).** After each successful backup, the `backup` service also calls the API's
+`POST /jobs/<job>` over the private network (`http://api.railway.internal:3000`, no `/api` prefix; the web
+service's Caddy answers 404 to `/api/jobs/*`, so the route is never reachable from the public domain). It runs
+`billing-sweep` every run, then `paystack-reconcile` on the 00 UTC run (the hour the backup started), then
+`ledger-reconcile` every run. Set the same
+random `JOBS_TOKEN` (`openssl rand -hex 32`) on the `api` service and on the `backup` service, `JOBS_URL` on the
+`backup` service, and `JOBS_SKIP_COMPANY_IDS` (the synthetic tenant's company id) on the `api` service. The jobs'
+result goes to their own heartbeat (`RECONCILE_HEARTBEAT_URL`) and never fails the backup's; until `JOBS_TOKEN`
+is set the route answers 404 and the reconcile heartbeat reports `/fail`. Variables and the alert response are in
+`docs/runbooks/monitoring.md` ("Scheduled jobs").
 
 The image is Caddy running as a non-root user with `apps/web/Caddyfile`: the PWA from `/srv`, `/api/*`
 to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`, `registerSW.js` and

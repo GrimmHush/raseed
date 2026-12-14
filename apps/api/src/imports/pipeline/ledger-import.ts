@@ -120,7 +120,7 @@ export async function writeImportedLedgers(
   opts: { acceptNegative: boolean; jobId: string },
 ): Promise<number> {
   const { acceptNegative, jobId } = opts;
-  const written = await movements.insertImportedMovements(plan.rows);
+  const written = await movements.insertImportedMovements(plan.rows, jobId);
   if (acceptNegative) {
     for (const { projectId, itemId } of plan.keys) await valuation.recompute(projectId, itemId);
     return written;

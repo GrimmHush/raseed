@@ -1,0 +1,17 @@
+{
+  "status": true,
+  "message": "Verification successful",
+  "data": {
+    "id": 4099260516,
+    "domain": "test",
+    "status": "failed",
+    "reference": "rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2",
+    "amount": 1250000,
+    "message": null,
+    "gateway_response": "Wrong PIN entered",
+    "paid_at": null,
+    "created_at": "2027-03-01T08:00:01.000Z",
+    "channel": "mobile_money",
+    "currency": "KES"
+  }
+}

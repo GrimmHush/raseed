@@ -18,7 +18,7 @@ import {
   type MovementImportTypeValue,
 } from '@raseed/shared';
 import { ApiError } from '../../api/client';
-import { useCompanyTimeZone } from '../../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../../auth/AuthProvider';
 import { useApi } from '../../api/queries';
 import { useErrorText } from '../../auth/formErrors';
 import { displayName } from '../itemName';
@@ -28,6 +28,7 @@ import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { TABLE, TD, TH } from '../ui/table';
 import { TableWrap } from '../ui/TableWrap';
+import { canUndoImport, ImportUndo } from './ImportUndo';
 
 /**
  * A template column key in the reader's language: the template's label, else the company's custom
@@ -140,7 +141,8 @@ interface ImportPreviewProps {
 
 /**
  * The preview of one import job (D-039, D-042): counts, the issues (errors first), the issue report,
- * the negative-balance acknowledgement, and the commit with every outcome the API gives.
+ * the negative-balance acknowledgement, the commit with every outcome the API gives, and the undo of a
+ * committed job (O1, D-121: a STORES_MANAGER, within 7 days).
  */
 export function ImportPreview({ initial, customFields, onSettled }: ImportPreviewProps) {
   const { t, i18n } = useTranslation(['imports', 'common', 'settings']);
@@ -149,6 +151,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const { forError } = useErrorText();
   const report = useDownload();
   const timeZone = useCompanyTimeZone();
+  const { session } = useAuth();
   const [job, setJob] = useState(initial);
   const [accepted, setAccepted] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -164,6 +167,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const warnings = issues.length - errors;
   const negatives = issues.some((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
   const committed = job.status === ImportStatus.COMMITTED;
+  const reversed = job.status === ImportStatus.REVERSED;
   const canConfirm = job.status === ImportStatus.VALIDATED && errors === 0 && (!negatives || accepted) && !busy && !uploadAgain;
 
   const reload = async () => {
@@ -245,8 +249,14 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
         </div>
       )}
 
-      {issues.length === 0 && !committed && <p className="text-sm text-ink-muted">{t('preview.noIssues')}</p>}
-      {errors > 0 && !committed && <p className="text-sm text-ink-muted">{t('preview.hasErrors')}</p>}
+      {reversed && (
+        <p role="status" data-testid="import-reversed" className="rounded-control border border-slate-200 bg-surface px-3 py-2.5 text-sm font-semibold text-ink">
+          {t('undo.done')}
+        </p>
+      )}
+
+      {issues.length === 0 && !committed && !reversed && <p className="text-sm text-ink-muted">{t('preview.noIssues')}</p>}
+      {errors > 0 && !committed && !reversed && <p className="text-sm text-ink-muted">{t('preview.hasErrors')}</p>}
 
       {issues.length > 0 && (
         <TableWrap label={t('preview.issuesTable')}>
@@ -306,7 +316,17 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
         </label>
       )}
 
-      {!committed && (
+      {committed && canUndoImport(job, session?.user.role, Date.now()) && (
+        <ImportUndo
+          job={job}
+          onUndone={(next) => {
+            setJob(next);
+            onSettled();
+          }}
+        />
+      )}
+
+      {!committed && !reversed && (
         <Button writes className="min-h-11" disabled={!canConfirm} loading={busy} onClick={() => void commit()}>
           {t('preview.confirm')}
         </Button>

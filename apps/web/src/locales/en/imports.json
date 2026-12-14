@@ -73,7 +73,38 @@
   "status": {
     "INVALID": "Has errors",
     "VALIDATED": "Ready to confirm",
-    "COMMITTED": "Imported"
+    "COMMITTED": "Imported",
+    "REVERSED": "Undone"
+  },
+  "undo": {
+    "button": "Undo import",
+    "title": "Undo import: {{file}}",
+    "body": {
+      "ITEMS": "The items this import added are deleted, with the categories it created. If any item has been used since, nothing is deleted and you can deactivate the imported items instead.",
+      "OPENING_BALANCES": "Each opening balance this import recorded is voided. The voids stay on the item card. Nothing is changed if later entries depend on these balances.",
+      "MOVEMENTS": "Each movement this import recorded is voided. The voids stay on the item card. Nothing is changed if later entries depend on these movements.",
+      "ASSETS": "The assets this import added are deleted. Nothing is changed if any of them has been assigned.",
+      "PLAN_LINES": "The plan lines this import added are deleted."
+    },
+    "reason": "Reason",
+    "reasonInvalid": "Enter a reason (up to 500 characters).",
+    "confirm": "Undo import",
+    "deactivateOffer": "The imported items cannot be deleted because some are in use. You can deactivate all the imported items instead: they are hidden from new entries and their codes stay taken.",
+    "deactivate": "Deactivate the imported items",
+    "done": "This import was undone.",
+    "reasons": {
+      "INSUFFICIENT_STOCK": "Stock received by this import has since been issued, transferred or returned, so undoing it would take stock below zero.",
+      "MOVEMENT_HAS_DEPENDENTS": "An imported issue has returns from site recorded against it. Void those returns first.",
+      "MOVEMENT_ALREADY_VOIDED": "An imported row has been voided or corrected since the import.",
+      "EDIT_REQUEST_PENDING": "An edit request on an imported row is waiting for a decision.",
+      "PROJECT_ARCHIVED": "The project is archived.",
+      "LATE_PRICE": "A price has been entered since on an imported receipt.",
+      "ITEM_IN_USE": "These items have been used since the import: {{items}}.",
+      "ASSET_ASSIGNED": "An imported asset has been assigned.",
+      "ITEM_EDITED": "These items have been edited since the import, and undoing it would discard the changes: {{items}}.",
+      "ASSET_EDITED": "An imported asset has been edited since the import, and undoing it would discard the changes.",
+      "PLAN_LINE_EDITED": "An imported plan line has been edited since the import, and undoing it would discard the changes."
+    }
   },
   "history": {
     "title": "Past imports",

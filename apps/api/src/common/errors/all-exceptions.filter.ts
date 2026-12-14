@@ -8,17 +8,20 @@ import {
   LoggerService,
 } from '@nestjs/common';
 import { ZodError } from 'zod';
-import { ERROR_CODES, type ErrorCode } from '@raseed/shared';
+import { randomUUID } from 'node:crypto';
+import { ERROR_CODES, type ApiErrorBody, type ErrorCode } from '@raseed/shared';
+import { assignRequestId } from '../logging/request-id.middleware';
 import { DomainException } from './domain.exception';
 import { type ErrorReporter, getErrorReporter } from './error-reporter';
 import { toSafeError } from './safe-error';
 
-interface ErrorBody {
-  code: ErrorCode;
-  details?: Record<string, unknown>;
-}
+/** M15 (C8, C9, D-127): the shared error schema's type; every body this filter writes is one. */
+type ErrorBody = ApiErrorBody;
+/** What `render` decides; the request id is added in `catch`. */
+type RenderedBody = Omit<ErrorBody, 'requestId'>;
 
-const HTTP_STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
+/** Exported for the status-map test (error-http-status.test.ts): each pair here must be in ERROR_HTTP_STATUS. */
+export const HTTP_STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
   [HttpStatus.BAD_REQUEST]: ERROR_CODES.VALIDATION_FAILED,
   [HttpStatus.UNAUTHORIZED]: ERROR_CODES.UNAUTHENTICATED,
   [HttpStatus.FORBIDDEN]: ERROR_CODES.FORBIDDEN,
@@ -43,13 +46,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const request = http.getRequest<{
       requestId?: string;
+      header?: (name: string) => string | undefined;
       method?: string;
       url?: string;
       baseUrl?: string;
       route?: { path?: string };
       auth?: { cid?: string; sub?: string };
     }>();
-    const { status, body } = this.render(exception);
+    const response = http.getResponse<{
+      status: (code: number) => { json: (b: ErrorBody) => void };
+      setHeader?: (name: string, value: string) => unknown;
+    }>();
+    const { status, body: rendered } = this.render(exception);
+    const body: ErrorBody = { ...rendered, requestId: this.requestIdOf(request, response) };
 
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       // Only unexpected failures are logged at error level, and only here --
@@ -67,9 +76,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.report(toSafeError(exception), request);
     }
 
-    http.getResponse<{ status: (code: number) => { json: (b: ErrorBody) => void } }>()
-      .status(status)
-      .json(body);
+    response.status(status).json(body);
+  }
+
+  /**
+   * The id RequestIdMiddleware (or configureApp's first layer) gave the request, and nothing else: a body never echoes
+   * an inbound header the middleware did not accept. A request that somehow reached here without one is given one the
+   * same way (header included), so the body and the x-request-id header still agree.
+   */
+  private requestIdOf(
+    request: { requestId?: string; header?: (name: string) => string | undefined } | undefined,
+    response: { setHeader?: (name: string, value: string) => unknown },
+  ): string {
+    if (request?.requestId) return request.requestId;
+    if (request && typeof request.header === 'function' && typeof response.setHeader === 'function') {
+      return assignRequestId(request as { requestId?: string; header: (name: string) => string | undefined }, response as { setHeader: (name: string, value: string) => unknown });
+    }
+    return randomUUID();
   }
 
   /** Only the ids an error report may carry. A failing reporter must never turn a 500 into a hang or a crash. */
@@ -90,7 +113,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
   }
 
-  private render(exception: unknown): { status: number; body: ErrorBody } {
+  private render(exception: unknown): { status: number; body: RenderedBody } {
     if (exception instanceof DomainException) {
       return {
         status: exception.getStatus(),

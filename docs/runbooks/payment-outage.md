@@ -28,3 +28,7 @@ timeout on `/api/billing/webhooks/paystack`); Sentry issues from `billing/`.
    and needs a redeploy.
 5. **Afterwards:** in Paystack, replay failed events for the outage window. Reconcile: every invoice that
    shows PAID in Paystack is PAID in the platform console.
+
+**M-Pesa offered to a company outside Kenya (M15, D-123):** a company that signed up between the M15
+migration and the new API going live has `country` NULL, so M-Pesa is still offered to it. Set its
+country in the platform console (open the company, **Country**) if it is not in Kenya.

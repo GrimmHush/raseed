@@ -246,6 +246,7 @@ describe('role matrix (checklist 09, M14-h)', () => {
         'POST /edit-requests',
         'POST /imports',
         'POST /imports/:id/commit',
+        'POST /imports/:id/undo',
       ];
       const byKey = new Map(routes.map((r) => [r.key, r]));
       const wrong: string[] = [];

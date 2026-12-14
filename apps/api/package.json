@@ -22,12 +22,13 @@
     "platform:create-admin": "dotenv -e ../../.env -- tsx scripts/create-platform-admin.ts",
     "platform:reset-mfa": "dotenv -e ../../.env -- tsx scripts/reset-platform-mfa.ts",
     "tenant:reset-mfa": "dotenv -e ../../.env -- tsx scripts/reset-tenant-mfa.ts",
+    "billing:set-price": "dotenv -e ../../.env -- tsx scripts/set-plan-price.ts",
     "platform:admin": "dotenv -e ../../.env -- tsx scripts/platform-admin.ts",
     "pilot:migrate": "tsx --no-experimental-require-module scripts/migrate-pilot.ts",
     "pilot:load": "tsx scripts/load-pilot.ts",
     "reports:samples": "dotenv -v REPORT_SAMPLES_OUT=1 -- jest --config jest-e2e.config.js --runInBand test/report-samples.e2e-spec.ts",
     "disposable:update": "tsx scripts/update-disposable-domains.ts",
-    "db:release": "prisma migrate deploy && node dist/prisma/seed.js"
+    "db:release": "node dist/scripts/migrate-release.js && node dist/prisma/seed.js"
   },
   "prisma": {
     "seed": "dotenv -e ../../.env -- tsx prisma/seed.ts"
@@ -68,6 +69,7 @@
     "@types/supertest": "7.2.1",
     "dotenv": "16.6.1",
     "dotenv-cli": "7.4.4",
+    "fast-check": "4.11.0",
     "jest": "29.7.0",
     "supertest": "7.3.2",
     "ts-jest": "29.4.15",

@@ -1,6 +1,10 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import ExcelJS from 'exceljs';
+import { bilingualHeader, EXAMPLE_MARKER, IMPORT_TEMPLATES, type RoleValue } from '@raseed/shared';
 import { PrismaModule } from '../src/prisma/prisma.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
@@ -12,7 +16,9 @@ import {
   type M3aFixture,
   type TransferFixture,
 } from './helpers/ledger-fixture';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { pgRejection } from './helpers/pg-error';
+import { forgeAccess } from './helpers/tenants';
 
 // Connects as the APP role (TEST_DATABASE_URL via PrismaService), not the admin
 // role: a grant is only proven by the role it restricts. Each refusal is paired
@@ -132,21 +138,35 @@ describe('movements ledger is append-only for the application role', () => {
     expect(table[0]).toEqual({ update: false, delete: false });
   });
 
+  // Each write is one the value trigger allows (C4, D-120): the replay's pair, a late price on a pending receipt, a
+  // void. On a pending receipt inserted for it (as the admin role), so the price write is a legal transition.
   it('allows the valuation columns to be written', async () => {
+    const id = randomUUID();
+    await admin.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
+        "pricePending", "occurredAt", "createdById")
+      VALUES (${id}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 'RECEIPT', 'IN', 100, true, now(), ${f.userId}::uuid)`;
     const updated = await prisma.runInTenant(
       ctx(),
       (db) => db.$executeRaw`UPDATE "movements"
-        SET "unitCost" = 816.6667, "totalValue" = 81666.67, "unitPrice" = 816.6667,
-            "pricePending" = true, "voided" = true
-        WHERE "id" = ${f.movementId}::uuid`,
+        SET "unitCost" = 816.6667, "totalValue" = 81666.67, "unitPrice" = 816.6667, "pricePending" = false
+        WHERE "id" = ${id}::uuid`,
     );
     expect(updated).toBe(1);
-    expect((await read())[0]).toEqual({
+    const voided = await prisma.runInTenant(
+      ctx(),
+      (db) => db.$executeRaw`UPDATE "movements" SET "voided" = true WHERE "id" = ${id}::uuid`,
+    );
+    expect(voided).toBe(1);
+    const rows = await admin.$queryRaw<
+      { qty: string; unitCost: string | null; totalValue: string | null; unitPrice: string | null; pricePending: boolean; voided: boolean }[]
+    >`SELECT qty::text, "unitCost"::text, "totalValue"::text, "unitPrice"::text, "pricePending", voided
+      FROM movements WHERE id = ${id}::uuid`;
+    expect(rows[0]).toEqual({
       qty: '100.000',
       unitCost: '816.6667',
       totalValue: '81666.67',
       unitPrice: '816.6667',
-      pricePending: true,
+      pricePending: false,
       voided: true,
     });
   });
@@ -311,15 +331,18 @@ describe('transfers, transfer lines and edit requests are insert-once documents 
  * The M3a tables' least-privilege grants, asserted for EQUALITY like the M2 ones above. A list
  * entry is added or removed, never renamed (its value is what movements were tagged with); a plan
  * line changes only its quantity; a per-project minimum only its value; an asset is edited freely
- * but deactivated, never deleted; an assignment is closed by its return and never deleted.
+ * but deactivated, and deleted only by an import undo while never assigned (C23); an assignment is closed by its return and never deleted.
  */
 const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
   project_list_entries: { update: [], delete: true },
   plan_lines: { update: ['plannedQty', 'updatedAt'], delete: true },
-  project_item_settings: { update: ['minQty'], delete: true },
+  // M15 (O8, D-128): the edit version is bumped with the minimum (migration 20261215170000_m15_edit_versions).
+  project_item_settings: { update: ['minQty', 'version'], delete: true },
   assets: {
     update: ['active', 'category', 'createdAt', 'name', 'notes', 'serialNumbers', 'totalQty', 'unitPrice', 'updatedAt'],
-    delete: false,
+    // C23 (M15 Task 4): an asset import's undo deletes the never-assigned assets it wrote; an assigned one is kept by
+    // asset_assignments' foreign key (assets.e2e-spec.ts 'an assigned asset cannot be deleted (FK)').
+    delete: true,
   },
   asset_assignments: { update: ['condition', 'returnNotes', 'returnedAt', 'returnedById'], delete: false },
 };
@@ -368,10 +391,7 @@ describe('M3a tables carry least-privilege grants for the application role', () 
     },
   );
 
-  it.each([
-    ['assets', () => m.assetId],
-    ['asset_assignments', () => m.assetAssignmentId],
-  ])('refuses to delete from %s (deactivate or return instead)', async (table, id) => {
+  it.each([['asset_assignments', () => m.assetAssignmentId]])('refuses to delete from %s (return instead)', async (table, id) => {
     const refusal = await pgRejection(asApp(`DELETE FROM "${table}" WHERE "id" = $1::uuid`, id()));
     expect(refusal.code).toBe('42501');
   });
@@ -406,5 +426,265 @@ describe('M3a tables carry least-privilege grants for the application role', () 
     ).resolves.toBe(1);
     await expect(asApp(`DELETE FROM "plan_lines" WHERE "id" = $1::uuid`, m.planLineId)).resolves.toBe(1);
     await expect(asApp(`DELETE FROM "project_list_entries" WHERE "id" = $1::uuid`, m.projectListEntryId)).resolves.toBe(1);
+  });
+});
+
+/**
+ * C4 (D-120): the column grants above say WHICH valuation columns the app may write; they cannot say to what. The
+ * BEFORE UPDATE trigger `movements_value_rules` (migration 20261215130000_m15_movement_value_trigger) refuses the
+ * three value changes no code path makes: un-voiding a row, setting pricePending back to true, and changing a
+ * unitPrice other than by pricing a pending, unvoided receipt. It binds every role, the owner and the admin
+ * included, so each refusal is asserted as the app role AND on the admin connection.
+ */
+describe('movement value rules hold for every role (C4, D-120)', () => {
+  let prisma: PrismaService;
+  let admin: PrismaClient;
+  let f: LedgerFixture;
+  const ctx = () => ({ companyId: f.companyId, userId: f.userId, role: 'STORES_MANAGER' as const, homeProjectId: null });
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [PrismaModule] }).compile();
+    await moduleRef.init();
+    prisma = moduleRef.get(PrismaService);
+    admin = new PrismaClient({ datasourceUrl: process.env.TEST_ADMIN_DATABASE_URL });
+    f = await insertLedgerFixture(admin);
+  });
+
+  afterAll(async () => {
+    await deleteLedgerFixture(admin, f);
+    await admin.$disconnect();
+    await prisma.onModuleDestroy();
+  });
+
+  /** A RECEIPT in the fixture's ledger in the given state, inserted as the admin role. */
+  async function receipt(state: State): Promise<string> {
+    const id = randomUUID();
+    await admin.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
+        "unitPrice", "pricePending", voided, "occurredAt", "createdById")
+      VALUES (${id}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 'RECEIPT', 'IN', 10,
+        ${state.unitPrice}::numeric, ${state.pricePending}, ${state.voided}, now(), ${f.userId}::uuid)`;
+    return id;
+  }
+
+  const stateOf = async (id: string) =>
+    (
+      await admin.$queryRaw<{ unitPrice: string | null; pricePending: boolean; voided: boolean }[]>`
+        SELECT "unitPrice"::text AS "unitPrice", "pricePending", voided FROM movements WHERE id = ${id}::uuid`
+    )[0];
+
+  const asApp = (sql: string, id: string) => prisma.runInTenant(ctx(), (db) => db.$executeRawUnsafe(sql, id));
+  const asAdmin = (sql: string, id: string) => admin.$executeRawUnsafe(sql, id);
+
+  type State = { unitPrice: string | null; pricePending: boolean; voided: boolean };
+  const PRICED: State = { unitPrice: '800', pricePending: false, voided: false };
+  const REFUSALS: [string, State, string, string][] = [
+    ['un-voiding a movement is refused', { ...PRICED, voided: true }, `UPDATE movements SET voided = false WHERE id = $1::uuid`, 'voided'],
+    ['setting pricePending back to true is refused', PRICED, `UPDATE movements SET "pricePending" = true WHERE id = $1::uuid`, 'pricePending'],
+    ['re-pricing a priced receipt is refused', PRICED, `UPDATE movements SET "unitPrice" = 900 WHERE id = $1::uuid`, 'unitPrice'],
+    [
+      'pricing a voided pending receipt is refused',
+      { unitPrice: null, pricePending: true, voided: true },
+      `UPDATE movements SET "unitPrice" = 900, "pricePending" = false WHERE id = $1::uuid`,
+      'unitPrice',
+    ],
+  ];
+
+  describe.each([
+    ['as the app role', asApp],
+    ['on the admin connection', asAdmin],
+  ])('%s', (_who, run) => {
+    it.each(REFUSALS)('%s', async (_name, state, sql, column) => {
+      const id = await receipt(state);
+      const refusal = await pgRejection(run(sql, id));
+      expect(refusal.code).toBe('P0001');
+      expect(refusal.message).toContain(`movements."${column}"`);
+      const after = await stateOf(id);
+      expect(after).toEqual({
+        unitPrice: state.unitPrice === null ? null : `${state.unitPrice}.0000`,
+        pricePending: state.pricePending,
+        voided: state.voided,
+      });
+    });
+
+    // The controls: the transitions the app makes still pass on the same connection, so a refusal above is the rule
+    // and not a connection that can write nothing.
+    it('still prices a pending receipt, voids a row, and rewrites a unitPrice to its own value', async () => {
+      const pending = await receipt({ unitPrice: null, pricePending: true, voided: false });
+      await expect(run(`UPDATE movements SET "unitPrice" = 900, "pricePending" = false WHERE id = $1::uuid`, pending)).resolves.toBe(1);
+      const priced = await receipt(PRICED);
+      await expect(run(`UPDATE movements SET "unitPrice" = 800, voided = true WHERE id = $1::uuid`, priced)).resolves.toBe(1);
+      expect(await stateOf(pending)).toEqual({ unitPrice: '900.0000', pricePending: false, voided: false });
+      expect(await stateOf(priced)).toEqual({ unitPrice: '800.0000', pricePending: false, voided: true });
+    });
+  });
+
+  // T3 minor (D-120): the rules bind the app role because it cannot switch them off. Each statement runs in a tenant
+  // transaction that is always rolled back: if one ever succeeded, the probe throws ROLLBACK_PROBE before the commit,
+  // so a regression fails this test without leaving raseed_test altered.
+  it.each([
+    ['ALTER TABLE ... DISABLE TRIGGER', `ALTER TABLE movements DISABLE TRIGGER movements_value_rules`],
+    ['ALTER TABLE ... DISABLE TRIGGER ALL', `ALTER TABLE movements DISABLE TRIGGER ALL`],
+    ['DROP TRIGGER', `DROP TRIGGER movements_value_rules ON movements`],
+    [
+      'CREATE OR REPLACE FUNCTION',
+      `CREATE OR REPLACE FUNCTION movements_value_rules() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN RETURN NEW; END $fn$`,
+    ],
+    ['DROP FUNCTION', `DROP FUNCTION movements_value_rules() CASCADE`],
+    ['SET session_replication_role = replica', `SET LOCAL session_replication_role = replica`],
+  ])('the app role cannot switch the rules off: %s is refused', async (_name, ddl) => {
+    const refusal = await pgRejection(
+      prisma.runInTenant(ctx(), async (db) => {
+        await db.$executeRawUnsafe(ddl);
+        throw new Error('ROLLBACK_PROBE: the statement succeeded as the app role');
+      }),
+    );
+    expect(refusal.code).toBe('42501');
+    const [trigger] = await admin.$queryRaw<{ enabled: string }[]>`
+      SELECT tgenabled::text AS enabled FROM pg_trigger WHERE tgname = 'movements_value_rules' AND tgrelid = 'public.movements'::regclass`;
+    expect(trigger).toEqual({ enabled: 'O' });
+    // Still enforced afterwards.
+    const id = await receipt({ ...PRICED, voided: true });
+    expect((await pgRejection(asApp(`UPDATE movements SET voided = false WHERE id = $1::uuid`, id))).code).toBe('P0001');
+  });
+
+  it('control: the same probe on the admin connection succeeds, is seen as ROLLBACK_PROBE, and is rolled back', async () => {
+    const refusal = await pgRejection(
+      admin.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`ALTER TABLE movements DISABLE TRIGGER movements_value_rules`);
+        throw new Error('ROLLBACK_PROBE: the statement succeeded as the admin role');
+      }),
+    );
+    expect(refusal).toMatchObject({ code: undefined, message: expect.stringContaining('ROLLBACK_PROBE') });
+    const [trigger] = await admin.$queryRaw<{ enabled: string }[]>`
+      SELECT tgenabled::text AS enabled FROM pg_trigger WHERE tgname = 'movements_value_rules' AND tgrelid = 'public.movements'::regclass`;
+    expect(trigger).toEqual({ enabled: 'O' });
+  });
+});
+
+/**
+ * A3 (D-120): every UPDATE the application makes on movements, driven through HTTP, still passes the value trigger.
+ * The four by symbol: `CorrectionsService.writeVoid` (voided), `MovementsService.setPrice` (unitPrice, pricePending),
+ * `ValuationService.recomputeOne` (unitCost, totalValue) and `ValuationService.carryTransferCosts` (sourceUnitCost).
+ * Import commit and undo write movements by INSERT only (their voids are new VOID rows through writeVoid).
+ */
+describe('the value trigger allows every application UPDATE (A3, D-120)', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let companyId: string;
+  let founderToken: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const http = () => request(app.getHttpServer());
+  const post = (path: string, body: object, t: string) => http().post(path).set('authorization', `Bearer ${t}`).send(body);
+  const patch = (path: string, body: object, t: string) => http().patch(path).set('authorization', `Bearer ${t}`).send(body);
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+  async function newUser(role: RoleValue, homeProjectId: string | null) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId,
+        homeProjectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${randomUUID()}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return forgeAccess(founderToken, { sub: user.id, role, hpid: homeProjectId, sv: 1, did: 'device-x' });
+  }
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+  });
+
+  it('the trigger allows every app UPDATE: CorrectionsService.writeVoid, MovementsService.setPrice, ValuationService.recomputeOne (unitCost/totalValue), ValuationService.carryTransferCosts (sourceUnitCost), CorrectionsService.voidImported (an import undo)', async () => {
+    // Not vacuous: the trigger is present and enabled.
+    const trigger = await ctx.owner.$queryRaw<{ tgenabled: string }[]>`
+      SELECT tgenabled::text AS tgenabled FROM pg_trigger WHERE tgrelid = 'public.movements'::regclass AND tgname = 'movements_value_rules'`;
+    expect(trigger).toEqual([{ tgenabled: 'O' }]);
+
+    const email = 'founder@example.com';
+    const signup = await http()
+      .post('/auth/signup')
+      .send({ companyName: 'Company', name: 'Founder', email, password: 'correct horse battery', locale: 'en' })
+      .expect(201);
+    companyId = signup.body.company.id;
+    founderToken = (
+      await http().post('/auth/login').send({ identifier: email, password: 'correct horse battery', deviceId: 'device-founder' }).expect(200)
+    ).body.accessToken;
+    const projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A', storekeeperCanEnterPrices: true } })).id;
+    const projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B', storekeeperCanEnterPrices: true } })).id;
+    const sm = await newUser('STORES_MANAGER', projectA);
+    const skA = await newUser('STOREKEEPER', projectA);
+    const skB = await newUser('STOREKEEPER', projectB);
+    const categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }, sm).expect(201)).body.id;
+    const itemId = (await post('/catalog/items', { code: 'CEM-01', nameEn: 'Cement 50kg', categoryId, unit: 'bag' }, sm).expect(201)).body.id;
+
+    // 100 @ 800 and 100 pending at A; 40 sent to B at the provisional average of 400 and received there.
+    await post('/movements/receipt', { projectId: projectA, itemId, qty: '100', unitPrice: '800', occurredAt: ago(10) }, skA).expect(201);
+    const pending = (await post('/movements/receipt', { projectId: projectA, itemId, qty: '100', occurredAt: ago(9) }, skA).expect(201)).body;
+    const sent = (
+      await post('/transfers', { fromProjectId: projectA, toProjectId: projectB, occurredAt: ago(5), lines: [{ itemId, qty: '40' }] }, skA).expect(201)
+    ).body;
+    await post(`/transfers/${sent.id}/receive`, { occurredAt: ago(4), lines: [{ lineId: sent.lines[0].id, receivedQty: '40' }] }, skB).expect(201);
+    const tinBefore = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'TRANSFER_IN', transferLineId: sent.lines[0].id } });
+    expect(tinBefore.sourceUnitCost!.toString()).toBe('400');
+
+    // setPrice (unitPrice, pricePending), then recomputeOne (A's unitCost/totalValue: the average becomes 900) and
+    // carryTransferCosts (B's TRANSFER_IN sourceUnitCost).
+    await patch(`/movements/${pending.id}/price`, { unitPrice: '1000' }, sm).expect(200);
+    const priced = await ctx.owner.movement.findUniqueOrThrow({ where: { id: pending.id } });
+    expect([priced.unitPrice!.toString(), priced.pricePending, priced.unitCost!.toString(), priced.totalValue!.toString()]).toEqual([
+      '1000',
+      false,
+      '1000',
+      '100000',
+    ]);
+    const out = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'TRANSFER_OUT', transferLineId: sent.lines[0].id } });
+    expect([out.unitCost!.toString(), out.totalValue!.toString()]).toEqual(['900', '36000']);
+    const tin = await ctx.owner.movement.findUniqueOrThrow({ where: { id: tinBefore.id } });
+    expect(tin.sourceUnitCost!.toString()).toBe('900');
+
+    // writeVoid (voided) on an issue at B, then the replay of B's ledger without it.
+    const issue = (await post('/movements/issue', { projectId: projectB, itemId, qty: '10', occurredAt: ago(3) }, skB).expect(201)).body;
+    await post(`/movements/${issue.id}/void`, { reason: 'entered twice' }, founderToken).expect(201);
+    expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: issue.id } })).voided).toBe(true);
+
+    // voidImported (voided, filtered on the job's tag): a MOVEMENTS import of one receipt at A, then its undo.
+    const columns = IMPORT_TEMPLATES.MOVEMENTS.columns;
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('data');
+    ws.addRow(columns.map((c) => bilingualHeader(c)));
+    ws.addRow([EXAMPLE_MARKER, ...columns.slice(1).map((c) => c.example)]);
+    const day = new Date(Date.now() - 48 * 3_600_000);
+    const cells: Record<string, unknown> = {
+      date: `${day.getUTCDate()}/${day.getUTCMonth() + 1}/${day.getUTCFullYear()}`,
+      type: 'RECEIPT',
+      itemCode: 'CEM-01',
+      qty: 5,
+      unitPrice: '700',
+    };
+    ws.addRow(columns.map((c) => cells[c.key] ?? null));
+    const up = await http()
+      .post('/imports')
+      .set('authorization', `Bearer ${sm}`)
+      .field('kind', 'MOVEMENTS')
+      .field('projectId', projectA)
+      .attach('file', Buffer.from(await wb.xlsx.writeBuffer()), {
+        filename: 'append-only.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      .expect(201);
+    await post(`/imports/${up.body.id}/commit`, {}, sm).expect(200);
+    const imported = await ctx.owner.movement.findFirstOrThrow({ where: { importJobId: up.body.id } });
+    await post(`/imports/${up.body.id}/undo`, { reason: 'wrong file' }, sm).expect(200);
+    expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: imported.id } })).voided).toBe(true);
   });
 });

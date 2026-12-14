@@ -30,7 +30,7 @@ const text = (v: CellValue | undefined): string | undefined => (v === undefined 
  * D-041 ASSETS. Each row becomes `createAssetSchema`'s input. Names are not unique, so a name repeated
  * in the file (case-insensitive, trimmed) or already held by an asset is a DUPLICATE_NAME WARNING,
  * never an error: `detail.firstRow` for a repeat in the file, `detail.existing` for a stored name.
- * The commit writes the columns `AssetsService.create` writes, with `createMany`.
+ * The commit writes the columns `AssetsService.create` writes, plus the job's `importJobId` (C24), with `createMany`.
  */
 @Injectable()
 export class AssetsImportPipeline implements ImportPipeline, OnModuleInit {
@@ -84,7 +84,7 @@ export class AssetsImportPipeline implements ImportPipeline, OnModuleInit {
     return { issues, plan: { assets: accepted } };
   }
 
-  async commit(plan: unknown): Promise<Record<string, number>> {
+  async commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>> {
     const { assets } = plan as AssetsPlan;
     for (const chunk of chunks(assets)) {
       await this.prisma.db.asset.createMany({
@@ -97,6 +97,7 @@ export class AssetsImportPipeline implements ImportPipeline, OnModuleInit {
             totalQty: a.totalQty,
             notes: a.notes === undefined || a.notes === '' ? null : a.notes,
             serialNumbers: a.serialNumbers ?? [],
+            importJobId: ctx.jobId,
           }),
         ),
       });

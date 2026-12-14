@@ -10,6 +10,7 @@ import { AppShell } from '../components/shell/AppShell';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
+import { isStaleWrite, StaleWriteAlert } from '../components/StaleWriteAlert';
 import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -50,6 +51,7 @@ export function ItemForm() {
   const { id } = useParams();
   const api = useApi();
   const { forError } = useErrorText();
+  const { session } = useAuth();
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [existing, setExisting] = useState<ItemDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -89,15 +91,21 @@ export function ItemForm() {
         )}
         {ready && (
           <ItemEditor
-            // A different item is a different form, not the same one with stale values.
-            key={id ?? 'new'}
+            // A different item is a different form, not the same one with stale values; so is the same item read again
+            // at a newer version (the Reload after STALE_WRITE, D-128).
+            key={`${id ?? 'new'}:${current?.version ?? ''}`}
             itemId={id}
+            version={current?.version}
+            onReload={() => setAttempt((n) => n + 1)}
             categories={categories}
             initial={current ? fromItem(current) : BLANK}
             initialCustom={current ? customFieldValues(current.customFields) : {}}
             codeLockedAtStart={current?.hasMovements ?? false}
           />
         )}
+        {/* Outside the keyed editor (and outside its form: each row saves itself, and Enter in a row must not submit
+            the item). Keyed by the item only, so a Reload of the item after STALE_WRITE keeps minimums typed here. */}
+        {ready && id && session?.user.role === Role.STORES_MANAGER && <ProjectMinTable key={id} itemId={id} />}
       </main>
     </AppShell>
   );
@@ -105,23 +113,27 @@ export function ItemForm() {
 
 interface ItemEditorProps {
   itemId: string | undefined;
+  /** O8 (D-128): the version the item was loaded at, sent back with the save. */
+  version: number | undefined;
+  /** Reads the item again (after STALE_WRITE). */
+  onReload: () => void;
   categories: Category[];
   initial: Values;
   initialCustom: Record<string, string>;
   codeLockedAtStart: boolean;
 }
 
-function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtStart }: ItemEditorProps) {
+function ItemEditor({ itemId, version, onReload, categories, initial, initialCustom, codeLockedAtStart }: ItemEditorProps) {
   const { t, i18n } = useTranslation(['catalog', 'common']);
   const api = useApi();
   const navigate = useNavigate();
   const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
-  const { session } = useAuth();
 
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [codeLocked, setCodeLocked] = useState(codeLockedAtStart);
   const [saving, setSaving] = useState(false);
   // The company's custom item fields (D-035): active definitions only, so a stored value of a deactivated field is left alone.
@@ -144,6 +156,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
     event.preventDefault();
     setErrors({});
     setFormError(null);
+    setStale(false);
     setCustomErrors([]);
     // Names go as typed. On create the schema reads blank as "not provided"; on update it reads blank as
     // "clear", which is how a wrong name is removed. Whether a name is the LAST one is the database's call.
@@ -162,7 +175,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
       ...(customFields ? { customFields } : {}),
     };
     const parsed = itemId
-      ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }) })
+      ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }), version })
       : createItemSchema.safeParse({ ...body, code: values.code });
     if (!parsed.success) {
       showFailure(
@@ -178,7 +191,8 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
       void navigate('/items');
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
-      if (code === ERROR_CODES.ITEM_CODE_TAKEN || code === ERROR_CODES.ITEM_CODE_IMMUTABLE) {
+      if (isStaleWrite(error)) setStale(true);
+      else if (code === ERROR_CODES.ITEM_CODE_TAKEN || code === ERROR_CODES.ITEM_CODE_IMMUTABLE) {
         // The server knows better than the movement check that enabled this field.
         if (code === ERROR_CODES.ITEM_CODE_IMMUTABLE) {
           setCodeLocked(true);
@@ -209,10 +223,10 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
   const categoryHint = errors.categoryId ?? (categories.length === 0 ? t('catalog:form.noCategories') : undefined);
 
   return (
-    <div className="space-y-8">
     <Card>
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
       {formError && <Alert>{formError}</Alert>}
+      {stale && <StaleWriteAlert onReload={onReload} />}
       <Field
         id="item-code"
         label={t('catalog:form.code')}
@@ -307,8 +321,5 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
       </div>
     </form>
     </Card>
-    {/* Outside the form: each row saves itself, and Enter in a row must not submit the item. */}
-    {itemId && session?.user.role === Role.STORES_MANAGER && <ProjectMinTable itemId={itemId} />}
-    </div>
   );
 }

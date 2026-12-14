@@ -33,7 +33,7 @@ describe('tenantMfaKeys without TENANT_MFA_KEY', () => {
     new AllExceptionsFilter(logger as never, reporter as ErrorReporter).catch(thrown, host);
 
     expect(status).toHaveBeenCalledWith(500);
-    expect(json).toHaveBeenCalledWith({ code: 'INTERNAL' });
+    expect(json).toHaveBeenCalledWith({ code: 'INTERNAL', requestId: 'req-1' });
     expect(JSON.stringify(logger.error.mock.calls[0]?.[0]?.err?.message)).toContain('TENANT_MFA_KEY is not set');
   });
 });

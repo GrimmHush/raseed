@@ -37,6 +37,9 @@ export const importJobDtoSchema = z.object({
   createdById: z.string().uuid(),
   committedAt: z.string().nullable(),
   committedById: z.string().uuid().nullable(),
+  /** Set when the job is REVERSED (C24), and only then. */
+  reversedAt: z.string().nullable(),
+  reversedById: z.string().uuid().nullable(),
   /**
    * Ruling T6-c: the sha256 (hex) of the job's stored NEGATIVE_BALANCE set, null when it has none.
    * A commit with `acceptNegative` sends back the key of the job it displayed.
@@ -107,3 +110,47 @@ export const importCommitBodySchema = z
     }
   });
 export type ImportCommitBody = z.infer<typeof importCommitBodySchema>;
+
+/**
+ * POST /imports/:id/undo (O1, D-121): why the import is undone, written on every VOID row and the
+ * IMPORT_REVERSED audit row. `deactivateItems` (ITEMS only) deactivates the imported items instead of
+ * deleting them, the fallback IMPORT_UNDO_UNSAFE offers with `canDeactivate` (C23).
+ */
+export const importUndoSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(500),
+    deactivateItems: z.boolean().optional(),
+  })
+  .strict();
+export type ImportUndoBody = z.infer<typeof importUndoSchema>;
+
+/** O1 (D-121): a COMMITTED job can be undone until `committedAt` plus this, to the millisecond (the instant itself included). */
+export const IMPORT_UNDO_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The codes of IMPORT_UNDO_UNSAFE's `details.reasons[].code` (D-121). */
+export const ImportUndoReason = {
+  INSUFFICIENT_STOCK: 'INSUFFICIENT_STOCK',
+  MOVEMENT_HAS_DEPENDENTS: 'MOVEMENT_HAS_DEPENDENTS',
+  MOVEMENT_ALREADY_VOIDED: 'MOVEMENT_ALREADY_VOIDED',
+  EDIT_REQUEST_PENDING: 'EDIT_REQUEST_PENDING',
+  PROJECT_ARCHIVED: 'PROJECT_ARCHIVED',
+  LATE_PRICE: 'LATE_PRICE',
+  ITEM_IN_USE: 'ITEM_IN_USE',
+  ASSET_ASSIGNED: 'ASSET_ASSIGNED',
+  /** An imported item, asset or plan line was edited by hand since the commit (its `updatedAt` differs from its `createdAt`, D-121): deleting it would discard the edit. */
+  ITEM_EDITED: 'ITEM_EDITED',
+  ASSET_EDITED: 'ASSET_EDITED',
+  PLAN_LINE_EDITED: 'PLAN_LINE_EDITED',
+} as const;
+export type ImportUndoReasonValue = (typeof ImportUndoReason)[keyof typeof ImportUndoReason];
+
+/** One IMPORT_UNDO_UNSAFE reason; the ids name what blocks the undo. */
+export interface ImportUndoReasonDetail {
+  code: ImportUndoReasonValue;
+  projectId?: string;
+  itemId?: string;
+  movementId?: string;
+  itemCode?: string;
+  assetId?: string;
+  planLineId?: string;
+}

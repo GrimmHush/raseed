@@ -6,12 +6,12 @@ import {
   MovementDirection,
   MovementType,
   Role,
-  UNIT_COST_DP,
   addDays,
   dayInZone,
   dec,
   fixedDirectionOf,
   roundQty,
+  roundUnitCost,
   type CreateAdjustmentInput,
   type CreateIssueInput,
   type CreateOpeningBalanceInput,
@@ -111,11 +111,6 @@ export function directionFor(type: MovementTypeValue): MovementDirectionValue {
  */
 export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, tz: string, now: Date = new Date()): boolean {
   return dayInZone(occurredAt, tz) < addDays(dayInZone(now, tz), -limitDays);
-}
-
-/** Prices land in a Decimal(18,4) column; rounding them as money (2dp) would lose a real digit. */
-export function roundUnitCost(value: string): Decimal {
-  return dec(value).toDecimalPlaces(UNIT_COST_DP);
 }
 
 /** The shape AllExceptionsFilter renders for a ZodError, so a client handles one 422. */
@@ -587,7 +582,7 @@ export class MovementsService {
 
     try {
       return await this.prisma.db.movement.create({
-        data: movementRow(type, direction, input, specific, userId, clientCommandId),
+        data: movementRow(type, direction, input, specific, userId, clientCommandId, null),
         select: { id: true },
       });
     } catch (error) {
@@ -600,7 +595,7 @@ export class MovementsService {
    * `entryFor` and built by `movementRow`, the very builder `insertMovement` uses, so an imported row
    * equals, column for column, what `create` writes for the same input (A4): `direction`,
    * `pricePending`, the per-type columns, `customFields`, `createdById` (the caller), and
-   * `editWindowFrom` left NULL. Written with `createMany` in chunks of 500, with each row's id fixed
+   * `editWindowFrom` left NULL, and `importJobId` the job's (C24). Written with `createMany` in chunks of 500, with each row's id fixed
    * by the caller, so the ids the caller previewed are the ids written. Returns the rows written.
    *
    * PRECONDITION, which this method does not check: the caller holds the ledger lock of every ledger
@@ -611,7 +606,7 @@ export class MovementsService {
    * caller recomputes every touched ledger once afterwards (`recompute`, or `assertNoNewNegatives`
    * with the written ids), then writes its own audit row.
    */
-  async insertImportedMovements(rows: readonly ImportedMovement[]): Promise<number> {
+  async insertImportedMovements(rows: readonly ImportedMovement[], importJobId: string): Promise<number> {
     const userId = requireUserId();
     let written = 0;
     for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {
@@ -620,7 +615,7 @@ export class MovementsService {
         const result = await this.prisma.db.movement.createMany({
           data: chunk.map(({ id, entry }) => {
             const { direction, specific } = entryFor(entry);
-            return { ...movementRow(entry.type, direction, entry.input, specific, userId, null), id };
+            return { ...movementRow(entry.type, direction, entry.input, specific, userId, null, importJobId), id };
           }),
         });
         written += result.count;
@@ -829,6 +824,7 @@ const IMPORT_CHUNK = 500;
  * the boundary, so the value stored, the value replayed and the value returned are one number.
  * `clientCommandId` is the offline command being applied, from the tenant context (D-044, B2): set
  * on every row the command writes, a multi-line transfer receive's TRANSFER_IN rows included.
+ * `importJobId` is the import writing the row (C24), null for an entry made by hand; set once, never updated.
  */
 function movementRow(
   type: MovementTypeValue,
@@ -837,10 +833,12 @@ function movementRow(
   specific: TypeSpecific,
   userId: string,
   clientCommandId: string | null | undefined,
+  importJobId: string | null,
 ): Prisma.MovementUncheckedCreateInput {
   return tenantCreate<Prisma.MovementUncheckedCreateInput>({
     ...specific,
     clientCommandId: clientCommandId ?? null,
+    importJobId,
     projectId: input.projectId,
     itemId: input.itemId,
     type,

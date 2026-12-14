@@ -9,6 +9,7 @@ import { useErrorText } from '../auth/formErrors';
 import { useCanWrite, useSubscription } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
+import { isStaleWrite, StaleWriteAlert } from '../components/StaleWriteAlert';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -25,23 +26,27 @@ const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeep
  * The two per-project settings MANAGEMENT and STORES_MANAGER may change (HANDOVER section 4, ruling
  * M3a-R12): approval for issues beyond plan (D-026) and storekeepers entering prices. Each box saves
  * on its own with PATCH /projects/:id and shows what the server answered; a refusal is explained
- * and the box keeps the stored value.
+ * and the box keeps the stored value. Each save sends the version the project was loaded at (O8, D-128); when someone
+ * changed the project since, the refusal offers to read the list again.
  */
-function ProjectSettings({ project, onSaved }: { project: Project; onSaved: (next: Project) => void }) {
+function ProjectSettings({ project, onSaved, onReload }: { project: Project; onSaved: (next: Project) => void; onReload: () => void }) {
   const canWrite = useCanWrite();
   const { t } = useTranslation('settings');
   const api = useApi();
   const { forError } = useErrorText();
   const [busy, setBusy] = useState<ProjectToggle | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
 
   async function toggle(key: ProjectToggle, value: boolean) {
     setError(null);
+    setStale(false);
     setBusy(key);
     try {
-      onSaved(await api.updateProject(project.id, { [key]: value }));
+      onSaved(await api.updateProject(project.id, { [key]: value, version: project.version }));
     } catch (failure) {
-      setError(forError(failure));
+      if (isStaleWrite(failure)) setStale(true);
+      else setError(forError(failure));
     } finally {
       setBusy(null);
     }
@@ -65,6 +70,7 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: (nex
         </label>
       ))}
       {error && <Alert>{error}</Alert>}
+      {stale && <StaleWriteAlert onReload={() => { setStale(false); onReload(); }} />}
     </fieldset>
   );
 }
@@ -238,7 +244,7 @@ export function Projects() {
                     )}
                     {/* An archived project refuses every change (PROJECT_ARCHIVED), so it offers none. */}
                     {canEditSettings && project.status !== ProjectStatus.ARCHIVED && (
-                      <ProjectSettings project={project} onSaved={replaceProject} />
+                      <ProjectSettings project={project} onSaved={replaceProject} onReload={() => void load()} />
                     )}
                     {canAdd && project.status !== ProjectStatus.ARCHIVED && <ArchiveProject project={project} onArchived={archived} />}
                   </li>

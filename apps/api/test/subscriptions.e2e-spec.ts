@@ -171,6 +171,76 @@ describe('billing tables: tenancy and grants (D-050, A7)', () => {
     }
   });
 
+  describe('payment_attempt_outcomes (M15, C14, C21, D-123)', () => {
+    const attemptA = randomUUID();
+    const attemptB = randomUUID();
+    const invoiceB = randomUUID();
+    const insertOutcome = (companyId: string, attemptId: string, extra = '') =>
+      asCompany(companyId, (tx) =>
+        tx.$executeRawUnsafe(
+          `INSERT INTO payment_attempt_outcomes ("attemptId", "companyId", outcome, source) VALUES ('${attemptId}', '${companyId}', 'FAILED', 'VERIFY') ${extra}`,
+        ),
+      );
+
+    beforeEach(async () => {
+      await ctx.owner.paymentAttempt.create({ data: { id: attemptA, companyId: companyA, invoiceId: invoiceA, provider: 'fake', providerRef: `ref-${randomUUID()}`, method: 'MPESA' } });
+      await ctx.owner.invoice.create({
+        data: { id: invoiceB, companyId: companyB, number: 1, kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 5000, effect: {}, description: 'Basic, monthly' },
+      });
+      await ctx.owner.paymentAttempt.create({ data: { id: attemptB, companyId: companyB, invoiceId: invoiceB, provider: 'fake', providerRef: `ref-${randomUUID()}` } });
+    });
+
+    it('is insert-only for raseed_app: one row per attempt, a second writer inserts nothing (ON CONFLICT DO NOTHING)', async () => {
+      expect(await insertOutcome(companyA, attemptA)).toBe(1);
+      expect(await insertOutcome(companyA, attemptA, 'ON CONFLICT DO NOTHING')).toBe(0);
+      for (const sql of [`UPDATE payment_attempt_outcomes SET reason = 'x'`, `DELETE FROM payment_attempt_outcomes`, `UPDATE payment_attempts SET method = 'CARD'`]) {
+        const refusal = await pgRejection(asCompany(companyA, (tx) => tx.$executeRawUnsafe(sql)));
+        expect(refusal.code).toBe('42501');
+      }
+    });
+
+    it('company B sees none of company A outcomes, and none without a context', async () => {
+      await insertOutcome(companyA, attemptA);
+      const count = (companyId: string) =>
+        asCompany(companyId, async (tx) => (await tx.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM payment_attempt_outcomes`))[0]!.n);
+      expect(await count(companyB)).toBe(0);
+      expect(await count(companyA)).toBe(1);
+      expect((await app.$queryRawUnsafe<{ n: number }[]>(`SELECT count(*)::int AS n FROM payment_attempt_outcomes`))[0]!.n).toBe(0);
+    });
+
+    it("refuses an outcome naming another company's attempt (composite FK, D-014) and one written for another company (RLS)", async () => {
+      // As the superuser (no RLS): only the composite foreign key can refuse it.
+      const fk = await pgRejection(
+        ctx.owner.$executeRawUnsafe(`INSERT INTO payment_attempt_outcomes ("attemptId", "companyId", outcome, source) VALUES ('${attemptB}', '${companyA}', 'FAILED', 'VERIFY')`),
+      );
+      expect(fk.code).toBe('23503');
+      expect(await ctx.owner.$executeRawUnsafe(`INSERT INTO payment_attempt_outcomes ("attemptId", "companyId", outcome, source) VALUES ('${attemptB}', '${companyB}', 'FAILED', 'VERIFY')`)).toBe(1);
+      // Under company B's context, a row for company A's own attempt: the policy's WITH CHECK refuses it.
+      const rls = await pgRejection(
+        asCompany(companyB, (tx) =>
+          tx.$executeRawUnsafe(`INSERT INTO payment_attempt_outcomes ("attemptId", "companyId", outcome, source) VALUES ('${attemptA}', '${companyA}', 'FAILED', 'VERIFY')`),
+        ),
+      );
+      expect(rls.message).toMatch(/row-level security/i);
+    });
+
+    it('CHECKs: outcome FAILED only, source INITIATE | VERIFY | WEBHOOK, method MPESA | CARD, country two capitals', async () => {
+      for (const sql of [
+        `INSERT INTO payment_attempt_outcomes ("attemptId", "companyId", outcome, source) VALUES ('${attemptA}', '${companyA}', 'PAID', 'VERIFY')`,
+        `INSERT INTO payment_attempt_outcomes ("attemptId", "companyId", outcome, source) VALUES ('${attemptA}', '${companyA}', 'FAILED', 'CLIENT')`,
+        `UPDATE payment_attempts SET method = 'BANK' WHERE id = '${attemptA}'`,
+        `UPDATE companies SET country = 'ke' WHERE id = '${companyA}'`,
+        `UPDATE companies SET country = 'K1' WHERE id = '${companyA}'`,
+      ]) {
+        expect((await pgRejection(ctx.owner.$executeRawUnsafe(sql))).code).toBe('23514');
+      }
+    });
+
+    it('raseed_auth holds nothing on it', async () => {
+      expect((await pgRejection(auth.$queryRawUnsafe(`SELECT 1 FROM payment_attempt_outcomes LIMIT 1`))).code).toBe('42501');
+    });
+  });
+
   it.each(['payment_events', 'platform_admins'])('%s is out of reach of raseed_app and raseed_auth', async (table) => {
     for (const client of [app, auth]) {
       const refusal = await pgRejection(client.$queryRawUnsafe(`SELECT 1 FROM ${table} LIMIT 1`));

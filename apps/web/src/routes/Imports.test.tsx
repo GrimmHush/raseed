@@ -29,7 +29,7 @@ const project = (id: string, name: string, status = 'ACTIVE') => ({
 
 const job = (over: Partial<ImportJobDto> = {}): ImportJobDto => ({
   id: JOB, kind: 'ITEMS', projectId: null, status: 'VALIDATED', fileName: 'items.xlsx', rowCount: 2, issues: [],
-  summary: null, createdAt: '2026-12-03T08:00:00.000Z', createdById: USER, committedAt: null, committedById: null, negativeKey: null, ...over,
+  summary: null, createdAt: '2026-12-03T08:00:00.000Z', createdById: USER, committedAt: null, committedById: null, reversedAt: null, reversedById: null, negativeKey: null, ...over,
 });
 
 const xlsx = () => new File(['PK'], 'items.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -166,7 +166,7 @@ describe('Imports', () => {
     open(reply(201, job()), {
       '/imports': imports(reply(201, job()), [{
         id: JOB, kind: 'PLAN_LINES', projectId: P2, status: 'COMMITTED', fileName: 'plan.xlsx', rowCount: 40, summary: { planLines: 40 },
-        createdAt: '2026-12-01T08:00:00.000Z', createdById: USER, committedAt: null, committedById: null, errorCount: 0, warningCount: 0,
+        createdAt: '2026-12-01T08:00:00.000Z', createdById: USER, committedAt: null, committedById: null, reversedAt: null, reversedById: null, errorCount: 0, warningCount: 0,
       }]),
     });
     expect(await screen.findByText('plan.xlsx')).toBeInTheDocument();

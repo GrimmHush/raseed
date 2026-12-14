@@ -3,13 +3,18 @@ import {
   dayInZone,
   ERROR_CODES,
   PaymentMethod,
+  pageSize,
   PLATFORM_TOKEN_TTL_SECONDS,
   ProjectStatus,
   resolveSubscription,
+  type PageQuery,
   type PlatformAdmin,
   type PlatformAuditAction,
   type PlatformAuditList,
   type PlatformAuditQuery,
+  type PlatformCompanyCountryInput,
+  type PlatformCompanyList,
+  type PlatformCompanyPage,
   type PlatformCompanyRow,
   type PlatformLoginInput,
   type PlatformLoginResult,
@@ -23,9 +28,10 @@ import {
   type PlatformManualPaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
-import { AuditService } from '../audit/audit.service';
+import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service';
 import { AccountLockService, isFirstLockout } from '../auth/account-lock.service';
 import { PasswordService } from '../auth/password.service';
+import { BillingNoticesService } from '../billing/billing-notices.service';
 import { BillingService, toInvoice } from '../billing/billing.service';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { Clock } from '../common/clock';
@@ -93,6 +99,7 @@ export class PlatformService {
     private readonly audit: AuditService,
     private readonly fullExport: FullExportService,
     private readonly accountLock: AccountLockService,
+    private readonly notices: BillingNoticesService,
   ) {}
 
   // ---------------------------------------------------------------- sign-in
@@ -266,12 +273,29 @@ export class PlatformService {
 
   // ---------------------------------------------------------------- reads
 
-  /** `GET /platform/companies`: every company, its status RESOLVED at the Clock (D-048), never written through. */
-  async listCompanies(): Promise<{ companies: PlatformCompanyRow[] }> {
-    const companies = await this.directory.listCompanies();
+  /**
+   * `GET /platform/companies`: every company, its status RESOLVED at the Clock (D-048), never written through.
+   * With `limit` or `cursor` (M15 Task 13, D-129) it is one keyset page of the same order plus `nextCursor`; with
+   * neither, every company and no `nextCursor` key, as before.
+   */
+  async listCompanies(query: PageQuery = {}): Promise<PlatformCompanyList | PlatformCompanyPage> {
+    const size = pageSize(query);
+    if (size === null) return { companies: await this.companyRows(await this.directory.listCompanies()) };
+    const after = query.cursor === undefined ? null : decodeCursor(query.cursor);
+    const found = await this.directory.listCompanies({ page: { after, take: size + 1 } });
+    const page = found.slice(0, size);
+    const last = page[page.length - 1];
+    return {
+      companies: await this.companyRows(page),
+      nextCursor: found.length > page.length && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
+    };
+  }
+
+  /** The listing rows, with the open invoice totals of these companies only. */
+  private async companyRows(companies: DirectoryCompany[]): Promise<PlatformCompanyRow[]> {
     const totals = await this.directory.openInvoiceTotals(companies.map((c) => c.id));
     const now = this.clock.now();
-    return { companies: companies.map((c) => companyRow(c, totals.get(c.id) ?? 0, now)) };
+    return companies.map((c) => companyRow(c, totals.get(c.id) ?? 0, now));
   }
 
   /** `GET /platform/companies/:id`: the row, plus invoices, payments, counts (in the tenant) and its webhook events. */
@@ -377,6 +401,9 @@ export class PlatformService {
         ...(result.outcome === 'UNAPPLIED' ? { reason: result.reason } : {}),
       },
     });
+    // C20 (D-125): the receipt, after the commit and the platform trail (fix round 1); never throws (a lost send is
+    // retried by the billing sweep).
+    if (result.outcome === 'APPLIED') await this.notices.sendReceipt(companyId, result.paymentId, actor.requestId);
     return result;
   }
 
@@ -409,6 +436,8 @@ export class PlatformService {
       ...byActor(actor, companyId),
       details: { invoiceId: invoice.id, amountKes: input.amountKes, withMigration: input.withMigration },
     });
+    // C20 (D-125): a setup fee is a payment too; its receipt after the commit and the trail (fix round 1).
+    await this.notices.sendInvoiceReceipt(companyId, invoice.id, actor.requestId);
     return invoice;
   }
 
@@ -472,6 +501,26 @@ export class PlatformService {
       });
     });
     await this.trail('EXPORT_RESET', byActor(actor, companyId));
+    const company = await this.companyOr404(companyId);
+    const totals = await this.directory.openInvoiceTotals([companyId]);
+    return companyRow(company, totals.get(companyId) ?? 0, this.clock.now());
+  }
+
+  /**
+   * `PUT /platform/companies/:id/country` (M15, C18, D-123): set or clear a company's country, which decides whether
+   * its pay form offers M-Pesa. Written in the company's tenant transaction as the app role (system context: the
+   * platform role holds no UPDATE on companies); the platform audit row `PLATFORM_COMPANY_COUNTRY_SET` names the
+   * old and the new value, after the commit. Setting the value it already has still answers 200 and is audited.
+   */
+  async setCompanyCountry(companyId: string, input: PlatformCompanyCountryInput, actor: PlatformActor): Promise<PlatformCompanyRow> {
+    await this.companyOr404(companyId);
+    const before = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), async (db) => {
+      const row = await db.company.findFirst({ select: { country: true } });
+      await db.company.update({ where: { id: companyId }, data: { country: input.country } });
+      return row?.country ?? null;
+    });
+    this.logger.log({ msg: 'platform company country set', platformAdminId: actor.admin.id, companyId, requestId: actor.requestId });
+    await this.trail('PLATFORM_COMPANY_COUNTRY_SET', { ...byActor(actor, companyId), details: { from: before, to: input.country } });
     const company = await this.companyOr404(companyId);
     const totals = await this.directory.openInvoiceTotals([companyId]);
     return companyRow(company, totals.get(companyId) ?? 0, this.clock.now());
@@ -577,6 +626,7 @@ function companyRow(c: DirectoryCompany, openInvoiceTotalKes: number, now: Date)
     openInvoiceTotalKes,
     exportRequestedAt: iso(s?.exportRequestedAt),
     exportUsed: s?.exportUsed ?? false,
+    country: c.country,
   };
 }
 

@@ -163,11 +163,12 @@ export class PlansService {
   /** Only the planned quantity changes (the column grant allows nothing else); a line is otherwise deleted. */
   async update(id: string, input: UpdatePlanLineInput) {
     const before = await this.writableLine(id);
-    const row = await this.prisma.db.planLine.update({
-      where: { id },
-      data: { plannedQty: roundQty(input.plannedQty).toString() },
-      select: LINE_SELECT,
-    });
+    // FR-M2: the line can go between that read and this write (an import undo deletes it, D-121). updateMany answers
+    // a count instead of throwing P2025 (a 500), so the edit is the same 404 as one sent after the delete.
+    const { count } = await this.prisma.db.planLine.updateMany({ where: { id }, data: { plannedQty: roundQty(input.plannedQty).toString() } });
+    if (count === 0) throw DomainException.notFound('planLine');
+    const row = await this.prisma.db.planLine.findFirst({ where: { id }, select: LINE_SELECT });
+    if (!row) throw DomainException.notFound('planLine');
     const view = toView(row);
     await this.audit.record({
       action: 'PLAN_LINE_UPDATED',
