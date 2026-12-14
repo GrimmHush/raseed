@@ -1,5 +1,5 @@
 import type { PrismaService } from '../prisma/prisma.service';
-import { PlatformDirectoryService } from './platform-directory.service';
+import { PlatformDirectoryService, UNAPPLIED_RESOLVED_ACTION } from './platform-directory.service';
 
 describe('PlatformDirectoryService.findAdminSession (M7)', () => {
   it('selects only what the guard needs: never passwordHash', async () => {
@@ -67,5 +67,62 @@ describe('PlatformDirectoryService.findAttemptOwners (M15 Task 8, D-124)', () =>
     });
     expect(await directory.findAttemptOwners('paystack', [])).toEqual(new Map());
     expect(findMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PlatformDirectoryService: the unapplied-payment resolve marker (M16 Task 2)', () => {
+  const entry = { platformAdminId: 'a', companyId: 'c', paymentId: 'p', invoiceId: 'i', note: 'refunded' };
+
+  it('recordUnappliedResolution is NOT best-effort: a failed insert is thrown (the row is the resolved state)', async () => {
+    const create = jest.fn().mockRejectedValue(new Error('audit store down'));
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    await expect(new PlatformDirectoryService(prisma).recordUnappliedResolution(entry)).rejects.toThrow('audit store down');
+  });
+
+  it('recordUnappliedResolution writes the marker with the payment, its invoice and the note, and answers its time', async () => {
+    const at = new Date('2027-03-01T08:00:00.000Z');
+    const create = jest.fn().mockResolvedValue({ at });
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    expect(await new PlatformDirectoryService(prisma).recordUnappliedResolution({ ...entry, ip: '203.0.113.7' })).toBe(at);
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        platformAdminId: 'a',
+        action: UNAPPLIED_RESOLVED_ACTION,
+        companyId: 'c',
+        details: { paymentId: 'p', invoiceId: 'i', note: 'refunded' },
+        ip: '203.0.113.7',
+        requestId: null,
+      },
+      select: { at: true },
+    });
+  });
+
+  it('listUnappliedResolutions: one company\'s markers by payment id, the earliest kept, odd details skipped; [] asks nothing', async () => {
+    const t1 = new Date('2027-03-01T08:00:00.000Z');
+    const t2 = new Date('2027-03-02T08:00:00.000Z');
+    const findMany = jest.fn().mockResolvedValue([
+      { at: t1, details: { paymentId: 'p1', note: 'first' } },
+      { at: t2, details: { paymentId: 'p1', note: 'second' } },
+      { at: t2, details: { paymentId: 'p2' } },
+      { at: t2, details: { paymentId: 42 } },
+      { at: t2, details: null },
+    ]);
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { findMany } } } as unknown as PrismaService;
+    const directory = new PlatformDirectoryService(prisma);
+    expect(await directory.listUnappliedResolutions('c')).toEqual(
+      new Map([
+        ['p1', { at: t1, note: 'first' }],
+        ['p2', { at: t2, note: null }],
+      ]),
+    );
+    expect((findMany.mock.calls[0]![0] as { where: object }).where).toEqual({ action: UNAPPLIED_RESOLVED_ACTION, companyId: 'c' });
+    await directory.listUnappliedResolutions('c', ['p1']);
+    expect((findMany.mock.calls[1]![0] as { where: object }).where).toEqual({
+      action: UNAPPLIED_RESOLVED_ACTION,
+      companyId: 'c',
+      OR: [{ details: { path: ['paymentId'], equals: 'p1' } }],
+    });
+    expect(await directory.listUnappliedResolutions('c', [])).toEqual(new Map());
+    expect(findMany).toHaveBeenCalledTimes(2);
   });
 });

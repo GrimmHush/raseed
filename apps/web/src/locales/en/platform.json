@@ -123,6 +123,15 @@
     },
     "applied": "Applied",
     "unapplied": "Not applied: {{reason}}",
+    "resolvedOn": "Resolved {{day}}",
+    "resolve": {
+      "button": "Resolve",
+      "title": "Resolve this unapplied payment?",
+      "body": "Do this once the money has been refunded or settled another way. The payment stays as it is; the reconciliation stops reporting it.",
+      "note": "What was done (required)",
+      "confirm": "Mark resolved",
+      "done": "Payment marked resolved."
+    },
     "record": {
       "title": "Record a payment",
       "hint": "A bank transfer or other payment received outside the card and M-Pesa flows.",
@@ -189,6 +198,7 @@
       "PLATFORM_SIGN_IN_LOCKED": "Sign-in locked",
       "PLAN_PRICE_SCHEDULED": "Plan price scheduled",
       "PLATFORM_COMPANY_COUNTRY_SET": "Company country set",
+      "PAYMENT_UNAPPLIED_RESOLVED": "Unapplied payment resolved",
       "PLATFORM_MFA_ENROLLED": "Two-step verification set up",
       "PLATFORM_MFA_FAILED": "Two-step verification failed",
       "PLATFORM_RECOVERY_CODE_USED": "Recovery code used",

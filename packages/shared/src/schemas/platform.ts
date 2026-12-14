@@ -212,9 +212,29 @@ export const platformPaymentSchema = z
     /** False when `applyPayment` kept it unapplied (a `PAYMENT_UNAPPLIED` audit); `unappliedReason` says why. */
     applied: z.boolean(),
     unappliedReason: z.string().nullable(),
+    /**
+     * M16 (M15 ruling 36): when a platform admin resolved this unapplied payment (a `PAYMENT_UNAPPLIED_RESOLVED`
+     * platform audit row), and the note they gave. Both null while unresolved, and always for an applied payment.
+     */
+    resolvedAt: z.string().datetime().nullable(),
+    resolvedNote: z.string().nullable(),
   })
   .strict();
 export type PlatformPayment = z.infer<typeof platformPaymentSchema>;
+
+/**
+ * `POST /platform/payments/:id/resolve` (M16, M15 ruling 36): an admin marks an unapplied payment dealt with (refunded,
+ * or applied by hand some other way). The payment row is not changed (payments are insert-only): the marker is a
+ * `PAYMENT_UNAPPLIED_RESOLVED` platform audit row carrying the note, and the Paystack reconciliation stops counting it.
+ */
+export const platformResolvePaymentSchema = z.object({ note: z.string().trim().min(1).max(500) }).strict();
+export type PlatformResolvePaymentInput = z.infer<typeof platformResolvePaymentSchema>;
+
+/** The answer of a resolve: which payment, of which company, and when. */
+export const platformPaymentResolvedSchema = z
+  .object({ paymentId: z.string().uuid(), companyId: z.string().uuid(), resolvedAt: z.string().datetime() })
+  .strict();
+export type PlatformPaymentResolved = z.infer<typeof platformPaymentResolvedSchema>;
 
 /** `GET /platform/companies/:id`. */
 export const platformCompanyDetailSchema = z
@@ -267,6 +287,9 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'PLAN_PRICE_SCHEDULED',
   // M15 (C18, D-123): the platform admin set or cleared a company's country.
   'PLATFORM_COMPANY_COUNTRY_SET',
+  // M16 (M15 ruling 36): an unapplied payment marked resolved; `details: { paymentId, invoiceId, note }`. The row IS
+  // the resolved state (payments are insert-only), read by the console and the Paystack reconciliation.
+  'PAYMENT_UNAPPLIED_RESOLVED',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

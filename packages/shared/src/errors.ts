@@ -314,6 +314,11 @@ export const ERROR_CODES = {
    * details: { current } (the row as the route answers it, with its current `version`). Reload and save again.
    */
   STALE_WRITE: 'STALE_WRITE',
+  /**
+   * M16 (M15 ruling 36): POST /platform/payments/:id/resolve on an unapplied payment already resolved (a
+   * `PAYMENT_UNAPPLIED_RESOLVED` platform audit row names it). HTTP 409; nothing is written. details: { paymentId }.
+   */
+  PAYMENT_ALREADY_RESOLVED: 'PAYMENT_ALREADY_RESOLVED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -467,5 +472,6 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   PAYMENT_IN_PROGRESS: [409],
   PAYMENT_METHOD_UNAVAILABLE: [422],
   STALE_WRITE: [409],
+  PAYMENT_ALREADY_RESOLVED: [409],
   // A code added to ERROR_CODES is added here too, at the end, in the same order.
 };
