@@ -69,7 +69,7 @@ ENV NODE_ENV=production \
 # runs chromium-headless-shell. fonts-noto-core covers Arabic for any text outside the bundled fonts.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssl ca-certificates fonts-noto-core \
- && npx -y playwright-core@1.61.0 install --with-deps --only-shell chromium \
+ && npx -y playwright-core@1.66.0 install --with-deps --only-shell chromium \
  && chmod -R a+rX /ms-playwright \
  && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/*
 
