@@ -773,6 +773,20 @@ operator inside the api container (`railway ssh`), after the routing and identit
 - **Trail without the identity.** `USER_ANONYMISED` (tenant audit) with no actor and `after: { name: <placeholder>,
   via: 'cli' }`, no old value; a second run is refused because that row exists.
 
+**In-app correction (M16 Task 5, audit-15 L25, ruling M16-h).** MANAGEMENT corrects ANOTHER user's email or phone
+through `PATCH /users/:id` (`users/users.service.ts:UsersService.update`, a `@ManualTenantTransaction` route). Threat: a
+manager, or a stolen manager session, points a colleague's sign-in at a mailbox it controls. Controls:
+- never one's own (403 `SELF_CHANGE`; the route asks for no password, so a stolen session cannot redirect its own account
+  and finish the takeover through forgot-password);
+- the old address is told (`email/templates.ts:emailChangedNoticeEmail`, naming the company, never the new address), the
+  new one gets a fresh verification link (`AuthService.prepareEmailChangeMail`), both sent only after the commit;
+- `emailVerifiedAt` clears, and every open reset and verification link of the user is spent;
+- throwaway domains are refused (`DISPOSABLE_EMAIL`), collisions are the plain `EMAIL_TAKEN` / `PHONE_TAKEN` whichever
+  company holds the contact, and `USER_UPDATED` names the field (`contactChanged`), never the value;
+- `companies.signupEmailKey` never changes (D-095).
+Tests: `apps/api/test/users.e2e-spec.ts` "contact correction (M16 Task 5)". Residual: the notice is the only signal to
+the old mailbox's owner, and the sends are not rate-limited (MANAGEMENT only, each change audited).
+
 **Residual risk.**
 - Earlier audit rows keep the names and addresses they recorded (`before`/`after`); rewriting them waits for counsel
   (audit-15 question 6). Free text typed by other users is not touched.
