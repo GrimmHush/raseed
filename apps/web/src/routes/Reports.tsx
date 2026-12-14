@@ -201,8 +201,11 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
         </div>
       </Card>
 
-      {/* C5 (D-118): why a valuation's value can differ by cents from the movements' values. */}
-      {id === ReportId.STOCK_VALUATION && <p className="text-sm text-ink-muted">{t('reports:valuationHelp')}</p>}
+      {/* C5 (D-118): why a valuation's value can differ by cents from the movements' values. Once the valuation is
+          shown with its own note (the same sentence, printed on its PDF too), the note says it: not twice. */}
+      {id === ReportId.STOCK_VALUATION && !(result?.id === ReportId.STOCK_VALUATION && result.notes?.length) && (
+        <p className="text-sm text-ink-muted">{t('reports:valuationHelp')}</p>
+      )}
       {!canAsk && <p className="text-ink-muted">{t('reports:noHomeProject')}</p>}
       {canAsk && !valid && <p role="status" className="text-ink-muted">{t('reports:invalidFilters')}</p>}
 

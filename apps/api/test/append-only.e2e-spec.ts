@@ -517,6 +517,48 @@ describe('movement value rules hold for every role (C4, D-120)', () => {
       expect(await stateOf(priced)).toEqual({ unitPrice: '800.0000', pricePending: false, voided: true });
     });
   });
+
+  // T3 minor (D-120): the rules bind the app role because it cannot switch them off. Each statement runs in a tenant
+  // transaction that is always rolled back: if one ever succeeded, the probe throws ROLLBACK_PROBE before the commit,
+  // so a regression fails this test without leaving raseed_test altered.
+  it.each([
+    ['ALTER TABLE ... DISABLE TRIGGER', `ALTER TABLE movements DISABLE TRIGGER movements_value_rules`],
+    ['ALTER TABLE ... DISABLE TRIGGER ALL', `ALTER TABLE movements DISABLE TRIGGER ALL`],
+    ['DROP TRIGGER', `DROP TRIGGER movements_value_rules ON movements`],
+    [
+      'CREATE OR REPLACE FUNCTION',
+      `CREATE OR REPLACE FUNCTION movements_value_rules() RETURNS trigger LANGUAGE plpgsql AS $fn$ BEGIN RETURN NEW; END $fn$`,
+    ],
+    ['DROP FUNCTION', `DROP FUNCTION movements_value_rules() CASCADE`],
+    ['SET session_replication_role = replica', `SET LOCAL session_replication_role = replica`],
+  ])('the app role cannot switch the rules off: %s is refused', async (_name, ddl) => {
+    const refusal = await pgRejection(
+      prisma.runInTenant(ctx(), async (db) => {
+        await db.$executeRawUnsafe(ddl);
+        throw new Error('ROLLBACK_PROBE: the statement succeeded as the app role');
+      }),
+    );
+    expect(refusal.code).toBe('42501');
+    const [trigger] = await admin.$queryRaw<{ enabled: string }[]>`
+      SELECT tgenabled::text AS enabled FROM pg_trigger WHERE tgname = 'movements_value_rules' AND tgrelid = 'public.movements'::regclass`;
+    expect(trigger).toEqual({ enabled: 'O' });
+    // Still enforced afterwards.
+    const id = await receipt({ ...PRICED, voided: true });
+    expect((await pgRejection(asApp(`UPDATE movements SET voided = false WHERE id = $1::uuid`, id))).code).toBe('P0001');
+  });
+
+  it('control: the same probe on the admin connection succeeds, is seen as ROLLBACK_PROBE, and is rolled back', async () => {
+    const refusal = await pgRejection(
+      admin.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`ALTER TABLE movements DISABLE TRIGGER movements_value_rules`);
+        throw new Error('ROLLBACK_PROBE: the statement succeeded as the admin role');
+      }),
+    );
+    expect(refusal).toMatchObject({ code: undefined, message: expect.stringContaining('ROLLBACK_PROBE') });
+    const [trigger] = await admin.$queryRaw<{ enabled: string }[]>`
+      SELECT tgenabled::text AS enabled FROM pg_trigger WHERE tgname = 'movements_value_rules' AND tgrelid = 'public.movements'::regclass`;
+    expect(trigger).toEqual({ enabled: 'O' });
+  });
 });
 
 /**

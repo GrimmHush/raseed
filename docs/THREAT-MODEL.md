@@ -529,10 +529,12 @@ public `GET /public/plans`.
 - Whoever holds the owner URL can rewrite or delete price rows (by design: the runbook cancels a scheduled rise that
   way, P-e). A cancelled row's notices lose their `planPriceId` (ON DELETE SET NULL).
 - The CLI runs on the operator's machine with the platform URL. A stolen platform URL can insert price rows directly,
-  bypassing the CLI's checks: a decrease applies at once, and a rise still needs each existing company's sent notice.
-  The row's `createdAt` is not the caller's: for every role but the table's owner, the `plan_prices_created_now`
-  trigger stamps it with the server's `now()` (M15 Task 3, D-117), so the stolen URL cannot back-date a row to skip
-  later companies' notice. The platform audit trail does not see a raw insert.
+  bypassing the CLI's checks: a decrease applies at once, and a rise still needs a sent notice for each company
+  created before its date.
+  The row's `createdAt` is not the caller's: for every role that is not a member of the table's owner role, the
+  `plan_prices_created_now` trigger stamps it with the server's `now()` (M15 Task 3, D-117), so the stolen URL cannot
+  back-date a row. (Since FR-I1 who gets a notice is judged on `effectiveFrom`, which the CLI refuses within 30 days
+  for a rise; a raw insert skips that check, as above.) The platform audit trail does not see a raw insert.
 - A notice with zero recipients counts as sent (P-g, owner to confirm).
 
 ---

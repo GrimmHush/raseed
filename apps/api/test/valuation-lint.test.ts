@@ -14,8 +14,15 @@ const API = path.join(REPO, 'apps/api');
 const SHARED = path.join(REPO, 'packages/shared');
 const FLOAT_BAN = /decimal\.js only in the valuation/;
 
+/** One ESLint per package root, shared by every case: each instance re-reads the config chain and the TS program. */
+const linters = new Map<string, ESLint>();
+
 async function messagesFor(cwd: string, file: string, code: string): Promise<string[]> {
-  const eslint = new ESLint({ cwd });
+  let eslint = linters.get(cwd);
+  if (!eslint) {
+    eslint = new ESLint({ cwd });
+    linters.set(cwd, eslint);
+  }
   const [result] = await eslint.lintText(code, { filePath: path.join(cwd, file) });
   return (result?.messages ?? []).filter((m) => m.ruleId === 'no-restricted-syntax').map((m) => m.message);
 }

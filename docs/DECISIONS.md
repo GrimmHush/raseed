@@ -348,7 +348,12 @@ answers 403 for a row that exists elsewhere and 404 for one that does not (an ex
   renders VALIDATION_FAILED (its http-errors branch keeps the status). The e2e contract flagged it once probed; it is
   recorded as `VALIDATION_FAILED: [400, 415, 422]`, not re-mapped (`http-security.e2e-spec.ts` pins it).
 - **C13 — no existence oracle.** For every tenant route whose path names a row, another company's id and a uuid
-  nobody holds must get the same `(status, code)`.
+  nobody holds must get the same `(status, code, details)`.
+- **The web reads error bodies leniently (FR-M5, final review).** `apps/web/src/api/client.ts` `apiFetch` does not
+  parse with `apiErrorSchema`: it reads `code`, `details` and `requestId` when present and falls back otherwise, and
+  `StaleWriteAlert` keys only on `code`. That is deliberate: an installed PWA can meet an older or newer API, and a
+  strict parse would turn a harmless added field into an error. The strict schema binds the API (the filter and the
+  e2e contract); in the web it holds only in the sense that nothing depends on a shape the schema forbids.
 
 **Tests.**
 - `apps/api/src/common/errors/error-http-status.test.ts` reads every DomainException throw site in `apps/api/src`
@@ -999,10 +1004,12 @@ instead of the prices of the period they prorate.
   the company (`effectiveForCompanyFrom`, which Task 9 dates notices with) is the first instant of the unbroken run,
   up to the charge date, in which it has priced that company (fix round 2): a lower row behind a rise that slid reaches
   the company with the rise, not on its own `effectiveFrom`.
-- **The server stamps `createdAt` (Task 3).** For any role that is not the table's owner (so the platform role, the
-  CLI's), a `BEFORE INSERT` trigger (`plan_prices_created_now`, migration `20261215130000_m15_movement_value_trigger`)
-  sets `createdAt` to `now()`, so a stolen platform URL cannot back-date a row to skip a company's notice; a
-  column-level grant was rejected because Prisma names `createdAt` in every insert.
+- **The server stamps `createdAt` (Task 3).** For any role that is not a member of the table's owner role (so the
+  platform role, the CLI's), a `BEFORE INSERT` trigger (`plan_prices_created_now`, migration
+  `20261215130000_m15_movement_value_trigger`) sets `createdAt` to `now()`, so a stolen platform URL cannot back-date a
+  row; a column-level grant was rejected because Prisma names `createdAt` in every insert. Since FR-I1 the notice
+  exemption is keyed on `effectiveFrom`, not `createdAt`, so `createdAt` no longer decides who is noticed; it stays a
+  true record of when the row was written.
 - **Honoured quotes (O5, A4).** Every quote stores the `plan_prices` row it used (`effect.priceId`; an upgrade also
   `fromPriceId`). `honourUntil(invoice)` is, for SUBSCRIPTION, the later of the period start it quoted and 7 days
   after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. The window is judged at

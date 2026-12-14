@@ -98,6 +98,15 @@ describe('Reports', () => {
     expect(await screen.findByText(/rounded to two decimal places on its own/)).toBeInTheDocument();
   });
 
+  it('the rounding sentence shows once: the server note replaces the help when the valuation carries it (T3 minor)', async () => {
+    const note = "Each value is rounded to two decimal places on its own, so a stock value can differ by a few hundredths from the sum of its movements' values.";
+    open('MANAGEMENT', null, {
+      [`/reports/STOCK_VALUATION?projectId=${P2}`]: reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation', notes: [note] })),
+    }, `/reports?report=STOCK_VALUATION&projectId=${P2}`);
+    await screen.findByRole('table', { name: /Stock valuation/ });
+    expect(screen.getAllByText(/rounded to two decimal places on its own/)).toHaveLength(1);
+  });
+
   it('stock on hand shows no rounding help', async () => {
     open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
     await screen.findByRole('table', { name: /Stock on hand/ });
