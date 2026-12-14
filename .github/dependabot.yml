@@ -6,7 +6,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
-    open-pull-requests-limit: 2
+    # Three groups (playwright, production, development): one open PR each, so none waits a month behind another.
+    open-pull-requests-limit: 3
     # Majors (zod 4, NestJS 11, i18next 26, ...) are gap 26's planned upgrades, not routine bumps: grouping
     # them with patches would keep the monthly PR red. Security updates are not affected by this ignore.
     # That covers playwright-core and @playwright/test too: their minors and patches DO come (M14, audit-10

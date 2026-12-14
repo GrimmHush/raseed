@@ -278,7 +278,9 @@ and "What is deferred" sections.
   `pnpm.onlyBuiltDependencies`; a new one that needs its script goes on that list only after
   this review. The PDF Chromium moves with `playwright-core`: bump it, the root
   `@playwright/test` and the `npx -y playwright-core@…` line in `apps/api/Dockerfile` together
-  (`apps/api/test/playwright-version.test.ts` fails otherwise).
+  (`apps/api/test/playwright-version.test.ts` fails otherwise). The node base image
+  (`ARG NODE_IMAGE` in both app Dockerfiles) is a manual bump: Dependabot may not follow an `ARG`,
+  so check its first monthly docker run (D-115).
 - **Business rules live in API services.** The UI may warn early, but the server decides.
 - **Days are company-zone calendar days** (D-024).
 - **Single active device per user:** an API login for a user ends that user's browser session.
