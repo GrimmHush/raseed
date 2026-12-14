@@ -3,6 +3,8 @@ import type { Response } from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, createdUserSchema, userChangeSchema, userListSchema, userSchema, type RoleValue } from '@raseed/shared';
 import { AuthService } from '../src/auth/auth.service';
+import { EmailRegistry } from '../src/email/email.registry';
+import { FakeEmailProvider } from '../src/email/fake.provider';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { raceOnCompanyLock } from './helpers/company-lock';
 import { forgeAccess } from './helpers/tenants';
@@ -496,5 +498,161 @@ describe('/users', () => {
     // The persisted half: without the company lock every request counts 2 and inserts.
     expect(await activeIn(projectId)).toBe(3);
     expect(await ctx.owner.user.count({ where: { companyId } })).toBe(3);
+  });
+
+  /**
+   * M16 Task 5 (audit-15 L25, Ruling M16-h): MANAGEMENT corrects another user's email or phone. The suite runs with
+   * EMAIL_PROVIDER=fake (test/setup-env.ts), so what was mailed is read from the fake.
+   */
+  describe('contact correction (M16 Task 5)', () => {
+    let fake: FakeEmailProvider;
+    let targetId: string;
+    const OLD = 'keeper@example.com';
+    const NEW = 'keeper.new@example.com';
+    const tokenIn = (text: string): string => {
+      const m = /\/verify-email\?token=([A-Za-z0-9_-]+)/.exec(text);
+      if (!m) throw new Error('no verification link');
+      return m[1]!;
+    };
+    const row = () => ctx.owner.user.findUniqueOrThrow({ where: { id: targetId } });
+
+    beforeEach(async () => {
+      const provider = app.get(EmailRegistry).provider();
+      if (!(provider instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+      fake = provider;
+      // English, so the mails below read in the user's own locale (the default is Arabic).
+      targetId = (await post('/users', newUser('keeper', { locale: 'en' })).expect(201)).body.user.id;
+      // As if the keeper had verified: the change must clear it.
+      await ctx.owner.user.update({ where: { id: targetId }, data: { emailVerifiedAt: new Date() } });
+      fake.sent.length = 0;
+    });
+
+    it('an email change clears emailVerifiedAt, mails a link to the new address that verifies it, and a notice to the old one', async () => {
+      const res = await patch(`/users/${targetId}`, { email: '  Keeper.New@Example.com ' }).expect(200);
+      expect(userChangeSchema.parse(res.body)).toEqual(res.body);
+      expect(res.body).toMatchObject({ user: { email: NEW }, reauthRequired: false });
+      expect((await row()).emailVerifiedAt).toBeNull();
+
+      expect(fake.sent.map((m) => m.to).sort()).toEqual([OLD, NEW].sort());
+      const link = fake.sent.find((m) => m.to === NEW)!;
+      expect(link.text).toContain('A manager of Company founder set this address');
+      const notice = fake.sent.find((m) => m.to === OLD)!;
+      expect(notice.text).toContain('Your sign-in email was changed by a manager of Company founder.');
+      // Privacy: the old mailbox may no longer be the user's, so the notice never carries the new address.
+      expect(`${notice.subject}${notice.text}${notice.html}`).not.toContain('keeper.new');
+
+      const verified = await http().post('/auth/verify-email').send({ token: tokenIn(link.text) }).expect(200);
+      expect(verified.body).toEqual({ verified: true, trialRestored: false });
+      expect((await row()).emailVerifiedAt).not.toBeNull();
+    });
+
+    it('spends the reset links that went to the old mailbox', async () => {
+      await ctx.owner.passwordResetToken.create({
+        data: { companyId, userId: targetId, tokenHash: 'a'.repeat(64), expiresAt: new Date(Date.now() + 600_000) },
+      });
+      await patch(`/users/${targetId}`, { email: NEW }).expect(200);
+      expect(await ctx.owner.passwordResetToken.count({ where: { userId: targetId, usedAt: null } })).toBe(0);
+    });
+
+    it('the same email again is no change: still verified, nothing mailed, nothing audited', async () => {
+      await patch(`/users/${targetId}`, { email: OLD.toUpperCase() }).expect(200);
+      expect((await row()).emailVerifiedAt).not.toBeNull();
+      expect(fake.sent).toHaveLength(0);
+      expect(await audits('USER_UPDATED')).toHaveLength(0);
+    });
+
+    it('an email taken in another company, or in this one, is the same plain EMAIL_TAKEN; nothing changes or is mailed', async () => {
+      await signup('other');
+      fake.sent.length = 0;
+      for (const email of ['other@example.com', founderEmail]) {
+        const res = await patch(`/users/${targetId}`, { email, name: 'Renamed' }).expect(409);
+        expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
+      }
+      // The whole change rolled back: the rename that preceded the email in the same request included.
+      expect(await row()).toMatchObject({ email: OLD, name: 'User keeper' });
+      expect((await row()).emailVerifiedAt).not.toBeNull();
+      expect(fake.sent).toHaveLength(0);
+      expect(await audits('USER_UPDATED')).toHaveLength(0);
+    });
+
+    it('a phone taken after the email changed in the same request rolls the email back too, and mails nothing (sent after the commit)', async () => {
+      const other = await signup('other');
+      await ctx.owner.user.update({ where: { id: other.userId }, data: { phone: '+254700000001' } });
+      fake.sent.length = 0;
+      const res = await patch(`/users/${targetId}`, { email: NEW, phone: '+254700000001' }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.PHONE_TAKEN);
+      expect(await row()).toMatchObject({ email: OLD, phone: null });
+      expect((await row()).emailVerifiedAt).not.toBeNull();
+      expect(await ctx.owner.emailVerificationToken.count({ where: { userId: targetId } })).toBe(0);
+      expect(fake.sent).toHaveLength(0);
+    });
+
+    it('a throwaway domain is DISPOSABLE_EMAIL, as at signup', async () => {
+      const res = await patch(`/users/${targetId}`, { email: 'x@mailinator.com' }).expect(400);
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.DISPOSABLE_EMAIL });
+      expect((await row()).email).toBe(OLD);
+      expect(fake.sent).toHaveLength(0);
+    });
+
+    it('a phone is normalised as at creation, keeps the email verified, and one taken in another company is PHONE_TAKEN', async () => {
+      const res = await patch(`/users/${targetId}`, { phone: '00254 712 345 678' }).expect(200);
+      expect(res.body.user.phone).toBe('+254712345678');
+      expect((await row()).emailVerifiedAt).not.toBeNull();
+      expect(fake.sent).toHaveLength(0);
+
+      const other = await signup('other');
+      await ctx.owner.user.update({ where: { id: other.userId }, data: { phone: '+254700000001' } });
+      const taken = await patch(`/users/${targetId}`, { phone: '+254700000001' }).expect(409);
+      expect(taken.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PHONE_TAKEN });
+      expect((await row()).phone).toBe('+254712345678');
+    });
+
+    it('audits USER_UPDATED with the contact field names only, never an address or a number', async () => {
+      await patch(`/users/${targetId}`, { email: NEW, phone: '+254712345678', name: 'Keeper Two' }).expect(200);
+      const rows = await audits('USER_UPDATED');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        actorId: founderId,
+        entityId: targetId,
+        before: { name: 'User keeper' },
+        after: { name: 'Keeper Two', contactChanged: ['email', 'phone'] },
+      });
+      const serialised = JSON.stringify(rows);
+      for (const value of ['keeper@', 'keeper.new@', '712345678']) expect(serialised).not.toContain(value);
+
+      // A contact-only change still writes its row, with no before.
+      await patch(`/users/${targetId}`, { phone: '+254712345679' }).expect(200);
+      const last = (await audits('USER_UPDATED')).find((r) => r.id !== rows[0]!.id)!;
+      expect(last.before).toBeNull();
+      expect(last.after).toEqual({ contactChanged: ['phone'] });
+    });
+
+    it('a non-MANAGEMENT caller is refused 403 and nothing changes', async () => {
+      const t = await userToken('STORES_MANAGER', projectId);
+      const res = await patch(`/users/${targetId}`, { email: NEW, phone: '+254712345678' }, t).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
+      expect(await row()).toMatchObject({ email: OLD, phone: null });
+      expect(fake.sent).toHaveLength(0);
+    });
+
+    it('a manager may not change their own email or phone (SELF_CHANGE), even with the id re-cased', async () => {
+      await userToken('MANAGEMENT', projectId);
+      for (const body of [{ email: NEW }, { phone: '+254712345678' }]) {
+        const res = await patch(`/users/${founderId.toUpperCase()}`, body).expect(403);
+        expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } });
+      }
+      // The own name is still the founder's to change, as before.
+      await patch(`/users/${founderId}`, { name: 'Founder Renamed' }).expect(200);
+      expect(await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).toMatchObject({ email: founderEmail, phone: null });
+    });
+
+    it("another manager changing the signup owner's email leaves companies.signupEmailKey unchanged (D-095)", async () => {
+      const before = await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId }, select: { signupEmailKey: true } });
+      expect(before.signupEmailKey).toBe(founderEmail);
+      const second = await userToken('MANAGEMENT', projectId);
+      await patch(`/users/${founderId}`, { email: 'owner.fixed@example.com' }, second).expect(200);
+      expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).email).toBe('owner.fixed@example.com');
+      expect(await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId }, select: { signupEmailKey: true } })).toEqual(before);
+    });
   });
 });

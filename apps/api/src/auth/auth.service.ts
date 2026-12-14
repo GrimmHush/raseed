@@ -37,7 +37,14 @@ import { isDisposableEmail } from './disposable-email';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
-import { accountLockedEmail, passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES, verifyEmailEmail } from '../email/templates';
+import {
+  accountLockedEmail,
+  emailChangedNoticeEmail,
+  passwordChangedEmail,
+  passwordResetEmail,
+  RESET_LINK_MINUTES,
+  verifyEmailEmail,
+} from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
@@ -1195,6 +1202,56 @@ export class AuthService implements OnModuleDestroy {
       requestId: context.requestId,
       ip: context.ip,
     });
+  }
+
+  /**
+   * M16 Task 5 (Ruling M16-h): a manager changed `target`'s email from `oldEmail` to `email` (UsersService.update).
+   * Runs in the CALLER's tenant transaction (`db`): every unspent verification link of the user is spent (it named
+   * the old address, which verifyEmail already refuses), and, when a provider is configured and the user is active (a
+   * link is refused for an inactive one), a new link is bound to the new address, as resendVerification binds one.
+   *
+   * Returns what to send once that transaction has COMMITTED, never before (a rolled-back change must mail nothing),
+   * or null when there is nothing to send. The sends are this class's (`deliver`, D-090): the link to the new address
+   * (`verifyEmailEmail` with `changedBy`), and a notice to the old one when there was one, which names the company
+   * but never the new address. Not rate-limited: only MANAGEMENT reaches it, and every call is audited.
+   */
+  async prepareEmailChangeMail(
+    db: TenantContext['db'],
+    target: { id: string; companyId: string; locale: string; active: boolean; email: string; oldEmail: string | null },
+  ): Promise<((meta: AuthRequestMeta) => void) | null> {
+    const now = this.clock.now();
+    await db.emailVerificationToken.updateMany({ where: { userId: target.id, usedAt: null }, data: { usedAt: now } });
+    const provider = this.email.provider();
+    if (!provider) {
+      this.logger.warn(`email change for user ${target.id}: EMAIL_PROVIDER is unset; no email sent`);
+      return null;
+    }
+    let token: string | null = null;
+    if (target.active) {
+      token = randomBytes(RESET_TOKEN_BYTES).toString('base64url');
+      await db.emailVerificationToken.create({
+        data: {
+          companyId: target.companyId,
+          userId: target.id,
+          tokenHash: sha256Hex(token),
+          email: target.email,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
+        },
+      });
+    }
+    if (token === null && target.oldEmail === null) return null;
+    const { name: companyName } = await db.company.findUniqueOrThrow({ where: { id: target.companyId }, select: { name: true } });
+    return (meta) => {
+      if (token !== null) {
+        const content = verifyEmailEmail(target.locale, this.verifyLink(token), { companyName });
+        this.deliver(provider, { to: target.email, ...content }, 'email verification', target.id, meta);
+      }
+      if (target.oldEmail !== null) {
+        const notice = emailChangedNoticeEmail(target.locale, companyName);
+        this.deliver(provider, { to: target.oldEmail, ...notice }, 'email changed notice', target.id, meta);
+      }
+    };
   }
 
   /** The web page that posts the token to POST /auth/verify-email. The link is the secret: never log it. */

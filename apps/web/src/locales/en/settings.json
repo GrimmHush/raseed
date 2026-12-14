@@ -63,6 +63,9 @@
     "editRole": "Role of {{name}}",
     "editProject": "Project of {{name}}",
     "editHint": "Changing a role or project signs the user out. They must log in again.",
+    "editEmail": "Email of {{name}}",
+    "editPhone": "Phone of {{name}}",
+    "editContactHint": "Changing the email sends a verification link to the new address and a notice to the old one.",
     "reauthNotice": "{{name}} has been signed out and must log in again.",
     "roles": {
       "STOREKEEPER": "Storekeeper",

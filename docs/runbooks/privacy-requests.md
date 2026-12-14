@@ -68,8 +68,13 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
 
 ## Correction
 
-- Name, role, project, language and active: the company's managers do it in Users. Email and phone: M16 Task 5 (until
-  it ships, a wrong address is corrected by the owner in SQL, recorded in the log).
+- Name, role, project, language and active: the company's managers do it in Users.
+- Email and phone (M16 Task 5, Ruling M16-h): a manager corrects ANOTHER user's in the same Users edit form. An email
+  change clears the verification, mails a fresh link to the new address and a notice to the old one, and spends any
+  open password-reset link; the audit row `USER_UPDATED` names the field (`contactChanged`), never the value.
+  `companies.signupEmailKey` never changes (D-095). A manager cannot change their OWN email or phone there (403
+  SELF_CHANGE: the route asks for no password): another manager of the company does it, or, for a company with one
+  manager, the owner in SQL after the identity check, recorded in the log.
 - A platform admin's own details: `docs/runbooks/platform-mfa.md` and the admin CLIs.
 
 ## Erasure: anonymise one user
