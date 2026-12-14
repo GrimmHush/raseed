@@ -7,6 +7,73 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-122 — Scheduled work is an API job route the backup cron calls; the ledger reconciliation alerts, never fixes (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O2; controller rulings C7, C17; advisor addition A1; Ruling P-c). Built on
+`m15-checklists-11-14` (Task 6). Audit-11 Task 1 (headline 1); audit-13 Task 3, option (b).
+
+**Context.** Nothing compared `item_balances` with the ledger (audit-11 headline 1): `ValuationService.recomputeOne`
+rewrites a balance on every write, so a bug or a hand edit between writes stayed invisible. The owner ruled the check
+runs in the existing 6-hourly `backup` cron, with alerts through Sentry and Better Stack (O2). That cron is the ops
+image (`postgres:16-alpine`, no Node) as `raseed_backup` (SELECT only), so the TypeScript engine cannot run there, and
+the Paystack key and the email sender (Tasks 8 and 9) live in the API (C17).
+
+**Decision.**
+- **Route.** `POST /jobs/:job`, `job` in `JOB_NAMES` (`packages/shared/src/schemas/jobs.ts`: `ledger-reconcile`,
+  `paystack-reconcile`, `billing-sweep`); body `jobRunBodySchema` `{ cursor?: string <= 200 }` (strict); answer
+  `jobRunResultSchema` `{ job, processed, findings, nextCursor }`. A job named but not registered is 404 (Task 8 and
+  Task 9 register theirs). `@Public()` to the tenant guard, `@SkipThrottle(SKIP_TENANT_THROTTLERS)`, no tenant
+  transaction (the payment webhook's pattern); role-matrix realm `public` ("job realm: bearer JOBS_TOKEN, no tenant
+  session").
+- **Token (A1).** `JobsTokenGuard`: `JOBS_TOKEN` unset → 404 `NOT_FOUND` (no boot guard: the release step sets it); a
+  missing or wrong bearer → 401 `UNAUTHENTICATED`, compared with `timingSafeEqual` over SHA-256 digests (equal-length
+  buffers). `JOBS_TOKEN` is optional in `config/env.ts`, 32+ characters when set.
+- **Paging, stateless.** Each call: the runner's `prepare`, then `runGlobal` on the call with no cursor, then up to 25
+  companies after the cursor (`PlatformDirectoryService.listCompanyIdsAfter`, cross-tenant call 23 of 23, ids only,
+  keyset by id), stopping early once 20 s have passed; `nextCursor` is the last company passed, or null when none
+  remain. Each company runs in `runInTenant(systemTenantContext(companyId, requestId), ..., { timeoutMs: 60_000 })`.
+  `JOBS_SKIP_COMPANY_IDS` (comma-separated uuids, P-c: the synthetic tenant) are passed over, still moving the cursor.
+  Nothing survives between calls. A company whose run throws is logged, reported (`getErrorReporter`), counted as one
+  finding, and the call goes on, so one broken company cannot stop every later one from being checked on every run.
+- **Ledger reconcile (C7).** `LedgerReconcileJob`: keys = the distinct `(projectId, itemId)` of the company's movements
+  UNION its `item_balances` rows; read in batches of whole items (~500 ledgers) with `ValuationService.readLedgers`, and
+  replayed with `replay(toEngine(rows))`, never `recompute`. The pure `compareLedger` checks a missing or orphan balance
+  row, its `qty`, `avgCost` and `value`; each LIVE row's `unitCost` and `totalValue` (exactly the rows the replay
+  values: a voided row, a cancelled VOID pair and a row voided by an import undo, `CorrectionsService.voidImported`,
+  keep history the write path never rewrites either); and D-018's copies: each live TRANSFER_IN's `sourceUnitCost` and
+  each line's `TransferLine.unitCost` against its live TRANSFER_OUT's replayed unit cost (a cancelled line, whose OUT is
+  voided, is not checked). Numbers are compared as decimals, not strings.
+- **Concurrent writes.** The scan takes no lock, so a write committing between two of its reads could look like drift.
+  Every item with a finding is re-checked at the end of the company's transaction under `lockLedgers` (the item rows
+  every writer takes); only what that read still finds is reported. Clean items take no lock.
+- **Alerts only.** Per confirmed mismatch: one log line `reconcile mismatch company=... project=... item=... field=...`
+  (plus `movement=`/`transferLine=` when the field is a row's) and `getErrorReporter().report(new
+  LedgerMismatchError(...), { companyId })`. Never a write.
+- **Cron.** `docker/ops/backup.sh` `run_jobs`, after `heartbeat ""` and `say "done"`, as `run_jobs || true` then
+  `exit 0`: `ledger-reconcile` every run, `paystack-reconcile` only when `${JOBS_HOUR_UTC:-$(date -u +%H)}` is `00`,
+  `billing-sweep` every run; every page while `nextCursor` is non-null (at most 200 calls a job; `curl -fsS
+  --max-time 120`, the bearer on stdin). `RECONCILE_HEARTBEAT_URL` gets a success ping when every call succeeded and both
+  reconciliations found nothing, `/fail` otherwise or when `JOBS_URL`/`JOBS_TOKEN` is unset. A failed backup exits
+  through its trap first, so its run has no jobs.
+- **Public edge.** `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with 404 before `/api/*` is proxied; the
+  cron calls `http://api.railway.internal:3000` directly.
+
+**Consequences.**
+- Tests: `jobs/ledger-reconcile.test.ts` (clean; drifted qty, value, avgCost; missing and orphan balance; stale
+  `unitCost`/`totalValue`; stale `sourceUnitCost`; stale `TransferLine.unitCost`; voided rows skipped; numeric
+  comparison); `apps/api/test/jobs.e2e-spec.ts` (404 unset, 401 same and different length, validation, a seeded clean
+  ledger through every movement writer reports 0, an owner-corrupted balance reported and left as it was, three kinds
+  of drift named, paging and the skip list, no tenant charged); `config/env.test.ts`; `scripts/ops-job-test.sh` step 8
+  (Review Focus 2). Mutation-checked: comparing every stored row instead of the replay's live rows fails the clean
+  ledger (unit and e2e).
+- Until Tasks 8 and 9 register `paystack-reconcile` and `billing-sweep`, those calls answer 404 and the reconcile
+  heartbeat reports `/fail`; nothing ships before the milestone does.
+- Release items: set `JOBS_TOKEN` on `api` and `backup`, `JOBS_URL` and `RECONCILE_HEARTBEAT_URL` on `backup`,
+  `JOBS_SKIP_COMPANY_IDS` on `api`; create the `reconcile` heartbeat (`docs/runbooks/monitoring.md`).
+- A drifted ledger alerts every run until someone fixes its cause; the next movement on it rewrites the balance from
+  the replay (C7: no automatic fix).
+
 ## D-121 — Import undo: VOIDs for the ledger kinds, deletes for the catalog kinds, all or nothing within 7 days (M15)
 
 **Date:** 2026-12-14

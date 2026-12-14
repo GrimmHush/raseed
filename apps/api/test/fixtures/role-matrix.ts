@@ -131,6 +131,9 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /imports/:id/issues.xlsx': tenant([SM]),
   'GET /imports/templates/:kind.xlsx': tenant([SM]),
 
+  // job realm: bearer JOBS_TOKEN, no tenant session (M15 Task 6, C17, A1, D-122). The backup cron's scheduled work.
+  'POST /jobs/:job': { realm: 'public' },
+
   // Item card: every role, scope and the consolidated view in the service.
   'GET /items/:itemId/card': tenant('ANY'),
   'GET /items/:itemId/card.pdf': tenant('ANY'),

@@ -19,6 +19,14 @@
 :{$PORT:8080} {
 	encode zstd gzip
 
+	# The scheduled-job route (M15, D-122) is for the backup cron over Railway's private network only: it is never
+	# served through this public service. A plain 404, matched before /api/* is proxied (Caddy path matching is
+	# case-insensitive, as Express's routing is). Defence in depth: the route also needs the bearer JOBS_TOKEN.
+	@jobs path /api/jobs /api/jobs/*
+	handle @jobs {
+		respond 404
+	}
+
 	# /api/foo -> the API's /foo. Errors pass through as the API's JSON, never the SPA shell.
 	handle_path /api/* {
 		reverse_proxy {$API_UPSTREAM}

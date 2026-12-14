@@ -23,7 +23,12 @@
 #      TENANT_MODELS; PROTECTED_DB_HOST and a non-UUID company id are refused;
 #   7. synthetic.sh against a stub API that validates the login body like loginSchema (a missing deviceId
 #      is a 422): 200s exit 0, a 500 or a bad login exits 1 and pings /fail, and the password and token
-#      never appear in its output.
+#      never appear in its output;
+#   8. backup.sh's scheduled jobs (M15 Task 6, D-122) against a stub job route: a good run calls every page of each
+#      job (paystack-reconcile only at 00 UTC) and pings the reconcile heartbeat; findings, an API that is down or
+#      answers non-JSON, a wrong token, and an unset JOBS_TOKEN (Review Focus 2) each ping <reconcile>/fail while the
+#      backup object is written, its heartbeat is OK and the script exits 0; a failed backup runs no job; the jobs
+#      token never appears in the output.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -93,7 +98,8 @@ docker run --rm "$IMAGE" sh -c 'pg_dump --version; age --version; rclone version
 STUB_IDENTIFIER="synthetic-$(rand 3)@example.test"
 STUB_PASSWORD="pw-$(rand 12)"
 STUB_TOKEN="tok-$(rand 16)"
-export STUB_IDENTIFIER STUB_PASSWORD STUB_TOKEN
+STUB_JOBS_TOKEN="jobs-$(rand 20)"
+export STUB_IDENTIFIER STUB_PASSWORD STUB_TOKEN STUB_JOBS_TOKEN
 case "${OSTYPE:-}" in msys* | cygwin*) bind=127.0.0.1 ;; *) bind=0.0.0.0 ;; esac
 node scripts/lib/ops-stub.mjs "$(winpath "$REQLOG")" "$(winpath "$WORK/stub.port")" "$bind" &
 stub_pid=$!
@@ -348,6 +354,88 @@ for c in "down syn-down" "dashfail syn-dash" "ok syn-badpw wrong-password-$(rand
   pass "$hb: exit 1, /fail pinged, no secret printed ($(grep -m1 -v -e FAILED -e "^synthetic: [a-z]* 2" "$WORK/$hb.out"))"
 done
 
+# ---- 8. backup.sh's scheduled jobs (D-122) ----
+step "backup.sh scheduled jobs against a stub job route"
+mkdir -p "$WORK/bucket-jobs"
+chmod 0777 "$WORK/bucket-jobs"
+# run_jobs_backup <name> <jobs mode> <hour> [extra docker args...]: a real backup into bucket-jobs, then the jobs
+# against $stub/jobs-<mode>, with the backup heartbeat /hb/<name>-backup and the reconcile heartbeat /hb/<name>-rec.
+run_jobs_backup() {
+  local name=$1 mode=$2 hour=$3
+  shift 3
+  BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-$mode" \
+    JOBS_TOKEN=$STUB_JOBS_TOKEN RECONCILE_HEARTBEAT_URL="$stub/hb/$name-rec" JOBS_HOUR_UTC=$hour \
+    run_backup "$WORK/bucket-jobs" "$name-backup" 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+    -e JOBS_TOKEN -e RECONCILE_HEARTBEAT_URL -e JOBS_HOUR_UTC "$@" >"$WORK/$name.out" 2>&1
+}
+no_jobs_token() { ! grep -qF "$STUB_JOBS_TOKEN" "$1" || fail "backup.sh printed the jobs token ($1)"; }
+# backup_ok <name>: exit 0 (checked by the caller), the object written and the BACKUP heartbeat OK, never /fail.
+backup_ok() {
+  [ -s "$WORK/bucket-jobs/prod/daily/2026-12-03.dump.age" ] || fail "$1: no daily object"
+  hit "GET /hb/$1-backup" || fail "$1: the backup heartbeat was not pinged"
+  ! hit "GET /hb/$1-backup/fail" || fail "$1: the jobs failed the BACKUP heartbeat"
+  no_jobs_token "$WORK/$1.out"
+}
+
+run_jobs_backup jobs-ok ok 00 || { cat "$WORK/jobs-ok.out" >&2; fail "backup.sh with good jobs exited non-zero"; }
+sed 's/^/      /' "$WORK/jobs-ok.out"
+backup_ok jobs-ok
+for r in "JOB ok ledger-reconcile -" "JOB ok ledger-reconcile page-2" "JOB ok paystack-reconcile -" "JOB ok billing-sweep -" "GET /hb/jobs-ok-rec"; do
+  hit "$r" || fail "the good run did not make: $r"
+done
+! hit "GET /hb/jobs-ok-rec/fail" || fail "the good run pinged the reconcile /fail"
+pass "good run (00 UTC): both ledger-reconcile pages, paystack-reconcile, billing-sweep; reconcile heartbeat OK; exit 0"
+
+run_jobs_backup jobs-day ok 07 || { cat "$WORK/jobs-day.out" >&2; fail "backup.sh at 07 UTC exited non-zero"; }
+backup_ok jobs-day
+[ "$(grep -cxF "JOB ok paystack-reconcile -" "$REQLOG")" = 1 ] || fail "paystack-reconcile ran outside the 00 UTC run"
+[ "$(grep -cxF "JOB ok billing-sweep -" "$REQLOG")" = 2 ] || fail "billing-sweep did not run on the 07 UTC run"
+hit "GET /hb/jobs-day-rec" || fail "the 07 UTC run did not ping the reconcile heartbeat"
+pass "at 07 UTC paystack-reconcile is not called; the rest run and the reconcile heartbeat is OK"
+
+for c in "jobs-findings findings" "jobs-down down" "jobs-notjson notjson"; do
+  read -r name mode <<<"$c"
+  run_jobs_backup "$name" "$mode" 00 || { cat "$WORK/$name.out" >&2; fail "$name: backup.sh exited non-zero"; }
+  backup_ok "$name"
+  hit "GET /hb/$name-rec/fail" || { cat "$WORK/$name.out" >&2; fail "$name: the reconcile heartbeat did not get /fail"; }
+  ! hit "GET /hb/$name-rec" || fail "$name: the reconcile heartbeat got a success ping"
+  pass "$name: backup heartbeat OK, reconcile /fail, exit 0 ($(grep -m1 '^jobs: ' "$WORK/$name.out"))"
+done
+
+# Review Focus 2: the API refuses the token (here a wrong one; an unset JOBS_TOKEN on the API is a 404, refused alike),
+# and the cron's own JOBS_TOKEN unset.
+BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-ok" \
+  JOBS_TOKEN="wrong-$(rand 8)" RECONCILE_HEARTBEAT_URL="$stub/hb/jobs-badtoken-rec" \
+  run_backup "$WORK/bucket-jobs" jobs-badtoken-backup 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+  -e JOBS_TOKEN -e RECONCILE_HEARTBEAT_URL >"$WORK/jobs-badtoken.out" 2>&1 || { cat "$WORK/jobs-badtoken.out" >&2; fail "wrong token: exit non-zero"; }
+backup_ok jobs-badtoken
+hit "GET /hb/jobs-badtoken-rec/fail" || fail "a refused token did not ping the reconcile /fail"
+pass "a token the API refuses (401): backup heartbeat OK, reconcile /fail, exit 0"
+
+before=$(grep -c '^JOB ' "$REQLOG" || true)
+BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-ok" \
+  RECONCILE_HEARTBEAT_URL="$stub/hb/jobs-notoken-rec" \
+  run_backup "$WORK/bucket-jobs" jobs-notoken-backup 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+  -e RECONCILE_HEARTBEAT_URL >"$WORK/jobs-notoken.out" 2>&1 || { cat "$WORK/jobs-notoken.out" >&2; fail "unset JOBS_TOKEN: exit non-zero"; }
+backup_ok jobs-notoken
+hit "GET /hb/jobs-notoken-rec/fail" || fail "an unset JOBS_TOKEN did not ping the reconcile /fail"
+[ "$(grep -c '^JOB ' "$REQLOG" || true)" = "$before" ] || fail "jobs were called without a token"
+grep -q 'JOBS_TOKEN is not set' "$WORK/jobs-notoken.out" || fail "the unset JOBS_TOKEN is not named in the output"
+pass "unset JOBS_TOKEN (Review Focus 2): no job call, backup heartbeat OK, reconcile /fail, exit 0"
+
+before=$(grep -c '^JOB ' "$REQLOG" || true)
+if BACKUP_DATABASE_URL=$(backup_url "wrong-$(rand 4)") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-ok" \
+  JOBS_TOKEN=$STUB_JOBS_TOKEN RECONCILE_HEARTBEAT_URL="$stub/hb/jobs-badbackup-rec" \
+  run_backup "$WORK/bucket-bad" jobs-badbackup-backup 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+  -e JOBS_TOKEN -e RECONCILE_HEARTBEAT_URL >"$WORK/jobs-badbackup.out" 2>&1; then
+  fail "a failed backup exited 0"
+fi
+hit "GET /hb/jobs-badbackup-backup/fail" || fail "a failed backup did not ping its own /fail"
+[ "$(grep -c '^JOB ' "$REQLOG" || true)" = "$before" ] || fail "a failed backup still ran the jobs"
+! grep -q "^GET /hb/jobs-badbackup-rec" "$REQLOG" || fail "a failed backup pinged the reconcile heartbeat"
+no_jobs_token "$WORK/jobs-badbackup.out"
+pass "a failed backup exits non-zero through its trap and runs no job"
+
 # ---- teardown, checked ----
 step "teardown: drop raseed_backup from $src_db"
 drop_backup_role
@@ -356,4 +444,4 @@ rls "$src_url" >"$WORK/rls.after"
 diff -u "$WORK/rls.before" "$WORK/rls.after" >&2 || fail "$src_db's RLS flags, policies or grants changed"
 pass "raseed_backup dropped; $src_db's flags, policies and grants are as they were"
 
-step "PASS: ops image (backup, restore, extraction, synthetic)"
+step "PASS: ops image (backup, restore, extraction, synthetic, scheduled jobs)"

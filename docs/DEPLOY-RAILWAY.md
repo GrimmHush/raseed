@@ -260,6 +260,16 @@ offsite backup and the 15-minute synthetic login check. Their settings, variable
 `raseed_backup` role and the Better Stack heartbeats are in `docs/runbooks/monitoring.md`. They are
 created only with the owner's go and are not needed for the app to run.
 
+**Scheduled jobs (M15, C17, D-122).** After each successful backup, the `backup` service also calls the API's
+`POST /jobs/<job>` over the private network (`http://api.railway.internal:3000`, no `/api` prefix; the web
+service's Caddy answers 404 to `/api/jobs/*`, so the route is never reachable from the public domain). It runs
+`ledger-reconcile` every run, `paystack-reconcile` on the 00 UTC run, and `billing-sweep` every run. Set the same
+random `JOBS_TOKEN` (`openssl rand -hex 32`) on the `api` service and on the `backup` service, `JOBS_URL` on the
+`backup` service, and `JOBS_SKIP_COMPANY_IDS` (the synthetic tenant's company id) on the `api` service. The jobs'
+result goes to their own heartbeat (`RECONCILE_HEARTBEAT_URL`) and never fails the backup's; until `JOBS_TOKEN`
+is set the route answers 404 and the reconcile heartbeat reports `/fail`. Variables and the alert response are in
+`docs/runbooks/monitoring.md` ("Scheduled jobs").
+
 The image is Caddy running as a non-root user with `apps/web/Caddyfile`: the PWA from `/srv`, `/api/*`
 to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`, `registerSW.js` and
 `manifest.webmanifest` (so a new release is picked up), and a year's `immutable` on `/assets/*`

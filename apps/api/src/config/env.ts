@@ -242,6 +242,22 @@ const envSchema = z
      * development never call out. Resolved to one of the two by the transform at the end of this schema.
      */
     BREACHED_PASSWORD_CHECK: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['hibp', 'off']).optional()),
+
+    /**
+     * M15 (C17, A1, D-122): the bearer secret of `POST /jobs/:job`, which the `backup` cron calls over Railway's
+     * private network. Unset (or empty): the route answers 404, as if absent. No boot guard: the release step sets it.
+     * Never logged or echoed.
+     */
+    JOBS_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(32, 'JOBS_TOKEN must be at least 32 characters').optional()),
+    /**
+     * M15 (Ruling P-c): companies every job skips, comma-separated uuids (the synthetic monitoring tenant). Unset or
+     * empty: none.
+     */
+    JOBS_SKIP_COMPANY_IDS: z
+      .string()
+      .optional()
+      .transform((v) => (v ?? '').split(',').map((id) => id.trim().toLowerCase()).filter(Boolean))
+      .refine((ids) => ids.every((id) => z.string().uuid().safeParse(id).success), 'must be comma-separated uuids'),
   })
   .refine((v) => v.JWT_ACCESS_SECRET !== v.JWT_REFRESH_SECRET, {
     message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ',

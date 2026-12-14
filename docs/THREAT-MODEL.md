@@ -508,3 +508,69 @@ public `GET /public/plans`.
   trigger stamps it with the server's `now()` (M15 Task 3, D-117), so the stolen URL cannot back-date a row to skip
   later companies' notice. The platform audit trail does not see a raw insert.
 - A notice with zero recipients counts as sent (P-g, owner to confirm).
+
+---
+
+## 9. Scheduled jobs (the job route)
+
+Added in M15 Task 6 (O2, C17, A1, D-122).
+
+**Assets.** `JOBS_TOKEN` (the job realm's only credential); every company's ledger, read company by company; the
+integrity alerts themselves (a reconciliation that is silenced or faked hides drift).
+
+**Entry points.** `POST /jobs/:job` (`jobs/jobs.controller.ts:JobsController`), called by the `backup` cron service
+(`docker/ops/backup.sh` `run_jobs`) over Railway's private network at `http://api.railway.internal:3000`. The public
+web service never forwards it: `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with a plain 404 before
+`/api/*` is proxied (checked against Caddy 2.11.9 in M15 Task 6, case and `..` variants included). The API has no
+public domain of its own (`docs/DEPLOY-RAILWAY.md`). No outbound call is made by this route in Task 6 (Task 8's
+`paystack-reconcile` adds one and updates this section).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | Anyone who reaches the route runs jobs, or a tenant session is accepted in place of the token. |
+| I | The token leaks through a log line, an error body, the cron's output or a process listing. |
+| I | A timing difference reveals the token's length or a prefix. |
+| E | A job reads or writes outside the company it is running, or under a role with more reach than the app's. |
+| T | A reconciliation "repairs" a ledger and destroys the evidence of what went wrong. |
+| D | The route is called in a loop, or one company's run holds a connection or locks for too long. |
+| R | A finding cannot be traced to the company and ledger it is about. |
+
+**Controls.**
+- **The token, and nothing else.** `jobs/jobs-token.guard.ts:JobsTokenGuard`: `JOBS_TOKEN` unset → 404 `NOT_FOUND`
+  (the route looks absent; no boot guard, A1); a missing, malformed or wrong `Authorization: Bearer` → 401
+  `UNAUTHENTICATED`, before the job name or body is parsed. The route is `@Public()` to the tenant guard, so a tenant
+  access token is just a wrong token (`apps/api/test/jobs.e2e-spec.ts` "unset JOBS_TOKEN → 404", "wrong token → 401,
+  same length and different length", "a tenant request is never charged / no tenant session needed").
+- **Timing.** `crypto.timingSafeEqual` over the SHA-256 digests of the sent and the expected token: equal-length
+  buffers whatever is sent, so a refusal's time depends on neither the length nor the content.
+- **No secret in a log.** The guard puts nothing from the header in the exception; the request log never carries
+  headers (`common/logging/pino-options.ts`, whitelist plus `redact`); the e2e test asserts neither the token nor a
+  wrong one is in the captured log. `backup.sh` hands the token to curl on stdin (`-H @-`), so it is not in a process
+  listing, turns xtrace off around the jobs, and `scripts/ops-job-test.sh` step 8 asserts the token is never in the
+  script's output.
+- **Tenancy.** Each company runs in its own `runInTenant(systemTenantContext(companyId, requestId))` (60 s
+  transaction, `JOB_COMPANY_TIMEOUT_MS`), as `raseed_app` under RLS, the webhook's pattern (section 3). The only
+  cross-tenant read is the company id list, `platform/platform-directory.service.ts:listCompanyIdsAfter` (cross-tenant
+  call 23 of 23: ids only, keyset by id). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
+- **Alert, never fix (C7).** `jobs/ledger-reconcile.ts:LedgerReconcileJob` reads through `ValuationService.readLedgers`
+  and the pure `replay`, never `recompute`; a mismatch is a log line naming company, project, item and field plus a
+  `LedgerMismatchError` Sentry event (ids only). The e2e test "an item_balances row corrupted by the owner connection
+  is reported, names the ledger, and is left as it was" proves nothing is written. It takes item locks
+  (`lockLedgers`) only to re-check an item that showed a finding, at the end of that company's transaction.
+- **Bounded work.** At most 25 companies per call and no new company after 20 s (`JOB_COMPANIES_PER_CALL`,
+  `JOB_CALL_BUDGET_MS`); the cron makes at most 200 calls per job with a 120 s timeout each. `@SkipThrottle` for the
+  tenant buckets (no tenant is charged for the cron's work); the token is the limit.
+- **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
+  (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
+  Focus 2).
+
+**Residual risk.**
+- The token is a long-lived shared secret held by two services; rotation is setting a new value on both and
+  redeploying (`docs/runbooks/monitoring.md` "Scheduled jobs"). Anyone inside the Railway project's private network
+  who holds it can run the jobs; they read and alert, and Task 9's sweep sends only the emails O6 allows.
+- The Caddy block is defence in depth: a future public domain on the `api` service would expose the route to the
+  internet, still behind the token.
+- A company whose run throws is reported and counted as a finding, and the run goes on; the same failure recurs every
+  run until fixed, visible as a `/fail` on the reconcile heartbeat.

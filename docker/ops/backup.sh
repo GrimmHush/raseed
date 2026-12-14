@@ -14,7 +14,18 @@
 #   BACKUP_HEARTBEAT_URL   optional; pinged on success, and <url>/fail on any failure (Better Stack)
 #   BACKUP_DATE            optional YYYY-MM-DD, default today in UTC (tests use it to cover the 1st)
 #
-# Exits non-zero on the first failure. Never prints the database URL, its password or the heartbeat URL.
+# After a successful backup, the scheduled jobs (M15, O2, C17, D-122; run_jobs below): POST $JOBS_URL/jobs/<job>
+# with the bearer JOBS_TOKEN, over Railway's private network, every page of each job. Their result never changes
+# the backup's: they run after its heartbeat, have their own, and the script still exits 0. A failed backup exits
+# through the trap before them, so they are skipped that run.
+#   JOBS_URL                  the API's private URL, e.g. http://api.railway.internal:3000 (no /api prefix)
+#   JOBS_TOKEN                the API's JOBS_TOKEN; never printed
+#   RECONCILE_HEARTBEAT_URL   optional; pinged when every job call succeeded and the two reconciliations found
+#                             nothing, <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
+#   JOBS_HOUR_UTC             optional, default the current UTC hour; paystack-reconcile runs only at 00
+#
+# Exits non-zero on the first failure of the backup. Never prints the database URL, its password, the heartbeat
+# URLs or the jobs token.
 set -euo pipefail
 umask 077
 
@@ -80,3 +91,84 @@ fi
 
 heartbeat ""
 say "done"
+
+# ---- scheduled jobs (C17, D-122): after the backup, and never part of its result ----
+reconcile_ping() {
+  [ -n "${RECONCILE_HEARTBEAT_URL:-}" ] || return 0
+  curl -fsS --max-time 10 --retry 2 -o /dev/null "${RECONCILE_HEARTBEAT_URL%/}$1" \
+    || printf 'jobs: the reconcile heartbeat ping failed\n' >&2
+}
+
+JOB_FINDINGS=0
+# run_job <name>: every page of one job, at most 200 calls. Sets JOB_FINDINGS to its total; returns 1 on a failed
+# call or an answer that is not the job route's JSON. Every status is checked by hand: run_jobs runs with errexit
+# off (it is called as `run_jobs || true`), so nothing here may rely on set -e.
+run_job() {
+  local name=$1 cursor="" body="" out="" found="" next="" calls=0 total=0
+  JOB_FINDINGS=0
+  while :; do
+    calls=$((calls + 1))
+    if [ "$calls" -gt 200 ]; then
+      printf 'jobs: %s did not finish in 200 calls\n' "$name" >&2
+      return 1
+    fi
+    if [ -z "$cursor" ]; then
+      body='{}'
+    else
+      body=$(jq -nc --arg cursor "$cursor" '{cursor: $cursor}') || return 1
+    fi
+    # The token goes to curl on stdin (-H @-), so it is never in a process listing or a trace.
+    if ! out=$(printf 'authorization: Bearer %s\n' "$JOBS_TOKEN" | curl -fsS --max-time 120 -X POST -H @- \
+      -H 'content-type: application/json' --data "$body" "${JOBS_URL%/}/jobs/$name"); then
+      printf 'jobs: %s failed (call %s)\n' "$name" "$calls" >&2
+      return 1
+    fi
+    if ! found=$(printf '%s' "$out" | jq -er '.findings | if type == "number" and . >= 0 and . == floor then . else error("findings") end' 2>/dev/null) \
+      || ! next=$(printf '%s' "$out" | jq -r '.nextCursor | if . == null then "" elif type == "string" and . != "" then . else error("nextCursor") end' 2>/dev/null); then
+      printf 'jobs: %s answered something that is not a job result (call %s)\n' "$name" "$calls" >&2
+      return 1
+    fi
+    total=$((total + found))
+    [ -n "$next" ] || break
+    cursor=$next
+  done
+  JOB_FINDINGS=$total
+  say "job $name: $total findings in $calls calls"
+}
+
+# run_jobs: ledger-reconcile on every run, paystack-reconcile once a day (the 00 UTC run), billing-sweep on every run.
+# Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
+run_jobs() {
+  local xtrace="" hour="" name="" failed=0 findings=0
+  # The token must never reach a trace.
+  case $- in *x*) xtrace=1; set +x ;; esac
+  if [ -z "${JOBS_URL:-}" ] || [ -z "${JOBS_TOKEN:-}" ]; then
+    printf 'jobs: JOBS_URL or JOBS_TOKEN is not set; the scheduled jobs did not run\n' >&2
+    reconcile_ping /fail
+    [ -z "$xtrace" ] || set -x
+    return 0
+  fi
+  hour=${JOBS_HOUR_UTC:-$(date -u +%H)}
+  local -a jobs=(ledger-reconcile)
+  [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
+  jobs+=(billing-sweep)
+  for name in "${jobs[@]}"; do
+    if run_job "$name"; then
+      case $name in ledger-reconcile | paystack-reconcile) findings=$((findings + JOB_FINDINGS)) ;; esac
+    else
+      failed=1
+    fi
+  done
+  if [ "$failed" = 0 ] && [ "$findings" = 0 ]; then
+    say "jobs: done, nothing found"
+    reconcile_ping ""
+  else
+    printf 'jobs: FAILED (a job call failed: %s; reconciliation findings: %s)\n' "$([ "$failed" = 1 ] && echo yes || echo no)" "$findings" >&2
+    reconcile_ping /fail
+  fi
+  [ -z "$xtrace" ] || set -x
+  return 0
+}
+
+run_jobs || true
+exit 0

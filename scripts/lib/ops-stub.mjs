@@ -16,6 +16,13 @@
 //   /ok/api/dashboard           200 {} when "Authorization: Bearer STUB_TOKEN" is sent, else 401
 //   /dashfail/api/...           as /ok, except the dashboard answers 500
 //   /down/api/...               500 on everything
+//   /jobs-<mode>/jobs/<job>     the API's POST /jobs/:job (M15 Task 6, D-122), as backup.sh's run_jobs calls it:
+//                               401 unless "Authorization: Bearer STUB_JOBS_TOKEN"; 422 unless the body is the
+//                               shape of jobRunBodySchema (an object with at most an optional string `cursor`);
+//                               404 for a job not in JOB_NAMES. ledger-reconcile answers two pages (nextCursor
+//                               "page-2", then null), the others one. <mode>: ok (no findings), findings (2 on
+//                               ledger-reconcile's second page), down (500), notjson (200 with a text body).
+//                               Each job call also logs "JOB <mode> <job> <cursor or ->" (the cursor is no secret).
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
@@ -24,7 +31,34 @@ if (!logFile || !portFile) {
   console.error('usage: node scripts/lib/ops-stub.mjs <request-log> <port-file> [bind-address]');
   process.exit(2);
 }
-const { STUB_TOKEN, STUB_IDENTIFIER, STUB_PASSWORD } = process.env;
+const { STUB_TOKEN, STUB_IDENTIFIER, STUB_PASSWORD, STUB_JOBS_TOKEN } = process.env;
+const JOB_NAMES = ['ledger-reconcile', 'paystack-reconcile', 'billing-sweep'];
+
+/** POST /jobs/:job as the API answers it (src/jobs/jobs.controller.ts), restated for the stub. */
+function job(res, mode, name, req, raw) {
+  if (!STUB_JOBS_TOKEN || req.headers.authorization !== `Bearer ${STUB_JOBS_TOKEN}`) return send(res, 401, { code: 'UNAUTHENTICATED' });
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return send(res, 422, { code: 'VALIDATION_FAILED' });
+  }
+  const shapeOk =
+    typeof body === 'object' && body !== null && !Array.isArray(body) && Object.keys(body).every((k) => k === 'cursor') &&
+    (body.cursor === undefined || (typeof body.cursor === 'string' && body.cursor.length <= 200));
+  if (!shapeOk) return send(res, 422, { code: 'VALIDATION_FAILED' });
+  if (!JOB_NAMES.includes(name)) return send(res, 404, { code: 'NOT_FOUND' });
+  appendFileSync(logFile, `JOB ${mode} ${name} ${body.cursor ?? '-'}\n`);
+  if (mode === 'down') return send(res, 500, { code: 'INTERNAL' });
+  if (mode === 'notjson') {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    return res.end('ok');
+  }
+  const first = body.cursor === undefined;
+  if (name === 'ledger-reconcile' && first) return send(res, 200, { job: name, processed: 25, findings: 0, nextCursor: 'page-2' });
+  const findings = mode === 'findings' && name === 'ledger-reconcile' ? 2 : 0;
+  return send(res, 200, { job: name, processed: first ? 4 : 3, findings, nextCursor: null });
+}
 
 // The shape of loginSchema (packages/shared/src/schemas/auth.ts), restated here because this stub runs
 // without a build of the shared package. Keep the two in step: a field the API requires and the
@@ -51,6 +85,8 @@ const server = createServer((req, res) => {
   req.on('data', (chunk) => (raw += chunk));
   req.on('end', () => {
     if (path.startsWith('/hb/')) return send(res, 200, { ok: true });
+    const j = /^\/jobs-(ok|findings|down|notjson)\/jobs\/([^/]+)$/.exec(path);
+    if (j && req.method === 'POST') return job(res, j[1], j[2], req, raw);
     const m = /^\/(ok|dashfail|down)(\/api\/.*)$/.exec(path);
     if (!m) return send(res, 404, { error: 'not found' });
     const [, mode, route] = m;

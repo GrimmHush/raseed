@@ -48,6 +48,7 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /billing/invoices/:id/pay',
   'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
   'POST /billing/fake/complete', // @Public: the fake provider only (404 otherwise)
+  'POST /jobs/:job', // @Public to the tenant guard: the job realm, bearer JOBS_TOKEN, no company session (D-122)
   // D-053 (Task 6): the platform-admin realm. @Public to the tenant guard (no company session, so no
   // subscription to check); login is throttled, the rest carry @PlatformAuth() and the platform token.
   'POST /platform/auth/login',
