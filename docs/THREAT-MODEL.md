@@ -89,6 +89,8 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
   app role under RLS. There are no in-process background jobs; a future one must do the same
   (`docs/AGENT-HANDOVER.md` §4).
+- **Tenant deletion.** The `tenant:delete` CLI is the one runtime use of the owner role (`raseed_owner`, still NOBYPASSRLS
+  under FORCE RLS), scoped to one company by `app.current_company_id`: section 10.
 
 **Residual risk.**
 - `EMAIL_TAKEN` and `PHONE_TAKEN` reveal that an address is registered in some company (email and phone are global
@@ -650,3 +652,62 @@ from the API (the cron never holds the key).
   send failed over an hour earlier: raseed_app can update only `sentAt` and `recipients`, so a retry cannot be claimed
   (D-125). Fresh reservations are exactly-once. A billing email goes through the configured provider (Resend) to the
   addresses the company's managers entered; a wrong address there receives the company's billing dates and amounts.
+
+---
+
+## 10. Tenant deletion (the tenant:delete CLI)
+
+Added in M16 Task 3 (audit-15 L23, L55; owner ruling O1; rulings M16-c, M16-d, M16-e, M16-f).
+
+**Assets.** Every row of one company (the cascade from `companies` reaches every `TENANT_MODELS` table); the other
+companies; Raseed's own billing records for the company (`invoices`, `payments`); the deletion's trail
+(`COMPANY_DELETED` and the owner's out-of-database register).
+
+**Entry points.** `apps/api/scripts/tenant-delete.ts`, run by an operator inside the api container (`railway ssh`):
+`list` (the platform role, through `PlatformDirectoryService.listCompanies`, cross-tenant call 4), `billing-export`,
+the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| T | A mistyped id or a careless run deletes a paying company, another company, or the monitoring tenant. |
+| E | The deletion runs with more reach than one company (a superuser, or the owner without a company setting). |
+| T | A payment lands between the check and the delete, and a company that just paid is deleted. |
+| T | Part of a company survives (a new tenant table outside the cascade), or the audit row is written without the delete. |
+| R | A deletion leaves no trace, or a restore brings the company back unnoticed. |
+| I | The audit row or the register carries the company's or its users' names. |
+
+**Controls.**
+- **Rules before anything (O1, M16-f).** `scripts/tenant-delete.ts:retentionVerdict` on `resolveSubscription` (the
+  API's own status logic): CANCELLED 12 months, formerly paying READ_ONLY 90 days + 12 months, never-paid trial 6
+  months; fail closed on a missing date. `--execute` also needs `--billing-saved`, and `--export-offered` unless the
+  export was used; `JOBS_SKIP_COMPANY_IDS` is refused. Tests: `scripts/tenant-delete.test.ts`;
+  `apps/api/test/tenant-delete.e2e-spec.ts` "refuses ACTIVE, GRACE, recently lapsed and an unknown id …", "refuses
+  without --billing-saved, … each guard alone".
+- **One company, owner role, no superuser (M16-e).** `tenant-delete.ts:inCompany` opens one owner transaction and sets
+  `app.current_company_id` with `set_config(..., true)`. The owner is NOBYPASSRLS and every tenant table is FORCE RLS,
+  so it can see and delete only that company; the cascade runs as referential actions, which reach every table.
+  Tests: "the CLI connects as raseed_owner, neither superuser nor BYPASSRLS", "M16-e control: … 0 rows without
+  app.current_company_id and 1 with it", and "--execute as the owner empties every TENANT_MODELS table for A; B, plans,
+  plan_prices and payment_events are unchanged" (seeded with a row in every `TENANT_MODELS` table, checked from the list,
+  so a new table fails until covered).
+- **No race with a payment.** `executeDeletion` locks the company row `FOR UPDATE` (waits for
+  `EntitlementsService.lockCompany` and any payment in flight) and re-checks the rules inside the transaction.
+- **All or nothing.** `DELETE FROM companies` must match exactly 1 row; every tenant table must then hold 0 rows for the
+  company; the `COMPANY_DELETED` platform audit row is inserted in the same transaction by the owner (the table's
+  owner; the m10 migration revokes only from PUBLIC and the three request roles). Any failure rolls everything back.
+- **Trail without personal data.** The audit row's `details` are the rule, dates, flags and row counts; the register
+  line is ids and dates (test: "… no company, user or person name"). `docs/runbooks/restore.md` re-applies the register
+  after any restore.
+- **Nothing on the container's disk (M16-c).** `billing-export` streams JSON to stdout; the CLI writes no file.
+
+**Residual risk.**
+- **Counsel hold.** Whether Raseed must keep its own invoices and payments in the database is open (audit-15 question
+  4). The runbook and the CLI's help say no production `--execute` until counsel answers; the CLI does not enforce it.
+- The operator's `--export-offered` and `--billing-saved` are declarations the CLI cannot check.
+- Whoever holds the owner URL can delete a company by hand without the CLI's checks or its audit row (the owner role
+  is the migration role; that has always been so).
+- Copies outside the database age out on their own schedule: backups up to 400 days, Railway logs and Sentry by plan,
+  Resend and Paystack by theirs, tenants' phones at the next sign-out (`docs/runbooks/tenant-deletion.md`).
+- No signup-email tombstone (M16-d): a deleted mailbox can start a new trial.

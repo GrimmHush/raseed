@@ -290,6 +290,9 @@ export const PLATFORM_AUDIT_ACTIONS = [
   // M16 (M15 ruling 36): an unapplied payment marked resolved; `details: { paymentId, invoiceId, note }`. The row IS
   // the resolved state (payments are insert-only), read by the console and the Paystack reconciliation.
   'PAYMENT_UNAPPLIED_RESOLVED',
+  // M16 Task 3 (O1, M16-e): a company deleted by the tenant:delete CLI; `details: { via, rule, since, exportUsed,
+  // exportOffered, billingSaved, counts }` (row counts per tenant table, never a name). Written by the owner role.
+  'COMPANY_DELETED',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 
