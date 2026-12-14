@@ -1,12 +1,14 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR, Reflector } from '@nestjs/core';
 import { AuditModule } from './audit/audit.module';
 import { BillingModule } from './billing/billing.module';
 import { ClockModule } from './common/clock.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
+import { PgThrottlerStorage } from './auth/pg-throttler.storage';
+import { UserThrottlerGuard } from './common/user-throttler.guard';
 import { buildPinoHttpOptions } from './common/logging/pino-options';
 import { getEnv } from './config/env';
 import { RequestIdMiddleware } from './common/logging/request-id.middleware';
@@ -42,6 +44,14 @@ import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.inter
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // M14-i (D-111): per-user and per-company rate limits, after JwtAuthGuard so `req.auth` is set, and
+    // before RolesGuard so a refused (403) request is counted too. Its own throttler list, in the shared
+    // Postgres store (D-085); a factory, because ThrottlerGuard's constructor injects the auth buckets.
+    {
+      provide: APP_GUARD,
+      inject: [PgThrottlerStorage, Reflector],
+      useFactory: (storage: PgThrottlerStorage, reflector: Reflector) => new UserThrottlerGuard(storage, reflector),
+    },
     { provide: APP_GUARD, useClass: RolesGuard },
     // Outermost interceptor: it produces a DeferredFile (a PDF render) only after the tenant
     // transaction below it has committed, so a render never holds a pooled connection (D-033).

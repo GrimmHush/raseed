@@ -2,7 +2,8 @@
 
 Since M10 every platform admin signs in with a password **and** a 6-digit code from an authenticator app
 (Google Authenticator, 1Password, Authy, Microsoft Authenticator, or any app that reads a TOTP QR code).
-There is no way to switch this off (Rulings M10-a, M10-b). Tenant users are not affected.
+There is no way to switch this off (Rulings M10-a, M10-b). Tenant users have their own, optional two-step sign-in
+since M14 (D-110); their lost-phone paths are in section 6.
 
 ## 1. Enrolling, right after the release
 
@@ -155,3 +156,31 @@ staging console, reset it (section 3, staging command) and enrol your own device
 Without `PILOT_PLATFORM_ENROL=1` the loader never enrols: an un-enrolled admin stops it with
 `PILOT_PLATFORM_MFA_ENROLL_REQUIRED` before any write. Never set it for a real admin, and never against
 production: enrol in the console first and record the activation payments there.
+
+## 6. Tenant users (M14, D-110)
+
+Any tenant user may turn on two-step sign-in in Settings (optional). Their secrets are encrypted under
+`TENANT_MFA_KEY`, not the platform key. When one loses the phone:
+
+1. **A recovery code.** On the code screen, "use a recovery code". Each of the ten works once.
+2. **A MANAGEMENT colleague.** Users, the person, "Reset two-step sign-in" (`POST /users/:id/mfa/reset`). It turns it
+   off, signs the person out everywhere and emails them; they sign in with the password alone and can turn it on
+   again. A manager cannot reset their own.
+3. **The operator, when the person is the company's only MANAGEMENT user** (or every manager has lost theirs).
+   Confirm who they are and which company out of band first (a call from a number you know, not just an email),
+   and get the company id from the platform console (the company's page URL). Then:
+
+```bash
+railway ssh --service api -- node dist/scripts/reset-tenant-mfa.js --company <company uuid> --email owner@example.com
+```
+
+A phone-only owner (no email on the account) is found by phone instead, in E.164 form, exactly one of the two:
+`node dist/scripts/reset-tenant-mfa.js --company <company uuid> --phone +254712345678`.
+
+(Locally: `pnpm --filter @raseed/api tenant:reset-mfa --company <uuid> --email <email>` or `--phone <+E.164>`.)
+
+It finds the user by email or phone **inside that company only** (one registered elsewhere is "no user"), turns
+two-step sign-in off, bumps `sessionVersion` (every session ends), clears the failed sign-in count, and writes
+`USER_MFA_RESET` to the company's audit log with no actor and `via: cli`. It does not touch the password and sends
+no email. It exits 1, changing nothing, for an invalid company id, email or phone, both or neither given, an unknown user, or a user without
+two-step sign-in. Tell the person to sign in with their password and turn it on again in Settings.

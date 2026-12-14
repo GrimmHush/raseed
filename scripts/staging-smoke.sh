@@ -97,7 +97,10 @@ pass "GET / 200 HTML, cache-control no-cache"
 [ "$(header "$WORK/h" x-content-type-options)" = "nosniff" ] || fail "GET / x-content-type-options is '$(header "$WORK/h" x-content-type-options)'"
 [ "$(header "$WORK/h" x-frame-options)" = "DENY" ] || fail "GET / x-frame-options is '$(header "$WORK/h" x-frame-options)'"
 [ -n "$(header "$WORK/h" referrer-policy)" ] || fail "GET / sends no referrer-policy"
-pass "GET / HSTS, nosniff, frame protection, referrer-policy"
+PP=$(node --input-type=module -e "import { PERMISSIONS_POLICY } from './apps/web/security-headers.ts'; process.stdout.write(PERMISSIONS_POLICY);")
+[ -n "$PP" ] || fail "could not read PERMISSIONS_POLICY from apps/web/security-headers.ts"
+[ "$(header "$WORK/h" permissions-policy)" = "$PP" ] || fail "GET / permissions-policy is '$(header "$WORK/h" permissions-policy)'"
+pass "GET / HSTS, nosniff, frame protection, referrer-policy, permissions-policy"
 # The Content-Security-Policy is exact, and the same on the document, an SPA route and the service worker
 # (the browser applies a worker's own response headers to the worker). Node strips the types of the .ts file.
 CSP=$(node --input-type=module -e "import { CONTENT_SECURITY_POLICY } from './apps/web/security-headers.ts'; process.stdout.write(CONTENT_SECURITY_POLICY);")

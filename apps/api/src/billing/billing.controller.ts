@@ -21,7 +21,7 @@ import {
   type UpgradeInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
@@ -53,7 +53,7 @@ export class BillingController {
 
   /** Any authenticated role: the price list is not company data. */
   @Get('plans')
-  @Roles()
+  @AnyTenantRole()
   plans() {
     return this.billing.plans();
   }

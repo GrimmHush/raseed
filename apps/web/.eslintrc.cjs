@@ -7,6 +7,8 @@ module.exports = {
   parserOptions: { project: ['./tsconfig.json'], tsconfigRootDir: __dirname },
   rules: {
     'react/react-in-jsx-scope': 'off',
+    // Checklist 10 item 5: React escapes text; nothing writes HTML into the page.
+    'react/no-danger': 'error',
     '@typescript-eslint/no-floating-promises': 'error',
     '@typescript-eslint/no-misused-promises': 'error',
     '@typescript-eslint/await-thenable': 'error',

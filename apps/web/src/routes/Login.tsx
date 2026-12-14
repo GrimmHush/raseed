@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { loginSchema } from '@raseed/shared';
+import { ERROR_CODES, loginSchema, mfaRequiredDetailsSchema } from '@raseed/shared';
 import { ApiError, NETWORK_ERROR, isGatewayError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -10,10 +10,16 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { isolateValues } from '../components/isolateName';
 import { Splash } from './HomeGate';
+import { LoginMfaStep } from './LoginMfaStep';
 
 // deviceId belongs to the provider, not the form: the user never types it.
 const loginFormSchema = loginSchema.omit({ deviceId: true });
+
+// M14-c: the hint's example number, isolated LTR so the Arabic sentence does not move its `+` to the end.
+const PHONE_EXAMPLE_NUMBER = '+254712345678';
+const PHONE_EXAMPLE = <bdi dir="ltr" /* logical-css-ignore: a phone number is direction-fixed content */>{PHONE_EXAMPLE_NUMBER}</bdi>;
 
 export function Login() {
   const { t } = useTranslation(['auth', 'common']);
@@ -25,6 +31,11 @@ export function Login() {
   // Audit 07: a sign-in that could not reach the server. Had this device signed in online before, the boot
   // would have opened offline mode from its snapshot instead of this page: say what it takes.
   const [unreachable, setUnreachable] = useState(false);
+  // M14 (O1, D-110): the password was right and the account has two-step sign-in. The challenge lives in this
+  // component's state only (never the URL or storage) and is single-use, valid for 5 minutes.
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  // Kept across the code step, so "Back" or an expired challenge returns to a form that still has it (not the password).
+  const [identifier, setIdentifier] = useState('');
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,6 +43,7 @@ export function Login() {
     setUnreachable(false);
 
     const form = new FormData(event.currentTarget);
+    setIdentifier(String(form.get('identifier') ?? ''));
     const parsed = loginFormSchema.safeParse({
       identifier: form.get('identifier'),
       password: form.get('password'),
@@ -47,6 +59,13 @@ export function Login() {
       await login(parsed.data);
       void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
     } catch (error) {
+      const challenge = error instanceof ApiError && error.code === ERROR_CODES.MFA_REQUIRED
+        ? mfaRequiredDetailsSchema.safeParse(error.details)
+        : null;
+      if (challenge?.success) {
+        setMfaToken(challenge.data.mfaToken);
+        return;
+      }
       setFormError(forError(error));
       // Final review I3: a proxy's 502/503/504 is the API not being there, as NETWORK is the network not being there.
       setUnreachable((error instanceof ApiError && error.code === NETWORK_ERROR) || isGatewayError(error));
@@ -56,6 +75,19 @@ export function Login() {
   // The installed app starts here (start_url), so a signed-in user must not see the form while the session restores.
   if (restoring) return <Splash />;
   if (session) return <Navigate to="/" replace />;
+
+  if (mfaToken) {
+    return (
+      <LoginMfaStep
+        mfaToken={mfaToken}
+        onRestart={(message) => {
+          // An expired or spent challenge: back to the password, saying why (MFA_TOKEN_INVALID), or a plain "Back".
+          setMfaToken(null);
+          setFormError(message);
+        }}
+      />
+    );
+  }
 
   return (
     <AuthScreen
@@ -76,9 +108,9 @@ export function Login() {
       }
     >
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
-        {/* Email or an E.164 phone number: both read LTR. */}
-        <Field id="identifier" label={t('auth:login.identifier')} error={fieldErrors['identifier']}>
-          <Input name="identifier" autoComplete="username" autoCapitalize="none" ltr required />
+        {/* Email or a phone number (normalised to E.164 by the shared schema, M14-c): both read LTR. */}
+        <Field id="identifier" label={t('auth:login.identifier')} hint={isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']}>
+          <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr required />
         </Field>
         <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']}>
           <Input name="password" type="password" autoComplete="current-password" required />

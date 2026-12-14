@@ -144,7 +144,7 @@ describe('/company', () => {
         await http().post('/catalog/items').set('authorization', `Bearer ${sm}`).send({ code: 'CEM-01', nameEn: 'Cement', categoryId, unit: 'bag' }).expect(201)
       ).body.id;
       const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-      await http().post('/movements/receipt').set(hdr).send({ projectId, itemId, qty: '10', unitPrice: '8', occurredAt: ago(10 * 3_600_000) }).expect(201);
+      await http().post('/movements/receipt').set(hdr).send({ projectId, itemId, qty: '10', occurredAt: ago(10 * 3_600_000) }).expect(201);
       const issued = await http().post('/movements/issue').set(hdr).send({ projectId, itemId, qty: '1', floor: '3', occurredAt: ago(3_600_000) }).expect(201);
       const row = await ctx.owner.movement.findUniqueOrThrow({ where: { id: issued.body.id } });
       expect(row.floor).toBe('3');

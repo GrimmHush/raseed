@@ -1,5 +1,5 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { HttpStatus, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Prisma, type User } from '@prisma/client';
 import {
   DAY_MS,
   type CurrencyValue,
@@ -14,30 +14,38 @@ import {
   type ChangePasswordInput,
   type ForgotPasswordInput,
   type LoginInput,
+  type MfaVerifyInput,
   type ResetPasswordInput,
   type RoleValue,
   type SignupInput,
   type TrialVerification,
   type VerifyEmailInput,
+  type MfaVerifyResult as SharedMfaVerifyResult,
 } from '@raseed/shared';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { safeTrace } from '../common/errors/safe-error';
+import { encryptKeyedSecret } from '../common/mfa/mfa-crypto';
+import { hashRecoveryCode } from '../common/mfa/recovery-codes';
+import { verifyTotp } from '../common/mfa/totp';
 import { getEnv } from '../config/env';
 import { isDisposableEmail } from './disposable-email';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
-import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES, verifyEmailEmail } from '../email/templates';
+import { accountLockedEmail, passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES, verifyEmailEmail } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
-import { AccountLockService } from './account-lock.service';
+import { AccountLockService, isFirstLockout } from './account-lock.service';
+import { deviceLabel } from './device-label';
 import { PasswordService } from './password.service';
 import { PgThrottlerStorage } from './pg-throttler.storage';
-import { TokenService, type AccessPayload, type RefreshPayload } from './token.service';
+import { claimTotpStep, mfaCodeInvalid, mfaTokenInvalid, readTenantSecret, spendRecoveryCode, tenantMfaKeys } from './tenant-mfa';
+import { TokenService, type AccessPayload, type MfaChallengePayload, type RefreshPayload } from './token.service';
+import type { TenantDb } from '../tenancy/tenant.extension';
 
 export interface AuthResult {
   accessToken: string;
@@ -58,7 +66,43 @@ export interface AuthResult {
 export interface AuthRequestMeta {
   ip?: string;
   requestId?: string;
+  /** The User-Agent header, read only for the coarse device label of sign-in and lockout rows (deviceLabel, D-109). */
+  userAgent?: string;
 }
+
+/** The account a sign-in attempt names: what login's lookup returns, without the company. */
+export type LoginCandidate = Pick<User, 'id' | 'companyId' | 'role' | 'homeProjectId' | 'email' | 'locale' | 'active'>;
+
+/** What a completed sign-in issues tokens from: the bound user row and its company. */
+type SignedInUser = User & { company: { id: string; name: string; defaultLocale: string; timezone: string; currency: string } };
+
+/** The columns every completed sign-in writes beside the sessionVersion bump (D-109): the device binding and the last sign-in. */
+type SessionColumns = ReturnType<typeof lastSignInColumns> & { activeDeviceId: string };
+
+/** M14 (D-110): `POST /auth/mfa/verify`'s answer: a login's, plus how many recovery codes are left when one was spent. */
+export type MfaVerifyResult = SharedMfaVerifyResult<AuthResult>;
+
+/** Thrown inside the verify transaction when the code (or recovery code) is refused there, so the caller audits it. */
+class MfaCodeRefused extends Error {}
+
+/** users."lastLoginIp" is VARCHAR(64); an IPv6 address with a zone fits, and nothing longer can fail the login. */
+const LAST_LOGIN_IP_MAX = 64;
+
+/**
+ * O2/O6 (D-109): the user-row columns a sign-in writes (signup and login alike), in the same write as the session
+ * binding, so they are as reliable as the sign-in itself. Bounded to their columns, so no header can fail it.
+ */
+function lastSignInColumns(deviceId: string, device: string | null, meta: AuthRequestMeta) {
+  return {
+    lastLoginAt: new Date(),
+    lastLoginDeviceId: deviceId,
+    lastLoginDevice: device,
+    lastLoginIp: meta.ip?.slice(0, LAST_LOGIN_IP_MAX) ?? null,
+  } satisfies Prisma.UserUncheckedUpdateInput;
+}
+
+/** How long shutdown waits for the sign-in rows still being written (D-109) before it closes the pools anyway. */
+export const SHUTDOWN_DRAIN_MS = 3_000;
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -77,7 +121,7 @@ const RESEND_LIMIT = 3;
 const RESEND_WINDOW_MS = 3_600_000;
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
@@ -91,6 +135,42 @@ export class AuthService {
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
+
+  /**
+   * D-109: the sign-in audit rows started after an answer (a refused login's, a lockout's) and not awaited by it.
+   * Kept only so `settled` can wait for them; each one already swallows its own failure (auditAuthEvent).
+   */
+  private readonly background = new Set<Promise<void>>();
+
+  /** Starts `work` without awaiting it: the answer's timing must not depend on whether an account was found. */
+  private inBackground(work: Promise<void>): void {
+    this.background.add(work);
+    const done = () => {
+      this.background.delete(work);
+    };
+    work.then(done, done);
+  }
+
+  /** Resolves once every row started by `inBackground` has been written or has failed. Tests wait on it. */
+  async settled(): Promise<void> {
+    while (this.background.size > 0) await Promise.allSettled([...this.background]);
+  }
+
+  /**
+   * D-109: on shutdown, lets the sign-in rows still in flight land before the database pools close, waiting at most
+   * SHUTDOWN_DRAIN_MS so a stuck write cannot hang the shutdown (a row lost then is D-009's accepted cost).
+   */
+  async onModuleDestroy(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SHUTDOWN_DRAIN_MS);
+    });
+    try {
+      await Promise.race([this.settled(), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   /**
    * M10 gap 10 (Ruling M10-f): refuses a chosen password found in a known breach, 400 PASSWORD_BREACHED.
@@ -198,7 +278,8 @@ export class AuthService {
             locale: input.locale,
             sessionVersion,
             activeDeviceId: deviceId,
-            lastLoginAt: new Date(),
+            // D-109: signup is the first sign-in, so it records the same last sign-in columns as login.
+            ...lastSignInColumns(deviceId, deviceLabel(meta.userAgent), meta),
             // The clock's instant, as the company's: the signup owner is the company's earliest-created
             // MANAGEMENT user (see restoreTrial), and a pinned test clock must not reorder that.
             createdAt: now,
@@ -268,12 +349,20 @@ export class AuthService {
       where: isEmail ? { email: input.identifier } : { phone: input.identifier },
       include: { company: true },
     });
+    const device = deviceLabel(meta.userAgent);
 
     // M10-d / R6: the per-account limit. The attempt is reserved atomically before any verify, so a
     // concurrent burst cannot outrun the count, and a locked identifier answers the same 429 in the same
     // time whether or not it names an account. One user's email and phone share one key.
     const lockKey = this.accountLock.keyFor('user', found?.id ?? null, input.identifier);
-    await this.accountLock.reserveAttempt(lockKey);
+    try {
+      await this.accountLock.reserveAttempt(lockKey);
+    } catch (error) {
+      // O2 (D-109): the refusal that trips the lock, once per window, emails the user and writes the lock row.
+      // Started, never awaited, so the 429 leaves at once and in the same time for a known and an unknown identifier.
+      if (found && isFirstLockout(error)) this.onAccountLockedSafely(found, input.deviceId, device, meta);
+      throw error;
+    }
 
     if (!found) {
       // Burn comparable CPU so a missing account is not detectable by timing.
@@ -282,54 +371,284 @@ export class AuthService {
     }
 
     const ok = await this.passwords.verify(found.passwordHash, input.password);
-    if (!ok) throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    if (!ok) {
+      this.loginRefused(found, ERROR_CODES.INVALID_CREDENTIALS, input.deviceId, device, meta);
+      throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    }
 
     // Checked after the password so an attacker cannot learn which accounts
     // exist but are deactivated. The reserved attempt stays counted (R6).
-    if (!found.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+    if (!found.active) {
+      this.loginRefused(found, ERROR_CODES.ACCOUNT_INACTIVE, input.deviceId, device, meta);
+      throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+    }
 
-    await this.accountLock.clear(lockKey);
+    // M14-a (D-113): the password is right and the account may sign in, so a hash weaker than the current argon2
+    // cost is replaced now, once, for both the plain sign-in and the password step of an enrolled user. Only here:
+    // an unknown account, a wrong password and a deactivated account never reach it, so their timing is unchanged.
+    await this.upgradePasswordHash(found, input.password, meta.requestId);
 
-    // Single active device: bumping sessionVersion invalidates every token
-    // already issued, including the other device's (HANDOVER section 5). The
-    // company is known now, so this is an ordinary tenant-scoped write.
+    // M14 (O1, D-110): two-step sign-in. The password alone does NOT sign in an enrolled user: apart from the hash
+    // upgrade above (which leaves sessionVersion alone, so the challenge below stays valid) nothing is written
+    // here (no sessionVersion bump, no device binding, no lock clear, no USER_LOGGED_IN row, no cookie), so a
+    // password-only attacker cannot sign the real device out (SESSION_REPLACED). The reserved attempt stays counted:
+    // the password and the code share one budget (R10). The answer is a 401 carrying a five-minute challenge bound to
+    // this user, company, sessionVersion and device; POST /auth/mfa/verify finishes the sign-in with a code.
+    if (found.mfaEnabled) {
+      const mfaToken = this.tokens.signMfa({ sub: found.id, cid: found.companyId, sv: found.sessionVersion, did: input.deviceId });
+      throw new DomainException(ERROR_CODES.MFA_REQUIRED, HttpStatus.UNAUTHORIZED, { mfaToken });
+    }
+
+    // Single active device: bumping sessionVersion invalidates every token already issued, including the other
+    // device's (HANDOVER section 5). The company is known now, so this is an ordinary tenant-scoped write.
+    return this.completeLogin(found, { deviceId: input.deviceId, device, meta }, (db, columns) =>
+      db.user.update({ where: { id: found.id }, data: { sessionVersion: { increment: 1 }, ...columns }, include: { company: true } }),
+    );
+  }
+
+  /**
+   * The success tail every sign-in shares (D-109; M14 Task 7 factored it out of login for the MFA verify, D-110):
+   *
+   * 1. `bind`, in one tenant transaction: the session write. It bumps `sessionVersion` and writes `columns` (the device
+   *    binding and the last sign-in's device and IP, O2/O6, bounded to their columns so no header can fail it), and
+   *    returns the bound user with its company. Login's is a plain update; the MFA verify's spends the code and
+   *    compare-and-sets `sessionVersion` in the same transaction.
+   * 2. The per-account lock is cleared (best effort: the sign-in has committed, so a store fault here must not turn it
+   *    into a 500; the lock then runs out with its window).
+   * 3. USER_LOGGED_IN, with the device label and `after` (the MFA method), awaited (D-009, ruled at Task 6). A second,
+   *    separate transaction: folding it into the bind would make an audit outage a login outage. Deliberately NOT atomic.
+   * 4. The tokens for this device.
+   */
+  private async completeLogin(
+    found: LoginCandidate,
+    session: { deviceId: string; device: string | null; meta: AuthRequestMeta; after?: Record<string, unknown> },
+    bind: (db: TenantDb, columns: SessionColumns) => Promise<SignedInUser>,
+  ): Promise<AuthResult> {
+    const { deviceId, device, meta } = session;
+    const columns: SessionColumns = { activeDeviceId: deviceId, ...lastSignInColumns(deviceId, device, meta) };
     const updated = await this.prisma.runInTenant(
-      {
-        companyId: found.companyId,
-        userId: found.id,
-        role: found.role,
-        homeProjectId: found.homeProjectId,
-        deviceId: input.deviceId,
-      },
-      (db) =>
-        db.user.update({
-          where: { id: found.id },
-          data: {
-            sessionVersion: { increment: 1 },
-            activeDeviceId: input.deviceId,
-            lastLoginAt: new Date(),
-          },
+      { companyId: found.companyId, userId: found.id, role: found.role, homeProjectId: found.homeProjectId, deviceId },
+      (db) => bind(db, columns),
+    );
+
+    await this.clearAccountLock(found.id, meta.requestId);
+
+    await this.auditAuthEvent(this.signInContext(found, deviceId, meta), {
+      action: 'USER_LOGGED_IN',
+      entity: 'User',
+      entityId: found.id,
+      after: { device, ...session.after },
+    });
+
+    return this.issue(updated.company, updated, deviceId, updated.sessionVersion);
+  }
+
+  /**
+   * M14 (O1, Ruling M14-g, D-110): `POST /auth/mfa/verify`, the second step for an enrolled user. Answers exactly what
+   * login answers (plus `recoveryCodesRemaining` after a recovery code), or:
+   * - 401 MFA_TOKEN_INVALID: a challenge that is malformed, expired, for another audience or `typ`, or dead (its user
+   *   signed in, out, was reset, deactivated or turned MFA off since: `sessionVersion` moved);
+   * - 401 MFA_INVALID_CODE: a wrong, replayed or already-spent code (USER_MFA_FAILED, not awaited);
+   * - 429 RATE_LIMITED: the per-account budget, shared with the password step (R10), is spent.
+   *
+   * The challenge is SINGLE USE. The code is spent (the TOTP step claimed, or the recovery code removed) and the session
+   * bound by a compare-and-set on the `sessionVersion` the password step saw, in ONE transaction: of two verifies on one
+   * challenge, however many valid codes they carry, exactly one signs in; the other's spend rolls back with it. This
+   * closes the platform's "the verify-stage token is reusable for its 5 minutes" gap for tenants.
+   */
+  async verifyMfa(input: MfaVerifyInput, meta: AuthRequestMeta = {}): Promise<MfaVerifyResult> {
+    const ring = tenantMfaKeys();
+    let claims: MfaChallengePayload;
+    try {
+      claims = this.tokens.verifyMfa(input.mfaToken);
+    } catch {
+      throw mfaTokenInvalid();
+    }
+    // Shape, before the values reach Postgres as uuid casts (a 500 otherwise).
+    if (!UUID_SHAPE.test(claims.cid) || !UUID_SHAPE.test(claims.sub)) throw mfaTokenInvalid();
+
+    // The company comes from the signed challenge, so this is an ordinary tenant context (no cross-tenant read).
+    const found = await this.prisma.runInTenant(
+      { companyId: claims.cid, userId: claims.sub, role: null, homeProjectId: null, deviceId: claims.did, requestId: meta.requestId, ip: meta.ip },
+      (db) => db.user.findFirst({ where: { id: claims.sub }, include: { mfa: true } }),
+    );
+    if (!found || !found.active || !found.mfaEnabled || found.sessionVersion !== claims.sv) throw mfaTokenInvalid();
+    const mfa = found.mfa;
+    if (!mfa?.totpSecretEnc || !mfa.totpEnabledAt) throw mfaTokenInvalid();
+
+    const device = deviceLabel(meta.userAgent);
+    await this.reserveAccountAttempt(found, claims.did, meta);
+
+    const method = input.code !== undefined ? ('totp' as const) : ('recovery' as const);
+    const refused = () => this.mfaCodeRefused(found, method, claims.did, meta);
+
+    let step: bigint | null = null;
+    let reencrypted: string | undefined;
+    if (method === 'totp') {
+      const { plain, stale } = readTenantSecret(mfa.totpSecretEnc, ring, found.id);
+      const result = verifyTotp(plain, input.code!, this.clock.now().getTime(), mfa.totpLastStep);
+      if (!result.ok) throw refused();
+      step = result.step;
+      // D-110 rotation: a secret read under TENANT_MFA_KEY_PREVIOUS is written back under the current key.
+      if (stale) reencrypted = encryptKeyedSecret(plain, ring.current, found.id);
+    }
+    const recoveryHash = method === 'recovery' ? hashRecoveryCode(input.recoveryCode!) : null;
+
+    let remaining: number | undefined;
+    let result: AuthResult;
+    try {
+      result = await this.completeLogin(found, { deviceId: claims.did, device, meta, after: { mfa: method } }, async (db, columns) => {
+        // The spend first (user_mfa, then users: the lock order in tenant-mfa.ts).
+        if (step !== null) {
+          if (!(await claimTotpStep(db, found.id, step, reencrypted))) throw new MfaCodeRefused();
+        } else {
+          const left = await spendRecoveryCode(db, found.id, recoveryHash!);
+          if (left === null) throw new MfaCodeRefused();
+          remaining = left;
+        }
+        // The compare-and-set that makes the challenge single use. A loser throws, which rolls its spend back.
+        const { count } = await db.user.updateMany({
+          where: { id: found.id, sessionVersion: claims.sv, active: true, mfaEnabled: true },
+          data: { sessionVersion: { increment: 1 }, ...columns },
+        });
+        if (count !== 1) throw mfaTokenInvalid();
+        return db.user.findUniqueOrThrow({ where: { id: found.id }, include: { company: true } });
+      });
+    } catch (error) {
+      if (error instanceof MfaCodeRefused) throw refused();
+      throw error;
+    }
+
+    if (remaining === undefined) return result;
+    await this.auditAuthEvent(this.signInContext(found, claims.did, meta), {
+      action: 'USER_RECOVERY_CODE_USED',
+      entity: 'User',
+      entityId: found.id,
+      after: { remaining, device },
+    });
+    return { ...result, recoveryCodesRemaining: remaining };
+  }
+
+  /**
+   * M14 (D-110, R10): spends one unit of the account's per-account budget before an MFA code or a signed-in user's
+   * current password is checked, the budget the password step spends (one budget for all, so a guesser cannot get ten
+   * passwords AND ten codes a window, nor guess passwords through change-password). A lock tripped here emails and
+   * audits exactly as one tripped by the sign-in (O2, D-109). Used by the sign-in verify step, change-password and
+   * the /me/mfa routes (MfaService).
+   */
+  async reserveAccountAttempt(found: LoginCandidate, deviceId: string, meta: AuthRequestMeta): Promise<void> {
+    try {
+      await this.accountLock.reserveAttempt(this.accountLock.keyFor('user', found.id, ''));
+    } catch (error) {
+      if (isFirstLockout(error)) this.onAccountLockedSafely(found, deviceId, deviceLabel(meta.userAgent), meta);
+      throw error;
+    }
+  }
+
+  /**
+   * M14 (D-110): a refused MFA code (wrong, replayed or spent) for a known account: USER_MFA_FAILED with the method
+   * and the device label, not awaited, as a system actor; never the code itself. Returns the 401 to throw.
+   */
+  mfaCodeRefused(found: LoginCandidate, method: 'totp' | 'recovery', deviceId: string, meta: AuthRequestMeta): DomainException {
+    this.signInRowSafely(found, { action: 'USER_MFA_FAILED', after: { method, device: deviceLabel(meta.userAgent) } }, deviceId, meta);
+    return mfaCodeInvalid();
+  }
+
+  /** M14 (D-110): a successful code ends the account's failed-attempt count (best-effort, as after a sign-in). */
+  async codeAccepted(userId: string, requestId: string | undefined): Promise<void> {
+    await this.clearAccountLock(userId, requestId);
+  }
+
+  /**
+   * O2 (D-109): a refused sign-in for an account that exists is audited as USER_LOGIN_FAILED under its company,
+   * with the IP, the device id and label, and the reason. A system actor (actorId null): who typed it is unknown.
+   * Never the typed identifier or password. An unknown identifier writes nothing: audit_logs needs a company, and
+   * the account lock bounds these rows to AUTH_ACCOUNT_FAIL_LIMIT per account per window. Not awaited (timing).
+   */
+  private loginRefused(
+    found: LoginCandidate,
+    reason: typeof ERROR_CODES.INVALID_CREDENTIALS | typeof ERROR_CODES.ACCOUNT_INACTIVE,
+    deviceId: string,
+    device: string | null,
+    meta: AuthRequestMeta,
+  ): void {
+    this.signInRowSafely(found, { action: 'USER_LOGIN_FAILED', after: { reason, device } }, deviceId, meta);
+  }
+
+  /**
+   * Starts one sign-in row for a known account (a refusal: USER_LOGIN_FAILED, USER_MFA_FAILED), not awaited, as a
+   * system actor. Runs only for a known account, so a synchronous throw on the way in would turn that account's 401
+   * into a 500 while an unknown identifier still gets the 401: an enumeration oracle (Task 6 review). Whatever happens
+   * here, the caller's answer is unchanged; a failure is logged by action, user id and request id only.
+   */
+  private signInRowSafely(
+    found: LoginCandidate,
+    entry: { action: 'USER_LOGIN_FAILED' | 'USER_MFA_FAILED'; after: Record<string, string | null> },
+    deviceId: string,
+    meta: AuthRequestMeta,
+  ): void {
+    try {
+      this.inBackground(
+        this.auditAuthEvent(this.signInContext(found, deviceId, meta), {
+          action: entry.action,
+          entity: 'User',
+          entityId: found.id,
+          actorId: null,
+          after: entry.after,
         }),
-    );
+      );
+    } catch (error) {
+      this.logger.error(`[${meta.requestId ?? 'no-request-id'}] the ${entry.action} row for user ${found.id} was not started`, safeTrace(error));
+    }
+  }
 
-    // D-009: a second, separate transaction. Folding this into the update above
-    // would make the session bump and its audit row atomic, which is tempting and
-    // wrong here: a failed INSERT aborts the enclosing Postgres transaction, so an
-    // audit outage would become a login outage. Deliberately NOT atomic.
-    await this.auditAuthEvent(
-      {
-        companyId: found.companyId,
-        userId: found.id,
-        role: found.role,
-        homeProjectId: found.homeProjectId,
-        deviceId: input.deviceId,
-        requestId: meta.requestId,
-        ip: meta.ip,
-      },
-      { action: 'USER_LOGGED_IN', entity: 'User', entityId: found.id },
+  /**
+   * O2 (D-109): the per-account lock has just tripped for a known account. Writes USER_LOGIN_LOCKED and, for an
+   * active user with an email, sends accountLockedEmail through the fire-and-forget `deliver`. Neither is awaited:
+   * the 429 must not wait on the provider or the database, nor take longer than an unknown identifier's.
+   * A phone-only or deactivated user gets the row and no email.
+   */
+  private onAccountLocked(found: LoginCandidate, deviceId: string, device: string | null, meta: AuthRequestMeta): void {
+    this.inBackground(
+      this.auditAuthEvent(this.signInContext(found, deviceId, meta), {
+        action: 'USER_LOGIN_LOCKED',
+        entity: 'User',
+        entityId: found.id,
+        actorId: null,
+        after: { device },
+      }),
     );
+    const provider = this.email.provider();
+    if (!provider || !found.email || !found.active) return;
+    const env = getEnv();
+    const facts = { attempts: env.AUTH_ACCOUNT_FAIL_LIMIT, minutes: Math.ceil(env.AUTH_ACCOUNT_FAIL_TTL / 60), ip: meta.ip };
+    this.deliver(provider, { to: found.email, ...accountLockedEmail(found.locale, facts) }, 'account locked', found.id, meta);
+  }
 
-    return this.issue(found.company, updated, input.deviceId, updated.sessionVersion);
+  /**
+   * `onAccountLocked` runs only for a known account, so anything it throws would turn that account's 429 into a 500
+   * while an unknown identifier still gets the 429: an enumeration oracle. Whatever happens, the caller rethrows the
+   * original 429. Logged by user id and request id only.
+   */
+  private onAccountLockedSafely(found: LoginCandidate, deviceId: string, device: string | null, meta: AuthRequestMeta): void {
+    try {
+      this.onAccountLocked(found, deviceId, device, meta);
+    } catch (error) {
+      this.logger.error(`[${meta.requestId ?? 'no-request-id'}] the lockout notice for user ${found.id} was not started`, safeTrace(error));
+    }
+  }
+
+  /** The tenant context a sign-in row is written in: the account's company, the request's device, IP and id. */
+  private signInContext(found: LoginCandidate, deviceId: string, meta: AuthRequestMeta): Omit<TenantContext, 'db'> {
+    return {
+      companyId: found.companyId,
+      userId: found.id,
+      role: found.role,
+      homeProjectId: found.homeProjectId,
+      deviceId,
+      requestId: meta.requestId,
+      ip: meta.ip,
+    };
   }
 
   /**
@@ -356,6 +675,27 @@ export class AuthService {
         // Never the raw message: a Prisma error's prints the call's argument values (M9).
         safeTrace(error),
       );
+    }
+  }
+
+  /**
+   * M14-a (D-113): stores a hash at the current argon2 cost when the one that just verified is weaker
+   * (`PasswordService.needsRehash`). Compare-and-set on the old hash, so a password changed or reset between the
+   * verify and this write is never overwritten with the old password. Never touches `sessionVersion`. Best effort: a
+   * failure is logged (never the hash or the password) and the sign-in goes on; the next one tries again.
+   */
+  private async upgradePasswordHash(found: LoginCandidate & Pick<User, 'passwordHash'>, plain: string, requestId: string | undefined): Promise<void> {
+    if (!this.passwords.needsRehash(found.passwordHash)) return;
+    try {
+      const passwordHash = await this.passwords.hash(plain);
+      const { count } = await this.prisma.runInTenant(
+        { companyId: found.companyId, userId: found.id, role: found.role, homeProjectId: found.homeProjectId, requestId },
+        (db) => db.user.updateMany({ where: { id: found.id, passwordHash: found.passwordHash }, data: { passwordHash } }),
+      );
+      // The hash moved between the verify and this write (a change or reset): theirs stands, nothing to upgrade.
+      if (count === 0) this.logger.warn(`[${requestId ?? 'no-request-id'}] the password hash of user ${found.id} changed during sign-in; not upgraded`);
+    } catch (error) {
+      this.logger.error(`[${requestId ?? 'no-request-id'}] the password hash of user ${found.id} was not upgraded`, safeTrace(error));
     }
   }
 
@@ -432,6 +772,7 @@ export class AuthService {
     auth: AccessPayload,
     context: Omit<TenantContext, 'db'>,
     input: ChangePasswordInput,
+    userAgent?: string,
   ): Promise<AuthResult> {
     await this.assertNotBreached(input.newPassword);
     // Hashed before the transaction: argon2 depends on nothing the transaction reads, and paying it on
@@ -440,7 +781,11 @@ export class AuthService {
 
     const updated = await this.prisma.runInTenant(context, async (db) => {
       await TenantSessionCheck.verify(db, auth, undefined, { allowPasswordChangeRequired: true });
-      const row = await db.user.findUniqueOrThrow({ where: { id: auth.sub }, select: { passwordHash: true } });
+      const row = await db.user.findUniqueOrThrow({ where: { id: auth.sub } });
+      // M14 (D-110): reserve, then verify, as login does: a stolen session is not an unbudgeted password oracle.
+      // The unit is spent even if this transaction rolls back (the store is outside it); a correct change clears it.
+      // The user agent goes in too, so a lock tripped here carries the device on its row and email (O2, D-109).
+      await this.reserveAccountAttempt(row, auth.did, { ip: context.ip, requestId: context.requestId, userAgent });
       if (!(await this.passwords.verify(row.passwordHash, input.currentPassword))) {
         throw DomainException.unauthenticated(ERROR_CODES.WRONG_CURRENT_PASSWORD);
       }
@@ -851,8 +1196,9 @@ export class AuthService {
    * Sends without awaiting, so the provider's latency and failures never reach the response. `send` runs
    * synchronously up to its first await, so the fake has recorded the message before this returns. A
    * failure is logged at error level by kind and user id only: never the recipient, the link or the body.
+   * Also used by MfaService for the MFA-reset notice (M14).
    */
-  private deliver(provider: EmailProvider, msg: EmailMessage, kind: string, userId: string, meta: AuthRequestMeta): void {
+  deliver(provider: EmailProvider, msg: EmailMessage, kind: string, userId: string, meta: AuthRequestMeta): void {
     let pending: Promise<void>;
     try {
       pending = provider.send(msg);

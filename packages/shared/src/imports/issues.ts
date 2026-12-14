@@ -58,6 +58,28 @@ export const IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const IMPORT_MAX_ROWS = 5000;
 
 /**
+ * M14-j (D-112): what an upload may expand to, counted on the bytes actually inflated, never on the
+ * sizes the zip declares. Past any of them the upload is IMPORT_TOO_LARGE with a `details.reason`.
+ */
+export const IMPORT_MAX_INFLATED_BYTES = 50 * 1024 * 1024;
+/** An entry past `IMPORT_RATIO_FLOOR_BYTES` inflated may not exceed this ratio to its compressed size. */
+export const IMPORT_MAX_COMPRESSION_RATIO = 100;
+export const IMPORT_RATIO_FLOOR_BYTES = 1024 * 1024;
+/** Columns in any sheet: exceljs's `columnCount`, so a formatted empty cell counts. */
+export const IMPORT_MAX_COLUMNS = 200;
+/** Entries in the zip's central directory (a real workbook has tens). */
+export const IMPORT_MAX_ZIP_ENTRIES = 10_000;
+
+/** `details.reason` of an IMPORT_TOO_LARGE that is not the row cap (the row cap sends `{ rows, max }`). */
+export const ImportTooLargeReason = {
+  INFLATED_SIZE: 'INFLATED_SIZE',
+  COMPRESSION_RATIO: 'COMPRESSION_RATIO',
+  ZIP_ENTRIES: 'ZIP_ENTRIES',
+  COLUMNS: 'COLUMNS',
+} as const;
+export type ImportTooLargeReasonValue = (typeof ImportTooLargeReason)[keyof typeof ImportTooLargeReason];
+
+/**
  * The text fields of `POST /imports` (multipart/form-data, beside the `file` part). A form sends
  * an absent project as an empty string, which means none.
  */

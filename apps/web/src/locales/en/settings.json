@@ -41,6 +41,12 @@
     "storekeeperCanEnterPrices": "Storekeepers may enter prices"
   },
   "users": {
+    "viewOnly": "View only. Only management can add, edit or deactivate users.",
+    "lastSignIn": {
+      "label": "Last sign-in:",
+      "never": "Never signed in",
+      "deviceId": "device {{id}}"
+    },
     "title": "Users",
     "listLabel": "Users in this project",
     "projectLabel": "Project",
@@ -90,7 +96,15 @@
       "body": "Their current password stops working and they are signed out on every device. You get a temporary password to give them, and they choose their own when they next sign in.",
       "confirm": "Reset password"
     },
-    "seatsUpgrade": "Buy a seat or upgrade your plan"
+    "seatsUpgrade": "Buy a seat or upgrade your plan",
+    "mfaReset": {
+      "action": "Reset two-step sign-in",
+      "actionFor": "Reset two-step sign-in for {{name}}",
+      "title": "Reset two-step sign-in for {{name}}?",
+      "body": "Their authenticator app and recovery codes stop working, and they are signed out on every device. Their password does not change. They can set up two-step sign-in again from their account.",
+      "confirm": "Reset two-step sign-in",
+      "done": "Two-step sign-in was reset for {{name}}."
+    }
   },
   "audit": {
     "title": "Audit log",
@@ -98,6 +112,8 @@
     "more": "Load more",
     "filter": {
       "entity": "Entity",
+      "action": "Action",
+      "allActions": "All actions",
       "from": "From",
       "to": "To"
     },
@@ -115,6 +131,10 @@
     "before": "Before",
     "after": "After",
     "none": "None",
+    "origin": {
+      "ip": "IP address",
+      "device": "Device"
+    },
     "actions": {
       "CATEGORY_CREATED": "Category created",
       "CATEGORY_UPDATED": "Category updated",
@@ -174,7 +194,15 @@
       "USER_PASSWORD_CHANGED": "Password changed",
       "USER_PASSWORD_RESET": "Password reset",
       "USER_LOGGED_IN": "Signed in",
+      "USER_LOGIN_FAILED": "Sign-in failed",
+      "USER_LOGIN_LOCKED": "Sign-in locked",
       "USER_LOGGED_OUT": "Signed out",
+      "USER_MFA_ENROLLED": "Two-step sign-in turned on",
+      "USER_MFA_DISABLED": "Two-step sign-in turned off",
+      "USER_MFA_RESET": "Two-step sign-in reset",
+      "USER_MFA_FAILED": "Sign-in code refused",
+      "USER_RECOVERY_CODE_USED": "Recovery code used",
+      "USER_RECOVERY_CODES_REGENERATED": "Recovery codes replaced",
       "EMAIL_VERIFIED": "Email verified"
     },
     "emptyAll": "Changes to items, movements, users and settings are recorded here as they happen.",

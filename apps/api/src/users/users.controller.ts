@@ -6,11 +6,13 @@ import {
   Role,
   updateUserSchema,
   type CreateUserInput,
+  type MfaResetResult,
   type UpdateUserInput,
 } from '@raseed/shared';
 import { z } from 'zod';
 import type { Request } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { MfaService } from '../auth/mfa.service';
 import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -44,6 +46,7 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly subscriptions: SubscriptionService,
+    private readonly mfa: MfaService,
   ) {}
 
   @Post()
@@ -89,6 +92,25 @@ export class UsersController {
       auth,
       gate: { access: 'write', subscriptions: this.subscriptions },
     });
+  }
+
+  /**
+   * M14 (D-110): turns a colleague's two-step sign-in off (the lost-phone way back) and signs them out everywhere.
+   * 201 `{}`; 404 for an unknown or foreign id; 409 CANNOT_RESET_OWN_MFA on oneself; 409 MFA_NOT_ENROLLED when off.
+   */
+  @Post(':id/mfa/reset')
+  @Roles(Role.MANAGEMENT)
+  @HttpCode(201)
+  @ManualTenantTransaction()
+  async resetMfa(@Param('id', idParam) id: string, @Req() req: Request): Promise<MfaResetResult> {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    await this.mfa.resetForUser(id, {
+      partial: TenantSessionCheck.contextFor(req, auth),
+      auth,
+      gate: { access: 'write', subscriptions: this.subscriptions },
+    });
+    return {};
   }
 
   @Post(':id/reactivate')

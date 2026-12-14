@@ -96,7 +96,12 @@
   "VERIFICATION_TOKEN_INVALID": "This verification link has expired or was already used. Ask for a new one.",
   "ALREADY_VERIFIED": "Your email is already verified.",
   "EMAIL_NOT_SET": "Your account has no email address to verify.",
+  "CSRF_REJECTED": "This request came from another site and was refused. Open the app from its own address and try again.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again.",
-  "chunkLoad": "This page could not be loaded. Check your connection, then reload."
+  "chunkLoad": "This page could not be loaded. Check your connection, then reload.",
+  "MFA_REQUIRED": "Enter the code from your authenticator app to finish signing in.",
+  "MFA_NOT_ENROLLED": "Two-step sign-in is not set up for this account.",
+  "MFA_ALREADY_ENROLLED": "Two-step sign-in is already on. Turn it off first to set up a new authenticator.",
+  "CANNOT_RESET_OWN_MFA": "You cannot reset your own two-step sign-in. Turn it off from your account instead."
 }

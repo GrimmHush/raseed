@@ -4,6 +4,7 @@
   "//type": "ESM for the root package only: it decides how TypeScript and Node read playwright.config.ts and e2e/*.ts, which is what tsconfig.json's NodeNext resolution needs to enforce import extensions on BOTH of them. Each app and package carries its own package.json and is unaffected; the root .cjs and .mjs files name their format explicitly.",
   "type": "module",
   "//test": "One package's suite at a time (final review I2): API jest and web vitest side by side each sized their workers to every core and starved each other's async tests past the timeout. CI's check job runs the same `pnpm -r --workspace-concurrency=1 test` (.github/workflows/ci.yml).",
+  "//onlyBuiltDependencies": "M14 (audit-10 item 34): only these packages may run install scripts. Each is needed: Prisma's CLI, engines and generated client; argon2's native binding; esbuild's binary (vite, tsx). Left out on purpose: @nestjs/core's postinstall, a donation banner. A new dependency that needs its script is added here only after review (docs/AGENT-HANDOVER.md section 4); until then pnpm skips its script, and the install says so (\"build scripts that were ignored\").",
   "packageManager": "pnpm@9.12.0",
   "engines": {
     "node": ">=24.17.0"
@@ -44,6 +45,13 @@
     "web-vitals": "6.2.3"
   },
   "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "argon2",
+      "esbuild",
+      "prisma"
+    ],
     "overrides": {
       "unzipper": "0.12.5",
       "multer": "2.5.0",

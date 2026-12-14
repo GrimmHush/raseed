@@ -4,8 +4,8 @@ import type { LoginInput, SignupInput } from '@raseed/shared';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import type { PrismaService } from '../prisma/prisma.service';
-import type { AccountLockService } from './account-lock.service';
-import { AuthService } from './auth.service';
+import { AccountLockedException, type AccountLockService } from './account-lock.service';
+import { AuthService, SHUTDOWN_DRAIN_MS } from './auth.service';
 import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
@@ -179,12 +179,19 @@ describe('AuthService auth-event auditing (D-009)', () => {
     record: jest.Mock;
     runInTenant: jest.Mock;
     logged: jest.SpyInstance;
+    db: { user: { update: jest.Mock; updateMany: jest.Mock } };
   }
 
-  function auditHarness(options: { auditFails?: boolean | Error; noRunInTenant?: boolean } = {}): AuditHarness {
+  function auditHarness(options: { auditFails?: boolean | Error; noRunInTenant?: boolean; rehash?: 'fails' | number } = {}): AuditHarness {
     const failure = options.auditFails instanceof Error ? options.auditFails : new Error('permission denied for table audit_logs');
     const record = jest.fn(options.auditFails ? () => Promise.reject(failure) : () => Promise.resolve());
-    const db = { user: { update: jest.fn().mockResolvedValue({ ...user, sessionVersion: 2 }) } };
+    const db = {
+      user: {
+        update: jest.fn().mockResolvedValue({ ...user, sessionVersion: 2 }),
+        // M14-a: the hash upgrade's compare-and-set; `rehash` as a number is the count it reports.
+        updateMany: jest.fn().mockResolvedValue({ count: typeof options.rehash === 'number' ? options.rehash : 1 }),
+      },
+    };
     const runInTenant = jest.fn((_ctx: unknown, fn: (db: unknown) => Promise<unknown>) => fn(db));
 
     const prisma = {
@@ -204,8 +211,9 @@ describe('AuthService auth-event auditing (D-009)', () => {
     } as unknown as PrismaService;
 
     const passwords = {
-      hash: jest.fn().mockResolvedValue('hash'),
+      hash: options.rehash === 'fails' ? jest.fn().mockRejectedValue(new Error('argon2 out of memory')) : jest.fn().mockResolvedValue('new-hash'),
       verify: jest.fn().mockResolvedValue(true),
+      needsRehash: jest.fn().mockReturnValue(options.rehash !== undefined),
       dummyVerify: jest.fn().mockResolvedValue(undefined),
     } as unknown as PasswordService;
     const tokens = {
@@ -216,7 +224,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
     // Swallowed failures are logged at error level; silence it and assert on it.
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), record, runInTenant, logged };
+    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), record, runInTenant, logged, db };
   }
 
   const loginInput = { identifier: 'a@b.co', password: 'longenough-1', deviceId: 'device-a' } as LoginInput;
@@ -261,6 +269,34 @@ describe('AuthService auth-event auditing (D-009)', () => {
     expect(runInTenant.mock.calls[1]![0]).toMatchObject({ companyId: company.id, deviceId: 'device-a', ip: '1.2.3.4' });
   });
 
+  it('M14-a (D-113): still logs the user in when the hash upgrade fails, and logs the loss without the password', async () => {
+    const { service, logged, runInTenant } = auditHarness({ rehash: 'fails' });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(String(logged.mock.calls[0]![0])).toContain('was not upgraded');
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(loginInput.password);
+    // The session bind and the audit row still ran.
+    expect(runInTenant).toHaveBeenCalledTimes(2);
+  });
+
+  it('M14-a (D-113): the upgrade is a compare-and-set on the hash that verified, and never touches sessionVersion', async () => {
+    const { service, db } = auditHarness({ rehash: 1 });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(db.user.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.user.updateMany).toHaveBeenCalledWith({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash: 'new-hash' } });
+  });
+
+  it('M14-a: a compare-and-set that matched nothing (the password changed meanwhile) is a warning with the user id only', async () => {
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service } = auditHarness({ rehash: 0 });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(String(warned.mock.calls[0]![0])).toContain(`user ${user.id}`);
+    expect(JSON.stringify(warned.mock.calls)).not.toContain(loginInput.password);
+    expect(JSON.stringify(warned.mock.calls)).not.toContain('new-hash');
+    warned.mockRestore();
+  });
+
   it('still logs the user in when the audit insert fails, and logs the loss', async () => {
     const { service, logged } = auditHarness({ auditFails: true });
     await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
@@ -295,5 +331,87 @@ describe('AuthService auth-event auditing (D-009)', () => {
     const { service, logged } = auditHarness({ noRunInTenant: true });
     await expect(service.signup(signupInput)).resolves.toMatchObject({ accessToken: 'access' });
     expect(logged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('D-109 hardening (Task 6 fix round 1)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const known = {
+    id: 'u-1', companyId: 'c-1', role: 'STOREKEEPER', homeProjectId: null, email: 'k@b.co', locale: 'en', active: true,
+    passwordHash: 'h', company: {},
+  };
+  const lockedService = (email: EmailRegistry) => {
+    const prisma = {
+      unsafeCrossTenantAuth: { user: { findFirst: jest.fn().mockResolvedValue(known) } },
+      runInTenant: jest.fn().mockResolvedValue(undefined),
+    } as unknown as PrismaService;
+    const lock = {
+      keyFor: () => 'acct:user:id:u-1',
+      reserveAttempt: jest.fn().mockRejectedValue(new AccountLockedException(true)),
+      clear: jest.fn(),
+    } as unknown as AccountLockService;
+    return new AuthService(prisma, {} as PasswordService, {} as TokenService, {} as AuditService, new Clock(), email, lock, noBreach, {} as PgThrottlerStorage);
+  };
+
+  it('a lockout notice that throws synchronously still leaves the original 429 for a known account, and logs without PII', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const exploding = { provider: () => { throw new Error('provider exploded for k@b.co'); } } as unknown as EmailRegistry;
+    const service = lockedService(exploding);
+    const thrown = await service.login({ identifier: 'k@b.co', password: 'x', deviceId: 'd' } as LoginInput).catch((e: unknown) => e);
+    expect(thrown).toBeInstanceOf(AccountLockedException);
+    expect((thrown as DomainException).getStatus()).toBe(429);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]![0])).toContain('u-1');
+    expect(String(error.mock.calls[0]![0])).not.toContain('k@b.co');
+  });
+
+  it('a refused-sign-in row that throws synchronously still leaves the 401 for a known account, and logs without PII (Task 7)', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const prisma = {
+      unsafeCrossTenantAuth: { user: { findFirst: jest.fn().mockResolvedValue(known) } },
+      runInTenant: jest.fn().mockResolvedValue(undefined),
+    } as unknown as PrismaService;
+    const lock = { keyFor: () => 'acct:user:id:u-1', reserveAttempt: jest.fn().mockResolvedValue(undefined), clear: jest.fn() } as unknown as AccountLockService;
+    const passwords = { verify: jest.fn().mockResolvedValue(false) } as unknown as PasswordService;
+    const service = new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, lock, noBreach, {} as PgThrottlerStorage);
+    (service as unknown as { inBackground(w: Promise<void>): void }).inBackground = () => {
+      throw new Error('background tracking exploded for k@b.co');
+    };
+    expect(await codeOf(service.login({ identifier: 'k@b.co', password: 'wrong', deviceId: 'd' } as LoginInput))).toBe('INVALID_CREDENTIALS');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]![0])).toContain('USER_LOGIN_FAILED');
+    expect(String(error.mock.calls[0]![0])).toContain('u-1');
+    expect(String(error.mock.calls[0]![0])).not.toContain('k@b.co');
+  });
+
+  it('shutdown waits for in-flight sign-in rows, but never longer than SHUTDOWN_DRAIN_MS', async () => {
+    jest.useFakeTimers();
+    const service = lockedService(noEmail);
+    (service as unknown as { inBackground(w: Promise<void>): void }).inBackground(new Promise<void>(() => undefined));
+    let closed = false;
+    const closing = service.onModuleDestroy().then(() => {
+      closed = true;
+    });
+    await jest.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_MS - 1);
+    expect(closed).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await closing;
+    expect(closed).toBe(true);
+  });
+
+  it('shutdown returns at once when nothing is in flight', async () => {
+    jest.useFakeTimers();
+    const service = lockedService(noEmail);
+    let closed = false;
+    const closing = service.onModuleDestroy().then(() => {
+      closed = true;
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    await closing;
+    expect(closed).toBe(true);
   });
 });

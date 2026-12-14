@@ -30,8 +30,37 @@ function checkSentryDsn(value: string, ctx: z.RefinementCtx): void {
   else if (!url!.hostname.endsWith(SENTRY_EU_HOST)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: SENTRY_EU_MESSAGE });
 }
 
+/**
+ * The argon2id cost (M14-a, docs/DECISIONS.md D-113). The defaults are OWASP's minimum profile (19 MiB, 2 passes)
+ * and are also the floor: a lower value is refused at boot. Raising either is an env change; every password hashed
+ * after it uses the new cost, and an older hash is upgraded at the user's next successful sign-in
+ * (`PasswordService.needsRehash`). The memory cap (256 MiB) keeps a typo from exhausting the box: every concurrent
+ * sign-in holds this much memory while it hashes.
+ */
+export const ARGON2_MIN_MEMORY_KIB = 19_456;
+export const ARGON2_MIN_TIME_COST = 2;
+const argon2Fields = {
+  ARGON2_MEMORY_KIB: z.coerce.number().int().min(ARGON2_MIN_MEMORY_KIB).max(262_144).default(ARGON2_MIN_MEMORY_KIB),
+  ARGON2_TIME_COST: z.coerce.number().int().min(ARGON2_MIN_TIME_COST).max(10).default(ARGON2_MIN_TIME_COST),
+};
+const argon2Schema = z.object(argon2Fields);
+export type Argon2Params = z.infer<typeof argon2Schema>;
+
+/**
+ * Only the argon2 parameters, for `PasswordService`, which the operator CLIs construct without the rest of the API's
+ * environment. Boot validates the same fields as part of `envSchema`, so the API never starts on a bad value.
+ */
+export function argon2Params(source: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env): Argon2Params {
+  const result = argon2Schema.safeParse({ ARGON2_MEMORY_KIB: source.ARGON2_MEMORY_KIB, ARGON2_TIME_COST: source.ARGON2_TIME_COST });
+  if (result.success) return result.data;
+  const lines = result.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
+  throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
+}
+
 const envSchema = z
   .object({
+    ...argon2Fields,
+
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(3000),
 
@@ -87,12 +116,23 @@ const envSchema = z
     PLATFORM_JWT_SECRET: z.string().min(32, 'PLATFORM_JWT_SECRET must be at least 32 characters'),
     /**
      * M10 gap 7 (Ruling R3): the AES-256-GCM key that encrypts platform admins' TOTP secrets at rest
-     * (src/platform/mfa/mfa-crypto.ts): base64 of exactly 32 bytes. Required at boot only when
+     * (src/common/mfa/mfa-crypto.ts): base64 of exactly 32 bytes. Required at boot only when
      * NODE_ENV=production (`productionProblems`). Elsewhere it is optional and the MFA operations
      * refuse when it is absent. Losing or rotating it means every admin re-enrols
      * (docs/runbooks/credential-rotation.md).
      */
     PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+    /**
+     * M14 (O1, Ruling M14-g, D-110): the AES-256-GCM key for tenant users' TOTP secrets, base64 of exactly 32
+     * bytes, separate from PLATFORM_MFA_KEY so the two rotate independently. Required at boot only when
+     * NODE_ENV=production (`productionProblems`); elsewhere optional, and the tenant MFA operations refuse
+     * when it is absent. Blobs carry a key id (`v2.<kid>.…`), so a rotation sets the new key here and the old
+     * one in TENANT_MFA_KEY_PREVIOUS: every secret still reads, and each is re-encrypted under the new key at
+     * its next use (docs/runbooks/credential-rotation.md).
+     */
+    TENANT_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
+    /** The tenant key before the current one, during a rotation only (D-110). Same form; must differ from it. */
+    TENANT_MFA_KEY_PREVIOUS: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
 
     /**
      * Rate limits on the two unauthenticated auth routes (docs/DECISIONS.md D-008).
@@ -131,6 +171,25 @@ const envSchema = z
      */
     AUTH_ACCOUNT_FAIL_LIMIT: z.coerce.number().int().positive().default(10),
     AUTH_ACCOUNT_FAIL_TTL: z.coerce.number().int().positive().default(900),
+    /**
+     * The per-user and per-company limits on signed-in tenant routes (M14-i, docs/DECISIONS.md D-111,
+     * src/common/throttle/tenant-throttle.ts). Keyed on the token's user id (`sub`) or, for EXPORT, its
+     * company id (`cid`), never on the IP: a site office's phones share one NAT address. Same semantics
+     * as the per-IP limits above (the limit is the count that succeeds; every request counts) and the
+     * same shared store. TTLs in seconds.
+     * - USER: every authenticated tenant route, per user.
+     * - SYNC: `/sync/*` (reference and commands), per user; a refused batch stays queued on the phone.
+     * - IMPORT: `POST /imports` and `POST /imports/:id/commit`, per user.
+     * - EXPORT: the `.pdf` and `.xlsx` downloads (reports, item card, import template and issues), per company.
+     */
+    USER_RATE_LIMIT: z.coerce.number().int().positive().default(600),
+    USER_RATE_TTL: z.coerce.number().int().positive().default(60),
+    SYNC_RATE_LIMIT: z.coerce.number().int().positive().default(60),
+    SYNC_RATE_TTL: z.coerce.number().int().positive().default(60),
+    IMPORT_RATE_LIMIT: z.coerce.number().int().positive().default(20),
+    IMPORT_RATE_TTL: z.coerce.number().int().positive().default(600),
+    EXPORT_RATE_LIMIT: z.coerce.number().int().positive().default(30),
+    EXPORT_RATE_TTL: z.coerce.number().int().positive().default(60),
 
     CORS_ORIGINS: z
       .string()
@@ -193,6 +252,10 @@ const envSchema = z
       // D-053: one secret for both realms would let a token cross between them.
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PLATFORM_JWT_SECRET'], message: 'must differ from JWT_ACCESS_SECRET and JWT_REFRESH_SECRET' });
     }
+    if (v.TENANT_MFA_KEY_PREVIOUS !== undefined && v.TENANT_MFA_KEY_PREVIOUS === v.TENANT_MFA_KEY) {
+      // D-110: a rotation names two different keys; the same one twice is a mistake that hides a missed step.
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['TENANT_MFA_KEY_PREVIOUS'], message: 'must differ from TENANT_MFA_KEY' });
+    }
     // The fake provider's NODE_ENV rule is in parseEnv: it needs the raw value, before the default.
     if (v.PAYMENT_PROVIDER === 'fake' && !v.FAKE_PAYMENT_SECRET) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAKE_PAYMENT_SECRET'], message: 'required when PAYMENT_PROVIDER=fake' });
@@ -235,10 +298,26 @@ function isAcceptableOrigin(value: string): boolean {
   return url.protocol === 'http:' && !url.username && !url.password && LOCAL_HTTP_HOSTS.has(url.hostname);
 }
 
-/** A PLATFORM_MFA_KEY is canonical base64 that decodes to exactly 32 bytes. */
+/** An MFA key (PLATFORM_MFA_KEY, TENANT_MFA_KEY) is canonical base64 that decodes to exactly 32 bytes. */
 function isValidMfaKey(value: string): boolean {
   const bytes = Buffer.from(value, 'base64');
   return bytes.length === 32 && bytes.toString('base64') === value;
+}
+
+/**
+ * One MFA key's production problem, or null: missing (when `required`), not base64 of exactly 32 bytes, or the
+ * published development placeholder. Base64 hides the "dev-only" marker from a raw-string check, so the decoded
+ * bytes are searched: the published dev keys decode to "...dev-only...".
+ */
+function mfaKeyProblem(name: string, value: string | undefined, required: boolean): string | null {
+  if (value === undefined || value === '') {
+    return required ? `  ${name}: required in production (base64 of 32 random bytes: openssl rand -base64 32)` : null;
+  }
+  if (!isValidMfaKey(value)) return `  ${name}: must be base64 of exactly 32 bytes`;
+  if (Buffer.from(value, 'base64').includes('dev-only')) {
+    return `  ${name}: a development placeholder (decodes to text containing "dev-only") is refused in production`;
+  }
+  return null;
 }
 
 /**
@@ -260,15 +339,15 @@ function productionProblems(source: NodeJS.ProcessEnv | Record<string, string | 
       if (a !== undefined && a === source[secrets[j]!]) out.push(`  ${secrets[j]}: must differ from ${secrets[i]}`);
     }
   }
-  const mfaKey = source.PLATFORM_MFA_KEY;
-  if (mfaKey === undefined || mfaKey === '') {
-    out.push('  PLATFORM_MFA_KEY: required in production (base64 of 32 random bytes: openssl rand -base64 32)');
-  } else if (!isValidMfaKey(mfaKey)) {
-    out.push('  PLATFORM_MFA_KEY: must be base64 of exactly 32 bytes');
-  } else if (Buffer.from(mfaKey, 'base64').includes('dev-only')) {
-    // Base64 hides the marker from the raw-string check above: the published dev key decodes to "...dev-only...".
-    out.push('  PLATFORM_MFA_KEY: a development placeholder (decodes to text containing "dev-only") is refused in production');
+  // M10 (PLATFORM_MFA_KEY) and M14 (TENANT_MFA_KEY, D-110): the same rules for both keys, and they must differ.
+  for (const name of ['PLATFORM_MFA_KEY', 'TENANT_MFA_KEY'] as const) {
+    const problem = mfaKeyProblem(name, source[name], true);
+    if (problem) out.push(problem);
   }
+  const previousProblem = mfaKeyProblem('TENANT_MFA_KEY_PREVIOUS', source.TENANT_MFA_KEY_PREVIOUS, false);
+  if (previousProblem) out.push(previousProblem);
+  const tenantKey = source.TENANT_MFA_KEY;
+  if (tenantKey && tenantKey === source.PLATFORM_MFA_KEY) out.push('  TENANT_MFA_KEY: must differ from PLATFORM_MFA_KEY');
   if (source.TRUST_PROXY === undefined || Number(source.TRUST_PROXY) === 0) {
     out.push('  TRUST_PROXY: must be the real proxy hop count (1 or more) in production; 0 puts every client in one rate-limit bucket');
   }

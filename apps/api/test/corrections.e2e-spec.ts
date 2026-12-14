@@ -109,7 +109,9 @@ describe('voids and corrections', () => {
       .expect(200);
     founderToken = login.body.accessToken;
 
-    projectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
+    // This spec is about voids and corrections, and its storekeeper enters priced receipts (and corrects a price),
+    // so its project lets storekeepers enter prices (O3, D-106). "a price in a storekeeper correction" turns it off.
+    projectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site A', storekeeperCanEnterPrices: true } })).id;
     otherProjectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
     sm = await newUser('STORES_MANAGER', projectId);
     sk = await newUser('STOREKEEPER', projectId);
@@ -446,6 +448,65 @@ describe('voids and corrections', () => {
       const rec = (await receipt().expect(201)).body;
       const v = (await voidIt(rec.id).expect(201)).body.void;
       expect((await correct(v.id, receiptBody(), sm.token).expect(409)).body.code).toBe(ERROR_CODES.MOVEMENT_NOT_VOIDABLE);
+    });
+  });
+
+  /**
+   * Owner ruling O3 (D-106) on a correction: with `storekeeperCanEnterPrices` off, a STOREKEEPER's RECEIPT
+   * replacement is refused only when its price differs from the one stored on the receipt it replaces. Re-sending
+   * the accountant's price unchanged with a new quantity is not entering a price.
+   */
+  describe('a price in a storekeeper correction', () => {
+    /** A receipt the storekeeper entered unpriced and the accountant then priced at 800. */
+    async function pricedByAccountant(): Promise<string> {
+      await ctx.owner.project.update({ where: { id: projectId }, data: { storekeeperCanEnterPrices: false } });
+      const rec = (await receipt({ unitPrice: undefined }).expect(201)).body;
+      await http().patch(`/movements/${rec.id}/price`).set('authorization', `Bearer ${acc.token}`).send({ unitPrice: '800' }).expect(200);
+      return rec.id as string;
+    }
+
+    it('a storekeeper quantity correction that re-sends the stored price is accepted', async () => {
+      const id = await pricedByAccountant();
+      const res = await correct(id, receiptBody({ qty: '90', unitPrice: '800.0000' })).expect(201);
+      expect(res.body.replacement).toMatchObject({ qty: '90', unitPrice: '800', pricePending: false });
+    });
+
+    it('a storekeeper quantity correction with a different price is refused', async () => {
+      const id = await pricedByAccountant();
+      const res = await correct(id, receiptBody({ qty: '90', unitPrice: '850' })).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_ALLOWED);
+      expect(res.body.details).toEqual({ projectId });
+      expect(await voidRows()).toBe(0);
+      expect((await movementRow(id)).voided).toBe(false);
+    });
+
+    it('a storekeeper correction that changes the item and re-sends the stored price is refused: the price was per unit of the old item', async () => {
+      const id = await pricedByAccountant();
+      const res = await correct(id, receiptBody({ itemId: item2Id, unitPrice: '800' })).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_ALLOWED);
+      expect(await voidRows()).toBe(0);
+      // Control: the same item change without a price is accepted, and the replacement waits for one.
+      const ok = await correct(id, receiptBody({ itemId: item2Id, unitPrice: undefined })).expect(201);
+      expect(ok.body.replacement).toMatchObject({ itemId: item2Id, unitPrice: null, pricePending: true });
+    });
+
+    it('a storekeeper correction that prices a price-pending receipt is refused, zero included', async () => {
+      await ctx.owner.project.update({ where: { id: projectId }, data: { storekeeperCanEnterPrices: false } });
+      const rec = (await receipt({ unitPrice: undefined }).expect(201)).body;
+      expect((await correct(rec.id, receiptBody({ unitPrice: '0' })).expect(403)).body.code).toBe(ERROR_CODES.PRICE_NOT_ALLOWED);
+      expect(await voidRows()).toBe(0);
+    });
+
+    it('a storekeeper correction that sends no price is accepted, and the replacement waits for a price', async () => {
+      const id = await pricedByAccountant();
+      const res = await correct(id, receiptBody({ qty: '90', unitPrice: undefined })).expect(201);
+      expect(res.body.replacement).toMatchObject({ qty: '90', unitPrice: null, pricePending: true });
+    });
+
+    it('a stores manager correction with a different price is accepted whatever the setting', async () => {
+      const id = await pricedByAccountant();
+      const res = await correct(id, receiptBody({ qty: '90', unitPrice: '850' }), sm.token).expect(201);
+      expect(res.body.replacement).toMatchObject({ unitPrice: '850' });
     });
   });
 

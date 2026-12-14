@@ -2,7 +2,7 @@ import { createHash, createHmac, hkdfSync } from 'node:crypto';
 import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import * as env from '../config/env';
-import { AccountLockService } from './account-lock.service';
+import { AccountLockedException, AccountLockService, isFirstLockout } from './account-lock.service';
 import type { PgThrottlerStorage } from './pg-throttler.storage';
 
 const ID = '6f1c2d3e-4b5a-4c6d-8e7f-0123456789ab';
@@ -68,6 +68,22 @@ describe('AccountLockService (M10-d, R6, R7)', () => {
     expect((error as DomainException).getStatus()).toBe(429);
     expect((error as DomainException).code).toBe(ERROR_CODES.RATE_LIMITED);
     expect((error as DomainException).details).toBeUndefined();
+  });
+
+  it('marks only the first refusal of a window as the lockout (O2: one email, one lock row per window)', async () => {
+    const key = service.keyFor('user', ID, '');
+    for (let i = 0; i < 3; i += 1) await service.reserveAttempt(key);
+    const first = await service.reserveAttempt(key).catch((e: unknown) => e);
+    const second = await service.reserveAttempt(key).catch((e: unknown) => e);
+    expect(first).toBeInstanceOf(AccountLockedException);
+    expect((first as AccountLockedException).firstOfWindow).toBe(true);
+    expect(second).toBeInstanceOf(AccountLockedException);
+    expect((second as AccountLockedException).firstOfWindow).toBe(false);
+    // The flag never reaches the body: the same 429 RATE_LIMITED, no details, for both.
+    expect((first as AccountLockedException).getResponse()).toEqual((second as AccountLockedException).getResponse());
+    expect(isFirstLockout(first)).toBe(true);
+    expect(isFirstLockout(second)).toBe(false);
+    expect(isFirstLockout(new Error('x'))).toBe(false);
   });
 
   it('reserves with one atomic hit in a window of AUTH_ACCOUNT_FAIL_TTL seconds, in milliseconds, and never peeks', async () => {

@@ -140,7 +140,7 @@ jobs:
           AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
           ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
+          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=15"
           TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           TEST_PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
@@ -149,6 +149,7 @@ jobs:
           JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
           PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
           PLATFORM_MFA_KEY=cmFzZWVkLWRldi1vbmx5LW1mYS1rZXktMDAwMDAwMDA=
+          TENANT_MFA_KEY=cmFzZWVkLWRldi1vbmx5LXRlbmFudC1tZmEta2V5LTA=
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local
@@ -294,7 +295,7 @@ jobs:
           AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
           ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
+          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=15"
           TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           TEST_PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
@@ -303,6 +304,7 @@ jobs:
           JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
           PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
           PLATFORM_MFA_KEY=cmFzZWVkLWRldi1vbmx5LW1mYS1rZXktMDAwMDAwMDA=
+          TENANT_MFA_KEY=cmFzZWVkLWRldi1vbmx5LXRlbmFudC1tZmEta2V5LTA=
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local

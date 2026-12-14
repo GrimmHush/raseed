@@ -224,11 +224,14 @@ export const ERROR_CODES = {
   /**
    * M10 gap 7: the platform admin's authenticator code or recovery code was wrong, already used, or (for a code)
    * outside the accepted 30-second window. HTTP 401. Counts against the account's sign-in budget.
+   * M14 (D-110): the same for a tenant user, at POST /auth/mfa/verify (401) and on the /me/mfa routes (401).
    */
   MFA_INVALID_CODE: 'MFA_INVALID_CODE',
   /**
    * M10 gap 7: the two-step sign-in token is missing, expired (5 minutes), for the wrong step, or revoked (an
    * enrolment completed or the admin's MFA was reset since). HTTP 401. Sign in with the password again.
+   * M14 (D-110): the same for a tenant user's challenge at POST /auth/mfa/verify, which is single use: a challenge
+   * that already signed in, or whose user signed in, out or was reset since, is refused with this code.
    */
   MFA_TOKEN_INVALID: 'MFA_TOKEN_INVALID',
   /**
@@ -256,6 +259,24 @@ export const ERROR_CODES = {
    * HTTP 409; nothing is sent. There is no SMS channel yet.
    */
   EMAIL_NOT_SET: 'EMAIL_NOT_SET',
+  /**
+   * M14 (Ruling M14-f, D-108): POST /auth/refresh or POST /auth/logout from another site. `Sec-Fetch-Site` is
+   * `same-site` or `cross-site`, or (without it) `Origin` is neither the request's own origin nor in CORS_ORIGINS.
+   * HTTP 403, deliberately not 401: the web client must not read it as a refused session and sign out.
+   */
+  CSRF_REJECTED: 'CSRF_REJECTED',
+  /**
+   * M14 (O1, D-110): POST /auth/login for a user with two-step sign-in on. HTTP 401, details: { mfaToken }. The password
+   * was right, but no session exists yet: send a code (or a recovery code) with the token to POST /auth/mfa/verify
+   * within 5 minutes. A 401, not a 200, so a client that does not know the step fails closed.
+   */
+  MFA_REQUIRED: 'MFA_REQUIRED',
+  /** M14 (D-110): /me/mfa/enroll/confirm with no enrolment started, or /me/mfa/disable and /recovery-codes with no authenticator. HTTP 409. */
+  MFA_NOT_ENROLLED: 'MFA_NOT_ENROLLED',
+  /** M14 (D-110): /me/mfa/enroll/start or /confirm while two-step sign-in is already on. HTTP 409; disable it first. */
+  MFA_ALREADY_ENROLLED: 'MFA_ALREADY_ENROLLED',
+  /** M14 (D-110): POST /users/:id/mfa/reset on oneself. HTTP 409; a user turns their own off with /me/mfa/disable. */
+  CANNOT_RESET_OWN_MFA: 'CANNOT_RESET_OWN_MFA',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

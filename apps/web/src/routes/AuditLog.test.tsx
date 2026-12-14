@@ -93,6 +93,57 @@ describe('Audit log', () => {
     expect(screen.getByText(system)).toBeInTheDocument();
   });
 
+  it.each([
+    ['en', 'Sign-in failed', 'Show changes', 'IP address', 'Device'],
+    ['ar', 'فشل تسجيل الدخول', 'عرض التغييرات', 'عنوان IP', 'الجهاز'],
+  ] as const)('D-109 (%s): a sign-in row shows its IP and device when opened', async (locale, label, show, ipLabel, deviceLabel) => {
+    await setLocale(locale);
+    open('MANAGEMENT', {
+      '/audit-logs': reply(200, {
+        rows: [row('f1', { action: 'USER_LOGIN_FAILED', actor: null, after: { reason: 'INVALID_CREDENTIALS', device: 'Chrome 120 · Windows' }, ip: '203.0.113.7', deviceId: 'dev-abc' })],
+        nextCursor: null,
+      }),
+    });
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(screen.queryByText('203.0.113.7')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: show }));
+    const details = screen.getByTestId('audit-origin-f1');
+    expect(details).toHaveTextContent(ipLabel);
+    expect(details).toHaveTextContent('203.0.113.7');
+    expect(details).toHaveTextContent(deviceLabel);
+    expect(details).toHaveTextContent('Chrome 120 · Windows');
+    expect(details).toHaveTextContent('dev-abc');
+  });
+
+  it('D-109: a row with no IP or device shows no origin line', async () => {
+    open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [row('a1')], nextCursor: null }) });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Show changes' }));
+    expect(screen.queryByTestId('audit-origin-a1')).not.toBeInTheDocument();
+  });
+
+  it('D-109: the action filter asks for one action, sign-in events included, and Clear filters resets it', async () => {
+    const none = reply(200, { rows: [], nextCursor: null });
+    const mock = open('MANAGEMENT', { '/audit-logs': none, '/audit-logs?action=USER_LOGIN_LOCKED': none });
+    const select = await screen.findByLabelText('Action');
+    expect(within(select).getByRole('option', { name: 'All actions' })).toBeInTheDocument();
+    expect(within(select).getByRole('option', { name: 'Sign-in failed' })).toBeInTheDocument();
+    // M14 (final review Minor 6): the two-step events sit next to the sign-in ones.
+    for (const name of [
+      'Sign-in code refused',
+      'Recovery code used',
+      'Two-step sign-in turned on',
+      'Two-step sign-in turned off',
+      'Two-step sign-in reset',
+      'Recovery codes replaced',
+    ]) {
+      expect(within(select).getByRole('option', { name })).toBeInTheDocument();
+    }
+    await userEvent.setup().selectOptions(select, 'USER_LOGIN_LOCKED');
+    await waitFor(() => expect(callsTo(mock, '/audit-logs?action=USER_LOGIN_LOCKED')).toHaveLength(1));
+    await userEvent.click(within(await screen.findByTestId('empty-state')).getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByLabelText('Action')).toHaveValue('');
+  });
+
   it('Load more appends the next page', async () => {
     const mock = open('MANAGEMENT', {
       '/audit-logs?cursor=c1': reply(200, { rows: [row('a2', { action: 'USER_UPDATED' })], nextCursor: null }),

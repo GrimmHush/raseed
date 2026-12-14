@@ -138,6 +138,20 @@ describe('Imports', () => {
   });
 
   it.each([
+    [{ reason: 'COLUMNS', columns: 16384, max: 200 }, 'A sheet in this file has 16,384 columns. A sheet can have at most 200. Delete the extra columns, empty formatted ones included, and upload it again.'],
+    [{ reason: 'INFLATED_SIZE', maxBytes: 52428800 }, 'This file holds more data than one upload can take once it is unpacked. Split it and upload the parts.'],
+    [{ reason: 'COMPRESSION_RATIO', maxRatio: 100 }, 'This file holds more data than one upload can take once it is unpacked. Split it and upload the parts.'],
+    [{ reason: 'ZIP_ENTRIES', max: 10000 }, 'This file holds more data than one upload can take once it is unpacked. Split it and upload the parts.'],
+  ])('M14-j: IMPORT_TOO_LARGE %j names its reason, never the row cap', async (details, text) => {
+    const user = userEvent.setup();
+    open(reply(422, { code: 'IMPORT_TOO_LARGE', details }));
+    await user.upload(await screen.findByLabelText('Excel file (.xlsx)'), xlsx());
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/5,000 rows/)).not.toBeInTheDocument();
+  });
+
+  it.each([
     [413, 'FILE_TOO_LARGE', 'This file is larger than 5 MB. Split it and upload the parts.'],
     [422, 'IMPORT_FILE_INVALID', 'This is not a readable Excel (.xlsx) file.'],
   ])('a %s %s shows as a form error', async (status, code, text) => {

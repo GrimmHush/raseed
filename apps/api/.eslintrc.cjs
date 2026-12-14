@@ -33,6 +33,19 @@ module.exports = {
       rules: { 'no-console': 'off' },
     },
     {
+      // Checklist 10 item 6: raw SQL in the app is the tagged-template form only, which Prisma parameterises. The
+      // string-building forms are banned under src (test/append-only.e2e-spec.ts uses them on purpose).
+      files: ['src/**'],
+      rules: {
+        'no-restricted-properties': [
+          'error',
+          { property: '$queryRawUnsafe', message: 'Use the tagged template $queryRaw`...`: it parameterises every value.' },
+          { property: '$executeRawUnsafe', message: 'Use the tagged template $executeRaw`...`: it parameterises every value.' },
+          { object: 'Prisma', property: 'raw', message: 'Prisma.raw splices text into SQL unescaped; use Prisma.sql with values.' },
+        ],
+      },
+    },
+    {
       // The two legitimate consumers of unsafeCrossTenantAuth (D-003, Ruling M10-h), eleven call sites in
       // all, each marked and audited: src/auth/auth.service.ts has seven ("cross-tenant call N of 7"; M8
       // Task 11 added 5 and 6, M11 Task 4 added 7), and src/auth/pg-throttler.storage.ts, the shared rate-limit store

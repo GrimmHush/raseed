@@ -1,5 +1,7 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../auth/decorators/public.decorator';
+import { SKIP_TENANT_THROTTLERS } from '../common/throttle/tenant-throttle';
 import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -23,6 +25,8 @@ export interface LivenessResponse {
 
 export type ReadinessResponse = { status: 'ok'; db: 'up' } | { status: 'unavailable'; db: 'down' };
 
+// M14-i (D-111): never rate limited; a platform probe must not be refused.
+@SkipThrottle(SKIP_TENANT_THROTTLERS)
 @Controller('health')
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}

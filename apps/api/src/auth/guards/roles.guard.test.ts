@@ -1,7 +1,18 @@
 import { Reflector } from '@nestjs/core';
 import type { ExecutionContext } from '@nestjs/common';
 import { Role } from '@raseed/shared';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { ROLES_KEY } from '../decorators/roles.decorator';
 import { RolesGuard } from './roles.guard';
+
+/** Answers each metadata key on its own, so the guard's public check cannot ride on the roles value. */
+function metadata(reflector: Reflector, values: { roles?: unknown; isPublic?: boolean }): void {
+  jest.spyOn(reflector, 'getAllAndOverride').mockImplementation(((key: string) => {
+    if (key === ROLES_KEY) return values.roles;
+    if (key === IS_PUBLIC_KEY) return values.isPublic;
+    return undefined;
+  }) as never);
+}
 
 function contextFor(role: string): ExecutionContext {
   return {
@@ -20,9 +31,21 @@ describe('RolesGuard', () => {
     guard = new RolesGuard(reflector);
   });
 
-  it('allows any authenticated role when no @Roles is set', () => {
-    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
-    expect(guard.canActivate(contextFor(Role.STOREKEEPER))).toBe(true);
+  // M14-h: deny by default. A tenant route must say who it admits, with @Roles or @AnyTenantRole.
+  it.each([
+    ['no @Roles', undefined],
+    ['an empty @Roles()', []],
+  ])('refuses a tenant route with no role metadata (%s)', (_label, roles) => {
+    metadata(reflector, { roles });
+    expect(() => guard.canActivate(contextFor(Role.MANAGEMENT))).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN', details: { reason: 'NO_ROLE_DECLARED' } }) as never,
+    );
+  });
+
+  it('admits a @Public route with no role metadata (no tenant role to check: sign-in, platform, webhooks)', () => {
+    metadata(reflector, { roles: undefined, isPublic: true });
+    const anonymous = { switchToHttp: () => ({ getRequest: () => ({}) }), getHandler: () => () => undefined, getClass: () => class {} } as unknown as ExecutionContext;
+    expect(guard.canActivate(anonymous)).toBe(true);
   });
 
   it('allows a listed role', () => {

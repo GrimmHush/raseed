@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import caddyfile from './Caddyfile?raw';
 import indexHtml from './index.html?raw';
-import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from './security-headers';
+import { CONTENT_SECURITY_POLICY, PERMISSIONS_POLICY, SECURITY_HEADERS } from './security-headers';
 
 /** The `header { ... }` block of the document handler: name -> value, as written in the Caddyfile. */
 function caddyHeaders(): Record<string, string> {
@@ -20,9 +20,16 @@ describe('security headers (M9 checklist 10)', () => {
     expect(caddyHeaders()['Content-Security-Policy']).toBe(CONTENT_SECURITY_POLICY);
   });
 
-  it('the Caddyfile sends the other four headers unchanged', () => {
+  it('the Caddyfile sends the other five headers unchanged', () => {
     const { 'Content-Security-Policy': _csp, ...others } = caddyHeaders();
     expect(others).toEqual(SECURITY_HEADERS);
+  });
+
+  it('the Permissions-Policy denies the powerful features and leaves the clipboard alone (M14, ZAP 10063)', () => {
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment', 'usb']) {
+      expect(PERMISSIONS_POLICY.split(', ')).toContain(`${feature}=()`);
+    }
+    expect(PERMISSIONS_POLICY).not.toMatch(/clipboard/);
   });
 
   it('never relaxes scripts', () => {

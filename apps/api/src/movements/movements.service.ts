@@ -114,7 +114,7 @@ export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, tz: s
 }
 
 /** Prices land in a Decimal(18,4) column; rounding them as money (2dp) would lose a real digit. */
-function roundUnitCost(value: string): Decimal {
+export function roundUnitCost(value: string): Decimal {
   return dec(value).toDecimalPlaces(UNIT_COST_DP);
 }
 
@@ -187,6 +187,12 @@ export class MovementsService {
   async createReceipt(input: CreateReceiptInput) {
     // The scope check first, as createIssue does, so a foreign project is FORBIDDEN, not a field error.
     await this.projects.assertCanAccess(input.projectId);
+    // Owner ruling O3 (D-106): a price on entry is held to the late-price rule. Refused, never stripped. In
+    // `setPrice`'s order: an archived project is PROJECT_ARCHIVED first (`create` checks it again, cheaply).
+    if (input.unitPrice !== undefined) {
+      await this.projects.assertWritable(input.projectId);
+      await this.assertMayEnterPrices(input.projectId);
+    }
     const entry = await this.normaliseEntry({ type: MovementType.RECEIPT, input });
     return this.create(MovementType.RECEIPT, entry.input as CreateReceiptInput, entryFor(entry));
   }
@@ -379,7 +385,27 @@ export class MovementsService {
    * after the original's void flag is flipped, so a corrected return's own quantity reads as freed.
    */
   async assertReturnable(input: CreateReturnFromSiteInput): Promise<void> {
-    if (input.sourceMovementId === undefined) return;
+    const issue = await this.assertReturnSource(input);
+    if (issue === null) return;
+    const returnable = dec(issue.qty).minus(await this.returnedQtyAgainst(issue.id));
+    if (roundQty(input.qty).greaterThan(returnable)) {
+      throw DomainException.conflict(ERROR_CODES.RETURN_EXCEEDS_ISSUED, {
+        returnableQty: returnable.toString(),
+      });
+    }
+    if (input.occurredAt < issue.occurredAt) throw fieldInvalid('occurredAt');
+  }
+
+  /**
+   * The source half of `assertReturnable`: a named source must be a live ISSUE of the return's own project and item
+   * (RETURN_SOURCE_INVALID otherwise; RLS makes another company's read as missing). Null when none is named. Also
+   * called without the ledger lock when an edit request only proposes a return (D-021): the quantity half depends on
+   * the target being voided first, so it waits for approval.
+   */
+  async assertReturnSource(
+    input: Pick<CreateReturnFromSiteInput, 'sourceMovementId' | 'projectId' | 'itemId'>,
+  ): Promise<{ id: string; qty: Prisma.Decimal; occurredAt: Date } | null> {
+    if (input.sourceMovementId === undefined) return null;
     const issue = await this.prisma.db.movement.findFirst({
       where: { id: input.sourceMovementId },
       select: { type: true, voided: true, projectId: true, itemId: true, qty: true, occurredAt: true },
@@ -395,13 +421,7 @@ export class MovementsService {
         sourceMovementId: input.sourceMovementId,
       });
     }
-    const returnable = dec(issue.qty).minus(await this.returnedQtyAgainst(input.sourceMovementId));
-    if (roundQty(input.qty).greaterThan(returnable)) {
-      throw DomainException.conflict(ERROR_CODES.RETURN_EXCEEDS_ISSUED, {
-        returnableQty: returnable.toString(),
-      });
-    }
-    if (input.occurredAt < issue.occurredAt) throw fieldInvalid('occurredAt');
+    return { id: input.sourceMovementId, qty: issue.qty, occurredAt: issue.occurredAt };
   }
 
   /**
@@ -681,9 +701,10 @@ export class MovementsService {
    * projects with no accountant. The route's @Roles has already refused every other role,
    * so this is the service-level half of the same rule ("the UI hiding a button is not
    * security"). Every role other than STOREKEEPER returns early, an unresolved (null) role
-   * included -- the guard is what refuses those, not this method.
+   * included -- the guard is what refuses those, not this method. Public for a correction's
+   * RECEIPT replacement (O3, D-106): the one copy of the rule, for every price a user enters.
    */
-  private async assertMayEnterPrices(projectId: string): Promise<void> {
+  async assertMayEnterPrices(projectId: string): Promise<void> {
     const { role } = currentTenant();
     if (role !== Role.STOREKEEPER) return;
     const project = await this.prisma.db.project.findFirst({

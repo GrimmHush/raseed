@@ -37,7 +37,9 @@ RUN VITE_SENTRY_DSN="$VITE_SENTRY_DSN" VITE_SENTRY_ENVIRONMENT="$VITE_SENTRY_ENV
     pnpm --filter @raseed/web build && test -f apps/web/dist/index.html && test -f apps/web/dist/sw.js
 
 # ---- runtime ----
-FROM caddy:2-alpine AS runtime
+# An exact Caddy release (M14, audit-10 item 35): the version `caddy:2-alpine` resolved to on 2026-12-14
+# (same image digest). Dependabot's docker ecosystem proposes the next one (.github/dependabot.yml).
+FROM caddy:2.11.9-alpine AS runtime
 ENV PORT=8080 \
     XDG_CONFIG_HOME=/config \
     XDG_DATA_HOME=/data

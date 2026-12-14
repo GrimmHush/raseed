@@ -8,6 +8,11 @@ export interface SubscriptionValue {
   timeZone: string | null;
   /** GET /me `trialVerification` (controller Ruling R3): the verification banner's only key. Null until read, offline, or nothing to show. */
   trialVerification?: TrialVerification;
+  /**
+   * M14 (D-110): GET /me `mfaEnrolled`, the user's own two-step sign-in. Null until read, offline, or from a server
+   * that does not send it: the MANAGEMENT nudge shows only on a definite false.
+   */
+  mfaEnrolled?: boolean | null;
   /** False only in READ_ONLY and CANCELLED. True while unknown: the server decides (D-049). */
   writable: boolean;
   /** Reads /me again (the provider does it on mount and on any SUBSCRIPTION_READ_ONLY answer). */
@@ -19,6 +24,7 @@ export const SubscriptionContext = createContext<SubscriptionValue>({
   subscription: null,
   timeZone: null,
   trialVerification: null,
+  mfaEnrolled: null,
   writable: true,
   refetch: async () => undefined,
 });

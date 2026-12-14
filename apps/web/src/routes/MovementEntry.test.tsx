@@ -994,6 +994,51 @@ describe('MovementEntry', () => {
       expect((body.replacement as { occurredAt: string }).occurredAt).toBe(movement.occurredAt);
     });
 
+    it('the correct mode hides the price from a STOREKEEPER when the project forbids it, and re-sends the stored price unchanged (O3)', async () => {
+      // The default project has storekeeperCanEnterPrices off; the corrected receipt was priced at 12.
+      const mock = open(
+        'STOREKEEPER',
+        { ...editable, '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+      await screen.findByText(/CEM-01/);
+      expect(screen.queryByLabelText('Unit price (KES)')).not.toBeInTheDocument();
+      setQty('9');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      const replacement = bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement as Record<string, unknown>;
+      // Fixing a quantity keeps the accountant's price: the server refuses only a price that differs from the stored one.
+      expect(replacement).toMatchObject({ qty: '9', unitPrice: '12' });
+    });
+
+    it('the correct mode re-sends no price when the STOREKEEPER changes the item: the stored price was per unit of the old one (O3)', async () => {
+      const sand = { ...cement, id: '44444444-4444-4444-8444-444444444444', code: 'SND-01', nameEn: 'Sand', nameAr: 'رمل', unit: 'm3' };
+      const mock = open(
+        'STOREKEEPER',
+        {
+          ...editable,
+          '/catalog/items?q=sa': reply(200, { items: [sand], nextCursor: null }),
+          [`/stock/balance?itemId=${sand.id}&projectId=${P1}`]: stock('0'),
+          '/movements/m1/correct': reply(201, { void: {}, replacement: {} }),
+        },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      await screen.findByText(/CEM-01/);
+      await u.click(screen.getByRole('button', { name: 'Change item' }));
+      await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'sa');
+      await u.click(await screen.findByRole('option', { name: /SND-01/ }));
+      await u.type(screen.getByLabelText('Reason for the change'), 'Wrong item');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      const replacement = bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement as Record<string, unknown>;
+      expect(replacement).toMatchObject({ itemId: sand.id, qty: '8' });
+      expect(replacement).not.toHaveProperty('unitPrice');
+    });
+
     it('an over-plan correction of an issue offers Request approval, which posts kind CORRECT with the refused body', async () => {
       const issue = { ...movement, type: 'ISSUE', direction: 'OUT', unitPrice: null, unitCost: '12' };
       const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];
@@ -1094,6 +1139,9 @@ describe('MovementEntry', () => {
       const body = bodyOf(posts(mock, '/edit-requests')[0]);
       expect(body).toMatchObject({ kind: 'CORRECT', movementId: 'm1', reason: 'Miscounted' });
       expect(body.replacement).toMatchObject({ qty: '9', itemId: I1, occurredAt: movement.occurredAt });
+      // O3 (D-106): the price field is hidden from this storekeeper, so the stored price goes back unchanged.
+      expect(screen.queryByLabelText('Unit price (KES)')).not.toBeInTheDocument();
+      expect(body.replacement).toMatchObject({ unitPrice: '12' });
     });
 
     it('the request mode posts kind VOID with no replacement when Void it is chosen', async () => {

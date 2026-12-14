@@ -1,11 +1,15 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /**
- * RFC 6238 TOTP (HMAC-SHA1, 30 s steps) for platform-admin 2FA (M10 gap 7). Pure functions: no clock, no
- * database. The caller passes `nowMs` and the last accepted step, and persists the step `verifyTotp` returns.
+ * RFC 6238 TOTP (HMAC-SHA1, 30 s steps) for platform-admin 2FA (M10 gap 7) and tenant users' optional two-step
+ * sign-in (M14, D-110). Pure functions: no clock, no database. The caller passes `nowMs` and the last accepted
+ * step, and persists the step `verifyTotp` returns.
  */
 
+/** The issuer an authenticator app shows for a platform admin's entry (the default of `otpauthUri`). */
 export const TOTP_ISSUER = 'Raseed Platform';
+/** The issuer a tenant user's entry shows (D-110): the product name, not the console's. */
+export const TENANT_TOTP_ISSUER = 'Raseed';
 export const TOTP_PERIOD_SECONDS = 30;
 export const TOTP_DIGITS = 6;
 
@@ -53,9 +57,10 @@ export function base32Decode(text: string): Buffer {
   return Buffer.from(out);
 }
 
-export function otpauthUri(secretB32: string, accountEmail: string): string {
-  const issuer = encodeURIComponent(TOTP_ISSUER);
-  const label = `${issuer}:${encodeURIComponent(accountEmail)}`;
+/** The provisioning URI an authenticator app reads from the QR code. `issuer` defaults to the platform's. */
+export function otpauthUri(secretB32: string, accountName: string, issuerName: string = TOTP_ISSUER): string {
+  const issuer = encodeURIComponent(issuerName);
+  const label = `${issuer}:${encodeURIComponent(accountName)}`;
   return `otpauth://totp/${label}?secret=${secretB32}&issuer=${issuer}&algorithm=SHA1&digits=${TOTP_DIGITS}&period=${TOTP_PERIOD_SECONDS}`;
 }
 

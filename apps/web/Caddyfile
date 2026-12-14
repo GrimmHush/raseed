@@ -39,13 +39,15 @@
 		# The document users load (index.html, SPA routes, sw.js) carries the same hardening helmet gives
 		# /api/* (HANDOVER section 13). Over plain http (the local smoke stack) browsers ignore HSTS, so
 		# sending it is harmless there. The CSP is exactly CONTENT_SECURITY_POLICY in security-headers.ts
-		# (security-headers.test.ts fails if they drift). It needs no script hash or nonce: index.html has
-		# no inline script and the service worker registers from the bundle.
+		# (security-headers.test.ts fails if they drift), and the other headers are SECURITY_HEADERS there.
+		# It needs no script hash or nonce: index.html has no inline script and the service worker
+		# registers from the bundle.
 		header {
 			Strict-Transport-Security "max-age=31536000; includeSubDomains"
 			X-Content-Type-Options "nosniff"
 			X-Frame-Options "DENY"
 			Referrer-Policy "strict-origin-when-cross-origin"
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=(), interest-cohort=()"
 			Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://*.ingest.de.sentry.io; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		}
 		# `route` keeps this order: the SPA fallback rewrites first, so the header matchers see the

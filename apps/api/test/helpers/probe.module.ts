@@ -2,7 +2,7 @@ import { Controller, Get, Module, Post } from '@nestjs/common';
 import { Role } from '@raseed/shared';
 import { AuditService } from '../../src/audit/audit.service';
 import { Public } from '../../src/auth/decorators/public.decorator';
-import { Roles } from '../../src/auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../../src/auth/decorators/roles.decorator';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
 /** Observations a probe route leaves for the test to assert on. */
@@ -23,6 +23,12 @@ export class ProbeController {
   @Get('roles')
   @Roles(Role.MANAGEMENT, Role.STORES_MANAGER)
   restricted() {
+    return { ok: true };
+  }
+
+  /** No @Roles and not @Public: what a forgotten decorator looks like. RolesGuard must refuse it (M14-h). */
+  @Get('undeclared')
+  undeclared() {
     return { ok: true };
   }
 
@@ -54,6 +60,7 @@ export class ProbeController {
 
   /** Writes an audit row, proves it is visible in the transaction, then fails. */
   @Post('audit-then-throw')
+  @AnyTenantRole()
   async auditThenThrow() {
     await this.audit.record({ action: 'PROBE_ROLLBACK', entity: 'Probe' });
     probeState.auditRowsVisibleInsideTx = await this.prisma.db.auditLog.count({

@@ -6,7 +6,15 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-13, M12 released; M13 in review)
+## 1. Where the build stands (updated 2026-12-13, M13 released; M14 in progress)
+
+> **Update 2026-12-13 (night, supersedes everything below where they differ):** M13 is merged (PR #28, `cd8a4fe`) and
+> **released** (`release` = `cd8a4fe`; migration `20261213100000_m13_indexes` applied; the production role timeouts and
+> `log_min_duration_statement` are set). **M14 (checklists 08–10: authentication, authorization, application security)
+> is in progress on branch `m14-checklists-08-10`**; plan `docs/superpowers/plans/2026-12-13-m14-checklists-08-10.md`, with
+> the owner's rulings O1–O7 in its header. The owner asked for M15 (checklists 11–14) straight after; its rulings are in
+> the agent memory and will go in the M15 plan header. M14 adds `TENANT_MFA_KEY`, which must be set on Railway before
+> M14 is released.
 
 > **Update 2026-12-13 (supersedes the text below where they differ):** M12 is merged (PR #27, `31ee2ab`) and **released**
 > (`release` = `31ee2ab`; migration `20261212120000_m12_search_fold` applied; the R20 check passed on production). Only the
@@ -94,6 +102,7 @@ controller's final gate comes next, then the PR.
 |---|---|
 | Platform admin login | `out/railway/platform-admin.txt` |
 | `PLATFORM_MFA_KEY` (M10; the owner creates it with `openssl rand -base64 32`, a recovery secret like the age key) | `out/railway/platform-mfa-key.txt` |
+| `TENANT_MFA_KEY` (M14, D-110; `openssl rand -base64 32`, different from the platform key; set on `api` before the M14 release) | `out/railway/tenant-mfa-key.txt` |
 | Sentry DSNs / org auth token | `out/sentry/dsns.txt` / `out/sentry/sentry token.txt` |
 | Better Stack API token / heartbeat URLs | `out/betterstack/betterstackapi.txt` / `out/betterstack/heartbeats.txt` |
 | R2 key id, secret, endpoint | `out/cloudflare/api.txt` (line 1 key id, 2 secret, 3 endpoint) |
@@ -259,7 +268,27 @@ and "What is deferred" sections.
   - Every string needs en and ar text, with Western digits.
   - Arabic plurals take six forms.
   - CSS uses logical properties only. `pnpm lint:rtl` enforces this, and `pnpm lint` includes it.
+- **A new dependency is reviewed before it is added** (M14, audit-10 item 34). Check, and say in
+  the commit or the review brief:
+  - is it maintained (recent releases, open issues answered) and widely used (weekly downloads);
+  - does it run an install script (`preinstall`, `install`, `postinstall`, or a `binding.gyp`);
+  - is its licence compatible;
+  - would a few lines of our own do instead.
+  Pin it exactly. Install scripts run only for the packages in the root `package.json`
+  `pnpm.onlyBuiltDependencies`; a new one that needs its script goes on that list only after
+  this review. The PDF Chromium moves with `playwright-core`: bump it, the root
+  `@playwright/test` and the `npx -y playwright-core@…` line in `apps/api/Dockerfile` together
+  (`apps/api/test/playwright-version.test.ts` fails otherwise). The node base image
+  (`ARG NODE_IMAGE` in both app Dockerfiles) is a manual bump: Dependabot may not follow an `ARG`,
+  so check its first monthly docker run (D-115).
 - **Business rules live in API services.** The UI may warn early, but the server decides.
+- **A background job (none exists yet) runs tenant work per company through
+  `prisma.runInTenant(systemTenantContext(companyId, requestId), …)`** (`apps/api/src/tenancy/tenant-context.ts`), as
+  the payment webhook and the platform console do: the app role under RLS, with the company id set explicitly per
+  run (checklist 09, D-052, D-055). Read-then-decide on company-wide state takes `EntitlementsService.lockCompany()`
+  first (D-114).
+- **Trust boundaries are in `docs/THREAT-MODEL.md`.** A change that adds a realm, role, upload, outbound call,
+  background job or secret updates its section in the same commit.
 - **Days are company-zone calendar days** (D-024).
 - **Single active device per user:** an API login for a user ends that user's browser session.
   Browser tests must use different users for side traffic.

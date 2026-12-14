@@ -4,6 +4,7 @@ import {
   EditRequestKind,
   EditRequestStatus,
   ERROR_CODES,
+  MovementType,
   Role,
   createIssueSchema,
   type CreateEditRequestInput,
@@ -129,8 +130,14 @@ export class EditRequestsService {
     if (input.kind === EditRequestKind.CORRECT) {
       // The same parse the direct correction uses, so a request that passes here cannot be
       // malformed at approval; 422 with `replacement.` paths otherwise.
-      parseReplacementFor(target, input.replacement);
-      proposed = input.replacement as Prisma.InputJsonValue;
+      const entry = parseReplacementFor(target, input.replacement);
+      await this.assertItemExists(entry.input.itemId);
+      // A return's source is checked now too (RETURN_SOURCE_INVALID); its quantity only at approval, after the void.
+      if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnSource(entry.input);
+      // The parsed replacement, never the raw body (audit-10 item 2): keys the type's schema does not name are not
+      // stored or echoed. A JSON round trip, as for an ISSUE request, turns occurredAt back into the ISO string
+      // approval parses again.
+      proposed = JSON.parse(JSON.stringify(entry.input)) as Prisma.InputJsonValue;
     }
 
     let id: string;
@@ -173,6 +180,7 @@ export class EditRequestsService {
     const { projectId } = input.proposed;
     await this.projects.assertCanAccess(projectId);
     await this.projects.assertWritable(projectId);
+    await this.assertItemExists(input.proposed.itemId);
     const proposed = JSON.parse(JSON.stringify(input.proposed)) as Prisma.InputJsonValue;
     const { id } = await this.prisma.db.editRequest.create({
       data: tenantCreate<Prisma.EditRequestUncheckedCreateInput>({
@@ -192,6 +200,16 @@ export class EditRequestsService {
       after: { movementId: null, kind: input.kind, reason: input.reason, projectId, itemId: input.proposed.itemId, qty: input.proposed.qty },
     });
     return this.view(id);
+  }
+
+  /**
+   * The proposed item must be the company's at submit (audit-09 T-09c): a request only stores its body, so without this
+   * another company's item id (or any uuid) would sit in the queue until approval refused it. RLS makes a foreign id
+   * read as missing: NOT_FOUND, the same answer as the direct entry gives.
+   */
+  private async assertItemExists(itemId: string): Promise<void> {
+    const item = await this.prisma.db.item.findFirst({ where: { id: itemId }, select: { id: true } });
+    if (!item) throw DomainException.notFound('item');
   }
 
   async list(query: EditRequestListQuery) {

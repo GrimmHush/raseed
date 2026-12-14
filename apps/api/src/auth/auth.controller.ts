@@ -5,6 +5,7 @@ import {
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
+  mfaVerifySchema,
   resetPasswordSchema,
   Role,
   signupSchema,
@@ -12,6 +13,7 @@ import {
   type ChangePasswordInput,
   type ForgotPasswordInput,
   type LoginInput,
+  type MfaVerifyInput,
   type ResetPasswordInput,
   type SignupInput,
   type VerifyEmailInput,
@@ -20,19 +22,18 @@ import {
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { SKIP_TENANT_THROTTLERS } from '../common/throttle/tenant-throttle';
 import { getEnv } from '../config/env';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
-import { AuthService, type AuthResult } from './auth.service';
+import { AuthService, type AuthResult, type MfaVerifyResult } from './auth.service';
 import { LOGIN_THROTTLER, SIGNUP_THROTTLER, skipAllBut, VERIFY_THROTTLER } from './auth.throttle';
 import { AllowWhenPasswordChangeRequired } from './decorators/allow-when-password-change-required.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
-import { Roles } from './decorators/roles.decorator';
-
-const REFRESH_COOKIE = 'raseed_rt';
-/** Must be '/' (see setRefreshCookie and D-006); shared so set and clear cannot drift. */
-const REFRESH_COOKIE_PATH = '/';
+import { AnyTenantRole, Roles } from './decorators/roles.decorator';
+import { clearRefreshCookies, readRefreshCookie, setRefreshCookies } from './refresh-cookie';
+import { assertSameOriginRequest } from './same-origin-check';
 
 @Controller('auth')
 export class AuthController {
@@ -53,7 +54,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.auth.signup(body, { ip: req.ip, requestId: req.requestId });
+    // D-109: signup is the first sign-in; the user agent only feeds the device label on the user row.
+    const result = await this.auth.signup(body, { ip: req.ip, requestId: req.requestId, userAgent: req.header('user-agent') });
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }
@@ -70,20 +72,56 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.auth.login(body, { ip: req.ip, requestId: req.requestId });
+    // D-109: the user agent only feeds the coarse device label on the sign-in rows and the user row.
+    const result = await this.auth.login(body, { ip: req.ip, requestId: req.requestId, userAgent: req.header('user-agent') });
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }
 
   /**
-   * Public because it is reached precisely when the access token has expired,
-   * so JwtAuthGuard must not run on it. Authentication is the signed cookie.
+   * M14 (O1, Ruling M14-g, D-110): the second sign-in step for a user with two-step sign-in on. The body is the
+   * challenge from login's 401 MFA_REQUIRED and exactly one of a code and a recovery code. Answers exactly what login
+   * answers (and sets the same refresh cookie), plus `recoveryCodesRemaining` after a recovery code.
+   *
+   * - @Public (no session exists yet), throttled on the `login` bucket like login: every attempt here is a guess.
+   * - D-108: it sets the refresh cookie, so a request from another site is refused (403 CSRF_REJECTED) as on refresh
+   *   and logout. A cross-site form could otherwise finish a victim's half-done sign-in into the attacker's account
+   *   (login CSRF) once it held a challenge; the check costs a same-origin client nothing.
    */
   @Public()
+  @Post('mfa/verify')
+  @HttpCode(200)
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
+  @UsePipes(new ZodValidationPipe(mfaVerifySchema))
+  async verifyMfa(
+    @Body() body: MfaVerifyInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Omit<MfaVerifyResult, 'refreshToken'>> {
+    assertSameOriginRequest(req, getEnv().CORS_ORIGINS);
+    const result = await this.auth.verifyMfa(body, { ip: req.ip, requestId: req.requestId, userAgent: req.header('user-agent') });
+    this.setRefreshCookie(res, result.refreshToken);
+    const { refreshToken: _refreshToken, ...rest } = result;
+    return rest;
+  }
+
+  /**
+   * Public because it is reached precisely when the access token has expired,
+   * so JwtAuthGuard must not run on it. Authentication is the signed cookie.
+   *
+   * D-108: a request from another site is refused (403 CSRF_REJECTED) before the cookie is read. The cookie is read
+   * under either name (refresh-cookie.ts).
+   *
+   * Not rate limited (D-085, M14-i): a limit here would sign out whoever shares an IP or an account with a busy tab.
+   */
+  @Public()
+  @SkipThrottle(SKIP_TENANT_THROTTLERS)
   @Post('refresh')
   @HttpCode(200)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const result = await this.auth.refresh(req.cookies?.[REFRESH_COOKIE] as string | undefined);
+    assertSameOriginRequest(req, getEnv().CORS_ORIGINS);
+    const result = await this.auth.refresh(readRefreshCookie(req));
     // Rotated on every refresh so an active session slides forward rather than
     // expiring at a fixed wall-clock time 30 days after login.
     this.setRefreshCookie(res, result.refreshToken);
@@ -116,7 +154,7 @@ export class AuthController {
   ) {
     const auth = req.auth;
     if (!auth) throw DomainException.unauthenticated();
-    const result = await this.auth.changePassword(auth, TenantSessionCheck.contextFor(req, auth), body);
+    const result = await this.auth.changePassword(auth, TenantSessionCheck.contextFor(req, auth), body, req.header('user-agent'));
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }
@@ -175,37 +213,29 @@ export class AuthController {
   }
 
   // D-049: a read-only company can still sign out. M8 Task 9: so can a user who must change a password.
+  // D-108: refused from another site (403 CSRF_REJECTED), like refresh; clears both cookie names.
+  // M14-i (D-111): never refused by the per-user limit either: signing out must always work.
+  @SkipThrottle(SKIP_TENANT_THROTTLERS)
   @AllowWhenReadOnly()
   @AllowWhenPasswordChangeRequired()
   @Post('logout')
+  @AnyTenantRole()
   @HttpCode(204)
   async logout(
     @CurrentUser('userId') userId: string,
     @CurrentUser('companyId') companyId: string,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    assertSameOriginRequest(req, getEnv().CORS_ORIGINS);
     await this.auth.logout(userId, companyId);
-    res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
+    // TODO(2027-01-13, D-108): once the dual write in refresh-cookie.ts is gone, clear only the name in use.
+    clearRefreshCookies(res, getEnv());
   }
 
+  /** D-108: the name, attributes and the dual write are in refresh-cookie.ts (unit-tested under production). */
   private setRefreshCookie(res: Response, token: string): void {
-    const env = getEnv();
-    res.cookie(REFRESH_COOKIE, token, {
-      httpOnly: true,
-      // CSRF: SameSite=Lax IS the CSRF control for /auth/refresh (docs/DECISIONS.md
-      // D-006). Changing this to 'none', or adding any cross-site non-GET flow,
-      // requires a CSRF token in the same change.
-      // Lax, not Strict: the PWA is navigated to from the installed icon and a
-      // Strict cookie is withheld on that first cross-site navigation.
-      sameSite: 'lax',
-      secure: env.NODE_ENV === 'production',
-      // Path is '/', not '/auth': the browser requests /api/auth/refresh (the proxy
-      // strips /api only on the outbound hop), so a '/auth' cookie never matches
-      // under RFC 6265 and is never sent. See docs/DECISIONS.md D-006. setRefreshCookie
-      // and clearCookie must use the same path or logout will not clear it.
-      path: REFRESH_COOKIE_PATH,
-      maxAge: env.JWT_REFRESH_TTL * 1000,
-    });
+    setRefreshCookies(res, token, getEnv());
   }
 
   private publicPart(result: AuthResult): Omit<AuthResult, 'refreshToken'> {

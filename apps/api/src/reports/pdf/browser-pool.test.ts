@@ -58,8 +58,8 @@ describe('BrowserPool (D-033)', () => {
     const fake = fakeBrowser(async () => {});
     const { pool, launch } = poolWith(fake.browser);
     expect(launch).not.toHaveBeenCalled();
-    await pool.render(html, { landscape: false });
-    await pool.render(html, { landscape: true });
+    await pool.render(html, { landscape: false, companyId: 'co-a' });
+    await pool.render(html, { landscape: true, companyId: 'co-a' });
     expect(launch).toHaveBeenCalledTimes(1);
     expect(fake.raw.newContext).toHaveBeenCalledTimes(2);
     expect(fake.contexts.every((c) => c.closed)).toBe(true);
@@ -70,7 +70,9 @@ describe('BrowserPool (D-033)', () => {
   it('aborts every request that is not a data: URL', async () => {
     const fake = fakeBrowser(async () => {});
     const { pool } = poolWith(fake.browser);
-    await pool.render(html, { landscape: false });
+    await pool.render(html, { landscape: false, companyId: 'co-a' });
+    // The route is one of two network guards; the offline context is the other (test/pdf-ssrf.e2e-spec.ts).
+    expect(fake.raw.newContext).toHaveBeenCalledWith({ javaScriptEnabled: false, offline: true });
     const handler = fake.routes[0]!;
     const route = (url: string) => {
       const r = { request: () => ({ url: () => url }), abort: jest.fn(async () => {}), continue: jest.fn(async () => {}) };
@@ -93,7 +95,7 @@ describe('BrowserPool (D-033)', () => {
       throw new Error('renderer crashed');
     });
     const { pool } = poolWith(fake.browser);
-    await expect(pool.render(html, { landscape: false })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
     expect(fake.contexts).toHaveLength(1);
     expect(fake.contexts[0]!.closed).toBe(true);
     expect(pool.inFlight).toBe(0);
@@ -103,7 +105,7 @@ describe('BrowserPool (D-033)', () => {
     const fake = fakeBrowser(() => new Promise<void>(() => {}));
     const { pool } = poolWith(fake.browser, 150);
     const started = Date.now();
-    await expect(pool.render(html, { landscape: false })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(fake.contexts[0]!.closed).toBe(true);
     expect(pool.inFlight).toBe(0);
@@ -113,8 +115,8 @@ describe('BrowserPool (D-033)', () => {
     const fake = fakeBrowser(async () => {});
     const { pool, launch } = poolWith(fake.browser);
     launch.mockRejectedValueOnce(new Error('no chromium'));
-    await expect(pool.render(html, { landscape: false })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
-    await expect(pool.render(html, { landscape: false })).resolves.toBeInstanceOf(Buffer);
+    await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).resolves.toBeInstanceOf(Buffer);
     expect(launch).toHaveBeenCalledTimes(2);
   });
 
@@ -123,7 +125,7 @@ describe('BrowserPool (D-033)', () => {
     const gate = new Promise<void>((r) => (release = r));
     const fake = fakeBrowser(() => gate);
     const { pool } = poolWith(fake.browser, 5_000);
-    const all = Promise.all(Array.from({ length: 5 }, () => pool.render(html, { landscape: false })));
+    const all = Promise.all(Array.from({ length: 5 }, (_, i) => pool.render(html, { landscape: false, companyId: `co-${i}` })));
     await new Promise((r) => setTimeout(r, 50));
     expect(pool.inFlight).toBe(2);
     expect(fake.raw.newContext).toHaveBeenCalledTimes(2);
@@ -141,10 +143,10 @@ describe('BrowserPool (D-033)', () => {
     const { pool, launch } = poolWith(hung.browser, 5_000, { closeMs: 100 });
     launch.mockResolvedValueOnce(hung.browser).mockResolvedValueOnce(fresh.browser);
     const started = Date.now();
-    await expect(pool.render(html, { landscape: false })).resolves.toBeInstanceOf(Buffer);
+    await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).resolves.toBeInstanceOf(Buffer);
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(pool.inFlight).toBe(0);
-    await pool.render(html, { landscape: false });
+    await pool.render(html, { landscape: false, companyId: 'co-a' });
     expect(launch).toHaveBeenCalledTimes(2);
     expect(fresh.raw.newContext).toHaveBeenCalledTimes(1);
     await tick(150);
@@ -157,8 +159,8 @@ describe('BrowserPool (D-033)', () => {
     const fresh = fakeBrowser(async () => {});
     const { pool, launch } = poolWith(wedged.browser, 100);
     launch.mockResolvedValueOnce(wedged.browser).mockResolvedValueOnce(fresh.browser);
-    await expect(pool.render(html, { landscape: false })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
-    await expect(pool.render(html, { landscape: false })).resolves.toBeInstanceOf(Buffer);
+    await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).resolves.toBeInstanceOf(Buffer);
     expect(launch).toHaveBeenCalledTimes(2);
     expect(wedged.raw.newContext).toHaveBeenCalledTimes(1);
     expect(fresh.raw.newContext).toHaveBeenCalledTimes(1);
@@ -171,9 +173,9 @@ describe('BrowserPool (D-033)', () => {
     const second = fakeBrowser(async () => {});
     const { pool, launch } = poolWith(first.browser);
     launch.mockResolvedValueOnce(first.browser).mockResolvedValueOnce(second.browser);
-    await pool.render(html, { landscape: false });
+    await pool.render(html, { landscape: false, companyId: 'co-a' });
     first.emit('disconnected');
-    await pool.render(html, { landscape: false });
+    await pool.render(html, { landscape: false, companyId: 'co-a' });
     expect(launch).toHaveBeenCalledTimes(2);
     expect(second.raw.newContext).toHaveBeenCalledTimes(1);
   });
@@ -183,9 +185,9 @@ describe('BrowserPool (D-033)', () => {
     const gate = new Promise<void>((r) => (release = r));
     const fake = fakeBrowser(() => gate);
     const { pool } = poolWith(fake.browser, 5_000, { queueMs: 100 });
-    const running = [pool.render(html, { landscape: false }), pool.render(html, { landscape: false })];
+    const running = [pool.render(html, { landscape: false, companyId: 'co-a' }), pool.render(html, { landscape: false, companyId: 'co-b' })];
     const started = Date.now();
-    await expect(pool.render(html, { landscape: false })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    await expect(pool.render(html, { landscape: false, companyId: 'co-c' })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(pool.queued).toBe(0);
     expect(fake.raw.newContext).toHaveBeenCalledTimes(2);
@@ -193,6 +195,84 @@ describe('BrowserPool (D-033)', () => {
     await Promise.all(running);
     expect(pool.inFlight).toBe(0);
     // The slots it never took are all free again.
-    await expect(Promise.all([pool.render(html, { landscape: false }), pool.render(html, { landscape: false })])).resolves.toHaveLength(2);
+    await expect(Promise.all([pool.render(html, { landscape: false, companyId: 'co-a' }), pool.render(html, { landscape: false, companyId: 'co-b' })])).resolves.toHaveLength(2);
+  });
+
+  describe('one company cannot hold every slot (M14-i, D-111)', () => {
+    // Each render waits on its own gate, so a test decides which one finishes when.
+    function gatedBrowser() {
+      const gates: (() => void)[] = [];
+      const fake = fakeBrowser(() => new Promise<void>((r) => gates.push(r)));
+      return { ...fake, gates };
+    }
+
+    it('a company\'s second render waits for its own slot while another company renders at once', async () => {
+      const fake = gatedBrowser();
+      const { pool } = poolWith(fake.browser, 5_000, { queueMs: 5_000 });
+      const a1 = pool.render(html, { landscape: false, companyId: 'co-a' });
+      const a2 = pool.render(html, { landscape: false, companyId: 'co-a' });
+      await tick(50);
+      // A holds one slot; its second render waits although a slot is free.
+      expect(pool.inFlight).toBe(1);
+      expect(pool.queued).toBe(1);
+      // Company B is not behind A's waiting render: it takes the free slot at once.
+      const b1 = pool.render(html, { landscape: false, companyId: 'co-b' });
+      await tick(50);
+      expect(pool.inFlight).toBe(2);
+      expect(fake.raw.newContext).toHaveBeenCalledTimes(2);
+      expect(pool.queued).toBe(1);
+      // A's first render ends: its second gets the slot, and every render completes.
+      fake.gates[0]!();
+      await tick(50);
+      expect(pool.queued).toBe(0);
+      expect(pool.inFlight).toBe(2);
+      fake.gates.slice(1).forEach((open) => open());
+      await expect(Promise.all([a1, a2, b1])).resolves.toHaveLength(3);
+      expect(pool.peakInFlight).toBe(2);
+      expect(pool.inFlight).toBe(0);
+    });
+
+    it('a freed slot skips a waiter whose company is still rendering and goes to the next company', async () => {
+      const fake = gatedBrowser();
+      const { pool } = poolWith(fake.browser, 5_000, { queueMs: 5_000 });
+      const a1 = pool.render(html, { landscape: false, companyId: 'co-a' });
+      const b1 = pool.render(html, { landscape: false, companyId: 'co-b' });
+      await tick(50);
+      // Both slots are held; A queues a second render, then C queues behind it.
+      const a2 = pool.render(html, { landscape: false, companyId: 'co-a' });
+      const c1 = pool.render(html, { landscape: false, companyId: 'co-c' });
+      await tick(50);
+      expect(pool.queued).toBe(2);
+      // B finishes: A still renders, so the slot goes past A's waiter to C.
+      fake.gates[1]!();
+      await b1;
+      await tick(50);
+      expect(pool.queued).toBe(1);
+      expect(fake.raw.newContext).toHaveBeenCalledTimes(3);
+      fake.gates[0]!();
+      await a1;
+      await tick(50);
+      expect(pool.queued).toBe(0);
+      fake.gates.slice(2).forEach((open) => open());
+      await expect(Promise.all([a2, c1])).resolves.toHaveLength(2);
+      expect(pool.inFlight).toBe(0);
+    });
+
+    it('a company\'s waiting render that outlasts the queue limit is EXPORT_FAILED; the company\'s slot is not leaked', async () => {
+      const fake = gatedBrowser();
+      const { pool } = poolWith(fake.browser, 5_000, { queueMs: 100 });
+      const a1 = pool.render(html, { landscape: false, companyId: 'co-a' });
+      await tick(20);
+      await expect(pool.render(html, { landscape: false, companyId: 'co-a' })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+      expect(pool.queued).toBe(0);
+      fake.gates[0]!();
+      await a1;
+      // A renders again straight away: its count went back to zero.
+      const again = pool.render(html, { landscape: false, companyId: 'co-a' });
+      await tick(20);
+      expect(pool.inFlight).toBe(1);
+      fake.gates[1]!();
+      await expect(again).resolves.toBeInstanceOf(Buffer);
+    });
   });
 });

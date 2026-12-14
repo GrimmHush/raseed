@@ -5,6 +5,7 @@ import type { DestinationStream } from 'pino';
 import { PrismaClient } from '@prisma/client';
 import { seedPlans } from '../../prisma/seed';
 import { AppModule } from '../../src/app.module';
+import { AuthService } from '../../src/auth/auth.service';
 import { Clock } from '../../src/common/clock';
 import { configureApp } from '../../src/common/configure-app';
 import { buildPinoHttpOptions } from '../../src/common/logging/pino-options';
@@ -73,6 +74,8 @@ export async function createTestApp(
     owner,
     clock,
     close: async () => {
+      // D-109: the sign-in rows written after an answer land before the pool closes.
+      await app.get(AuthService).settled();
       await owner.$disconnect();
       await app.close();
     },
@@ -101,10 +104,13 @@ export async function resetThrottle(ctx: TestApp): Promise<void> {
  * to RLS. TRUNCATE is table-level and governed by grants, not policies.
  */
 export async function resetDb(ctx: TestApp): Promise<void> {
+  // D-109: a failed sign-in's audit row is written after the answer; let the last test's land before the TRUNCATE,
+  // so it can neither fail on a vanished company nor appear in the next test.
+  await ctx.app.get(AuthService).settled();
   ctx.clock.reset();
   // payment_events, platform_admins, platform_audit_logs and rate_limit_buckets are platform-global: the cascade from
   // companies does not reach them, so they are named here.
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, user_mfa, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
 }

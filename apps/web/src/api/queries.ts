@@ -1,6 +1,13 @@
 import { useMemo, useRef } from 'react';
 import type {
   ChangePasswordInput,
+  MfaDisableInput,
+  MfaDisableResult,
+  MfaEnrollConfirmInput,
+  MfaEnrollStartResult,
+  MfaRecoveryCodesInput,
+  MfaRecoveryCodesResult,
+  MfaResetResult,
   ForgotPasswordInput,
   ResetPasswordInput,
   ResetPasswordResult,
@@ -155,6 +162,12 @@ export interface User {
   locale: string;
   active: boolean;
   lastLoginAt: string | null;
+  /** O6 (D-109): the last sign-in's device id, "Browser · OS" label and IP. Sent to MANAGEMENT only; absent otherwise. */
+  lastLoginDeviceId?: string | null;
+  lastLoginDevice?: string | null;
+  lastLoginIp?: string | null;
+  /** M14 (D-110): two-step sign-in is on. Sent to MANAGEMENT only (the reset is theirs); absent otherwise. */
+  mfaEnrolled?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -492,8 +505,12 @@ export interface Asset {
   totalQty: number;
   outstandingQty: number;
   lostQty: number;
-  availableQty: number;
-  value: string;
+  /**
+   * null for a STOREKEEPER or ACCOUNTANT (O4, D-107): their figures count only their home project's assignments, and
+   * available and value need every project's, so the server does not send them. Never computed here.
+   */
+  availableQty: number | null;
+  value: string | null;
   active: boolean;
 }
 
@@ -518,7 +535,7 @@ export interface AssetAssignment {
   returnedByName: string | null;
 }
 
-/** GET /assets/:id: the asset, its count per return condition, and every assignment newest first. */
+/** GET /assets/:id: the asset, its count per return condition, and its assignments newest first (a STOREKEEPER's or ACCOUNTANT's: their project's only, O4). */
 export interface AssetDetail extends Asset {
   notes: string | null;
   serialNumbers: string[];
@@ -546,6 +563,8 @@ export interface AuditPage {
 
 export interface AuditListParams {
   entity?: string;
+  /** D-109: one action code, e.g. USER_LOGIN_FAILED. */
+  action?: string;
   from?: string;
   to?: string;
   cursor?: string;
@@ -635,6 +654,14 @@ export function createApi(fetcher: Fetcher) {
      * refresh cookie is set by the same response); a wrong current password is 401 WRONG_CURRENT_PASSWORD.
      */
     changePassword: (input: ChangePasswordInput) => fetcher<Session>('/auth/change-password', json('POST', input)),
+    /**
+     * M14 (O1, D-110): the signed-in user's own two-step sign-in. Start issues a pending secret (a second start
+     * replaces it); confirm turns it on and answers the 10 recovery codes once; new codes void the old ones.
+     */
+    mfaEnrollStart: () => fetcher<MfaEnrollStartResult>('/me/mfa/enroll/start', json('POST', {})),
+    mfaEnrollConfirm: (input: MfaEnrollConfirmInput) => fetcher<MfaRecoveryCodesResult>('/me/mfa/enroll/confirm', json('POST', input)),
+    mfaDisable: (input: MfaDisableInput) => fetcher<MfaDisableResult>('/me/mfa/disable', json('POST', input)),
+    mfaRecoveryCodes: (input: MfaRecoveryCodesInput) => fetcher<MfaRecoveryCodesResult>('/me/mfa/recovery-codes', json('POST', input)),
     // M6 billing (D-050 to D-052, D-054). The server decides every rule; these only send and receive.
     billingPlans: () => fetcher<{ plans: BillingPlan[] }>('/billing/plans'),
     billingSummary: () => fetcher<BillingSummary>('/billing/summary'),
@@ -679,6 +706,8 @@ export function createApi(fetcher: Fetcher) {
     reactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/reactivate`, { method: 'POST' }),
     /** M8 Task 9 (R8): MANAGEMENT's reset of another user. The temporary password is answered once, never stored here. */
     resetUserPassword: (id: string) => fetcher<ResetPasswordResult>(`/users/${id}/reset-password`, { method: 'POST' }),
+    /** M14 (O1, D-110): MANAGEMENT clears another user's lost authenticator; they are signed out everywhere. */
+    resetUserMfa: (id: string) => fetcher<MfaResetResult>(`/users/${id}/mfa/reset`, { method: 'POST' }),
     listCategories: () => fetcher<Category[]>('/catalog/categories'),
     listItems: (params: ItemListParams = {}) => fetcher<ItemPage>(`/catalog/items${qs({ ...params })}`),
     getItem: (id: string) => fetcher<ItemDetail>(`/catalog/items/${id}`),
