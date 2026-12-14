@@ -9,7 +9,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ## D-117 — Effective-dated plan prices, honoured quotes, and the 30-day notice (M15)
 
-**Date:** 2026-12-15
+**Date:** 2026-12-14
 **Status:** Decided (owner rulings O3, O4, O5; controller ruling C15; advisor addition A4; plan rulings P-e, P-g). Built on
 `m15-checklists-11-14` (Task 1; Task 2 appends the `billing:set-price` CLI). **Amends D-050** ("Prices come from
 `plans`") **and D-067** (the price on each plan row).

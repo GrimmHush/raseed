@@ -6,7 +6,7 @@ import { PlatformDirectoryService } from '../src/platform/platform-directory.ser
 /**
  * D-055: the fourth database role, raseed_platform. It reads companies, subscriptions,
  * invoices, payments and payment_attempts ACROSS tenants through explicit platform_directory
- * policies, reads plans, and reads and writes the platform-global payment_events and
+ * policies, reads plans, reads and appends to plan_prices (D-117), and reads and writes the platform-global payment_events and
  * platform_admins, and reads and appends to platform_audit_logs (M10 Task 5). It writes no tenant table and holds
  * nothing on any other table.
  *

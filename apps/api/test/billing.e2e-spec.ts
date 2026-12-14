@@ -786,6 +786,27 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect((await sub()).status).toBe('ACTIVE');
     });
 
+    describe('O5: a new period pays the price in effect on its start date, not on the quote date', () => {
+      it('ACTIVE early renewal: the period starts after the rise reaches the company, so the quote is the new price', async () => {
+        await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS));
+        const rise = await addPrice('BASIC', new Date(T0.getTime() + 10 * DAY_MS), 12_000);
+        await sendNotice(rise.id, new Date(T0.getTime() - 30 * DAY_MS));
+        expect((await checkout('BASIC')).amountKes).toBe(12_000);
+      });
+
+      it('GRACE: the period starts at the missed end, before the rise, so the quote is the old price', async () => {
+        const missed = new Date(T0.getTime() + 2 * DAY_MS);
+        await setActive('BASIC', missed);
+        const rise = await addPrice('BASIC', new Date(T0.getTime() + 3 * DAY_MS), 12_000);
+        await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+        ctx.clock.set(new Date(T0.getTime() + 4 * DAY_MS));
+        expect((await sub()).periodEndsAt).toEqual(missed);
+        const inv = await checkout('BASIC');
+        expect((await sub()).status).toBe('GRACE');
+        expect(inv.amountKes).toBe(10_000);
+      });
+    });
+
     it('a quote stores the price row it used', async () => {
       const inv = await checkout('BASIC');
       const baseline = await ctx.owner.planPrice.findFirstOrThrow({ where: { planId: 'BASIC', effectiveFrom: new Date(0) } });
