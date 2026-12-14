@@ -1,3 +1,4 @@
+import argon2 from 'argon2';
 import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
@@ -7,6 +8,7 @@ import { PasswordService } from '../src/auth/password.service';
 import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../src/auth/refresh-cookie';
 import { getEnv } from '../src/config/env';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
+import { enrolUserDirectly } from './helpers/tenant-mfa';
 
 const signup = {
   companyName: 'Nairobi Contractors Ltd',
@@ -283,6 +285,85 @@ describe('auth', () => {
         .send({ identifier: 'amina@example.com', password: signup.password, deviceId: 'device-x' })
         .expect(401);
       expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+
+    it('M14-c (D-113): logs in by phone typed with spaces, dashes, parentheses or a 00 prefix', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      for (const identifier of ['+254 712 345 678', '00254712345678', '(+254) 712-345-678']) {
+        await request(app.getHttpServer()).post('/auth/login').send({ identifier, password: secondSignup.password, deviceId: 'device-x' }).expect(200);
+      }
+    });
+
+    it('M14-c: a national number (07...) is not guessed into a country: the generic 401, as an unknown identifier', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: '0712345678', password: secondSignup.password, deviceId: 'device-x' })
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+
+    it('M14-c: a phone typed with spaces at signup is saved as E.164, so it signs in either way', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/signup').send({ ...secondSignup, phone: '00254 712 345 678' }).expect(201);
+      const row = await ctx.owner.user.findUniqueOrThrow({ where: { id: res.body.user.id }, select: { phone: true } });
+      expect(row.phone).toBe('+254712345678');
+      await request(app.getHttpServer()).post('/auth/login').send({ identifier: '+254712345678', password: secondSignup.password, deviceId: 'device-x' }).expect(200);
+    });
+
+    it('audit-08 item 2: a password shorter than 12 is compared, not refused: the right one signs in, a wrong one is the ordinary 401', async () => {
+      // A hash saved before the 12-character rule. 422 here would strand the user.
+      await ctx.owner.user.updateMany({ where: { email: 'saif@example.com' }, data: { passwordHash: await new PasswordService().hash('old pw') } });
+      await request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password: 'old pw', deviceId: 'device-a' }).expect(200);
+      const wrong = await request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password: 'nope', deviceId: 'device-a' }).expect(401);
+      expect(wrong.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+  });
+
+  describe('M14-a (D-113): a hash weaker than the current cost is upgraded at sign-in', () => {
+    /** argon2id at a cost below today's floor, as a hash written by an older build would be. */
+    const weakHash = (plain: string) => argon2.hash(plain, { type: argon2.argon2id, memoryCost: 8192, timeCost: 1, parallelism: 1 });
+    const saif = () => ctx.owner.user.findFirstOrThrow({ where: { email: 'saif@example.com' }, select: { id: true, companyId: true, passwordHash: true, sessionVersion: true } });
+    const login = (password = signup.password) =>
+      request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password, deviceId: 'device-a' });
+
+    beforeEach(async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await ctx.owner.user.updateMany({ where: { email: 'saif@example.com' }, data: { passwordHash: await weakHash(signup.password) } });
+    });
+
+    it('signs in with the weak hash, stores one at the current cost, and bumps sessionVersion only once (the sign-in\'s own)', async () => {
+      const before = await saif();
+      expect(before.passwordHash).toMatch(/^\$argon2id\$v=19\$m=8192,t=1,p=1\$/);
+      await login().expect(200);
+      const after = await saif();
+      expect(after.passwordHash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+      expect(after.sessionVersion).toBe(before.sessionVersion + 1);
+      // The upgraded hash is the same password, and a current hash is left alone at the next sign-in.
+      await login().expect(200);
+      expect((await saif()).passwordHash).toBe(after.passwordHash);
+    });
+
+    it('a wrong password, or the right one on a deactivated account, leaves the weak hash untouched', async () => {
+      const before = await saif();
+      await login('wrong password!!').expect(401);
+      expect((await saif()).passwordHash).toBe(before.passwordHash);
+      await ctx.owner.user.update({ where: { id: before.id }, data: { active: false } });
+      await login().expect(401);
+      expect((await saif()).passwordHash).toBe(before.passwordHash);
+    });
+
+    it('the password step of an enrolled user upgrades the hash without touching sessionVersion, so the challenge still verifies', async () => {
+      const before = await saif();
+      const { recoveryCodes } = await enrolUserDirectly(ctx, before);
+      const step = await login().expect(401);
+      expect(step.body.code).toBe(ERROR_CODES.MFA_REQUIRED);
+      const mid = await saif();
+      expect(mid.passwordHash).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
+      expect(mid.sessionVersion).toBe(before.sessionVersion);
+      await request(app.getHttpServer())
+        .post('/auth/mfa/verify')
+        .send({ mfaToken: step.body.details.mfaToken, recoveryCode: recoveryCodes[0] })
+        .expect(200);
     });
   });
 

@@ -383,7 +383,13 @@ export class AuthService implements OnModuleDestroy {
       throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
     }
 
-    // M14 (O1, D-110): two-step sign-in. The password alone does NOT sign in an enrolled user: nothing is written
+    // M14-a (D-113): the password is right and the account may sign in, so a hash weaker than the current argon2
+    // cost is replaced now, once, for both the plain sign-in and the password step of an enrolled user. Only here:
+    // an unknown account, a wrong password and a deactivated account never reach it, so their timing is unchanged.
+    await this.upgradePasswordHash(found, input.password, meta.requestId);
+
+    // M14 (O1, D-110): two-step sign-in. The password alone does NOT sign in an enrolled user: apart from the hash
+    // upgrade above (which leaves sessionVersion alone, so the challenge below stays valid) nothing is written
     // here (no sessionVersion bump, no device binding, no lock clear, no USER_LOGGED_IN row, no cookie), so a
     // password-only attacker cannot sign the real device out (SESSION_REPLACED). The reserved attempt stays counted:
     // the password and the code share one budget (R10). The answer is a 401 carrying a five-minute challenge bound to
@@ -669,6 +675,25 @@ export class AuthService implements OnModuleDestroy {
         // Never the raw message: a Prisma error's prints the call's argument values (M9).
         safeTrace(error),
       );
+    }
+  }
+
+  /**
+   * M14-a (D-113): stores a hash at the current argon2 cost when the one that just verified is weaker
+   * (`PasswordService.needsRehash`). Compare-and-set on the old hash, so a password changed or reset between the
+   * verify and this write is never overwritten with the old password. Never touches `sessionVersion`. Best effort: a
+   * failure is logged (never the hash or the password) and the sign-in goes on; the next one tries again.
+   */
+  private async upgradePasswordHash(found: LoginCandidate & Pick<User, 'passwordHash'>, plain: string, requestId: string | undefined): Promise<void> {
+    if (!this.passwords.needsRehash(found.passwordHash)) return;
+    try {
+      const passwordHash = await this.passwords.hash(plain);
+      await this.prisma.runInTenant(
+        { companyId: found.companyId, userId: found.id, role: found.role, homeProjectId: found.homeProjectId, requestId },
+        (db) => db.user.updateMany({ where: { id: found.id, passwordHash: found.passwordHash }, data: { passwordHash } }),
+      );
+    } catch (error) {
+      this.logger.error(`[${requestId ?? 'no-request-id'}] the password hash of user ${found.id} was not upgraded`, safeTrace(error));
     }
   }
 

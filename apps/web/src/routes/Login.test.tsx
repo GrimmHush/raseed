@@ -79,6 +79,28 @@ describe('Login', () => {
     expect(localStorage.getItem('raseed.deviceId')).toBe(body['deviceId']);
   });
 
+  it('M14-c: sends a phone typed with spaces as E.164, and sends a short password rather than refusing it', async () => {
+    const api = stubApi({ '/auth/login': okSession });
+    await setLocale('en');
+    renderLogin();
+
+    await userEvent.type(await screen.findByLabelText('Email or phone'), '(+254) 712-345 678');
+    await userEvent.type(screen.getByLabelText('Password'), 'old pass');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+
+    await waitFor(() => expect(callsTo(api, '/auth/login')).toHaveLength(1));
+    expect(bodyOf(callsTo(api, '/auth/login')[0])).toMatchObject({ identifier: '+254712345678', password: 'old pass' });
+  });
+
+  it('M14-c: the identifier hint says a phone needs its country code, in both languages', async () => {
+    stubApi();
+    await setLocale('en');
+    renderLogin();
+    expect(await screen.findByLabelText('Email or phone')).toHaveAccessibleDescription('For a phone, start with the country code, for example +254712345678.');
+    await setLocale('ar');
+    expect(await screen.findByLabelText('البريد الإلكتروني أو الهاتف')).toHaveAccessibleDescription('للهاتف، ابدأ برمز الدولة، مثل +254712345678.');
+  });
+
   it('never puts the access token in localStorage', async () => {
     const api = stubApi({ '/auth/login': okSession });
     await setLocale('en');
@@ -160,8 +182,8 @@ describe('Login', () => {
     await setLocale('en');
     renderLogin();
 
+    // audit-08 item 2: the login password is only compared, so only an empty one is refused here (not a short one).
     await userEvent.type(await screen.findByLabelText('Email or phone'), 'sa');
-    await userEvent.type(screen.getByLabelText('Password'), 'short');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
     await waitFor(() => expect(screen.getByLabelText('Email or phone')).toHaveAttribute('aria-invalid', 'true'));

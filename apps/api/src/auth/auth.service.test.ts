@@ -181,7 +181,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
     logged: jest.SpyInstance;
   }
 
-  function auditHarness(options: { auditFails?: boolean | Error; noRunInTenant?: boolean } = {}): AuditHarness {
+  function auditHarness(options: { auditFails?: boolean | Error; noRunInTenant?: boolean; rehashFails?: boolean } = {}): AuditHarness {
     const failure = options.auditFails instanceof Error ? options.auditFails : new Error('permission denied for table audit_logs');
     const record = jest.fn(options.auditFails ? () => Promise.reject(failure) : () => Promise.resolve());
     const db = { user: { update: jest.fn().mockResolvedValue({ ...user, sessionVersion: 2 }) } };
@@ -204,8 +204,9 @@ describe('AuthService auth-event auditing (D-009)', () => {
     } as unknown as PrismaService;
 
     const passwords = {
-      hash: jest.fn().mockResolvedValue('hash'),
+      hash: options.rehashFails ? jest.fn().mockRejectedValue(new Error('argon2 out of memory')) : jest.fn().mockResolvedValue('hash'),
       verify: jest.fn().mockResolvedValue(true),
+      needsRehash: jest.fn().mockReturnValue(Boolean(options.rehashFails)),
       dummyVerify: jest.fn().mockResolvedValue(undefined),
     } as unknown as PasswordService;
     const tokens = {
@@ -259,6 +260,16 @@ describe('AuthService auth-event auditing (D-009)', () => {
       entityId: user.id,
     });
     expect(runInTenant.mock.calls[1]![0]).toMatchObject({ companyId: company.id, deviceId: 'device-a', ip: '1.2.3.4' });
+  });
+
+  it('M14-a (D-113): still logs the user in when the hash upgrade fails, and logs the loss without the password', async () => {
+    const { service, logged, runInTenant } = auditHarness({ rehashFails: true });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(String(logged.mock.calls[0]![0])).toContain('was not upgraded');
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(loginInput.password);
+    // The session bind and the audit row still ran.
+    expect(runInTenant).toHaveBeenCalledTimes(2);
   });
 
   it('still logs the user in when the audit insert fails, and logs the loss', async () => {

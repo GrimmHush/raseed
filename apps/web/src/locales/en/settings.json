@@ -41,6 +41,7 @@
     "storekeeperCanEnterPrices": "Storekeepers may enter prices"
   },
   "users": {
+    "viewOnly": "View only. Only management can add, edit or deactivate users.",
     "lastSignIn": {
       "label": "Last sign-in:",
       "never": "Never signed in",
