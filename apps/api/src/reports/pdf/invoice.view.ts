@@ -39,11 +39,13 @@ function field(source: unknown, key: string): unknown {
 }
 
 /**
- * `KES 10,000`: the stored whole shillings (`amountKes` is an Int column), with Western digits and thousands separators
- * in both languages (HANDOVER section 12). Formatted from the integer's digits; no arithmetic on it.
+ * `KES 10,000` / `10,000 شلن كيني`: the stored whole shillings (`amountKes` is an Int column), with Western digits and
+ * thousands separators in both languages (HANDOVER section 12), in the web's `billing:kes` wording (T16 minor).
+ * Formatted from the integer's digits; no arithmetic on it. In Arabic the figure is isolated left to right.
  */
-function kes(amountKes: number): string {
-  return `KES ${String(amountKes).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
+function kes(amountKes: number, wording: string, locale: LocaleValue): string {
+  const figure = String(amountKes).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return wording.replace('{amount}', () => (locale === 'ar' ? `\u2066${figure}\u2069` : figure));
 }
 
 /**
@@ -87,7 +89,7 @@ export function invoiceReport(
     row('kind', labels.kind, labels.kinds[invoice.kind] ?? invoice.kind),
     row('issued', labels.issued, day(invoice.createdAt.toISOString())),
     row('period', labels.period, period),
-    row('amount', labels.amount, kes(invoice.amountKes)),
+    row('amount', labels.amount, kes(invoice.amountKes, labels.amountKes, locale)),
     row('status', labels.status, labels.statuses[invoice.status] ?? invoice.status),
     ...(payment
       ? [

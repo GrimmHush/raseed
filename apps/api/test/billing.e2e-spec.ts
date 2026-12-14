@@ -271,7 +271,10 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect(ar.rtlRuns).toContain('فاتورة');
       expect(ar.rtlRuns).toContain('مدفوعة');
       expect(ar.rtlRuns).toContain('اشتراك');
-      for (const word of ['INV-000001', 'KES 10,000', 'QK7ABC1234']) expect(ar.text).toContain(word);
+      for (const word of ['INV-000001', '10,000', 'QK7ABC1234']) expect(ar.text).toContain(word);
+      // T16 minor: the amount in the web's billing:kes wording.
+      expect(ar.text).toContain('شلن كيني');
+      expect(ar.text).not.toContain('KES 10,000');
     });
 
     it('a company billed in another currency still reads KES on its invoice', async () => {

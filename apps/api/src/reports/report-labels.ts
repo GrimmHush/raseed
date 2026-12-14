@@ -175,6 +175,8 @@ const en = {
     field: 'Detail',
     value: 'Value',
     number: 'Invoice number',
+    /** The web's `billing:kes` wording (T16 minor). */
+    amountKes: 'KES {amount}',
     kind: 'For',
     issued: 'Issued on',
     period: 'Period',
@@ -431,6 +433,7 @@ const ar: ReportLabels = {
     field: 'البيان',
     value: 'القيمة',
     number: 'رقم الفاتورة',
+    amountKes: '{amount} شلن كيني',
     kind: 'عن',
     issued: 'تاريخ الإصدار',
     period: 'الفترة',

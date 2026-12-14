@@ -44,12 +44,13 @@ describe('invoiceReport (C20, D-131)', () => {
     }
   });
 
-  it('Arabic: the words in Arabic, each day isolated left to right inside the sentence, the amount still KES', () => {
+  it('Arabic: the words in Arabic, each day isolated left to right inside the sentence, the amount in the billing:kes wording', () => {
     const r = invoiceReport(base, NAIROBI, null, 'ar');
     expect(r.title).toBe('فاتورة');
     expect(value(r, 'kind')).toBe('اشتراك');
     expect(value(r, 'status')).toBe('مفتوحة');
     expect(value(r, 'period')).toBe('من \u20662027-03-02\u2069 إلى \u20662027-04-02\u2069 (حسب عرض السعر)');
-    expect(value(r, 'amount')).toBe('KES 1,234,567');
+    // T16 minor: the web's billing:kes wording, the figure isolated left to right.
+    expect(value(r, 'amount')).toBe('\u20661,234,567\u2069 شلن كيني');
   });
 });

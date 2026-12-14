@@ -103,8 +103,9 @@ report computes, and nothing checked that the reports agree with the item card.
     whose `after.invoiceId` is this invoice; payment recomputes the start (D-050), so the quote can be wrong.
     Otherwise it is the period `effect` quoted, labelled "(quoted)". An upgrade or an add-on quotes only an end
     ("until ..."). A kind with no period, or a malformed `effect`, prints none and never fails;
-  - the amount as `KES 10,000` in both languages. The header's currency line says KES, whatever currency the
-    company keeps its stock in (`PrintableReport.currency`);
+  - the amount in the web's `billing:kes` wording: `KES 10,000` in English, `10,000 شلن كيني` in Arabic (the figure
+    isolated left to right; final-review T16 minor, wording pending the native-speaker review). The header's currency
+    line says KES, whatever currency the company keeps its stock in (`PrintableReport.currency`);
   - the status, and for a paid invoice the payment's method, provider reference and day. The payment is the one the
     `INVOICE_PAID` row names, since an invoice can also carry short, unapplied payments.
 
