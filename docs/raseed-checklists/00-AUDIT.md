@@ -134,7 +134,7 @@ Branch `m15-checklists-11-14` (not yet merged), record in `docs/M15-CLOSEOUT.md`
 |---|---|---|---|
 | 11 Data integrity and financial correctness | 36 | 4 | Q6 return cost (owner, C6); the deadlock retry outside the webhook and report-to-item-card links (deferred); the reconciliation run on production pilot data (owner) |
 | 12 API design | 21 | 3 | OpenAPI and its coverage test (not built by decision, C8, D-127, gap 23); the API changelog (deferred) |
-| 13 Billing and subscriptions | 37 | 15 | the transition table and its test, "2 months free" derived from prices (deferred); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT, refunds, retention (owner, gaps 16 and 32); reactivation text (not built) |
+| 13 Billing and subscriptions | 36 | 16 | the transition table and its test, "2 months free" derived from prices (deferred); the in-app webhook replay (no ruling; the Paystack dashboard replays); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT, refunds, retention (owner, gaps 16 and 32); reactivation text (not built) |
 | 14 Imports, exports and reports | 31 | 7 | template dropdowns, template version, planned counts in the preview, the pilot reconciliation script, web report windowing and the 5,000-row PDF timing, the error screenshots (deferred) |
 
 ## Open owner and client decisions (not code)

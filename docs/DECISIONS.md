@@ -42,9 +42,6 @@ cited under it.
   payment in the request. Paystack retries for 72 hours, and the event-id idempotency (D-052 A1) makes each retry
   safe, so a queue adds nothing at this scale. The daily Paystack reconciliation (D-124) catches a payment whose
   webhook never applied.
-- **A failed webhook is replayed from the Paystack dashboard, not from the platform console (D-052, D-053).** The
-  console lists unmatched events (`GET /platform/payment-events/unmatched`), and `docs/runbooks/payment-outage.md`
-  says how to replay them in Paystack. An in-app replay would need the raw body kept, and Raseed never keeps it.
 - **Subscription status is resolved lazily, and the billing sweep calls the resolver (D-048, D-125).**
   `SubscriptionService.current()` still decides the status at the next request, by the server clock, with a
   compare-and-set write. No job exists only for transitions. Since M15 the `billing-sweep` job calls `current()` for
