@@ -154,7 +154,7 @@ export class AuthController {
   ) {
     const auth = req.auth;
     if (!auth) throw DomainException.unauthenticated();
-    const result = await this.auth.changePassword(auth, TenantSessionCheck.contextFor(req, auth), body);
+    const result = await this.auth.changePassword(auth, TenantSessionCheck.contextFor(req, auth), body, req.header('user-agent'));
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }

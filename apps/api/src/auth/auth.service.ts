@@ -66,7 +66,7 @@ export interface AuthResult {
 export interface AuthRequestMeta {
   ip?: string;
   requestId?: string;
-  /** The User-Agent header, read only by login for its coarse device label (deviceLabel, D-109). */
+  /** The User-Agent header, read only for the coarse device label of sign-in and lockout rows (deviceLabel, D-109). */
   userAgent?: string;
 }
 
@@ -772,6 +772,7 @@ export class AuthService implements OnModuleDestroy {
     auth: AccessPayload,
     context: Omit<TenantContext, 'db'>,
     input: ChangePasswordInput,
+    userAgent?: string,
   ): Promise<AuthResult> {
     await this.assertNotBreached(input.newPassword);
     // Hashed before the transaction: argon2 depends on nothing the transaction reads, and paying it on
@@ -783,7 +784,8 @@ export class AuthService implements OnModuleDestroy {
       const row = await db.user.findUniqueOrThrow({ where: { id: auth.sub } });
       // M14 (D-110): reserve, then verify, as login does: a stolen session is not an unbudgeted password oracle.
       // The unit is spent even if this transaction rolls back (the store is outside it); a correct change clears it.
-      await this.reserveAccountAttempt(row, auth.did, { ip: context.ip, requestId: context.requestId });
+      // The user agent goes in too, so a lock tripped here carries the device on its row and email (O2, D-109).
+      await this.reserveAccountAttempt(row, auth.did, { ip: context.ip, requestId: context.requestId, userAgent });
       if (!(await this.passwords.verify(row.passwordHash, input.currentPassword))) {
         throw DomainException.unauthenticated(ERROR_CODES.WRONG_CURRENT_PASSWORD);
       }

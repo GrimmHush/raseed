@@ -268,6 +268,24 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
       expect(await rowsOf('USER_LOGIN_FAILED')).toHaveLength(LIMIT);
     });
 
+    it('a lockout tripped through change-password carries the device on its row, as one tripped by the sign-in (final review Minor 1)', async () => {
+      const session = await login(founder.email, PASSWORD).expect(200);
+      fakeProvider().sent.length = 0;
+      await failTimes(LIMIT, () => login(founder.email, WRONG));
+      const refused = await http()
+        .post('/auth/change-password')
+        .set('Authorization', `Bearer ${session.body.accessToken as string}`)
+        .set('User-Agent', FIREFOX_LINUX)
+        .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+      expectLocked(refused);
+      await settled();
+
+      const locked = await rowsOf('USER_LOGIN_LOCKED');
+      expect(locked).toHaveLength(1);
+      expect((locked[0]!.after as { device: string }).device).toBe('Firefox 121 · Linux');
+      expect(lockouts(founder.email)).toHaveLength(1);
+    });
+
     it('an unknown or phone-only identifier gets the same 429 and no email', async () => {
       const passwords = new PasswordService();
       const phoneOnly = await ctx.owner.user.create({

@@ -1,4 +1,3 @@
-import { HttpStatus } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { decryptKeyedSecret, type MfaKeyRing } from '../common/mfa/mfa-crypto';
@@ -22,10 +21,9 @@ export function tenantMfaKeys(): MfaKeyRing {
   };
   const current = decode(env.TENANT_MFA_KEY);
   // Required at boot in production (env.ts); elsewhere an absent key refuses every tenant MFA operation with
-  // INTERNAL rather than storing a secret it could not read back (as PLATFORM_MFA_KEY, Ruling R3).
-  if (!current) {
-    throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'TENANT_MFA_KEY is not set' });
-  }
+  // INTERNAL rather than storing a secret it could not read back (as PLATFORM_MFA_KEY, Ruling R3). A plain Error:
+  // AllExceptionsFilter answers it with a bare 500 INTERNAL and logs the message, so the reason stays server-side.
+  if (!current) throw new Error('TENANT_MFA_KEY is not set');
   const previous = decode(env.TENANT_MFA_KEY_PREVIOUS);
   return previous ? { current, previous } : { current };
 }
