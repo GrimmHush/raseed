@@ -22,7 +22,8 @@ const dayEnd = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).
 
 /**
  * D-109: the actions the filter offers, sign-in events first, then the two-step sign-in events (M14, D-110) a
- * manager looking into "someone has my password" wants beside them; any other code is still reachable by the API.
+ * manager looking into "someone has my password" wants beside them, then the export trail (O7, D-130): who took
+ * company data out as a file. Any other code is still reachable by the API.
  */
 const FILTER_ACTIONS = [
   'USER_LOGGED_IN',
@@ -35,6 +36,9 @@ const FILTER_ACTIONS = [
   'USER_MFA_DISABLED',
   'USER_MFA_RESET',
   'USER_RECOVERY_CODES_REGENERATED',
+  'REPORT_EXPORTED',
+  'ITEM_CARD_EXPORTED',
+  'IMPORT_ISSUES_EXPORTED',
 ] as const;
 
 const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));

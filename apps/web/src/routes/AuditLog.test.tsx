@@ -135,6 +135,10 @@ describe('Audit log', () => {
       'Two-step sign-in turned off',
       'Two-step sign-in reset',
       'Recovery codes replaced',
+      // O7 (D-130): the export trail.
+      'Report exported',
+      'Item card exported',
+      'Import issue report downloaded',
     ]) {
       expect(within(select).getByRole('option', { name })).toBeInTheDocument();
     }

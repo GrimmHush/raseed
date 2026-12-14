@@ -7,6 +7,7 @@ import {
   type StockBalanceQuery,
 } from '@raseed/shared';
 import { z } from 'zod';
+import { AuditService } from '../audit/audit.service';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -14,7 +15,7 @@ import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-thr
 import { PrismaService } from '../prisma/prisma.service';
 import { callerLocale } from '../reports/caller-locale';
 import type { DeferredFile } from '../reports/pdf/after-commit';
-import { PdfRenderer, asciiPart } from '../reports/pdf.renderer';
+import { PdfRenderer, asciiPart, exportFileName } from '../reports/pdf.renderer';
 import { ReportLimits } from '../reports/report-limits';
 import { ItemCardService } from './item-card.service';
 
@@ -31,12 +32,14 @@ export class ItemCardController {
     private readonly pdf: PdfRenderer,
     private readonly limits: ReportLimits,
     private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
    * D-033: the item card as a PDF, with the card's query and the card's scope rule (D-031). Read in
-   * the request transaction, rendered after it commits. Filename `item-card-<code>-<company-day>.pdf`,
-   * ASCII only.
+   * the request transaction, rendered after it commits. Filename `item-card-<code>_<project>_<company-day>.pdf`
+   * (C27, D-130), ASCII only. O7 (D-130): one ITEM_CARD_EXPORTED audit row, written after the card is read (a
+   * refused card writes none) and before the render.
    */
   @Get('items/:itemId/card.pdf')
   @AnyTenantRole()
@@ -47,8 +50,16 @@ export class ItemCardController {
     @Query(new ZodValidationPipe(itemCardQuerySchema)) query: ItemCardQuery,
   ): Promise<DeferredFile> {
     const { report, itemCode } = await this.card.printable(itemId, query, await callerLocale(this.prisma), this.limits.maxRows());
+    const { from, to, projectId, projectName } = report.filters;
+    await this.audit.record({
+      action: 'ITEM_CARD_EXPORTED',
+      entity: 'Item',
+      entityId: itemId,
+      after: { itemId, format: 'pdf', filters: { from, to, projectId } },
+    });
     const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
-    return this.pdf.prepare(report, `item-card-${asciiPart(itemCode, 'item')}-${dayInZone(report.generatedAt, timezone)}.pdf`);
+    const day = dayInZone(report.generatedAt, timezone);
+    return this.pdf.prepare(report, exportFileName(`item-card-${asciiPart(itemCode, 'item')}`, projectName, projectId, day, 'pdf'));
   }
 
   @Get('items/:itemId/card')

@@ -1,12 +1,13 @@
 import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { isCompanyWideReport, reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
 import { renderExcel } from './excel.renderer';
-import { PdfRenderer } from './pdf.renderer';
+import { PdfRenderer, exportFileName } from './pdf.renderer';
 import type { DeferredFile } from './pdf/after-commit';
 import { ReportsService } from './reports.service';
 import type { ReportResult } from './report.types';
@@ -15,14 +16,34 @@ import type { ReportResult } from './report.types';
  * GET /reports/:id returns the JSON `ReportResult` (D-030). Open to every authenticated role at
  * the guard: who may run which report, over which projects, is D-031 and depends on the
  * `projectId` asked for, so the service decides. The JSON route is a read, open in READ_ONLY; the PDF
- * and Excel files are exports, refused then (D-049).
+ * and Excel files are exports, refused then (D-049). O7 (D-130): each file export writes one
+ * REPORT_EXPORTED audit row in the request transaction, after the report is read (a refused export
+ * writes none) and before the render.
  */
 @Controller('reports')
 export class ReportsController {
   constructor(
     private readonly reports: ReportsService,
     private readonly pdf: PdfRenderer,
+    private readonly audit: AuditService,
   ) {}
+
+  /** O7 (D-130): the export's audit row, with the filters the report ran with and its row count. */
+  private recordExport(result: ReportResult, format: 'pdf' | 'xlsx'): Promise<void> {
+    const { from, to, projectId } = result.filters;
+    return this.audit.record({
+      action: 'REPORT_EXPORTED',
+      entity: 'Report',
+      entityId: result.id,
+      after: { reportId: result.id, format, filters: { from, to, projectId }, rows: result.rows.length },
+    });
+  }
+
+  /** C27 (D-130): `<report>_<project slug>_<company day>.<ext>`, ASCII only. */
+  private async fileName(result: ReportResult, ext: 'pdf' | 'xlsx'): Promise<string> {
+    const day = await this.reports.companyDay(result.generatedAt);
+    return exportFileName(result.id.toLowerCase().replace(/_/g, '-'), result.filters.projectName, result.filters.projectId, day, ext);
+  }
 
   /**
    * D-033: the same report as a PDF, printed by Chromium from the same `ReportResult`. Declared before
@@ -39,9 +60,9 @@ export class ReportsController {
   ): Promise<DeferredFile> {
     const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);
     const result = await this.reports.run(id, query, await this.reports.callerLocale());
-    const day = await this.reports.companyDay(result.generatedAt);
+    await this.recordExport(result, 'pdf');
     // A company-wide report (the audit log, M3b-R7) prints no project in its header.
-    return this.pdf.prepare({ ...result, companyWide: isCompanyWideReport(id) }, `${id.toLowerCase().replace(/_/g, '-')}-${day}.pdf`);
+    return this.pdf.prepare({ ...result, companyWide: isCompanyWideReport(id) }, await this.fileName(result, 'pdf'));
   }
 
   /**
@@ -59,11 +80,11 @@ export class ReportsController {
   ): Promise<StreamableFile> {
     const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);
     const result = await this.reports.run(id, query, await this.reports.callerLocale());
+    await this.recordExport(result, 'xlsx');
     const file = await renderExcel(result, { currency: await this.reports.companyCurrency() });
-    const day = await this.reports.companyDay(result.generatedAt);
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': `attachment; filename="${id.toLowerCase().replace(/_/g, '-')}-${day}.xlsx"`,
+      'Content-Disposition': `attachment; filename="${await this.fileName(result, 'xlsx')}"`,
       'Cache-Control': 'no-store',
     });
     return new StreamableFile(file);

@@ -546,6 +546,25 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(ws.getRow(5).getCell(2).value).toBeNull();
     });
 
+    // O7 (D-130): the issue report carries company rows, so it is audited; the blank template is not.
+    it('an issue report writes IMPORT_ISSUES_EXPORTED; a template writes nothing', async () => {
+      const exported = () => ctx.owner.auditLog.findMany({ where: { companyId: a.companyId, action: 'IMPORT_ISSUES_EXPORTED' } });
+      const before = await ctx.owner.auditLog.count({ where: { companyId: a.companyId } });
+      await request(server()).get('/imports/templates/OPENING_BALANCES.xlsx').set(auth(sm)).buffer(true).parse(binary).expect(200);
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId } })).toBe(before);
+
+      const job = await obJob();
+      await report(job.id).expect(200);
+      const rows = await exported();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ entity: 'ImportJob', entityId: job.id, after: { jobId: job.id, kind: 'OPENING_BALANCES' } });
+      expect(rows[0]!.actorId).not.toBeNull();
+
+      // A job that is not there (or another company's, under RLS) writes nothing.
+      await report('00000000-0000-4000-8000-000000000000').expect(404);
+      expect(await exported()).toHaveLength(1);
+    });
+
     it('an English-locale user gets English issue words', async () => {
       const job = await obJob();
       await ctx.owner.user.updateMany({ where: { companyId: a.companyId, role: 'STORES_MANAGER' }, data: { locale: 'en' } });

@@ -111,8 +111,14 @@ export async function renderReportSamples(ctx: TestApp, opts: SampleTenantOption
         const query = reportQuerySchemaFor(id).parse(raw);
         const result = await reports.run(id, query, locale);
         const company = await prisma.db.company.findFirstOrThrow({ select: { name: true, timezone: true, currency: true } });
+        const user = await prisma.db.user.findFirstOrThrow({ where: { id: tenant.userId }, select: { name: true } });
         const printable = { ...result, companyWide: isCompanyWideReport(id) };
-        const html = renderReportHtml(printable, { companyName: company.name, timezone: company.timezone, currency: company.currency as CurrencyValue });
+        const html = renderReportHtml(printable, {
+          companyName: company.name,
+          timezone: company.timezone,
+          currency: company.currency as CurrencyValue,
+          generatedBy: user.name,
+        });
         const file = await pdfRenderer.prepare(printable, `${sampleFileName(id)}.pdf`);
         const xlsx = await renderExcel(result, { currency: await reports.companyCurrency() });
         return { result, html, file, xlsx };

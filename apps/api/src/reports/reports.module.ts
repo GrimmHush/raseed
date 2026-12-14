@@ -6,7 +6,7 @@ import { PdfModule } from './pdf/pdf.module';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 
-/** Reports (D-030..D-032). PrismaModule is global; nothing here writes. */
+/** Reports (D-030..D-032). PrismaModule is global; the only write is the export audit row (O7, D-130). */
 @Module({
   imports: [ProjectsModule, PlansModule, PdfModule, AssetsModule],
   controllers: [ReportsController],

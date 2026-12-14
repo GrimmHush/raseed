@@ -354,11 +354,14 @@ export class ImportsService {
   /**
    * The issue report (Task 5): the job's stored rows and issues as a workbook that re-uploads after
    * fixing, in the caller's language. Filename `import-issues-<kind>-<company-day>.xlsx`. Another
-   * company's job reads as NOT_FOUND (RLS). Runs in the request transaction.
+   * company's job reads as NOT_FOUND (RLS). Runs in the request transaction. O7 (D-130): the report holds
+   * company rows, so it writes one IMPORT_ISSUES_EXPORTED audit row before the workbook is written; a job
+   * not found writes none, and the blank template (no company data) is never audited.
    */
   async issueReport(id: string): Promise<{ file: Buffer; fileName: string }> {
     const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: { kind: true, rows: true, issues: true, date1904: true } });
     if (!job) throw DomainException.notFound('importJob');
+    await this.audit.record({ action: 'IMPORT_ISSUES_EXPORTED', entity: 'ImportJob', entityId: id, after: { jobId: id, kind: job.kind } });
     const [locale, customDefs, company] = await Promise.all([
       callerLocale(this.prisma),
       this.customDefs(job.kind),
