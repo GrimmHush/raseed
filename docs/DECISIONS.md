@@ -70,7 +70,7 @@ cited under it.
   item).** `honourUntil` is 7×24 h after the quote (`QUOTE_HONOUR_MS`, D-117), and a price rise starts for a noticed
   company no earlier than 30×24 h after its notice was sent (`PRICE_NOTICE_MS`). A quote made at 15:00 Nairobi lapses
   at 15:00 a week later, not at that day's midnight; a notice sent at 06:00 UTC on 1 March holds the rise off until
-  06:00 UTC on 31 March, mid-day in Nairobi.
+  06:00 UTC on 31 March (09:00 in Nairobi), not at midnight.
   The owner is to confirm. Moving either to company midnight is a pricing change, not a migration.
 - **Migrations run in a UTC session (fixed, D-119).** The probe on a scratch database whose default zone was
   Pacific/Kiritimati showed Prisma Migrate applying `options=-c TimeZone=UTC` from the URL (and ignoring `PGTZ`).
