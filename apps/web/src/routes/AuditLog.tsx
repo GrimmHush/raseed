@@ -20,8 +20,22 @@ import { SelectField } from '../components/ui/SelectField';
 const dayStart = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).start.toISOString();
 const dayEnd = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).end.toISOString();
 
-/** D-109: the actions the filter offers, sign-in events first; any other code is still reachable by the API. */
-const FILTER_ACTIONS = ['USER_LOGGED_IN', 'USER_LOGIN_FAILED', 'USER_LOGIN_LOCKED', 'USER_LOGGED_OUT'] as const;
+/**
+ * D-109: the actions the filter offers, sign-in events first, then the two-step sign-in events (M14, D-110) a
+ * manager looking into "someone has my password" wants beside them; any other code is still reachable by the API.
+ */
+const FILTER_ACTIONS = [
+  'USER_LOGGED_IN',
+  'USER_LOGIN_FAILED',
+  'USER_LOGIN_LOCKED',
+  'USER_LOGGED_OUT',
+  'USER_MFA_FAILED',
+  'USER_RECOVERY_CODE_USED',
+  'USER_MFA_ENROLLED',
+  'USER_MFA_DISABLED',
+  'USER_MFA_RESET',
+  'USER_RECOVERY_CODES_REGENERATED',
+] as const;
 
 const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
 

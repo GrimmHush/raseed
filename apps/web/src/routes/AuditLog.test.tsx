@@ -127,6 +127,17 @@ describe('Audit log', () => {
     const select = await screen.findByLabelText('Action');
     expect(within(select).getByRole('option', { name: 'All actions' })).toBeInTheDocument();
     expect(within(select).getByRole('option', { name: 'Sign-in failed' })).toBeInTheDocument();
+    // M14 (final review Minor 6): the two-step events sit next to the sign-in ones.
+    for (const name of [
+      'Sign-in code refused',
+      'Recovery code used',
+      'Two-step sign-in turned on',
+      'Two-step sign-in turned off',
+      'Two-step sign-in reset',
+      'Recovery codes replaced',
+    ]) {
+      expect(within(select).getByRole('option', { name })).toBeInTheDocument();
+    }
     await userEvent.setup().selectOptions(select, 'USER_LOGIN_LOCKED');
     await waitFor(() => expect(callsTo(mock, '/audit-logs?action=USER_LOGIN_LOCKED')).toHaveLength(1));
     await userEvent.click(within(await screen.findByTestId('empty-state')).getByRole('button', { name: 'Clear filters' }));
