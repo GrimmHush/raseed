@@ -16,8 +16,9 @@ at them instead of copying them, so a change there is a change here.
 
 ## 1. Who we are
 
-- The controller: **[owner]**: legal entity, address, registration number; ODPC registration number if registered
-  (**[counsel]** with the owner: whether registration is required).
+- The controller: Raseed Stock, operated by the owner; not a registered company (owner, 2026-12-15). Registered address and
+  registration number: none yet. ODPC registration: none; exempt below the reg 13 thresholds
+  (`docs/privacy/dpia-screening.md`), **[counsel]** on the "financial services" point.
 - Contact for privacy questions: `info@raseedstock.com` (`docs/runbooks/privacy-requests.md`, "Intake"). Security
   reports: `security@raseedstock.com` (`apps/web/public/.well-known/security.txt`).
 

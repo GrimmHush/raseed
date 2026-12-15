@@ -12,7 +12,7 @@ statutory deadlines are invented here. No Arabic version until the English text 
 
 ## Body (clauses for counsel)
 
-1. **Parties.** **[owner]**: Raseed's legal entity. The customer: the subscribing company.
+1. **Parties.** Raseed Stock, operated by the owner, not a registered company (owner, 2026-12-15). The customer: the subscribing company.
 2. **Subject matter and duration.** Processing for as long as the customer has an account, then until the data is
    deleted under the retention rules (Annex 1, "Duration"). **[counsel]**: the clause.
 3. **Processing only on instructions.** The customer's instructions are its use of the product's features. **[counsel]**.

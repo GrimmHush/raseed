@@ -24,9 +24,9 @@ moment down.
 
 | Who | Contact |
 |---|---|
-| Decision maker | The owner, **[owner]: name, phone** |
-| Backup if the owner cannot be reached | **[owner]** (`region-outage.md` also asks for a backup person) |
-| Counsel | **[owner]: name, firm, phone, email** |
+| Decision maker | The owner, the only holder of every production account (2026-12-15) |
+| Backup if the owner cannot be reached | Mr Eid (owner, 2026-12-15). He has no account access today, so he can warn tenants and the ODPC but cannot contain a breach; see `access-review.md` |
+| Counsel | None retained (owner, 2026-12-15). The **[counsel]** questions in this runbook stay open |
 | ODPC (Office of the Data Protection Commissioner, Kenya) | The "Report a Data Breach" page: https://www.odpc.go.ke/report-a-data-breach/ ; phone 0207 801 800, 0796 954 269 or 0752 896 867 (from the ODPC site, checked 2026-12-15). Email address: not readable on the site, **[owner]** to take it from the ODPC itself |
 | Tenants | The company's owner and MANAGEMENT users, from the platform console company page (`incident.md` §2) |
 | Security reports come in at | `security@raseedstock.com` (`apps/web/public/.well-known/security.txt`), and the WhatsApp line +254 795 029 950 |
@@ -104,7 +104,7 @@ required fields are **[counsel]** and **[owner]**: use the ODPC's own form.
 
 ```text
 To: Office of the Data Protection Commissioner, Kenya       [the Report a Data Breach page; email: owner]
-From: [legal entity name, owner]  ODPC registration no.: [owner]
+From: Raseed Stock (not a registered company; operated by the owner)  ODPC registration no.: none (exempt, `docs/privacy/dpia-screening.md`)
 Contact: [name, role, email, phone]
 
 1. When the breach happened (or the window):        [UTC]
