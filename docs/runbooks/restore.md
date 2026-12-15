@@ -175,8 +175,9 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
 ### C3. Merge (rehearsed first, then production)
 
 1. **Rehearse.** Restore production's newest dump into a second side database (B steps 1 to 6) as the stand-in
-   "production", run C3 steps 2 to 6 against it, then C4. The rehearsal must include a company that has an edit
-   request (step 5 is the part most likely to fail). Only when the counts and the reconciliation are right, run it on
+   "production", run C3 steps 2 to 8 against it, then C4. The rehearsal must include a company that has an edit
+   request (step 6 is the part most likely to fail), a request that is PENDING in the dump but already approved in
+   the target, and a row the customer deleted on purpose and is NOT in the plan (it must stay deleted). Only when the counts and the reconciliation are right, run it on
    production.
 2. **A scratch schema, made by a superuser.** `raseed_owner` has only CONNECT on the database and cannot create a
    schema, so a superuser creates it for the owner (and drops it at the end). Never stage in `public`: the owner's
@@ -188,7 +189,7 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    ```
 
    Everything below is `raseed_owner`, on the target. Create an empty copy of each table you are merging (the list in
-   step 5; leave out the tables the customer did not lose), in the scratch schema:
+   step 3; leave out the tables the customer did not lose), in the scratch schema:
 
    ```sql
    CREATE TABLE merge_<ticket>.plan_lines (LIKE public.plan_lines);   -- one per table
@@ -210,7 +211,34 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM subscriptions WHERE \"companyId\" = '<companyId>') TO STDOUT" \
      | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.subscriptions FROM STDIN"
    ```
-4. **Break the edit_requests and movements cycle in the staged copy.** An edit request points at movements (its
+4. **Keep only the approved rows.** Step 3 streamed every row of the company, including rows the customer deleted on
+   purpose after the backup (plan lines, list entries and item settings are hard-deleted by the app). Only the ids in the
+   owner-approved plan (C2) may go back. Load the plan as a table, then filter every staged table against it; a table
+   with no approved ids is emptied. The plan has one line per row: the table, its id, and for `project_item_settings`
+   the item id as `key2` (its key is the pair `("projectId","itemId")`, `key1` = the project id); for `sync_commands`
+   `key1` is the command id.
+
+   ```sql
+   CREATE TABLE merge_<ticket>.plan (tbl text NOT NULL, key1 text NOT NULL, key2 text);
+   INSERT INTO merge_<ticket>.plan (tbl, key1, key2) VALUES ('plan_lines', '<approved id>', NULL);   -- one per approved row
+   DO $filter$
+   DECLARE t text;
+   BEGIN
+     FOREACH t IN ARRAY ARRAY['companies','subscriptions','projects','users','import_jobs','categories','items',
+       'field_definitions','project_list_entries','plan_lines','assets','asset_assignments','transfers','transfer_lines',
+       'edit_requests','movements','audit_logs'] LOOP
+       EXECUTE format('DELETE FROM merge_<ticket>.%I WHERE id::text NOT IN (SELECT key1 FROM merge_<ticket>.plan WHERE tbl = %L)', t, t);
+     END LOOP;
+     DELETE FROM merge_<ticket>.sync_commands WHERE id NOT IN (SELECT key1 FROM merge_<ticket>.plan WHERE tbl = 'sync_commands');
+     DELETE FROM merge_<ticket>.project_item_settings s WHERE NOT EXISTS (
+       SELECT 1 FROM merge_<ticket>.plan p WHERE p.tbl = 'project_item_settings'
+          AND p.key1 = s."projectId"::text AND p.key2 = s."itemId"::text);
+   END $filter$;
+   ```
+
+   A parent that is already live in the target need not be in the plan, but a child whose parent is neither live nor in
+   the plan fails its foreign key and aborts the transaction in step 6: add the parent to the plan.
+5. **Break the edit_requests and movements cycle in the staged copy.** An edit request points at movements (its
    target, void and replacement), and those movements point back at it. Keep the target, blank the two rows that are
    written at approval, and keep the links aside:
 
@@ -218,11 +246,12 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    CREATE TABLE merge_<ticket>.edit_request_links AS
      SELECT id, "voidMovementId", "replacementMovementId" FROM merge_<ticket>.edit_requests;
    UPDATE merge_<ticket>.edit_requests SET "voidMovementId" = NULL, "replacementMovementId" = NULL;
+   CREATE TABLE merge_<ticket>.inserted_requests (id uuid PRIMARY KEY);   -- filled by the merge: only these get back-linked
    ```
 
    Do not blank `"movementId"`: the CHECK `edit_requests_issue_without_movement` requires it to be NULL only for an
    ISSUE request.
-5. **One transaction, as `raseed_owner`, with the company set.** FORCE row level security binds the owner too, so any
+6. **One transaction, as `raseed_owner`, with the company set.** FORCE row level security binds the owner too, so any
    row of another company is refused: that is the guard. Never use a superuser for this step and never
    `session_replication_role = replica` (it would skip the triggers). Parents go first. The conflict target is the
    table's own key, so a collision on any OTHER unique (an item code, a user's email) aborts the whole transaction,
@@ -252,7 +281,7 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    -- movements and edit_requests together, oldest first: a request is created after its target movement, and the
    -- rows written at its approval (void, replacement, issue) after the request.
    DO $merge$
-   DECLARE r record;
+   DECLARE r record; n integer;
    BEGIN
      FOR r IN SELECT 'M' AS t, id, "createdAt" FROM merge_<ticket>.movements
               UNION ALL SELECT 'E', id, "createdAt" FROM merge_<ticket>.edit_requests
@@ -262,24 +291,28 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
          INSERT INTO movements SELECT * FROM merge_<ticket>.movements WHERE id = r.id ON CONFLICT (id) DO NOTHING;
        ELSE
          INSERT INTO edit_requests SELECT * FROM merge_<ticket>.edit_requests WHERE id = r.id ON CONFLICT (id) DO NOTHING;
+         GET DIAGNOSTICS n = ROW_COUNT;
+         IF n = 1 THEN INSERT INTO merge_<ticket>.inserted_requests VALUES (r.id); END IF;   -- a live row is never back-linked
        END IF;
      END LOOP;
    END $merge$;
 
-   -- the back-links (only the owner may UPDATE edit_requests)
+   -- the back-links, only on the requests this merge inserted (a request that was PENDING in the dump and approved in
+   -- production since has NULL staged links; it is not in inserted_requests and is never touched)
    UPDATE edit_requests e SET "voidMovementId" = l."voidMovementId", "replacementMovementId" = l."replacementMovementId"
-     FROM merge_<ticket>.edit_request_links l WHERE e.id = l.id AND e."companyId" = '<companyId>';
+     FROM merge_<ticket>.edit_request_links l
+    WHERE e.id = l.id AND e."companyId" = '<companyId>' AND e.id IN (SELECT id FROM merge_<ticket>.inserted_requests);
 
    INSERT INTO sync_commands SELECT * FROM merge_<ticket>.sync_commands ON CONFLICT ("companyId", id) DO NOTHING;
    INSERT INTO audit_logs SELECT * FROM merge_<ticket>.audit_logs ON CONFLICT (id) DO NOTHING;
    SELECT count(*) FROM movements WHERE "companyId" = '<companyId>';   -- and the other tables: check against the plan
    COMMIT;                                                             -- or ROLLBACK
    ```
-6. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
+7. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
    role, and the append-only grants refuse the rest. For the ledger, prefer re-entry through the app over INSERTing old
    movements: an old movement put back into a live ledger changes the value of everything after it, and the
    negative-stock check the app runs does not run for raw SQL.
-7. **Drop the scratch schema** (as the superuser): `DROP SCHEMA merge_<ticket> CASCADE;`
+8. **Drop the scratch schema** (as the superuser): `DROP SCHEMA merge_<ticket> CASCADE;`
 
 ### C4. Afterwards
 
@@ -290,7 +323,7 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
 3. **Offline devices.** A device holding queued commands from before the merge replays them through `sync_commands`. Ask
    the company to sync every device before the merge, and to sign in again after it if `users` were touched.
 4. Write the plan, the SQL that ran and the counts into the incident record. Delete the side
-   databases and the extract folder (the scratch schema was dropped in C3 step 7).
+   databases and the extract folder (the scratch schema was dropped in C3 step 8).
 
 ## Drill log
 
