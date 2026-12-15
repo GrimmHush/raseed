@@ -10,8 +10,9 @@ import { assertLocalSeedDatabase } from './seed-guard';
  *
  * It runs under Jest (test/seed/seed-large.seed-spec.ts, jest-seed.config.js) because tsx cannot boot the Nest app
  * (esbuild emits no decorator metadata), so test/setup-env.ts points it at the TEST database. The local-database
- * guard runs on those effective URLs before the app is created, so a non-local or non-raseed database is refused
- * before any connection.
+ * guard runs twice: in the config's global setup (test/seed/global-setup.ts) on the TEST_* URLs, before the e2e
+ * global setup writes the plan rows, which is the first connection; and here on the effective URLs before the app
+ * is created. A non-local or non-raseed database is refused before any connection.
  */
 
 /** Every connection the Nest app and the builder open. */
