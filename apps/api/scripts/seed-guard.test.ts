@@ -1,4 +1,5 @@
 import { assertLocalSeedDatabase, seedDatabaseName } from './seed-guard';
+import { guardedSeedSetup } from '../test/seed/global-setup';
 import { seedDemo, type SeedDemoDeps } from './seed-demo';
 import { seedLarge, type SeedLargeDeps } from './seed-large';
 
@@ -76,10 +77,19 @@ describe('the seeds run the guard before any connection', () => {
     PLATFORM_DATABASE_URL: url('localhost', name),
   });
 
-  it.each([
-    ['a non-local URL', { ...local('raseed_test'), AUTH_DATABASE_URL: url('db.railway.internal', 'raseed_test') }],
-    ['a non-allowed name', local('raseed')],
-  ])('seed:large refuses %s without creating the app', async (_label, env) => {
+  const keys = (list: readonly string[], name: string) => Object.fromEntries(list.map((k) => [k, url('localhost', name)]));
+  // Every URL each seed opens, written out here rather than read from the seed's own list, so dropping a key from
+  // that list fails its rows: each key alone bad, the rest good.
+  const DEMO_URLS = ['DATABASE_URL', 'ADMIN_DATABASE_URL'];
+  const LARGE_URLS = ['DATABASE_URL', 'ADMIN_DATABASE_URL', 'AUTH_DATABASE_URL', 'PLATFORM_DATABASE_URL', 'MIGRATION_DATABASE_URL'];
+  const LARGE_SETUP_URLS = LARGE_URLS.map((k) => `TEST_${k}`);
+  const oneBad = (list: readonly string[]) =>
+    list.flatMap((key) => [
+      [`${key} non-local`, { ...keys(list, 'raseed_test'), [key]: url('db.railway.internal', 'raseed_test') }],
+      [`${key} naming another database`, { ...keys(list, 'raseed_test'), [key]: url('localhost', 'raseed') }],
+    ]) as [string, NodeJS.ProcessEnv][];
+
+  it.each(oneBad(LARGE_URLS))('seed:large refuses %s without creating the app', async (_label, env) => {
     const deps: SeedLargeDeps = { createApp: jest.fn(), build: jest.fn() };
     await expect(seedLarge(env, deps)).rejects.toThrow(/refusing to seed/);
     expect(deps.createApp).not.toHaveBeenCalled();
@@ -96,10 +106,7 @@ describe('the seeds run the guard before any connection', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ['a non-local URL', { DATABASE_URL: url('db.railway.internal', 'raseed_dev'), ADMIN_DATABASE_URL: url('localhost', 'raseed_dev') }],
-    ['a non-allowed name', { DATABASE_URL: url('localhost', 'raseed'), ADMIN_DATABASE_URL: url('localhost', 'raseed') }],
-  ])('seed:demo refuses %s without asking the API or seeding', async (_label, env) => {
+  it.each(oneBad(DEMO_URLS))('seed:demo refuses %s without asking the API or seeding', async (_label, env) => {
     const deps: SeedDemoDeps = { assertApiDatabase: jest.fn(), seed: jest.fn() };
     await expect(seedDemo({ ...env }, deps)).rejects.toThrow(/refusing to seed/);
     expect(deps.assertApiDatabase).not.toHaveBeenCalled();
@@ -122,5 +129,17 @@ describe('the seeds run the guard before any connection', () => {
     const deps: SeedDemoDeps = { assertApiDatabase: jest.fn().mockRejectedValue(new Error('connected to "raseed_test"')), seed: jest.fn() };
     await expect(seedDemo(env, deps)).rejects.toThrow(/raseed_test/);
     expect(deps.seed).not.toHaveBeenCalled();
+  });
+
+  it.each(oneBad(LARGE_SETUP_URLS))("seed:large's global setup refuses %s before the e2e global setup connects", async (_label, env) => {
+    const base = jest.fn();
+    await expect(guardedSeedSetup(env, base)).rejects.toThrow(/refusing to seed/);
+    expect(base).not.toHaveBeenCalled();
+  });
+
+  it("seed:large's global setup runs the e2e global setup once the guard passes", async () => {
+    const base = jest.fn().mockResolvedValue(undefined);
+    await guardedSeedSetup(keys(LARGE_SETUP_URLS, 'raseed_test'), base);
+    expect(base).toHaveBeenCalledTimes(1);
   });
 });
