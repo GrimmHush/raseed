@@ -59,8 +59,8 @@ After that, copies remain outside the live database until they age out (see "Out
   `docs/runbooks/monitoring.md` "Bucket lifecycle rules"; D-082, D-084). So deleted data can persist in encrypted
   backups for up to about 13 months; a restore re-applies the deletion register (`docs/runbooks/restore.md`,
   `docs/runbooks/tenant-deletion.md` step 6).
-- Railway logs 7 days (Hobby plan; Pro keeps 30) and Sentry events 30 days (Developer plan; the plan is **[owner]** to
-  confirm). Source: https://docs.railway.com/reference/logging ;
+- Railway logs 7 days (Hobby plan; Pro keeps 30) and Sentry events 30 days (Developer plan, the free plan the owner
+  confirmed). Source: https://docs.railway.com/reference/logging ;
   https://docs.sentry.io/security-legal-pii/security/data-retention-periods/ (checked 2026-12-15;
   `docs/runbooks/monitoring.md` "Log retention and drain").
 
@@ -136,7 +136,7 @@ Two things to state plainly:
 |---|---|---|---|
 | Railway request logs | Request id, method, path (no query string), route, status, time, raw user-agent, `companyId`, `userId` | 7 days (Hobby plan; Pro keeps 30; https://docs.railway.com/reference/logging); no drain | `apps/api/src/common/logging/pino-options.ts`; `docs/runbooks/monitoring.md` |
 | Railway app logs | User and company ids in error lines (pseudonymous by design); the platform operator's IP on sign-in, on purpose; Paystack references. An email-send failure logs the error class only, never a message that may quote an address (Ruling M16-i, **(M16)**, Task 7) | 7 days (Hobby plan; Pro keeps 30; https://docs.railway.com/reference/logging) | `apps/api/src/platform/platform.service.ts` (sign-in log lines); D-087 |
-| Sentry (EU) | User id, company id, route, method, scrubbed message and stack; no IP, body, cookie or query | 30 days on the Developer plan (Team and Business 90); the plan is **[owner]** to confirm; stored in Frankfurt (https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) | D-079; `apps/api/src/instrument.ts`; `apps/api/src/common/errors/sentry-scrub.ts`; `apps/web/src/observability/sentry.ts` |
+| Sentry (EU) | User id, company id, route, method, scrubbed message and stack; no IP, body, cookie or query | 30 days on the Developer (free) plan, confirmed by the owner (Team and Business 90); stored in Frankfurt (https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) | D-079; `apps/api/src/instrument.ts`; `apps/api/src/common/errors/sentry-scrub.ts`; `apps/web/src/observability/sentry.ts` |
 | Resend | Recipient address and the message | 30 days for content, metadata, events and logs; backups 7 days; deleted within 90 days of termination; held in the United States (https://resend.com/docs/knowledge-base/account-quotas-and-limits ; https://resend.com/security) | `docs/privacy/subprocessors.md` |
 | Paystack | Payer email; the M-Pesa phone | Not stated in the Paystack pages checked (2026-12-15), **[owner]**; servers in Ireland | `paystack.provider.ts` `initiate` |
 | R2 backups | The whole database, `age`-encrypted | `daily/` ≤ 35 days, `monthly/` ≤ 400 days | D-082; `docs/runbooks/monitoring.md` |

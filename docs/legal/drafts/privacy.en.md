@@ -95,8 +95,8 @@ As decided by the owner (M16 O1) and built (`docs/runbooks/tenant-deletion.md`):
 - Raseed's own billing records for the company: **[counsel]** (Ruling M16-c);
 - the platform operators' audit trail is kept without a time limit (Ruling M16-r); it holds no customer staff's
   personal data, but does keep the company id;
-- logs and error reports: Railway logs 7 days (Hobby plan), Sentry events 30 days (Developer plan; **[owner]** to
-  confirm the plan), Resend email data 30 days, ImprovMX delivery logs 7 days (`docs/privacy/data-inventory.md`,
+- logs and error reports: Railway logs 7 days (Hobby plan), Sentry events 30 days (Developer plan, the free
+  plan), Resend email data 30 days, ImprovMX delivery logs 7 days (`docs/privacy/data-inventory.md`,
   "Outside the database", with sources).
 
 Full table: `docs/privacy/data-inventory.md`, "Retention in one place".
