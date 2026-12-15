@@ -3,7 +3,7 @@
 # proves its schema is the one the migrations build, down to RLS policy bodies, column grants, triggers and
 # functions.
 #
-#   bash scripts/offsite-drill.sh <decrypted dump> [--keep <dir>]
+#   bash scripts/offsite-drill.sh <decrypted dump> [--keep <dir>] [--min-companies N]
 #
 # Takes a FILE, never a database URL: it cannot touch production or any existing database. Fetching the object
 # from R2 and decrypting it stay manual (docs/runbooks/restore.md B1-B3; the age key is the owner's). Needs Docker,
@@ -11,12 +11,17 @@
 # dump's (it checks, and names the difference when they do not).
 #
 #   1. starts a throwaway postgres:16 container (no raseed_* roles) on a random localhost port;
-#   2. scripts/restore.sh into its database "raseed" with generated role passwords (as runbook B5-B6 does);
+#   2. scripts/restore.sh into its database "raseed" with generated role passwords (as runbook B5-B6 does), then
+#      refuses a copy without data: fewer than --min-companies companies (default 1), an empty _prisma_migrations,
+#      or no row at all in the tenant tables (every table with a "companyId" column). A --schema-only dump, or a
+#      backup job that dumped empty tables, restores cleanly and matches the schema, so the counts are the check;
+#      and refuses a schema other than public (schema_snapshot compares public only);
 #   3. checks the dump's applied migrations (_prisma_migrations) equal this checkout's
 #      apps/api/prisma/migrations, and refuses with the difference when they do not;
 #   4. builds a REFERENCE database "raseed_ref" on the same server: docker/provision-roles.sql, then
 #      `prisma migrate deploy` as raseed_owner (as the release does), then docker/provision-backup-role.sql (as
-#      restore.sh does after pg_restore). One server, so role names are the same on both sides;
+#      restore.sh does after pg_restore). One server, so role names are the same on both sides. A schema other than
+#      public in the reference is refused too;
 #   5. diffs schema_snapshot (scripts/lib/pg-compare.sh) of the restored copy against the reference: relations,
 #      owners, RLS enabled/forced flags, table/column/function/schema/default ACLs, columns, constraints, indexes,
 #      policy bodies, triggers, functions and enums. Any difference fails the drill and is printed
@@ -32,14 +37,19 @@
 # The plaintext dump is the operator's file and is not deleted here (runbook B8).
 set -euo pipefail
 
-usage() { echo "usage: bash scripts/offsite-drill.sh <decrypted dump> [--keep <dir>]" >&2; exit 2; }
+usage() { echo "usage: bash scripts/offsite-drill.sh <decrypted dump> [--keep <dir>] [--min-companies N]" >&2; exit 2; }
 [ "$#" -ge 1 ] || usage
 dump=$1
 shift
 keep=
+min_companies=1
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --keep) [ "$#" -ge 2 ] || usage; keep=$2; shift 2 ;;
+    --min-companies)
+      [ "$#" -ge 2 ] || usage
+      case "$2" in '' | *[!0-9]*) echo "FAIL: --min-companies must be a whole number, not '$2'" >&2; exit 2 ;; esac
+      min_companies=$2; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -110,10 +120,28 @@ env -u BACKUP_PASSWORD bash scripts/restore.sh "$restored" "$dump" | sed 's/^/  
 restore_s=$SECONDS
 pass "restored in ${restore_s} s"
 
+# ---- 2b. data, and nothing outside schema public ----
+step "the restored copy holds data, and no schema but public"
+[ "$(q "$restored" "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('_prisma_migrations', 'companies')")" = 2 ] \
+  || fail "the dump has no _prisma_migrations or no companies table: not a Raseed database"
+ncompanies=$(q "$restored" "SELECT count(*) FROM companies")
+[ "$ncompanies" -ge "$min_companies" ] && [ "$ncompanies" -gt 0 ] \
+  || fail "the restored copy has $ncompanies companies; --min-companies is $min_companies (a --schema-only dump, or a backup of empty tables?)"
+nmigrows=$(q "$restored" "SELECT count(*) FROM _prisma_migrations")
+[ "$nmigrows" -gt 0 ] || fail "the restored copy has 0 rows in _prisma_migrations (a --schema-only dump?)"
+counts "$restored" >"$WORK/counts"
+q "$restored" "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind = 'r'" \
+  | tr -d '\r' >"$WORK/tenant-tables"
+[ -s "$WORK/tenant-tables" ] || fail "no table in public has a companyId column"
+ntenantrows=$(awk -F'|' 'NR == FNR { t[$1] = 1; next } ($1 in t) { s += $2 } END { print s + 0 }' "$WORK/tenant-tables" "$WORK/counts")
+[ "$ntenantrows" -gt 0 ] \
+  || fail "the restored copy has 0 rows in its tenant tables ($(wc -l <"$WORK/tenant-tables" | tr -d ' ') tables with a companyId column), though it has $ncompanies companies"
+extra=$(extra_schemas "$restored")
+[ -z "$extra" ] || fail "the restored copy has a schema other than public: $extra (schema_snapshot compares public only; extend it before accepting this)"
+pass "$ncompanies companies (at least $min_companies), $nmigrows _prisma_migrations rows, $ntenantrows rows in $(wc -l <"$WORK/tenant-tables" | tr -d ' ') tenant tables; no schema but public"
+
 # ---- 3. the dump's migrations against this checkout's ----
 step "applied migrations: the dump against $migrations"
-q "$restored" "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename = '_prisma_migrations'" | grep -qx 1 \
-  || fail "the dump has no _prisma_migrations table: not a Raseed database"
 q "$restored" "SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL" \
   | tr -d '\r' | LC_ALL=C sort -u >"$WORK/migrations.dump"
 (cd "$migrations" && for d in */; do [ -f "$d/migration.sql" ] && printf '%s\n' "${d%/}"; done) | LC_ALL=C sort >"$WORK/migrations.checkout"
@@ -139,7 +167,9 @@ BACKUP_PASSWORD=$(rand 24) pgrun "$reference" 'psql "$DATABASE_URL" -v ON_ERROR_
   <docker/provision-backup-role.sql
 [ "$(q "$reference" "SELECT count(*) FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL")" = "$nmig" ] \
   || fail "the reference did not apply all $nmig migrations"
-pass "reference built: $nmig migrations applied"
+extra=$(extra_schemas "$reference")
+[ -z "$extra" ] || fail "the reference has a schema other than public: $extra (schema_snapshot compares public only; extend it)"
+pass "reference built: $nmig migrations applied; no schema but public"
 
 # ---- 5. the schema compare ----
 step "schema compare: restored raseed against the reference raseed_ref"
@@ -168,7 +198,6 @@ check=$(backup_role_check "$restored")
 pass "FORCE RLS on $forced tables; the four app roles NOSUPERUSER NOBYPASSRLS; raseed_backup BYPASSRLS with SELECT only"
 
 # ---- 7. counts, --keep, the drill-log row ----
-counts "$restored" >"$WORK/counts"
 ntables=$(wc -l <"$WORK/counts" | tr -d ' ')
 nrows=$(awk -F'|' '{ s += $2 } END { print s + 0 }' "$WORK/counts")
 

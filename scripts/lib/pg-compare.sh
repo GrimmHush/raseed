@@ -142,3 +142,10 @@ WITH rel AS (
 SELECT replace(replace(l, E'\r', ''), E'\n', '\n') FROM line;
 SQL
 }
+
+# extra_schemas <url>: the schemas other than public and the system ones (pg_catalog, information_schema, pg_toast*,
+# pg_temp*), comma-separated, sorted; empty when there are none. schema_snapshot compares schema public only, so
+# offsite-drill.sh refuses a database where this is not empty (a function or table elsewhere would go uncompared).
+extra_schemas() {
+  q "$1" "SELECT coalesce(string_agg(nspname, ',' ORDER BY nspname), '') FROM pg_namespace WHERE nspname NOT IN ('public', 'pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_toast%' AND nspname NOT LIKE 'pg\_temp%'" | tr -d '\r'
+}

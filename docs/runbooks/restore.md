@@ -355,6 +355,11 @@ Columns: date, the backup used, wall-clock duration, the checks that passed, who
 
    It also checks FORCE RLS, the app roles and `raseed_backup`. Any difference fails the drill and is printed, with
    `-` for the reference and `+` for the restored copy. It ends with the duration and a ready drill-log row.
+
+   Before the compare it checks the copy holds data, because a `--schema-only` dump or a dump of empty tables
+   restores cleanly and matches the schema. It refuses fewer companies than `--min-companies N` (default 1; pass
+   roughly production's count), an empty `_prisma_migrations`, or no rows at all in the tables with a `companyId`.
+   It also refuses any schema other than `public` in either database, naming it, because only `public` is compared.
 4. **Manual, on the kept copy.** `--keep` leaves the container running after a pass and writes
    `out/drill/offsite-drill.env`, which holds the superuser URL and the four role URLs of the restored copy. Use that
    file in the next two steps.
@@ -369,11 +374,14 @@ Columns: date, the backup used, wall-clock duration, the checks that passed, who
 5. Clean up: `docker rm -f <DRILL_CONTAINER>`, then `rm -r out/drill`, then delete the plaintext dump (B8). Write the
    row below.
 
-`scripts/ops-job-test.sh` step 4b runs the drill on its own encrypted dump. It also plants three changes in copies of
+`scripts/ops-job-test.sh` step 4b runs the drill on its own encrypted dump. It also plants changes in copies of
 the restored database and checks that the drill rejects each one:
 - a policy's USING body;
 - a revoked column grant;
-- a missing migration row.
+- a missing migration row;
+- a `--schema-only` dump, emptied companies, and empty tenant tables;
+- `--min-companies` above the real count;
+- an extra schema.
 
 | Date | Backup used | Duration | Checks | By |
 |---|---|---|---|---|
