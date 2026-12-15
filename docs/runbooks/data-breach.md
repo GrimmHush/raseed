@@ -9,7 +9,14 @@ and the evidence kept.
 The one figure in the repository is quoted with its source: checklist 15 says "ODPC notification within 72 hours of
 becoming aware of a qualifying breach; affected tenants notified without undue delay"
 (`docs/raseed-checklists/15-privacy-legal-and-compliance.md`, "Breach response"), and `incident.md` §4 says the same
-72 hours. **[counsel]** confirms the deadline, what makes a breach "qualifying", and the deadline Raseed owes a tenant
+72 hours. The source of the figure: the Data Protection Act 2019 s43(1)(a) requires notifying the Data Commissioner
+without delay and within 72 hours of becoming aware, where there is a real risk of harm; a late notice gives reasons
+(s43(2)); a processor tells the controller without delay, ideally within 48 hours (s43(3)). (Read from snippets of the
+Act, not the full text: **[counsel]** reads s43 itself.) The Data Protection (General) Regulations 2021 (LN 263) reg 37
+defines "real risk of harm" and reg 38 sets what the notification must contain; the template below is to be checked
+against reg 38 by **[counsel]**. Source:
+https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-GENERAL-REGULATIONS-2021-1.pdf (checked
+2026-12-15). **[counsel]** confirms the deadline, what makes a breach "qualifying", and the deadline Raseed owes a tenant
 as its processor. Until then, treat the 72 hours as running **from the moment you become aware**, and write that
 moment down.
 
@@ -20,7 +27,7 @@ moment down.
 | Decision maker | The owner, **[owner]: name, phone** |
 | Backup if the owner cannot be reached | **[owner]** (`region-outage.md` also asks for a backup person) |
 | Counsel | **[owner]: name, firm, phone, email** |
-| ODPC (Office of the Data Protection Commissioner, Kenya) | **[owner]: the notification channel and address, from the ODPC itself** |
+| ODPC (Office of the Data Protection Commissioner, Kenya) | The "Report a Data Breach" page: https://www.odpc.go.ke/report-a-data-breach/ ; phone 0207 801 800, 0796 954 269 or 0752 896 867 (from the ODPC site, checked 2026-12-15). Email address: not readable on the site, **[owner]** to take it from the ODPC itself |
 | Tenants | The company's owner and MANAGEMENT users, from the platform console company page (`incident.md` §2) |
 | Security reports come in at | `security@raseedstock.com` (`apps/web/public/.well-known/security.txt`), and the WhatsApp line +254 795 029 950 |
 
@@ -92,11 +99,11 @@ sent. If not everything is known yet, send what is known and say when the rest w
 
 ### ODPC notification (template, English)
 
-The fields below are the facts to have ready. The form, channel and required fields are **[counsel]** and
-**[owner]**: use the ODPC's own form if it has one.
+The fields below are the facts to have ready. The ODPC has a "Report a Data Breach" page (https://www.odpc.go.ke/report-a-data-breach/); the form, channel and
+required fields are **[counsel]** and **[owner]**: use the ODPC's own form.
 
 ```text
-To: Office of the Data Protection Commissioner, Kenya       [owner: channel]
+To: Office of the Data Protection Commissioner, Kenya       [the Report a Data Breach page; email: owner]
 From: [legal entity name, owner]  ODPC registration no.: [owner]
 Contact: [name, role, email, phone]
 

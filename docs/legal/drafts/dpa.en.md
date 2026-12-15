@@ -29,7 +29,8 @@ statutory deadlines are invented here. No Arabic version until the English text 
 8. **Personal-data breaches.** Raseed tells each affected customer without undue delay, with the facts the customer
    needs for its own notifications (`docs/runbooks/data-breach.md`, section 4, with the tenant template). The deadline
    Raseed commits to: **[counsel]**. The only figure in the repository is checklist 15's "ODPC notification within 72
-   hours of becoming aware of a qualifying breach" (`docs/raseed-checklists/15-privacy-legal-and-compliance.md`),
+   hours of becoming aware of a qualifying breach" (per the Data Protection Act 2019 s43, inferred from snippets; a
+   processor tells the controller without delay, ideally within 48 hours, s43(3)) (`docs/raseed-checklists/15-privacy-legal-and-compliance.md`),
    which is about the ODPC, not about the processor's notice to the customer.
 9. **Help with impact assessments and consultations.** `docs/privacy/dpia-screening.md` describes Raseed's
    processing. **[counsel]**.
@@ -82,14 +83,14 @@ From `docs/privacy/subprocessors.md` (the source of truth; copy at approval time
 
 | Subprocessor | Purpose | Location as documented |
 |---|---|---|
-| Railway | Hosting: database, application, logs | Amsterdam |
+| Railway | Hosting: database, application, logs | Amsterdam (services); its DPA states primary processing is in the United States |
 | Cloudflare R2 | Encrypted backups | EU jurisdiction |
-| Sentry | Error reports (scrubbed) | EU |
-| Resend | Service emails | `eu-west-1` |
-| Paystack | Payments (customer billing; Raseed is controller there) | **[owner]** |
-| Better Stack | Uptime monitoring (no customer personal data) | **[owner]** |
-| ImprovMX, Gmail | Inbound email to `info@` and `security@` | **[owner]** |
-| WhatsApp | Support conversations | **[owner]** |
+| Sentry | Error reports (scrubbed) | EU region, stored in Frankfurt, Germany |
+| Resend | Service emails | Sent from `eu-west-1`; stored data is held in the United States |
+| Paystack | Payments (customer billing; Raseed is controller there) | Ireland |
+| Better Stack | Uptime monitoring (no customer personal data) | United States and other locations |
+| ImprovMX, Gmail | Inbound email to `info@` and `security@` | ImprovMX: France (transient); Gmail: not stated by Google, **[owner]** |
+| WhatsApp | Support conversations | Meta infrastructure, including the United States |
 
 **[counsel]**: which of these are subprocessors of customer data in the legal sense (Paystack and Better Stack
 receive no customer-entered data).
@@ -119,7 +120,7 @@ Each with its source; `docs/THREAT-MODEL.md` has the detail and the tests that p
   `apps/web/security-headers.ts`). The hops inside Railway's private network are not encrypted
   (`docs/THREAT-MODEL.md` §7).
 - At rest: backups encrypted with `age` before they leave Railway (D-082); two-step sign-in secrets encrypted
-  (D-110). Disk encryption of the hosting volume: **[owner]** to confirm with Railway.
+  (D-110). Railway's DPA states databases are encrypted at rest and data in transit is encrypted with WireGuard (Exhibit C, https://railway.com/legal/dpa).
 
 **Logging and error reports**
 - The request log records a fixed list of fields, never bodies, cookies or query strings

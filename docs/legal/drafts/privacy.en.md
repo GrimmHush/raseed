@@ -72,9 +72,12 @@ counsel).
 
 ## 6. Where it is processed (cross-border)
 
-- Hosting in Amsterdam (Railway), backups in an EU-jurisdiction bucket (Cloudflare R2), error reports in the EU
-  (Sentry), email from `eu-west-1` (Resend). Other providers' locations are not documented yet (**[owner]**).
-  Source: `docs/privacy/subprocessors.md`.
+- Hosting in Amsterdam (Railway), though Railway's DPA states primary processing is in the United States; backups in
+  an EU-jurisdiction bucket (Cloudflare R2); error reports stored in Frankfurt (Sentry); email sent from `eu-west-1`
+  but stored in the United States (Resend); payments stored in Ireland (Paystack); uptime monitoring processed in the
+  United States and other locations (Better Stack); inbound mail handled in France (ImprovMX). Gmail's location is
+  not stated by Google (**[owner]**). The providers state transfers under the SCCs, the EU-US DPF or, for Paystack,
+  Binding Corporate Rules. Source: `docs/privacy/subprocessors.md`.
 - The data is therefore processed outside Kenya. The transfer basis and safeguards to state: **[counsel]** (checklist
   15 line 30). Facts available: backups encrypted before upload (D-082), TLS to Railway's edge, scrubbing of logs and
   error reports (D-079).
@@ -92,7 +95,9 @@ As decided by the owner (M16 O1) and built (`docs/runbooks/tenant-deletion.md`):
 - Raseed's own billing records for the company: **[counsel]** (Ruling M16-c);
 - the platform operators' audit trail is kept without a time limit (Ruling M16-r); it holds no customer staff's
   personal data, but does keep the company id;
-- logs and error reports: by the providers' plans, **[owner]** to state the periods.
+- logs and error reports: Railway logs 7 days (Hobby plan), Sentry events 30 days (Developer plan; **[owner]** to
+  confirm the plan), Resend email data 30 days, ImprovMX delivery logs 7 days (`docs/privacy/data-inventory.md`,
+  "Outside the database", with sources).
 
 Full table: `docs/privacy/data-inventory.md`, "Retention in one place".
 
@@ -117,7 +122,10 @@ passwords, optional two-step sign-in, encrypted backups, scrubbed logs, EU-locat
     values they recorded (**[counsel]**: legal-obligation or legitimate-interest grounds).
 - A customer's staff ask their employer (the customer's managers) first; Raseed assists the customer (M16 O4).
 - The list of rights, how to complain to the ODPC, and the response deadlines: **[counsel]**. (The runbook's internal
-  working target is not a commitment to state here.)
+  working target is not a commitment to state here.) Facts for counsel: the Data Protection (General) Regulations 2021
+  provide for access within 7 days of the request and free of charge (reg 9(4), 9(6)), rectification within 14 days
+  (reg 10(4)) and notice of a refusal within 7 days (reg 10(5)); the ODPC's breach page is
+  https://www.odpc.go.ke/report-a-data-breach/.
 
 ## 11. Children
 

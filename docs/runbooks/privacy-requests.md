@@ -3,10 +3,14 @@
 Owner: the platform operator. Added in M16 Task 4 (audit-15 L24, L25; owner ruling O4). The CLIs are
 `privacy:user-export` and `privacy:anonymise-user` (`apps/api/scripts/`).
 
-> **Deadlines are [counsel].** How long Raseed has to answer each kind of request, whether it can be extended, and
-> which law applies to which tenant (Kenya's Data Protection Act, Egypt's, Turkey's KVKK, the GDPR for EU residents)
-> are open questions for counsel. Until counsel answers, aim to answer **within 30 days of a verified request** and
-> record the dates in the request log. Do not quote a statutory deadline to a requester until counsel has given one.
+> **Deadlines (Kenya).** The Data Protection (General) Regulations 2021 (LN 263) say: an access request is answered
+> within **7 days** of the request (reg 9(4)) and **free of charge** (reg 9(6)); a rectification within **14 days**
+> (reg 10(4)); a refusal is notified within **7 days** (reg 10(5)). Source:
+> https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-GENERAL-REGULATIONS-2021-1.pdf (checked
+> 2026-12-15). Work to these, and charge nothing for an access request. Whether they can be extended, and which law
+> applies to which tenant (Kenya's Data Protection Act, Egypt's, Turkey's KVKK, the GDPR for EU residents), are still
+> **[counsel]**; for a non-Kenyan requester without a counsel answer, aim for **30 days of a verified request**. Record
+> the dates in the request log.
 
 ## Who decides (O4: tenant first)
 
@@ -115,8 +119,8 @@ What it does not erase (tell the requester):
   trail is not done pending counsel (audit-15 owner question 6: legal-obligation or legitimate-interest grounds).
 - Free text other users typed (a supervisor's name on a movement, an asset handed to a named person, an import file's
   rows) is the company's data; the managers edit it where the product allows.
-- Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs and Sentry (by
-  plan), Resend and Paystack (by their policies), and the app on the person's own phone (at the next sign-out).
+- Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs (7 days) and Sentry (30 days)
+  (see `docs/privacy/data-inventory.md`), Resend (30 days) and Paystack (by its policy), and the app on the person's own phone (at the next sign-out).
 - A signup owner anonymised with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
   until `tenant:delete` runs.
 
