@@ -22,18 +22,21 @@ the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner
 
 | Situation | Use |
 |---|---|
-| A bad deploy or a deleted table, Railway and its volume are fine | A. Railway volume backup |
+| A bad deploy or a deleted table, Railway and its volume are fine | B. Offsite backup (A, the Railway volume backup, is not available on the current plan) |
 | The Postgres volume or the project is lost, or you want a copy to inspect | B. Offsite backup |
-| One customer needs their data back, everyone else must stay untouched | C. Single tenant (extraction only; the merge is not built) |
+| One customer needs their data back, everyone else must stay untouched | C. Single tenant (extract, diff, then a supervised manual merge; there is no merge tool) |
 
-## A. Railway volume backup
+## A. Railway volume backup (NOT available on the current plan: go to B)
+
+Railway volume backup schedules need a Pro workspace and this project is not on one (checked 2026-12-11, D-084), so
+the Backups tab has nothing to restore. These steps apply only if the workspace moves to Pro and schedules are enabled.
 
 1. Postgres service, **Backups**, pick the backup, **Restore**. This overwrites the live volume, so stop
    the `api` service first (scale to zero, or remove its deployment). Anything written after the backup
    is lost.
 2. Start `api` again, check `curl -s https://raseedstock.com/api/health/ready` returns
    `{"status":"ok","db":"up"}`, sign in, and look at the numbers you expect.
-3. If the Backups tab shows nothing, the volume backups were never enabled (owner item). Go to B.
+3. If the Backups tab shows nothing, the volume backups were never enabled. Go to B.
 
 ## B. Offsite backup (encrypted, another provider)
 
@@ -41,12 +44,12 @@ Objects are `daily/YYYY-MM-DDTHH.dump.age` (UTC date and hour of the run: one ob
 `monthly/YYYY-MM.dump.age` (the last run of the 1st) in the bucket (D-082). Objects written before M16 have no hour
 (`daily/YYYY-MM-DD.dump.age`, one a day); they expire under the same 35-day rule and restore the same way. They are
 `pg_dump --format=custom` output encrypted with `age` to the owner's public key. Decrypting needs the
-private key, which is kept offline in the password manager. **Without that key no offsite backup can be
-read.**
+private key: `out/backup/age-key.txt` on the owner's workstation, plus the owner's offline copy (the owner has no
+password manager, `docs/AGENT-HANDOVER.md` section 1). **Without that key no offsite backup can be read.**
 
 1. List and fetch (rclone is installed on the workstation, or run it from the ops image, see below).
    Set the remote through the environment so nothing is written to disk; the values are the bucket's
-   S3 endpoint and a read-only key, from the password manager:
+   S3 endpoint and key from `out/cloudflare/api.txt` (line 1 key id, 2 secret, 3 endpoint):
 
    ```bash
    export RCLONE_CONFIG="" RCLONE_CONFIG_OFFSITE_TYPE=s3 RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare \
@@ -114,14 +117,35 @@ read.**
 8. Delete the plaintext dump: `rm out/backups/<YYYY-MM-DDTHH>.dump`.
 9. Write a line in the drill log below, even for a real restore.
 
-## C. Single tenant (one customer's data)
+## C. Single tenant: extract, diff, then a supervised manual merge
 
-**Built:** extraction to CSV from a side database. **Not built:** merging that data back into production.
-Treat the merge as a manual, supervised job and write its plan with the owner before running it.
+**Built:** extraction to CSV from a side database (`scripts/extract-tenant.sh`). **Not built:** any tool that merges
+data back into production, or that diffs a side database against production (Ruling M16-n: deferred until a real
+request needs it). The merge is a manual job: the owner approves it in writing, it is rehearsed first, and a second
+person reads the SQL before it runs. Do not improvise it.
+
+**What can be put back.** Only rows that are MISSING from production.
+
+| Case | Typical cause | What to do |
+|---|---|---|
+| (a) Rows missing | an app hard delete (plan lines, project list entries, project item settings, an import undo of items, categories or assets), or operator SQL | The merge below. Ids are uuids, so re-inserting a row with its old id cannot collide with a newer row on its key. The per-company uniques can (`items (companyId, code)`, category names, `field_definitions (companyId, entity, key)`): the insert then fails and you rename or skip that row. |
+| (b) Rows changed | last-write-wins edits (items, users, assets), voids | NOT a merge. An old value over a newer one is a business decision per row; fix it in the app. For the ledger it is impossible by design: an un-void is refused for every role (D-120), and a quantity rewrite is refused by the grants. Enter new movements through the app (`docs/runbooks/mass-void.md`). |
+| (c) The whole company gone | only operator SQL, or `tenant:delete` (`docs/runbooks/tenant-deletion.md`) | Offer a restore only after the deletion rules allow it. Simplest technically (nothing live to conflict with), but check `users.email` and `users.phone`, which are unique across ALL companies (the owner may have signed up again), and invoice numbers. |
+
+Billing is never merged from a backup unless the company is wholly gone: `invoices`, `payments`, `payment_attempts`,
+`payment_attempt_outcomes`, `billing_notices` and `companies."nextInvoiceNumber"` come from Paystack's records.
+Also leave out `user_mfa` and the token tables (users re-enrol; password resets are re-requested) and `item_balances`
+(recomputed, never copied). Movement valuation columns (`unitCost`, `totalValue`, `sourceUnitCost`) come across but are
+recomputed afterwards.
+
+### C1. Extract (read-only)
 
 1. Do B steps 1 to 6 into a SIDE database (never production). Use a new Postgres service or a scratch
    database; never the production host.
-2. Extract the company (UUID from the platform console, or `SELECT id, name FROM companies` on the side
+2. **Bring the side database to production's schema.** A dump from before a release has the older schema, and the
+   columns would not line up. Run `prisma migrate deploy` (`db:release`) against the side database at production's
+   current release sha before anything else.
+3. Extract the company (UUID from the platform console, or `SELECT id, name FROM companies` on the side
    database):
 
    ```bash
@@ -130,13 +154,97 @@ Treat the merge as a manual, supervised job and write its plan with the owner be
    ```
 
    It writes `companies.csv` and one CSV per table that has a `"companyId"` column, from a read-only
-   session. `users.csv`, `password_reset_tokens.csv` and `email_verification_tokens.csv` hold hashes: delete them
-   before sharing the folder with anyone.
-3. To give the customer their data, the CSVs (items, movements, invoices, and so on) are the deliverable.
-   To put it back, plan with the owner: ledger tables are append-only and `movements` has no UPDATE
-   privilege, so a merge is an INSERT of missing rows in dependency order as `raseed_owner`, followed by a
-   valuation recompute per ledger (see `docs/runbooks/replay-failure.md`). Do not improvise it.
-4. Delete the side database and the extract folder when done.
+   session. `users.csv`, `password_reset_tokens.csv`, `email_verification_tokens.csv` and `user_mfa.csv` hold hashes
+   and encrypted secrets: delete them before sharing the folder with anyone.
+4. To give the customer their data, the CSVs (items, movements, invoices, and so on) are the deliverable. Do NOT merge
+   from the CSVs: JSON, decimal, enum and NULL values do not round-trip through CSV safely.
+
+### C2. Diff (by hand)
+
+There is no diff tool. For each table the customer says lost rows, find the ids that exist in the side database and not
+in production. Run the same count and id query on both and compare (read-only: the side database as superuser, production
+as `raseed_backup`, which reads every table past RLS):
+
+```sql
+SELECT id FROM plan_lines WHERE "companyId" = '<companyId>' ORDER BY id;   -- names of columns: schema.prisma, @map
+```
+
+Write the missing ids and what depends on them (a missing item's movements, a missing project's lines) into the plan the
+owner approves. If a missing row is a `movements` row, stop and read C4 first.
+
+### C3. Merge (rehearsed first, then production)
+
+1. **Rehearse.** Restore production's newest dump into a second side database (B steps 1 to 6) as the stand-in
+   "production", run C3 steps 2 to 5 against it, then C4. Only when the counts and the reconciliation are right, run it
+   on production.
+2. **Stage, database to database.** As `raseed_owner` on the target, create a scratch schema and empty copies of only
+   the tables you are merging, then stream the rows across with `\copy` (psql from the `postgres:16` image,
+   `scripts/lib/pg-docker.sh`):
+
+   ```sql
+   CREATE SCHEMA merge_<ticket>;
+   CREATE TABLE merge_<ticket>.plan_lines (LIKE public.plan_lines);
+   ```
+
+   ```bash
+   psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM plan_lines WHERE \"companyId\" = '<companyId>') TO STDOUT" \
+     | psql "<production raseed_owner URL>" -c '\copy merge_<ticket>.plan_lines FROM STDIN'
+   ```
+
+   The scratch schema is yours to drop at the end (`DROP SCHEMA merge_<ticket> CASCADE`).
+3. **One transaction, as `raseed_owner`, with the company set.** FORCE row level security binds the owner too, so any
+   row of another company is refused: that is the guard. Never use a superuser for this step and never
+   `session_replication_role = replica` (it would skip the triggers). A unique violation other than the id aborts the
+   whole transaction, which is what you want: nothing half-merged.
+
+   ```sql
+   BEGIN;
+   SET LOCAL app.current_company_id = '<companyId>';
+   INSERT INTO plan_lines SELECT * FROM merge_<ticket>.plan_lines ON CONFLICT (id) DO NOTHING;
+   -- ...the other tables, in the order of step 4...
+   SELECT count(*) FROM plan_lines WHERE "companyId" = '<companyId>';   -- check against the plan
+   COMMIT;                                                            -- or ROLLBACK
+   ```
+4. **Insert order** (parents first):
+   1. (case (c) only) `companies`, then `subscriptions`;
+   2. `users`, `projects`, `categories`, `items`, `field_definitions`, `project_list_entries`, `plan_lines`,
+      `project_item_settings`, `assets`, `asset_assignments`, `import_jobs`;
+   3. `edit_requests` with its back-links NULL (below), `transfers`, `transfer_lines`, then `movements` ordered by
+      `"createdAt", id` (a movement refers to others through `"voidsMovementId"`, `"sourceMovementId"` and
+      `"replacesMovementId"`), then the edit_requests back-link UPDATE;
+   4. `sync_commands`, `audit_logs` and the rest.
+
+   `edit_requests` and `movements` point at each other. Before inserting, keep the links aside and blank them in the
+   staged copy:
+
+   ```sql
+   CREATE TABLE merge_<ticket>.edit_request_links AS
+     SELECT id, "movementId", "voidMovementId", "replacementMovementId" FROM merge_<ticket>.edit_requests;
+   UPDATE merge_<ticket>.edit_requests SET "movementId" = NULL, "voidMovementId" = NULL, "replacementMovementId" = NULL;
+   ```
+
+   and after the movements are in (still in the same transaction; only the owner may UPDATE `edit_requests`):
+
+   ```sql
+   UPDATE edit_requests e SET "movementId" = l."movementId", "voidMovementId" = l."voidMovementId",
+          "replacementMovementId" = l."replacementMovementId"
+     FROM merge_<ticket>.edit_request_links l WHERE e.id = l.id AND e."companyId" = '<companyId>';
+   ```
+5. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
+   role, and the append-only grants refuse the rest. For the ledger, prefer re-entry through the app over INSERTing old
+   movements: an old movement put back into a live ledger changes the value of everything after it, and the
+   negative-stock check the app runs does not run for raw SQL.
+
+### C4. Afterwards
+
+1. **Recompute every ledger you touched**, dry run first, then `--execute`, per item
+   (`docs/runbooks/replay-failure.md` step 5: `valuation-recompute.js --company <companyId> [--item <itemId>]`).
+2. Run the ledger reconciliation (`ledger-reconcile`, `docs/runbooks/monitoring.md`) and check it reports nothing for
+   the company.
+3. **Offline devices.** A device holding queued commands from before the merge replays them through `sync_commands`. Ask
+   the company to sync every device before the merge, and to sign in again after it if `users` were touched.
+4. Write the plan, the SQL that ran and the counts into the incident record. Drop `merge_<ticket>`, delete the side
+   databases and the extract folder.
 
 ## Drill log
 
