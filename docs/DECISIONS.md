@@ -10,8 +10,9 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 ## D-145 — Where M16 meets checklists 15 to 18 differently from their wording, on purpose (M16)
 
 **Date:** 2026-12-15
-**Status:** Decided (rulings M16-p and M16-q; the rest are the M16 audits' recommendations, adopted by the controller
-without an owner answer, and listed in the M16 close-out for the owner to reverse). Written in Task 19, docs only.
+**Status:** Decided (rulings M16-p and M16-q). The other items are the M16 audits' classifications (`audit-16.md`,
+`audit-17.md`, `audit-18.md`), which Task 19 applied as its brief directs. No controller or owner ruling covers them;
+the M16 close-out lists them for the owner to reverse. Written in Task 19, docs only.
 
 **Context.** As in M15 (D-132), checklists 15 to 18 ask for some things Raseed does another way. Each item below keeps
 the line's wording in its checklist, ticked "Amended" (or left open where the owner must still answer) with this entry
@@ -75,8 +76,9 @@ the column is dropped.
   no such column: `reversedById` is on `import_jobs` (migration `20261215140100_m15_import_job_tags`). Task 1 indexed
   `import_jobs("companyId", "reversedById")` (`import_jobs_companyId_reversedById_idx`). The FK
   `import_jobs."createdById"` has no index either; it is deferred to M17 (see `docs/raseed-checklists/00-AUDIT.md`).
-- **Correction to the m14 migration comment.** `apps/api/prisma/migrations/20261214100000_m14_last_sign_in/migration.sql` says `raseed_auth`
-  holds "SELECT only on users". In fact `raseed_auth` has table-level SELECT and INSERT on `users`
+- **Correction to the m14 migration comment.** The comment in
+  `apps/api/prisma/migrations/20261214100000_m14_last_sign_in/migration.sql` says `raseed_auth` has SELECT only on
+  `users`. In fact `raseed_auth` has table-level SELECT and INSERT on `users`
   (`20261107054430_m0_rls`, `GRANT SELECT, INSERT, UPDATE`), and only UPDATE was revoked
   (`20261107170000_m0_auth_revoke_update`). That INSERT grant is what lets signup write the acceptance columns
   (D-134). Applied migrations are never edited, so the comment stays and this entry corrects it.
@@ -182,7 +184,8 @@ transaction each, so a failed third migration leaves the first two applied under
   `postgres:16`. It refuses a dump whose migrations differ from the checkout, or a data-empty dump. It diffs the schema
   against a `migrate deploy` reference with `scripts/lib/pg-compare.sh` `schema_snapshot`: column grants, policy
   bodies, triggers and functions. `--keep` leaves the copy up for the scratch-API sign-in and the extraction. Proof:
-  `scripts/ops-job-test.sh` step 4b, with planted policy, grant and trigger changes. Fetching from R2 and decrypting
+  `scripts/ops-job-test.sh` step 4b: a planted policy body, a revoked column grant and a missing migration are each
+  refused. Fetching from R2 and decrypting
   stay manual.
 
 **Consequences.**
@@ -265,9 +268,12 @@ never flushed on SIGTERM.
 - **Railway's draining window is an owner setting.** Config-as-code is retired, so `apps/api/railway.json` is not
   changed. The owner sets `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api`. Task 9 read Railway's docs as giving a
   default of 0 s; without the variable the old container is killed without the drain, and this work is inert.
-- **A job call cut by a deploy is safe.** Each company runs in its own transaction (`JobsController`), so a cut
-  company rolls back. Billing notices are reserved by a unique key before they are sent. The cron calls again six
-  hours later and the reconcile heartbeat `/fail`s meanwhile (`docs/DEPLOY-RAILWAY.md`).
+- **A job call cut by a deploy is safe.**
+  - Each company runs in its own transaction (`JobsController`), so a cut company rolls back.
+  - Billing notices are reserved under a unique key, so a rerun never sends one twice.
+  - The cron calls again six hours later, and the reconcile heartbeat `/fail`s meanwhile (`docs/DEPLOY-RAILWAY.md`).
+  - One loss is possible: a trial or grace reminder whose reservation committed, but whose send (after the commit) was
+    cut, is not retried. Only price notices and receipts are.
 - **Proof.** `apps/api/test/shutdown.e2e-spec.ts` (shown RED under the old hook order) and
   `apps/api/src/app-shutdown.test.ts`.
 

@@ -26,7 +26,7 @@ pointer: a `file:symbol`, a test name, a commit or a D-number. The audit is
   - M16 (Task 13): §A now says Railway volume backups are not available on this plan (go to B). §B lists the hour-stamped objects. §C is rewritten (next line). Every restore re-applies the deletion register (D-133).
 - [x] Restore drill performed before pilot and then quarterly; time taken recorded against RTO — evidence: `docs/runbooks/restore.md` drill log: two local drills (31 s, 54 s) and the first REAL offsite drill on 2026-12-11 (`daily/2026-12-11.dump.age` from R2, about 2 minutes against a 4 hour RTO). The next drill is due by 2027-03-11 and owes the RLS/policy diff and a sign-in on a scratch API.
   - M16 (D-141): the RLS and policy diff is now scripted. `scripts/offsite-drill.sh` restores a decrypted dump into a throwaway `postgres:16` and compares column grants, policy bodies, triggers and functions with a `migrate deploy` reference. Proof: `scripts/ops-job-test.sh` step 4b and the drill-log row of 2026-12-15 (`1f149be`, `f88ba1d`). `--keep` leaves the copy up for the scratch-API sign-in, which stays manual at the next real drill.
-- [x] Single-tenant restore procedure (restore a backup to a side database, extract one company's data, merge) documented, since one customer may need recovery without affecting others (extraction is built and tested, `scripts/extract-tenant.sh`, `scripts/ops-job-test.sh`; the merge back into production is NOT built, `docs/runbooks/restore.md` C)
+- [ ] Single-tenant restore procedure (restore a backup to a side database, extract one company's data, merge) documented, since one customer may need recovery without affecting others (extraction is built and tested, `scripts/extract-tenant.sh`, `scripts/ops-job-test.sh`; the merge back into production is NOT built, `docs/runbooks/restore.md` C)
   - M16 evidence (ruling M16-n, D-141): `docs/runbooks/restore.md` "C. Single tenant: extract, diff, then a supervised manual merge" (`501b087`, `e3344ab`, `030a82c`). It covers:
     - the three cases;
     - an owner-approved plan, loaded into a staging schema a superuser creates;
@@ -34,7 +34,8 @@ pointer: a `file:symbol`, a test name, a commit or a D-number. The audit is
     - foreign-key insert order, with movements and edit requests interleaved and each table's own conflict key;
     - `valuation:recompute` afterwards.
 
-    It was rehearsed on two scratch databases: 14 tables restored, a re-run changed nothing, and the negative controls were refused. The merge is manual by ruling; a `diff-tenant.sh` tool is deferred.
+    It was rehearsed on two scratch databases for a whole company lost (case (c)): 14 tables restored, a re-run changed nothing, and the negative controls were refused. The merge is manual by ruling; a `diff-tenant.sh` tool is deferred.
+  - Not yet ticked: the common path (rows missing from a live company) fails in step C3 on staging tables it does not create. It is fixed in M16's final fix wave and rehearsed again; the line is ticked with that change.
 
 ## Disaster scenarios
 - [x] Accidental mass void or bad import in one tenant: recover via ledger (voids are reversible) or import reversal

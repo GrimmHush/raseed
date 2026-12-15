@@ -89,10 +89,8 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
   app role under RLS. There are no in-process background jobs; a future one must do the same
   (`docs/AGENT-HANDOVER.md` §4).
-- **Tenant deletion.** The `tenant:delete` CLI is the one runtime use of the owner role (`raseed_owner`, still NOBYPASSRLS
-  under FORCE RLS), scoped to one company by `app.current_company_id`: section 10.
-- **The owner role at runtime (M16, D-133, D-136).** The line above was written in Task 3. Since Task 4, two operator CLIs
-  run as `raseed_owner` (`MIGRATION_DATABASE_URL`), both through `scripts/tenant-delete.ts:inCompany` (one transaction,
+- **The owner role at runtime (M16, D-133, D-136).** Two operator CLIs run as `raseed_owner`
+  (`MIGRATION_DATABASE_URL`), both through `scripts/tenant-delete.ts:inCompany` (one transaction,
   `app.current_company_id` set with `set_config(..., true)`):
   - `tenant:delete` (section 10);
   - `privacy:anonymise-user` (section 11). It needs the owner role because the app role has no DELETE on the two link

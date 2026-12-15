@@ -18,7 +18,7 @@ where. The suites run in CI, not on a workstation.*
 - [x] Valuation engine and limit enforcement written test-first (spec requirement)
   - M16 evidence (audit-18): the M1 plan writes each failing test first, `docs/superpowers/plans/2026-11-08-m1-catalog-movements-valuation.md` (for example "Expected: FAIL — `Cannot find module './replay'`"). Test and code landed together in `6bf2f68` (engine) and `43490e9` (limits), so git alone does not show the RED step.
 - [x] Each bug fix adds a test that fails without the fix
-  - M16 evidence (D-142): `.github/pull_request_template.md` asks a bug fix for the test that fails without it and how it was seen failing; `docs/AGENT-HANDOVER.md` §4 states the rule. The practice is in the close-outs' mutation checks (for example checklist 09, "With `lockCompany` removed it fails").
+  - M16 evidence (D-142): `.github/pull_request_template.md` asks a bug fix for the test that fails without it and how it was seen failing; `docs/AGENT-HANDOVER.md` §4 states the rule. The practice is in the close-outs' mutation checks (for example checklist 09: "With `lockCompany` removed from `assertCanAddSeat` it fails with ten 201s").
 
 ## Unit (Jest for API, Vitest for web and shared)
 - [x] Valuation replay, including the cement example
