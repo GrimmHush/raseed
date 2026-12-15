@@ -80,7 +80,7 @@ Paths are under `apps/api/` unless they start with another top folder. The audit
 
     There is no SMS provider.
 - [x] Circuit breaking or fallback when the payment provider is down (users can still work; payment retried)
-  - Amended (D-145; audit-16 found it already done): a fallback, no breaker.
+  - Amended, pending the owner (D-145; audit-16 found it already done, owner question 7): a fallback, no breaker.
     - Entitlements come from the subscription's dates, so site work never waits on Paystack.
     - Payment is retried through Paystack's webhook retries, the verify poll, the daily reconciliation (D-124) and the platform admin's manual payment (`docs/runbooks/payment-outage.md`).
 - [ ] Offline PWA design means site work continues during short API outages (verify)

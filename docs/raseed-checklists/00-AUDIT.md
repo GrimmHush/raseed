@@ -179,6 +179,7 @@ Branch `m16-checklists-15-18` (an open PR, not merged), record in `docs/M16-CLOS
   - confirm 99.5% (`docs/SLO.md`), and put the monthly error-budget review on the calendar;
   - `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api` (graceful shutdown is inert without it);
   - accept or defer the two-halves kill-the-DB proof;
+  - accept the fallback-without-breaker Amended tick (D-145);
   - a production job log line once `JOBS_TOKEN` is set.
 - **17:**
   - create the `db-size` heartbeat;

@@ -28,7 +28,8 @@ cited under it.
   because the M-Pesa prompt may already be on the phone: the invoice is held 180 s (`PAYMENT_HOLD_MS`) and the user
   retries. Billing emails retry once on 429/5xx; auth emails are not retried (the user asks again). There is no SMS
   provider.
-- **A fallback, not a circuit breaker, when Paystack is down (checklist 16).** Entitlements come from the
+- **A fallback, not a circuit breaker, when Paystack is down (checklist 16; pending the owner, audit-16 owner
+  question 7).** Entitlements come from the
   subscription's dates, so no request outside billing calls Paystack and site work goes on. Paystack retries its
   webhooks, the verify poll retries, the daily reconciliation (D-124) catches a paid-but-unapplied payment, and the
   platform admin can record a bank payment (`docs/runbooks/payment-outage.md`). At tens of tenants a breaker adds
@@ -257,8 +258,9 @@ never flushed on SIGTERM.
 - **One provider sequences the close.** `AppShutdown` (`apps/api/src/app-shutdown.ts`, `onApplicationShutdown`, which
   runs after the HTTP server has drained) calls `auth.drain()` then `prisma.close()`, with the PDF pool closing in
   parallel.
-- **Our own signal handler.** `main.ts` registers `process.once('SIGTERM' | 'SIGINT')` → `gracefulShutdown`, instead
-  of `enableShutdownHooks`. Nest's handler re-raises the signal straight after the hooks, so nothing could run after
+- **Our own signal handler.** `main.ts` registers `process.on` for SIGTERM and SIGINT → `gracefulShutdown`, instead
+  of `enableShutdownHooks`. It is `on`, not `once`: a repeated signal must reach the handler, which ignores it, not
+  Node's default, which kills the process mid-drain. Nest's handler re-raises the signal straight after the hooks, so nothing could run after
   it. The handler:
   - arms an unref'd 25 s deadline (`SHUTDOWN_TIMEOUT_MS`), which exits 1;
   - runs `app.close()`;
@@ -272,8 +274,9 @@ never flushed on SIGTERM.
   - Each company runs in its own transaction (`JobsController`), so a cut company rolls back.
   - Billing notices are reserved under a unique key, so a rerun never sends one twice.
   - The cron calls again six hours later, and the reconcile heartbeat `/fail`s meanwhile (`docs/DEPLOY-RAILWAY.md`).
-  - One loss is possible: a trial or grace reminder whose reservation committed, but whose send (after the commit) was
-    cut, is not retried. Only price notices and receipts are.
+  - One loss is possible: a capped reminder (trial ending, renewal due, grace day or read-only; `CAPPED_KINDS` in
+    `billing-notices.service.ts`) whose reservation committed, but whose send (after the commit) was cut, is not
+    retried. Only price notices and receipts (`EXEMPT_KINDS`) are.
 - **Proof.** `apps/api/test/shutdown.e2e-spec.ts` (shown RED under the old hook order) and
   `apps/api/src/app-shutdown.test.ts`.
 
