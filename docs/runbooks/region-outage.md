@@ -31,7 +31,7 @@ outage will outlast the RTO or the project is lost.
 
 **Lost access to the Railway account.** The owner and a backup owner both need access with 2FA recovery
 codes. The owner has no password manager (`docs/AGENT-HANDOVER.md` section 1), so **[owner]** decides where the codes
-are kept (printed and stored offline is enough). The backup person is Mr Eid, who has no account access yet
+are kept (printed and stored offline is enough). The backup person is Mr Eid, who has account access
 (`access-review.md`); the account list is in
 `docs/runbooks/access-review.md` (checklist 17, owner). Without account access the offsite backup plus
 this runbook is the only path.

@@ -2,8 +2,10 @@
 
 Owner: the owner. Written in M16 (2026-12-15, Task 8; checklist 15 line 40: "Access to production limited to named
 people with 2FA; access reviewed quarterly"). The register below lists every account that can reach production data
-or change what runs in production. Holders (owner, 2026-12-15): the owner alone holds every account below. The two-factor state and where recovery
-codes are kept are **[owner]** to fill in.
+or change what runs in production. Holders (owner, 2026-12-15): the owner holds every account below; Mr Eid, the backup person, has been given access
+(which accounts: list them in the Holders column at the first review). Two-factor sign-in is the owner's choice per
+account (owner, 2026-12-15); recommended on at least for Railway, GitHub, Cloudflare, Paystack and the Gmail, since
+one stolen password there reaches every tenant's data or the deploy path.
 
 ## Every quarter
 
@@ -40,13 +42,14 @@ Also do a review at once when someone with access leaves, changes role, or loses
 | Platform admins (the `/platform` console) | Every company's billing, the cancellation export, payments | The owner | Mandatory TOTP | Recovery codes per admin | D-053, D-088 |
 | The secrets files under `out/` on the owner's machine | Database role passwords, the platform admin login, MFA keys, Sentry, Better Stack, R2 and Resend keys | The owner | n/a (the machine's own sign-in, **[owner]**) | n/a | `docs/AGENT-HANDOVER.md` §1 "Where the secrets live" |
 
-**[owner]: where recovery codes live.** `docs/AGENT-HANDOVER.md` §1 says the owner has no password manager and keeps
-secrets in files under `out/`, and `region-outage.md` ("Lost access to the Railway account"), `restore.md` B and `tenant-deletion.md` (step 6) now say
-the same. Still open: decide where recovery codes and the registers are kept.
+**Where recovery codes live (recommended, pending the owner).** `docs/AGENT-HANDOVER.md` §1 says the owner has no
+password manager and keeps secrets in files under `out/`. Keep recovery codes off that laptop, so one lost or stolen
+machine does not take both the passwords and the way back in: print each account's codes, seal them in two
+envelopes, and keep one at the owner's home and one with Mr Eid. Re-print after any regeneration, and note the date
+here. The `age` backup key's offline copy can share the envelopes.
 
-**Backup person: Mr Eid** (owner, 2026-12-15). He holds no account today, so if the owner is unreachable nothing in
-production can be changed. Give him either his own access with 2FA to Railway, Cloudflare and GitHub, or sealed
-printed recovery codes, and record which here (**[owner]**).
+**Backup person: Mr Eid** (owner, 2026-12-15). He has been given access (owner, 2026-12-15), so he can act on an
+outage or a breach when the owner cannot be reached.
 
 ## Review log
 
