@@ -8,6 +8,7 @@
     "build:scripts": "tsc -p tsconfig.scripts.json",
     "start": "node dist/main.js",
     "test": "jest --config jest.config.js",
+    "test:coverage": "jest --config jest.config.js --coverage",
     "test:e2e": "jest --config jest-e2e.config.js --runInBand",
     "test:perf": "jest --config jest-perf.config.js --runInBand",
     "typecheck": "tsc -p tsconfig.json --noEmit",
