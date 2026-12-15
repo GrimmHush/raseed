@@ -51,6 +51,7 @@ describe('Sentry error reporting (M9)', () => {
       .set('authorization', 'Bearer secret-token')
       .set('cookie', 'rt=cookie-secret')
       .set('x-device-id', 'device-secret')
+      .set('user-agent', 'ua-secret/1.0 (Pixel 7)')
       .send({ password: 'hunter2hunter2' });
     expect(res.status).toBe(500);
     await Sentry.flush(2000);
@@ -59,7 +60,7 @@ describe('Sentry error reporting (M9)', () => {
     expect(events()).toHaveLength(1);
     expect(wire).toContain(res.headers['x-request-id'] as string);
     expect(wire).toContain('probe: deliberate 500');
-    for (const secret of ['hunter2hunter2', 'secret-token', 'cookie-secret', 'device-secret', 'query-secret', 'nobody@example.com']) {
+    for (const secret of ['hunter2hunter2', 'secret-token', 'cookie-secret', 'device-secret', 'ua-secret', 'query-secret', 'nobody@example.com']) {
       expect(wire).not.toContain(secret);
     }
   });

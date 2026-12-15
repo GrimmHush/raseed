@@ -491,3 +491,28 @@ describe('M16-g: Terms and Privacy acceptance at signup (LegalVersionsProvider)'
     expect(record.mock.calls.map((c: [{ action: string }]) => c[0].action)).toEqual(['COMPANY_CREATED']);
   });
 });
+
+describe('M16 L26 (M16-i): a failed email send logs the error class only', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const callOf = async (rejection: () => unknown) => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const service = new AuthService({} as PrismaService, {} as PasswordService, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage, legalOff);
+    service.deliver({ send: () => Promise.reject(rejection()) as Promise<void> }, { to: 'jane@example.co.ke', subject: 's', html: 'h', text: 't' }, 'verification', 'u-1', { requestId: 'req-1' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(error).toHaveBeenCalledTimes(1);
+    return error.mock.calls[0]!.map(String).join(' ');
+  };
+
+  it('a provider error that quotes the recipient leaves no address in the log', async () => {
+    const logged = await callOf(() => new Error('rejected recipient jane@example.co.ke'));
+    expect(logged).not.toContain('@');
+    expect(logged).not.toContain('jane');
+    expect(logged).toContain('u-1');
+    expect(logged).toContain('Error');
+  });
+
+  it('a send that rejects with a non-error that quotes the address logs no address either', async () => {
+    expect(await callOf(() => 'bad address jane@example.co.ke')).not.toContain('@');
+  });
+});

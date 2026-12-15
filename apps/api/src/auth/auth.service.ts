@@ -1300,7 +1300,8 @@ export class AuthService implements OnModuleDestroy {
     pending.catch((error: unknown) => {
       this.logger.error(
         `[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${userId} was not sent`,
-        error instanceof Error ? error.message : String(error),
+        // The error class only (M16-i): a provider's message may quote the recipient address.
+        error instanceof Error ? error.name : 'error',
       );
     });
   }

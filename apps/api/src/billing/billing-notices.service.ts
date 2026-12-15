@@ -195,7 +195,8 @@ export class BillingNoticesService {
           }
           if (reached === 0) {
             // Nothing stamped: an exempt kind is retried by the sweep after NOTICE_RETRY_MS, a capped one never.
-            this.failed(companyId, `${n.kind} notice=${n.id}`, lastError, requestId);
+            // A send failure: the error class only (M16-i), a provider's message may quote the recipient address.
+            this.failed(companyId, `${n.kind} notice=${n.id}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
             outcome.set(n.id, null);
           } else {
             if (lastError) this.logger.warn(`billing notice partly sent company=${companyId} kind=${n.kind} notice=${n.id} reached=${reached} of=${read.recipients.length}`);
@@ -334,8 +335,8 @@ export class BillingNoticesService {
     this.logger.warn(`billing notice left unsent company=${row.companyId} kind=${row.kind} notice=${row.id} reason=${why}`);
   }
 
-  private failed(companyId: string, what: string, err: unknown, requestId?: string): void {
-    this.logger.error(`billing notice not sent company=${companyId} ${what}`, safeTrace(err));
+  private failed(companyId: string, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
+    this.logger.error(`billing notice not sent company=${companyId} ${what}`, trace);
     getErrorReporter().report(err ?? new Error('billing notice not sent'), { companyId, ...(requestId ? { requestId } : {}) });
   }
 }
