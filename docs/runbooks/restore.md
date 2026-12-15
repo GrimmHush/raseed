@@ -37,7 +37,9 @@ the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner
 
 ## B. Offsite backup (encrypted, another provider)
 
-Objects are `daily/YYYY-MM-DD.dump.age` and `monthly/YYYY-MM.dump.age` in the bucket (D-082). They are
+Objects are `daily/YYYY-MM-DDTHH.dump.age` (UTC date and hour of the run: one object per 6-hourly run, M16-l) and
+`monthly/YYYY-MM.dump.age` (the last run of the 1st) in the bucket (D-082). Objects written before M16 have no hour
+(`daily/YYYY-MM-DD.dump.age`, one a day); they expire under the same 35-day rule and restore the same way. They are
 `pg_dump --format=custom` output encrypted with `age` to the owner's public key. Decrypting needs the
 private key, which is kept offline in the password manager. **Without that key no offsite backup can be
 read.**
@@ -50,9 +52,10 @@ read.**
    export RCLONE_CONFIG="" RCLONE_CONFIG_OFFSITE_TYPE=s3 RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare \
           RCLONE_CONFIG_OFFSITE_ENDPOINT=<S3 endpoint> \
           RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=<key id> RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=<secret>
-   rclone lsl offsite:<bucket>/<prefix>/daily/          # the newest object is the one you want
+   rclone lsl offsite:<bucket>/<prefix>/daily/          # the newest object is the one you want, or the last
+                                                        # one before the mistake (names sort by date and hour)
    mkdir -p out/backups
-   rclone copyto offsite:<bucket>/<prefix>/daily/<YYYY-MM-DD>.dump.age out/backups/<YYYY-MM-DD>.dump.age
+   rclone copyto offsite:<bucket>/<prefix>/daily/<YYYY-MM-DDTHH>.dump.age out/backups/<YYYY-MM-DDTHH>.dump.age
    ```
 
    (`<prefix>` is the path part of `BACKUP_BUCKET_PATH`. Without rclone on the workstation, run the
@@ -62,14 +65,14 @@ read.**
 2. Decrypt with the private key. Put the key file in `out/` only for this step and delete it afterwards:
 
    ```bash
-   age -d -i out/age-key.txt -o out/backups/<YYYY-MM-DD>.dump out/backups/<YYYY-MM-DD>.dump.age
+   age -d -i out/age-key.txt -o out/backups/<YYYY-MM-DDTHH>.dump out/backups/<YYYY-MM-DDTHH>.dump.age
    rm out/age-key.txt
    ```
 
    `age` reads the identity file; on Windows use the `age` release binary or the ops image. A wrong key
    fails with "no identity matched any of the file's recipients".
 3. Check the file is a Postgres dump before restoring: it starts with `PGDMP`
-   (`head -c 5 out/backups/<YYYY-MM-DD>.dump`).
+   (`head -c 5 out/backups/<YYYY-MM-DDTHH>.dump`).
 4. Create an EMPTY database on the target server (a new Railway Postgres service, or
    `CREATE DATABASE raseed_restored` on an existing one) and note its superuser URL.
 5. Roles are per server. `restore.sh` runs `docker/provision-roles.sql` itself when any of the four app
@@ -86,7 +89,7 @@ read.**
    `count(*)` for `companies`, `movements` and `audit_logs`:
 
    ```bash
-   bash scripts/restore.sh "<superuser URL of the empty database>" out/backups/<YYYY-MM-DD>.dump
+   bash scripts/restore.sh "<superuser URL of the empty database>" out/backups/<YYYY-MM-DDTHH>.dump
    ```
 
    Compare the counts with what you expect. `restore.sh` re-runs `docker/provision-backup-role.sql` after
@@ -108,7 +111,7 @@ read.**
      `postgresql://raseed_backup:<BACKUP_PW>@<new private host>:5432/<database>` (on the same server
      with a new database name, change only the database name; the role and its password are unchanged).
    - Run the `backup` service once and wait for its heartbeat, as monitoring.md describes.
-8. Delete the plaintext dump: `rm out/backups/<YYYY-MM-DD>.dump`.
+8. Delete the plaintext dump: `rm out/backups/<YYYY-MM-DDTHH>.dump`.
 9. Write a line in the drill log below, even for a real restore.
 
 ## C. Single tenant (one customer's data)

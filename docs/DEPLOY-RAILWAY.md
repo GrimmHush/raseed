@@ -261,6 +261,19 @@ offsite backup and the 15-minute synthetic login check. Their settings, variable
 `raseed_backup` role and the Better Stack heartbeats are in `docs/runbooks/monitoring.md`. They are
 created only with the owner's go and are not needed for the app to run.
 
+**Backup objects and the database-size alert (M16-l).** Each run writes `daily/YYYY-MM-DDTHH.dump.age` (the UTC date
+and hour), so all four runs a day are kept; the bucket's `daily/` lifecycle rule (35 days) still applies. Two optional
+variables on the `backup` service turn on the database-size alert; both must be set, and neither touches the backup's
+own heartbeat or result:
+
+| Variable | Service | Value |
+|---|---|---|
+| `DB_SIZE_ALERT_MB` | `backup` | a whole number of MB, about 80% of the Postgres volume |
+| `DB_SIZE_HEARTBEAT_URL` | `backup` | a SEPARATE Better Stack heartbeat (`db-size`, period 6 h, grace 1 h); `/fail` when the database is over the limit |
+| `BACKUP_HOUR` | leave unset | tests only, like `BACKUP_DATE`: the hour in the object name |
+
+Response to an alert: `docs/runbooks/monitoring.md` ("Database size").
+
 **Scheduled jobs (M15, C17, D-122).** After each successful backup, the `backup` service also calls the API's
 `POST /jobs/<job>` over the private network (`http://api.railway.internal:3000`, no `/api` prefix; the web
 service's Caddy answers 404 to `/api/jobs/*`, so the route is never reachable from the public domain). It runs

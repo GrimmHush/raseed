@@ -67,17 +67,18 @@ on the phone, or move to a paid plan for calls (checklist 16).
 | `backup` | Heartbeat | the cron service pings it | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
 | `synthetic` | Heartbeat | the cron service pings it | period 15 minutes, grace 10 minutes | no ping in 25 minutes, or a `/fail` ping |
 | `reconcile` | Heartbeat | the `backup` service pings it after its scheduled jobs (D-122) | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
+| `db-size` | Heartbeat | the `backup` service pings it after each backup, when `DB_SIZE_ALERT_MB` and `DB_SIZE_HEARTBEAT_URL` are set (audit-16 L20, M16-l) | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping (the database is over the limit) |
 
 - `GET /api/health` is what Railway uses to gate deploys; do not point the monitor at it. `GET
   /api/health/live` only says the process is up (no database); `/ready` checks the database with a 2 second
   timeout. Neither is written to the request log.
-- Heartbeat URLs are secrets in practice: they go in `BACKUP_HEARTBEAT_URL`, `SYNTHETIC_HEARTBEAT_URL` and
-  `RECONCILE_HEARTBEAT_URL`, never in a commit. The scripts append `/fail` to report a failure at once.
+- Heartbeat URLs are secrets in practice: they go in `BACKUP_HEARTBEAT_URL`, `SYNTHETIC_HEARTBEAT_URL`,
+  `RECONCILE_HEARTBEAT_URL` and `DB_SIZE_HEARTBEAT_URL`, never in a commit. The scripts append `/fail` to report a failure at once.
 - Status page for customers: https://raseed.betteruptime.com (see "Live since" above).
 - Every alert has a response: ready failing is `docs/runbooks/restore.md` (database) or
   `docs/runbooks/rollback.md` (a bad release); the webhook monitor is `docs/runbooks/payment-outage.md`;
   the backup heartbeat is section "Backup service" below; the synthetic heartbeat is "Synthetic service"; the
-  reconcile heartbeat is "Scheduled jobs".
+  reconcile heartbeat is "Scheduled jobs"; the db-size heartbeat is "Database size".
 
 ## Railway cron services
 
@@ -115,8 +116,10 @@ Variables (set with `--stdin` or the dashboard; never in git):
 | `RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID`, `RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY` | an access key scoped to this bucket |
 | `RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET` | `true` if the key cannot create buckets |
 | `BACKUP_HEARTBEAT_URL` | the Better Stack `backup` heartbeat URL |
+| `DB_SIZE_ALERT_MB` | optional: a whole number of MB, about 80% of the Postgres volume (see "Database size") |
+| `DB_SIZE_HEARTBEAT_URL` | optional: the Better Stack `db-size` heartbeat URL (a separate heartbeat, never the backup's) |
 
-Leave `BACKUP_DATE` unset in production (it exists for tests).
+Leave `BACKUP_DATE` and `BACKUP_HOUR` unset in production (they exist for tests).
 
 One-time, with the owner's go: create the role on production as the Postgres superuser. Generate the
 password into a shell variable FIRST: you need it twice (the role, then `BACKUP_DATABASE_URL`), and a value
@@ -164,8 +167,9 @@ statement goes in on stdin.)
 
 Check it: redeploy the service to run it now, wait for `backup: done` in the service log and the heartbeat to
 turn green, and list the bucket (`rclone lsl offsite:<bucket>/<prefix>/daily/`). The backup writes
-`.incoming/<name>` first and moves it to `daily/YYYY-MM-DD.dump.age`, plus `monthly/YYYY-MM.dump.age` on the
-1st, so a final key never holds a partial file. A failed run pings `/fail` and leaves no final object.
+`.incoming/<name>` first and moves it to `daily/YYYY-MM-DDTHH.dump.age` (the UTC date and hour, so each of the four
+runs a day keeps its own object and a re-run in the same hour replaces it; M16-l), plus `monthly/YYYY-MM.dump.age` on
+the 1st (each run on the 1st replaces it, so the last run of the 1st stays), so a final key never holds a partial file. A failed run pings `/fail` and leaves no final object.
 **Then do a restore drill from that object** (`docs/runbooks/restore.md` B) before trusting it.
 
 #### Scheduled jobs (M15, O2, C17, D-122)
@@ -215,6 +219,21 @@ successes in other reference formats (another integration on the same Paystack a
 characters is logged as `<invalid len=N>`; look it up in the dashboard by date. A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
 was compared; the next 00 UTC run tries again. Nothing is fixed automatically.
 
+#### Database size (audit-16 L20, M16-l)
+
+With both `DB_SIZE_ALERT_MB` and `DB_SIZE_HEARTBEAT_URL` set on the `backup` service, each run, after the backup is
+uploaded and its heartbeat pinged (and before the scheduled jobs), reads `pg_database_size(current_database())` as
+`raseed_backup` (it needs only CONNECT, which the role has) and logs `backup: database size N MB (limit L MB)`, which
+gives a growth series in the service log. Over the limit it logs `backup: database size N MB is over
+DB_SIZE_ALERT_MB=L MB (B bytes)` and pings the `db-size` heartbeat's `/fail` with that text as the body; under it, a
+success ping. A limit that is not a whole number, or a size that cannot be read, is also a `/fail`. Either variable
+unset: no check and no ping. The size never changes the backup's heartbeat or exit status.
+
+Set `DB_SIZE_ALERT_MB` to about 80% of the Postgres volume (Railway, Postgres service, Metrics or volume settings).
+**Response to a `/fail`:** read the `backup:` line in the service log; then either grow the volume in Railway and raise
+`DB_SIZE_ALERT_MB` with it, or find what grew (`SELECT relname, pg_total_relation_size(oid) FROM pg_class WHERE relkind = 'r' ORDER BY 2
+DESC LIMIT 10` as the superuser). Nothing is deleted automatically.
+
 ### Synthetic service
 
 Variables: `SYNTHETIC_BASE_URL` (`https://raseedstock.com`), `SYNTHETIC_EMAIL`, `SYNTHETIC_PASSWORD`,
@@ -246,7 +265,7 @@ section 6 gives the shape.
 
 | Prefix | Delete after | Why |
 |---|---|---|
-| `daily/` | 35 days | a month of daily backups (the last run of each day) plus a margin |
+| `daily/` | 35 days | a month of 6-hourly backups (four objects a day, `daily/YYYY-MM-DDTHH.dump.age`) plus a margin |
 | `monthly/` | 400 days | a year plus a margin |
 | `.incoming/` | 1 day | a killed run's partial object |
 
