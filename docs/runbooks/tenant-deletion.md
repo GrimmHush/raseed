@@ -118,7 +118,7 @@ After a restore, re-apply it with: node dist/scripts/tenant-delete.js <companyId
 
 ## 6. Record it in the deletion register
 
-The register is a document the owner keeps outside the database (with the password manager's other records), one line
+The register is a document the owner keeps outside the database (the owner has no password manager, `docs/AGENT-HANDOVER.md` section 1: keep it with the other recovery records, printed or in a file outside the database and outside the repository, **[owner]** to say where), one line
 per deletion: the `REGISTER` line and the re-apply command, who asked and when (step 1), when the export was offered (step 2), and where the
 billing file is (step 3). It must outlive the database: a restore from a backup taken before the deletion brings the
 company back, together with the platform audit log, and the register is how it is deleted again

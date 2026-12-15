@@ -41,9 +41,8 @@ Also do a review at once when someone with access leaves, changes role, or loses
 | The secrets files under `out/` on the owner's machine | Database role passwords, the platform admin login, MFA keys, Sentry, Better Stack, R2 and Resend keys | The owner | n/a (the machine's own sign-in, **[owner]**) | n/a | `docs/AGENT-HANDOVER.md` §1 "Where the secrets live" |
 
 **[owner]: where recovery codes live.** `docs/AGENT-HANDOVER.md` §1 says the owner has no password manager and keeps
-secrets in files under `out/`, while `region-outage.md` ("Lost access to the Railway account") and
-`tenant-deletion.md` (step 6) speak of a password manager. Decide where recovery codes and the registers are kept and
-make the documents agree.
+secrets in files under `out/`, and `region-outage.md` ("Lost access to the Railway account"), `restore.md` B and `tenant-deletion.md` (step 6) now say
+the same. Still open: decide where recovery codes and the registers are kept.
 
 **[owner]: a backup person.** `region-outage.md` asks for a backup owner with access and 2FA recovery codes. Name them
 here once chosen.

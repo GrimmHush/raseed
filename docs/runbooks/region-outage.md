@@ -13,7 +13,7 @@ outage will outlast the RTO or the project is lost.
    (`apps/api/Dockerfile`, `apps/web/Dockerfile`). Create an empty Postgres 16 database and note its
    superuser URL.
 2. Fetch and decrypt the newest offsite backup and restore it into that database:
-   `docs/runbooks/restore.md` section B (needs the age private key from the password manager). The data
+   `docs/runbooks/restore.md` section B (needs the age private key, `out/backup/age-key.txt`, `docs/AGENT-HANDOVER.md` section 1 "Where the secrets live"). The data
    is at most 6 hours old (the RPO, D-084).
 3. Deploy `api` and `web` against it following `docs/DEPLOY-RAILWAY.md` (roles come from the restore; set
    the four database URLs, the JWT secrets, `TRUST_PROXY` (3 on Railway; measure it again on any other
@@ -30,5 +30,7 @@ outage will outlast the RTO or the project is lost.
    outage start), the RTO actually taken, and what to change.
 
 **Lost access to the Railway account.** The owner and a backup owner both need access with 2FA recovery
-codes kept in the password manager (checklist 17, owner). Without account access the offsite backup plus
+codes. The owner has no password manager (`docs/AGENT-HANDOVER.md` section 1), so **[owner]** decides where the codes
+are kept (printed and stored offline is enough) and who the backup owner is; the account list is in
+`docs/runbooks/access-review.md` (checklist 17, owner). Without account access the offsite backup plus
 this runbook is the only path.

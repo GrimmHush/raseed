@@ -50,7 +50,10 @@ Create the role (`docker/provision-roles.sql`), then
 
 ## 2. Backups
 
-### Railway volume backups (the routine safety net)
+### Railway volume backups (NOT available on this plan)
+
+Railway volume backup schedules need a Pro workspace and this project is not on one (checked 2026-12-11, D-084).
+The offsite backup below is the only routine backup layer. The steps are kept for the day the workspace moves to Pro.
 
 1. Open the Postgres service, **Backups**, and enable scheduled backups on its volume. Set **daily**
    and keep the retention your plan allows (7 days is the floor for a pilot).
@@ -69,7 +72,8 @@ A Railway cron service (`docker/ops/backup.sh`, every 6 hours at minute 30 UTC) 
 other than Railway: `daily/YYYY-MM-DDTHH.dump.age` (one per run, M16-l), and on the 1st `monthly/YYYY-MM.dump.age`. Bucket
 lifecycle rules delete `daily/` after 35 days and `monthly/` after 400 (defaults, owner to confirm). A
 Better Stack heartbeat (`backup`, 6 h period, 1 h grace) alerts when a run is missed or the job fails.
-The age PRIVATE key is offline in the password manager; without it no offsite backup can be read. Setup and
+The age PRIVATE key is kept offline (`out/backup/age-key.txt` on the owner's workstation, plus the owner's offline
+copy; the owner has no password manager, `docs/AGENT-HANDOVER.md` section 1); without it no offsite backup can be read. Setup and
 variables: `docs/runbooks/monitoring.md`. Design: D-082. Targets: RPO 6 h, RTO 4 h (owner, D-084).
 
 Uploaded files are not backed up because the app does not store any: import workbooks are read in memory and
