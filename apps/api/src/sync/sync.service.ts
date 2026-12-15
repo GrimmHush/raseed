@@ -239,6 +239,18 @@ export class SyncService {
         break;
       }
     }
+    // One line per batch (M16, audit-16 L19): counts and ids only, never a payload, item name, supplier or
+    // supervisor. APPLIED, DUPLICATE and REJECTED map to the three counts; a command after a stopped batch
+    // has no result and is in none of them. `msg` is the key pino prints as the line's message.
+    const count = (status: SyncResult['status']) => results.filter((r) => r.status === status).length;
+    this.logger.log({
+      msg: 'sync batch',
+      applied: count('APPLIED'),
+      rejected: count('REJECTED'),
+      duplicate: count('DUPLICATE'),
+      companyId: auth.cid,
+      userId: auth.sub,
+    });
     return results;
   }
 

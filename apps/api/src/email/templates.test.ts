@@ -1,4 +1,4 @@
-import { accountLockedEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail, type PriceChangeFacts } from './templates';
+import { accountLockedEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
 
 /** O2 (D-109): the email a user gets when the per-account sign-in lock trips. */
@@ -60,6 +60,38 @@ describe('mfaResetEmail', () => {
     expect(mail.text).toContain('التحقق بخطوتين');
     expect(mail.html).toContain('lang="ar" dir="rtl"');
     expect(mfaResetEmail('fr').subject).toBe(mail.subject);
+  });
+});
+
+/** M16 Task 5 (Ruling M16-h): a manager corrected a user's sign-in email. */
+describe('a manager changed the sign-in email', () => {
+  const link = 'https://app.example/verify-email?token=abc';
+
+  it('the link to the new address says who set it, and nothing about a trial (the reader may be any user)', () => {
+    for (const locale of ['en', 'ar']) {
+      const mail = verifyEmailEmail(locale, link, { companyName: 'Acme Ltd' });
+      expect(mail.text).toContain(link);
+      expect(mail.text).toContain('Acme Ltd');
+      expect(mail.html).toContain('<bdi>Acme Ltd</bdi>');
+      expect(`${mail.subject}${mail.text}`).not.toMatch(/trial|التجربة/i);
+    }
+    expect(verifyEmailEmail('en', link, { companyName: 'Acme Ltd' }).text).toMatch(/A manager of Acme Ltd set this address/);
+    // Without the variant the signup wording is unchanged.
+    expect(verifyEmailEmail('en', link).text).toMatch(/Welcome to Raseed/);
+  });
+
+  it('the notice to the old address names the company, carries no link, and escapes the name', () => {
+    const en = emailChangedNoticeEmail('en', 'Acme Ltd');
+    expect(en.text).toContain('Your sign-in email was changed by a manager of Acme Ltd.');
+    expect(en.html).toContain('lang="en" dir="ltr"');
+    const ar = emailChangedNoticeEmail('ar', 'Acme Ltd');
+    expect(ar.subject).toMatch(/[\u0600-\u06ff]/);
+    expect(ar.html).toContain('lang="ar" dir="rtl"');
+    expect(emailChangedNoticeEmail('fr', 'Acme Ltd').subject).toBe(ar.subject);
+    for (const mail of [en, ar]) expect(`${mail.text}${mail.html}`).not.toMatch(/https?:\/\/|<a |@/);
+    const hostile = emailChangedNoticeEmail('en', '<b>X</b>');
+    expect(hostile.html).not.toContain('<b>');
+    expect(hostile.html).toContain('&lt;b&gt;X&lt;/b&gt;');
   });
 });
 

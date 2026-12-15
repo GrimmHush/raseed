@@ -40,14 +40,30 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint:rtl:test
       - run: pnpm lint:tokens:test
+      - run: pnpm lint:migrations:test
+      - run: pnpm perf:logs:test
       # docs/ERROR-CODES.md is generated (scripts/error-code-table.mjs); this fails when it is stale.
       - run: pnpm docs:errors:test
       - run: pnpm test:e2e:guard
       # One package's suite at a time, as the root `pnpm test` (final review I2): jest and vitest side by side each
       # take every core, and async tests starve past their timeout.
-      - run: pnpm -r --workspace-concurrency=1 test
+      # M16-o: coverage is report-only (no thresholds). The api (jest) and shared (vitest) unit suites run with coverage and the
+      # remaining packages run plain, still one package at a time.
+      - run: pnpm -r --workspace-concurrency=1 --filter '!@raseed/api' --filter '!@raseed/shared' test
+      - run: pnpm --filter @raseed/shared test:coverage
+      - run: pnpm --filter @raseed/api test:coverage
       # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
       - run: pnpm --filter @raseed/web test:scripts
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            apps/api/coverage/
+            packages/shared/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
 
   e2e:
     name: API e2e against Postgres
@@ -354,12 +370,12 @@ jobs:
       - name: browser e2e
         run: pnpm test:e2e:browser
       - name: Upload Playwright report
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: playwright-report/
-          retention-days: 7
+          retention-days: 14
 
   build:
     name: production build

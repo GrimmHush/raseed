@@ -15,6 +15,7 @@ import {
   platformCompanyPageSchema,
   platformCompanyRowSchema,
   platformLoginResultSchema,
+  platformPaymentResolvedSchema,
   platformPaymentResultSchema,
   platformUnmatchedEventsSchema,
   TRIAL_DAYS,
@@ -508,6 +509,94 @@ describe('platform admin (D-053)', () => {
         .send({ invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'X-1', paidAt: T0.toISOString() })
         .expect(401);
       expect(await ctx.owner.payment.count()).toBe(0);
+    });
+  });
+
+  describe('resolving an unapplied payment (M16, M15 ruling 36)', () => {
+    const resolve = (token: string, paymentId: string, body: unknown) => bearer(http().post(`/platform/payments/${paymentId}/resolve`), token).send(body as object);
+    const markers = () => ctx.owner.platformAuditLog.findMany({ where: { action: 'PAYMENT_UNAPPLIED_RESOLVED' }, orderBy: { at: 'asc' } });
+    /** A short manual payment: 200 UNAPPLIED, its PAYMENT_UNAPPLIED tenant audit row written with it. */
+    const unappliedPayment = async (token: string) => {
+      const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      const res = await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ invoiceId: inv.id, amountKes: inv.amountKes - 1, method: 'OTHER', reference: 'SHORT-1', paidAt: T0.toISOString() })
+        .expect(200);
+      return { invoiceId: inv.id, paymentId: platformPaymentResultSchema.parse(res.body).paymentId };
+    };
+
+    it('marks it resolved with a platform audit row carrying the note; the detail shows it; the payment row is untouched', async () => {
+      const token = await adminToken();
+      const { invoiceId, paymentId } = await unappliedPayment(token);
+      const before = await ctx.owner.payment.findUniqueOrThrow({ where: { id: paymentId } });
+
+      const undone = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
+      expect(undone.payments[0]).toMatchObject({ id: paymentId, applied: false, resolvedAt: null, resolvedNote: null });
+
+      const res = await resolve(token, paymentId, { note: '  Refunded by bank transfer  ' }).expect(200);
+      const rows = await markers();
+      expect(rows.map((r) => [r.platformAdminId, r.companyId, r.details])).toEqual([[adminId, companyId, { paymentId, invoiceId, note: 'Refunded by bank transfer' }]]);
+      const resolvedAt = rows[0]!.at.toISOString();
+      expect(platformPaymentResolvedSchema.parse(res.body)).toEqual({ paymentId, companyId, resolvedAt });
+      expect(await ctx.owner.payment.findUniqueOrThrow({ where: { id: paymentId } })).toEqual(before);
+
+      const detail = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
+      expect(detail.payments[0]).toMatchObject({ id: paymentId, applied: false, resolvedAt, resolvedNote: 'Refunded by bank transfer' });
+    });
+
+    it('a second resolve is 409 PAYMENT_ALREADY_RESOLVED and writes nothing; two at once give one 200 and one 409', async () => {
+      const token = await adminToken();
+      const { paymentId } = await unappliedPayment(token);
+      await resolve(token, paymentId, { note: 'first' }).expect(200);
+      const again = await resolve(token, paymentId, { note: 'second' }).expect(409);
+      expect(again.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PAYMENT_ALREADY_RESOLVED, details: { paymentId } });
+      expect(await markers()).toHaveLength(1);
+
+      // The race, forced: each resolve, once it has read "not yet resolved", waits (up to 1 s) for the other to read too.
+      // Without the advisory lock both read nothing and both insert ([200, 200]); with it the second cannot read until
+      // the first has written its marker and committed.
+      const second = await unappliedPayment(token);
+      const directory = ctx.app.get(PlatformDirectoryService);
+      const read = directory.listUnappliedResolutions.bind(directory);
+      let arrived = 0;
+      let wake!: () => void;
+      const both = new Promise<void>((resolve) => (wake = resolve));
+      const spy = jest.spyOn(directory, 'listUnappliedResolutions').mockImplementation(async (...args) => {
+        const found = await read(...args);
+        if (++arrived === 2) wake();
+        await Promise.race([both, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+        return found;
+      });
+      let statuses: number[];
+      try {
+        statuses = (await Promise.all([resolve(token, second.paymentId, { note: 'a' }), resolve(token, second.paymentId, { note: 'b' })])).map((r) => r.status);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(arrived).toBe(2);
+      expect(statuses.sort()).toEqual([200, 409]);
+      expect((await markers()).filter((r) => (r.details as { paymentId?: string }).paymentId === second.paymentId)).toHaveLength(1);
+    });
+
+    it('refuses a tenant token (401), a bad note (422), an unknown payment (404) and an applied payment (404), writing nothing', async () => {
+      const token = await adminToken();
+      const { paymentId } = await unappliedPayment(token);
+      await resolve(founder, paymentId, { note: 'tenant' }).expect(401);
+      for (const body of [{}, { note: '' }, { note: '   ' }, { note: 'x'.repeat(501) }, { note: 'ok', extra: 1 }]) await resolve(token, paymentId, body).expect(422);
+      await resolve(token, 'not-a-uuid', { note: 'x' }).expect(422);
+      expect((await resolve(token, randomUUID(), { note: 'x' }).expect(404)).body.details).toEqual({ entity: 'payment' });
+
+      const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      const applied = platformPaymentResultSchema.parse(
+        (
+          await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+            .send({ invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'FULL-1', paidAt: T0.toISOString() })
+            .expect(200)
+        ).body,
+      );
+      expect(applied.outcome).toBe('APPLIED');
+      await resolve(token, applied.paymentId, { note: 'x' }).expect(404);
+      await resolve(token, paymentId, { note: 'x'.repeat(500) }).expect(200);
+      expect(await markers()).toHaveLength(1);
     });
   });
 

@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
 import { AuthService } from '../src/auth/auth.service';
+import { LegalVersionsProvider } from '../src/auth/legal-versions';
 import { PasswordService } from '../src/auth/password.service';
 import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../src/auth/refresh-cookie';
 import { getEnv } from '../src/config/env';
@@ -143,6 +144,58 @@ describe('auth', () => {
         expect(res.body.details.fields).toEqual([{ path: 'email', code: 'invalid_type' }]);
       }
       expect(await ctx.owner.company.count()).toBe(0);
+    });
+
+    describe('Terms and Privacy acceptance (O2, Ruling M16-g)', () => {
+      const terms = { termsVersion: true, termsAcceptedAt: true, privacyVersion: true } as const;
+      afterEach(() => jest.restoreAllMocks());
+
+      it('while LEGAL_VERSIONS is null (as shipped), signup works as before, ignores the fields, and the columns stay NULL', async () => {
+        expect(app.get(LegalVersionsProvider).current()).toBeNull();
+        const plain = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+        // Sent anyway (an old or a future form): still ignored, nothing recorded.
+        const sent = await request(app.getHttpServer())
+          .post('/auth/signup')
+          .send({ ...secondSignup, acceptTerms: false, termsVersion: 'stale', privacyVersion: 'stale' })
+          .expect(201);
+        for (const id of [plain.body.user.id, sent.body.user.id]) {
+          expect(await ctx.owner.user.findUniqueOrThrow({ where: { id }, select: terms })).toEqual({ termsVersion: null, termsAcceptedAt: null, privacyVersion: null });
+        }
+        expect(await ctx.owner.auditLog.count({ where: { action: 'TERMS_ACCEPTED' } })).toBe(0);
+      });
+
+      describe('switched on through the provider', () => {
+        const versions = { terms: '2027-01-01', privacy: '2027-01-02' };
+        beforeEach(() => jest.spyOn(app.get(LegalVersionsProvider), 'current').mockReturnValue(versions));
+
+        it('refuses a signup without acceptance or with an old version: 422 TERMS_NOT_ACCEPTED, nothing written', async () => {
+          for (const body of [
+            signup,
+            { ...signup, acceptTerms: false, termsVersion: versions.terms, privacyVersion: versions.privacy },
+            { ...signup, acceptTerms: true, termsVersion: '2026-12-01', privacyVersion: versions.privacy },
+            { ...signup, acceptTerms: true, termsVersion: versions.terms, privacyVersion: '2026-12-01' },
+          ]) {
+            const res = await request(app.getHttpServer()).post('/auth/signup').send(body).expect(422);
+            expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.TERMS_NOT_ACCEPTED });
+          }
+          expect(await ctx.owner.company.count()).toBe(0);
+          expect(await ctx.owner.user.count()).toBe(0);
+        });
+
+        it('stores both versions and termsAcceptedAt = the company createdAt (through raseed_auth), and audits TERMS_ACCEPTED', async () => {
+          const res = await request(app.getHttpServer())
+            .post('/auth/signup')
+            .send({ ...signup, acceptTerms: true, termsVersion: versions.terms, privacyVersion: versions.privacy })
+            .expect(201);
+          const company = await ctx.owner.company.findUniqueOrThrow({ where: { id: res.body.company.id } });
+          const user = await ctx.owner.user.findUniqueOrThrow({ where: { id: res.body.user.id }, select: terms });
+          expect(user).toEqual({ termsVersion: versions.terms, termsAcceptedAt: company.createdAt, privacyVersion: versions.privacy });
+          const [row, ...more] = await ctx.owner.auditLog.findMany({ where: { action: 'TERMS_ACCEPTED' } });
+          expect(more).toHaveLength(0);
+          expect(row).toMatchObject({ companyId: company.id, actorId: res.body.user.id, entity: 'User', entityId: res.body.user.id });
+          expect(row!.after).toEqual({ termsVersion: versions.terms, privacyVersion: versions.privacy, acceptedAt: company.createdAt.toISOString() });
+        });
+      });
     });
 
     describe('one mailbox, one trial (D-095)', () => {

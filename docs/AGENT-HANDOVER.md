@@ -6,7 +6,18 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-14, M13 released; M14 merged; M15 in progress)
+## 1. Where the build stands (updated 2026-12-15, M13 released; M14 and M15 merged, not released; M16 in progress)
+
+> **Update 2026-12-15 (supersedes everything below where they differ):** M15 is merged to master (PR #32, `2013021`)
+> and, like M14, **not released** (`release` = `cd8a4fe`, M13). The release prerequisites for both are in
+> `docs/M14-CLOSEOUT.md` and `docs/M15-CLOSEOUT.md` ("Owed to you"). **M16 (checklists 15–18: privacy and legal,
+> observability, backups and DR, testing; plus the M15 close-out's "M16" carry-over) is in progress on branch
+> `m16-checklists-15-18`.** The plan is `docs/superpowers/plans/2026-12-15-m16-checklists-15-18.md`, with the owner's
+> answers O1–O4 (retention windows, acceptance plumbing off until counsel, pilot names pseudonymised, user erasure by
+> de-identification) and the controller rulings M16-a to M16-r in its header. **Release order matters:** M16 makes the
+> `plans` price columns nullable and stops reading them, and the columns are dropped only in a release after an M16+
+> container is live (ruling M16-a). The synthetic tenant's trial lapses about **2026-12-18**; its heartbeat should stay
+> up after that. M16 lands as an open PR; it is not merged or released without the owner's word.
 
 > **Update 2026-12-14 (supersedes everything below where they differ):** M14 is merged to master (PR #29, `d95af8f`)
 > and **not released** (`release` = `cd8a4fe`, M13). Before releasing M14 the owner must set `TENANT_MFA_KEY` on the
@@ -261,6 +272,13 @@ and "What is deferred" sections.
   - After each migration, run the drift check: `migrate diff --from-migrations … --to-schema-datamodel …`
     with a scratch shadow DB. It must report "No difference detected". Drop the scratch DB
     afterwards.
+    - **Exception since M16 (D-144):** the check reports eight `DROP COLUMN`s on `plans`, the price columns. The
+      model no longer lists them; they are dropped in M17, in a release after an M16 container is live. That is
+      expected. Never "fix" it with `migrate dev`, and never drop them in the same release as M16.
+  - **Every new migration's first line is `-- Rollback: <how to undo it or fix it forward>`** (ruling M16-m, D-141).
+    `pnpm lint` runs `lint:migrations` (`scripts/check-migration-headers.mjs`) on every migration from
+    `20261215180000` on. Bad migrations are fixed forward. Write each one so the previous release's API still runs
+    (expand now, contract a release later).
 - **A new tenant table needs:**
   - RLS enabled and forced, with the `tenant_isolation` policy;
   - grants to `raseed_app` (REVOKE first, then GRANT);
@@ -315,6 +333,21 @@ and "What is deferred" sections.
   `trycloudflare.com` URL into a committed file: it changes per run.
 - **Scripts write only under `out/`** (git-ignored), never into `docs/source/`. The pilot scripts
   are `pnpm --filter @raseed/api pilot:migrate` and `pilot:load`.
+- **A bug fix brings the test that fails without it** (checklist 18, D-142). Name the test and how you saw it fail:
+  against the old code, or with the fixed line reverted. `.github/pull_request_template.md` asks for it.
+- **Every restore re-applies the deletion register** (D-133). After any restore (`docs/runbooks/restore.md` A or B),
+  run `node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <deletedAt>` in the api container,
+  once for every line of the owner's register dated after the backup. Otherwise a deleted tenant comes back.
+- **Production CLIs write nothing to the container's disk** (ruling M16-c). The disk is lost at the next deploy.
+  `tenant:delete billing-export` and `privacy:user-export` stream JSON to stdout, and stdout holds nothing else.
+  The operator redirects stdout to a file on their own machine.
+- **Overlapping agents never revert or check out a file outside their own list.** In M16 one implementer's
+  `git checkout` erased another's live edit. Stage only your own paths (`git add <files>`). If a file you did not
+  touch shows as changed, leave it alone and report it.
+- **`bash scripts/ops-job-test.sh` needs at least two companies in `raseed_test`** (its §6 extraction check). Any e2e
+  run resets that database, so first re-seed it with a spec that builds several companies. The script's header
+  names one: `test/jobs.e2e-spec.ts -t "pages companies"`. This stands until the script seeds its own precondition
+  (M16 final fix wave).
 
 ## 5. Running the suites
 

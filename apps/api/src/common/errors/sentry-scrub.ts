@@ -6,8 +6,8 @@ import type { Breadcrumb, ErrorEvent, EventHint } from '@sentry/node';
  * `beforeSend` runs this last, on the SDK's real event, so it also catches anything an integration adds.
  */
 
-/** The only request headers kept. Everything else (authorization, cookie, x-device-id, ...) is dropped. */
-const KEPT_HEADERS: ReadonlySet<string> = new Set(['user-agent', 'x-request-id']);
+/** The only request header kept. Everything else (authorization, cookie, user-agent, x-device-id, ...) is dropped (M16-i: a user-agent is device data). */
+const KEPT_HEADERS: ReadonlySet<string> = new Set(['x-request-id']);
 
 /** `scheme://userinfo@host` -> `scheme://[redacted]@host`. Greedy to the LAST `@` of the authority, so a password containing `@` goes too. */
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/]+@/gi;

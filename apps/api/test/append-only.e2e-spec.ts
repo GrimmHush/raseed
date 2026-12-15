@@ -58,7 +58,7 @@ describe('movements ledger is append-only for the application role', () => {
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   const read = () =>
@@ -239,7 +239,7 @@ describe('transfers, transfer lines and edit requests are insert-once documents 
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   it.each([
@@ -367,7 +367,7 @@ describe('M3a tables carry least-privilege grants for the application role', () 
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   it.each(Object.entries(M3A_GRANTS))(
@@ -432,8 +432,9 @@ describe('M3a tables carry least-privilege grants for the application role', () 
 /**
  * C4 (D-120): the column grants above say WHICH valuation columns the app may write; they cannot say to what. The
  * BEFORE UPDATE trigger `movements_value_rules` (migration 20261215130000_m15_movement_value_trigger) refuses the
- * three value changes no code path makes: un-voiding a row, setting pricePending back to true, and changing a
- * unitPrice other than by pricing a pending, unvoided receipt. It binds every role, the owner and the admin
+ * value changes no code path makes: un-voiding a row, setting pricePending back to true, changing a unitPrice other
+ * than by pricing a pending, unvoided receipt, and (M16, D-132, migration 20261215180000_m16_carryover) clearing
+ * pricePending without a unitPrice. It binds every role, the owner and the admin
  * included, so each refusal is asserted as the app role AND on the admin connection.
  */
 describe('movement value rules hold for every role (C4, D-120)', () => {
@@ -453,7 +454,7 @@ describe('movement value rules hold for every role (C4, D-120)', () => {
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   /** A RECEIPT in the fixture's ledger in the given state, inserted as the admin role. */
@@ -486,6 +487,14 @@ describe('movement value rules hold for every role (C4, D-120)', () => {
       { unitPrice: null, pricePending: true, voided: true },
       `UPDATE movements SET "unitPrice" = 900, "pricePending" = false WHERE id = $1::uuid`,
       'unitPrice',
+    ],
+    // M16 (D-132), rule 4: a pending receipt leaves pending only with a price. The control below clears the flag with
+    // a unitPrice and passes.
+    [
+      'clearing pricePending without a unitPrice is refused',
+      { unitPrice: null, pricePending: true, voided: false },
+      `UPDATE movements SET "pricePending" = false WHERE id = $1::uuid`,
+      'pricePending',
     ],
   ];
 

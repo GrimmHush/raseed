@@ -156,7 +156,7 @@ describe('PDF rendering in real Chromium sends no request (audit-10 items 9, 44)
   }, 60_000);
 
   afterAll(async () => {
-    await pool?.onModuleDestroy();
+    await pool?.close();
     await control?.close();
     await listener.stop();
   });

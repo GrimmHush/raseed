@@ -61,6 +61,7 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /platform/companies/:id/export',
   'POST /platform/companies/:id/export/reset',
   'PUT /platform/companies/:id/country', // M15 (C18, D-123): the platform realm, as the routes above
+  'POST /platform/payments/:id/resolve', // M16 (M15 ruling 36): the platform realm, as the routes above
 ];
 
 /** Any route serving a file. D-049: each must be `export`, except the ones below. */

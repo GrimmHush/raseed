@@ -10,6 +10,8 @@ import {
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AccountLockService } from '../auth/account-lock.service';
+import { AuthService, type AuthRequestMeta } from '../auth/auth.service';
+import { isDisposableEmail } from '../auth/disposable-email';
 import { PasswordService } from '../auth/password.service';
 import type { AccessPayload } from '../auth/token.service';
 import { DomainException } from '../common/errors/domain.exception';
@@ -54,11 +56,17 @@ const LAST_SIGN_IN_SELECT = {
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PASSWORD_LENGTH = 16;
 
-/** A @ManualTenantTransaction route's session: the service opens the transaction itself. */
+/** A @ManualTenantTransaction route's session (reset-password, and PATCH since M16 Task 5): the service opens the transaction itself. */
 export interface ResetPasswordSession {
   partial: Omit<TenantContext, 'db'>;
   auth: AccessPayload;
   gate: SubscriptionGate;
+}
+
+/** What PATCH /users/:id answers. */
+export interface UserChangeResult {
+  user: Prisma.UserGetPayload<{ select: typeof USER_SELECT }>;
+  reauthRequired: boolean;
 }
 
 /** Uniform over the alphabet: bytes at or above the largest multiple of its size are discarded (no modulo bias). */
@@ -93,6 +101,7 @@ export class UsersService {
     private readonly access: ProjectAccessService,
     private readonly audit: AuditService,
     private readonly accountLock: AccountLockService,
+    private readonly auth: AuthService,
   ) {}
 
   private readonly logger = new Logger(UsersService.name);
@@ -171,16 +180,45 @@ export class UsersService {
   }
 
   /**
-   * `reauthRequired` is true when the role or home project changed: the interceptor
+   * PATCH /users/:id, a @ManualTenantTransaction route since M16 Task 5: the change commits in this transaction, and
+   * only then do the emails of an email change go out (a change that rolls back must mail nothing), as reset-password
+   * and the MFA reset send after theirs.
+   */
+  async update(id: string, input: UpdateUserInput, session: ResetPasswordSession): Promise<UserChangeResult> {
+    const { result, mail } = await this.prisma.runInTenant(session.partial, async (db) => {
+      await TenantSessionCheck.verify(db, session.auth, session.gate);
+      return this.apply(id, input, db);
+    });
+    mail?.({ requestId: session.partial.requestId, ip: session.partial.ip });
+    return result;
+  }
+
+  /**
+   * The change itself, in the transaction that is open (the request's, for deactivate and reactivate; update's own
+   * for PATCH). `reauthRequired` is true when the role or home project changed: the interceptor
    * revalidates both claims against the row on every request, so the user's next call is
    * UNAUTHENTICATED until they refresh (which re-reads the row) or log in again.
+   *
+   * M16 Task 5 (audit-15 L25, Ruling M16-h): `email` and `phone` correct ANOTHER user's contact. Unique across every
+   * company, so a collision is the same plain EMAIL_TAKEN / PHONE_TAKEN as create's, pinned by one contact per
+   * statement. An email change clears `emailVerifiedAt`, spends the user's reset links (they went to the old mailbox)
+   * and its verification links, and returns `mail`: a fresh link to the new address and a notice to the old one, for
+   * the caller to send after its commit. The audit names the contact fields, never their values. The address is
+   * not keyed like a signup's (D-095: staff are not keyed; `companies.signupEmailKey` never changes), but a
+   * throwaway domain is refused as at signup.
    */
-  async update(id: string, input: UpdateUserInput) {
+  private async apply(
+    id: string,
+    input: UpdateUserInput,
+    db: TenantContext['db'],
+  ): Promise<{ result: UserChangeResult; mail: ((meta: AuthRequestMeta) => void) | null }> {
     // Lock first, read after: every decision below (is the user active, which project, how
     // full) comes from rows read while the company lock is held.
     await this.entitlements.lockCompany();
     const actorId = requireUserId();
     const before = await this.find(id);
+    const emailChanged = input.email !== undefined && input.email !== before.email;
+    const phoneChanged = input.phone !== undefined && input.phone !== before.phone;
 
     const role = input.role ?? (before.role as RoleValue);
     const homeProjectId = input.homeProjectId ?? before.homeProjectId;
@@ -191,8 +229,15 @@ export class UsersService {
     // Locking yourself out of the only account that can undo it is not a change to offer.
     // Compared on the ROW id, never the path param: z.string().uuid() accepts any case and Postgres matches
     // uuids case-insensitively, so a re-cased own id would otherwise slip past (Task 9 review, r1).
-    if (before.id === actorId && (roleChanged || !active)) {
+    // M16 Task 5: one's own sign-in contact too. This route asks for no password, so a stolen session could
+    // otherwise point the account at its own mailbox and take it over through forgot-password (Ruling M16-h: a
+    // manager corrects ANOTHER user's contact).
+    if (before.id === actorId && (roleChanged || !active || emailChanged || phoneChanged)) {
       throw DomainException.forbidden({ reason: 'SELF_CHANGE' });
+    }
+    // D-095, the signup's own check: about the domain, not about an account, so it reveals nothing.
+    if (emailChanged && isDisposableEmail(input.email!)) {
+      throw new DomainException(ERROR_CODES.DISPOSABLE_EMAIL, HttpStatus.BAD_REQUEST);
     }
     // At least one active MANAGEMENT must survive (HANDOVER section 4: only MANAGEMENT can manage
     // users, billing and settings, and nothing in the product can restore one). Counted under
@@ -234,19 +279,46 @@ export class UsersService {
     const activeChanged = active !== before.active;
     if (activeChanged) data.active = active;
 
-    if (Object.keys(data).length === 0) return { user: before, reauthRequired: false };
+    if (Object.keys(data).length === 0 && !emailChanged && !phoneChanged) {
+      return { result: { user: before, reauthRequired: false }, mail: null };
+    }
 
-    const user = await this.prisma.db.user.update({ where: { id: before.id }, data, select: USER_SELECT });
+    let user = before;
+    if (Object.keys(data).length > 0) {
+      user = await this.prisma.db.user.update({ where: { id: before.id }, data, select: USER_SELECT });
+    }
+    // One contact per statement, as create: the unique index then names the field, whichever company holds it.
+    if (emailChanged) {
+      try {
+        user = await this.prisma.db.user.update({
+          where: { id: before.id },
+          data: { email: input.email, emailVerifiedAt: null },
+          select: USER_SELECT,
+        });
+      } catch (error) {
+        throw this.translateUniqueViolation(error, 'email');
+      }
+    }
+    if (phoneChanged) {
+      try {
+        user = await this.prisma.db.user.update({ where: { id: before.id }, data: { phone: input.phone }, select: USER_SELECT });
+      } catch (error) {
+        throw this.translateUniqueViolation(error, 'phone');
+      }
+    }
     // Final review I1: deactivating kills any outstanding reset link, so a reactivation within its 30
     // minutes does not bring it back. After the user row update, the lock order forgot and reset use.
-    if (activeChanged && !active) await this.voidResetLinks(before.id);
-    if (Object.keys(now).length > 0) {
+    // M16 Task 5: so does an email change: the links went to the old mailbox.
+    if ((activeChanged && !active) || emailChanged) await this.voidResetLinks(before.id);
+    // Ruling M16-h: the contact fields by name only. Neither address (nor number) is written, before or after.
+    const contactChanged = [...(emailChanged ? ['email'] : []), ...(phoneChanged ? ['phone'] : [])];
+    if (Object.keys(now).length > 0 || contactChanged.length > 0) {
       await this.audit.record({
         action: 'USER_UPDATED',
         entity: 'User',
         entityId: before.id,
-        before: was as Prisma.InputJsonObject,
-        after: now as Prisma.InputJsonObject,
+        ...(Object.keys(was).length > 0 ? { before: was as Prisma.InputJsonObject } : {}),
+        after: { ...now, ...(contactChanged.length > 0 ? { contactChanged } : {}) } as Prisma.InputJsonObject,
       });
     }
     if (activeChanged) {
@@ -258,7 +330,17 @@ export class UsersService {
         after: { active },
       });
     }
-    return { user, reauthRequired: roleChanged || homeChanged };
+    const mail = emailChanged
+      ? await this.auth.prepareEmailChangeMail(db, {
+          id: user.id,
+          companyId: currentTenant().companyId,
+          locale: user.locale,
+          active: user.active,
+          email: user.email!,
+          oldEmail: before.email,
+        })
+      : null;
+    return { result: { user, reauthRequired: roleChanged || homeChanged }, mail };
   }
 
   /**
@@ -305,14 +387,14 @@ export class UsersService {
     }
   }
 
-  /** Frees the seat (HANDOVER section 5.5); the row and its history stay. */
-  deactivate(id: string) {
-    return this.update(id, { active: false });
+  /** Frees the seat (HANDOVER section 5.5); the row and its history stay. In the request's transaction. */
+  async deactivate(id: string): Promise<UserChangeResult> {
+    return (await this.apply(id, { active: false }, currentTenant().db)).result;
   }
 
-  /** Takes a seat again, so it is refused when the project is full. */
-  reactivate(id: string) {
-    return this.update(id, { active: true });
+  /** Takes a seat again, so it is refused when the project is full. In the request's transaction. */
+  async reactivate(id: string): Promise<UserChangeResult> {
+    return (await this.apply(id, { active: true }, currentTenant().db)).result;
   }
 
   /** Spends every unused reset link of the user (raseed_app holds UPDATE on "usedAt" only). */

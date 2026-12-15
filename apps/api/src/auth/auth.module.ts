@@ -7,6 +7,7 @@ import { AccountLockService } from './account-lock.service';
 import { AuthController } from './auth.controller';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { AuthService } from './auth.service';
+import { LegalVersionsProvider } from './legal-versions';
 import { MfaService } from './mfa.service';
 import { authThrottlerOptions } from './auth.throttle';
 import { PasswordService } from './password.service';
@@ -41,6 +42,8 @@ import { TokenService } from './token.service';
     BreachedPasswordRegistry,
     // M14 (D-110): the signed-in user's own two-step sign-in, behind /me/mfa (MeModule).
     MfaService,
+    // M16-g: the Terms and Privacy versions signup holds a new owner to (LEGAL_VERSIONS; a test overrides it).
+    LegalVersionsProvider,
   ],
   exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService, AuthService, MfaService],
 })

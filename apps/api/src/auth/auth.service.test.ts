@@ -12,9 +12,12 @@ import type { TokenService } from './token.service';
 import type { PgThrottlerStorage } from './pg-throttler.storage';
 import type { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import type { EmailRegistry } from '../email/email.registry';
+import type { LegalVersionsProvider } from './legal-versions';
 
 /** No breach ever found: the checker has its own tests (breached-password.checker.test.ts, breached-password.e2e-spec.ts). */
 const noBreach = { checker: () => ({ isBreached: async () => false }) } as unknown as BreachedPasswordRegistry;
+/** M16-g: acceptance switched off, as shipped (LEGAL_VERSIONS null). */
+const legalOff = { current: () => null } as LegalVersionsProvider;
 /** No email provider: these tests never reach forgot-password. */
 const noEmail = { provider: () => null } as unknown as EmailRegistry;
 
@@ -62,7 +65,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     },
   } as unknown as PrismaService;
   const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
-  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), findFirst };
+  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage, legalOff), findFirst };
 }
 
 const base = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en' } as const;
@@ -224,7 +227,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
     // Swallowed failures are logged at error level; silence it and assert on it.
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), record, runInTenant, logged, db };
+    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage, legalOff), record, runInTenant, logged, db };
   }
 
   const loginInput = { identifier: 'a@b.co', password: 'longenough-1', deviceId: 'device-a' } as LoginInput;
@@ -354,7 +357,7 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
       reserveAttempt: jest.fn().mockRejectedValue(new AccountLockedException(true)),
       clear: jest.fn(),
     } as unknown as AccountLockService;
-    return new AuthService(prisma, {} as PasswordService, {} as TokenService, {} as AuditService, new Clock(), email, lock, noBreach, {} as PgThrottlerStorage);
+    return new AuthService(prisma, {} as PasswordService, {} as TokenService, {} as AuditService, new Clock(), email, lock, noBreach, {} as PgThrottlerStorage, legalOff);
   };
 
   it('a lockout notice that throws synchronously still leaves the original 429 for a known account, and logs without PII', async () => {
@@ -377,7 +380,7 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
     } as unknown as PrismaService;
     const lock = { keyFor: () => 'acct:user:id:u-1', reserveAttempt: jest.fn().mockResolvedValue(undefined), clear: jest.fn() } as unknown as AccountLockService;
     const passwords = { verify: jest.fn().mockResolvedValue(false) } as unknown as PasswordService;
-    const service = new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, lock, noBreach, {} as PgThrottlerStorage);
+    const service = new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, lock, noBreach, {} as PgThrottlerStorage, legalOff);
     (service as unknown as { inBackground(w: Promise<void>): void }).inBackground = () => {
       throw new Error('background tracking exploded for k@b.co');
     };
@@ -393,7 +396,7 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
     const service = lockedService(noEmail);
     (service as unknown as { inBackground(w: Promise<void>): void }).inBackground(new Promise<void>(() => undefined));
     let closed = false;
-    const closing = service.onModuleDestroy().then(() => {
+    const closing = service.drain().then(() => {
       closed = true;
     });
     await jest.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_MS - 1);
@@ -407,11 +410,109 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
     jest.useFakeTimers();
     const service = lockedService(noEmail);
     let closed = false;
-    const closing = service.onModuleDestroy().then(() => {
+    const closing = service.drain().then(() => {
       closed = true;
     });
     await jest.advanceTimersByTimeAsync(0);
     await closing;
     expect(closed).toBe(true);
+  });
+});
+
+describe('M16-g: Terms and Privacy acceptance at signup (LegalVersionsProvider)', () => {
+  const versions = { terms: '2027-01-01', privacy: '2027-01-02' };
+  const createdAt = new Date('2027-01-15T09:30:00.123Z');
+
+  function legalHarness(current: { terms: string; privacy: string } | null) {
+    const userCreate = jest.fn((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'u0000000-0000-0000-0000-000000000001', role: 'MANAGEMENT', homeProjectId: null, mustChangePassword: false, emailVerifiedAt: null, ...args.data }),
+    );
+    const companyCreate = jest.fn((args: { data: Record<string, unknown> }) =>
+      Promise.resolve({ id: 'c0000000-0000-0000-0000-000000000001', currency: 'KES', ...args.data }),
+    );
+    const tx = { company: { create: companyCreate }, subscription: { create: jest.fn().mockResolvedValue({}) }, user: { create: userCreate } };
+    const transaction = jest.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx));
+    const record = jest.fn().mockResolvedValue(undefined);
+    const prisma = {
+      runInTenant: jest.fn((_ctx: unknown, fn: () => Promise<unknown>) => fn()),
+      unsafeCrossTenantAuth: { user: { findFirst: jest.fn().mockResolvedValue(null) }, $transaction: transaction },
+    } as unknown as PrismaService;
+    const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
+    const tokens = { signAccess: jest.fn().mockReturnValue('access'), signRefresh: jest.fn().mockReturnValue('refresh') } as unknown as TokenService;
+    const clock = { now: () => createdAt } as Clock;
+    const legal = { current: () => current } as LegalVersionsProvider;
+    const service = new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, clock, noEmail, noLock, noBreach, {} as PgThrottlerStorage, legal);
+    return { service, transaction, passwords, userCreate, companyCreate, record };
+  }
+
+  const input = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en', email: 'a@b.co' } as SignupInput;
+  const accepted = { ...input, acceptTerms: true, termsVersion: versions.terms, privacyVersion: versions.privacy } as SignupInput;
+
+  it.each([
+    ['no acceptTerms', input],
+    ['acceptTerms false', { ...accepted, acceptTerms: false }],
+    ['no termsVersion', { ...accepted, termsVersion: undefined }],
+    ['an outdated termsVersion', { ...accepted, termsVersion: '2026-12-01' }],
+    ['no privacyVersion', { ...accepted, privacyVersion: undefined }],
+    ['an outdated privacyVersion', { ...accepted, privacyVersion: '2026-12-01' }],
+  ])('while versions are set, %s is 422 TERMS_NOT_ACCEPTED and writes nothing', async (_label, body) => {
+    const { service, transaction, passwords, record } = legalHarness(versions);
+    const e = await service.signup(body as SignupInput).catch((err: unknown) => err);
+    expect(e).toBeInstanceOf(DomainException);
+    expect((e as DomainException).code).toBe('TERMS_NOT_ACCEPTED');
+    expect((e as DomainException).getStatus()).toBe(422);
+    expect(transaction).not.toHaveBeenCalled();
+    expect(passwords.hash).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('while versions are set, acceptance stores both versions and termsAcceptedAt = the company createdAt, and audits TERMS_ACCEPTED', async () => {
+    const { service, userCreate, companyCreate, record } = legalHarness(versions);
+    await expect(service.signup(accepted, { requestId: 'req-1' })).resolves.toMatchObject({ accessToken: 'access' });
+    const companyData = companyCreate.mock.calls[0]![0].data;
+    expect(userCreate.mock.calls[0]![0].data).toMatchObject({ termsVersion: versions.terms, privacyVersion: versions.privacy, termsAcceptedAt: companyData['createdAt'] });
+    expect(companyData['createdAt']).toEqual(createdAt);
+    expect(record.mock.calls.map((c: [{ action: string }]) => c[0].action)).toEqual(['COMPANY_CREATED', 'TERMS_ACCEPTED']);
+    expect(record.mock.calls[1]![0]).toEqual({
+      action: 'TERMS_ACCEPTED',
+      entity: 'User',
+      entityId: 'u0000000-0000-0000-0000-000000000001',
+      after: { termsVersion: versions.terms, privacyVersion: versions.privacy, acceptedAt: createdAt.toISOString() },
+    });
+  });
+
+  it('while off (LEGAL_VERSIONS null), ignores the fields: no columns written, no TERMS_ACCEPTED row', async () => {
+    const { service, userCreate, record } = legalHarness(null);
+    await expect(service.signup({ ...accepted, acceptTerms: false, termsVersion: 'anything' } as SignupInput)).resolves.toMatchObject({ accessToken: 'access' });
+    const data = userCreate.mock.calls[0]![0].data;
+    expect(data).not.toHaveProperty('termsVersion');
+    expect(data).not.toHaveProperty('termsAcceptedAt');
+    expect(data).not.toHaveProperty('privacyVersion');
+    expect(record.mock.calls.map((c: [{ action: string }]) => c[0].action)).toEqual(['COMPANY_CREATED']);
+  });
+});
+
+describe('M16 L26 (M16-i): a failed email send logs the error class only', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const callOf = async (rejection: () => unknown) => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const service = new AuthService({} as PrismaService, {} as PasswordService, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage, legalOff);
+    service.deliver({ send: () => Promise.reject(rejection()) as Promise<void> }, { to: 'jane@example.co.ke', subject: 's', html: 'h', text: 't' }, 'verification', 'u-1', { requestId: 'req-1' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(error).toHaveBeenCalledTimes(1);
+    return error.mock.calls[0]!.map(String).join(' ');
+  };
+
+  it('a provider error that quotes the recipient leaves no address in the log', async () => {
+    const logged = await callOf(() => new Error('rejected recipient jane@example.co.ke'));
+    expect(logged).not.toContain('@');
+    expect(logged).not.toContain('jane');
+    expect(logged).toContain('u-1');
+    expect(logged).toContain('Error');
+  });
+
+  it('a send that rejects with a non-error that quotes the address logs no address either', async () => {
+    expect(await callOf(() => 'bad address jane@example.co.ke')).not.toContain('@');
   });
 });

@@ -28,7 +28,7 @@ describe('scrubText', () => {
 });
 
 describe('scrubEvent', () => {
-  it('drops the body, cookies, query string and every header but user-agent and x-request-id', () => {
+  it('drops the body, cookies, query string and every header but x-request-id', () => {
     const out = scrubEvent(
       event({
         request: {
@@ -48,7 +48,7 @@ describe('scrubEvent', () => {
     )!;
     expect(out.request).toEqual({
       url: 'https://api.example.com/x',
-      headers: { 'User-Agent': 'jest', 'x-request-id': 'req-1' },
+      headers: { 'x-request-id': 'req-1' },
     });
   });
 

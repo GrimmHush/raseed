@@ -62,10 +62,22 @@ export class UsersController {
     return this.users.list(projectId);
   }
 
+  /**
+   * M16 Task 5 (Ruling M16-h): also corrects another user's email or phone. @ManualTenantTransaction: the service
+   * commits the change in its own transaction and only then sends the new address its verification link and the old
+   * one its notice. The interceptor's pre-check still refuses a read-only company.
+   */
   @Patch(':id')
   @Roles(Role.MANAGEMENT)
-  update(@Param('id', idParam) id: string, @Body(new ZodValidationPipe(updateUserSchema)) body: UpdateUserInput) {
-    return this.users.update(id, body);
+  @ManualTenantTransaction()
+  update(@Param('id', idParam) id: string, @Body(new ZodValidationPipe(updateUserSchema)) body: UpdateUserInput, @Req() req: Request) {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    return this.users.update(id, body, {
+      partial: TenantSessionCheck.contextFor(req, auth),
+      auth,
+      gate: { access: 'write', subscriptions: this.subscriptions },
+    });
   }
 
   @Post(':id/deactivate')

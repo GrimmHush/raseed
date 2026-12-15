@@ -63,6 +63,7 @@ Fix the problem with the matching runbook:
 | A replay failure | `replay-failure.md` |
 | The region or Railway is down | `region-outage.md` |
 | A leaked secret | `credential-rotation.md` |
+| Personal data exposed (a data breach) | `data-breach.md` |
 | Which alert means what | `monitoring.md` |
 
 When it is fixed, confirm it from outside: the monitors are green, `curl -s
@@ -77,7 +78,7 @@ is a change that stops this from happening again or finds it sooner: a test, an 
 Track each action item as a GitHub issue, and link the issues from the note.
 
 If personal data was exposed, the Kenya Data Protection Act requires notifying the ODPC within 72 hours,
-and possibly the affected people. That is the owner's decision (checklist 15).
+and possibly the affected people. That is the owner's decision (checklist 15); follow `data-breach.md`.
 
 ## 5. Template
 
