@@ -175,65 +175,111 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
 ### C3. Merge (rehearsed first, then production)
 
 1. **Rehearse.** Restore production's newest dump into a second side database (B steps 1 to 6) as the stand-in
-   "production", run C3 steps 2 to 5 against it, then C4. Only when the counts and the reconciliation are right, run it
-   on production.
-2. **Stage, database to database.** As `raseed_owner` on the target, create a scratch schema and empty copies of only
-   the tables you are merging, then stream the rows across with `\copy` (psql from the `postgres:16` image,
-   `scripts/lib/pg-docker.sh`):
+   "production", run C3 steps 2 to 6 against it, then C4. The rehearsal must include a company that has an edit
+   request (step 5 is the part most likely to fail). Only when the counts and the reconciliation are right, run it on
+   production.
+2. **A scratch schema, made by a superuser.** `raseed_owner` has only CONNECT on the database and cannot create a
+   schema, so a superuser creates it for the owner (and drops it at the end). Never stage in `public`: the owner's
+   default privileges would give `raseed_app` DML on the staging tables.
 
    ```sql
-   CREATE SCHEMA merge_<ticket>;
-   CREATE TABLE merge_<ticket>.plan_lines (LIKE public.plan_lines);
+   -- as the superuser of the target database
+   CREATE SCHEMA merge_<ticket> AUTHORIZATION raseed_owner;
    ```
+
+   Everything below is `raseed_owner`, on the target. Create an empty copy of each table you are merging (the list in
+   step 5; leave out the tables the customer did not lose), in the scratch schema:
+
+   ```sql
+   CREATE TABLE merge_<ticket>.plan_lines (LIKE public.plan_lines);   -- one per table
+   ```
+3. **Stream the rows, database to database** (psql from the `postgres:16` image, `scripts/lib/pg-docker.sh`). The
+   source is the side database as its superuser; it reads past RLS, so the `WHERE` is the only filter. Both databases
+   are at the same schema (C1 step 2), so the column order matches:
 
    ```bash
-   psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM plan_lines WHERE \"companyId\" = '<companyId>') TO STDOUT" \
-     | psql "<production raseed_owner URL>" -c '\copy merge_<ticket>.plan_lines FROM STDIN'
+   for t in projects users import_jobs categories items field_definitions project_list_entries plan_lines \
+            project_item_settings assets asset_assignments transfers transfer_lines edit_requests movements \
+            sync_commands audit_logs; do
+     psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM $t WHERE \"companyId\" = '<companyId>') TO STDOUT" \
+       | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.$t FROM STDIN"
+   done
+   # case (c) only, the company itself and its subscription:
+   psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM companies WHERE id = '<companyId>') TO STDOUT" \
+     | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.companies FROM STDIN"
+   psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM subscriptions WHERE \"companyId\" = '<companyId>') TO STDOUT" \
+     | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.subscriptions FROM STDIN"
+   ```
+4. **Break the edit_requests and movements cycle in the staged copy.** An edit request points at movements (its
+   target, void and replacement), and those movements point back at it. Keep the target, blank the two rows that are
+   written at approval, and keep the links aside:
+
+   ```sql
+   CREATE TABLE merge_<ticket>.edit_request_links AS
+     SELECT id, "voidMovementId", "replacementMovementId" FROM merge_<ticket>.edit_requests;
+   UPDATE merge_<ticket>.edit_requests SET "voidMovementId" = NULL, "replacementMovementId" = NULL;
    ```
 
-   The scratch schema is yours to drop at the end (`DROP SCHEMA merge_<ticket> CASCADE`).
-3. **One transaction, as `raseed_owner`, with the company set.** FORCE row level security binds the owner too, so any
+   Do not blank `"movementId"`: the CHECK `edit_requests_issue_without_movement` requires it to be NULL only for an
+   ISSUE request.
+5. **One transaction, as `raseed_owner`, with the company set.** FORCE row level security binds the owner too, so any
    row of another company is refused: that is the guard. Never use a superuser for this step and never
-   `session_replication_role = replica` (it would skip the triggers). A unique violation other than the id aborts the
-   whole transaction, which is what you want: nothing half-merged.
+   `session_replication_role = replica` (it would skip the triggers). Parents go first. The conflict target is the
+   table's own key, so a collision on any OTHER unique (an item code, a user's email) aborts the whole transaction,
+   which is what you want: nothing half-merged. Keys: `id` everywhere except `project_item_settings`
+   (`("projectId", "itemId")`) and `sync_commands` (`("companyId", id)`).
 
    ```sql
    BEGIN;
    SET LOCAL app.current_company_id = '<companyId>';
+   -- case (c) only: INSERT INTO companies SELECT * FROM merge_<ticket>.companies ON CONFLICT (id) DO NOTHING;
+   --                INSERT INTO subscriptions SELECT * FROM merge_<ticket>.subscriptions ON CONFLICT (id) DO NOTHING;
+   INSERT INTO projects SELECT * FROM merge_<ticket>.projects ON CONFLICT (id) DO NOTHING;
+   INSERT INTO users SELECT * FROM merge_<ticket>.users ON CONFLICT (id) DO NOTHING;            -- homeProjectId needs projects
+   INSERT INTO import_jobs SELECT * FROM merge_<ticket>.import_jobs ON CONFLICT (id) DO NOTHING; -- items, categories, plan_lines, assets, movements point at it
+   INSERT INTO categories SELECT * FROM merge_<ticket>.categories ON CONFLICT (id) DO NOTHING;
+   INSERT INTO items SELECT * FROM merge_<ticket>.items ON CONFLICT (id) DO NOTHING;
+   INSERT INTO field_definitions SELECT * FROM merge_<ticket>.field_definitions ON CONFLICT (id) DO NOTHING;
+   INSERT INTO project_list_entries SELECT * FROM merge_<ticket>.project_list_entries ON CONFLICT (id) DO NOTHING;
    INSERT INTO plan_lines SELECT * FROM merge_<ticket>.plan_lines ON CONFLICT (id) DO NOTHING;
-   -- ...the other tables, in the order of step 4...
-   SELECT count(*) FROM plan_lines WHERE "companyId" = '<companyId>';   -- check against the plan
-   COMMIT;                                                            -- or ROLLBACK
-   ```
-4. **Insert order** (parents first):
-   1. (case (c) only) `companies`, then `subscriptions`;
-   2. `users`, `projects`, `categories`, `items`, `field_definitions`, `project_list_entries`, `plan_lines`,
-      `project_item_settings`, `assets`, `asset_assignments`, `import_jobs`;
-   3. `edit_requests` with its back-links NULL (below), `transfers`, `transfer_lines`, then `movements` ordered by
-      `"createdAt", id` (a movement refers to others through `"voidsMovementId"`, `"sourceMovementId"` and
-      `"replacesMovementId"`), then the edit_requests back-link UPDATE;
-   4. `sync_commands`, `audit_logs` and the rest.
+   INSERT INTO project_item_settings SELECT * FROM merge_<ticket>.project_item_settings
+     ON CONFLICT ("projectId", "itemId") DO NOTHING;
+   INSERT INTO assets SELECT * FROM merge_<ticket>.assets ON CONFLICT (id) DO NOTHING;
+   INSERT INTO asset_assignments SELECT * FROM merge_<ticket>.asset_assignments ON CONFLICT (id) DO NOTHING;
+   INSERT INTO transfers SELECT * FROM merge_<ticket>.transfers ON CONFLICT (id) DO NOTHING;
+   INSERT INTO transfer_lines SELECT * FROM merge_<ticket>.transfer_lines ON CONFLICT (id) DO NOTHING;
 
-   `edit_requests` and `movements` point at each other. Before inserting, keep the links aside and blank them in the
-   staged copy:
+   -- movements and edit_requests together, oldest first: a request is created after its target movement, and the
+   -- rows written at its approval (void, replacement, issue) after the request.
+   DO $merge$
+   DECLARE r record;
+   BEGIN
+     FOR r IN SELECT 'M' AS t, id, "createdAt" FROM merge_<ticket>.movements
+              UNION ALL SELECT 'E', id, "createdAt" FROM merge_<ticket>.edit_requests
+              ORDER BY "createdAt", id
+     LOOP
+       IF r.t = 'M' THEN
+         INSERT INTO movements SELECT * FROM merge_<ticket>.movements WHERE id = r.id ON CONFLICT (id) DO NOTHING;
+       ELSE
+         INSERT INTO edit_requests SELECT * FROM merge_<ticket>.edit_requests WHERE id = r.id ON CONFLICT (id) DO NOTHING;
+       END IF;
+     END LOOP;
+   END $merge$;
 
-   ```sql
-   CREATE TABLE merge_<ticket>.edit_request_links AS
-     SELECT id, "movementId", "voidMovementId", "replacementMovementId" FROM merge_<ticket>.edit_requests;
-   UPDATE merge_<ticket>.edit_requests SET "movementId" = NULL, "voidMovementId" = NULL, "replacementMovementId" = NULL;
-   ```
-
-   and after the movements are in (still in the same transaction; only the owner may UPDATE `edit_requests`):
-
-   ```sql
-   UPDATE edit_requests e SET "movementId" = l."movementId", "voidMovementId" = l."voidMovementId",
-          "replacementMovementId" = l."replacementMovementId"
+   -- the back-links (only the owner may UPDATE edit_requests)
+   UPDATE edit_requests e SET "voidMovementId" = l."voidMovementId", "replacementMovementId" = l."replacementMovementId"
      FROM merge_<ticket>.edit_request_links l WHERE e.id = l.id AND e."companyId" = '<companyId>';
+
+   INSERT INTO sync_commands SELECT * FROM merge_<ticket>.sync_commands ON CONFLICT ("companyId", id) DO NOTHING;
+   INSERT INTO audit_logs SELECT * FROM merge_<ticket>.audit_logs ON CONFLICT (id) DO NOTHING;
+   SELECT count(*) FROM movements WHERE "companyId" = '<companyId>';   -- and the other tables: check against the plan
+   COMMIT;                                                             -- or ROLLBACK
    ```
-5. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
+6. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
    role, and the append-only grants refuse the rest. For the ledger, prefer re-entry through the app over INSERTing old
    movements: an old movement put back into a live ledger changes the value of everything after it, and the
    negative-stock check the app runs does not run for raw SQL.
+7. **Drop the scratch schema** (as the superuser): `DROP SCHEMA merge_<ticket> CASCADE;`
 
 ### C4. Afterwards
 
@@ -243,8 +289,8 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    the company.
 3. **Offline devices.** A device holding queued commands from before the merge replays them through `sync_commands`. Ask
    the company to sync every device before the merge, and to sign in again after it if `users` were touched.
-4. Write the plan, the SQL that ran and the counts into the incident record. Drop `merge_<ticket>`, delete the side
-   databases and the extract folder.
+4. Write the plan, the SQL that ran and the counts into the incident record. Delete the side
+   databases and the extract folder (the scratch schema was dropped in C3 step 7).
 
 ## Drill log
 
