@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
 import {
   DAY_MS,
@@ -131,7 +131,7 @@ const RESEND_LIMIT = 3;
 const RESEND_WINDOW_MS = 3_600_000;
 
 @Injectable()
-export class AuthService implements OnModuleDestroy {
+export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
@@ -169,9 +169,11 @@ export class AuthService implements OnModuleDestroy {
 
   /**
    * D-109: on shutdown, lets the sign-in rows still in flight land before the database pools close, waiting at most
-   * SHUTDOWN_DRAIN_MS so a stuck write cannot hang the shutdown (a row lost then is D-009's accepted cost).
+   * SHUTDOWN_DRAIN_MS so a stuck write cannot hang the shutdown (a row lost then is D-009's accepted cost). Not a Nest
+   * hook: AppShutdown (src/app-shutdown.ts, M16-j) calls it after the HTTP server has drained, so it also waits for the
+   * rows of the last requests, and before it closes the pools.
    */
-  async onModuleDestroy(): Promise<void> {
+  async drain(): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, SHUTDOWN_DRAIN_MS);

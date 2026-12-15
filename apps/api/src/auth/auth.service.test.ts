@@ -396,7 +396,7 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
     const service = lockedService(noEmail);
     (service as unknown as { inBackground(w: Promise<void>): void }).inBackground(new Promise<void>(() => undefined));
     let closed = false;
-    const closing = service.onModuleDestroy().then(() => {
+    const closing = service.drain().then(() => {
       closed = true;
     });
     await jest.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_MS - 1);
@@ -410,7 +410,7 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
     jest.useFakeTimers();
     const service = lockedService(noEmail);
     let closed = false;
-    const closing = service.onModuleDestroy().then(() => {
+    const closing = service.drain().then(() => {
       closed = true;
     });
     await jest.advanceTimersByTimeAsync(0);

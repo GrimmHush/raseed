@@ -247,7 +247,7 @@ async function main(): Promise<void> {
     const data = await exportUser(prisma, new PlatformDirectoryService(prisma), ref, new Date());
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
   } finally {
-    await prisma.onModuleDestroy();
+    await prisma.close();
   }
 }
 

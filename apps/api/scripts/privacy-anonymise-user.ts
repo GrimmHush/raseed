@@ -266,7 +266,7 @@ async function main(): Promise<void> {
     await prisma.onModuleInit(); // connects and runs the boot guard
     found = await findUserCompany(prisma, new PlatformDirectoryService(prisma), { id: userId });
   } finally {
-    await prisma.onModuleDestroy();
+    await prisma.close();
   }
   if (!found) throw new Error(`refusing: no user ${userId}`);
   const owner = ownerClient(env.MIGRATION_DATABASE_URL);

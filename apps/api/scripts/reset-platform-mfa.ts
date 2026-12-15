@@ -101,7 +101,7 @@ async function main(): Promise<void> {
       `platform admin MFA reset: ${reset.email} (${reset.id})${reset.passwordChanged ? ', password replaced' : ''}. Their next sign-in enrols a new authenticator.`,
     );
   } finally {
-    await prisma.onModuleDestroy();
+    await prisma.close();
   }
 }
 

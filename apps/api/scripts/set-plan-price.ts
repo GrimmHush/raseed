@@ -201,7 +201,7 @@ async function main(): Promise<void> {
     const row = await setPlanPrice(args, { directory, operator }, new Date());
     console.log(`price row added: ${row.planId} from ${row.effectiveFrom.toISOString()} (monthly ${row.monthlyPriceKes}, annual ${row.annualPriceKes}, seat ${row.extraSeatPriceKes}, project ${row.extraProjectPriceKes} KES) by cli:${operator}`);
   } finally {
-    await prisma.onModuleDestroy();
+    await prisma.close();
   }
 }
 
