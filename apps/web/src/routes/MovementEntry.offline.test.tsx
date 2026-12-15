@@ -11,7 +11,7 @@ import { enqueueCommand, listMine } from '../offline/outbox';
 import { readReference } from '../offline/reference';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import {
-  I1, ISSUE_1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable,
+  GATEWAY_CASES, I1, ISSUE_1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable,
 } from '../test/offlineFixtures';
 import { MovementEntry } from './MovementEntry';
 import { qu } from '../test/qtyUnit';
@@ -324,6 +324,42 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       expect(screen.queryByText('Not enough stock available.')).not.toBeInTheDocument();
       const [command] = await listMine('u');
       expect(command!.id).toBe(bodyOf(posts(mock, '/movements/issue')[0]).clientCommandId);
+    });
+
+    // Final review I3: a proxy answering for an API that is gone, before the indicator flips, is the same doubt as
+    // NETWORK. The over-issue proves the queue is the "may have landed" one (mayRefuse=false): the fresh cache holds 5.
+    it.each(GATEWAY_CASES)('I3: a %s before the indicator flips queues the entry under the id the POST carried, never refused', async (_name, gateway) => {
+      const mock = openOnline({ '/movements/issue': gateway });
+      await waitFor(async () => expect(await readReference('u')).not.toBeNull());
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pick(u, 'ce');
+      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('5', 'bag')}`);
+      setQty('8');
+      await submit(u);
+      expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+      expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument();
+      expect(screen.queryByText('Not enough stock available.')).not.toBeInTheDocument();
+      expect(posts(mock, '/movements/issue')).toHaveLength(1);
+      const sent = bodyOf(posts(mock, '/movements/issue')[0]);
+      const { clientCommandId, ...body } = sent;
+      const mine = await listMine('u');
+      expect(mine).toHaveLength(1);
+      expect(mine[0]).toMatchObject({ id: clientCommandId, type: 'ISSUE' });
+      expect(mine[0]!.payload).toEqual(body);
+    });
+
+    it('I3: an API answer of 500 is still shown, not queued (only the gateway statuses are the doubt)', async () => {
+      const mock = openOnline({ '/movements/issue': reply(500, { code: 'INTERNAL' }) });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pick(u, 'ce');
+      setQty('4');
+      await submit(u);
+      expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+      expect(posts(mock, '/movements/issue')).toHaveLength(1);
+      expect(await listMine('u')).toHaveLength(0);
+      expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
     });
 
     it('a resubmit after a failed enqueue reuses the client id the first POST carried', async () => {

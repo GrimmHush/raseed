@@ -8,7 +8,7 @@ import { OfflineProvider } from '../offline/OfflineProvider';
 import { db } from '../offline/db';
 import { enqueueCommand, listMine } from '../offline/outbox';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
-import { L1, P1, T1, incoming, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
+import { GATEWAY_CASES, L1, P1, T1, incoming, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
 import { TransferDetail } from './TransferDetail';
 import { Transfers } from './Transfers';
 
@@ -98,6 +98,44 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     const [command] = await listMine('u');
     expect(command).toMatchObject({ id: clientCommandId, type: 'TRANSFER_RECEIVE' });
     expect(command!.payload).toEqual({ transferId: T1, ...body });
+  });
+
+  // Final review I3: a proxy answering for an API that is gone, before the indicator flips, is the same doubt as NETWORK.
+  it.each(GATEWAY_CASES)('I3 online: a receive answered %s before the indicator flips is queued under the id it carried', async (_name, gateway) => {
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': reply(200, { results: [] }),
+      [`/transfers/${T1}`]: reply(200, incoming),
+      [`/transfers/${T1}/receive`]: gateway,
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument();
+    expect(posts(mock, `/transfers/${T1}/receive`)).toHaveLength(1);
+    const { clientCommandId, ...body } = bodyOf(posts(mock, `/transfers/${T1}/receive`)[0]);
+    const mine = await listMine('u');
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: clientCommandId, type: 'TRANSFER_RECEIVE' });
+    expect(mine[0]!.payload).toEqual({ transferId: T1, ...body });
+  });
+
+  it('I3 online: a receive the API answers 500 is shown, not queued', async () => {
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': reply(200, { results: [] }),
+      [`/transfers/${T1}`]: reply(200, incoming),
+      [`/transfers/${T1}/receive`]: reply(500, { code: 'INTERNAL' }),
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    expect(posts(mock, `/transfers/${T1}/receive`)).toHaveLength(1);
+    expect(await listMine('u')).toHaveLength(0);
   });
 
   it('online: a receive refused because the session became another user’s is not replayed and not queued (Ruling F-2)', async () => {

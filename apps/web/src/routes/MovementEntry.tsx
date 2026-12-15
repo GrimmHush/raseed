@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
-import { ApiError } from '../api/client';
+import { ApiError, isGatewayError } from '../api/client';
 import {
   useApi,
   type AdjustmentBody,
@@ -524,7 +524,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
   /**
    * Runs the request, then marks the form saved; a refusal is shown against its field, or as a message. With
-   * `onNetwork`, a NETWORK failure is handed to it instead of being shown.
+   * `onNetwork`, a NETWORK failure is handed to it instead of being shown, and so is a gateway 502/503/504: a proxy
+   * answering for an API that is not there, before the indicator flips, is the same doubt (final review I3).
    */
   async function send(request: () => Promise<unknown>, onNetwork?: () => void): Promise<boolean> {
     setSaving(true);
@@ -532,7 +533,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       await request();
       return true;
     } catch (failure) {
-      if (onNetwork && isNetworkFailure(failure)) {
+      if (onNetwork && (isNetworkFailure(failure) || isGatewayError(failure))) {
         onNetwork();
         return false;
       }
