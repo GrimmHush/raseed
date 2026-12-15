@@ -1,0 +1,76 @@
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { buildTenantFixture } from './helpers/tenancy-fixtures';
+
+/**
+ * M16 Task 12 (audit-17 B2): valuation:recompute. The CLI is spawned as the operator runs it (tsx, the test database's
+ * URLs). `ctx.owner` (the superuser) corrupts and checks, outside RLS.
+ */
+describe('valuation:recompute CLI (M16 Task 12)', () => {
+  let ctx: TestApp;
+  const apiRoot = join(__dirname, '..');
+  const runCli = (args: string[]) =>
+    spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/valuation-recompute.ts', ...args], { cwd: apiRoot, env: process.env, encoding: 'utf8', timeout: 120_000 });
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+  });
+  afterAll(() => ctx.close());
+  beforeEach(() => resetDb(ctx));
+
+  const balances = (companyId: string) =>
+    ctx.owner.itemBalance.findMany({ where: { companyId }, orderBy: [{ projectId: 'asc' }, { itemId: 'asc' }], select: { projectId: true, itemId: true, qty: true, avgCost: true, value: true } });
+
+  it('a dry run reports the drift and writes nothing; --execute restores the replay; a second run reports 0; another company is untouched', async () => {
+    const a = await buildTenantFixture(ctx.app, ctx, 'vr-a');
+    const b = await buildTenantFixture(ctx.app, ctx, 'vr-b');
+    const healthyA = await balances(a.companyId);
+    const healthyB = await balances(b.companyId);
+    expect(healthyA.length).toBeGreaterThanOrEqual(2);
+    const p2 = healthyA[0]!;
+
+    // Corrupt a ledger in each company, and delete another row of A (a ledger with movements and no balance row).
+    const victim = healthyA[1]!;
+    await ctx.owner.itemBalance.update({ where: { projectId_itemId: { projectId: p2.projectId, itemId: p2.itemId } }, data: { qty: '7', value: '1.00', avgCost: '0.1429' } });
+    await ctx.owner.itemBalance.delete({ where: { projectId_itemId: { projectId: victim.projectId, itemId: victim.itemId } } });
+    await ctx.owner.itemBalance.updateMany({ where: { companyId: b.companyId }, data: { qty: '999' } });
+    const corruptA = await balances(a.companyId);
+    const corruptB = await balances(b.companyId);
+
+    const dry = runCli(['--company', a.companyId]);
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toContain(`drift item ${p2.itemId} project ${p2.projectId}`);
+    expect(dry.stdout).toContain('stored   qty 7  value 1  avg 0.1429');
+    expect(dry.stdout).toContain(`replayed qty ${p2.qty}  value ${p2.value}  avg ${p2.avgCost}`);
+    expect(dry.stdout).toContain('stored   qty none');
+    expect(dry.stdout).toContain('2 ledger(s) drifted. DRY RUN: nothing was changed.');
+    expect(await balances(a.companyId)).toEqual(corruptA);
+
+    const run = runCli(['--company', a.companyId, '--execute']);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('recomputed 2 ledger(s) of 2 drifted');
+    expect(await balances(a.companyId)).toEqual(healthyA);
+    expect(await balances(b.companyId)).toEqual(corruptB);
+
+    const again = runCli(['--company', a.companyId, '--execute']);
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain('recomputed 0 ledger(s) of 0 drifted');
+    const dryAgain = runCli(['--company', a.companyId]);
+    expect(dryAgain.stdout).toContain('0 ledger(s) drifted');
+
+    // --item narrows the run to that item; B still holds its corruption until its own run.
+    const scoped = runCli(['--company', b.companyId, '--item', healthyB[0]!.itemId, '--execute']);
+    expect(scoped.status).toBe(0);
+    expect(await balances(b.companyId)).toEqual(healthyB);
+  });
+
+  it('refuses an unknown company, an unknown item and malformed arguments', async () => {
+    const a = await buildTenantFixture(ctx.app, ctx, 'vr-c');
+    const none = '00000000-0000-4000-8000-000000000000';
+    expect(runCli(['--company', none])).toMatchObject({ status: 1, stderr: expect.stringContaining('no company') });
+    expect(runCli(['--company', a.companyId, '--item', none])).toMatchObject({ status: 1, stderr: expect.stringContaining('no item') });
+    expect(runCli(['--company', 'x'])).toMatchObject({ status: 1, stderr: expect.stringContaining('uuid') });
+    expect(runCli([])).toMatchObject({ status: 1, stderr: expect.stringContaining('usage:') });
+  });
+});
