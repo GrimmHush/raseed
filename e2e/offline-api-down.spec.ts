@@ -162,8 +162,8 @@ test.describe('offline mode when the API is down and the browser online, in Engl
       });
       // The browser itself still says online: this is not context.setOffline.
       expect(await page.evaluate(() => navigator.onLine)).toBe(true);
-      // Choosing the item reads its balance from the API; that 502 is what starts the pings (nothing is submitted yet,
-      // so which screen request comes first cannot decide whether the receipt is posted or queued).
+      // The entry screen's own requests while the item is chosen answer 502, and that starts the pings. The receipt is
+      // submitted only once the app is offline, so which request comes first cannot decide whether it is posted or queued.
       await fillReceipt(page, '7');
       // Two failed pings PING_CONFIRM_MS (3 s) apart, each with up to PING_TIMEOUT_MS (4 s): well inside 15 s.
       await expect(page.getByTestId('sync-status')).toHaveText(enOffline.indicator.offline, { timeout: 15_000 });
