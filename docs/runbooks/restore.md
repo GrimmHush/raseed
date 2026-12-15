@@ -330,9 +330,55 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
 A drill proves the procedure and the timing. Run one before the pilot goes live and then every quarter.
 Columns: date, the backup used, wall-clock duration, the checks that passed, who ran it.
 
+**Running the quarterly drill (M16 Task 14, audit-17 B1).**
+
+1. Fetch and decrypt the newest object as in B1 to B3. Those steps stay manual: the age key is the owner's.
+2. Check out the commit that production runs, so the migrations match the dump. The drill compares the two sets and,
+   if they differ, refuses and names the differing migrations.
+3. Run the drill:
+
+   ```bash
+   mkdir -p out/drill
+   bash scripts/offsite-drill.sh out/backups/<YYYY-MM-DDTHH>.dump --keep out/drill
+   ```
+
+   It takes a file, never a URL, so it cannot reach production. It restores the dump with `restore.sh` into a
+   throwaway role-less `postgres:16`. On the same server it builds a reference database with
+   `prisma migrate deploy` as `raseed_owner`, then diffs the two with `schema_snapshot`
+   (`scripts/lib/pg-compare.sh`). The diff covers:
+   - relation owners and the RLS enabled and forced flags;
+   - table, column, function, schema and default ACLs;
+   - columns, constraints and indexes;
+   - policy bodies (USING and WITH CHECK, roles, command);
+   - triggers and functions (`pg_get_functiondef`);
+   - enums.
+
+   It also checks FORCE RLS, the app roles and `raseed_backup`. Any difference fails the drill and is printed, with
+   `-` for the reference and `+` for the restored copy. It ends with the duration and a ready drill-log row.
+4. **Manual, on the kept copy.** `--keep` leaves the container running after a pass and writes
+   `out/drill/offsite-drill.env`, which holds the superuser URL and the four role URLs of the restored copy. Use that
+   file in the next two steps.
+   - **Sign-in on a scratch API.** Run the API image (built as `staging-smoke.sh` does) with the four URLs from the
+     file, `NODE_ENV=development`, `EMAIL_PROVIDER=fake`, no payment provider and throwaway JWT secrets. Check
+     `GET /api/health/ready`, then sign in as the synthetic user. Pass the credentials from
+     `out/synthetic/credentials.txt` through the environment, never as arguments. Then make one tenant read:
+     `GET /api/me` and the item list. The sign-in bumps `sessionVersion` in the scratch copy only, and no email
+     leaves.
+   - **Extraction (checklist line 5).** Run `bash scripts/extract-tenant.sh "<SUPERUSER_URL>" <synthetic companyId>
+     out/drill/extract`. Check that `companies.csv` holds exactly one row.
+5. Clean up: `docker rm -f <DRILL_CONTAINER>`, then `rm -r out/drill`, then delete the plaintext dump (B8). Write the
+   row below.
+
+`scripts/ops-job-test.sh` step 4b runs the drill on its own encrypted dump. It also plants three changes in copies of
+the restored database and checks that the drill rejects each one:
+- a policy's USING body;
+- a revoked column grant;
+- a missing migration row.
+
 | Date | Backup used | Duration | Checks | By |
 |---|---|---|---|---|
 | 2026-12-11 | local: `raseed_test` dumped by `backup.sh` (restore A on the same cluster, B into a role-less container) | 31 s (whole drill, both copies) | row counts equal for all public tables; FORCE RLS flags, policies and grants identical; four app roles non-superuser and NOBYPASSRLS; `raseed_backup` is BYPASSRLS, SELECT only; `raseed_app` logs in | M9 Task 7 (agent) |
 | 2026-12-11 | local: ops image, `raseed_test` encrypted by `docker/ops/backup.sh` to a throwaway age key and a local object store stub, decrypted and restored with the real `restore.sh` | 54 s (whole test) | `scripts/ops-job-test.sh`: daily and 1st-of-month monthly objects, no plaintext, decrypt + restore into a role-less server, counts and RLS/grants identical, failure paths, extraction, synthetic check | M9 Task 7 (agent) |
 | 2026-12-11 | REAL offsite: `daily/2026-12-11.dump.age` (329 KB) from R2, written by the `backup` cron service's first run; fetched with rclone, decrypted with the owner's age key, restored with `restore.sh` into a fresh role-less `postgres:16` | about 2 min (not timed precisely) | all 28 public tables restored; counts equal to production for 27, `audit_logs` 85 vs 86 (one synthetic-check login after the backup); `raseed_backup` reads every restored table. NOT checked this time: RLS flags/policies diff and a sign-in on a scratch API | agent, owner's go |
-| (owed) | a real offsite backup, with the RLS/policy diff and a sign-in on a scratch API | | | next quarterly drill |
+| 2026-12-15 | local: ops image, `raseed_test` encrypted by `docker/ops/backup.sh`, decrypted, then `offsite-drill.sh` (203022 bytes) | 24 s (drill; restore 10 s) | `scripts/ops-job-test.sh` step 4b: schema equal to a `migrate deploy` reference (43 migrations, 1272 lines: RLS flags, ACLs, 57 column grants, 40 policy bodies, 8 triggers, 6 functions); FORCE RLS on 28 tables; planted policy body, revoked column grant and missing migration each refused | M16 Task 14 (agent) |
+| (owed) | a real offsite backup through `scripts/offsite-drill.sh` (the RLS/policy diff is now scripted), plus the manual sign-in on a scratch API and the extraction | | | next quarterly drill (due 2027-03-11) |
