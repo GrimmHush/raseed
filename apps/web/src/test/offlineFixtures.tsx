@@ -65,4 +65,26 @@ export async function seedSnapshot(role: string): Promise<void> {
 /** A refresh that cannot reach the server. */
 export const unreachable = () => Promise.reject(new TypeError('Failed to fetch'));
 
+/**
+ * Final review I3: a proxy (Caddy, Railway) answering 502/503/504 for an API that is not there, before the offline
+ * indicator has flipped. With no `body` the answer is an HTML error page (not JSON); with one, it is the proxy's own
+ * JSON, whose `code` is not the API's.
+ */
+export const gatewayDown = (status: 502 | 503 | 504, body?: unknown) => () => ({
+  ok: false,
+  status,
+  json: async () => {
+    if (body === undefined) throw new SyntaxError('Unexpected token < in JSON');
+    return body;
+  },
+  headers: new Headers(),
+});
+
+/** The three gateway answers each write path must queue on: an HTML page, and JSON with a code that is not the API's. */
+export const GATEWAY_CASES = [
+  ['502 with an HTML page', gatewayDown(502)],
+  ['503 with JSON carrying the proxy’s own code', gatewayDown(503, { code: 'APPLICATION_NOT_FOUND', message: 'Application not found' })],
+  ['504 with JSON carrying no code', gatewayDown(504, { status: 'error' })],
+] as const;
+
 export const localDate = (offsetDays = 0) => addDays(dayInZone(new Date(), COMPANY_ZONE), offsetDays);

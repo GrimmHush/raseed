@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
-import { ApiError } from '../api/client';
+import { ApiError, isGatewayError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { newId } from '../auth/deviceId';
@@ -296,7 +296,9 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
       commandId.current = null;
       onReceived(next);
     } catch (error) {
-      if (offlineCtx && isNetworkFailure(error)) {
+      // A gateway 502/503/504 before the indicator flips is the same doubt as NETWORK: the receipt may have landed, and
+      // the id it carried answers it DUPLICATE at sync (final review I3).
+      if (offlineCtx && (isNetworkFailure(error) || isGatewayError(error))) {
         try {
           await queue();
           return;

@@ -1,6 +1,7 @@
 import { request, type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import enAuth from '../apps/web/src/locales/en/auth.json' with { type: 'json' };
+import enErrors from '../apps/web/src/locales/en/errors.json' with { type: 'json' };
 import enMovements from '../apps/web/src/locales/en/movements.json' with { type: 'json' };
 import enOffline from '../apps/web/src/locales/en/offline.json' with { type: 'json' };
 import { settleTemporaryPassword } from './temporary-password.ts';
@@ -16,7 +17,9 @@ import { settleTemporaryPassword } from './temporary-password.ts';
 // and it only controls a page after a reload, which this test never makes, so nothing it would do is lost.
 //
 // The ledger, item OUT-50 in SITE OUTAGE: seeded receipt 20 @ 10; the storekeeper's online receipt 5 (the negative
-// control: no route, no offline mode); her receipt 7 queued during the outage and synced after it = 32.
+// control: no route, no offline mode); her receipt 3, whose POST landed but whose answer the proxy turned into a 502
+// before the indicator flipped (final review I3: queued under the id it carried, answered DUPLICATE at sync, recorded
+// once); her receipt 7 queued during the outage and synced after it = 35.
 
 const API = 'http://localhost:3000';
 const PASSWORD = 'correct horse battery';
@@ -120,6 +123,11 @@ const referenceRows = (page: Page) => page.evaluate(() => new Promise<number>((r
 const isReceiptPost = (r: { url(): string; request(): { method(): string } }) =>
   /\/api\/movements\/receipt$/.test(r.url()) && r.request().method() === 'POST';
 
+const isSyncPost = (r: { url(): string; request(): { method(): string }; status(): number }) =>
+  r.url().endsWith('/api/sync/commands') && r.request().method() === 'POST' && r.status() === 200;
+
+const BAD_GATEWAY = { status: 502, contentType: 'text/html', body: '<h1>502 Bad Gateway</h1>' };
+
 test.describe('offline mode when the API is down and the browser online, in English', () => {
   test.use({
     serviceWorkers: 'block',
@@ -154,6 +162,42 @@ test.describe('offline mode when the API is down and the browser online, in Engl
       await page.getByRole('button', { name: enMovements.entry.confirm.recordAnother, exact: true }).click();
     });
 
+    await test.step('I3: a 502 before the indicator flips queues the receipt, shows no error, and it syncs once', async () => {
+      // The proxy loses the answer to a POST the API did record: the request goes through, the browser gets a 502.
+      // Only this POST and the sync POST are answered 502; the liveness ping still answers, so the app stays online.
+      let landed = 0;
+      await page.route('**/api/movements/receipt', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        const real = await route.fetch();
+        if (real.status() === 201) landed += 1;
+        return route.fulfill(BAD_GATEWAY);
+      });
+      // Held until the gateway is back, so the sync below is the one after it.
+      await page.route('**/api/sync/commands', (route) => (route.request().method() === 'POST' ? route.fulfill(BAD_GATEWAY) : route.continue()));
+      await fillReceipt(page, '3');
+      await expect(page.getByTestId('sync-status')).toHaveText(enOffline.indicator.online);
+      await page.getByRole('button', { name: enMovements.entry.submit, exact: true }).click();
+
+      await expect(page.getByText(enOffline.queued.saved)).toBeVisible();
+      await expect(page.getByText(enErrors.INTERNAL)).toHaveCount(0);
+      await expect(page.getByTestId('sync-pending')).toHaveText(interpolate(enOffline.indicator.waiting_one, { count: '1' }));
+      expect(landed).toBe(1);
+      // Inside the window: the indicator never flipped.
+      await expect(page.getByTestId('sync-status')).toHaveText(enOffline.indicator.online);
+
+      // The gateway is back: the sync engine's backoff retry (30 s) sends the queued receipt under the id its POST
+      // carried, and the server answers DUPLICATE: it already holds that receipt.
+      const synced = page.waitForResponse(isSyncPost, { timeout: 90_000 });
+      await page.unroute('**/api/movements/receipt');
+      await page.unroute('**/api/sync/commands');
+      const response = await synced;
+      const body = (await response.json()) as { results: { status: string }[] };
+      expect(body.results.map((r) => r.status)).toEqual(['DUPLICATE']);
+      expect((response.request().postDataJSON() as { commands: { payload: { qty?: string } }[] }).commands[0]!.payload.qty).toBe('3');
+      await expect(page.getByTestId('sync-pending')).toHaveCount(0);
+      await expect(page.getByTestId('sync-issues')).toHaveCount(0);
+    });
+
     await test.step('the API goes down behind its proxy: the next requests answer 502 and the pings put the app offline', async () => {
       const gateway: string[] = [];
       await page.route('**/api/**', (route) => {
@@ -183,10 +227,7 @@ test.describe('offline mode when the API is down and the browser online, in Engl
     });
 
     await test.step('the API comes back: with no action from her, the app reconnects and the outbox syncs', async () => {
-      const synced = page.waitForResponse(
-        (r) => r.url().endsWith('/api/sync/commands') && r.request().method() === 'POST' && r.status() === 200,
-        { timeout: 90_000 },
-      );
+      const synced = page.waitForResponse(isSyncPost, { timeout: 90_000 });
       await page.unroute('**/api/**');
       const response = await synced;
       const body = (await response.json()) as { results: { status: string }[] };
@@ -198,7 +239,7 @@ test.describe('offline mode when the API is down and the browser online, in Engl
       await expect(page.getByTestId('sync-issues')).toHaveCount(0);
     });
 
-    await test.step('the server holds both receipts: 20 + 5 + 7', async () => {
+    await test.step('the server holds each receipt once: 20 + 5 + 3 + 7', async () => {
       // As the stores manager: a login as the storekeeper would end her browser session.
       const api = await request.newContext({ baseURL: API });
       try {
@@ -207,7 +248,15 @@ test.describe('offline mode when the API is down and the browser online, in Engl
           await api.get(`/stock/balance?itemId=${seeded.itemId}&projectId=${seeded.projectId}`, { headers: auth }),
           200,
         );
-        expect(balance.qty).toBe('32');
+        expect(balance.qty).toBe('35');
+        // I3: the receipt of 3 was recorded once, by its POST; the replay at sync was answered DUPLICATE.
+        const card = await json<{ rows: { qty: string; direction: string }[]; nextCursor: string | null }>(
+          await api.get(`/items/${seeded.itemId}/card?projectId=${seeded.projectId}`, { headers: auth }),
+          200,
+        );
+        expect(card.nextCursor).toBeNull();
+        expect(card.rows.filter((r) => Number(r.qty) === 3)).toHaveLength(1);
+        expect(card.rows.map((r) => Number(r.qty)).sort((a, b) => a - b)).toEqual([3, 5, 7, 20]);
       } finally {
         await api.dispose();
       }
