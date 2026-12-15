@@ -20,8 +20,8 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
 
 ## 1. Who the parties are
 
-- The provider: Raseed Stock, operated by the owner; not a registered company (owner, 2026-12-15). Registered address and
-  registration number: none yet. **[counsel]**: whether to register a company before
+- The provider: the owner as an individual, trading under the product name Raseed Stock (Raseed Stock is the product, not a
+  company; owner, 2026-12-15). No registered business, address or registration number yet. **[counsel]**: whether to register a company before
   publishing terms (an unregistered trader carries the liability personally).
 - The customer: the company that signs up (the tenant). One person signs it up and becomes its first MANAGEMENT user
   (the signup owner); they must give an email address (D-094).
