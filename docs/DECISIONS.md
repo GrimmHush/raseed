@@ -7,6 +7,425 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-145 — Where M16 meets checklists 15 to 18 differently from their wording, on purpose (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (rulings M16-p and M16-q; the rest are the M16 audits' recommendations, adopted by the controller
+without an owner answer, and listed in the M16 close-out for the owner to reverse). Written in Task 19, docs only.
+
+**Context.** As in M15 (D-132), checklists 15 to 18 ask for some things Raseed does another way. Each item below keeps
+the line's wording in its checklist, ticked "Amended" (or left open where the owner must still answer) with this entry
+cited under it.
+
+**Decision.**
+- **No VAT wording anywhere yet (M16-q).** Neither the landing pricing, Billing nor the invoice PDF says whether prices
+  include VAT. That waits for the owner's VAT and eTIMS answer (Q8); checklist 15's VAT-display line stays **[owner]**.
+- **English governs the legal texts (M16-q).** The counsel drafts in `docs/legal/drafts/` state it as a draft position
+  for counsel; the Arabic translation comes after the English text is approved (D-029).
+- **Outbound timeouts, with retries only where a retry is safe (checklist 16).** Every outbound call has a timeout
+  (Paystack and Resend 10 s, HIBP 3 s, the ops scripts' `curl --max-time`). A charge is never retried automatically,
+  because the M-Pesa prompt may already be on the phone: the invoice is held 180 s (`PAYMENT_HOLD_MS`) and the user
+  retries. Billing emails retry once on 429/5xx; auth emails are not retried (the user asks again). There is no SMS
+  provider.
+- **A fallback, not a circuit breaker, when Paystack is down (checklist 16).** Entitlements come from the
+  subscription's dates, so no request outside billing calls Paystack and site work goes on. Paystack retries its
+  webhooks, the verify poll retries, the daily reconciliation (D-124) catches a paid-but-unapplied payment, and the
+  platform admin can record a bank payment (`docs/runbooks/payment-outage.md`). At tens of tenants a breaker adds
+  state for a 10 s wait per checkout.
+- **"Job queue depth" does not apply, and a device's sync backlog is per device (checklist 16).** Scheduled work is a
+  route the cron calls (D-122), so there is no queue. A device's outbox is in its own IndexedDB; the server sees only
+  the commands it receives, which the `sync batch` log line counts (D-139). The backlog shows per user on `/sync`.
+- **Request validation is proven statically, not with a 422 per route (checklist 18).**
+  `apps/api/test/validation-coverage.e2e-spec.ts` proves every route argument has a zod pipe. The 401, wrong-role,
+  wrong-tenant and wrong-project answers are generated per route (`test/role-matrix.e2e-spec.ts`,
+  `test/tenancy-generated.e2e-spec.ts`).
+- **Voids are not reversible (checklist 17).** The line "recover via ledger (voids are reversible)" contradicts D-020
+  and D-120: an un-void is refused for every role, a superuser included. A mass void is recovered by re-entering the
+  voided movements (`docs/runbooks/mass-void.md`, D-141); a bad import by its undo (D-121).
+- **"Extraction tested on staging" means on a restored real offsite backup (checklist 17).** There is no staging
+  environment (retired 2026-12-10). `scripts/offsite-drill.sh --keep` leaves the restored copy running for the
+  extraction step at the next quarterly drill (D-141).
+- **Kill the database in staging (checklist 16).** Proven in two halves: the readiness 503 in
+  `apps/api/test/health.e2e-spec.ts`, and the alert path with a throwaway Better Stack monitor on 2026-12-11. The line
+  stays open for the owner to accept the two halves or defer it until a staging environment exists.
+- **Serial e2e, visual regression, the mobile project and k6:** D-142.
+
+**Consequences.**
+- Checklists 15 to 18 cite this entry under each line it covers.
+- The owner may reverse any audit-recommendation item above. Each one is a contained build: a VAT line, an auth-email
+  retry, a breaker, a 422 sweep, or a staging environment.
+
+## D-144 — The `plans` price columns leave the model (expand half); two corrections to earlier wording (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (ruling M16-a). Built in Task 1 (migration `20261215180000_m16_carryover`). **Corrects D-132**
+(the `reversedById` index) and the m14 migration's grant comment; neither earlier text is edited.
+
+**Context.** D-117 moved prices to `plan_prices` and kept the eight `plans` price columns for the M13 container that
+production still runs. Prisma selects every column of a model, so a container whose schema lists a column breaks when
+the column is dropped.
+
+**Decision.**
+- **Expand now, contract later.** The migration makes the eight `plans` price columns nullable with no default, and
+  `model Plan` no longer lists them. The seed and every reader use `plan_prices` only. The `DROP COLUMN` ships in a
+  release after an M16+ container is live (M17).
+- **Until then `prisma migrate diff` reports eight expected `DROP COLUMN`s on `plans`.** It is the contract half
+  waiting for M17. Never run `migrate dev` to "fix" it (`docs/AGENT-HANDOVER.md` §4).
+- **Correction to D-132 and `docs/M15-CLOSEOUT.md` ("M16").** They name an index on `movements.reversedById`. There is
+  no such column: `reversedById` is on `import_jobs` (migration `20261215140100_m15_import_job_tags`). Task 1 indexed
+  `import_jobs("companyId", "reversedById")` (`import_jobs_companyId_reversedById_idx`). The FK
+  `import_jobs."createdById"` has no index either; it is deferred to M17 (see `docs/raseed-checklists/00-AUDIT.md`).
+- **Correction to the m14 migration comment.** `apps/api/prisma/migrations/20261214100000_m14_last_sign_in/migration.sql` says `raseed_auth`
+  holds "SELECT only on users". In fact `raseed_auth` has table-level SELECT and INSERT on `users`
+  (`20261107054430_m0_rls`, `GRANT SELECT, INSERT, UPDATE`), and only UPDATE was revoked
+  (`20261107170000_m0_auth_revoke_update`). That INSERT grant is what lets signup write the acceptance columns
+  (D-134). Applied migrations are never edited, so the comment stays and this entry corrects it.
+
+**Consequences.**
+- The M17 release that drops the columns must follow the M16 release, never ship with it.
+- A one-off script that reads `plans` prices by raw SQL gets NULL for rows the seed created after M16.
+
+## D-143 — An old UNAPPLIED payment can be marked resolved; ledger suspects past the re-check cap are unconfirmed (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (M15 rulings 36 and FR-M4, carried to M16). Built in Task 2 (`7ac5d86`, `983a1ca`). **Amends
+D-124** (an UNAPPLIED payment "until refunded or applied by hand"; the resolve action as an "M16 follow-up") **and
+D-122** (suspect items past the cap "reported from the scan without a re-check").
+
+**Context.** D-124 counts an UNAPPLIED payment only for its first 48 h, and nothing could mark one as handled. D-122
+reported suspects past the 50-item re-check from the unlocked scan, so a passing write could raise a false finding.
+
+**Decision.**
+- **Resolve.** `POST /platform/payments/:id/resolve` (`PlatformController.resolvePayment`) takes a note of 1 to 500
+  characters. It writes no tenant row: the marker is a `PAYMENT_UNAPPLIED_RESOLVED` row in `platform_audit_logs`
+  (`{ paymentId, invoiceId, note }`). It is written under `pg_advisory_xact_lock(4047, hashtext(paymentId))`
+  (`RESOLVE_LOCK_CLASS`), so of two resolves one gets 200 and the other 409 `PAYMENT_ALREADY_RESOLVED` (a new
+  append-only error code).
+- **Readers.** The console shows "Resolved <day>" and the note. The Paystack reconciliation skips a resolved payment
+  for findings but keeps it among the unapplied ids, so a resolved payment that Paystack reversed still reads
+  "refunded".
+- **The marker commits on its own connection.** It is written through the platform role while the tenant
+  transaction (reads only, plus the lock) is still open, so it commits before that transaction ends. If the tenant
+  transaction then failed, the marker would stand for a payment nobody wrote to. That is harmless: the resolve
+  changes no tenant row (`docs/THREAT-MODEL.md` §3).
+- **Unconfirmed past the cap (FR-M4).** Suspect items past `RECHECK_ITEM_CAP` (50) are no longer findings. One line,
+  `reconcile unconfirmed company=… items=N: suspect items past the re-check cap of 50; …`, counts them, and a later run
+  re-checks them. The first 50 suspects are still re-checked under lock, so a wide real drift is still reported.
+
+**Consequences.**
+- The reconciliation heartbeat stays green for a payment the operator has handled.
+- A drift across more than 50 items surfaces through its first 50; the rest wait for later runs.
+
+## D-142 — Testing policy: coverage reported, not gated; what is deferred; e2e serial by design; a bug fix brings its failing test (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (rulings M16-o and M16-p). Built in Task 17 (`b0470cb`); the PR template is from Task 19.
+
+**Context.** Checklist 18 asks for 90% coverage on domain modules, parallel isolated tests, visual regression, a
+mobile browser run and a k6 or Artillery load tool. CI time on GitHub Actions is limited, and the UI still changes
+weekly.
+
+**Decision.**
+- **Coverage is report-only (M16-o).**
+  - `apps/api/jest.config.js` collects unit coverage over the domain paths, and `packages/shared/vitest.config.ts`
+    uses `@vitest/coverage-v8`.
+  - CI uploads the `coverage` artifact for 14 days. No threshold fails a build.
+  - First measurement (Task 17): API unit 50.4% of statements, shared 99.7%. The API's database logic is proven by the
+    e2e suite, which is not measured.
+  - A gate, at the measured level or 90% whichever is lower, is an M17 choice. UI code is never gated.
+- **Deferred to M17 (M16-p):** visual regression (`pnpm screens:capture` gives a manual before and after), a mobile
+  Playwright project, and k6. The in-spec runner `apps/api/test/perf/load.e2e-spec.ts` stays the load tool, as for
+  checklist 04.
+- **e2e is isolated by reset and serial by design (M16-p).**
+  - Every API e2e test starts from `resetDb` (TRUNCATE) on one database, with `maxWorkers: 1`.
+  - Playwright runs one worker (D-008 rate limits).
+  - Parallel runs need a database per worker, roles and grants per database, and the plan-row and `process.env`
+    mutations moved out. That waits until the e2e job nears its timeout.
+- **A bug fix names the test that fails without it.** `.github/pull_request_template.md` asks for the test and how it
+  was seen failing, and `docs/AGENT-HANDOVER.md` §4 states the rule. The same template reminds a migration author of
+  the `-- Rollback:` first line (D-141).
+- **The Playwright HTML report is kept on every run.** It is uploaded `if: always()` for 14 days, so a green release
+  run keeps one.
+
+**Consequences.** Checklist 18's 90% line stays open, as do visual regression, the mobile project and k6, each
+citing this entry. The parallel line is ticked "Amended".
+
+## D-141 — Bad migrations are fixed forward; every new migration says how; recovery tools for one tenant (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (rulings M16-m and M16-n). Built in Tasks 12 to 14 (`65ae506`, `984e2c8`, `501b087`, `e3344ab`,
+`030a82c`, `1f149be`, `f88ba1d`).
+
+**Context.** Checklist 17 asks for a tested rollback or a forward-fix plan for every migration, a mass-void recovery
+and a single-tenant merge. Prisma has no down migrations. `migrate deploy` applies a release's migrations one
+transaction each, so a failed third migration leaves the first two applied under the old API.
+
+**Decision.**
+- **Forward-fix only.** A bad migration is fixed by a new migration or by restoring the pre-deploy dump
+  (`docs/runbooks/rollback.md`). Every migration must run under the previous release's API (expand, then contract a
+  release later, as D-144 does).
+- **Every migration from `20261215180000` on starts with `-- Rollback: <text>`,** saying how it is undone or fixed
+  forward. `scripts/check-migration-headers.mjs` (`CUTOFF`) enforces it in `pnpm lint` (`lint:migrations`); its test is
+  `scripts/check-migration-headers.test.mjs`. Earlier migrations are exempt.
+- **The CI "upgrade with data" job is deferred** (Actions minutes).
+- **A mass void is recovered by re-entry, with no re-entry CLI** (`docs/runbooks/mass-void.md`). Voids are not
+  reversible (D-020, D-120, D-145).
+- **Single-tenant merge is a manual procedure (M16-n).** `docs/runbooks/restore.md` §C: a side database, a staging
+  schema created by a superuser, one owner transaction with `app.current_company_id` set, an owner-approved plan,
+  per-table conflict keys, and movements and edit requests interleaved. It was rehearsed on two scratch databases. A
+  `diff-tenant.sh` tool is deferred.
+- **`valuation:recompute`** (`apps/api/scripts/valuation-recompute.ts`) recomputes one company's item balances from
+  the ledger through `ValuationService`. It is a dry run by default, takes one item transaction at a time with a 300 s
+  timeout, and runs as the app role. Proof: `test/valuation-recompute-cli.e2e-spec.ts`. It is step 5 of
+  `docs/runbooks/replay-failure.md` and the last step of a merge.
+- **The offsite drill is a script.** `scripts/offsite-drill.sh` restores a decrypted dump into a throwaway
+  `postgres:16`. It refuses a dump whose migrations differ from the checkout, or a data-empty dump. It diffs the schema
+  against a `migrate deploy` reference with `scripts/lib/pg-compare.sh` `schema_snapshot`: column grants, policy
+  bodies, triggers and functions. `--keep` leaves the copy up for the scratch-API sign-in and the extraction. Proof:
+  `scripts/ops-job-test.sh` step 4b, with planted policy, grant and trigger changes. Fetching from R2 and decrypting
+  stay manual.
+
+**Consequences.**
+- A data-dependent migration bug is found at release, not in CI.
+- A merge is slow and supervised, and the owner approves each one in writing.
+
+## D-140 — Every 6-hourly backup keeps its own object; an optional database-size heartbeat (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (ruling M16-l). Built in Task 11 (`cb3b96b`). **Supersedes** the object-name wording of D-082
+("moves it to `daily/YYYY-MM-DD.dump.age`") and D-084 ("Each run overwrites that day's `daily/YYYY-MM-DD.dump.age`,
+so R2 keeps the last run of each day for 35 days").
+
+**Context.** The backup runs four times a day (D-084), but each run overwrote the day's object. Only the 18:30 UTC run
+of a past day survived, so "the state before this morning's mistake" usually meant yesterday evening's dump. Nothing
+alerted before the database volume filled.
+
+**Decision.**
+- **Hour-stamped keys.** `docker/ops/backup.sh` writes `daily/YYYY-MM-DDTHH.dump.age` (UTC). Every run survives, and
+  a re-run in the same hour replaces its object. The `daily/` prefix, and so the 35-day lifecycle rule, is unchanged.
+  `monthly/YYYY-MM.dump.age` is unchanged. Storage: about 140 objects of about 330 KB each.
+- **Database size.** When both `DB_SIZE_ALERT_MB` and `DB_SIZE_HEARTBEAT_URL` are set on `backup`, `check_db_size`
+  reads `pg_database_size` after the backup. Over the limit it pings that heartbeat's `/fail`; under it, a success
+  ping. Either variable unset means no check. The backup's own heartbeat and exit status are never affected. Proof:
+  `scripts/ops-job-test.sh` §3 (object names, same-hour replace, monthly) and §9 (size).
+
+**Consequences.**
+- `docs/runbooks/restore.md` B lists objects by hour.
+- **[owner]** Create the `db-size` Better Stack heartbeat and set both variables (`docs/runbooks/release-qa.md`).
+
+## D-139 — Metrics come from the logs; the SLOs and the monthly error-budget review (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (rulings M16-k and M16-q). The 99.5% availability target is **[owner] to confirm**. Built in
+Task 10 (`801e5a6`); `docs/SLO.md` is from Task 19.
+
+**Context.** Checklist 16 asks for per-endpoint rate, error rate and latency, business metrics, and SLOs with a
+monthly error-budget review. There is no metrics service. The request log already carries route, method, status and
+response time on every line.
+
+**Decision.**
+- **No `/metrics` endpoint and no paid service.** `scripts/perf/log-latency-report.mjs` reads exported Railway JSON
+  logs (or standard input) and prints count, req/min, 4xx %, 5xx % and nearest-rank p50/p95/p99 per `METHOD route`.
+  Its one option is `--min-count N`. Tests: `scripts/perf/log-latency-report.test.mjs` (`pnpm perf:logs:test`, in CI).
+- **One `sync batch` info line per `POST /sync/commands` batch** (`SyncService.run`): applied, rejected and duplicate
+  counts with the company and user ids, no payloads. Business-metric SQL and log greps:
+  `docs/runbooks/business-metrics.md`.
+- **SLOs** (`docs/SLO.md`):
+  - availability 99.5% a month, from the Better Stack "API ready" monitor (**[owner] to confirm**, M16-q);
+  - movement save p95 < 500 ms and item card p95 < 2 s, from the spec (`HANDOVER.md`);
+  - a monthly error-budget review using the report above.
+
+**Consequences.**
+- The report covers only as far back as Railway's log retention (no drain yet, an owner choice).
+- The budget line in checklist 16 is ticked after the first review, not before.
+
+## D-138 — Graceful shutdown: one handler, the pools close after the HTTP server drains (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (ruling M16-j). Built in Task 9 (`c6ee697`, `9f0a327`). **Supersedes D-109's wording** "On
+shutdown `AuthService.onModuleDestroy` waits for them, at most 3 s". The 3 s drain (`SHUTDOWN_DRAIN_MS`) is kept; it
+now runs from `AuthService.drain`, called by `AppShutdown`.
+
+**Context.** Nest 10 calls the destroy hooks before the HTTP server closes. The Prisma pools and Chromium therefore
+closed while a request could still be in flight: a movement save mid-transaction, a PDF, or a job call. Sentry was
+never flushed on SIGTERM.
+
+**Decision.**
+- **One provider sequences the close.** `AppShutdown` (`apps/api/src/app-shutdown.ts`, `onApplicationShutdown`, which
+  runs after the HTTP server has drained) calls `auth.drain()` then `prisma.close()`, with the PDF pool closing in
+  parallel.
+- **Our own signal handler.** `main.ts` registers `process.once('SIGTERM' | 'SIGINT')` → `gracefulShutdown`, instead
+  of `enableShutdownHooks`. Nest's handler re-raises the signal straight after the hooks, so nothing could run after
+  it. The handler:
+  - arms an unref'd 25 s deadline (`SHUTDOWN_TIMEOUT_MS`), which exits 1;
+  - runs `app.close()`;
+  - flushes Sentry (`closeSentry`, `Sentry.close(2000)`);
+  - exits 0.
+  A second signal is ignored.
+- **Railway's draining window is an owner setting.** Config-as-code is retired, so `apps/api/railway.json` is not
+  changed. The owner sets `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api`. Task 9 read Railway's docs as giving a
+  default of 0 s; without the variable the old container is killed without the drain, and this work is inert.
+- **A job call cut by a deploy is safe.** Each company runs in its own transaction (`JobsController`), so a cut
+  company rolls back. Billing notices are reserved by a unique key before they are sent. The cron calls again six
+  hours later and the reconcile heartbeat `/fail`s meanwhile (`docs/DEPLOY-RAILWAY.md`).
+- **Proof.** `apps/api/test/shutdown.e2e-spec.ts` (shown RED under the old hook order) and
+  `apps/api/src/app-shutdown.test.ts`.
+
+**Consequences.**
+- A request longer than the draining window can still be cut.
+- A PDF render (20 s) plus the drain (3 s) plus the Sentry flush (2 s) can outlive the 25 s deadline; the process
+  then exits 1, by design.
+
+## D-137 — Personal data in logs and error reports: the remaining leftovers (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (ruling M16-i). Built in Task 7 (`e796c01`).
+
+**Context.** The request log is a whitelist and Sentry is scrubbed (D-078, D-079). Audit-15 found three leftovers: a
+failed email send logged the provider's raw message, which can quote the recipient; the request log keeps the raw
+user-agent; and API Sentry kept the `user-agent` header.
+
+**Decision.**
+- **A failed email send logs the error class only.** This applies to `AuthService.deliver` and to the billing notice
+  whose every recipient failed. Tests in `auth.service.test.ts`: "a provider error that quotes the recipient leaves no
+  address in the log".
+- **The request log keeps the raw user-agent.** It is useful for debugging, and `docs/privacy/data-inventory.md`
+  states it.
+- **API Sentry keeps only the `x-request-id` header** (`sentry-scrub.ts` `KEPT_HEADERS`; test "drops the body,
+  cookies, query string and every header but x-request-id").
+
+**Consequences.**
+- API Sentry events carry less browser detail.
+- A sample of production logs is still to be read for leakage (checklist 15, **[owner]**).
+
+## D-136 — Erasing one user is anonymisation; a manager corrects another user's email or phone (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (owner ruling O4, 2026-12-15; ruling M16-h). Built in Tasks 4 and 5 (`1f700ae`, `c78aafa`,
+`778d6b5`, `4ddbdb7`, `1df912c`).
+
+**Context.** Movements, transfers, edit requests, imports, asset assignments, payments and sync commands refer to users
+with NO ACTION keys, so a user row cannot be deleted without breaking the ledger. A wrong email or phone had no fix
+except SQL.
+
+**Decision.**
+- **Requests come through the tenant's managers; Raseed assists** (`docs/runbooks/privacy-requests.md`).
+- **`privacy:user-export <email|userId>`** streams an allowlisted JSON export to stdout. It writes nothing on the
+  container's disk (M16-c).
+- **`privacy:anonymise-user <userId> [--execute] [--company-deleted-next]`** is a dry run by default. With
+  `--execute` it runs one owner transaction with `app.current_company_id` set:
+  - the name becomes `Former user #n`;
+  - email, phone and the last sign-in fields become NULL;
+  - the user is deactivated, with a random password hash and the session version bumped;
+  - `user_mfa` and the link tokens are deleted;
+  - one `USER_ANONYMISED` audit row is written.
+  It refuses the signup owner and a company's last active manager. Audit rows and movements keep the id and render as
+  the placeholder.
+- **MANAGEMENT corrects ANOTHER user's email or phone** (`PATCH /users/:id`, M16-h).
+  - The change clears `emailVerifiedAt`, spends every open link, and sends a fresh verification link to the new
+    address and a notice to the old one, both after the commit.
+  - It is audited as `USER_UPDATED` with the field names only (`contactChanged`).
+  - Collisions and throwaway domains are refused with the existing `EMAIL_TAKEN`, `PHONE_TAKEN` and
+    `DISPOSABLE_EMAIL`.
+  - `companies.signupEmailKey` is never updated (D-095).
+- **Proof.** `apps/api/test/privacy-cli.e2e-spec.ts` and `apps/api/test/users.e2e-spec.ts` "contact correction (M16
+  Task 5)". Controls: `docs/THREAT-MODEL.md` §11.
+
+**Consequences.**
+- Earlier audit rows keep the names and addresses they recorded. Rewriting them waits for counsel.
+- The signup owner's normalised address stays in `companies.signupEmailKey` until the company is deleted.
+
+## D-135 — The pilot workbook's people's names are pseudonymised in HEAD only (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (owner ruling O3, 2026-12-15). Built in Task 18 (`87abc33`).
+
+**Context.** The committed pilot workbook `docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` held real first
+names in the Supervisor column of `Consolidated_Transactions_Log`, and three e2e specs read it.
+
+**Decision.**
+- Fake names replace the real ones in the current file. Every other cell is unchanged, so the pilot tests and their
+  counts hold.
+- History is not rewritten: the repository is private.
+- The customer's original is kept, git-ignored, in `out/pilot-original/` on the workstation that made the change. A
+  real re-load uses it (`docs/DEPLOY-RAILWAY.md`, the pilot load section).
+- `seed:demo` and `seed:large` (`apps/api/scripts/seed-guard.ts`) refuse any database that is not local
+  (`raseed_test` or `raseed_dev` on localhost).
+
+**Consequences.** The real names stay reachable in git history and in `out/pilot-original/`.
+
+## D-134 — Terms and Privacy acceptance is recorded at signup, switched off until counsel publishes (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (owner ruling O2, 2026-12-15; ruling M16-g). Built in Task 6 (`ff37c9c`, `9496fb9`; migration
+`20261215190000_m16_legal_acceptance`).
+
+**Context.** The checklist wants the accepted version and time recorded at signup. No counsel-reviewed text exists yet:
+`docs/legal/drafts/` holds English drafts for counsel, not published.
+
+**Decision.**
+- `users.termsVersion`, `termsAcceptedAt` and `privacyVersion` (nullable, no backfill).
+- `LEGAL_VERSIONS` (`packages/shared/src/legal.ts`) is `null`. While it is null, no checkbox is rendered and the API
+  ignores the fields.
+- When it is set:
+  - signup needs `acceptTerms: true` and both versions equal to the current ones, otherwise 422 `TERMS_NOT_ACCEPTED`
+    (a new append-only code);
+  - the user row stores both versions with `termsAcceptedAt` equal to the company's `createdAt`;
+  - a `TERMS_ACCEPTED` audit row is written.
+- Users a manager creates are covered by the company's acceptance. There is no re-acceptance flow yet.
+- `privacy:user-export` includes the three columns, and anonymisation keeps them.
+- **Release gate:** the change that sets `LEGAL_VERSIONS` must also add the `/legal` routes serving those versions and
+  the links to them, in the same change.
+- **Proof:** `apps/api/test/auth.e2e-spec.ts` "Terms and Privacy acceptance (O2, Ruling M16-g)".
+
+**Consequences.**
+- Switching it on is a code change and a release.
+- Companies that signed up before it is switched on have no record. A one-time prompt for their managers is future
+  work.
+
+## D-133 — Tenant data retention and deletion by an operator CLI (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided (owner ruling O1, 2026-12-15; rulings M16-c, M16-d, M16-e, M16-f, M16-r). Built in Task 3
+(`6246fc0`, `11d315e`, `919c6b7`). **No production `--execute` until counsel answers** on billing records.
+
+**Context.** Tenant data was kept forever, and no path deleted a company. Every tenant table cascades from
+`companies`, but every role, the owner included, is NOBYPASSRLS under FORCE RLS.
+
+**Decision.**
+- **Retention (O1).**
+  - A cancelled company is deleted 12 months after the later of `cancelledAt` and the end of its paid period.
+  - A formerly paying company that has been read-only for 90 days is treated as cancelled, then the 12 months apply.
+  - A never-paid trial is deleted 6 months after the trial ends.
+  - An export is offered first. A requested export that has not been served blocks the deletion.
+- **"Read-only since" is derived, not stored (M16-f).** It is the trial end (never paid) or the period end plus grace
+  (formerly paying), through `resolveSubscription`. `apps/api/scripts/tenant-delete.ts` `retentionVerdict` applies the
+  rules and fails closed on a missing date.
+- **Deletion is run by a platform CLI, never automatically** (`tenant:delete list | billing-export <id> | <id>
+  [--execute]`).
+- **Billing records are exported first (M16-c).**
+  - `billing-export` streams the company's invoices and payments as JSON to stdout; nothing is written in the
+    container.
+  - `--execute` needs `--billing-saved` and the export check.
+  - Whether Raseed must keep billing records in the database is a counsel question. If counsel says yes, the cascade
+    is broken for those two tables.
+- **One company, the owner role, no superuser (M16-e).** One owner transaction sets `app.current_company_id`, locks
+  the company, re-checks, then runs `DELETE FROM companies`. The cascade reaches every `TENANT_MODELS` table under
+  FORCE RLS. A `COMPANY_DELETED` platform audit row (ids, dates, counts, no names) is written in the same transaction.
+  The operator keeps a register line outside the database, and every restore re-applies the register
+  (`--reapply-register`, `docs/runbooks/restore.md`).
+- **No signup-email tombstone (M16-d).** A deleted mailbox can start a new trial, at least 6 months later.
+- **`platform_audit_logs` is kept forever (M16-r).** A purge would mean changing its append-only trigger.
+- **Proof.** `apps/api/test/tenant-delete.e2e-spec.ts` seeds a row in every `TENANT_MODELS` table, runs the spawned
+  CLI as `raseed_owner`, and checks that the other company and the global tables are unchanged. Controls:
+  `docs/THREAT-MODEL.md` §10.
+
+**Consequences.**
+- Deleted data persists in encrypted backups for up to 400 days (the `monthly/` rule).
+- Backup and log retention beyond that are still owner items (checklist 15).
+- The CLI does not enforce the counsel hold; the runbook (`docs/runbooks/tenant-deletion.md`) and its help text state
+  it.
+
 ## D-132 — Where M15 meets checklists 11 to 14 differently from their wording, on purpose (M15)
 
 **Date:** 2026-12-15

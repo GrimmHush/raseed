@@ -130,7 +130,7 @@ variables, so neither is on the host command line or in shell history (psql insi
 container does receive the value as an argument):
 
 ```bash
-BACKUP_PW=$(openssl rand -hex 24)      # hex, so it is safe inside a URL; put it in the password manager now
+BACKUP_PW=$(openssl rand -hex 24)      # hex, so it is safe inside a URL; save it to out/backup/backup-role-password.txt now
 export BACKUP_PW
 read -rs PGPASSWORD; export PGPASSWORD # the Postgres superuser's password, typed, not echoed
 docker run --rm -i -e PGPASSWORD -e BACKUP_PW postgres:16 \

@@ -91,6 +91,19 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   (`docs/AGENT-HANDOVER.md` §4).
 - **Tenant deletion.** The `tenant:delete` CLI is the one runtime use of the owner role (`raseed_owner`, still NOBYPASSRLS
   under FORCE RLS), scoped to one company by `app.current_company_id`: section 10.
+- **The owner role at runtime (M16, D-133, D-136).** The line above was written in Task 3. Since Task 4, two operator CLIs
+  run as `raseed_owner` (`MIGRATION_DATABASE_URL`), both through `scripts/tenant-delete.ts:inCompany` (one transaction,
+  `app.current_company_id` set with `set_config(..., true)`):
+  - `tenant:delete` (section 10);
+  - `privacy:anonymise-user` (section 11). It needs the owner role because the app role has no DELETE on the two link
+    tables.
+
+  The owner stays NOBYPASSRLS, so each run reaches one company. Each prints or records its `current_user`, and the e2e
+  asserts it is `raseed_owner`. For `tenant:delete` the e2e also asserts the role is neither superuser nor BYPASSRLS.
+  No request path uses the owner role.
+- **Operator CLIs on the app role (M16).** `privacy:user-export` (section 11) and `valuation:recompute`
+  (`apps/api/scripts/valuation-recompute.ts`, D-141) run tenant work like the system work above:
+  `runInTenant(systemTenantContext(companyId))` as `raseed_app` under RLS, so each transaction sees one company.
 
 **Residual risk.**
 - `EMAIL_TAKEN` and `PHONE_TAKEN` reveal that an address is registered in some company (email and phone are global
@@ -235,6 +248,10 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
   console and the Paystack reconciliation read it (cross-tenant call 26, one company's markers). Tests:
   `apps/api/test/platform-admin.e2e-spec.ts` "resolving an unapplied payment", `jobs.e2e-spec.ts` "a resolved unapplied
   payment".
+  - **Residual (D-143).** The marker is written through the platform connection inside the tenant transaction's
+    callback. It therefore commits on its own, before that transaction (reads and the lock only) ends. If the tenant
+    transaction then failed at commit, the marker would stand. That is harmless: the resolve changes no tenant row, and
+    the marker only says an operator handled the payment.
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
   `billing/providers/paystack.provider.test.ts`.

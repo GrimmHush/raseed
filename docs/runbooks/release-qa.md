@@ -1,0 +1,118 @@
+# Release QA: the checklist the owner follows for each release
+
+Written in M16 (checklist 18 "Manual QA before each release", audit-18 lines 32 to 34). It gathers in one place the
+release prerequisites that are owner actions, the checks after a deploy, and the manual pass on real devices. Each item
+cites the document that owns it. When the two disagree, that document wins: fix this file.
+
+Releasing is the owner's word only. The release branch `release` is what Railway deploys
+(`git push origin origin/master:release`, after the milestone's PR is merged).
+
+**Pending today (2026-12-15):** M14, M15 and M16 are merged or open, and none is released (`release` = M13). Their
+prerequisites stack, so a release that carries M16 must also do every M14 and M15 item below. Once a milestone is live,
+strike its section in the next close-out.
+
+## A. Before the release
+
+### Gates
+1. The milestone PR's GitHub checks (`ci.yml`, `secrets.yml`) are green at its head. Keep the run link for the
+   close-out (checklist 18 "CI run with all suites green; link attached").
+2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
+   "Owed to you" 8).
+3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).
+
+### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
+4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
+   `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**
+5. **`AUTH_DATABASE_URL`'s `connection_limit` from 5 to 10** (D-111).
+6. If `MIN_CLIENT_LEVEL` is pinned on Railway, raise it to 2 only after the web release is live (D-103).
+
+### M15 prerequisites (`docs/M15-CLOSEOUT.md` "Owed to you", items 2 to 8)
+7. **`JOBS_TOKEN`** on both `api` and `backup`, the same value. **`JOBS_URL`** on `backup` (the API's private address,
+   no `/api`).
+8. **`RECONCILE_HEARTBEAT_URL`** on `backup`: a new Better Stack heartbeat, period 6 h, grace 1 h
+   (`docs/runbooks/monitoring.md`).
+9. **`JOBS_SKIP_COMPANY_IDS`** on `api`: the "Raseed Synthetic" company id. Leave `JOBS_HOUR_UTC` unset.
+10. **`EMAIL_PROVIDER=resend` stays set** on `api`, with `RESEND_API_KEY`. If it is unset, no price notice or receipt
+    is ever sent (`docs/DEPLOY-RAILWAY.md`).
+
+### M16 prerequisites (`docs/DEPLOY-RAILWAY.md`, D-138, D-140)
+11. **`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api`** (`docs/DEPLOY-RAILWAY.md` §3, "Draining window"). Without
+    it the graceful shutdown does nothing in production.
+12. **The database-size alert** (optional, recommended):
+    - create a Better Stack heartbeat `db-size` (period 6 h, grace 1 h);
+    - on `backup`, set `DB_SIZE_HEARTBEAT_URL` to it and `DB_SIZE_ALERT_MB` to about 80% of the Postgres volume;
+    - leave `BACKUP_DATE` and `BACKUP_HOUR` unset (`docs/runbooks/monitoring.md`, "Database size").
+13. **Release order (M16-a, D-144).**
+    - M16 makes the `plans` price columns nullable and stops reading them. The migration that drops them (M17) ships
+      only in a later release, once an M16 container is live. Never in the same release.
+    - Until then `prisma migrate diff` shows eight `DROP COLUMN`s on `plans`. That is expected.
+14. **Terms acceptance stays off.** `LEGAL_VERSIONS` is `null` (D-134). Setting it is a separate change, and that
+    change must add the `/legal` routes and links in the same release, after counsel approves the texts.
+15. **Privacy CLIs.** No production `tenant:delete --execute` until counsel answers on billing records
+    (`docs/runbooks/tenant-deletion.md`, D-133). The CLIs ship in the image but run only on request.
+
+## B. The release
+
+16. The owner merges the PR, then `git push origin origin/master:release`.
+17. Watch the `api` deploy. The pre-deploy `npm run db:release` applies the migrations in a UTC session (D-119), then
+    the plan seed. `/health` must pass before traffic moves.
+    - M15: nine migrations, `20261215100000` to `20261215170000`.
+    - M16: `20261215180000_m16_carryover` and `20261215190000_m16_legal_acceptance`.
+
+## C. After the deploy
+
+18. **Health and monitors.** `https://raseedstock.com/api/health/ready` answers 200. Better Stack: "API ready", "Web"
+    and the Paystack webhook monitor are up; the `synthetic` and `backup` heartbeats are up.
+    - The synthetic tenant's trial lapses about 2026-12-18; check its heartbeat after that date (checklist 16).
+19. **Prices.** `railway ssh --service api -- node dist/scripts/set-plan-price.js list` shows the baseline prices
+    (`docs/runbooks/plan-prices.md`; `docs/M15-CLOSEOUT.md` item 9).
+20. **Time zone.** Production `SHOW TimeZone` through psql. It is not blocking since `db:release` pins UTC
+    (`docs/M15-CLOSEOUT.md` item 10).
+21. **Jobs.** After the next cron run (or a manual job call), the `RECONCILE_HEARTBEAT_URL` heartbeat is green and the
+    `backup` log shows `jobs:` lines with no failure (`docs/runbooks/monitoring.md`, "Scheduled jobs").
+22. **Backups (M16).**
+    - The `backup` log shows `backup: wrote daily/YYYY-MM-DDTHH.dump.age` (hour-stamped, D-140).
+    - With item 12 done, it also shows `backup: database size N MB (limit L MB)` and the `db-size` heartbeat is up.
+23. **M14 post-release checks** (`docs/M14-CLOSEOUT.md` "Owed to you" 4 and 5):
+    - `curl -X POST -H "Origin: https://raseedstock.com" https://raseedstock.com/api/auth/refresh` with no cookie
+      answers 401;
+    - the HTTP → HTTPS redirect;
+    - a securityheaders.com grade;
+    - a live CSP walk through the app;
+    - a screenshot of the refresh cookie's attributes;
+    - one live forgot-password email reaching an inbox.
+24. **Dated follow-up** (M14): 30 days after the M14 release, make the refresh token's `iss`/`aud` strict and stop
+    reading the legacy `raseed_rt` cookie (D-108).
+
+## D. Manual QA on real devices (checklist 18)
+
+There is no staging environment (retired 2026-12-10), so this runs on `raseedstock.com`.
+
+**[owner]** Pick the company it runs in:
+- never the "Raseed Synthetic" tenant, which is the monitoring check;
+- never a customer's company.
+
+25. **Release checklist on a real Android phone (Chrome) and a desktop browser.** For each device:
+    - sign in;
+    - install the PWA (Android: the install banner after the first write; desktop: the browser's install button);
+    - record a receipt, an issue and a transfer dispatch and receive, online;
+    - switch to airplane mode (phone) or disconnect (desktop), record a receipt and an issue, reconnect, and watch them
+      sync (`/sync` shows nothing waiting);
+    - download a report as PDF and as Excel;
+    - check the subscription banner matches the company's state;
+    - repeat the main path once in Arabic (right to left, Western digits).
+
+    Who: the partner on Android, the owner on desktop (audit-18 recommendation).
+26. **Arabic walkthrough by the business partner.** The new screens and copy of the release, plus the billing emails
+    and the invoice and report samples (`docs/M15-CLOSEOUT.md` item 19; D-029: welcome, not blocking).
+27. **Exploratory session on the newest feature.** Half an hour by a person who did not build it, trying to break the
+    release's main new feature.
+
+## E. Record it
+
+In the release's close-out (or a dated note in `docs/incidents/` if something broke), one line each:
+- the CI run link;
+- the date and who ran items 25 to 27, on which devices;
+- what failed and what was done about it.
+
+Checklist 18's three "Manual QA before each release" lines are ticked with the first such record.
