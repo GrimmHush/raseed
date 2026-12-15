@@ -110,8 +110,8 @@ describe('graceful shutdown: in-flight requests finish before the pools close (M
     const inFlight = get(port, '/__shutdown/latched');
     await latch.entered;
     // This app's connections: its three pools (opened at init by the boot checks) and the request's transaction.
+    // Checked after the close, so a failure here cannot leave the latch held and the app's pools open for later suites.
     const own = [...(await appRolePids(owner))].filter((pid) => !earlier.has(pid));
-    expect(own.length).toBeGreaterThanOrEqual(3);
 
     const closing = app.close();
     // The server stops listening as close() begins. Under the old order it closed the pools first; if that ever waits on
@@ -123,6 +123,7 @@ describe('graceful shutdown: in-flight requests finish before the pools close (M
     const answer = await inFlight;
     await closing;
 
+    expect(own.length).toBeGreaterThanOrEqual(3);
     expect({ stoppedListening, refused }).toEqual({ stoppedListening: true, refused: 'ECONNREFUSED' });
     expect(answer).toEqual({ status: 200, body: JSON.stringify({ one: 1 }) });
     // Every pool the app held is closed once close() resolves. A pool closed early and reopened by the request's lazy

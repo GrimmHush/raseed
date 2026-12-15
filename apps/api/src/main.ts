@@ -40,7 +40,8 @@ async function bootstrap(): Promise<void> {
     exit: (code) => process.exit(code),
     log: (line) => logger.error(line),
   });
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => void shutdown(signal));
+  // `on`, not `once`: a repeated signal must reach the handler (which ignores it), not Node's default, which kills mid-drain.
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => void shutdown(signal));
 
   await app.listen(env.PORT);
   new Logger('bootstrap').log(`Raseed API listening on :${env.PORT} (${env.NODE_ENV})`);
