@@ -1262,7 +1262,7 @@ describe('reports', () => {
     // Review Focus 5.
     it('a failing Chromium answers EXPORT_FAILED as JSON; the next request renders again', async () => {
       const pool = app.get(BrowserPool);
-      await pool.onModuleDestroy();
+      await pool.close();
       jest.spyOn(app.get(BrowserLauncher), 'launch').mockRejectedValueOnce(new Error('chromium missing'));
       const res = await get(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token).expect(503);
       expect(res.body.code).toBe('EXPORT_FAILED');

@@ -29,7 +29,7 @@ async function bootWith(urls: { database?: string; auth?: string; platform?: str
     try {
       await service.onModuleInit();
     } finally {
-      await service.onModuleDestroy();
+      await service.close();
     }
   } finally {
     process.env.DATABASE_URL = saved.db;

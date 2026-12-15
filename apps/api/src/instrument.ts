@@ -41,5 +41,13 @@ export function initSentry(overrides: Partial<Sentry.NodeOptions> = {}): void {
   Sentry.init({ ...buildSentryOptions(getEnv()), ...overrides });
 }
 
+/** M16-j: how long shutdown waits for Sentry to send what it still holds. */
+export const SENTRY_CLOSE_MS = 2_000;
+
+/** M16-j: flushes and disables the client on shutdown (main.ts, after `app.close()`). Resolves false without SENTRY_DSN. */
+export function closeSentry(): Promise<boolean> {
+  return Sentry.close(SENTRY_CLOSE_MS);
+}
+
 // Imported first by main.ts so instrumentation precedes every other module. A no-op without SENTRY_DSN.
 if (getEnv().SENTRY_DSN) initSentry();

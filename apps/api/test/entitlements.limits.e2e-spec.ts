@@ -58,7 +58,7 @@ describe('EntitlementsService limits', () => {
   afterAll(async () => {
     await admin.company.deleteMany({ where: { id: { in: created } } });
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   describe('projects', () => {

@@ -58,7 +58,7 @@ describe('movements ledger is append-only for the application role', () => {
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   const read = () =>
@@ -239,7 +239,7 @@ describe('transfers, transfer lines and edit requests are insert-once documents 
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   it.each([
@@ -367,7 +367,7 @@ describe('M3a tables carry least-privilege grants for the application role', () 
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   it.each(Object.entries(M3A_GRANTS))(
@@ -454,7 +454,7 @@ describe('movement value rules hold for every role (C4, D-120)', () => {
   afterAll(async () => {
     await deleteLedgerFixture(admin, f);
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   /** A RECEIPT in the fixture's ledger in the given state, inserted as the admin role. */

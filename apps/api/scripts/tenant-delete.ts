@@ -490,7 +490,7 @@ async function main(): Promise<void> {
       await prisma.onModuleInit(); // connects and runs the boot guard
       console.log(formatEligibleList(await listEligible(new PlatformDirectoryService(prisma), now, env.JOBS_SKIP_COMPANY_IDS)));
     } finally {
-      await prisma.onModuleDestroy();
+      await prisma.close();
     }
     return;
   }

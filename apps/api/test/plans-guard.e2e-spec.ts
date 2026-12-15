@@ -49,7 +49,7 @@ describe('plans boot check', () => {
       try {
         await expect(service.onModuleInit()).rejects.toThrow(/BASIC plan is missing.*db:seed/);
       } finally {
-        await service.onModuleDestroy();
+        await service.close();
       }
     } finally {
       await admin.$executeRawUnsafe(`UPDATE plans SET id = '${PlanId.BASIC}' WHERE id = '${parked}'`);
@@ -72,7 +72,7 @@ describe('plans boot check', () => {
       try {
         await expect(service.onModuleInit()).rejects.toThrow(/BASIC plan has no price in effect.*db:seed/);
       } finally {
-        await service.onModuleDestroy();
+        await service.close();
       }
     } finally {
       await unparkPrice();
@@ -84,7 +84,7 @@ describe('plans boot check', () => {
     try {
       await expect(service.onModuleInit()).resolves.toBeUndefined();
     } finally {
-      await service.onModuleDestroy();
+      await service.close();
     }
   });
 });

@@ -94,7 +94,7 @@ async function main(): Promise<void> {
     });
     console.log(`tenant user two-step sign-in reset: ${reset.contact} (${reset.id}). They sign in with their password alone and can turn it on again in Settings.`);
   } finally {
-    await prisma.onModuleDestroy();
+    await prisma.close();
   }
 }
 

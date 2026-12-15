@@ -1,0 +1,107 @@
+import { AppShutdown, gracefulShutdown, SHUTDOWN_TIMEOUT_MS } from './app-shutdown';
+import type { AuthService } from './auth/auth.service';
+import type { PrismaService } from './prisma/prisma.service';
+import type { BrowserPool } from './reports/pdf/browser-pool';
+
+/** A promise the test settles by hand. */
+function deferred() {
+  let resolve!: () => void;
+  let reject!: (e: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe('AppShutdown (M16-j): the closes after the HTTP server has drained', () => {
+  it('closes the pools only once the sign-in drain (D-109) has finished; closes Chromium meanwhile', async () => {
+    const drain = deferred();
+    const events: string[] = [];
+    const auth = { drain: jest.fn(() => drain.promise.then(() => void events.push('drained'))) };
+    const prisma = { close: jest.fn(async () => void events.push('pools closed')) };
+    const pdf = { close: jest.fn(async () => void events.push('chromium closed')) };
+    const shutdown = new AppShutdown(auth as unknown as AuthService, prisma as unknown as PrismaService, pdf as unknown as BrowserPool);
+
+    const done = shutdown.onApplicationShutdown();
+    await Promise.resolve();
+    expect(prisma.close).not.toHaveBeenCalled();
+    expect(pdf.close).toHaveBeenCalledTimes(1);
+
+    drain.resolve();
+    await done;
+    expect(events).toEqual(['chromium closed', 'drained', 'pools closed']);
+  });
+});
+
+describe('gracefulShutdown (M16-j): the signal handler main.ts installs', () => {
+  afterEach(() => jest.useRealTimers());
+
+  const harness = (close: () => Promise<void>) => {
+    const events: string[] = [];
+    const deps = {
+      close: jest.fn(close),
+      flushErrors: jest.fn(async () => void events.push('flushed')),
+      exit: jest.fn((code: number) => void events.push(`exit ${code}`)),
+      log: jest.fn((line: string) => void events.push(line)),
+    };
+    return { deps, events, handler: gracefulShutdown(deps) };
+  };
+
+  it('closes the app, then flushes Sentry, then exits 0, and the deadline never fires', async () => {
+    jest.useFakeTimers();
+    const { events, handler } = harness(async () => {});
+    await handler('SIGTERM');
+    expect(events).toEqual(['flushed', 'exit 0']);
+    await jest.advanceTimersByTimeAsync(SHUTDOWN_TIMEOUT_MS * 2);
+    expect(events).toEqual(['flushed', 'exit 0']);
+  });
+
+  it('exits 1 with a log line when the shutdown outlives SHUTDOWN_TIMEOUT_MS (25 s), not a moment before', async () => {
+    jest.useFakeTimers();
+    expect(SHUTDOWN_TIMEOUT_MS).toBe(25_000);
+    const { events, handler } = harness(() => new Promise<void>(() => undefined));
+    void handler('SIGTERM');
+    await jest.advanceTimersByTimeAsync(SHUTDOWN_TIMEOUT_MS - 1);
+    expect(events).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(events).toEqual(['Shutdown on SIGTERM exceeded 25000 ms; exiting', 'exit 1']);
+  });
+
+  it('arms an unref\'d deadline, so the timer alone never keeps the process alive', async () => {
+    const hang = deferred();
+    const timers: NodeJS.Timeout[] = [];
+    const real = global.setTimeout;
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      const t = real(fn, ms);
+      timers.push(t);
+      return t;
+    }) as typeof setTimeout);
+    try {
+      const { handler } = harness(() => hang.promise);
+      const running = handler('SIGTERM');
+      expect(timers).toHaveLength(1);
+      expect(timers[0]!.hasRef()).toBe(false);
+      hang.resolve();
+      await running;
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('still flushes Sentry when the close fails, logs the error class only, and exits 1', async () => {
+    jest.useFakeTimers();
+    const { events, handler } = harness(async () => {
+      throw new TypeError('connect postgres://raseed_app:pw@host/db failed');
+    });
+    await handler('SIGTERM');
+    expect(events).toEqual(['Shutdown on SIGTERM failed: TypeError', 'flushed', 'exit 1']);
+  });
+
+  it('ignores a second signal while the first shutdown runs', async () => {
+    const { deps, handler } = harness(async () => {});
+    await Promise.all([handler('SIGTERM'), handler('SIGINT')]);
+    expect(deps.close).toHaveBeenCalledTimes(1);
+    expect(deps.exit).toHaveBeenCalledTimes(1);
+  });
+});

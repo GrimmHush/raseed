@@ -85,7 +85,7 @@ describe('EntitlementsService company row lock', () => {
   afterAll(async () => {
     await admin.company.deleteMany({ where: { id: { in: [companyA, companyB] } } });
     await admin.$disconnect();
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   it('serialises two concurrent limit checks on the same company', async () => {

@@ -36,11 +36,13 @@ import { PublicModule } from './public/public.module';
 import { JobsModule } from './jobs/jobs.module';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { AppShutdown } from './app-shutdown';
 import { AfterCommitInterceptor } from './reports/pdf/after-commit';
+import { PdfModule } from './reports/pdf/pdf.module';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
-  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv()) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule],
+  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv()) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule],
   providers: [
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.
@@ -58,6 +60,8 @@ import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.inter
     // transaction below it has committed, so a render never holds a pooled connection (D-033).
     { provide: APP_INTERCEPTOR, useClass: AfterCommitInterceptor },
     { provide: APP_INTERCEPTOR, useClass: TenantTransactionInterceptor },
+    // M16-j: closes the pools and Chromium after the HTTP server has drained, in order (src/app-shutdown.ts).
+    AppShutdown,
   ],
 })
 export class AppModule implements NestModule {
