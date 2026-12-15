@@ -83,9 +83,9 @@ Paths are under `apps/api/` unless they start with another top folder. The audit
   - Amended (D-145, confirmed by the owner in D-146; audit-16 found it already done, owner question 7): a fallback, no breaker.
     - Entitlements come from the subscription's dates, so site work never waits on Paystack.
     - Payment is retried through Paystack's webhook retries, the verify poll, the daily reconciliation (D-124) and the platform admin's manual payment (`docs/runbooks/payment-outage.md`).
-- [ ] Offline PWA design means site work continues during short API outages (verify)
+- [x] Offline PWA design means site work continues during short API outages (verify)
   - M16 evidence: `e2e/offline-api-down.spec.ts` "a receipt queues while every /api request answers 502, and syncs on its own once the API is back". It has a no-route control, and the server-side balance is checked after the sync (`aca1fe3`, `1d19cba`).
-  - Not yet ticked: a 502, 503 or 504 in the first seconds of an outage, before offline mode starts, shows an error instead of queueing. That is being fixed in M16's final fix wave (controller ruling, Task 16), and the line is ticked with that change.
+  - M16 final fix wave (final review I3, `953b8ae`, `c755dde`): a 502, 503 or 504 in the first seconds of an outage, before offline mode starts, now queues the entry or receipt under the command id its POST carried (`isGatewayError`, the same "may have landed" path as NETWORK) instead of showing an error. Unit tests in `MovementEntry.offline.test.tsx` and `TransferDetail.offline.test.tsx` (an HTML 502, a 503 with the proxy's own JSON code, a 504; an API 500 is still shown), and the e2e step "I3: a 502 before the indicator flips …": the POST lands, the proxy answers 502, the receipt queues with no error, syncs once as DUPLICATE, and the server holds it once. RED before the fix and green locally; the CI run is pending with the branch's first push.
 
 ## Incidents
 - [x] Status page (e.g. Better Stack or Instatus) for customers — evidence (2026-12-11): https://raseed.betteruptime.com (Better Stack status page "Raseed", id 286835) over the three monitors, shown as Web app, API and Payments webhook; no subscriptions; no custom domain yet (a `status.raseedstock.com` CNAME is optional).
