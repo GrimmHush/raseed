@@ -15,7 +15,7 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-109 codes.
+111 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
@@ -128,6 +128,8 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `PAYMENT_IN_PROGRESS` | 409 | A payment for your company was started a moment ago. Check your phone, then try again in a few minutes. | بدأت عملية دفع لشركتك قبل قليل. تحقق من هاتفك، ثم حاول مجددًا بعد بضع دقائق. | (text only) |
 | `PAYMENT_METHOD_UNAVAILABLE` | 422 | This payment method is not available for your company. Pay by card instead. | طريقة الدفع هذه غير متاحة لشركتك. ادفع بالبطاقة بدلًا من ذلك. | (text only) |
 | `STALE_WRITE` | 409 | Someone changed this since you opened it. Reload to see their changes, then save again. | غيّر شخص آخر هذا منذ أن فتحته. أعد التحميل لرؤية التغييرات، ثم احفظ مجددًا. | `components/StaleWriteAlert.tsx` |
+| `PAYMENT_ALREADY_RESOLVED` | 409 | This payment is already marked resolved. Reload the company page to see it. | تمت تسوية هذه الدفعة بالفعل. أعد تحميل صفحة الشركة لرؤيتها. | (text only) |
+| `TERMS_NOT_ACCEPTED` | 422 | Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first. | ضع علامة في المربع لقبول شروط الخدمة وسياسة الخصوصية. إذا تم تحديثهما أثناء فتح الصفحة، فأعد تحميلها أولًا. | `routes/Signup.tsx` |
 
 ## Client-side keys
 

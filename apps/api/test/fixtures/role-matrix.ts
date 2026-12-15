@@ -184,6 +184,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /platform/companies/:id/payments': PLATFORM,
   'POST /platform/companies/:id/setup-fee': PLATFORM,
   'PUT /platform/companies/:id/country': PLATFORM, // M15 (C18, D-123)
+  'POST /platform/payments/:id/resolve': PLATFORM, // M16 (M15 ruling 36)
   'GET /platform/payment-events/unmatched': PLATFORM,
 
   // Projects: every role lists them (scoped in the service); MANAGEMENT creates and archives.

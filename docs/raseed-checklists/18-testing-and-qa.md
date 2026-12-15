@@ -1,62 +1,139 @@
 # 18 Testing and QA
 
+*M16 (2026-12-15, branch `m16-checklists-15-18`, record in `docs/M16-CLOSEOUT.md`). Each done item carries an "M16
+evidence" pointer: a `file:symbol`, a test name, a commit or a D-number. Paths are under `apps/api/` unless they start
+with another top folder. Items marked "(audit-18)" were found already done when the code was read for the M16 audit
+(`.superpowers/sdd/2026-12-15-m16-checklists-15-18/audit-18.md`). Lines that a decision meets differently keep their
+wording and are ticked "Amended", with the D-entry under them. What is left is marked **[owner]**, or "Deferred" with
+where. The suites run in CI, not on a workstation.*
+
 ## Strategy
-- [ ] Test pyramid: many unit tests for domain logic, solid API e2e tests against a real Postgres, a focused set of browser E2E tests
-- [ ] Valuation engine and limit enforcement written test-first (spec requirement)
-- [ ] Each bug fix adds a test that fails without the fix
+- [x] Test pyramid: many unit tests for domain logic, solid API e2e tests against a real Postgres, a focused set of browser E2E tests
+  - M16 evidence (audit-18):
+    - unit: `src/**/*.test.ts` (Jest), `packages/shared` and `apps/web` (Vitest);
+    - API e2e: `test/*.e2e-spec.ts` against Postgres;
+    - browser: `e2e/*.spec.ts` (Playwright).
+
+    CI runs each as its own job in `.github/workflows/ci.yml`. Counts at M15: `docs/M15-CLOSEOUT.md`.
+- [x] Valuation engine and limit enforcement written test-first (spec requirement)
+  - M16 evidence (audit-18): the M1 plan writes each failing test first, `docs/superpowers/plans/2026-11-08-m1-catalog-movements-valuation.md` (for example "Expected: FAIL — `Cannot find module './replay'`"). Test and code landed together in `6bf2f68` (engine) and `43490e9` (limits), so git alone does not show the RED step.
+- [x] Each bug fix adds a test that fails without the fix
+  - M16 evidence (D-142): `.github/pull_request_template.md` asks a bug fix for the test that fails without it and how it was seen failing; `docs/AGENT-HANDOVER.md` §4 states the rule. The practice is in the close-outs' mutation checks (for example checklist 09: "With `lockCompany` removed from `assertCanAddSeat` it fails with ten 201s").
 
 ## Unit (Jest for API, Vitest for web and shared)
-- [ ] Valuation replay, including the cement example
-- [ ] Money/qty helpers and rounding
-- [ ] Date parsing for imports (every format in the spec plus invalid samples)
-- [ ] Subscription state machine with simulated clock
-- [ ] Permission matrix helpers
-- [ ] Proration calculations
+- [x] Valuation replay, including the cement example
+  - M16 evidence (audit-18): `src/valuation/replay.test.ts` "values the cement example from HANDOVER 7.3"; `packages/shared/src/money.test.ts` "reproduces the cement example from HANDOVER section 7.3".
+- [x] Money/qty helpers and rounding
+  - M16 evidence (audit-18): `packages/shared/src/money.test.ts`, `format.test.ts`, `schemas/decimal.test.ts`, `imports/parse-decimal.test.ts`; `src/billing/pricing.test.ts` "rounds up to the next shilling", "stays exact past 2^53 (50 annual seats over a year)".
+- [x] Date parsing for imports (every format in the spec plus invalid samples)
+  - M16 evidence (audit-18; checklist 14, D-040): `packages/shared/src/imports/parse-date.test.ts` (every `HANDOVER.md` format, Arabic-Indic digits, both Excel serial systems, ambiguous and invalid samples).
+- [x] Subscription state machine with simulated clock
+  - M16 evidence (audit-18): `packages/shared/src/subscription.test.ts` (`resolveSubscription` 1 ms either side of each edge); `src/billing/subscription.service.test.ts` (an injected `Clock`); e2e `ctx.clock.advance` (`test/payments.e2e-spec.ts`).
+- [x] Permission matrix helpers
+  - M16 evidence (audit-18): `src/auth/guards/roles.guard.test.ts`; `test/fixtures/role-matrix.ts` with `test/role-matrix.e2e-spec.ts` "every tenant route has a matrix entry"; `src/billing/subscription-access.decorators.test.ts`.
+- [x] Proration calculations
+  - M16 evidence (audit-18): `src/billing/pricing.test.ts` `describe('prorate')` (upgrade, extra seats, extra projects, a day-0 upgrade in a 31-day month).
 
 ## Property-based (fast-check)
-- [ ] Random movement sequences: no negative stock, replay equals incremental, voids restore prior state
-- [ ] Random import rows: parser never throws, always classifies valid or invalid
+- [x] Random movement sequences: no negative stock, replay equals incremental, voids restore prior state
+  - M16 evidence (audit-18; checklist 11): `src/valuation/replay.property.test.ts` (seed 20261214, 10,000 runs each); `test/valuation-property.e2e-spec.ts` (stored equals a fresh replay).
+- [x] Random import rows: parser never throws, always classifies valid or invalid
+  - M16 evidence (audit-18 B1): `src/imports/pipeline/row-schema.property.test.ts`, seed 20261215, 10,000 runs per property (`cf6f36c`):
+    - "%s: readRow never throws and puts every column in exactly one of values or failed …" over all five templates;
+    - "ITEMS: the full row rules never throw, and every row is valid (planned) or invalid (an ERROR), never both or neither";
+    - the same for MOVEMENTS.
+
+    At least 100 valid and 100 invalid rows are required, so neither half holds vacuously.
 
 ## API e2e (Jest + real test DB)
-- [ ] Every endpoint: happy path, validation failure, unauthorized, wrong role, wrong tenant, wrong project
-- [ ] Tenancy and role matrix tests generated from the route list (checklist 09)
-- [ ] Concurrency tests (seat limits, last-unit issue, double transfer receive)
-- [ ] Sync endpoint: ordering, idempotency, partial failures, session replaced, read-only
-- [ ] Transfers full flow including partial receipt and cancellation
-- [ ] Edit request flow (24h lock, approval executes void + new movement)
-- [ ] Webhook signature, idempotency, and out-of-order events
-- [ ] Each test runs in an isolated transaction or schema; tests parallelizable
+- [x] Every endpoint: happy path, validation failure, unauthorized, wrong role, wrong tenant, wrong project
+  - M16 evidence (audit-18 B2): `test/role-matrix.e2e-spec.ts`:
+    - "every tenant and platform route answers 401 UNAUTHENTICATED with no token, and nothing past the guards runs" (`cf6f36c`);
+    - "every role gets exactly the matrix answer" (wrong role; allowed roles are admitted).
+
+    Also `test/tenancy-generated.e2e-spec.ts` (wrong tenant and project, from the route inventory).
+  - Amended (D-145): validation is proven statically, every route argument having a zod pipe (`test/validation-coverage.e2e-spec.ts`), not by a 422 request per route.
+- [x] Tenancy and role matrix tests generated from the route list (checklist 09)
+  - M16 evidence (audit-18; checklist 09, `00-AUDIT.md` gap 13): `test/tenancy-generated.e2e-spec.ts` and `test/role-matrix.e2e-spec.ts`, both from `test/helpers/route-inventory.ts`.
+- [x] Concurrency tests (seat limits, last-unit issue, double transfer receive)
+  - M16 evidence:
+    - `test/users.e2e-spec.ts` "10 parallel adds at seat 2 of 3 give exactly 1 success";
+    - `test/movements.e2e-spec.ts` "rejects the second of two concurrent issues that together exceed the balance";
+    - `test/transfers.e2e-spec.ts` "two receives racing (audit-18 B3)": "two receives of one transfer with different clientCommandIds: exactly one 201, the other TRANSFER_NOT_IN_TRANSIT; one receipt only" (`cf6f36c`).
+- [x] Sync endpoint: ordering, idempotency, partial failures, session replaced, read-only
+  - M16 evidence (audit-18): `test/sync.e2e-spec.ts` (ordering, two parallel requests with one APPLIED and one DUPLICATE, a failure mid-batch, a replaced session's 401, a read-only company per command).
+- [x] Transfers full flow including partial receipt and cancellation
+  - M16 evidence (audit-18): `test/transfers.e2e-spec.ts` "full flow: dispatch 2 lines from A to B; …; PARTIALLY_RECEIVED …", the cancel tests; browser `e2e/m2-flow.spec.ts`.
+- [x] Edit request flow (24h lock, approval executes void + new movement)
+  - M16 evidence (audit-18): `test/edit-requests.e2e-spec.ts` (the full approval flow, two concurrent approvals); `test/corrections.e2e-spec.ts` (`EDIT_WINDOW_CLOSED` after 24 h).
+- [x] Webhook signature, idempotency, and out-of-order events
+  - M16 evidence (audit-18): `test/payments.e2e-spec.ts` covers:
+    - the signature over the exact bytes, and a bad, missing or malformed signature;
+    - the same signed body twice;
+    - a replay after a lost outcome;
+    - two attempts both paid;
+    - a VERIFY failure, then the webhook.
+
+    Also `test/payments-paystack.e2e-spec.ts` and the stale-invoice cases in `test/billing.e2e-spec.ts`.
+- [x] Each test runs in an isolated transaction or schema; tests parallelizable
+  - Amended (ruling M16-p, D-142): isolated by reset, serial by design. Each e2e test starts from `resetDb` on one database (`test/helpers/app.ts`), with `maxWorkers: 1` (`jest-e2e.config.js`). Playwright uses one worker (`playwright.config.ts`). A database per worker waits until CI time needs it.
 
 ## Browser E2E (Playwright)
-- [ ] Signup to first movement in Arabic and English
-- [ ] Storekeeper: receipt, issue, return, transfer dispatch, transfer receive
-- [ ] Offline: record movements in offline mode, reconnect, sync
-- [ ] Accountant: set price on pending receipt, valuation updates
-- [ ] Manager: approve edit request, view dashboard, export report
-- [ ] Subscription: trial end, grace banner, read-only blocks actions and exports, payment restores
+- [x] Signup to first movement in Arabic and English
+  - M16 evidence (audit-18 B4): `e2e/m1-flow.spec.ts` "a company can go from signup to a valued item card in …" runs once per language (`for (const lang of ['en', 'ar'] as const)`, `aca1fe3`).
+- [x] Storekeeper: receipt, issue, return, transfer dispatch, transfer receive
+  - M16 evidence (audit-18): `e2e/m8-partner-feedback.spec.ts` (storekeeper receipt), `e2e/m2-flow.spec.ts` (issue, dispatch, receive), `e2e/m5-offline.spec.ts` (receipts, issues and a return; receive), `e2e/keyboard-only.spec.ts` (receive).
+- [x] Offline: record movements in offline mode, reconnect, sync
+  - M16 evidence (audit-18): `e2e/m5-offline.spec.ts` "ten movements and a transfer receipt recorded offline sync on reconnect, …"; with the browser online and the API down: `e2e/offline-api-down.spec.ts` (`aca1fe3`).
+- [x] Accountant: set price on pending receipt, valuation updates
+  - M16 evidence (audit-18 B5): `e2e/m16-accountant-prices.spec.ts` "the accountant prices the receipt on the item card and the card is revalued" (2,000.00 → 3,300.00; the provisional notice goes; `aca1fe3`).
+- [x] Manager: approve edit request, view dashboard, export report
+  - M16 evidence (audit-18): `e2e/m2-flow.spec.ts` (the stores manager approves on `/edit-requests`); `e2e/m3b-flow.spec.ts` (dashboard; the report downloads as PDF and Excel).
+- [x] Subscription: trial end, grace banner, read-only blocks actions and exports, payment restores
+  - M16 evidence:
+    - `e2e/m6-subscriptions.spec.ts` "a trial lapses to read-only, is paid by card, and the platform admin sees it active";
+    - (audit-18 B6) "the grace banner shows the days left, and the stores manager still records a receipt" (`aca1fe3`).
 - [ ] Mobile viewport runs for storekeeper flows
-- [ ] axe checks inside E2E runs
+  - Deferred to M17 (ruling M16-p, D-142). Today `e2e/m1-flow.spec.ts` resizes to 360 px and `e2e/a11y.spec.ts` checks the movement forms at 320 px. There is no mobile Playwright project.
+- [x] axe checks inside E2E runs
+  - M16 evidence (audit-18; `00-AUDIT.md` gap 14): `e2e/a11y.spec.ts` (`@axe-core/playwright`, WCAG 2.2, every route in en and ar), part of the CI browser job.
 
 ## Visual regression
 - [ ] Screenshots of key screens in AR/EN, mobile/desktop compared on each PR
+  - Deferred to M17 (ruling M16-p, D-142). `pnpm screens:capture` (`playwright.screens.config.ts`) captures screens for a manual before and after; nothing compares them.
 
 ## Load
 - [ ] k6/Artillery scripts for movement save, sync, item card, dashboard (checklist 04)
+  - Deferred (ruling M16-p, D-142), as in checklist 04: no k6 or Artillery. The in-spec runner `test/perf/load.e2e-spec.ts` covers these four endpoints, and it must never point at production.
 
 ## Test data
-- [ ] Seed scripts: small demo tenant, large performance tenant, pilot-like tenant from anonymized data
-- [ ] No real customer personal data in test fixtures
+- [x] Seed scripts: small demo tenant, large performance tenant, pilot-like tenant from anonymized data
+  - M16 evidence (audit-18 B8, `87abc33`, `716262d`):
+    - `seed:demo` (`scripts/seed-demo.ts`, one company per language through a local API);
+    - `seed:large` (`test/seed/seed-large.seed-spec.ts` with `buildLargeTenant`, 2,000 items and 50,000 movements by default);
+    - both refuse any database but `raseed_test` or `raseed_dev` on localhost (`scripts/seed-guard.ts`, `scripts/seed-guard.test.ts`);
+    - pilot-like: `pilot:migrate` reads the committed workbooks, now pseudonymised (D-135), and `pilot:load` loads the result into a local API (`docs/DEPLOY-RAILWAY.md`, the pilot load section).
+- [x] No real customer personal data in test fixtures
+  - M16 evidence (owner ruling O3, D-135, `87abc33`): the Supervisor column of `docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` holds fake names; every other cell is unchanged, and the pilot e2e specs still pass. Synthetic fixtures use `@example.com`. The originals stay in git history (private repository) and in the git-ignored `out/pilot-original/`. Project names and prices are the customer's business data, not personal data.
 
 ## Manual QA before each release
 - [ ] Release checklist run on staging on a real Android phone and a desktop
+  - **[owner]** (the partner on Android, the owner on desktop). The checklist is `docs/runbooks/release-qa.md` §D item 25. There is no staging, so it runs on `raseedstock.com`. Ticked with the first release record.
 - [ ] Arabic walkthrough by the business partner
+  - **[owner]** (partner): `docs/runbooks/release-qa.md` item 26.
 - [ ] Exploratory session on the newest feature
+  - **[owner]**: `docs/runbooks/release-qa.md` item 27, recorded in the release's close-out.
 
 ## Coverage
 - [ ] Coverage reported; domain modules (valuation, limits, subscriptions, sync) at 90%+ line and branch
-- [ ] Coverage is a guide, not a target for UI code
+  - Reported, not gated (ruling M16-o, D-142). `jest.config.js` (domain paths) and `packages/shared/vitest.config.ts` (`@vitest/coverage-v8`) collect it, and CI uploads the `coverage` artifact (`.github/workflows/ci.yml` "Upload coverage", `b0470cb`). First measurement: API unit 50.4% of statements, shared 99.7%. The API's database logic is covered by e2e, which is not measured. Not at 90%; the gate is M17's choice.
+- [x] Coverage is a guide, not a target for UI code
+  - M16 evidence (D-142): no threshold anywhere, and UI code (`apps/web`) is never gated.
 
 ## Verify before done
 - [ ] CI run with all suites green; link attached
-- [ ] Coverage report for domain modules
+  - The M16 PR's green run link goes in `docs/M16-CLOSEOUT.md`; ticked then.
+- [x] Coverage report for domain modules
+  - M16 evidence (D-142): the CI `coverage` artifact (API Jest unit `coverage/` and shared Vitest, kept 14 days; `b0470cb`). Summary measured in Task 17: API domain paths 50.4% statements, 47.4% branches; shared 99.7% statements, 97.0% branches. The M16 close-out links the artifact of the PR's run.
 - [ ] Playwright HTML report for the release
+  - `.github/workflows/ci.yml` "Upload Playwright report" now runs `if: always()` and keeps the report 14 days (`b0470cb`), so a green run has one too. Ticked when the release run's artifact is linked in the release's close-out.

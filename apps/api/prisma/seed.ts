@@ -39,7 +39,13 @@ export const BASELINE_EFFECTIVE_FROM = new Date('1970-01-01T00:00:00.000Z');
  */
 export async function seedPlans(prisma: Pick<PrismaClient, 'plan' | 'planPrice'>): Promise<void> {
   for (const plan of PLANS) {
-    await prisma.plan.upsert({ where: { id: plan.id }, create: plan, update: {} });
+    // The limits only: the price columns left the Plan model in M16 (ruling M16-a), so a new plans row has them
+    // NULL; its prices are the baseline plan_prices row below.
+    await prisma.plan.upsert({
+      where: { id: plan.id },
+      create: { id: plan.id, maxProjects: plan.maxProjects, seatsPerProject: plan.seatsPerProject },
+      update: {},
+    });
     await prisma.planPrice.createMany({
       data: [
         {

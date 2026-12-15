@@ -26,6 +26,8 @@ import {
   type PlatformMfaVerifyResult,
   type PlatformSession,
   type PlatformManualPaymentInput,
+  type PlatformPaymentResolved,
+  type PlatformResolvePaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
 import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service';
@@ -49,6 +51,7 @@ import {
   type DirectoryCompany,
   type DirectoryPaymentEvent,
   type PlatformAuditInput,
+  type UnappliedResolution,
 } from './platform-directory.service';
 import { PlatformTokenService, type PlatformMfaStage } from './platform-token.service';
 
@@ -57,6 +60,12 @@ export const FULL_EXPORT_TIMEOUT_MS = 120_000;
 
 /** How far ahead of the server's clock a manual payment's `paidAt` may be: a typo guard with room for clock skew. */
 export const PAID_AT_FUTURE_ALLOWANCE_MS = 5 * 60_000;
+
+/**
+ * The first key of the two-int advisory lock that serialises resolving one unapplied payment (M16 Task 2), keyed by
+ * hashtext(paymentId). 4043 is the import commit, 4044 a sync command, 4046 a provider event.
+ */
+export const RESOLVE_LOCK_CLASS = 4_047;
 
 /**
  * Who acts, from where and on which request: every platform write names the admin in its tenant audit row, and
@@ -342,6 +351,7 @@ export class PlatformService {
         },
       };
     });
+    const resolutions = inTenant.payments.some((p) => !p.applied) ? await this.directory.listUnappliedResolutions(companyId) : new Map<string, UnappliedResolution>();
     const events = await this.directory.listEvents({ references: inTenant.refs });
     const totals = await this.directory.openInvoiceTotals([companyId]);
     this.logger.log({ msg: 'platform company viewed', platformAdminId: actor.admin.id, companyId, requestId: actor.requestId });
@@ -349,7 +359,10 @@ export class PlatformService {
     return {
       company: companyRow(company, totals.get(companyId) ?? 0, this.clock.now()),
       invoices: inTenant.invoices,
-      payments: inTenant.payments,
+      payments: inTenant.payments.map((p) => {
+        const resolved = resolutions.get(p.id);
+        return { ...p, resolvedAt: resolved ? resolved.at.toISOString() : null, resolvedNote: resolved?.note ?? null };
+      }),
       paymentEvents: events.map(eventView),
       counts: inTenant.counts,
     };
@@ -524,6 +537,45 @@ export class PlatformService {
     const company = await this.companyOr404(companyId);
     const totals = await this.directory.openInvoiceTotals([companyId]);
     return companyRow(company, totals.get(companyId) ?? 0, this.clock.now());
+  }
+
+  /**
+   * `POST /platform/payments/:id/resolve` (M16 Task 2, M15 ruling 36): marks an unapplied payment dealt with (refunded,
+   * or settled by hand), so the Paystack reconciliation stops counting or listing it. The payment row is not touched
+   * (payments are insert-only); the marker is a `PAYMENT_UNAPPLIED_RESOLVED` platform audit row `{ paymentId,
+   * invoiceId, note }`, and "resolved" means such a row exists.
+   *
+   * The payment's company is found across tenants (the route carries only the payment id; 404 when none). In that
+   * company's tenant transaction (system context): a transaction-scoped advisory lock on the payment (class
+   * RESOLVE_LOCK_CLASS), so two resolves of one payment run one after the other; the payment's `PAYMENT_UNAPPLIED` row
+   * (an applied payment has nothing to resolve: 404, as an unknown one); then, still under the lock, the marker is read
+   * (409 PAYMENT_ALREADY_RESOLVED when there is one) and written on the platform connection. Unlike the other trail
+   * rows, the marker is written while the lock is held and is not best-effort: a failed write fails the request.
+   */
+  async resolvePayment(paymentId: string, input: PlatformResolvePaymentInput, actor: PlatformActor): Promise<PlatformPaymentResolved> {
+    const companyId = await this.directory.findPaymentCompany(paymentId);
+    if (!companyId) throw DomainException.notFound('payment');
+    const resolvedAt = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), async (db) => {
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(${RESOLVE_LOCK_CLASS}::int, hashtext(${paymentId}))`;
+      const payment = await db.payment.findFirst({ where: { id: paymentId }, select: { invoiceId: true } });
+      const unapplied = await db.auditLog.findFirst({ where: { action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: paymentId }, select: { id: true } });
+      if (!payment || !unapplied) throw DomainException.notFound('payment');
+      // Read on the platform connection, which sees a marker another resolve committed before it released the lock.
+      if ((await this.directory.listUnappliedResolutions(companyId, [paymentId])).size > 0) {
+        throw DomainException.conflict(ERROR_CODES.PAYMENT_ALREADY_RESOLVED, { paymentId });
+      }
+      return this.directory.recordUnappliedResolution({
+        platformAdminId: actor.admin.id,
+        companyId,
+        paymentId,
+        invoiceId: payment.invoiceId,
+        note: input.note,
+        ip: actor.ip,
+        requestId: actor.requestId,
+      });
+    });
+    this.logger.log({ msg: 'platform unapplied payment resolved', platformAdminId: actor.admin.id, companyId, paymentId, requestId: actor.requestId });
+    return { paymentId, companyId, resolvedAt: resolvedAt.toISOString() };
   }
 
   // ---------------------------------------------------------------- the platform audit trail (M10 Task 5)

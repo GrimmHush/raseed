@@ -1,16 +1,22 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ProjectStatus, type LocaleValue, type RoleValue, Role } from '@raseed/shared';
+import { ProjectStatus, type LocaleValue, type RoleValue, Role, updateUserSchema } from '@raseed/shared';
 import type { Project, User } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
 import { formatInstant } from './relativeTime';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { Field } from './ui/Field';
+import { Input } from './ui/Input';
 import { SelectField } from './ui/SelectField';
 
 const ROLES = Object.values(Role) as RoleValue[];
 
-export interface UserChanges { role?: RoleValue; homeProjectId?: string }
+/** M16 Task 5 (Ruling M16-h): `email` and `phone` correct the user's contact; sent only when changed. */
+export interface UserChanges { role?: RoleValue; homeProjectId?: string; email?: string; phone?: string }
+
+interface Draft { role: RoleValue; homeProjectId: string; email: string; phone: string }
 
 interface Props {
   user: User;
@@ -38,19 +44,40 @@ interface Props {
 /** One user: name, role, contact, and for MANAGEMENT the edit / deactivate / reactivate controls. */
 export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate, onResetPassword, onResetMfa, showLastSignIn = false }: Props) {
   const { t } = useTranslation(['settings', 'common']);
-  const [draft, setDraft] = useState<{ role: RoleValue; homeProjectId: string } | null>(null);
+  const { forIssues } = useErrorText();
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  function close() {
+    setDraft(null);
+    setFieldErrors({});
+  }
 
   async function save() {
     if (!draft) return;
-    const changes: UserChanges = {
+    // A blank contact field is not sent: a correction replaces a contact, it never removes one (the API refuses null).
+    const email = draft.email.trim();
+    const phone = draft.phone.trim();
+    const parsed = updateUserSchema.safeParse({
       ...(draft.role !== user.role ? { role: draft.role } : {}),
       ...(draft.homeProjectId !== user.homeProjectId ? { homeProjectId: draft.homeProjectId } : {}),
-    };
-    if (Object.keys(changes).length === 0 || (await onUpdate(user, changes))) setDraft(null);
+      ...(email && email !== user.email ? { email } : {}),
+      ...(phone && phone !== user.phone ? { phone } : {}),
+    });
+    if (!parsed.success) {
+      setFieldErrors(forIssues(parsed.error.issues));
+      return;
+    }
+    setFieldErrors({});
+    // Normalised by the schema (a re-cased email, a spaced phone): what equals the stored value is no change.
+    const changes: UserChanges = { ...parsed.data };
+    if (changes.email === user.email) delete changes.email;
+    if (changes.phone === user.phone) delete changes.phone;
+    if (Object.keys(changes).length === 0 || (await onUpdate(user, changes))) close();
   }
 
   async function act(run: (u: User) => Promise<boolean>) {
-    if (await run(user)) setDraft(null);
+    if (await run(user)) close();
   }
 
   // Never offer a move into an archived project (the server refuses it), but keep the
@@ -82,7 +109,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
               className="min-h-11"
               disabled={busy}
               aria-label={t('settings:users.editFor', { name: user.name })}
-              onClick={() => setDraft({ role: user.role, homeProjectId: user.homeProjectId ?? fallbackProjectId })}
+              onClick={() => setDraft({ role: user.role, homeProjectId: user.homeProjectId ?? fallbackProjectId, email: user.email ?? '', phone: user.phone ?? '' })}
             >
               {t('settings:users.edit')}
             </Button>
@@ -154,11 +181,24 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
           >
             {moveTargets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
+          {/* An email address and a phone number read LTR whatever the page language, as in AddUserForm. */}
+          <Field id={`email-${user.id}`} label={t('settings:users.editEmail', { name: user.name })} hint={t('settings:users.editContactHint')} error={fieldErrors['email']}>
+            <Input
+              name="email" type="email" ltr value={draft.email} autoComplete="off" autoCapitalize="none"
+              onChange={(event) => setDraft({ ...draft, email: event.target.value })}
+            />
+          </Field>
+          <Field id={`phone-${user.id}`} label={t('settings:users.editPhone', { name: user.name })} error={fieldErrors['phone']}>
+            <Input
+              name="phone" type="tel" ltr value={draft.phone} autoComplete="off"
+              onChange={(event) => setDraft({ ...draft, phone: event.target.value })}
+            />
+          </Field>
           <div className="flex gap-2">
             <Button writes className="min-h-11" loading={busy} onClick={() => void save()}>
               {t('common:actions.save')}
             </Button>
-            <Button variant="ghost" className="min-h-11" onClick={() => setDraft(null)}>
+            <Button variant="ghost" className="min-h-11" onClick={close}>
               {t('common:actions.cancel')}
             </Button>
           </div>

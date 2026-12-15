@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
 import {
   DAY_MS,
@@ -34,10 +34,18 @@ import { hashRecoveryCode } from '../common/mfa/recovery-codes';
 import { verifyTotp } from '../common/mfa/totp';
 import { getEnv } from '../config/env';
 import { isDisposableEmail } from './disposable-email';
+import { LegalVersionsProvider } from './legal-versions';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
-import { accountLockedEmail, passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES, verifyEmailEmail } from '../email/templates';
+import {
+  accountLockedEmail,
+  emailChangedNoticeEmail,
+  passwordChangedEmail,
+  passwordResetEmail,
+  RESET_LINK_MINUTES,
+  verifyEmailEmail,
+} from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
@@ -123,7 +131,7 @@ const RESEND_LIMIT = 3;
 const RESEND_WINDOW_MS = 3_600_000;
 
 @Injectable()
-export class AuthService implements OnModuleDestroy {
+export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
@@ -134,6 +142,7 @@ export class AuthService implements OnModuleDestroy {
     private readonly accountLock: AccountLockService,
     private readonly breached: BreachedPasswordRegistry,
     private readonly rateLimits: PgThrottlerStorage,
+    private readonly legal: LegalVersionsProvider,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
@@ -160,9 +169,11 @@ export class AuthService implements OnModuleDestroy {
 
   /**
    * D-109: on shutdown, lets the sign-in rows still in flight land before the database pools close, waiting at most
-   * SHUTDOWN_DRAIN_MS so a stuck write cannot hang the shutdown (a row lost then is D-009's accepted cost).
+   * SHUTDOWN_DRAIN_MS so a stuck write cannot hang the shutdown (a row lost then is D-009's accepted cost). Not a Nest
+   * hook: AppShutdown (src/app-shutdown.ts, M16-j) calls it after the HTTP server has drained, so it also waits for the
+   * rows of the last requests, and before it closes the pools.
    */
-  async onModuleDestroy(): Promise<void> {
+  async drain(): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, SHUTDOWN_DRAIN_MS);
@@ -216,6 +227,13 @@ export class AuthService implements OnModuleDestroy {
     // address's domain, not whether an account exists, so answering early reveals nothing and saves the CPU.
     if (isDisposableEmail(input.email)) {
       throw new DomainException(ERROR_CODES.DISPOSABLE_EMAIL, HttpStatus.BAD_REQUEST);
+    }
+    // M16-g (O2): while LEGAL_VERSIONS is set, the owner accepts exactly the current Terms and Privacy versions.
+    // About the body alone, so it is answered before the breach check and the hash, and reveals nothing. While null,
+    // acceptTerms and the versions are ignored and nothing is recorded.
+    const legal = this.legal.current();
+    if (legal && !(input.acceptTerms === true && input.termsVersion === legal.terms && input.privacyVersion === legal.privacy)) {
+      throw new DomainException(ERROR_CODES.TERMS_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY);
     }
     await this.assertNotBreached(input.password);
     // Hash BEFORE the contact pre-check. A taken address returns early, so if the
@@ -293,6 +311,10 @@ export class AuthService implements OnModuleDestroy {
             // The clock's instant, as the company's: the signup owner is the company's earliest-created
             // MANAGEMENT user (see restoreTrial), and a pinned test clock must not reorder that.
             createdAt: now,
+            // M16-g: the versions accepted, at the company's createdAt. Users a manager creates later are
+            // covered by this acceptance and keep these NULL. raseed_auth's table-level INSERT on users covers
+            // the columns (20261107054430_m0_rls; checked in 20261215190000_m16_legal_acceptance).
+            ...(legal ? { termsVersion: legal.terms, privacyVersion: legal.privacy, termsAcceptedAt: now } : {}),
           },
         });
         if (verifyToken) {
@@ -339,6 +361,19 @@ export class AuthService implements OnModuleDestroy {
           },
         },
       );
+      if (legal) {
+        // M16-g: its own row so the acceptance shows by name in the audit log. Best-effort like the one above:
+        // the users columns are the record; this is its trail.
+        await this.auditAuthEvent(
+          { companyId: company.id, userId: user.id, role: Role.MANAGEMENT, homeProjectId: null, deviceId, requestId: meta.requestId, ip: meta.ip },
+          {
+            action: 'TERMS_ACCEPTED',
+            entity: 'User',
+            entityId: user.id,
+            after: { termsVersion: legal.terms, privacyVersion: legal.privacy, acceptedAt: now.toISOString() },
+          },
+        );
+      }
 
       if (verifyToken && provider) {
         this.deliver(provider, { to: input.email, ...verifyEmailEmail(user.locale, this.verifyLink(verifyToken)) }, 'email verification', user.id, meta);
@@ -1171,18 +1206,7 @@ export class AuthService implements OnModuleDestroy {
       if (!provider) return null;
       const sends = await this.rateLimits.hit(`verify-resend:user:${found.id}`, RESEND_WINDOW_MS);
       if (sends > RESEND_LIMIT) throw new DomainException(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
-      const now = this.clock.now();
-      await db.emailVerificationToken.updateMany({ where: { userId: found.id, usedAt: null }, data: { usedAt: now } });
-      await db.emailVerificationToken.create({
-        data: {
-          companyId: found.companyId,
-          userId: found.id,
-          tokenHash: sha256Hex(token),
-          email: found.email,
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
-        },
-      });
+      await this.replaceVerificationLinks(db, { id: found.id, companyId: found.companyId, email: found.email }, token);
       return { id: found.id, email: found.email, locale: found.locale };
     });
 
@@ -1194,6 +1218,66 @@ export class AuthService implements OnModuleDestroy {
     this.deliver(provider, { to: user.email, ...verifyEmailEmail(user.locale, this.verifyLink(token)) }, 'email verification', user.id, {
       requestId: context.requestId,
       ip: context.ip,
+    });
+  }
+
+  /**
+   * M16 Task 5 (Ruling M16-h): a manager changed `target`'s email from `oldEmail` to `email` (UsersService.update).
+   * Runs in the CALLER's tenant transaction (`db`): every unspent verification link of the user is spent (it named
+   * the old address, which verifyEmail already refuses), and, when a provider is configured and the user is active (a
+   * link is refused for an inactive one), a new link is bound to the new address, as resendVerification binds one.
+   *
+   * Returns what to send once that transaction has COMMITTED, never before (a rolled-back change must mail nothing),
+   * or null when there is nothing to send. The sends are this class's (`deliver`, D-090): the link to the new address
+   * (`verifyEmailEmail` with `changedBy`), and a notice to the old one when there was one, which names the company
+   * but never the new address. Not rate-limited: only MANAGEMENT reaches it, and every call is audited.
+   */
+  async prepareEmailChangeMail(
+    db: TenantContext['db'],
+    target: { id: string; companyId: string; locale: string; active: boolean; email: string; oldEmail: string | null },
+  ): Promise<((meta: AuthRequestMeta) => void) | null> {
+    const provider = this.email.provider();
+    const token = provider && target.active ? randomBytes(RESET_TOKEN_BYTES).toString('base64url') : null;
+    await this.replaceVerificationLinks(db, target, token);
+    if (!provider) {
+      this.logger.warn(`email change for user ${target.id}: EMAIL_PROVIDER is unset; no email sent`);
+      return null;
+    }
+    if (token === null && target.oldEmail === null) return null;
+    const { name: companyName } = await db.company.findUniqueOrThrow({ where: { id: target.companyId }, select: { name: true } });
+    return (meta) => {
+      if (token !== null) {
+        const content = verifyEmailEmail(target.locale, this.verifyLink(token), { companyName });
+        this.deliver(provider, { to: target.email, ...content }, 'email verification', target.id, meta);
+      }
+      if (target.oldEmail !== null) {
+        const notice = emailChangedNoticeEmail(target.locale, companyName);
+        this.deliver(provider, { to: target.oldEmail, ...notice }, 'email changed notice', target.id, meta);
+      }
+    };
+  }
+
+  /**
+   * Ruling M11-e, in the caller's transaction: every unspent verification link of the user is spent, then, given a
+   * `token`, a new one (its SHA-256, 48 hours) is bound to `user.email`. Shared by the resend and a manager's change.
+   */
+  private async replaceVerificationLinks(
+    db: TenantContext['db'],
+    user: { id: string; companyId: string; email: string },
+    token: string | null,
+  ): Promise<void> {
+    const now = this.clock.now();
+    await db.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
+    if (token === null) return;
+    await db.emailVerificationToken.create({
+      data: {
+        companyId: user.companyId,
+        userId: user.id,
+        tokenHash: sha256Hex(token),
+        email: user.email,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
+      },
     });
   }
 
@@ -1218,7 +1302,8 @@ export class AuthService implements OnModuleDestroy {
     pending.catch((error: unknown) => {
       this.logger.error(
         `[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${userId} was not sent`,
-        error instanceof Error ? error.message : String(error),
+        // The error class only (M16-i): a provider's message may quote the recipient address.
+        error instanceof Error ? error.name : 'error',
       );
     });
   }

@@ -33,8 +33,9 @@ export const PAYSTACK_SETTLE_MS = 10 * MINUTE_MS;
 /**
  * An unapplied payment is a finding (alerting the reconcile heartbeat) only while it was recorded less than this long
  * before the list was read: about two daily runs (fix round 1 ruling). Older ones are one informational line per
- * company and run, never counted: `PAYMENT_UNAPPLIED` rows are append-only and nothing marks one resolved yet (a resolve
- * action is an M16 follow-up), so counting them for ever would keep the heartbeat failed and hide new findings.
+ * company and run, never counted: `PAYMENT_UNAPPLIED` rows are append-only, so counting them for ever would keep the
+ * heartbeat failed and hide new findings. A payment a platform admin resolved (`POST /platform/payments/:id/resolve`,
+ * M16, M15 ruling 36) is neither a finding nor on that line, whatever its age.
  */
 export const UNAPPLIED_ALERT_MS = 48 * HOUR_MS;
 
@@ -65,6 +66,8 @@ export interface UnappliedPayment {
   paymentId: string;
   invoiceId: string;
   recordedAt: Date;
+  /** A platform admin resolved it (a `PAYMENT_UNAPPLIED_RESOLVED` platform audit row names it): never counted or listed. */
+  resolved?: boolean;
 }
 
 /** The provider list's window: `[from, to]`, `to` being when it was read. */
@@ -76,7 +79,7 @@ export interface ReconcileWindow {
 /** What one company's comparison found: the findings (counted, alerted) and two informational lists (never counted). */
 export interface PaystackComparison {
   findings: PaystackFinding[];
-  /** Unapplied payments recorded UNAPPLIED_ALERT_MS or more before the read, oldest first. */
+  /** Unresolved unapplied payments recorded UNAPPLIED_ALERT_MS or more before the read, oldest first. */
   olderUnapplied: string[];
   /** Webhook payments that never applied and whose transaction Paystack lists as REVERSED: refunded, not a mismatch. */
   refunded: { reference: string; paymentId: string }[];
@@ -90,8 +93,9 @@ export interface PaystackComparison {
  * - PAID_NOT_RECORDED: a success with no payments row for its reference (any payment: a manual one an admin entered
  *   with the reference records it too). Not judged while paid in the last PAYSTACK_SETTLE_MS.
  * - AMOUNT_MISMATCH: the payments for the reference add up to another amount, or the transaction is not in KES.
- * - UNAPPLIED: each unapplied payment recorded less than UNAPPLIED_ALERT_MS before `window.to`; older ones are
- *   `olderUnapplied`.
+ * - UNAPPLIED: each unresolved unapplied payment recorded less than UNAPPLIED_ALERT_MS before `window.to`; older ones
+ *   are `olderUnapplied`. A resolved one is neither, and is not listed as `refunded` either, but it still counts as
+ *   unapplied there: a reversed resolved payment (a refund is often why it was resolved) is never RECORDED_NOT_PAID.
  * - RECORDED_NOT_PAID: a webhook payment whose reference is not a success in the list, judged only well inside the
  *   window (`judged`, PAYSTACK_EDGE_MS and PAYSTACK_SETTLE_MS). A payment that never applied whose transaction is
  *   REVERSED is a refund instead (`refunded`).
@@ -128,18 +132,21 @@ export function comparePaystack(
   const alertFrom = window.to.getTime() - UNAPPLIED_ALERT_MS;
   const olderUnapplied: string[] = [];
   for (const u of unapplied) {
+    if (u.resolved) continue;
     if (u.recordedAt.getTime() > alertFrom) findings.push({ kind: 'UNAPPLIED', paymentId: u.paymentId, invoiceId: u.invoiceId });
     else olderUnapplied.push(u.paymentId);
   }
 
   const unappliedIds = new Set(unapplied.map((u) => u.paymentId));
+  const resolvedIds = new Set(unapplied.filter((u) => u.resolved).map((u) => u.paymentId));
   const refunded: PaystackComparison['refunded'] = [];
   const judgedRefs = new Set<string>();
   for (const p of payments) {
     if (!judged(p, window) || successes.has(p.providerRef) || judgedRefs.has(p.providerRef)) continue;
     judgedRefs.add(p.providerRef);
-    if (reversed.has(p.providerRef) && unappliedIds.has(p.paymentId)) refunded.push({ reference: p.providerRef, paymentId: p.paymentId });
-    else findings.push({ kind: 'RECORDED_NOT_PAID', reference: p.providerRef });
+    if (reversed.has(p.providerRef) && unappliedIds.has(p.paymentId)) {
+      if (!resolvedIds.has(p.paymentId)) refunded.push({ reference: p.providerRef, paymentId: p.paymentId });
+    } else findings.push({ kind: 'RECORDED_NOT_PAID', reference: p.providerRef });
   }
   return { findings, olderUnapplied, refunded };
 }
@@ -195,7 +202,7 @@ export function paystackInfoLines(companyId: string, comparison: Pick<PaystackCo
   const older = comparison.olderUnapplied;
   if (older.length > 0) {
     const first = older.slice(0, EVENT_ITEM_CAP).join(',') + (older.length > EVENT_ITEM_CAP ? ` (+${older.length - EVENT_ITEM_CAP} more)` : '');
-    lines.push(`paystack info company=${companyId} unapplied older than 48 h (not counted; resolve by hand): count=${older.length} first=${first}`);
+    lines.push(`paystack info company=${companyId} unapplied older than 48 h (not counted; resolve in the platform console): count=${older.length} first=${first}`);
   }
   for (const r of comparison.refunded.slice(0, LOG_LINE_CAP)) {
     lines.push(`paystack info company=${companyId} refunded (unapplied payment reversed at Paystack; not counted) reference=${loggableReference(r.reference)} payment=${r.paymentId}`);
@@ -235,8 +242,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *   line per run, never a finding (fix round 1 ruling).
  * - `runCompany`, inside the company's tenant transaction (RLS): its attempts among the listed paid or reversed
  *   references, its payments for those and its recent webhook payments, and every payment it has with a
- *   PAYMENT_UNAPPLIED audit row (all of them: a finding only while recorded less than 48 h ago, else informational),
- *   compared by `comparePaystack`. The alerts and the informational lines go out from `afterCommit`.
+ *   PAYMENT_UNAPPLIED audit row (all of them: a finding only while recorded less than 48 h ago, else informational;
+ *   neither once resolved, which `PlatformDirectoryService.listUnappliedResolutions` reads, cross-tenant call 26, as
+ *   the app role holds nothing on platform_audit_logs), compared by `comparePaystack`. The alerts and the informational lines go out from `afterCommit`.
  */
 @Injectable()
 export class PaystackReconcileJob implements JobRunner {
@@ -339,13 +347,15 @@ export class PaystackReconcileJob implements JobRunner {
       const seen = recordedAt.get(a.entityId);
       if (!seen || a.at < seen) recordedAt.set(a.entityId, a.at);
     }
+    // Every marker of the company (few: one per payment an admin resolved), rather than a filter per payment id.
+    const resolved = recordedAt.size === 0 ? new Map<string, unknown>() : await this.directory.listUnappliedResolutions(companyId);
     const unapplied: UnappliedPayment[] =
       recordedAt.size === 0
         ? []
         : (
             await db.payment.findMany({ where: { id: { in: [...recordedAt.keys()] } }, select: { id: true, invoiceId: true } })
           )
-            .map((p) => ({ paymentId: p.id, invoiceId: p.invoiceId, recordedAt: recordedAt.get(p.id)! }))
+            .map((p) => ({ paymentId: p.id, invoiceId: p.invoiceId, recordedAt: recordedAt.get(p.id)!, resolved: resolved.has(p.id) }))
             .sort((x, y) => x.recordedAt.getTime() - y.recordedAt.getTime() || x.paymentId.localeCompare(y.paymentId));
 
     const comparison = comparePaystack(own, payments, unapplied, window);

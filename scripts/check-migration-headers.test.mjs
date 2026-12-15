@@ -1,0 +1,54 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkMigration, checkDir, CUTOFF } from './check-migration-headers.mjs';
+
+const WITH = '-- Rollback: forward-fix only; a new migration drops the column.\nALTER TABLE t ADD COLUMN c int;\n';
+const WITHOUT = 'ALTER TABLE t ADD COLUMN c int;\n';
+
+test('a migration at the cut-off without the header fails', () => {
+  assert.match(checkMigration(`${CUTOFF}_x`, WITHOUT), /Rollback/);
+});
+
+test('a migration after the cut-off with the header passes', () => {
+  assert.equal(checkMigration('20270101000000_x', WITH), null);
+});
+
+test('a migration before the cut-off is exempt without the header', () => {
+  assert.equal(checkMigration('20261215170000_m15_edit_versions', WITHOUT), null);
+});
+
+test('the header must be the first line and carry text', () => {
+  assert.ok(checkMigration('20270101000000_x', `-- other\n${WITH}`));
+  assert.ok(checkMigration('20270101000000_x', '-- Rollback:\nSELECT 1;\n'));
+  assert.ok(checkMigration('20270101000000_x', ''));
+});
+
+test('CRLF files, a BOM and leading blank lines are accepted', () => {
+  assert.equal(checkMigration('20270101000000_x', `\uFEFF\r\n${WITH.replace(/\n/g, '\r\n')}`), null);
+});
+
+test('checkDir reports only the offending new migration', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mig-'));
+  try {
+    const put = async (name, sql) => {
+      await mkdir(join(dir, name));
+      await writeFile(join(dir, name, 'migration.sql'), sql);
+    };
+    await put('20260101000000_old', WITHOUT);
+    await put('20270101000000_good', WITH);
+    await put('20270102000000_bad', WITHOUT);
+    await writeFile(join(dir, 'migration_lock.toml'), 'provider = "postgresql"\n');
+    const problems = await checkDir(dir);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /20270102000000_bad/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('the repository migrations all pass', async () => {
+  assert.deepEqual(await checkDir('apps/api/prisma/migrations'), []);
+});

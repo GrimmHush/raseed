@@ -63,6 +63,9 @@
     "editRole": "Role of {{name}}",
     "editProject": "Project of {{name}}",
     "editHint": "Changing a role or project signs the user out. They must log in again.",
+    "editEmail": "Email of {{name}}",
+    "editPhone": "Phone of {{name}}",
+    "editContactHint": "Changing the email sends a verification link to the new address and a notice to the old one.",
     "reauthNotice": "{{name}} has been signed out and must log in again.",
     "roles": {
       "STOREKEEPER": "Storekeeper",
@@ -208,7 +211,9 @@
       "USER_MFA_FAILED": "Sign-in code refused",
       "USER_RECOVERY_CODE_USED": "Recovery code used",
       "USER_RECOVERY_CODES_REGENERATED": "Recovery codes replaced",
-      "EMAIL_VERIFIED": "Email verified"
+      "EMAIL_VERIFIED": "Email verified",
+      "USER_ANONYMISED": "User anonymised",
+      "TERMS_ACCEPTED": "Terms and privacy policy accepted"
     },
     "emptyAll": "Changes to items, movements, users and settings are recorded here as they happen.",
     "emptyFiltered": "Change or clear the filters to see more.",

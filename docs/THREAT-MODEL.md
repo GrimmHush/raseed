@@ -89,6 +89,19 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
   app role under RLS. There are no in-process background jobs; a future one must do the same
   (`docs/AGENT-HANDOVER.md` §4).
+- **The owner role at runtime (M16, D-133, D-136).** Two operator CLIs run as `raseed_owner`
+  (`MIGRATION_DATABASE_URL`), both through `scripts/tenant-delete.ts:inCompany` (one transaction,
+  `app.current_company_id` set with `set_config(..., true)`):
+  - `tenant:delete` (section 10);
+  - `privacy:anonymise-user` (section 11). It needs the owner role because the app role has no DELETE on the two link
+    tables.
+
+  The owner stays NOBYPASSRLS, so each run reaches one company. Each prints or records its `current_user`, and the e2e
+  asserts it is `raseed_owner`. For `tenant:delete` the e2e also asserts the role is neither superuser nor BYPASSRLS.
+  No request path uses the owner role.
+- **Operator CLIs on the app role (M16).** `privacy:user-export` (section 11) and `valuation:recompute`
+  (`apps/api/scripts/valuation-recompute.ts`, D-141) run tenant work like the system work above:
+  `runInTenant(systemTenantContext(companyId))` as `raseed_app` under RLS, so each transaction sees one company.
 
 **Residual risk.**
 - `EMAIL_TAKEN` and `PHONE_TAKEN` reveal that an address is registered in some company (email and phone are global
@@ -222,6 +235,21 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
   it never changes a price or an invoice. Tests: `apps/api/test/platform-admin.e2e-spec.ts` "the platform admin sets and
   clears country, audited", "refuses a bad body (422) and an unknown company (404), writing nothing; a tenant token is
   401"; `payments.e2e-spec.ts` "a non-KE company's MPESA pay is PAYMENT_METHOD_UNAVAILABLE; null country is accepted".
+- **Resolving an unapplied payment (M16, M15 ruling 36).** `PlatformController.resolvePayment`
+  (`POST /platform/payments/:id/resolve`) is in the platform realm only (a tenant token is 401) and takes a zod body
+  (`platformResolvePaymentSchema`: a note of 1 to 500 characters). It writes no tenant row: payments stay insert-only.
+  The payment's company is found by id across tenants (`PlatformDirectoryService.findPaymentCompany`, cross-tenant
+  call 25: the company id only); its `PAYMENT_UNAPPLIED` row is read under RLS in that company's transaction, under a
+  transaction-scoped advisory lock on the payment (class 4047), so two resolves give one 200 and one 409
+  `PAYMENT_ALREADY_RESOLVED`. The marker is a `PAYMENT_UNAPPLIED_RESOLVED` platform audit row (`{ paymentId,
+  invoiceId, note }`, append-only), written under that lock and not best-effort (a failed write fails the request). The
+  console and the Paystack reconciliation read it (cross-tenant call 26, one company's markers). Tests:
+  `apps/api/test/platform-admin.e2e-spec.ts` "resolving an unapplied payment", `jobs.e2e-spec.ts` "a resolved unapplied
+  payment".
+  - **Residual (D-143).** The marker is written through the platform connection inside the tenant transaction's
+    callback. It therefore commits on its own, before that transaction (reads and the lock only) ends. If the tenant
+    transaction then failed at commit, the marker would stand. That is harmless: the resolve changes no tenant row, and
+    the marker only says an operator handled the payment.
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
   `billing/providers/paystack.provider.test.ts`.
@@ -585,7 +613,7 @@ from the API (the cron never holds the key).
 - **Tenancy.** Each company runs in its own `runInTenant(systemTenantContext(companyId, requestId))` (60 s
   transaction, `JOB_COMPANY_TIMEOUT_MS`), as `raseed_app` under RLS, the webhook's pattern (section 3). The only
   cross-tenant read is the company id list, `platform/platform-directory.service.ts:listCompanyIdsAfter` (cross-tenant
-  call 23 of 24: ids only, keyset by id; call 24 is the Paystack job's reference owners, below). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
+  call 23 of 27: ids only, keyset by id; call 24 is the Paystack job's reference owners, below). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
 - **Alert, never fix (C7).** `jobs/ledger-reconcile.ts:LedgerReconcileJob` reads through `ValuationService.readLedgers`
   and the pure `replay`, never `recompute`; a mismatch is a log line naming company, project, item and field plus a
   `LedgerMismatchError` Sentry event per company per run (ids and counts only; at most 200 log lines), sent after the
@@ -605,9 +633,11 @@ from the API (the cron never holds the key).
   provider outage makes the job call 503 and the cron pings /fail"; `scripts/ops-job-test.sh` step 8
   `jobs-paystackdown`). The comparison only alerts; it never pays, voids or writes (the e2e snapshots both companies,
   `payment_events` and `platform_audit_logs`). Which company a reference belongs to is read under RLS in that company's
-  transaction; the one cross-tenant read is `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 24:
+  transaction; the cross-tenant reads are `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 27:
   reference to company id, nothing else), used only to tell references no company owns (`UNKNOWN_REFERENCE`, reported
-  with no company). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
+  with no company), and `listUnappliedResolutions` (call 26: the company's own `PAYMENT_UNAPPLIED_RESOLVED` markers in
+  `platform_audit_logs`, which `raseed_app` cannot read), so a resolved unapplied payment is neither counted nor listed
+  (M16, M15 ruling 36). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
 - **The billing sweep sends only what O6 allows (Task 9, D-125).** `jobs/billing-sweep.ts:BillingSweepJob` reserves
   each email in `billing_notices` (`BillingNoticesService.reserve`: `INSERT … ON CONFLICT DO NOTHING RETURNING id` in
   the company's transaction, RLS) before it is sent, so any number of calls or concurrent runs send a reminder once:
@@ -637,3 +667,155 @@ from the API (the cron never holds the key).
   send failed over an hour earlier: raseed_app can update only `sentAt` and `recipients`, so a retry cannot be claimed
   (D-125). Fresh reservations are exactly-once. A billing email goes through the configured provider (Resend) to the
   addresses the company's managers entered; a wrong address there receives the company's billing dates and amounts.
+
+---
+
+## 10. Tenant deletion (the tenant:delete CLI)
+
+Added in M16 Task 3 (audit-15 L23, L55; owner ruling O1; rulings M16-c, M16-d, M16-e, M16-f).
+
+**Assets.** Every row of one company (the cascade from `companies` reaches every `TENANT_MODELS` table); the other
+companies; Raseed's own billing records for the company (`invoices`, `payments`); the deletion's trail
+(`COMPANY_DELETED` and the owner's out-of-database register).
+
+**Entry points.** `apps/api/scripts/tenant-delete.ts`, run by an operator inside the api container (`railway ssh`):
+`list` (the platform role, through `PlatformDirectoryService.listCompanies`, cross-tenant call 4), `billing-export`,
+the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| T | A mistyped id or a careless run deletes a paying company, another company, or the monitoring tenant. |
+| E | The deletion runs with more reach than one company (a superuser, or the owner without a company setting). |
+| T | A payment lands between the check and the delete, and a company that just paid is deleted. |
+| T | Part of a company survives (a new tenant table outside the cascade), or the audit row is written without the delete. |
+| R | A deletion leaves no trace, or a restore brings the company back unnoticed. |
+| I | The audit row or the register carries the company's or its users' names. |
+
+**Controls.**
+- **Rules before anything (O1, M16-f).** `scripts/tenant-delete.ts:retentionVerdict` on `resolveSubscription` (the
+  API's own status logic): CANCELLED 12 months, formerly paying READ_ONLY 90 days + 12 months, never-paid trial 6
+  months; fail closed on a missing date, and a stored ACTIVE or GRACE row without a period end is never "never paid".
+  A cancellation's 12 months count from the later of `cancelledAt` and the prepaid period's end. An export requested
+  and not served refuses `--execute` even with `--export-offered`. `--execute` also needs `--billing-saved`, and `--export-offered` unless the
+  export was used; `JOBS_SKIP_COMPANY_IDS` is refused. Tests: `scripts/tenant-delete.test.ts`;
+  `apps/api/test/tenant-delete.e2e-spec.ts` "refuses ACTIVE, GRACE, recently lapsed and an unknown id …", "refuses
+  without --billing-saved, … each guard alone".
+- **One company, owner role, no superuser (M16-e).** `tenant-delete.ts:inCompany` opens one owner transaction and sets
+  `app.current_company_id` with `set_config(..., true)`. The owner is NOBYPASSRLS and every tenant table is FORCE RLS,
+  so it can see and delete only that company; the cascade runs as referential actions, which reach every table.
+  Tests: "the CLI connects as raseed_owner, neither superuser nor BYPASSRLS", "M16-e control: … 0 rows without
+  app.current_company_id and 1 with it", and "--execute as the owner empties every TENANT_MODELS table for A; B, plans,
+  plan_prices and payment_events are unchanged" (seeded with a row in every `TENANT_MODELS` table, checked from the list,
+  so a new table fails until covered).
+- **No race with a payment.** `executeDeletion` locks the company row `FOR UPDATE` (waits for
+  `EntitlementsService.lockCompany` and any payment in flight) and re-checks the rules inside the transaction. Test:
+  "the company lock: a payment in flight holds --execute, which then re-reads the subscription and refuses".
+- **All or nothing.** `DELETE FROM companies` must match exactly 1 row; every tenant table must then hold 0 rows for the
+  company; the `COMPANY_DELETED` platform audit row is inserted in the same transaction by the owner (the table's
+  owner; the m10 migration revokes only from PUBLIC and the three request roles). Any failure rolls everything back.
+- **Trail without personal data.** The audit row's `details` are the rule, dates, flags, row counts and the database
+  role that ran it (`dbRole`, asserted `raseed_owner` on the spawned CLI); the register
+  line is ids, dates and flags (test: "… no company, user or person name"). `docs/runbooks/restore.md` re-applies the
+  register after any restore with `--reapply-register`, which skips only the retention, export and billing checks
+  (the skip list, the setting, the 1-row delete and the audit row, `reapplied: true`, stay; test: "--reapply-register
+  deletes a restored company whatever its state, but never a skip-listed one").
+- **Nothing on the container's disk (M16-c).** `billing-export` streams JSON to stdout; the CLI writes no file.
+
+**Residual risk.**
+- **Counsel hold.** Whether Raseed must keep its own invoices and payments in the database is open (audit-15 question
+  4). The runbook and the CLI's help say no production `--execute` until counsel answers; the CLI does not enforce it.
+- The operator's `--export-offered` and `--billing-saved` are declarations the CLI cannot check.
+- `--reapply-register` deletes any company not on the skip list, whatever its state (by ruling: a restore re-apply
+  must never be refused). Misused with a wrong id it deletes a live company; its audit row is marked `reapplied` with
+  the date given, and the runbook allows it only for a line in the owner's register.
+- Whoever holds the owner URL can delete a company by hand without the CLI's checks or its audit row (the owner role
+  is the migration role; that has always been so).
+- Copies outside the database age out on their own schedule: backups up to 400 days, Railway logs and Sentry by plan,
+  Resend and Paystack by theirs, tenants' phones at the next sign-out (`docs/runbooks/tenant-deletion.md`).
+- No signup-email tombstone (M16-d): a deleted mailbox can start a new trial.
+
+## 11. Privacy requests (the privacy:user-export and privacy:anonymise-user CLIs)
+
+Added in M16 Task 4 (audit-15 L24, L25; owner ruling O4; ruling M16-c).
+
+**Assets.** One person's data across the tenant tables (the `users` row, its secrets and link digests, the audit rows
+and records that name them); the other users and companies; the integrity of the ledger and the audit trail, which keep
+the person's id; the last manager of a company.
+
+**Entry points.** `apps/api/scripts/privacy-user-export.ts` and `apps/api/scripts/privacy-anonymise-user.ts`, run by an
+operator inside the api container (`railway ssh`), after the routing and identity check in
+`docs/runbooks/privacy-requests.md`. Both find the user's company by paging company ids through
+`PlatformDirectoryService.listCompanyIdsAfter` (cross-tenant call 23, ids only) and asking each company inside
+`runInTenant(systemTenantContext(companyId))` as the app role; no new cross-tenant call site.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | Someone posing as a user or a manager obtains a person's export, or has a colleague erased. |
+| I | The export carries a password hash, a TOTP secret, a recovery or link digest, another user's data, or another company's rows. |
+| I | The export lands on the container's disk, or its stdout is mixed with log lines and the file is passed on broken. |
+| T | A de-identification leaves a company without an active manager, or two run at once and both pass the check. |
+| T | De-identification half-applies (the name cleared, the links or the authenticator kept), or reaches beyond one company. |
+| E | The de-identified account still signs in or refreshes a session. |
+| R | A de-identification leaves no trace, or the trace keeps the identity it removed. |
+
+**Controls.**
+- **Process before tooling (O4).** Requests go to the company's managers first; the runbook's identity check comes
+  before any command; exports go only to the verified address. The CLIs cannot check this.
+- **Export allowlist.** `privacy-user-export.ts:tenantUserData` selects named columns per table and never spreads a
+  row: no `passwordHash`, `sessionVersion`, `activeDeviceId`, `tokenHash`, TOTP secrets or recovery hashes; `before` and
+  `after` only on audit rows about the user; no ip or device on a row another user made. Reads run as the app role in the user's company only. Test:
+  `apps/api/test/privacy-cli.e2e-spec.ts` "streams only that user's rows …" (decoy secrets and digests for the user, a
+  colleague and another company; `$argon2` absent; record ids equal to the database's) and "a platform admin: …".
+- **Nothing on disk, clean stdout (M16-c).** The export writes JSON to stdout only; `logToStderr` sends Nest's log
+  lines (the PrismaService boot line) to stderr. Test: the spawned CLI's stdout passes `JSON.parse`.
+- **One company, all or nothing.** `privacy-anonymise-user.ts:anonymiseUser` runs in one owner transaction through
+  `tenant-delete.ts:inCompany` (`app.current_company_id` set; the owner is NOBYPASSRLS, every table FORCE RLS). The
+  owner role is needed because the app role has no DELETE on `password_reset_tokens` or `email_verification_tokens`
+  (migrations m8_password_reset_tokens, m11_email_verification). Every query also names the company. The CLI prints
+  its database role (`current_user`), asserted `raseed_owner` on the spawned run, and the other company's snapshot is
+  unchanged (test "Review Focus 2: …").
+- **The last manager stays.** The company row is locked `FOR NO KEY UPDATE` (the lock `UsersService.update` takes)
+  before the count; a company in use (resolved TRIALING, ACTIVE or GRACE) never loses its last active MANAGEMENT user,
+  a READ_ONLY one only with `--company-deleted-next`. Tests: "refuses the signup owner … and the last active
+  MANAGEMENT …", "the company lock: two managers anonymised at once …" (red with the lock removed).
+- **Sessions end.** Email and phone are cleared (no sign-in identifier left), the password hash is replaced,
+  `sessionVersion` moves, `active=false`, the authenticator and links are deleted. Test: login and refresh 200 before,
+  401 after.
+- **Trail without the identity.** `USER_ANONYMISED` (tenant audit) with no actor and `after: { name: <placeholder>,
+  via: 'cli' }`, no old value; a second run is refused because that row exists.
+
+**In-app correction (M16 Task 5, audit-15 L25, ruling M16-h).** MANAGEMENT corrects ANOTHER user's email or phone
+through `PATCH /users/:id` (`users/users.service.ts:UsersService.update`, a `@ManualTenantTransaction` route). Threat: a
+manager, or a stolen manager session, points a colleague's sign-in at a mailbox it controls. Controls:
+- never one's own (403 `SELF_CHANGE`; the route asks for no password, so a stolen session cannot redirect its own account
+  and finish the takeover through forgot-password);
+- the old address is told (`email/templates.ts:emailChangedNoticeEmail`, naming the company, never the new address), the
+  new one gets a fresh verification link (`AuthService.prepareEmailChangeMail`), both sent only after the commit;
+- `emailVerifiedAt` clears, and every open reset and verification link of the user is spent;
+- throwaway domains are refused (`DISPOSABLE_EMAIL`), collisions are the plain `EMAIL_TAKEN` / `PHONE_TAKEN` whichever
+  company holds the contact, and `USER_UPDATED` names the field (`contactChanged`), never the value;
+- `companies.signupEmailKey` never changes (D-095).
+Tests: `apps/api/test/users.e2e-spec.ts` "contact correction (M16 Task 5)". Residual: the notice is the only signal to
+the old mailbox's owner, and the sends are not rate-limited (MANAGEMENT only, each change audited).
+
+**Residual risk.**
+- Earlier audit rows keep the names and addresses they recorded (`before`/`after`); rewriting them waits for counsel
+  (audit-15 question 6). Free text typed by other users is not touched.
+- The signup owner's address stays in `companies.signupEmailKey` until the company is deleted. The CLI recognises the
+  signup owner by the key or as the company's earliest-created user (`privacy-anonymise-user.ts:isSignupOwner`, which
+  survives an address change and a demotion), and with `--company-deleted-next` prints that the key remains until
+  `tenant:delete` runs.
+- Whoever holds the owner URL can change a user by hand without the CLI's checks or its audit row (as in section 10).
+- Finding the company asks every company in turn: one short transaction per company, acceptable for an operator CLI at
+  today's size.
+- **A de-identified row can be reused (accepted, M16 final review M1).** A manager can PATCH a new email or phone onto
+  `Former user #<n>` (`UsersService.update`; no mail goes out, the user is inactive and has no old address), reactivate
+  it (taking a seat) and issue a temporary password, giving a new person a live account that carries the erased
+  person's movements and audit history. Accepted: it is the company's own data, every step is audited
+  (`USER_UPDATED`, the reactivation, the reset), and a manager can create a new user anyway. A guard is possible in M17:
+  refuse `apply()`, `resetPassword` and `reactivate` with 409 when a `USER_ANONYMISED` audit row names the user (the
+  test the CLI uses).

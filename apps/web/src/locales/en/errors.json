@@ -111,5 +111,7 @@
   "CANNOT_RESET_OWN_MFA": "You cannot reset your own two-step sign-in. Turn it off from your account instead.",
   "PAYMENT_IN_PROGRESS": "A payment for your company was started a moment ago. Check your phone, then try again in a few minutes.",
   "PAYMENT_METHOD_UNAVAILABLE": "This payment method is not available for your company. Pay by card instead.",
-  "STALE_WRITE": "Someone changed this since you opened it. Reload to see their changes, then save again."
+  "STALE_WRITE": "Someone changed this since you opened it. Reload to see their changes, then save again.",
+  "PAYMENT_ALREADY_RESOLVED": "This payment is already marked resolved. Reload the company page to see it.",
+  "TERMS_NOT_ACCEPTED": "Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first."
 }

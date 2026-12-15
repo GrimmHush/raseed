@@ -1,10 +1,18 @@
+import { Logger } from '@nestjs/common';
 import { MovementDirection, dec } from '@raseed/shared';
+import * as errorReporter from '../common/errors/error-reporter';
+import type { PrismaService } from '../prisma/prisma.service';
+import { systemTenantContext, tenantStorage, type TenantContext } from '../tenancy/tenant-context';
+import type { ValuationService } from '../valuation/valuation.service';
 import { replay, type LedgerMovement, type ReplayResult } from '../valuation/replay';
 import {
   compareLedger,
   EVENT_LEDGER_CAP,
+  LedgerReconcileJob,
   LOG_LINE_CAP,
+  RECHECK_ITEM_CAP,
   summarizeMismatches,
+  unconfirmedLines,
   type LedgerFinding,
   type ReconcileRow,
   type StoredBalance,
@@ -191,5 +199,68 @@ describe('summarizeMismatches (fix round 1: bounded alerts)', () => {
     expect(lines[LOG_LINE_CAP]).toBe('reconcile mismatch company=c: 50 more not logged (250 in all)');
     const first = Array.from({ length: EVENT_LEDGER_CAP }, (_, i) => `p:item-${String(i).padStart(3, '0')}`).join(',');
     expect(event).toBe(`ledger mismatch company=c findings=250 ledgers=240 fields=movement.unitCost:240,balance.value:10 first=${first} (+230 more)`);
+  });
+});
+
+describe('unconfirmed suspects (FR-M4, M16)', () => {
+  it('unconfirmedLines: a count per cause, the busy-lock line unchanged, nothing for zero', () => {
+    expect(unconfirmedLines('c', { busy: 0, pastCap: 0 })).toEqual([]);
+    expect(unconfirmedLines('c', { busy: 2, pastCap: 0 })).toEqual(['reconcile unconfirmed company=c items=2: a ledger lock was busy for 3s; checked again next run']);
+    expect(unconfirmedLines('c', { busy: 0, pastCap: 10 })).toEqual([
+      `reconcile unconfirmed company=c items=10: suspect items past the re-check cap of ${RECHECK_ITEM_CAP}; not counted until a run re-checks them`,
+    ]);
+  });
+
+  /**
+   * runCompany with the scan and the re-check stubbed: 60 suspect items, of which the first RECHECK_ITEM_CAP are
+   * re-checked under their locks and come back clean (a write passed between two scans). The 10 past the cap were
+   * reported as findings before FR-M4 and failed the heartbeat; now they are one unconfirmed line and no finding.
+   */
+  async function run(recheckFinds: (itemIds: string[]) => number) {
+    const items = Array.from({ length: RECHECK_ITEM_CAP + 10 }, (_, i) => `item-${String(i).padStart(3, '0')}`);
+    const db = { $executeRaw: jest.fn(async () => 0) };
+    const prisma = { db } as unknown as PrismaService;
+    const lockItems = jest.fn(async (ids: readonly string[]) => [...ids]);
+    const job = new LedgerReconcileJob(prisma, { lockItems } as unknown as ValuationService);
+    const internals = job as unknown as { ledgerKeys: () => Promise<unknown>; check: (keys: { itemId: string }[]) => Promise<unknown> };
+    jest.spyOn(internals, 'ledgerKeys').mockResolvedValue(items.map((itemId) => ({ projectId: 'p', itemId })));
+    let calls = 0;
+    jest.spyOn(internals, 'check').mockImplementation(async (keys) => {
+      calls += 1;
+      const ids = keys.map((k) => k.itemId);
+      const drifted = calls === 1 ? ids : ids.slice(0, recheckFinds(ids));
+      return drifted.map((itemId) => ({ projectId: 'p', itemId, field: 'balance.qty', stored: '1', expected: '0' }));
+    });
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const reports: unknown[] = [];
+    jest.spyOn(errorReporter, 'getErrorReporter').mockReturnValue({ report: (err) => reports.push(err) });
+    try {
+      const ctx = { ...systemTenantContext('c'), db } as unknown as TenantContext;
+      const result = await tenantStorage.run(ctx, () => job.runCompany('c'));
+      await result.afterCommit?.();
+      return { findings: result.findings, locked: lockItems.mock.calls.flatMap((c) => c[0]), lines: warn.mock.calls.map((c) => String(c[0])), reports };
+    } finally {
+      jest.restoreAllMocks();
+    }
+  }
+
+  it('suspects past the cap are not findings: a clean re-check of the first 50 answers 0 findings, one unconfirmed line, no event', async () => {
+    const { findings, locked, lines, reports } = await run(() => 0);
+    expect(findings).toBe(0);
+    expect(locked).toHaveLength(RECHECK_ITEM_CAP);
+    expect(lines).toEqual([
+      `reconcile unconfirmed company=c items=10: suspect items past the re-check cap of ${RECHECK_ITEM_CAP}; not counted until a run re-checks them`,
+    ]);
+    expect(reports).toEqual([]);
+  });
+
+  it('a drift the re-check confirms is still a finding, and the tail past the cap is still only counted', async () => {
+    const { findings, lines, reports } = await run(() => 3);
+    expect(findings).toBe(3);
+    expect(lines.filter((l) => l.startsWith('reconcile mismatch'))).toHaveLength(3);
+    expect(lines.filter((l) => l.startsWith('reconcile unconfirmed'))).toEqual([
+      `reconcile unconfirmed company=c items=10: suspect items past the re-check cap of ${RECHECK_ITEM_CAP}; not counted until a run re-checks them`,
+    ]);
+    expect(reports).toHaveLength(1);
   });
 });

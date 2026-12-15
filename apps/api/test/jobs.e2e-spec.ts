@@ -480,7 +480,7 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       }
       expect(log.match(/paystack mismatch company=[^ ]+ kind=/g)).toHaveLength(6);
       // Informational, never counted: the 49 h old unapplied payment, the refund, the reference in another format.
-      expect(log).toContain(`paystack info company=${b.id} unapplied older than 48 h (not counted; resolve by hand): count=1 first=${older.id}`);
+      expect(log).toContain(`paystack info company=${b.id} unapplied older than 48 h (not counted; resolve in the platform console): count=1 first=${older.id}`);
       expect(log).toContain(`paystack info company=${b.id} refunded (unapplied payment reversed at Paystack; not counted) reference=${rb(2)} payment=${refunded.id}`);
       expect(log).toContain("paystack info company=none references outside Raseed's format (not counted): count=1");
       expect(log).not.toContain('ext_other_1');
@@ -570,6 +570,35 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
         registrySpy.mockRestore();
       }
       expect(lines.join('\n')).toContain(`paystack mismatch company=${c.id} kind=UNAPPLIED payment=${unapplied.id}`);
+    });
+
+    it('a resolved unapplied payment (M16, ruling 36) is neither counted nor listed as older; an unresolved one still is', async () => {
+      const c = await company('Resolved');
+      const marked = async (ref: string, at: Date) => {
+        const p = await payment(c, ref, 100, at, false);
+        await ctx.owner.auditLog.create({ data: { companyId: c.id, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: p.id, at } });
+        return p;
+      };
+      const resolvedRecent = await marked('BANK-R1', ago(HOUR));
+      const resolvedOld = await marked('BANK-R2', ago(72 * HOUR));
+      const open = await marked('BANK-O1', ago(2 * HOUR));
+      // The marker POST /platform/payments/:id/resolve writes (platform-admin.e2e-spec.ts proves the route writes it).
+      for (const p of [resolvedRecent, resolvedOld]) {
+        await ctx.owner.platformAuditLog.create({
+          data: { platformAdminId: null, action: 'PAYMENT_UNAPPLIED_RESOLVED', companyId: c.id, details: { paymentId: p.id, invoiceId: c.invoiceId, note: 'refunded' } },
+        });
+      }
+      const registrySpy = jest.spyOn(ctx.app.get(PaymentProviderRegistry), 'active').mockReturnValue(null);
+      try {
+        expect((await job('paystack-reconcile').expect(200)).body).toEqual({ job: 'paystack-reconcile', processed: 1, findings: 1, nextCursor: null });
+      } finally {
+        registrySpy.mockRestore();
+      }
+      const out = lines.join('\n');
+      expect(out).toContain(`paystack mismatch company=${c.id} kind=UNAPPLIED payment=${open.id}`);
+      expect(out).not.toContain(resolvedRecent.id);
+      expect(out).not.toContain(resolvedOld.id);
+      expect(out).not.toContain('unapplied older than 48 h');
     });
   });
 

@@ -54,7 +54,7 @@ const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const html = '<!doctype html><p>x</p>';
 
 describe('BrowserPool (D-033)', () => {
-  it('launches one browser lazily and reuses it; closes it on module destroy', async () => {
+  it('launches one browser lazily and reuses it; closes it on close()', async () => {
     const fake = fakeBrowser(async () => {});
     const { pool, launch } = poolWith(fake.browser);
     expect(launch).not.toHaveBeenCalled();
@@ -63,7 +63,7 @@ describe('BrowserPool (D-033)', () => {
     expect(launch).toHaveBeenCalledTimes(1);
     expect(fake.raw.newContext).toHaveBeenCalledTimes(2);
     expect(fake.contexts.every((c) => c.closed)).toBe(true);
-    await pool.onModuleDestroy();
+    await pool.close();
     expect(fake.raw.close).toHaveBeenCalledTimes(1);
   });
 

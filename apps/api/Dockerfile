@@ -10,6 +10,11 @@
 #   node dist/scripts/reset-platform-mfa.js --email ...  a platform admin's lost authenticator (docs/runbooks/platform-mfa.md)
 #   node dist/scripts/reset-tenant-mfa.js --company ... --email|--phone ...  a tenant user's lost authenticator (same runbook, M14)
 #   node dist/scripts/platform-admin.js list|deactivate|reactivate [--email ...]  platform admin maintenance (same runbook)
+#   node dist/scripts/tenant-delete.js --help      tenant deletion under the retention rules (docs/runbooks/tenant-deletion.md)
+#   node dist/scripts/privacy-user-export.js <email|userId> > export.json   one person's data (docs/runbooks/privacy-requests.md)
+#   node dist/scripts/privacy-anonymise-user.js <userId> [--execute]      erasure as anonymisation (same runbook)
+#   node dist/scripts/valuation-recompute.js --company <id> [--item <id>] [--execute]   recompute item balances from the ledger (docs/runbooks/replay-failure.md)
+#   node dist/scripts/set-plan-price.js list|set ...  the plan price list (docs/runbooks/plan-prices.md)
 #   node dist/scripts/load-pilot.js --help          load pilot:migrate's output through a running deployment
 
 ARG NODE_IMAGE=node:24.17-bookworm-slim
@@ -52,6 +57,11 @@ RUN rm -rf dist && cp -r /repo/apps/api/dist dist \
  && test -f dist/scripts/reset-platform-mfa.js \
  && test -f dist/scripts/reset-tenant-mfa.js \
  && test -f dist/scripts/platform-admin.js \
+ && test -f dist/scripts/tenant-delete.js \
+ && test -f dist/scripts/privacy-user-export.js \
+ && test -f dist/scripts/privacy-anonymise-user.js \
+ && test -f dist/scripts/valuation-recompute.js \
+ && test -f dist/scripts/set-plan-price.js \
  && test -f dist/scripts/load-pilot.js \
  && test -f dist/prisma/seed.js \
  && test -f node_modules/@raseed/shared/dist/index.js \

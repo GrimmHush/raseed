@@ -152,6 +152,16 @@ describe('comparePaystack (C14, D-124)', () => {
     expect(findings([], [paid('r1')], unapplied, WINDOW)).toEqual([{ kind: 'RECORDED_NOT_PAID', reference: 'r1' }]);
   });
 
+  it('a resolved unapplied payment (M16, ruling 36) is neither a finding, nor older, nor refunded, at any age', () => {
+    const u = (id: string, ms: number, resolved: boolean) => ({ paymentId: id, invoiceId: `inv-${id}`, recordedAt: at(ms), resolved });
+    const result = comparePaystack([], [], [u('new-open', HOUR, false), u('new-done', HOUR, true), u('old-open', 72 * HOUR, false), u('old-done', 72 * HOUR, true)], WINDOW);
+    expect(result.findings).toEqual([{ kind: 'UNAPPLIED', paymentId: 'new-open', invoiceId: 'inv-new-open' }]);
+    expect(result.olderUnapplied).toEqual(['old-open']);
+    // Resolved because Paystack refunded it: not listed as refunded, and never RECORDED_NOT_PAID (it is still unapplied).
+    const refunded = comparePaystack([tx('r1', { status: 'REVERSED' })], [paid('r1')], [{ paymentId: 'pay-r1', invoiceId: 'i1', recordedAt: at(HOUR), resolved: true }], WINDOW);
+    expect(refunded).toEqual({ findings: [], olderUnapplied: [], refunded: [] });
+  });
+
   it('a reference listed twice is judged once', () => {
     expect(findings([tx('r1'), tx('r1')], [], [], WINDOW)).toEqual([{ kind: 'PAID_NOT_RECORDED', reference: 'r1' }]);
     expect(findings([tx('r1'), tx('r1')], [paid('r1')], [], WINDOW)).toEqual([]);
@@ -207,7 +217,7 @@ describe('paystackInfoLines (fix round 1)', () => {
   it('older unapplied payments: ONE line with the count and the first 10 ids; a line per refund', () => {
     const older = Array.from({ length: 12 }, (_, i) => `p${i}`);
     expect(paystackInfoLines('c', { olderUnapplied: older, refunded: [{ reference: 'r1', paymentId: 'q1' }] })).toEqual([
-      `paystack info company=c unapplied older than 48 h (not counted; resolve by hand): count=12 first=${older.slice(0, 10).join(',')} (+2 more)`,
+      `paystack info company=c unapplied older than 48 h (not counted; resolve in the platform console): count=12 first=${older.slice(0, 10).join(',')} (+2 more)`,
       'paystack info company=c refunded (unapplied payment reversed at Paystack; not counted) reference=r1 payment=q1',
     ]);
   });

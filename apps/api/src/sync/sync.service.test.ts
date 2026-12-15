@@ -115,6 +115,7 @@ describe('SyncService.run: an unexpected failure is logged without the raw Prism
       {} as SubscriptionService,
     );
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const info = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     try {
       const auth = {
         sub: '10000000-0000-4000-8000-000000000001',
@@ -136,6 +137,58 @@ describe('SyncService.run: an unexpected failure is logged without the raw Prism
       expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Wanjiru|254712345678|prisma\.movement/);
     } finally {
       logged.mockRestore();
+      info.mockRestore();
+    }
+  });
+});
+
+describe('SyncService.run: one "sync batch" info line per batch (M16, audit-16 L19)', () => {
+  const auth = {
+    sub: '10000000-0000-4000-8000-000000000001',
+    cid: '20000000-0000-4000-8000-000000000001',
+    role: 'STOREKEEPER',
+    did: 'device-a',
+  } as unknown as AccessPayload;
+
+  it('counts applied, duplicate and rejected, carries companyId and userId, and no payload text', async () => {
+    const runInTenant = jest
+      .fn()
+      .mockResolvedValueOnce(undefined) // the session check before the loop
+      .mockResolvedValueOnce({ duplicate: false, resultId: 'r1' })
+      .mockResolvedValueOnce({ duplicate: true, resultId: 'r2' })
+      .mockRejectedValueOnce(DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, { available: '1' }));
+    const service = new SyncService(
+      { runInTenant } as unknown as PrismaService,
+      {} as SyncCommandLedger,
+      {} as MovementsService,
+      {} as TransfersService,
+      new Reflector(),
+      {} as SubscriptionService,
+    );
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      const secret = { note: 'Cement for Wanjiru Kamau', supplier: 'Bamburi Ltd', supervisor: 'Otieno' };
+      const commands = [
+        { id: 'a0000000-0000-4000-8000-000000000001', type: 'RECEIPT', payload: secret },
+        { id: 'a0000000-0000-4000-8000-000000000002', type: 'RECEIPT', payload: secret },
+        { id: 'a0000000-0000-4000-8000-000000000003', type: 'ISSUE', payload: secret },
+        { id: 'a0000000-0000-4000-8000-000000000004', type: 'NOT_A_TYPE', payload: secret },
+      ] as unknown as SyncCommand[];
+      const results = await service.run(commands, { requestId: 'req-1' } as unknown as Request, auth);
+
+      expect(results.map((r) => r.status)).toEqual(['APPLIED', 'DUPLICATE', 'REJECTED', 'REJECTED']);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]![0]).toEqual({
+        msg: 'sync batch',
+        applied: 1,
+        rejected: 2,
+        duplicate: 1,
+        companyId: auth.cid,
+        userId: auth.sub,
+      });
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(/Wanjiru|Bamburi|Otieno|Cement/);
+    } finally {
+      log.mockRestore();
     }
   });
 });

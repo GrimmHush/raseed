@@ -39,7 +39,7 @@ describe('PrismaService.runInTenant', () => {
         await db.company.deleteMany({});
       });
     }
-    await prisma.onModuleDestroy();
+    await prisma.close();
   });
 
   it('honours opts.timeoutMs (D-039): a 100 ms transaction outlived by its work is rolled back with an error', async () => {

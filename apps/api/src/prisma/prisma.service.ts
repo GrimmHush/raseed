@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PlanId } from '@raseed/shared';
 import { getEnv } from '../config/env';
@@ -22,7 +22,7 @@ export function statementTimeoutFor(timeoutMs: number): string {
 }
 
 @Injectable()
-export class PrismaService implements OnModuleInit, OnModuleDestroy {
+export class PrismaService implements OnModuleInit {
   /** Unscoped app-role client. RLS still applies, so it sees nothing tenant-scoped outside a context. */
   readonly raw: PrismaClient;
 
@@ -259,7 +259,13 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       );
     }
   }
-  async onModuleDestroy(): Promise<void> {
+  /**
+   * Closes the three pools. Not a Nest hook (M16-j, D-109): in Nest 10 `onModuleDestroy` runs BEFORE the HTTP server
+   * stops and drains, which cut the transactions of requests still in flight. AppShutdown (src/app-shutdown.ts) calls
+   * this from `onApplicationShutdown`, after the server has closed and after the sign-in drain; a CLI or a test that
+   * builds a PrismaService by hand calls it itself.
+   */
+  async close(): Promise<void> {
     await Promise.all([
       this.raw.$disconnect(),
       // eslint-disable-next-line no-restricted-syntax -- the declaring class closes its connection

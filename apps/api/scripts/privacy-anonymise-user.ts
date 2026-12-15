@@ -1,0 +1,300 @@
+import { randomBytes } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
+import { emailIdentityKey, resolveSubscription, Role, type SubscriptionStatusValue } from '@raseed/shared';
+import { z } from 'zod';
+import { PasswordService } from '../src/auth/password.service';
+import { safeTrace } from '../src/common/errors/safe-error';
+import { getEnv } from '../src/config/env';
+import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import type { AuditActionCode } from '../src/reports/report-labels';
+import { findUserCompany, logToStderr } from './privacy-user-export';
+import { inCompany, ownerClient, type Tx } from './tenant-delete';
+
+/**
+ * M16 Task 4 (audit-15 L25; owner ruling O4): erasure of one tenant user is anonymisation. The user row stays (movements,
+ * transfers, edit requests, imports, asset assignments, payments and sync commands reference it with NO ACTION, and the
+ * audit trail keeps its ids); what identifies the person goes. Runbook: docs/runbooks/privacy-requests.md.
+ *
+ *   node dist/scripts/privacy-anonymise-user.js <userId>                       dry run: the checks and what would change
+ *   node dist/scripts/privacy-anonymise-user.js <userId> --execute [--company-deleted-next]
+ *
+ * `--execute`, in ONE transaction:
+ *   - `name` becomes `Former user #<n>`, n = 1 + the company's earlier USER_ANONYMISED audit rows, counted under the
+ *     company lock (a count, so the sequence is per company and never reuses a number while the audit trail, which
+ *     nothing may delete, holds the earlier rows);
+ *   - `email`, `phone`, `lastLoginAt`, `lastLoginDeviceId`, `lastLoginDevice`, `lastLoginIp`, `activeDeviceId` and
+ *     `emailVerifiedAt` (a fact about the address, which is gone) become NULL; `active=false`; `mfaEnabled=false` (it
+ *     mirrors the user_mfa row, deleted in the same transaction); `passwordHash` becomes the argon2id hash of 32 random
+ *     bytes nobody holds; `sessionVersion` + 1, so every access and refresh token of the user dies. `termsVersion`,
+ *     `termsAcceptedAt` and `privacyVersion` (M16-g) are kept: they identify nobody and are the proof of acceptance;
+ *   - the user's `user_mfa` row, `password_reset_tokens` and `email_verification_tokens` (which hold the address) are
+ *     deleted;
+ *   - a USER_ANONYMISED tenant audit row: no actor, `after: { name: <placeholder>, via: 'cli' }` (as USER_MFA_RESET from
+ *     reset-tenant-mfa.ts), no old value. The database role that ran it is printed, not stored: managers read this row.
+ *   No CHECK constraint on `users` needs an email or a phone (the only constraints are the primary key and two foreign
+ *   keys: 20261107054027_m0_core_tenancy, 20261108130000_m1_tenant_composite_fks), so NULL is used, not a placeholder
+ *   address.
+ *
+ * Refusals (nothing is written): an unknown user; one already anonymised (a USER_ANONYMISED row names them); the last
+ * active MANAGEMENT of a company in use (resolveSubscription gives TRIALING, ACTIVE or GRACE: nobody could manage users
+ * or billing again), and of a READ_ONLY one unless `--company-deleted-next` (a lapsed company needs a manager to pay its
+ * way back); the signup owner (`isSignupOwner`: the address matches `companies.signupEmailKey`, or the company's
+ * earliest-created user), whose signup address stays in that key (D-095, never updated), unless `--company-deleted-next`:
+ * the key goes only with the company (tenant:delete), so the operator states that is next.
+ *
+ * Role: the schema owner (`MIGRATION_DATABASE_URL`) with `app.current_company_id` set, through tenant-delete.ts's
+ * `inCompany` (M16-e): owner is NOBYPASSRLS and every table here is FORCE RLS, so it reaches only that company. The app
+ * role cannot do it all: it has no DELETE on `password_reset_tokens` or `email_verification_tokens` (REVOKE ALL, then
+ * GRANT SELECT, INSERT and UPDATE ("usedAt") only: 20261210120000_m8_password_reset_tokens,
+ * 20261212100000_m11_email_verification). It could do the rest (UPDATE on `users` from the default privileges,
+ * DELETE on `user_mfa` from 20261214110000_m14_tenant_mfa, INSERT on `audit_logs` from 20261107054430_m0_rls), but
+ * splitting the work across two roles means two transactions and a half-anonymised user when the second fails; one
+ * owner transaction is all or nothing. The owner inserts the audit row as the table's owner under the
+ * `tenant_isolation_insert` policy (m0_rls), which checks the company setting.
+ *
+ * Which company: the user id is looked up as privacy-user-export.ts does (company ids through
+ * PlatformDirectoryService.listCompanyIdsAfter, then each company's own tenant transaction as the app role).
+ *
+ * Lock order: the company row FOR NO KEY UPDATE first (the lock UsersService.update and EntitlementsService.lockCompany
+ * take, so a manager demoted or deactivated at the same moment cannot also pass the last-MANAGEMENT count), then
+ * `user_mfa` before `users` (src/auth/tenant-mfa.ts LOCK ORDER).
+ *
+ * The audit trail is not rewritten: rows before this one keep their `before`/`after` (names, emails), as audit-15 L25
+ * recommends pending counsel (question 6). Copies outside the database age out on their own schedule (the runbook).
+ */
+
+/** The tenant audit code this script writes (labelled in settings.json audit.actions and report-labels.ts). */
+const USER_ANONYMISED: AuditActionCode = 'USER_ANONYMISED';
+
+export const USAGE = [
+  'usage: privacy:anonymise-user <userId>                                    dry run: the checks and what would change',
+  '       privacy:anonymise-user <userId> --execute [--company-deleted-next]',
+  '  --company-deleted-next  the company itself is deleted next (tenant:delete): needed for the signup owner, and for',
+  '                          the last active manager of a READ_ONLY company',
+  '  Run only for a request routed through the company\'s managers or that passed the identity check (docs/runbooks/privacy-requests.md).',
+].join('\n');
+
+export interface AnonymiseFlags {
+  execute: boolean;
+  companyDeletedNext: boolean;
+}
+
+export function parseArgs(argv: string[]): { kind: 'help' } | { kind: 'run'; userId: string; flags: AnonymiseFlags } {
+  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) return { kind: 'help' };
+  const [first, ...rest] = argv;
+  if (first === undefined || first.startsWith('-')) throw new Error(USAGE);
+  const flags: AnonymiseFlags = { execute: false, companyDeletedNext: false };
+  for (const arg of rest) {
+    if (arg === '--execute' && !flags.execute) flags.execute = true;
+    else if (arg === '--company-deleted-next' && !flags.companyDeletedNext) flags.companyDeletedNext = true;
+    else throw new Error(USAGE);
+  }
+  const id = z.string().uuid().safeParse(first.trim());
+  if (!id.success) throw new Error('invalid input: the user id must be a uuid');
+  return { kind: 'run', userId: id.data.toLowerCase(), flags };
+}
+
+export function placeholderName(n: number): string {
+  return `Former user #${n}`;
+}
+
+/** The resolved statuses of a company in use: its last active manager is never anonymised. */
+const LIVE: readonly SubscriptionStatusValue[] = ['TRIALING', 'ACTIVE', 'GRACE'];
+
+export interface AnonymisePlan {
+  companyId: string;
+  userId: string;
+  placeholder: string;
+  /** The company's resolved subscription status, or null when it has no subscription row. */
+  companyStatus: SubscriptionStatusValue | null;
+  rows: { userMfa: number; passwordResetTokens: number; emailVerificationTokens: number };
+}
+
+/**
+ * The checks, inside the caller's owner transaction (setting set; the company locked when executing). Returns the plan
+ * or throws a plain refusal.
+ */
+async function check(tx: Tx, companyId: string, userId: string, flags: AnonymiseFlags, now: Date): Promise<AnonymisePlan> {
+  // Every query names the company as well as relying on the setting (as tenant-delete.ts does): were the URL ever a
+  // role that bypasses RLS, the guards below would still count one company only.
+  const user = await tx.user.findFirst({ where: { companyId, id: userId }, select: { id: true, role: true, active: true, email: true } });
+  if (!user) throw new Error(`refusing: no user ${userId} in company ${companyId}`);
+  if ((await tx.auditLog.count({ where: { companyId, action: USER_ANONYMISED, entity: 'User', entityId: userId } })) > 0) {
+    throw new Error(`refusing: user ${userId} is already anonymised`);
+  }
+  const company = await tx.company.findFirstOrThrow({ where: { id: companyId }, select: { signupEmailKey: true } });
+  const subscription = await tx.subscription.findFirst({
+    where: { companyId },
+    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
+  });
+  const companyStatus = subscription ? resolveSubscription(subscription, now).status : null;
+
+  if (company.signupEmailKey !== null && !flags.companyDeletedNext && (await isSignupOwner(tx, companyId, user, company.signupEmailKey))) {
+    throw new Error(
+      'refusing: this is the signup owner, whose address is also the company\'s signupEmailKey (D-095), which goes only with the company; ' +
+        'pass --company-deleted-next only when the company is deleted next (tenant:delete)',
+    );
+  }
+  if (user.role === Role.MANAGEMENT && user.active) {
+    const managers = await tx.user.count({ where: { companyId, role: Role.MANAGEMENT, active: true } });
+    // No subscription row is treated as in use (fail closed).
+    const live = companyStatus === null || LIVE.includes(companyStatus);
+    if (managers <= 1 && (live || (companyStatus === 'READ_ONLY' && !flags.companyDeletedNext))) {
+      throw new Error(
+        `refusing: the last active MANAGEMENT user of a company that is ${companyStatus ?? 'without a subscription'}; ` +
+          (live ? 'the company must name another manager first' : 'have another manager named first, or pass --company-deleted-next when the company is deleted next'),
+      );
+    }
+  }
+  const earlier = await tx.auditLog.count({ where: { companyId, action: USER_ANONYMISED } });
+  return {
+    companyId,
+    userId,
+    placeholder: placeholderName(earlier + 1),
+    companyStatus,
+    rows: {
+      userMfa: await tx.userMfa.count({ where: { companyId, userId } }),
+      passwordResetTokens: await tx.passwordResetToken.count({ where: { companyId, userId } }),
+      emailVerificationTokens: await tx.emailVerificationToken.count({ where: { companyId, userId } }),
+    },
+  };
+}
+
+/**
+ * The signup owner: the user whose address matches `signupEmailKey`, OR the company's earliest-created user of any role,
+ * inactive included (signup creates exactly one user, in the company's creation transaction). The second test survives an
+ * email change (the key is never updated, D-095) and a demotion, where "the earliest MANAGEMENT user" would drift.
+ * Called only when the key is non-null: companies without one (created before M11, or by the pilot migration) hold no
+ * signup address.
+ */
+async function isSignupOwner(tx: Tx, companyId: string, user: { id: string; email: string | null }, signupEmailKey: string): Promise<boolean> {
+  if (user.email !== null && emailIdentityKey(user.email) === signupEmailKey) return true;
+  const first = await tx.user.findFirst({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } });
+  return first?.id === user.id;
+}
+
+/** The dry run: the checks and the plan, in a READ ONLY owner transaction. Throws a refusal as `--execute` would. */
+export async function planAnonymise(owner: PrismaClient, companyId: string, userId: string, flags: AnonymiseFlags, now: Date): Promise<AnonymisePlan> {
+  return inCompany(owner, companyId, true, (tx) => check(tx, companyId, userId, flags, now));
+}
+
+export interface AnonymiseResult extends AnonymisePlan {
+  auditId: string;
+  /** The database role that ran it (`current_user`): printed, not stored in the tenant's audit row. */
+  dbRole: string;
+}
+
+/** Anonymises the user in one owner transaction (see the file comment). `passwordHash` is computed by the caller. */
+export async function anonymiseUser(
+  owner: PrismaClient,
+  companyId: string,
+  userId: string,
+  flags: AnonymiseFlags,
+  passwordHash: string,
+  now: Date,
+): Promise<AnonymiseResult> {
+  return inCompany(owner, companyId, false, async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM companies WHERE id = ${companyId}::uuid FOR NO KEY UPDATE`;
+    if (locked.length !== 1) throw new Error(`refusing: no company ${companyId}`);
+    const plan = await check(tx, companyId, userId, flags, now);
+    // user_mfa before users (tenant-mfa.ts LOCK ORDER).
+    const mfa = await tx.userMfa.deleteMany({ where: { companyId, userId } });
+    const updated = await tx.user.updateMany({
+      where: { companyId, id: userId },
+      data: {
+        name: plan.placeholder,
+        email: null,
+        phone: null,
+        lastLoginAt: null,
+        lastLoginDeviceId: null,
+        lastLoginDevice: null,
+        lastLoginIp: null,
+        activeDeviceId: null,
+        emailVerifiedAt: null,
+        active: false,
+        mfaEnabled: false,
+        passwordHash,
+        sessionVersion: { increment: 1 },
+      },
+    });
+    if (updated.count !== 1) throw new Error(`refusing: the update matched ${updated.count} users, not 1; nothing was changed`);
+    const resets = await tx.passwordResetToken.deleteMany({ where: { companyId, userId } });
+    const verifications = await tx.emailVerificationToken.deleteMany({ where: { companyId, userId } });
+    const [who] = await tx.$queryRaw<{ role: string }[]>`SELECT current_user AS role`;
+    const audit = await tx.auditLog.create({
+      data: {
+        companyId,
+        actorId: null,
+        action: USER_ANONYMISED,
+        entity: 'User',
+        entityId: userId,
+        after: { name: plan.placeholder, via: 'cli' },
+      },
+      select: { id: true },
+    });
+    return {
+      ...plan,
+      rows: { userMfa: mfa.count, passwordResetTokens: resets.count, emailVerificationTokens: verifications.count },
+      auditId: audit.id,
+      dbRole: who!.role,
+    };
+  });
+}
+
+function formatPlan(plan: AnonymisePlan, done: boolean): string {
+  return [
+    `${done ? 'anonymised' : 'would anonymise'} user ${plan.userId} of company ${plan.companyId} (company ${plan.companyStatus ?? 'without a subscription'})`,
+    `  name -> ${plan.placeholder}${done ? '' : ' (the number is fixed when it runs)'}`,
+    '  email, phone, last sign-in, active device, email verified -> NULL; inactive; two-step sign-in off; new random password hash; sessions ended',
+    `  rows ${done ? 'deleted' : 'to delete'}: user_mfa ${plan.rows.userMfa}, password_reset_tokens ${plan.rows.passwordResetTokens}, email_verification_tokens ${plan.rows.emailVerificationTokens}`,
+  ].join('\n');
+}
+
+async function main(): Promise<void> {
+  const command = parseArgs(process.argv.slice(2));
+  if (command.kind === 'help') {
+    console.log(USAGE);
+    return;
+  }
+  const { userId, flags } = command;
+  const env = getEnv();
+  logToStderr();
+  const prisma = new PrismaService();
+  let found: { companyId: string; userId: string } | null;
+  try {
+    await prisma.onModuleInit(); // connects and runs the boot guard
+    found = await findUserCompany(prisma, new PlatformDirectoryService(prisma), { id: userId });
+  } finally {
+    await prisma.close();
+  }
+  if (!found) throw new Error(`refusing: no user ${userId}`);
+  const owner = ownerClient(env.MIGRATION_DATABASE_URL);
+  try {
+    if (!flags.execute) {
+      console.log(`${formatPlan(await planAnonymise(owner, found.companyId, userId, flags, new Date()), false)}\nDRY RUN: nothing was changed. Add --execute to anonymise.`);
+      return;
+    }
+    // The hash is computed before the transaction opens: argon2id takes a noticeable time and the company lock is held
+    // for the transaction.
+    const passwordHash = await new PasswordService().hash(randomBytes(32).toString('base64url'));
+    const done = await anonymiseUser(owner, found.companyId, userId, flags, passwordHash, new Date());
+    console.log(`${formatPlan(done, true)}\naudit USER_ANONYMISED ${done.auditId} (database role ${done.dbRole})`);
+    if (flags.companyDeletedNext) {
+      console.log(
+        `REMINDER: --company-deleted-next: company ${done.companyId} and its companies.signupEmailKey (the signup address) remain until ` +
+          `tenant:delete runs for it (docs/runbooks/tenant-deletion.md). Record it in the request log.`,
+      );
+    }
+  } finally {
+    await owner.$disconnect();
+  }
+}
+
+if (require.main === module) {
+  main().catch((error: unknown) => {
+    // As tenant-delete.ts: refusals and usage are plain Errors for the operator; anything else goes through safeTrace.
+    console.error(error instanceof Error && error.constructor === Error ? error.message : safeTrace(error));
+    process.exit(1);
+  });
+}

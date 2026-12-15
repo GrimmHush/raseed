@@ -52,7 +52,8 @@ api ──> Postgres (private network), as four roles (raseed_owner, raseed_app,
 The app never connects as `postgres`. It uses four roles, created by `docker/provision-roles.sql`
 (the production version of `docker/init-db.sql`'s role section, for one database).
 
-Generate one password per role, URL-safe (hex), and keep them in your password manager:
+Generate one password per role, URL-safe (hex), and keep them where the other secrets live (the owner has no
+password manager: files under the git-ignored `out/`, `docs/AGENT-HANDOVER.md` §1):
 
 ```bash
 for r in OWNER APP AUTH PLATFORM; do echo "$r=$(openssl rand -hex 24)"; done
@@ -126,6 +127,13 @@ railway api 'mutation { serviceInstanceUpdate(serviceId: "<api id>", environment
 
 `apps/api/railway.json` stays in the repository as the record of those values. Railway's replacement,
 `.railway/railway.ts`, is not adopted yet.
+
+**Draining window (M16, D-138): set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api`.** On a redeploy Railway sends
+the old container SIGTERM, then kills it once the draining window ends. The API's shutdown lets in-flight requests
+finish, then closes the pools and Chromium within 25 s (`apps/api/src/app-shutdown.ts`). That only helps if the
+window is longer than zero. Task 9 read Railway's docs as giving a default of 0 s. Without this variable a deploy
+still cuts requests in flight, and the graceful shutdown does nothing in production. It is an owner action; a
+config-as-code file cannot set it (see above).
 
 The pre-deploy command `npm run db:release` is
 `node dist/scripts/migrate-release.js && node dist/prisma/seed.js`: the migrations (`prisma migrate deploy` with
@@ -261,6 +269,19 @@ offsite backup and the 15-minute synthetic login check. Their settings, variable
 `raseed_backup` role and the Better Stack heartbeats are in `docs/runbooks/monitoring.md`. They are
 created only with the owner's go and are not needed for the app to run.
 
+**Backup objects and the database-size alert (M16-l).** Each run writes `daily/YYYY-MM-DDTHH.dump.age` (the UTC date
+and hour), so all four runs a day are kept; the bucket's `daily/` lifecycle rule (35 days) still applies. Two optional
+variables on the `backup` service turn on the database-size alert; both must be set, and neither touches the backup's
+own heartbeat or result:
+
+| Variable | Service | Value |
+|---|---|---|
+| `DB_SIZE_ALERT_MB` | `backup` | a whole number of MB, about 80% of the Postgres volume |
+| `DB_SIZE_HEARTBEAT_URL` | `backup` | a SEPARATE Better Stack heartbeat (`db-size`, period 6 h, grace 1 h); `/fail` when the database is over the limit |
+| `BACKUP_HOUR` | leave unset | tests only, like `BACKUP_DATE`: the hour in the object name |
+
+Response to an alert: `docs/runbooks/monitoring.md` ("Database size").
+
 **Scheduled jobs (M15, C17, D-122).** After each successful backup, the `backup` service also calls the API's
 `POST /jobs/<job>` over the private network (`http://api.railway.internal:3000`, no `/api` prefix; the web
 service's Caddy answers 404 to `/api/jobs/*`, so the route is never reachable from the public domain). It runs
@@ -271,6 +292,18 @@ random `JOBS_TOKEN` (`openssl rand -hex 32`) on the `api` service and on the `ba
 result goes to their own heartbeat (`RECONCILE_HEARTBEAT_URL`) and never fails the backup's; until `JOBS_TOKEN`
 is set the route answers 404 and the reconcile heartbeat reports `/fail`. Variables and the alert response are in
 `docs/runbooks/monitoring.md` ("Scheduled jobs").
+
+**A job call cut by a deploy is safe (M16, D-138).**
+- Each company runs in its own transaction (`apps/api/src/jobs/jobs.controller.ts`, `JobsController`). A company cut
+  mid-run rolls back as a whole, and the companies before it stay committed.
+- Billing notices are reserved under the unique key (company, kind, key) before they are sent
+  (`BillingNoticesService.reserve`, `ON CONFLICT DO NOTHING`), so a rerun never sends a second copy.
+  - The emails go out after the company's commit. If the deploy cuts the call between the commit and the send, a
+    price notice or a receipt is sent by a later sweep (`EXEMPT_KINDS`).
+  - A capped reminder cut that way is not retried; that one reminder is lost. The capped kinds are trial ending,
+    renewal due, grace day and read-only (`CAPPED_KINDS`).
+- A call that fails `/fail`s the reconcile heartbeat. The next cron run, 6 hours later, calls `billing-sweep` and
+  `ledger-reconcile` again; `paystack-reconcile` runs on the next 00 UTC run, and its 48-hour window covers the gap.
 
 The image is Caddy running as a non-root user with `apps/web/Caddyfile`: the PWA from `/srv`, `/api/*`
 to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`, `registerSW.js` and
@@ -370,6 +403,12 @@ export PILOT_OWNER_EMAIL=… PILOT_OWNER_PASSWORD=… PILOT_SM_EMAIL=…
 pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<company name>"
 ```
 
+- **A real re-load uses the original workbooks, not `docs/source/`.** Since M16 (audit-18 B11) the committed
+  `_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` has fake first names in the Supervisor column of
+  `Consolidated_Transactions_Log`; every other cell is unchanged, so the tests and the counts still hold. The
+  customer's original is in the git-ignored `out/pilot-original/` (with the other two workbooks, unchanged) on the
+  workstation that made the change, and in git history before that commit. For a real load, run
+  `pnpm --filter @raseed/api pilot:migrate --source out/pilot-original` instead of the default.
 - **Review first:** read `out/pilot/data-quality-report.xlsx` before loading; the migration reports
   changes, it does not silently fix them.
 - **Credentials:** the stores manager's temporary password is written to

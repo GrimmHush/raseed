@@ -82,7 +82,7 @@ async function main(): Promise<void> {
     );
     console.log(`platform admin created: ${created.email} (${created.id})`);
   } finally {
-    await prisma.onModuleDestroy();
+    await prisma.close();
   }
 }
 

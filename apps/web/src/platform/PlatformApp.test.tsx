@@ -346,6 +346,64 @@ describe('PlatformApp', () => {
       expect(callsTo(api, '/country')).toHaveLength(0);
     });
 
+    describe('resolving an unapplied payment (M16, M15 ruling 36)', () => {
+      const PAY = '33333333-3333-4333-8333-333333333333';
+      const payment = (id: string, over: Record<string, unknown>) => ({
+        id, invoiceId: INVOICE, amountKes: 14000, method: 'BANK_TRANSFER', provider: null, providerRef: `REF-${id.slice(0, 4)}`,
+        paidAt: '2026-12-02T08:00:00.000Z', recordedById: null, platformAdminId: 'a', note: null,
+        applied: false, unappliedReason: 'SHORT_PAYMENT', resolvedAt: null, resolvedNote: null, ...over,
+      });
+      const withPayments = (extra: NonNullable<Parameters<typeof stubApi>[0]> = {}) =>
+        stubApi({
+          [`/platform/companies/${COMPANY}`]: reply(200, {
+            ...detail(),
+            payments: [
+              payment('44444444-4444-4444-8444-444444444444', { applied: true, unappliedReason: null }),
+              payment(PAY, {}),
+              payment('55555555-5555-4555-8555-555555555555', { resolvedAt: '2026-12-03T08:00:00.000Z', resolvedNote: 'Refunded to Equity' }),
+            ],
+          }),
+          ...extra,
+        });
+
+      it('offers Resolve only on an unresolved unapplied payment; asks for a note first; sends it and reloads', async () => {
+        signedIn();
+        const api = withPayments({ [`/platform/payments/${PAY}/resolve`]: reply(200, { paymentId: PAY, companyId: COMPANY, resolvedAt: '2026-12-04T08:00:00.000Z' }) });
+        renderAt(`/platform/companies/${COMPANY}`);
+        const payments = await screen.findByRole('region', { name: 'Payments' });
+        expect(within(payments).getAllByRole('button', { name: 'Resolve' })).toHaveLength(1);
+        expect(within(payments).getByText('Resolved 2026-12-03')).toBeInTheDocument();
+        expect(within(payments).getByText('Refunded to Equity')).toBeInTheDocument();
+
+        await userEvent.click(within(payments).getByRole('button', { name: 'Resolve' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Resolve this unapplied payment?' });
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Mark resolved' }));
+        expect(within(dialog).getByLabelText('What was done (required)')).toHaveAttribute('aria-invalid', 'true');
+        expect(callsTo(api, '/resolve')).toHaveLength(0);
+
+        await userEvent.type(within(dialog).getByLabelText('What was done (required)'), 'Refunded by M-Pesa');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Mark resolved' }));
+        await waitFor(() => expect(callsTo(api, `/platform/payments/${PAY}/resolve`)).toHaveLength(1));
+        expect(bodyOf(callsTo(api, '/resolve')[0])).toEqual({ note: 'Refunded by M-Pesa' });
+        expect((callsTo(api, '/resolve')[0]![1] as RequestInit).method).toBe('POST');
+        expect(await screen.findByText('Payment marked resolved.')).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await waitFor(() => expect(callsTo(api, `/platform/companies/${COMPANY}`)).toHaveLength(2));
+      });
+
+      it('shows the refusal in the dialog (409 PAYMENT_ALREADY_RESOLVED), in Arabic too', async () => {
+        signedIn();
+        await setLocale('ar');
+        withPayments({ [`/platform/payments/${PAY}/resolve`]: reply(409, { requestId: 'r', code: 'PAYMENT_ALREADY_RESOLVED', details: { paymentId: PAY } }) });
+        renderAt(`/platform/companies/${COMPANY}`);
+        await userEvent.click(await screen.findByRole('button', { name: 'تسوية' }));
+        const dialog = await screen.findByRole('dialog', { name: 'تسوية هذه الدفعة غير المطبّقة؟' });
+        await userEvent.type(within(dialog).getByLabelText('ما الذي تم (مطلوب)'), 'تم الاسترداد');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'تأكيد التسوية' }));
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent('تمت تسوية هذه الدفعة بالفعل. أعد تحميل صفحة الشركة لرؤيتها.');
+      });
+    });
+
     it('resets a used export only after a confirmation', async () => {
       signedIn();
       const used = row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true });

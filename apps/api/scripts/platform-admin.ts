@@ -107,7 +107,7 @@ async function main(): Promise<void> {
       console.log(`platform admin reactivated: ${done.email} (${done.id}). Run platform:reset-mfa if they must enrol again.`);
     }
   } finally {
-    await prisma.onModuleDestroy();
+    await prisma.close();
   }
 }
 

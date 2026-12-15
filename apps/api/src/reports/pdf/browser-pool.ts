@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { chromium, type Browser, type BrowserContext } from 'playwright-core';
 import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
@@ -91,7 +91,7 @@ interface RenderState {
  * SIGKILL of its process) so the next render launches a new one.
  */
 @Injectable()
-export class BrowserPool implements OnModuleDestroy {
+export class BrowserPool {
   private readonly logger = new Logger(BrowserPool.name);
   private browser: Promise<Browser> | null = null;
   private readonly waiting: Waiter[] = [];
@@ -156,7 +156,11 @@ export class BrowserPool implements OnModuleDestroy {
     }
   }
 
-  async onModuleDestroy(): Promise<void> {
+  /**
+   * Closes the shared Chromium. Not a Nest hook (M16-j): `onModuleDestroy` runs before the HTTP server drains, which
+   * killed a render still in flight; AppShutdown (src/app-shutdown.ts) calls this from `onApplicationShutdown`.
+   */
+  async close(): Promise<void> {
     const pending = this.browser;
     this.browser = null;
     if (pending) await this.shutDown(pending);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ERROR_CODES } from '../errors';
 import { LOCALES, Locale, type LocaleValue } from '../enums';
+import { LEGAL_VERSION_MAX } from '../legal';
 
 const E164 = /^\+[1-9]\d{7,14}$/;
 
@@ -46,6 +47,16 @@ export const signupSchema = z.object({
   phone: phoneField.optional(),
   password: passwordField,
   locale: localeSchema.default(Locale.AR),
+  /**
+   * M16-g (`LEGAL_VERSIONS`, ../legal.ts): the owner ticked the Terms and Privacy checkbox, and the two versions the
+   * form showed. Optional and ignored while `LEGAL_VERSIONS` is null. A boolean, not `literal(true)`, so an unticked
+   * box is the API's 422 TERMS_NOT_ACCEPTED rather than a generic validation failure.
+   * The shape is bounded even while LEGAL_VERSIONS is null, by design: a malformed value (a non-boolean acceptTerms, an
+   * empty or over-long version) is refused with 422 VALIDATION_FAILED. Only a well-formed value is ignored while off.
+   */
+  acceptTerms: z.boolean().optional(),
+  termsVersion: z.string().trim().min(1).max(LEGAL_VERSION_MAX).optional(),
+  privacyVersion: z.string().trim().min(1).max(LEGAL_VERSION_MAX).optional(),
 });
 
 export type SignupInput = z.infer<typeof signupSchema>;

@@ -131,6 +131,15 @@
     },
     "applied": "طُبّقت",
     "unapplied": "لم تُطبّق: {{reason}}",
+    "resolvedOn": "سُوّيت في {{day}}",
+    "resolve": {
+      "button": "تسوية",
+      "title": "تسوية هذه الدفعة غير المطبّقة؟",
+      "body": "افعل ذلك بعد استرداد المبلغ أو تسويته بطريقة أخرى. تبقى الدفعة كما هي، وتتوقف المطابقة عن الإبلاغ عنها.",
+      "note": "ما الذي تم (مطلوب)",
+      "confirm": "تأكيد التسوية",
+      "done": "تمت تسوية الدفعة."
+    },
     "record": {
       "title": "تسجيل دفعة",
       "hint": "تحويل بنكي أو دفعة أخرى وصلت خارج مسارَي البطاقة وإم-بيسا.",
@@ -197,6 +206,8 @@
       "PLATFORM_SIGN_IN_LOCKED": "إيقاف تسجيل الدخول مؤقتًا",
       "PLAN_PRICE_SCHEDULED": "جدولة سعر باقة",
       "PLATFORM_COMPANY_COUNTRY_SET": "تعيين بلد الشركة",
+      "PAYMENT_UNAPPLIED_RESOLVED": "تسوية دفعة غير مطبّقة",
+      "COMPANY_DELETED": "حذف الشركة",
       "PLATFORM_MFA_ENROLLED": "إعداد التحقق بخطوتين",
       "PLATFORM_MFA_FAILED": "فشل التحقق بخطوتين",
       "PLATFORM_RECOVERY_CODE_USED": "استخدام رمز استرداد",

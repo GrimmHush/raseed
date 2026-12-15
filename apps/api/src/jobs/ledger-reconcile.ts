@@ -155,7 +155,10 @@ type Finding = LedgerFinding;
 
 /** Mismatch log lines per company per run, and ledgers named in its Sentry event: the shared caps (finding-summary.ts). */
 export { LOG_LINE_CAP, EVENT_ITEM_CAP as EVENT_LEDGER_CAP } from './finding-summary';
-/** Items re-checked under their locks per company per run; items past it are reported from the unlocked scan. */
+/**
+ * Items re-checked under their locks per company per run. Suspect items past it are UNCONFIRMED (FR-M4, M16): counted
+ * in one log line, never a finding, so they alone cannot fail the reconcile heartbeat.
+ */
 export const RECHECK_ITEM_CAP = 50;
 /** How long the re-check waits for one batch of item locks before leaving those items for the next run. */
 export const RECHECK_LOCK_TIMEOUT = '3s';
@@ -177,6 +180,24 @@ export function summarizeMismatches(companyId: string, findings: readonly Findin
     item: (f) => ledgerKey(f),
     event: ({ findings: n, items, counts, first }) => `ledger mismatch company=${companyId} findings=${n} ledgers=${items} fields=${counts} first=${first}`,
   });
+}
+
+/**
+ * The UNCONFIRMED lines of a company's run (pure; never a finding, never a Sentry event): one for the items whose
+ * re-check lock was busy past RECHECK_LOCK_TIMEOUT, one for the suspect items past RECHECK_ITEM_CAP (FR-M4, M16),
+ * each a count. No line for a count of zero.
+ */
+export function unconfirmedLines(companyId: string, unconfirmed: { busy: number; pastCap: number }): string[] {
+  const lines: string[] = [];
+  if (unconfirmed.busy > 0) {
+    lines.push(`reconcile unconfirmed company=${companyId} items=${unconfirmed.busy}: a ledger lock was busy for ${RECHECK_LOCK_TIMEOUT}; checked again next run`);
+  }
+  if (unconfirmed.pastCap > 0) {
+    lines.push(
+      `reconcile unconfirmed company=${companyId} items=${unconfirmed.pastCap}: suspect items past the re-check cap of ${RECHECK_ITEM_CAP}; not counted until a run re-checks them`,
+    );
+  }
+  return lines;
 }
 
 /** Postgres 55P03 (lock_not_available: `lock_timeout` expired), as Prisma reports a failed raw query. */
@@ -219,8 +240,10 @@ function byItem(keys: readonly LedgerKey[]): LedgerKey[][] {
  * takes), which no write can interleave with; only what that second read still finds is reported. Bounded (fix round
  * 1): at most RECHECK_ITEM_CAP items, in whole-item batches, each lock wait capped by `lock_timeout`
  * (RECHECK_LOCK_TIMEOUT) inside a savepoint. A batch whose lock is busy (a long import commit, say) is UNCONFIRMED:
- * one log line, not a finding, checked again next run. Suspect items past the cap are reported from the scan as they
- * are (a cause that drifts that many items at once is not a passing write). The locks last until the company's
+ * one log line, not a finding, checked again next run. Suspect items past the cap are UNCONFIRMED too (FR-M4, M16):
+ * a count in one log line, not findings, so a big import landing between two scans cannot fail the heartbeat on its
+ * own; the first RECHECK_ITEM_CAP suspects (by item id) still are checked, so a real drift that wide is still
+ * reported from them. The locks last until the company's
  * transaction ends, right after; the log lines and the one Sentry event are sent from `afterCommit`, once they are
  * released.
  */
@@ -242,8 +265,9 @@ export class LedgerReconcileJob implements JobRunner {
 
     const suspects = [...new Set(scanned.map((f) => f.itemId))].sort();
     const recheck = new Set(suspects.slice(0, RECHECK_ITEM_CAP));
-    const confirmed: Finding[] = scanned.filter((f) => !recheck.has(f.itemId));
-    const unconfirmed: string[] = [];
+    const pastCap = suspects.length - recheck.size;
+    const confirmed: Finding[] = [];
+    const busy: string[] = [];
     const db = this.prisma.db;
     // SET LOCAL lock_timeout: transaction-local, like the statement_timeout runInTenant sets.
     await db.$executeRaw`SELECT set_config('lock_timeout', ${RECHECK_LOCK_TIMEOUT}, true)`;
@@ -256,7 +280,7 @@ export class LedgerReconcileJob implements JobRunner {
       } catch (err) {
         if (!isLockTimeout(err)) throw err;
         await db.$executeRaw`ROLLBACK TO SAVEPOINT reconcile_recheck`;
-        unconfirmed.push(...itemIds);
+        busy.push(...itemIds);
         continue;
       }
       await db.$executeRaw`RELEASE SAVEPOINT reconcile_recheck`;
@@ -265,15 +289,12 @@ export class LedgerReconcileJob implements JobRunner {
 
     const { requestId } = currentTenant();
     const { lines, event } = summarizeMismatches(companyId, confirmed);
+    const notes = unconfirmedLines(companyId, { busy: busy.length, pastCap });
     return {
       findings: confirmed.length,
       afterCommit: () => {
         for (const line of lines) this.logger.warn(line);
-        if (unconfirmed.length > 0) {
-          this.logger.warn(
-            `reconcile unconfirmed company=${companyId} items=${unconfirmed.length}: a ledger lock was busy for ${RECHECK_LOCK_TIMEOUT}; checked again next run`,
-          );
-        }
+        for (const line of notes) this.logger.warn(line);
         if (event) getErrorReporter().report(new LedgerMismatchError(event), { companyId, ...(requestId ? { requestId } : {}) });
       },
     };

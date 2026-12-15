@@ -58,8 +58,8 @@ module.exports = {
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantAuth') },
     },
     {
-      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Twenty-four call sites since
-      // M15 Task 8 (the Paystack reconciliation), each marked "cross-tenant call N of 24" and audited.
+      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Twenty-seven call sites since
+      // M16 Task 2 (the unapplied-payment resolve), each marked "cross-tenant call N of 27" and audited.
       // The auth client stays banned here.
       files: ['src/platform/platform-directory.service.ts'],
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantPlatform') },

@@ -8,6 +8,10 @@ import arMovements from '../apps/web/src/locales/ar/movements.json' with { type:
 import arPlatform from '../apps/web/src/locales/ar/platform.json' with { type: 'json' };
 import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
+import enAuth from '../apps/web/src/locales/en/auth.json' with { type: 'json' };
+import enBilling from '../apps/web/src/locales/en/billing.json' with { type: 'json' };
+import enCommon from '../apps/web/src/locales/en/common.json' with { type: 'json' };
+import enMovements from '../apps/web/src/locales/en/movements.json' with { type: 'json' };
 import { databaseNameFromUrl } from './assert-test-database.ts';
 import { PLATFORM_ADMIN_PASSWORD } from './global-setup.ts';
 import { enrolThroughUi, platformPasswordStep } from './helpers/platform-mfa.ts';
@@ -278,4 +282,108 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
     await admin.$disconnect();
     await managerContext.close();
   }
+});
+
+// M16 (audit-18 B6): the GRACE step the test above never reaches. A paid period that ended less than GRACE_DAYS (5)
+// ago resolves to GRACE (D-048): every role sees a red banner with the days left until read-only, and writes still go
+// through. In English, with a company of its own, so the trial-to-paid story above is left as it is. The status is
+// moved on the ADMIN connection as above: ACTIVE with `periodEndsAt` a minute in the past, which the server resolves
+// on every request to GRACE with 5 x 24 h less a minute to go, shown as 5 days.
+test.describe('M6: a payment overdue (GRACE), in English', () => {
+  test.use({
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost:5173', localStorage: [{ name: 'raseed.locale', value: 'en' }] }] },
+  });
+
+  test('the grace banner shows the days left, and the stores manager still records a receipt', async ({ page }) => {
+    const stamp = Date.now();
+    const company = `Grace Contractors ${stamp}`;
+    const item = { code: 'CEM-GRACE', nameEn: 'Cement grace', nameAr: 'أسمنت للمهلة', unit: 'bag' };
+    const manager = { email: `e2e-${stamp}-m6-grace-stores@example.com`, password: '' };
+
+    const api = await request.newContext({ baseURL: API });
+    try {
+      const founderEmail = `e2e-${stamp}-m6-grace@example.com`;
+      await json(
+        await api.post('/auth/signup', { data: { companyName: company, name: 'Grace Founder', email: founderEmail, password: PASSWORD, locale: 'en' } }),
+        201,
+      );
+      const founderLogin = async () => ({
+        authorization: `Bearer ${(await json<{ accessToken: string }>(
+          await api.post('/auth/login', { data: { identifier: founderEmail, password: PASSWORD, deviceId: `e2e-m6-grace-founder-${stamp}` } }),
+          200,
+        )).accessToken}`,
+      });
+      let founder = await founderLogin();
+      const projectId = (await json<{ id: string }>(await api.post('/projects', { headers: founder, data: { name: PROJECT } }), 201)).id;
+      founder = await founderLogin();
+      const created = await json<{ temporaryPassword: string }>(
+        await api.post('/users', {
+          headers: founder,
+          data: { name: 'Grace Stores', email: manager.email, role: 'STORES_MANAGER', homeProjectId: projectId, locale: 'en' },
+        }),
+        201,
+      );
+      // M8: the temporary password must change before the API admits anything else.
+      manager.password = await settleTemporaryPassword(api, manager.email, created.temporaryPassword, `e2e-m6-grace-settle-${stamp}`);
+      // His only API session, ended by the browser sign-in below (single device).
+      const login = await json<{ accessToken: string }>(
+        await api.post('/auth/login', { data: { identifier: manager.email, password: manager.password, deviceId: `e2e-m6-grace-seed-${stamp}` } }),
+        200,
+      );
+      const headers = { authorization: `Bearer ${login.accessToken}` };
+      const category = await json<{ id: string }>(
+        await api.post('/catalog/categories', { headers, data: { nameEn: 'Building', nameAr: 'مواد بناء' } }),
+        201,
+      );
+      await json(await api.post('/catalog/items', { headers, data: { ...item, categoryId: category.id } }), 201);
+    } finally {
+      await api.dispose();
+    }
+
+    await test.step('the stores manager signs in during the trial: no banner', async () => {
+      await page.goto('/login');
+      await page.getByLabel(enAuth.login.identifier, { exact: true }).fill(manager.email);
+      await page.getByLabel(enAuth.login.password, { exact: true }).fill(manager.password);
+      await page.getByRole('button', { name: enAuth.login.submit }).click();
+      await expect(page.getByRole('heading', { name: enCommon.dashboard.title })).toBeVisible();
+      await expect(page.getByTestId('subscription-banner')).toHaveCount(0);
+    });
+
+    await test.step('the simulated clock: a paid period that ended a minute ago', async () => {
+      const admin = adminClient();
+      try {
+        const moved = await admin.$executeRawUnsafe(
+          `UPDATE subscriptions
+              SET status = 'ACTIVE', "trialEndsAt" = NULL, "graceEndsAt" = NULL,
+                  "periodStartsAt" = now() - interval '1 month' - interval '1 minute',
+                  "periodEndsAt" = now() - interval '1 minute'
+            WHERE "companyId" = (SELECT id FROM companies WHERE name = $1)`,
+          company,
+        );
+        expect(moved).toBe(1);
+      } finally {
+        await admin.$disconnect();
+      }
+    });
+
+    await test.step('on the next page load the red grace banner counts the days to read-only, and a receipt is still recorded', async () => {
+      await page.goto('/movements/new');
+      const banner = page.getByTestId('subscription-banner');
+      await expect(banner).toContainText(interpolate(enBilling.banner.grace_other, { count: '5' }));
+      await expect(banner).toHaveAttribute('data-tone', 'danger');
+      // Not management: told to ask their manager rather than sent to billing (D-054).
+      await expect(banner).toContainText(enBilling.banner.askManager);
+      await expect(page.getByTestId('read-only-reason')).toHaveCount(0);
+
+      await page.getByRole('radio', { name: enMovements.types.RECEIPT, exact: true }).click();
+      await page.getByLabel(enMovements.picker.label, { exact: true }).fill(item.code);
+      await page.getByRole('listbox', { name: enMovements.picker.results }).getByRole('option', { name: item.code }).click();
+      await page.getByLabel(new RegExp(`^${enMovements.entry.qty}`)).fill('10');
+      await page.getByLabel(interpolate(enMovements.entry.price, { currency: enCommon.currency.KES }), { exact: true }).fill('800');
+      const created = page.waitForResponse((r) => /\/api\/movements\/receipt$/.test(r.url()) && r.request().method() === 'POST');
+      await page.getByRole('button', { name: enMovements.entry.submit, exact: true }).click();
+      expect((await created).status()).toBe(201);
+      await expect(page.getByText(enMovements.entry.saved)).toBeVisible();
+    });
+  });
 });

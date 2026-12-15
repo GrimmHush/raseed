@@ -441,6 +441,67 @@ describe('Users', () => {
     });
   });
 
+  /** M16 Task 5 (Ruling M16-h): MANAGEMENT corrects another user's email or phone in the same edit form. */
+  describe('correcting an email or phone', () => {
+    async function openEdit(over: Parameters<typeof stubApi>[0] = {}) {
+      const mock = manage([ME, AMINA], { used: 2, total: 3 }, {
+        '/users/u2': reply(200, { user: { ...AMINA, email: 'amina@example.co.ke' }, reauthRequired: false }),
+        ...over,
+      });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Edit/ }));
+      return { mock, u };
+    }
+
+    it('shows the current contact and sends only the changed field, normalised', async () => {
+      const { mock, u } = await openEdit();
+      const email = screen.getByLabelText('Email of Amina Wanjiru');
+      expect(email).toHaveValue('u2@example.co.ke');
+      expect(screen.getByLabelText('Phone of Amina Wanjiru')).toHaveValue('');
+      expect(screen.getByText('Changing the email sends a verification link to the new address and a notice to the old one.')).toBeInTheDocument();
+      await u.clear(email);
+      await u.type(email, ' Amina@Example.co.ke ');
+      await u.type(screen.getByLabelText('Phone of Amina Wanjiru'), '0025 4712 345 678');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(writes(mock, '/users/u2')).toHaveLength(1));
+      expect(bodyOf(writes(mock, '/users/u2')[0])).toEqual({ email: 'amina@example.co.ke', phone: '+254712345678' });
+    });
+
+    it('sends nothing for a re-cased email or a blanked field (a correction never removes a contact)', async () => {
+      const { mock, u } = await openEdit();
+      const email = screen.getByLabelText('Email of Amina Wanjiru');
+      await u.clear(email);
+      await u.type(email, 'U2@EXAMPLE.CO.KE');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+      await u.click(within(screen.getByText('Amina Wanjiru').closest('li')!).getByRole('button', { name: /^Edit/ }));
+      await u.clear(screen.getByLabelText('Email of Amina Wanjiru'));
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(writes(mock, '/users/u2')).toHaveLength(0);
+    });
+
+    it('refuses a malformed email under the field and sends nothing', async () => {
+      const { mock, u } = await openEdit();
+      const email = screen.getByLabelText('Email of Amina Wanjiru');
+      await u.clear(email);
+      await u.type(email, 'not-an-email');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(email).toHaveAttribute('aria-invalid', 'true');
+      expect(writes(mock, '/users/u2')).toHaveLength(0);
+    });
+
+    it("shows the server's EMAIL_TAKEN and keeps the form open", async () => {
+      const { u } = await openEdit({ '/users/u2': reply(409, { requestId: 'r1', code: 'EMAIL_TAKEN' }) });
+      const email = screen.getByLabelText('Email of Amina Wanjiru');
+      await u.clear(email);
+      await u.type(email, 'taken@example.co.ke');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    });
+  });
+
   describe('adding a user and the temporary password', () => {
     function creating(extra: Parameters<typeof stubApi>[0] = {}) {
       return manage([ME], { used: 1, total: 3 }, {
