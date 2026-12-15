@@ -17,6 +17,16 @@ the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner
   (the CLI runs in the api container), re-apply every deletion in the owner's register made after the backup's time:
   `node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <deletedAt>` per line, which skips the
   retention, export and billing checks (`docs/runbooks/tenant-deletion.md`, "Re-applying after a restore").
+- **Then re-apply the erasures.** A backup taken before an anonymisation brings the person back: name, email, phone,
+  last sign-in details, authenticator and token rows. After the register, for every erasure in the privacy request log
+  (`docs/runbooks/privacy-requests.md`, "Request log") done after the backup's time, oldest first, run the command the
+  log recorded, with the same flags: `node dist/scripts/privacy-anonymise-user.js <userId> --execute
+  [--company-deleted-next]`. It is safe to run on a user the backup already holds anonymised: the CLI looks for the
+  user's `USER_ANONYMISED` audit row and refuses (`refusing: user <id> is already anonymised`) before it writes
+  anything. `refusing: no user <id>` is expected for a user whose company the register has just deleted again. Any
+  other refusal (the last active manager, the signup owner without `--company-deleted-next`) means the restored
+  company differs from when the erasure ran: stop and ask the owner; do not edit the row by hand. The new placeholder
+  name (`Former user #<n>`) may differ from the first one; note the re-run in the request log.
 
 ## 1. Which restore do I need?
 
