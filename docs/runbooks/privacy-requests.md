@@ -120,12 +120,23 @@ What it does not erase (tell the requester):
 - A signup owner anonymised with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
   until `tenant:delete` runs.
 
+**A restore undoes an erasure.** A full restore (`docs/runbooks/restore.md` A or B) from a backup taken before the
+anonymisation brings the person's details back. The restore runbook re-runs every erasure the request log records after
+the backup's time, after the deletion register ("The rules, always"); that is why the log must hold the exact command
+(below). A re-run on a user who is already anonymised is refused before anything is written (the CLI finds the
+`USER_ANONYMISED` audit row), so re-running is safe. A correction (email or phone) is reverted the same way; re-apply
+it from its row in the log.
+
 ## Request log
 
 Kept by the owner outside the database (the same place as the deletion register), one row per request. No copy of the
 export or of identity documents goes in it.
 
-| Received | Channel | Requester (as written) | Company | Kind (access, correction, erasure, other) | Routed to managers on | Identity checked (how, by whom) | Decision (who) | Done on | Command run (ids only) | Answered on | Notes |
+For an erasure, **Command run** must hold the user id, every flag and the UTC time it ran, for example
+`2026-12-15T09:40Z privacy-anonymise-user.js <userId> --execute --company-deleted-next`: a restore from an older backup
+re-runs exactly that, for every erasure after the backup's time (`docs/runbooks/restore.md`, "The rules, always").
+
+| Received | Channel | Requester (as written) | Company | Kind (access, correction, erasure, other) | Routed to managers on | Identity checked (how, by whom) | Decision (who) | Done on | Command run (ids, flags, UTC time; no names) | Answered on | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 
 Statuses in order: received, acknowledged, routed, verified, done or refused (with the reason), answered.
