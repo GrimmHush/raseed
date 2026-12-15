@@ -34,6 +34,9 @@ export const USAGE = [
   '  --execute  recompute and write the drifted ledgers (one transaction per item, under the item lock); a second run reports 0',
 ].join('\n');
 
+/** One item's transaction: a 10,000-row ledger replays in about 9.4 s (OPERATIONS.md section 7), and an item has several ledgers. */
+const ITEM_TX_TIMEOUT_MS = 300_000;
+
 export interface RecomputeArgs {
   companyId: string;
   itemId: string | null;
@@ -108,7 +111,9 @@ export async function recomputeCompany(prisma: PrismaService, valuation: Valuati
 
   const report: RecomputeReport = { ledgers: keys.length, drifted: [], written: 0 };
   for (const [itemId, ledgers] of byItem) {
-    await prisma.runInTenant(context, async (db) => {
+    await prisma.runInTenant(
+      context,
+      async (db) => {
       if (args.execute) await valuation.lockLedgers(ledgers);
       for (const { projectId } of ledgers) {
         const stored = await db.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId } } });
@@ -132,7 +137,9 @@ export async function recomputeCompany(prisma: PrismaService, valuation: Valuati
           report.written += 1;
         }
       }
-    });
+      },
+      { timeoutMs: ITEM_TX_TIMEOUT_MS },
+    );
   }
   return report;
 }
