@@ -21,8 +21,9 @@ the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner
 - **Users stay out until both re-applies have run.** Until then a deleted company's users could sign in and see the
   restored data, the scheduled jobs could mail them, and a backup run would capture it all again. Keep the `web`
   service (the only public way in: the API has no public networking, `docs/DEPLOY-RAILWAY.md`) scaled to zero, or its
-  deployment removed, and do not run the `backup` service (it also calls the job route) until the register and the
-  erasures are re-applied. The CLIs run over `railway ssh --service api`, which needs no public traffic (B step 7).
+  deployment removed, and stop the `backup` cron service from running (it also calls the job route): clear its Cron
+  schedule (`30 */6 * * *`, `docs/runbooks/monitoring.md`) and put it back afterwards. **[owner]**: confirm that is the
+  Railway control to use. Both stay so until the register and the erasures are re-applied. The CLIs run over `railway ssh --service api`, which needs no public traffic (B step 7).
 - **Then re-apply the erasures.** A backup taken before an anonymisation brings the person back: name, email, phone,
   last sign-in details, authenticator and token rows. After the register, for every erasure in the privacy request log
   (`docs/runbooks/privacy-requests.md`, "Request log") done after the backup's time, oldest first, run the command the
@@ -115,13 +116,13 @@ password manager, `docs/AGENT-HANDOVER.md` section 1). **Without that key no off
    `pg_restore`, so `raseed_backup` can read every restored table even from a dump taken before that role
    existed; nothing to do by hand.
 7. Point the API at the restored database, with users kept out ("The rules, always"):
-   1. Scale the `web` service to zero (or remove its deployment), and do not run the `backup` service.
+   1. Scale the `web` service to zero (or remove its deployment), and clear the `backup` service's Cron schedule.
    2. Update the four URLs (`DATABASE_URL`, `AUTH_DATABASE_URL`, `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`)
       to the new database and, on a new server, to the new role passwords from step 5. Redeploy `api` and wait for
       its deployment to pass Railway's health check.
    3. Re-apply the deletion register, then the erasures, over `railway ssh --service api` ("The rules, always").
    4. Only then bring `web` back, check `curl -s https://raseedstock.com/api/health/ready` returns
-      `{"status":"ok","db":"up"}`, and sign in.
+      `{"status":"ok","db":"up"}`, and sign in. Restore the `backup` Cron schedule in the backup-job steps below.
 
    **Then the backup job.** If the restored database replaces production, the scheduled backup must follow
    it, or it keeps dumping the old one (or fails):
@@ -134,7 +135,8 @@ password manager, `docs/AGENT-HANDOVER.md` section 1). **Without that key no off
    - Update `BACKUP_DATABASE_URL` on the `backup` cron service to
      `postgresql://raseed_backup:<BACKUP_PW>@<new private host>:5432/<database>` (on the same server
      with a new database name, change only the database name; the role and its password are unchanged).
-   - Run the `backup` service once and wait for its heartbeat, as monitoring.md describes.
+   - Put its Cron schedule back (`30 */6 * * *`), run the `backup` service once and wait for its heartbeat, as
+     monitoring.md describes.
 8. Delete the plaintext dump: `rm out/backups/<YYYY-MM-DDTHH>.dump`.
 9. Write a line in the drill log below, even for a real restore.
 
