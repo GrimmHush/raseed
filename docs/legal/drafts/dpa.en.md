@@ -5,34 +5,46 @@
 **What this is.** A skeleton for the owner's lawyer, written in M16 (2026-12-15, Task 8; owner ruling M16 O2). The
 customer (the company that subscribes) is the controller of the data it enters; Raseed processes it on the
 customer's behalf (`docs/privacy/data-inventory.md`, "Roles"; **[counsel]** confirms). The body sections hold facts
-and name the clause counsel writes; the annexes are filled from the repository. No legal wording, liability terms or
-statutory deadlines are invented here. No Arabic version until the English text is approved (M16 O2).
+and name the clause counsel writes; the annexes are filled from the repository. Since 2026-12-15 several clauses carry
+draft wording the owner adopted from legal research that is not a lawyer's opinion (D-146, D-147; source
+`docs/legal/legal-answers-2026-12-15.md`); no lawyer has reviewed them, and each is marked "counsel to refine". No Arabic version until the English text is approved (M16 O2).
 
 ---
 
 ## Body (clauses for counsel)
 
-1. **Parties.** The owner as an individual, trading under the product name Raseed Stock (no registered business; owner,
-   2026-12-15). [counsel]: whether an individual or a registered company should sign. The customer: the subscribing company.
+1. **Parties.** The owner, trading as Raseed Stock (no registered business yet; owner, 2026-12-15), until a private
+   limited company is incorporated, when the contract moves to the company on notice (D-147; assignment clause in
+   `terms.en.md`). The customer: the subscribing company. Roles: Raseed is processor for the customer's data, including
+   the user account as it exists in that customer; Raseed is controller for billing, support, and sign-in credentials
+   and security data (D-147).
 2. **Subject matter and duration.** Processing for as long as the customer has an account, then until the data is
    deleted under the retention rules (Annex 1, "Duration"). **[counsel]**: the clause.
 3. **Processing only on instructions.** The customer's instructions are its use of the product's features. **[counsel]**.
 4. **Confidentiality of people with access.** Who has production access is kept in a register reviewed every quarter
    (`docs/runbooks/access-review.md`). **[counsel]**: the clause.
 5. **Security.** Annex 3.
-6. **Subprocessors.** Annex 2. How the customer is told of a new subprocessor, and any right to object:
-   **[counsel]** and **[owner]**. The list is kept in `docs/privacy/subprocessors.md` and changes in the same commit as
+6. **Subprocessors and transfers.** Annex 2 lists each subprocessor and its country, and the customer authorises them
+   (draft from `docs/legal/legal-answers-2026-12-15.md`, answer 4; counsel to refine). Every provider is a transfer
+   out of Kenya, Railway counted as a United States transfer. Transfer impact assessments per provider and a check
+   against the ODPC's Kenyan Standard Clauses are planned, not done (M17, D-147). How the customer is told of a new
+   subprocessor, and any right to object: **[counsel]** and **[owner]**. The list is kept in `docs/privacy/subprocessors.md` and changes in the same commit as
    any new provider.
 7. **Helping the customer with requests from its staff.** Requests reach the customer's managers first. On a
-   manager's written request Raseed exports one person's data or anonymises one user (M16 O4;
+   manager's written request Raseed exports one person's data or de-identifies one user (M16 O4;
    `docs/runbooks/privacy-requests.md`). Managers correct names, roles, projects, languages, emails and phones
-   themselves (Ruling M16-h). How fast Raseed helps: **[counsel]** and **[owner]**.
+   themselves (Ruling M16-h). Draft (from the legal research, answer 10; counsel to refine): Raseed forwards a request
+   it receives from the customer's staff to the customer within 2 working days and does not answer it unless the
+   customer says so, and helps the customer with the rest so that the customer can meet its own deadlines (the 7-day
+   access, 14-day rectification and 14-day erasure periods in the Data Protection (General) Regulations 2021).
+   Self-service tools exist for export, edit and de-identify. How fast Raseed helps beyond the 2 working days:
+   **[owner]**.
 8. **Personal-data breaches.** Raseed tells each affected customer without undue delay, with the facts the customer
-   needs for its own notifications (`docs/runbooks/data-breach.md`, section 4, with the tenant template). The deadline
-   Raseed commits to: **[counsel]**. The only figure in the repository is checklist 15's "ODPC notification within 72
-   hours of becoming aware of a qualifying breach" (per the Data Protection Act 2019 s43, inferred from snippets; a
-   processor tells the controller without delay, ideally within 48 hours, s43(3)) (`docs/raseed-checklists/15-privacy-legal-and-compliance.md`),
-   which is about the ODPC, not about the processor's notice to the customer.
+   needs for its own notifications (`docs/runbooks/data-breach.md`, section 4, with the tenant template). Draft
+   wording (from the legal research, answer 11; counsel to refine): "without undue delay and in any event within 48
+   hours of becoming aware, with updates as facts emerge". No promise of 24 hours. The customer, as controller,
+   notifies the ODPC within 72 hours (checklist 15; Data Protection Act 2019 s43). **[counsel]**: the exact
+   regulation 37 categories of notifiable breach.
 9. **Help with impact assessments and consultations.** `docs/privacy/dpia-screening.md` describes Raseed's
    processing. **[counsel]**.
 10. **Return and deletion at the end.**
@@ -42,11 +54,15 @@ statutory deadlines are invented here. No Arabic version until the English text 
       export; every tenant table goes in one delete (`docs/runbooks/tenant-deletion.md`;
       `apps/api/src/tenancy/tenant-models.ts`).
     - Copies remain in encrypted backups until they age out (up to 400 days), and a restore re-applies the deletion.
+      Deletion is complete when the backups expire (draft from the legal research, answer 6; counsel to refine).
     - What survives on purpose: the platform operators' audit trail keeps the company id and operator actions, with
       no customer staff's personal data (Ruling M16-r; D-087).
-    - Whether a customer may ask for earlier deletion, and how: **[counsel]** and **[owner]**. (Today only the signup
-      owner may ask, and the CLI still requires a retention rule to be met: `docs/runbooks/tenant-deletion.md`
-      section 1.)
+    - Earlier deletion (draft from the legal research, answers 6 and 8; counsel to refine): the customer, as
+      controller, may instruct deletion at any time; Raseed deletes within 30 days of the customer's written request,
+      and backups expire within 400 days. Billing records are not deleted: Raseed keeps them 7 years as its own records
+      under a legal obligation, apart from app data (D-147; Ruling M16-r). Today only the signup owner may ask, and the
+      CLI still requires a retention rule to be met unless the operator uses the override
+      (`docs/runbooks/tenant-deletion.md` section 1). **[counsel]**: confirm the list of records kept (regulation 12(4)).
 11. **Audits and information.** **[counsel]**. Available evidence: this repository's threat model
     (`docs/THREAT-MODEL.md`), the runbooks, and the CI tests named in them.
 12. **Liability, governing law, order of precedence.** **[counsel]**. Draft positions: Kenyan law (checklist 15 line
@@ -74,8 +90,10 @@ statutory deadlines are invented here. No Arabic version until the English text 
 - **Duration** (M16 O1; `apps/api/scripts/tenant-delete.ts`, `retentionVerdict`): while the customer is subscribed;
   then a cancelled company is deleted 12 months after the later of cancellation and the end of its paid period; a
   formerly paying company that stays read-only, 12 months after 90 days read-only; a trial that never paid, 6 months
-  after the trial ends. Deletion is manual, by Raseed's operator, after offering the export. Encrypted backups hold
-  deleted data for up to 400 more days.
+  after the trial ends. A company that paid only the setup fee counts as paying (D-146 item 1). Deletion is manual, by
+  Raseed's operator, after offering the export. The reason for 12 months (draft; counsel to refine): reactivation,
+  disputes, and the customer's access to its own stock history. Encrypted backups hold deleted data for up to 400 more
+  days; deletion is complete when they expire.
 - **Where:** Annex 2.
 
 ## Annex 2: Subprocessors
@@ -92,6 +110,11 @@ From `docs/privacy/subprocessors.md` (the source of truth; copy at approval time
 | Better Stack | Uptime monitoring (no customer personal data) | United States and other locations |
 | ImprovMX, Gmail | Inbound email to `info@` and `security@` | ImprovMX: France (transient); Gmail: not stated by Google, **[owner]** |
 | WhatsApp | Support conversations | Meta infrastructure, including the United States |
+
+Authorisation (draft; counsel to refine): by accepting this agreement the customer authorises these subprocessors in
+these countries. The owner has two open actions here: move `info@`/`security@` inbound mail to a business mailbox with a
+DPA, and keep customer data out of the personal WhatsApp account or move to the WhatsApp Business Platform
+(`docs/privacy/subprocessors.md`).
 
 **[counsel]**: which of these are subprocessors of customer data in the legal sense (Paystack and Better Stack
 receive no customer-entered data).
@@ -146,4 +169,4 @@ Each with its source; `docs/THREAT-MODEL.md` has the detail and the tests that p
 
 **Data minimisation and deletion**
 - The minimisation notes in `docs/privacy/data-inventory.md`; retention rules applied by `tenant:delete`
-  (M16 O1); erasure of one person by anonymisation (M16 O4).
+  (M16 O1); erasure of one person by de-identification (M16 O4; free-text notes are not yet cleared, M17).

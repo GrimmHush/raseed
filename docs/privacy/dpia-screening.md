@@ -17,8 +17,9 @@ this processing is **[counsel]**; this document states no legal threshold.
   encrypted backups in Cloudflare R2 (EU jurisdiction); error reports in Sentry (stored in Frankfurt); email through
   Resend, which sends from `eu-west-1` but states stored data is held in the United States. Full list, with sources:
   `docs/privacy/subprocessors.md`.
-- **Roles:** Raseed is controller for account, billing and security data, and processor for what tenants enter
-  (`docs/privacy/data-inventory.md` "Roles"; **[counsel]** confirms).
+- **Roles:** Raseed is controller for billing, support, and sign-in credentials and security data (password hashes,
+  sessions, devices, sign-in abuse logs), and processor for what tenants enter, including the user account as it exists
+  in the tenant (D-147; `docs/privacy/data-inventory.md` "Roles"; **[counsel]** confirms).
 
 ## 2. Data categories
 
@@ -45,15 +46,18 @@ From `docs/privacy/data-inventory.md`:
 
 ### ODPC registration (owner)
 
-Owner's facts (2026-12-15): two people, no revenue yet, so below both reg 13(2) thresholds. Unless a Third Schedule
-purpose applies (the "financial services" question below, **[counsel]**), Raseed is exempt from mandatory registration
-today; re-check when turnover nears KES 5,000,000 or headcount nears 10. The rule, from the Data Protection (Registration of Data
+Owner's facts (2026-12-15): two people, no revenue yet, so below both reg 13(2) thresholds. Position adopted by the
+owner (D-147, from legal research that is not a lawyer's opinion): registration is not required today, because
+subscriptions through Paystack very probably are not "financial services" (paying for one's own subscription through a
+licensed provider is using a financial service, not providing one; the answer changes if Raseed holds customer money,
+offers credit or instalments, or lets customers pay suppliers through the app). Exempt entities are still bound by the
+Act's principles, security, breach and transfer rules. Register voluntarily once a company exists (as the company, not
+the owner personally); the owner's action. **[counsel]** may still confirm the point. Re-check when turnover nears KES 5,000,000 or headcount nears 10. The rule, from the Data Protection (Registration of Data
 Controllers and Data Processors) Regulations 2021 (LN 265), reg 13: a data controller or processor is exempt from
 mandatory registration only if its annual turnover is below KES 5,000,000 **and** it has fewer than 10 employees
 (reg 13(2)); an exempt entity still complies with the Act (reg 13(3)); entities processing for the purposes in the Third
 Schedule must register regardless (reg 13(4)), and those purposes include provision of financial services, direct
-marketing, education, transport and hospitality. Whether this SaaS counts as
-"financial services" is **[counsel]**. Portal: https://dataportal.odpc.go.ke/ ; fees KES 4,000 to 40,000. Source:
+marketing, education, transport and hospitality. Portal: https://dataportal.odpc.go.ke/ ; fees KES 4,000 to 40,000. Source:
 https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-REGISTRATION-OF-DATA-CONTROLLERS-AND-DATA-PROCESSORS-REGULATIONS-2021.pdf
 (checked 2026-12-15). Registration number: none (not registered).
 
@@ -66,13 +70,13 @@ https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-REGISTRATI
 | An operator misuses the platform console | Mandatory TOTP; every platform action written to an append-only `platform_audit_logs` with the IP, kept forever | D-087, D-088; Ruling M16-r |
 | Personal data leaks into logs or error reports | The request log is a whitelist of fields; Sentry collects no IP, cookie, body or query, and messages are scrubbed; Sentry is in the EU | D-079; `apps/api/src/common/logging/pino-options.ts`; `apps/api/src/common/errors/sentry-scrub.ts` |
 | Backups are read by someone else | `age`-encrypted before upload with a key whose private half is held by the owner; a bucket-scoped key | D-082 |
-| Data is kept longer than needed | Retention windows for cancelled, lapsed and never-paid companies, applied by `tenant:delete`; user erasure by anonymisation | M16 O1, O4; `docs/runbooks/tenant-deletion.md`; `docs/runbooks/privacy-requests.md` |
-| Personal data is transferred outside Kenya | Every provider processes outside Kenya (Railway primarily in the US, Resend in the US, Sentry in Germany, Paystack in Ireland, Better Stack in the US and elsewhere, ImprovMX in France). The providers rely on their own SCCs, the EU-US DPF or, for Paystack, Binding Corporate Rules (`docs/privacy/subprocessors.md`). Whether this meets the Act's transfer rules is **[counsel]** to assess; backups are `age`-encrypted before upload | `docs/privacy/subprocessors.md`; D-082 |
+| Data is kept longer than needed | Retention windows for cancelled, lapsed and never-paid companies, applied by `tenant:delete`; user erasure by de-identification | M16 O1, O4; `docs/runbooks/tenant-deletion.md`; `docs/runbooks/privacy-requests.md` |
+| Personal data is transferred outside Kenya | Every provider processes outside Kenya (Railway primarily in the US, Resend in the US, Sentry in Germany, Paystack in Ireland, Better Stack in the US and elsewhere, ImprovMX in France). The providers rely on their own SCCs, the EU-US DPF or, for Paystack, Binding Corporate Rules (`docs/privacy/subprocessors.md`). Planned, not done (D-147; an M17 task): Railway counted as a United States transfer; a short transfer impact assessment per provider; each provider's DPA checked against the ODPC's Kenyan Standard Clauses, recording where it gives equivalent protection; the customer DPA lists subprocessors and countries and the customer authorises them. **[counsel]**: the Kenyan clauses have no processor-to-processor set, and what "proof to the Data Commissioner" (s48) requires. Backups are `age`-encrypted before upload | `docs/privacy/subprocessors.md`; D-082 |
 | A breach is not noticed or not reported | Alerts from Sentry and Better Stack; the data-breach runbook | `docs/runbooks/monitoring.md`; `docs/runbooks/data-breach.md` |
 | A lost phone exposes offline data | The offline copy holds no token and is cleared at sign-out, except unsynced commands (D-046) | `docs/privacy/storage-and-cookies.md` |
 
 Residual risks already accepted elsewhere (each with its source):
-- Audit rows keep the old values they recorded after a user is anonymised (pending counsel,
+- Audit rows keep the old values they recorded after a user is de-identified (pending counsel,
   `docs/runbooks/privacy-requests.md`).
 - The private network hops inside Railway are plain (`docs/THREAT-MODEL.md` §7, residual risk).
 - The private hops inside Railway's network are plain, while Railway's DPA states databases are encrypted at rest and

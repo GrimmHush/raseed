@@ -1,5 +1,7 @@
 # Raseed Stock: brief for a lawyer (Kenya, data protection and SaaS terms)
 
+Answered 2026-12-15 (legal research adopted by the owner, not a lawyer's opinion): docs/legal/legal-answers-2026-12-15.md; decisions D-146, D-147.
+
 Prepared 2026-12-15. A one-off review before the first paying customer. Nothing here is published yet.
 
 ## 1. Who we are
@@ -55,7 +57,7 @@ decide is marked **[counsel]** in those files.
 8. May a customer ask us to delete earlier, and must we then also delete billing records?
 
 **People's rights**
-9. Erasure: we anonymise a person (name replaced, email and phone removed) but keep the stock records they made under
+9. Erasure: we de-identify a person (name replaced, email and phone removed) but keep the stock records they made under
    their id, because the customer's stock history must stay accurate. Is that acceptable?
 10. Access requests: the General Regulations 2021 give 7 days (reg 9(4)) and 14 days for corrections (reg 10(4)).
     Do these apply to us as a processor, or only to the customer? What do we owe the customer as its processor?

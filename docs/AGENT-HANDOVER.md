@@ -14,7 +14,7 @@ from it.
 > observability, backups and DR, testing; plus the M15 close-out's "M16" carry-over) is in progress on branch
 > `m16-checklists-15-18`.** The plan is `docs/superpowers/plans/2026-12-15-m16-checklists-15-18.md`, with the owner's
 > answers O1–O4 (retention windows, acceptance plumbing off until counsel, pilot names pseudonymised, user erasure by
-> anonymisation) and the controller rulings M16-a to M16-r in its header. **Release order matters:** M16 makes the
+> de-identification) and the controller rulings M16-a to M16-r in its header. **Release order matters:** M16 makes the
 > `plans` price columns nullable and stops reading them, and the columns are dropped only in a release after an M16+
 > container is live (ruling M16-a). The synthetic tenant's trial lapses about **2026-12-18**; its heartbeat should stay
 > up after that. M16 lands as an open PR; it is not merged or released without the owner's word.

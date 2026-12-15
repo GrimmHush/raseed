@@ -5,8 +5,16 @@ Owner: the owner (Saif) decides; the platform operator does the steps. Written i
 and runs the postmortem; this one adds what a breach of personal data needs: containment, assessment, notification
 and the evidence kept.
 
-**Not legal advice.** Whether a breach must be notified, to whom, how fast and in what form are questions for counsel.
-The one figure in the repository is quoted with its source: checklist 15 says "ODPC notification within 72 hours of
+**Not legal advice.** On 2026-12-15 the owner adopted a working position from legal research that is not a lawyer's
+opinion (D-147, `docs/legal/legal-answers-2026-12-15.md`, answer 11); no lawyer has reviewed it. Raseed tells an
+affected customer of a breach within 48 hours of becoming aware (contract wording: "without undue delay and in any
+event within 48 hours of becoming aware, with updates as facts emerge"; do not promise 24 hours). The customer, as
+controller, notifies the ODPC within 72 hours; a notice after 72 hours states the reasons for the delay. For Raseed's
+own controller data (billing, support, sign-in credentials and security data), Raseed notifies the ODPC directly, within
+72 hours. Affected people are told in writing within a reasonable time (s43). A breach is notifiable where there is a
+real risk of harm to the people concerned (s43(1)) or it falls in a category reg 37 deems notifiable. **[counsel]**:
+the exact reg 37 categories (the official copy is a poor scan; until read, use the real-risk-of-harm test and record the
+decision). The figure's source is quoted below: checklist 15 says "ODPC notification within 72 hours of
 becoming aware of a qualifying breach; affected tenants notified without undue delay"
 (`docs/raseed-checklists/15-privacy-legal-and-compliance.md`, "Breach response"), and `incident.md` §4 says the same
 72 hours. The source of the figure: the Data Protection Act 2019 s43(1)(a) requires notifying the Data Commissioner
@@ -14,11 +22,13 @@ without delay and within 72 hours of becoming aware, where there is a real risk 
 (s43(2)); a processor tells the controller without delay, ideally within 48 hours (s43(3)). (Read from snippets of the
 Act, not the full text: **[counsel]** reads s43 itself.) The Data Protection (General) Regulations 2021 (LN 263) reg 37
 defines "real risk of harm" and reg 38 sets what the notification must contain; the template below is to be checked
-against reg 38 by **[counsel]**. Source:
+against reg 38 by **[counsel]** (it now follows the reg 38 contents from the research: description of the breach;
+categories and approximate number of people and records; likely consequences; measures taken or proposed; a contact
+point; reasons for any delay). Source:
 https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-GENERAL-REGULATIONS-2021-1.pdf (checked
-2026-12-15). **[counsel]** confirms the deadline, what makes a breach "qualifying", and the deadline Raseed owes a tenant
-as its processor. Until then, treat the 72 hours as running **from the moment you become aware**, and write that
-moment down.
+2026-12-15). **[counsel]** may still confirm the deadlines and what makes a breach "qualifying". Treat the 48 hours (to
+the customer) and the 72 hours (to the ODPC) as running **from the moment you become aware**, and write that moment
+down.
 
 ## Contacts
 
@@ -83,16 +93,18 @@ Answer these in the incident note:
   (`docs/privacy/data-inventory.md` "Roles"). It decides who notifies whom.
 - **Likely harm** to the people, and whether the data was encrypted or hashed (passwords are argon2id hashes; TOTP
   secrets are AES-256-GCM, D-110; backups are `age`-encrypted, D-082).
-- **Is it "qualifying"?** The owner decides with counsel (**[counsel]**). Record the decision, who made it and when,
+- **Is it "qualifying"?** The owner decides (no counsel is retained; the reg 37 categories stay **[counsel]**). Record the decision, who made it and when,
   even when the answer is "no notification".
 
 ## 4. Notify
 
-The owner decides, with counsel. The usual split (**[counsel]** confirms it):
-- **Raseed as controller** (account, billing, security data): Raseed notifies the ODPC, and the affected people if
-  counsel says so.
-- **Raseed as processor** (data the tenant entered): Raseed tells each affected tenant without undue delay, with what
-  the tenant needs for its own notification; the tenant, as controller, decides on the ODPC and its people.
+The owner decides. The split (D-147; **[counsel]** may still confirm it):
+- **Raseed as controller** (billing, support, sign-in credentials and security data): Raseed notifies the ODPC itself,
+  within 72 hours of becoming aware, and tells the affected people in writing within a reasonable time.
+- **Raseed as processor** (data the tenant entered, including the user account as it exists in the tenant): Raseed
+  tells each affected tenant without undue delay and in any event within 48 hours of becoming aware, with updates as
+  facts emerge, and with what the tenant needs for its own notification. The tenant, as controller, notifies the ODPC
+  within 72 hours and tells its people.
 
 Send the notices from the owner's mailbox, keep a copy of each in the incident note's folder, and record the time
 sent. If not everything is known yet, send what is known and say when the rest will follow.
@@ -100,7 +112,10 @@ sent. If not everything is known yet, send what is known and say when the rest w
 ### ODPC notification (template, English)
 
 The fields below are the facts to have ready. The ODPC has a "Report a Data Breach" page (https://www.odpc.go.ke/report-a-data-breach/); the form, channel and
-required fields are **[counsel]** and **[owner]**: use the ODPC's own form.
+required fields are **[owner]**: use the ODPC's own form. The template carries the reg 38 contents (description,
+categories and approximate number of people and records, likely consequences, measures taken or proposed, contact
+point, reasons for any delay). The customer, as controller, uses it for data Raseed processes for it; Raseed uses it for
+its own controller data.
 
 ```text
 To: Office of the Data Protection Commissioner, Kenya       [the Report a Data Breach page; email: owner]
@@ -117,7 +132,7 @@ Contact: [name, role, email, phone]
 8. Measures taken to contain it:                     [...]
 9. Measures taken or proposed to reduce the harm:    [...]
 10. Whether the people have been or will be told:    [yes/no, when, how]
-11. If this notice is late, why:                     [counsel]
+11. If this notice is late, why (reg 38):            [reasons; the notice is due within 72 hours]
 12. What is still unknown, and when we will update:  [...]
 ```
 

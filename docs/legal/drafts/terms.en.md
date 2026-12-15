@@ -4,9 +4,10 @@
 
 **What this is.** A skeleton for the owner's lawyer, written in M16 (2026-12-15, Task 8; owner ruling M16 O2). Each
 section holds only facts about how Raseed works as built, each with its source in the repository, so counsel's time
-goes on the law rather than on finding out how the product behaves. It contains no legal wording: no liability
-limits, warranties, indemnities, dispute clauses or statutory deadlines. Where such a clause belongs, the section
-says **[counsel]**. Where a business fact is the owner's to give, it says **[owner]**.
+goes on the law rather than on finding out how the product behaves. Until 2026-12-15 it contained no legal
+wording. Since then (D-147) the clauses marked "draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine"
+are the owner's adopted working position, taken from legal research that is not a lawyer's opinion: no lawyer has
+reviewed them. Where a clause still has no draft, the section says **[counsel]**. Where a business fact is the owner's to give, it says **[owner]**.
 
 **Not published.** Nothing here is served by the app. After counsel approves a text, it moves to a versioned file served
 at `/legal/terms/<version>`, and that version string goes into `LEGAL_VERSIONS.terms` in
@@ -20,9 +21,13 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
 
 ## 1. Who the parties are
 
-- The provider: the owner as an individual, trading under the product name Raseed Stock (Raseed Stock is the product, not a
-  company; owner, 2026-12-15). No registered business, address or registration number yet. **[counsel]**: whether to register a company before
-  publishing terms (an unregistered trader carries the liability personally).
+- The provider: the owner, trading as Raseed Stock (Raseed Stock is the product, not a company; owner, 2026-12-15). No
+  registered business, address or registration number yet. The owner plans to incorporate a private limited company
+  before or soon after the first paying customer (D-147); until then the owner contracts personally. An unregistered
+  trader carries the liability personally. Whether to register the business name under the Registration of Business
+  Names Act, and the tax position of the move to a company, are for counsel and an accountant. **[counsel]**.
+- Assignment (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "We may transfer this agreement
+  to a company we control on written notice; your rights are not reduced."
 - The customer: the company that signs up (the tenant). One person signs it up and becomes its first MANAGEMENT user
   (the signup owner); they must give an email address (D-094).
 - Users: the people the customer's managers add. They are covered by the customer's acceptance; they do not accept
@@ -37,7 +42,12 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   This is switched off until counsel-approved text is published (`LEGAL_VERSIONS` is `null`).
 - Companies that signed up before the switch have no record. **[owner]**: how they are asked to accept.
 - There is no flow yet to ask existing customers to accept a new version: a new version only changes what new signups
-  record (`packages/shared/src/legal.ts`). **[counsel]**: how changes to the terms are notified and take effect.
+  record (`packages/shared/src/legal.ts`). The terms-change flow is an M17 build (D-147).
+- Changes to the terms (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): material changes need
+  at least 30 days' notice by email and in the app, with click-through acceptance by an account admin, who confirms
+  authority to accept for the company; Raseed records who accepted and in what capacity. A customer that objects can
+  cancel with a pro-rata refund. Minor changes: notice plus continued use. On annual plans, adverse changes take effect
+  at renewal. The Privacy Policy is a notice: changes are notified, not accepted.
 
 ## 3. The service
 
@@ -46,7 +56,10 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
 - It works offline on a phone and syncs when the connection returns (D-046).
 - Plans differ by the number of projects and the seats per project; more seats and projects can be bought (D-050,
   D-051). The plans and prices are those on the pricing page at the time **[owner]**.
-- Service levels or availability commitments: none stated here. **[owner]** and **[counsel]**.
+- Availability (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "We aim for 99.5% monthly
+  availability, excluding scheduled maintenance announced at least 24 hours ahead and events beyond our reasonable
+  control. This is a target, not a commitment, and no service credits apply." The text should mention offline mode.
+  99.5% is an internal target (`docs/SLO.md`; D-146 item 6), not a promise.
 
 ## 4. Trial
 
@@ -65,7 +78,12 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   transfer recorded by Raseed's operator (D-053).
 - An optional one-off setup fee may be charged, recorded by Raseed's operator (D-050, D-053). **[owner]**: whether the
   terms mention it.
-- Taxes: no tax wording until the owner's tax registration questions are settled (Ruling M16-q). **[owner]**.
+- Taxes and VAT (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "Prices are exclusive of VAT
+  and other applicable taxes. We are not currently registered for VAT. If we become registered, VAT at the applicable
+  rate will be added to invoices from the date of registration, and we will give you notice." Withholding: "If you are
+  required by law to withhold tax, you will provide the withholding certificate." The VAT registration threshold is
+  KES 5 million of taxable supplies in 12 months. Showing the VAT line on pricing, Billing and the invoice PDF is an M17
+  build (D-147; it reverses D-145's "No VAT wording"); it is not in the product yet.
 
 ## 6. Renewal, grace and read-only
 
@@ -87,8 +105,17 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
 - A move to a smaller plan takes effect at once, with no refund for the rest of the period, and only if the company's
   active projects and users fit the smaller plan (D-051, Ruling M6-d).
 - Cancellation is by a MANAGEMENT user, takes effect at once (the company becomes read-only), and the rest of a paid
-  period is not refunded (D-051, Ruling M6-e). **[owner]** and **[counsel]**: the refund policy (owed since the M15
-  close-out).
+  period is not refunded (D-051, Ruling M6-e). That is how the product behaves today; the draft refund wording below
+  differs in detail (access to the end of the paid period) and the product is not yet changed to match. Whether the
+  product changes is **[owner]**.
+- Refunds (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): cancellation takes effect at the
+  end of the paid period, with access until then; no refund of unused time, except pro-rata where Raseed ends the
+  service for convenience, materially breaches the terms, or the law requires it; the setup fee is non-refundable once
+  setup is done. The rule is to be shown at checkout, not only in the Terms (an M17 build, D-147). The research says no
+  refund of unused time is probably enforceable against businesses if shown clearly before payment and accepted, but
+  not completely safe (the Competition Act's "consumer" may include a company buying software for its own use; the
+  Consumer Protection Act ss31 to 33 on internet agreements may reach companies). A 14-day refund window on annual
+  plans is an option the owner has not decided. **[counsel]**: the consumer-law exposure.
 - After cancelling, the company may ask once for a full export of its data (an Excel workbook), which Raseed's
   operator serves (D-051, D-053). If it later pays again and cancels again, it gets one more export (D-053).
 
@@ -101,8 +128,9 @@ automatically, and the export is offered first:
 - a trial that never paid: deleted 6 months after the trial ended.
 
 Copies in encrypted backups age out within 400 days of a deletion (`docs/privacy/data-inventory.md`, "Retention in one
-place"). Raseed's own billing records for the company are saved before deletion; whether they must be kept is
-**[counsel]** (Ruling M16-c).
+place"). Raseed's own billing records for the company are saved before deletion and kept for 7 years, apart from app data
+(D-147; Ruling M16-r). A customer's early deletion request never removes billing records. Exact minimum period for a
+company once incorporated (Companies Act): **[counsel]**.
 
 ## 10. Customer data and privacy
 
@@ -122,20 +150,38 @@ place"). Raseed's own billing records for the company are saved before deletion;
 
 ## 12. Acceptable use
 
-**[counsel]**. No suspension or termination-for-misuse feature exists in the product today, beyond managers
-deactivating their own users.
+No suspension or termination-for-misuse feature exists in the product today, beyond managers deactivating their own
+users. Acceptable-use rules: no draft. **[counsel]**.
+
+Suspension (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "We may suspend access immediately
+where needed to protect the Service, other customers or the law. Otherwise we will give 7 days' written notice to cure
+non-payment or misuse. During suspension we will keep your data and, on request, provide an export."
 
 ## 13. Liability, warranties, indemnities, force majeure
 
-**[counsel]**. No facts from the product bear on these, except: the service runs on third-party infrastructure listed
-in `docs/privacy/subprocessors.md`.
+The service runs on third-party infrastructure listed in `docs/privacy/subprocessors.md`. Drafts from
+`docs/legal/legal-answers-2026-12-15.md`; counsel to refine:
+
+- Warranties: "We will provide the Service with reasonable skill and care. Otherwise the Service is provided as is.
+  Stock valuations and reports are tools, not accounting, tax or professional advice, and you remain responsible for
+  your records and filings."
+- Liability: "Our total liability in any 12 months is limited to the fees you paid in the 12 months before the claim."
+  "Neither party is liable for indirect or consequential loss, loss of profit, or loss of data that could have been
+  restored from our backups or your exports." Carve-outs: fraud; death or personal injury caused by negligence; the
+  customer's payment obligations. Nothing removes what is owed to individuals under the Data Protection Act (s65
+  compensation). **[counsel]**: whether to add a separate higher cap for data protection breaches.
+- Indemnities and force majeure: no draft. **[counsel]**.
 
 ## 14. Governing law, disputes and language
 
-- Governing law: Kenya is the draft's position (checklist 15 line 12, `docs/raseed-checklists/15-privacy-legal-and-compliance.md`). **[counsel]** confirms and writes the clause and the
-  dispute forum.
-- Governing language: **English governs** is the draft's position (Ruling M16-q); an Arabic translation, when made,
-  states that the English text prevails (D-029 for the native review). **[counsel]** confirms or reverses.
+- Governing law: Kenya (checklist 15 line 12, `docs/raseed-checklists/15-privacy-legal-and-compliance.md`; confirmed
+  in the owner's answers, D-147).
+- Disputes (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): 30 days of negotiation, then the
+  courts of Kenya at Nairobi; small claims may go to the Small Claims Court. Arbitration is possible but costly.
+  **[counsel]**: whether a Kenyan judgment can be enforced against a customer outside Kenya.
+- Governing language: English governs (Ruling M16-q). The sentence for an Arabic version (draft from the same answers;
+  counsel to refine): "If the English and Arabic versions conflict, the English version prevails." D-029 covers the
+  native review of the Arabic.
 
 ## 15. Contact
 
