@@ -124,8 +124,10 @@ billing file is (step 3). It must outlive the database: a restore from a backup 
 company back, together with the platform audit log, and the register is how it is deleted again
 (`docs/runbooks/restore.md`, "The rules, always").
 
-**Re-applying after a restore.** Right after the API is redeployed on the restored database, for every register line
-whose `deletedAt` is after the backup's time, run its re-apply command:
+**Re-applying after a restore.** Right after the API is redeployed on the restored database, with the `web` service
+still down so no user can sign in (`docs/runbooks/restore.md`, "The rules, always"), for every register line whose
+`deletedAt` is after the backup's time, run its re-apply command. Skip a line marked "restored on <date>, do not
+re-apply": that company was brought back on purpose (restore.md C4).
 
 ```bash
 railway ssh --service api -- node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <deletedAt>

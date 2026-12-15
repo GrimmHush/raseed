@@ -16,7 +16,13 @@ the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner
   company back, and the platform audit log with it. Immediately after the API is redeployed on the restored database
   (the CLI runs in the api container), re-apply every deletion in the owner's register made after the backup's time:
   `node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <deletedAt>` per line, which skips the
-  retention, export and billing checks (`docs/runbooks/tenant-deletion.md`, "Re-applying after a restore").
+  retention, export and billing checks (`docs/runbooks/tenant-deletion.md`, "Re-applying after a restore"). A line
+  marked "restored on <date>, do not re-apply" (a company brought back on purpose by a C3 case (c) merge) is skipped.
+- **Users stay out until both re-applies have run.** Until then a deleted company's users could sign in and see the
+  restored data, the scheduled jobs could mail them, and a backup run would capture it all again. Keep the `web`
+  service (the only public way in: the API has no public networking, `docs/DEPLOY-RAILWAY.md`) scaled to zero, or its
+  deployment removed, and do not run the `backup` service (it also calls the job route) until the register and the
+  erasures are re-applied. The CLIs run over `railway ssh --service api`, which needs no public traffic (B step 7).
 - **Then re-apply the erasures.** A backup taken before an anonymisation brings the person back: name, email, phone,
   last sign-in details, authenticator and token rows. After the register, for every erasure in the privacy request log
   (`docs/runbooks/privacy-requests.md`, "Request log") done after the backup's time, oldest first, run the command the
@@ -108,9 +114,14 @@ password manager, `docs/AGENT-HANDOVER.md` section 1). **Without that key no off
    Compare the counts with what you expect. `restore.sh` re-runs `docker/provision-backup-role.sql` after
    `pg_restore`, so `raseed_backup` can read every restored table even from a dump taken before that role
    existed; nothing to do by hand.
-7. Point the API at the restored database: update the four URLs (`DATABASE_URL`, `AUTH_DATABASE_URL`,
-   `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`) to the new database and, on a new server, to the new
-   role passwords from step 5. Redeploy `api`, then check `/api/health/ready` and sign in.
+7. Point the API at the restored database, with users kept out ("The rules, always"):
+   1. Scale the `web` service to zero (or remove its deployment), and do not run the `backup` service.
+   2. Update the four URLs (`DATABASE_URL`, `AUTH_DATABASE_URL`, `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`)
+      to the new database and, on a new server, to the new role passwords from step 5. Redeploy `api` and wait for
+      its deployment to pass Railway's health check.
+   3. Re-apply the deletion register, then the erasures, over `railway ssh --service api` ("The rules, always").
+   4. Only then bring `web` back, check `curl -s https://raseedstock.com/api/health/ready` returns
+      `{"status":"ok","db":"up"}`, and sign in.
 
    **Then the backup job.** If the restored database replaces production, the scheduled backup must follow
    it, or it keeps dumping the old one (or fails):
@@ -418,7 +429,10 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    the company.
 3. **Offline devices.** A device holding queued commands from before the merge replays them through `sync_commands`. Ask
    the company to sync every device before the merge, and to sign in again after it if `users` were touched.
-4. Write the plan, the SQL that ran and the counts into the incident record. Delete the side
+4. **Case (c) of a company removed by `tenant:delete`:** add "restored on <date>, do not re-apply" (UTC date, the
+   ticket) beside its line in the deletion register (`docs/runbooks/tenant-deletion.md` step 6). Without it the next full
+   restore re-applies the line and deletes the company again ("The rules, always").
+5. Write the plan, the SQL that ran and the counts into the incident record. Delete the side
    databases and the extract folder (the scratch schema was dropped in C3 step 8).
 
 ## Drill log
