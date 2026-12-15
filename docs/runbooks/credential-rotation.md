@@ -9,7 +9,9 @@ secret in a log, a screenshot, a chat, a laptop that was lost).
   and press **Deploy** on the "N changes" bar (`docs/DEPLOY-RAILWAY.md` section 11: dashboard edits stay
   staged until then).
 - Generate with `openssl rand -hex 24` (passwords) or `openssl rand -base64 48` (JWT secrets).
-- Never write the value in a commit, a ticket or a chat. Keep it in the password manager.
+- Never write the value in a commit, a ticket or a chat. Keep it where the other secrets live. The owner has no
+  password manager: they are files under the git-ignored `out/` (`docs/AGENT-HANDOVER.md` §1, "Where the secrets
+  live"). A real password manager is still recommended.
 - After each rotation: `curl -s https://raseedstock.com/api/health/ready`, sign in, and watch Sentry for ten
   minutes.
 
@@ -113,15 +115,17 @@ appears under `daily/`, then revoke the old key.
 
 ## The age key pair (offsite backups)
 
-The public key (`BACKUP_AGE_RECIPIENT`, starts `age1`) is on the backup service. The private key is offline
-in the password manager and decrypts every offsite backup. **Losing the private key makes every backup
+The public key (`BACKUP_AGE_RECIPIENT`, starts `age1`) is on the backup service. The private key is
+`out/backup/age-key.txt` on the owner's workstation plus the owner's offline copy (no password manager,
+`docs/AGENT-HANDOVER.md` §1), and it decrypts every offsite backup. **Losing the private key makes every backup
 unreadable. Leaking it lets anyone with bucket access read all tenants' data.**
 
 - **Generate on the owner's own machine, offline:** `age-keygen -o age-key.txt`. It prints the public key
-  (`# public key: age1...`). Store the file in the password manager and delete the local copy.
+  (`# public key: age1...`). Keep the file as `out/backup/age-key.txt` and make the
+  owner's offline copy, then delete any other copy.
 - **Rotate:** generate a new pair, set `BACKUP_AGE_RECIPIENT` to the new public key. New backups use it. Old
   backups still need the OLD private key: keep it until the last backup encrypted to it has expired from the
-  bucket (monthly objects live 400 days, so about 14 months). Record which key covers which dates in the
-  password manager entry.
+  bucket (monthly objects live 400 days, so about 14 months). Record which key covers which dates next to
+  the key files.
 - **If the private key leaked:** treat every backup encrypted to it as exposed. Rotate the recipient at
   once, and decide with the owner whether to delete the old objects from the bucket.

@@ -57,7 +57,8 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
   a file **on your machine**. Check it parses before sending: `jq . export-<date>.json > /dev/null`.
 - It finds the user in whichever company holds the address or id, and, if the same address is a platform admin, that
   admin too. What it holds (an allowlist, `scripts/privacy-user-export.ts`): the user's account fields (no password
-  hash, session version or device token), whether two-step sign-in is on (no secret), the times of reset and
+  hash, session version or device token; with the Terms and Privacy versions accepted and when, `termsVersion`,
+  `termsAcceptedAt` and `privacyVersion`, which stay empty until acceptance is switched on, D-134), whether two-step sign-in is on (no secret), the times of reset and
   verification links (no link), the audit rows they made or that are about them (with IP and device, except on a row another
   user made; the old and new values only on the rows about them), their offline commands, and the ids and dates of the movements, transfers, edit
   requests, imports, asset assignments and payments they recorded.
