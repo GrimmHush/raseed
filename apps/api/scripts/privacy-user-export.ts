@@ -25,7 +25,8 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
  *
  * The contents are an allowlist (audit-15 L24), one explicit `select` per table, never a spread row:
  *   - `users`: name, email, phone, role, locale, homeProjectId, active, createdAt, lastLoginAt, lastLoginDevice,
- *     lastLoginIp, emailVerifiedAt, mfaEnabled (plus id and companyId). Never passwordHash, sessionVersion or
+ *     lastLoginIp, emailVerifiedAt, mfaEnabled, termsVersion, termsAcceptedAt, privacyVersion (plus id and companyId;
+ *     the three terms columns are the user's own acceptance record, M16-g). Never passwordHash, sessionVersion or
  *     activeDeviceId;
  *   - `user_mfa`: the enabled-at time only, never the secret, the pending secret or the recovery-code hashes;
  *   - reset and verification links: created, expires and used times only, never `tokenHash`;
@@ -112,6 +113,9 @@ async function tenantUserData(db: TenantDb, userId: string) {
       lastLoginIp: true,
       emailVerifiedAt: true,
       mfaEnabled: true,
+      termsVersion: true,
+      termsAcceptedAt: true,
+      privacyVersion: true,
     },
   });
   const company = await db.company.findFirstOrThrow({ select: { id: true, name: true } });
