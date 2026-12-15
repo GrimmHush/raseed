@@ -2,8 +2,10 @@
 
 Written in M16 (2026-12-15, Task 8; checklist 15 lines 6, 20, 21, 22 and 52). It lists every place Raseed holds
 personal data, who decides about it (the role), why it is kept, how long, and why each field beyond plain identity is
-needed. Not legal advice: the role split and every retention period stated as "pending counsel" go to the owner's
-lawyer before they are published in a Privacy Policy (`docs/legal/drafts/privacy.en.md`).
+needed. Not legal advice: the role split and the retention periods are the owner's working position, adopted on
+2026-12-15 from legal research that is not a lawyer's opinion (D-147, `docs/legal/legal-answers-2026-12-15.md`). What is
+still marked **[counsel]** goes to the owner's lawyer before it is published in a Privacy Policy
+(`docs/legal/drafts/privacy.en.md`).
 
 Keep it current: a migration that adds a column holding personal data, a new log field, a new subprocessor or a new
 browser storage key updates this file (or `subprocessors.md`, `storage-and-cookies.md`) in the same commit.
@@ -16,19 +18,26 @@ by D-number).
 ## Roles
 
 Under the Kenya Data Protection Act 2019, a **controller** decides why and how personal data is processed; a
-**processor** processes it on a controller's behalf. The split below is the working position; **[counsel]** confirms it.
+**processor** processes it on a controller's behalf. The split below is the owner's working position (D-147, answer 3 of
+`docs/legal/legal-answers-2026-12-15.md`); **[counsel]** confirms it.
 
 - **Raseed is controller (C)** for:
   - the company's signup and billing identity (`companies`), the subscription and billing tables;
   - the signup owner's account (the MANAGEMENT user who signed the company up);
-  - security records it decides to keep: sign-in IPs and devices, the token and two-step sign-in tables, the platform
-    operators and their audit trail;
+  - sign-in credentials and security data of every user, for Raseed's own purposes: password hashes, sessions and
+    devices, sign-in IPs, failed-sign-in and abuse records, security logs, the token and two-step sign-in tables, the
+    platform operators and their audit trail;
+  - support conversations;
   - its own logs and error reports (Railway logs, Sentry).
-- **Raseed is processor (P)** for everything a tenant enters: the company's other users (its staff list), movements,
-  transfers, assets and who holds them, imports, custom fields and free-text notes.
-- **Grey zone, [counsel]:** a tenant user's sign-in identity (email or phone, password hash, sign-in IPs and devices).
-  The tenant decides who has an account; Raseed decides how sign-in is secured (D-109, D-110). Raseed may be
-  controller for that part.
+- **Raseed is processor (P)** for everything a tenant enters: the company's users as they exist in that tenant (name,
+  email or phone, role, permissions), movements, transfers, assets and who holds them, imports, custom fields and
+  free-text notes.
+- **Sign-in identity is a dual role** (D-147). Processor for the account as it exists in the tenant; controller for the
+  credentials and security data above (D-109, D-110). A login that can reach several companies sits above any one
+  tenant, and Raseed is its controller. Staff emails are not used for product marketing without consent (Data
+  Protection Act s37). **[counsel]** still confirms the split.
+- **ODPC registration:** not required today (below the reg 13 thresholds; subscriptions through Paystack are not
+  "financial services"); voluntary registration once a company exists (D-147). See `docs/privacy/dpia-screening.md`.
 
 Who handles a request from a person about their data: the tenant first, through its managers, with Raseed assisting
 (M16 O4; `docs/runbooks/privacy-requests.md`).
@@ -47,8 +56,14 @@ the owner's go, once the company meets one of the M16 O1 rules (`apps/api/script
 
 Before it deletes, the operator offers the company its one data export (D-053), and `--execute` refuses while an
 export the company requested has not been served. The company's invoices and payments are saved first with
-`tenant:delete billing-export` (Ruling M16-c). **No production `--execute` until counsel answers** whether Raseed must
-keep those billing records in its database (Ruling M16-c; `docs/runbooks/tenant-deletion.md`).
+`tenant:delete billing-export` (Ruling M16-c). Production `--execute` is allowed (Ruling M16-r, D-147) provided that
+export is kept 7 years in two places, one offline: billing records are kept 7 years after the reporting period, apart
+from app data, and an early deletion request never removes them (`docs/runbooks/tenant-deletion.md`). The statutory
+minimum is 5 years (Tax Procedures Act s23(1)(c)); the Companies Act period once a company exists is **[counsel]**.
+
+Reasons for 12 months (draft; counsel to refine): reactivation, disputes, and the tenant's access to its own stock
+history. Notice with an export link goes to the company before deletion (by hand today). Deletion is complete when
+the backups expire (up to 400 days).
 
 One `DELETE FROM companies` removes every tenant table by `ON DELETE CASCADE` (the 28 models of
 `TENANT_MODELS` in `apps/api/src/tenancy/tenant-models.ts`, `companies` included). In the table below this is written
@@ -64,10 +79,12 @@ After that, copies remain outside the live database until they age out (see "Out
   https://docs.sentry.io/security-legal-pii/security/data-retention-periods/ (checked 2026-12-15;
   `docs/runbooks/monitoring.md` "Log retention and drain").
 
-One user's erasure is anonymisation, never deletion (M16 O4; `apps/api/scripts/privacy-anonymise-user.ts`): the name
-becomes `Former user #<n>`, email, phone, the last sign-in details and the active device are cleared, the user is
-deactivated, and their two-step sign-in row and link tokens are deleted. Audit rows and the records they made keep the
-user id.
+One user's erasure is de-identification, never deletion (M16 O4, D-147; `apps/api/scripts/privacy-anonymise-user.ts`,
+the script keeps its name): the name becomes `Former user #<n>`, email, phone, the last sign-in details and the active
+device are cleared, the user is deactivated, and their two-step sign-in row and link tokens are deleted. Audit rows and
+the records they made keep the user id, so the records stay personal data and the tenant, as controller, decides.
+Free-text notes the person wrote, attachments, application logs and (as they rotate) backups are not yet cleared; the
+notes are an M17 build.
 
 No signup-email tombstone is kept after a deletion: the same mailbox can start a new trial (Ruling M16-d).
 
@@ -84,11 +101,11 @@ Role: C = Raseed is controller, P = processor for the tenant. Sources for the co
 | Table | Personal fields | Purpose | Role | Retention | Source |
 |---|---|---|---|---|---|
 | `companies` | `name` (may be a sole trader's name); `signupEmailKey` (the normalised signup email) | Tenant identity; one trial per mailbox | C | Company life (O1). `signupEmailKey` never changes (D-095) | D-095 |
-| `users` | `name`, `email`, `phone`, `passwordHash` (argon2id), `locale`, `role`, `homeProjectId`, `active`, `mustChangePassword`, `lastLoginAt`, `lastLoginIp`, `lastLoginDevice` ("Browser · OS"), `lastLoginDeviceId`, `activeDeviceId`, `emailVerifiedAt`, `mfaEnabled`, `termsVersion`, `termsAcceptedAt`, `privacyVersion` | Accounts, sign-in and its security; the tenant's staff list | C for the signup owner and for sign-in security; P for the staff list | Company life (O1). A user is deactivated, never deleted; on a verified request, anonymised (O4) | D-109; M16 O4; `prisma/migrations/20261215190000_m16_legal_acceptance` |
-| `user_mfa` | TOTP secret (AES-256-GCM, `TENANT_MFA_KEY`), recovery-code hashes | Two-step sign-in | C | Until the user turns it off or a manager resets it; deleted on anonymisation; company life (O1) | D-110 |
-| `password_reset_tokens` | `tokenHash`, the user | Reset links (valid 30 minutes, `RESET_LINK_MINUTES` in `apps/api/src/email/templates.ts`) | C | Used and expired rows are not purged; a user's rows are deleted on anonymisation; company life (O1). A purge job is **[owner]** | `apps/api/scripts/privacy-anonymise-user.ts` |
+| `users` | `name`, `email`, `phone`, `passwordHash` (argon2id), `locale`, `role`, `homeProjectId`, `active`, `mustChangePassword`, `lastLoginAt`, `lastLoginIp`, `lastLoginDevice` ("Browser · OS"), `lastLoginDeviceId`, `activeDeviceId`, `emailVerifiedAt`, `mfaEnabled`, `termsVersion`, `termsAcceptedAt`, `privacyVersion` | Accounts, sign-in and its security; the tenant's staff list | C for the signup owner and for sign-in security; P for the staff list | Company life (O1). A user is deactivated, never deleted; on a verified request, de-identified (O4) | D-109; M16 O4; `prisma/migrations/20261215190000_m16_legal_acceptance` |
+| `user_mfa` | TOTP secret (AES-256-GCM, `TENANT_MFA_KEY`), recovery-code hashes | Two-step sign-in | C | Until the user turns it off or a manager resets it; deleted on de-identification; company life (O1) | D-110 |
+| `password_reset_tokens` | `tokenHash`, the user | Reset links (valid 30 minutes, `RESET_LINK_MINUTES` in `apps/api/src/email/templates.ts`) | C | Used and expired rows are not purged; a user's rows are deleted on de-identification; company life (O1). A purge job is **[owner]** | `apps/api/scripts/privacy-anonymise-user.ts` |
 | `email_verification_tokens` | `tokenHash`, `email` | Verification links (valid 48 hours, `EMAIL_VERIFICATION_LINK_HOURS` in `packages/shared/src/schemas/auth.ts`) | C | As reset tokens | D-090 |
-| `audit_logs` | `actorId`, `ip`, `deviceId`, `before`/`after` JSON (names, emails, phones on `USER_*` rows; field names only on a manager's email or phone change) | The tenant's audit trail; sign-in security | C (security rows) and P | Company life (O1). Append-only: no UPDATE or DELETE policy. Anonymisation does not rewrite earlier rows (pending counsel, `docs/runbooks/privacy-requests.md`) | D-009, D-109; Ruling M16-h |
+| `audit_logs` | `actorId`, `ip`, `deviceId`, `before`/`after` JSON (names, emails, phones on `USER_*` rows; field names only on a manager's email or phone change) | The tenant's audit trail; sign-in security | C (security rows) and P | Company life (O1). Append-only: no UPDATE or DELETE policy. De-identification does not rewrite earlier rows (pending counsel, `docs/runbooks/privacy-requests.md`) | D-009, D-109; Ruling M16-h |
 | `sync_commands` | `userId`, `deviceId` | Offline idempotency | P | Company life (O1); insert-only | D-044 |
 | `movements` | `createdById`; free text `supplier`, `supervisor`, `docNo`, `reason`, `returnNote`; `customFields` | The stock ledger | P | Company life (O1); append-only (a correction is a VOID row, never an edit) | D-020 |
 | `transfers` | dispatched-, received- and cancelled-by ids; `note`, `cancelReason` | Transfers between projects | P | Company life (O1) | `schema.prisma` |
@@ -97,7 +114,7 @@ Role: C = Raseed is controller, P = processor for the tenant. Sources for the co
 | `assets` | `serialNumbers`, notes | Equipment | P (seldom personal) | Company life (O1) | `schema.prisma` |
 | `import_jobs` | `fileName`; `rows` (the whole parsed upload, which may hold supplier or supervisor names); created-, committed- and reversed-by ids | The saved import report | P | Company life (O1). No DELETE grant: a job is the import report | D-039 |
 | `items`, `categories`, `field_definitions`, `plan_lines`, `project_list_entries` | Free text only (notes, labels, `customFields`) | Catalogue and plans | P | Company life (O1) | `schema.prisma` |
-| `invoices`, `payments`, `payment_attempts`, `payment_attempt_outcomes`, `billing_notices` | `payments.recordedById`, `platformAdminId`, `note`; provider references. The M-Pesa phone and the payer email are sent to Paystack and **not stored** | Billing | C | Company life (O1), exported first with `billing-export`. Whether they must be kept after deletion is **[counsel]** (Ruling M16-c) | `apps/api/src/billing/providers/paystack.provider.ts` (`initiate`); Ruling M16-c |
+| `invoices`, `payments`, `payment_attempts`, `payment_attempt_outcomes`, `billing_notices` | `payments.recordedById`, `platformAdminId`, `note`; provider references. The M-Pesa phone and the payer email are sent to Paystack and **not stored** | Billing | C | Company life (O1), exported first with `billing-export`. Kept 7 years after the reporting period, apart from app data (D-147; Ruling M16-r) | `apps/api/src/billing/providers/paystack.provider.ts` (`initiate`); Ruling M16-c |
 | `platform_admins` | `email`, `name`, `passwordHash`, TOTP secret (encrypted, `PLATFORM_MFA_KEY`), recovery-code hashes | Operator accounts | C | Kept; an operator is deactivated, not deleted | D-053, D-088 |
 | `platform_audit_logs` | `platformAdminId`, `ip`, `companyId`, `details` (ids, amounts, dates, notes; no tenant personal data) | The operator trail | C | **Forever, no purge** (Ruling M16-r): a trigger refuses UPDATE and DELETE to every role. Rows survive a tenant deletion, keeping the company id | D-087; Ruling M16-r |
 | `plan_prices` | `createdBy` = `cli:<operator>` (may hold an operator's email) | Price history | C | Forever; append-only | D-117 |

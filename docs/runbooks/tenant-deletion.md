@@ -3,10 +3,12 @@
 Owner: the platform operator, **with the owner's go for every `--execute`**. Deletion is irreversible: the company and
 every row that belongs to it go in one transaction, and the only copies left are the encrypted backups, which age out.
 
-> **NO PRODUCTION `--execute` until counsel answers** whether Raseed must keep its own billing records (invoices and
-> payments) after a company is deleted (M16-c, audit-15 owner question 4). Until then, run `list`, the dry run and
-> `billing-export` only. If counsel says the records must stay in the database, a later change takes `invoices` and
-> `payments` out of the cascade first.
+> **Ruling M16-r (D-147, 2026-12-15): production `--execute` is allowed**, provided the billing export from step 3 is
+> kept for 7 years, in two places, one of them offline. The hold set by M16-c is lifted on that condition only. Why: the
+> billing rows are the only records the owner's legal position (adopted from legal research that is not a lawyer's
+> opinion, `docs/legal/legal-answers-2026-12-15.md`) requires to stay, and the export keeps them apart from app data.
+> Cost if wrong: a deleted company's billing must be rebuilt from Paystack's records. A customer's request for earlier
+> deletion never removes billing records. Do not pass `--billing-saved` until the file is stored in both places.
 
 ## When a company may be deleted (owner ruling O1)
 
@@ -88,7 +90,8 @@ jq '.invoices | length, (.payments | length)' billing-<companyId>.json   # the r
 
 If it does not parse (a banner or a warning got into it), do not pass `--billing-saved`; run the export again, or
 open an interactive `railway ssh` session and copy the output by hand, and check again. Keep it
-where Raseed keeps its own accounting records, not in the repository and not in `out/` on a shared machine.
+where Raseed keeps its own accounting records, not in the repository and not in `out/` on a shared machine. Keep it
+7 years (Ruling M16-r, D-147), in two places, one of them offline.
 
 ## 4. Dry run
 
@@ -100,7 +103,7 @@ It prints the verdict (`ELIGIBLE: <rule> since <date>`, `NOT ELIGIBLE: <reason>`
 tenant`), the export's state, and the number of rows in every tenant table, in a read-only transaction.
 Nothing is changed. Read the counts: they are what step 5 deletes.
 
-## 5. Execute (owner's go; not in production until counsel answers)
+## 5. Execute (owner's go; billing export kept 7 years in two places, Ruling M16-r)
 
 ```bash
 railway ssh --service api -- node dist/scripts/tenant-delete.js <companyId> --execute --billing-saved [--export-offered]

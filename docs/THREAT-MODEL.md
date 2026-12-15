@@ -757,10 +757,10 @@ operator inside the api container (`railway ssh`), after the routing and identit
 | S | Someone posing as a user or a manager obtains a person's export, or has a colleague erased. |
 | I | The export carries a password hash, a TOTP secret, a recovery or link digest, another user's data, or another company's rows. |
 | I | The export lands on the container's disk, or its stdout is mixed with log lines and the file is passed on broken. |
-| T | An anonymisation leaves a company without an active manager, or two run at once and both pass the check. |
-| T | Anonymisation half-applies (the name cleared, the links or the authenticator kept), or reaches beyond one company. |
-| E | The anonymised account still signs in or refreshes a session. |
-| R | An anonymisation leaves no trace, or the trace keeps the identity it removed. |
+| T | A de-identification leaves a company without an active manager, or two run at once and both pass the check. |
+| T | De-identification half-applies (the name cleared, the links or the authenticator kept), or reaches beyond one company. |
+| E | The de-identified account still signs in or refreshes a session. |
+| R | A de-identification leaves no trace, or the trace keeps the identity it removed. |
 
 **Controls.**
 - **Process before tooling (O4).** Requests go to the company's managers first; the runbook's identity check comes
@@ -812,7 +812,7 @@ the old mailbox's owner, and the sends are not rate-limited (MANAGEMENT only, ea
 - Whoever holds the owner URL can change a user by hand without the CLI's checks or its audit row (as in section 10).
 - Finding the company asks every company in turn: one short transaction per company, acceptable for an operator CLI at
   today's size.
-- **An anonymised row can be reused (accepted, M16 final review M1).** A manager can PATCH a new email or phone onto
+- **A de-identified row can be reused (accepted, M16 final review M1).** A manager can PATCH a new email or phone onto
   `Former user #<n>` (`UsersService.update`; no mail goes out, the user is inactive and has no old address), reactivate
   it (taking a seat) and issue a temporary password, giving a new person a live account that carries the erased
   person's movements and audit history. Accepted: it is the company's own data, every step is audited

@@ -22,13 +22,16 @@ the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner
   restored data, the scheduled jobs could mail them, and a backup run would capture it all again. Keep the `web`
   service (the only public way in: the API has no public networking, `docs/DEPLOY-RAILWAY.md`) scaled to zero, or its
   deployment removed, and stop the `backup` cron service from running (it also calls the job route): clear its Cron
-  schedule (`30 */6 * * *`, `docs/runbooks/monitoring.md`) and put it back afterwards. **[owner]**: confirm that is the
-  Railway control to use. Both stay so until the register and the erasures are re-applied. The CLIs run over `railway ssh --service api`, which needs no public traffic (B step 7).
-- **Then re-apply the erasures.** A backup taken before an anonymisation brings the person back: name, email, phone,
+  schedule (`30 */6 * * *`, `docs/runbooks/monitoring.md`) and put it back afterwards. Pause the synthetic check at the
+  same time (D-146 item 9): clear the `synthetic` cron service's schedule (`*/15 * * * *`) and pause its Better Stack
+  heartbeat monitor, because the check signs in through the public site and would fail, alert and write audit rows
+  while users are kept out; resume both with the backup cron, once `web` is back. **[owner]**: confirm that is the
+  Railway control to use. All of these stay so until the register and the erasures are re-applied. The CLIs run over `railway ssh --service api`, which needs no public traffic (B step 7).
+- **Then re-apply the erasures.** A backup taken before a de-identification brings the person back: name, email, phone,
   last sign-in details, authenticator and token rows. After the register, for every erasure in the privacy request log
   (`docs/runbooks/privacy-requests.md`, "Request log") done after the backup's time, oldest first, run the command the
   log recorded, with the same flags: `node dist/scripts/privacy-anonymise-user.js <userId> --execute
-  [--company-deleted-next]`. It is safe to run on a user the backup already holds anonymised: the CLI looks for the
+  [--company-deleted-next]`. It is safe to run on a user the backup already holds de-identified: the CLI looks for the
   user's `USER_ANONYMISED` audit row and refuses (`refusing: user <id> is already anonymised`) before it writes
   anything. `refusing: no user <id>` is expected for a user whose company the register has just deleted again. Any
   other refusal (the last active manager, the signup owner without `--company-deleted-next`) means the restored
@@ -116,13 +119,16 @@ password manager, `docs/AGENT-HANDOVER.md` section 1). **Without that key no off
    `pg_restore`, so `raseed_backup` can read every restored table even from a dump taken before that role
    existed; nothing to do by hand.
 7. Point the API at the restored database, with users kept out ("The rules, always"):
-   1. Scale the `web` service to zero (or remove its deployment), and clear the `backup` service's Cron schedule.
+   1. Scale the `web` service to zero (or remove its deployment), and clear the `backup` service's Cron schedule. Also
+      pause the synthetic check: clear the `synthetic` service's Cron schedule and pause its Better Stack heartbeat
+      monitor (D-146 item 9).
    2. Update the four URLs (`DATABASE_URL`, `AUTH_DATABASE_URL`, `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`)
       to the new database and, on a new server, to the new role passwords from step 5. Redeploy `api` and wait for
       its deployment to pass Railway's health check.
    3. Re-apply the deletion register, then the erasures, over `railway ssh --service api` ("The rules, always").
    4. Only then bring `web` back, check `curl -s https://raseedstock.com/api/health/ready` returns
-      `{"status":"ok","db":"up"}`, and sign in. Restore the `backup` Cron schedule in the backup-job steps below.
+      `{"status":"ok","db":"up"}`, and sign in. Restore the `backup` Cron schedule in the backup-job steps below, and resume the synthetic check with it
+      (put the `synthetic` Cron schedule `*/15 * * * *` back, resume its Better Stack heartbeat monitor).
 
    **Then the backup job.** If the restored database replaces production, the scheduled backup must follow
    it, or it keeps dumping the old one (or fails):
@@ -136,7 +142,8 @@ password manager, `docs/AGENT-HANDOVER.md` section 1). **Without that key no off
      `postgresql://raseed_backup:<BACKUP_PW>@<new private host>:5432/<database>` (on the same server
      with a new database name, change only the database name; the role and its password are unchanged).
    - Put its Cron schedule back (`30 */6 * * *`), run the `backup` service once and wait for its heartbeat, as
-     monitoring.md describes.
+     monitoring.md describes. Then put the `synthetic` service's Cron schedule back (`*/15 * * * *`) and resume its
+     Better Stack heartbeat monitor; the next run should ping without `/fail`.
 8. Delete the plaintext dump: `rm out/backups/<YYYY-MM-DDTHH>.dump`.
 9. Write a line in the drill log below, even for a real restore.
 
@@ -417,8 +424,9 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    tables (`platform_admins`, `plan_prices`); a row whose admin or price is gone fails its foreign key (the reset
    above, then ask the owner). The backup holds the billing up to its own time only: compare it with Paystack's records,
    and for a company removed by `tenant:delete` with the billing file saved before the deletion
-   (`docs/runbooks/tenant-deletion.md` step 3). **[owner]**: how a payment made after the backup's time is entered
-   (there is no tool for it).
+   (`docs/runbooks/tenant-deletion.md` step 3, which is kept 7 years in two places, Ruling M16-r). A payment made after
+   the backup's time is taken from Paystack's records, never typed in by hand (D-146 item 8); **[owner]**: how it is
+   entered (there is no tool for it).
 7. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
    role, and the append-only grants refuse the rest. For the ledger, prefer re-entry through the app over INSERTing old
    movements: an old movement put back into a live ledger changes the value of everything after it, and the
