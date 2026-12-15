@@ -3,8 +3,10 @@
 #
 # pg_dump --format=custom of the whole database, streamed through age to a temp file in /tmp, then
 # copied with rclone to <bucket>/.incoming/<name> and moved to its final key, so a final key never holds
-# a partial object. Writes daily/YYYY-MM-DD.dump.age, and on the 1st of a month also
-# monthly/YYYY-MM.dump.age. Retention is the bucket's lifecycle rules, not this script.
+# a partial object. Writes daily/YYYY-MM-DDTHH.dump.age (UTC date and hour, so each 6-hourly run keeps its own
+# object and a re-run in the same hour replaces it; M16-l), and on the 1st of a month also monthly/YYYY-MM.dump.age
+# (one a month: every run on the 1st replaces it, the last one stays). Retention is the bucket's lifecycle rules on
+# the daily/ and monthly/ prefixes, not this script.
 #
 # Environment:
 #   BACKUP_DATABASE_URL    the raseed_backup role (docker/provision-backup-role.sql), required
@@ -13,6 +15,12 @@
 #   RCLONE_CONFIG_OFFSITE_*  rclone's environment config for that remote (TYPE=s3, PROVIDER, keys, ...)
 #   BACKUP_HEARTBEAT_URL   optional; pinged on success, and <url>/fail on any failure (Better Stack)
 #   BACKUP_DATE            optional YYYY-MM-DD, default today in UTC (tests use it to cover the 1st)
+#   BACKUP_HOUR            optional HH (00-23), default the current UTC hour (tests use it to name the object)
+#   DB_SIZE_ALERT_MB       optional, a whole number of MB; with DB_SIZE_HEARTBEAT_URL, the database-size check
+#   DB_SIZE_HEARTBEAT_URL  optional; a SEPARATE heartbeat (audit-16 L20). With both set, after the backup is uploaded
+#                          and reported, pg_database_size is read as the backup role: over the limit it pings
+#                          <url>/fail with the size and limit in the body, otherwise <url>. A failed size check
+#                          pings <url>/fail. Either one unset: no check. Never changes the backup's heartbeat or exit.
 #
 # After a successful backup, the scheduled jobs (M15, O2, C17, D-122; run_jobs below): POST $JOBS_URL/jobs/<job>
 # with the bearer JOBS_TOKEN, over Railway's private network, every page of each job. Their result never changes
@@ -64,8 +72,12 @@ case "$BACKUP_AGE_RECIPIENT" in
   *) die "BACKUP_AGE_RECIPIENT is not an age1... public key" ;;
 esac
 [ -n "${BACKUP_BUCKET_PATH:-}" ] || die "BACKUP_BUCKET_PATH is not set (e.g. offsite:raseed-backups/prod)"
-day=${BACKUP_DATE:-$(date -u +%Y-%m-%d)}
+# One clock read for the default date and hour, so a run that starts at midnight cannot pair two different days.
+now=$(date -u +%Y-%m-%dT%H)
+day=${BACKUP_DATE:-${now%T*}}
 [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "BACKUP_DATE must be YYYY-MM-DD"
+hour=${BACKUP_HOUR:-${now#*T}}
+[[ "$hour" =~ ^([01][0-9]|2[0-3])$ ]] || die "BACKUP_HOUR must be HH, 00 to 23"
 dest=${BACKUP_BUCKET_PATH%/}
 # The jobs' hour gate is read now, before the dump (FR-M6): read after a backup that took over an hour, the 00 run
 # would see 01 and skip the day's Paystack check.
@@ -73,7 +85,7 @@ jobs_hour=${JOBS_HOUR_UTC:-$(date -u +%H)}
 
 # ---- dump and encrypt ----
 tmp=$(mktemp /tmp/raseed-backup.XXXXXX)
-say "dumping (pg_dump --format=custom | age) for $day"
+say "dumping (pg_dump --format=custom | age) for ${day}T$hour"
 pg_dump --format=custom --dbname="$BACKUP_DATABASE_URL" \
   | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$tmp"
 [ -s "$tmp" ] || die "the encrypted dump is empty"
@@ -90,7 +102,7 @@ put() {
   say "wrote $final ($bytes bytes)"
 }
 
-put "daily/$day.dump.age"
+put "daily/${day}T$hour.dump.age"
 if [ "${day##*-}" = 01 ]; then
   put "monthly/${day%-*}.dump.age"
 fi
@@ -190,10 +202,52 @@ run_jobs() {
   return 0
 }
 
+# ---- database size (audit-16 L20, M16-l): after the backup, on its own heartbeat, never part of its result ----
+size_ping() {
+  local suffix=$1 body=${2:-}
+  if [ -n "$body" ]; then
+    curl -fsS --max-time 10 --retry 2 -o /dev/null --data-raw "$body" "${DB_SIZE_HEARTBEAT_URL%/}$suffix" \
+      || printf 'backup: the size heartbeat ping failed\n' >&2
+  else
+    curl -fsS --max-time 10 --retry 2 -o /dev/null "${DB_SIZE_HEARTBEAT_URL%/}$suffix" \
+      || printf 'backup: the size heartbeat ping failed\n' >&2
+  fi
+}
+# check_db_size: runs with errexit off (called as `check_db_size || true`), so every status is checked by hand.
+check_db_size() {
+  local limit=${DB_SIZE_ALERT_MB:-} bytes="" mb=0 msg=""
+  [ -n "$limit" ] && [ -n "${DB_SIZE_HEARTBEAT_URL:-}" ] || return 0
+  if ! [[ "$limit" =~ ^[0-9]+$ ]] || [ "$limit" -eq 0 ]; then
+    msg="DB_SIZE_ALERT_MB is not a whole number of MB above 0; the database size was not checked"
+    printf 'backup: %s\n' "$msg" >&2
+    size_ping /fail "$msg"
+    return 0
+  fi
+  # As the backup role: pg_database_size needs only CONNECT on the database, which it has.
+  if ! bytes=$(PGCONNECT_TIMEOUT=10 PGOPTIONS='-c statement_timeout=30000' psql --dbname="$BACKUP_DATABASE_URL" -XAtq \
+    -c 'SELECT pg_database_size(current_database())' 2>/dev/null) || ! [[ "$bytes" =~ ^[0-9]+$ ]]; then
+    msg="could not read the database size (limit $limit MB)"
+    printf 'backup: %s\n' "$msg" >&2
+    size_ping /fail "$msg"
+    return 0
+  fi
+  mb=$(((bytes + 1048575) / 1048576)) # rounded up, so "over" never shows a size equal to the limit
+  if [ "$mb" -gt "$limit" ]; then
+    msg="database size $mb MB is over DB_SIZE_ALERT_MB=$limit MB ($bytes bytes)"
+    printf 'backup: %s\n' "$msg" >&2
+    size_ping /fail "$msg"
+  else
+    say "database size $mb MB (limit $limit MB)"
+    size_ping ""
+  fi
+  return 0
+}
+
 # The backup is done and reported: from here no exit (a SIGTERM while the jobs run included) may go through finish()
 # and ping the BACKUP heartbeat's /fail. The temp dump is removed first, as finish() would have.
 rm -f "$tmp"
 tmp=
 trap - EXIT
+check_db_size || true
 run_jobs || true
 exit 0

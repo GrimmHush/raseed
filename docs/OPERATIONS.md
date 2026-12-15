@@ -66,7 +66,7 @@ Create the role (`docker/provision-roles.sql`), then
 
 A Railway cron service (`docker/ops/backup.sh`, every 6 hours at minute 30 UTC) dumps the whole database with the
 `raseed_backup` role, encrypts it with `age` to a public key, and uploads it to a bucket at a provider
-other than Railway: `daily/YYYY-MM-DD.dump.age`, and on the 1st `monthly/YYYY-MM.dump.age`. Bucket
+other than Railway: `daily/YYYY-MM-DDTHH.dump.age` (one per run, M16-l), and on the 1st `monthly/YYYY-MM.dump.age`. Bucket
 lifecycle rules delete `daily/` after 35 days and `monthly/` after 400 (defaults, owner to confirm). A
 Better Stack heartbeat (`backup`, 6 h period, 1 h grace) alerts when a run is missed or the job fails.
 The age PRIVATE key is offline in the password manager; without it no offsite backup can be read. Setup and

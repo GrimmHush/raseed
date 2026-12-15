@@ -18,7 +18,9 @@
 #   1. builds the image; it runs as a non-root user;
 #   2. provisions raseed_backup on the source with docker/provision-backup-role.sql;
 #   3. backup.sh into a local rclone "offsite" remote, with a fresh age identity, on the 1st of a month
-#      (daily + monthly) and on another day (daily only); no .incoming leftovers; the heartbeat pinged;
+#      (daily + monthly) and on another day (daily only); no .incoming leftovers; the heartbeat pinged; daily
+#      objects are hour-stamped (daily/YYYY-MM-DDTHH.dump.age, M16-l): two runs on one day keep two objects, a
+#      re-run in the same hour replaces its object, and the monthly copy stays one object a month;
 #   4. decrypts the daily object and restores it with the real scripts/restore.sh into a throwaway
 #      postgres:16 container with no roles; per-table row counts, RLS flags, policies and grants equal
 #      the source, and raseed_backup is restored with only SELECT;
@@ -36,6 +38,10 @@
 #      Task 8), a wrong token, and an unset JOBS_TOKEN (Review Focus 2) each ping <reconcile>/fail while the
 #      backup object is written, its heartbeat is OK and the script exits 0; a repeated cursor and the step's
 #      deadline stop the jobs with /fail; a failed backup runs no job; the jobs token never appears in the output.
+#   9. the database-size alert (audit-16 L20, M16-l): with DB_SIZE_ALERT_MB and DB_SIZE_HEARTBEAT_URL both set, a size
+#      over the limit pings the SIZE heartbeat's /fail after the upload and the backup's success ping, with the size
+#      and limit in the log; under it, a success ping; a malformed limit is a /fail; either variable unset means no
+#      check; the backup heartbeat and the exit status never depend on it.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -159,40 +165,72 @@ mkdir -p "$WORK/bucket" "$WORK/bucket-bad" "$WORK/bucket-norecip"
 chmod 0777 "$WORK" "$WORK/bucket" "$WORK/bucket-bad" "$WORK/bucket-norecip"
 chmod 0644 "$WORK/identity.txt"
 
-# run_backup <bucket dir> <heartbeat name> <date> [extra docker args...]
+# run_backup <bucket dir> <heartbeat name> <YYYY-MM-DDTHH> [extra docker args...]: BACKUP_DATE and BACKUP_HOUR from
+# the instant, so an object's name never depends on the wall clock.
 run_backup() {
-  local bucket=$1 hb=$2 day=$3
+  local bucket=$1 hb=$2 at=$3
   shift 3
   ops -v "$(winpath "$bucket"):/bucket" \
     -e RCLONE_CONFIG_OFFSITE_TYPE=local -e BACKUP_BUCKET_PATH=offsite:/bucket/prod \
-    -e BACKUP_HEARTBEAT_URL="$stub/hb/$hb" -e BACKUP_DATE="$day" "$@" "$IMAGE" /ops/backup.sh
+    -e BACKUP_HEARTBEAT_URL="$stub/hb/$hb" -e BACKUP_DATE="${at%T*}" -e BACKUP_HOUR="${at#*T}" "$@" "$IMAGE" /ops/backup.sh
+}
+# objects <bucket dir> <prefix>: the object names under <bucket>/prod/<prefix>/, sorted, space-separated.
+objects() { (cd "$1/prod/$2" 2>/dev/null && find . -type f | sed 's#^\./##' | sort | tr '\n' ' ' | sed 's/ $//'); }
+# good_backup <heartbeat name> <YYYY-MM-DDTHH>: a successful run into $WORK/bucket, or the test stops.
+good_backup() {
+  BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient \
+    run_backup "$WORK/bucket" "$1" "$2" -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/$1.out" 2>&1 \
+    || { cat "$WORK/$1.out" >&2; fail "backup.sh failed at $2"; }
+  hit "GET /hb/$1" || fail "$1: backup.sh did not ping the heartbeat on success"
+  ! hit "GET /hb/$1/fail" || fail "$1: backup.sh pinged /fail on success"
 }
 
-BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient \
-  run_backup "$WORK/bucket" first 2026-12-01 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/backup1.out" 2>&1 \
-  || { cat "$WORK/backup1.out" >&2; fail "backup.sh failed on the 1st"; }
-sed 's/^/      /' "$WORK/backup1.out"
-[ -s "$WORK/bucket/prod/daily/2026-12-01.dump.age" ] || fail "no daily/2026-12-01.dump.age"
-[ -s "$WORK/bucket/prod/monthly/2026-12.dump.age" ] || fail "no monthly/2026-12.dump.age on the 1st"
-hit "GET /hb/first" || fail "backup.sh did not ping the heartbeat on success"
-! hit "GET /hb/first/fail" || fail "backup.sh pinged /fail on success"
-pass "daily/2026-12-01.dump.age and monthly/2026-12.dump.age written; heartbeat pinged"
+good_backup first 2026-12-01T00
+sed 's/^/      /' "$WORK/first.out"
+[ "$(objects "$WORK/bucket" daily)" = "2026-12-01T00.dump.age" ] || fail "daily/ holds '$(objects "$WORK/bucket" daily)', not 2026-12-01T00.dump.age"
+[ "$(objects "$WORK/bucket" monthly)" = "2026-12.dump.age" ] || fail "monthly/ holds '$(objects "$WORK/bucket" monthly)', not 2026-12.dump.age on the 1st"
+pass "daily/2026-12-01T00.dump.age and monthly/2026-12.dump.age written; heartbeat pinged"
 
-BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient \
-  run_backup "$WORK/bucket" second 2026-12-02 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/backup2.out" 2>&1 \
-  || { cat "$WORK/backup2.out" >&2; fail "backup.sh failed on the 2nd"; }
-[ -s "$WORK/bucket/prod/daily/2026-12-02.dump.age" ] || fail "no daily/2026-12-02.dump.age"
-[ "$(find "$WORK/bucket/prod/monthly" -type f | wc -l | tr -d ' ')" = 1 ] || fail "a monthly object was written on the 2nd"
-hit "GET /hb/second" || fail "no heartbeat on the second run"
+good_backup second 2026-12-02T06
+[ "$(objects "$WORK/bucket" daily)" = "2026-12-01T00.dump.age 2026-12-02T06.dump.age" ] || fail "daily/ after the 2nd: $(objects "$WORK/bucket" daily)"
+[ "$(objects "$WORK/bucket" monthly)" = "2026-12.dump.age" ] || fail "a monthly object was written on the 2nd: $(objects "$WORK/bucket" monthly)"
 leftovers=$(find "$WORK/bucket" -path '*/.incoming/*' -type f | wc -l | tr -d ' ')
 [ "$leftovers" = 0 ] || fail "$leftovers objects left under .incoming"
-head -c 21 "$WORK/bucket/prod/daily/2026-12-01.dump.age" | grep -q 'age-encryption.org/v1' || fail "the object is not an age file"
-if grep -qa 'PGDMP' "$WORK/bucket/prod/daily/2026-12-01.dump.age"; then fail "the object contains a plaintext pg_dump header"; fi
+head -c 21 "$WORK/bucket/prod/daily/2026-12-01T00.dump.age" | grep -q 'age-encryption.org/v1' || fail "the object is not an age file"
+if grep -qa 'PGDMP' "$WORK/bucket/prod/daily/2026-12-01T00.dump.age"; then fail "the object contains a plaintext pg_dump header"; fi
 pass "the 2nd writes only a daily object; nothing left under .incoming; objects are age-encrypted"
+
+# M16-l (audit-17 B6): every 6-hourly run keeps its own object; a re-run in the same hour replaces it.
+good_backup third 2026-12-02T12
+[ "$(objects "$WORK/bucket" daily)" = "2026-12-01T00.dump.age 2026-12-02T06.dump.age 2026-12-02T12.dump.age" ] \
+  || fail "a second run on the 2nd did not keep both objects: $(objects "$WORK/bucket" daily)"
+before=$(cksum <"$WORK/bucket/prod/daily/2026-12-02T12.dump.age")
+good_backup third-again 2026-12-02T12
+[ "$(objects "$WORK/bucket" daily)" = "2026-12-01T00.dump.age 2026-12-02T06.dump.age 2026-12-02T12.dump.age" ] \
+  || fail "a re-run in the same hour added an object: $(objects "$WORK/bucket" daily)"
+[ "$(cksum <"$WORK/bucket/prod/daily/2026-12-02T12.dump.age")" != "$before" ] || fail "a re-run in the same hour did not replace the object"
+pass "runs at 06 and 12 UTC keep two objects (daily/2026-12-02T06, T12); a re-run at 12 replaces T12"
+
+# The monthly copy is unchanged: one object per month, written by every run on the 1st (the last one wins).
+before=$(cksum <"$WORK/bucket/prod/monthly/2026-12.dump.age")
+good_backup first-late 2026-12-01T18
+[ "$(objects "$WORK/bucket" monthly)" = "2026-12.dump.age" ] || fail "monthly/ after a later run on the 1st: $(objects "$WORK/bucket" monthly)"
+[ "$(cksum <"$WORK/bucket/prod/monthly/2026-12.dump.age")" != "$before" ] || fail "a later run on the 1st did not replace monthly/2026-12.dump.age"
+[ -s "$WORK/bucket/prod/daily/2026-12-01T18.dump.age" ] || fail "no daily/2026-12-01T18.dump.age"
+pass "monthly/2026-12.dump.age stays one object, replaced by the 18 UTC run on the 1st (as before)"
+
+# The hour override is checked like BACKUP_DATE.
+if BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient \
+  run_backup "$WORK/bucket-norecip" badhour 2026-12-01T7 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/badhour.out" 2>&1; then
+  fail "backup.sh accepted BACKUP_HOUR=7"
+fi
+grep -q 'BACKUP_HOUR must be' "$WORK/badhour.out" || fail "the refusal does not name BACKUP_HOUR: $(cat "$WORK/badhour.out")"
+hit "GET /hb/badhour/fail" || fail "a malformed BACKUP_HOUR did not ping /fail"
+pass "a BACKUP_HOUR that is not 00-23 is refused"
 
 # ---- 4. decrypt and restore with the real restore.sh into a server with no roles ----
 step "decrypt, then restore.sh into a fresh postgres:16 container (no raseed_* roles)"
-docker run --rm -v "$(winpath "$WORK"):/work" "$IMAGE" age -d -i /work/identity.txt /work/bucket/prod/daily/2026-12-01.dump.age >"$WORK/restored.dump"
+docker run --rm -v "$(winpath "$WORK"):/work" "$IMAGE" age -d -i /work/identity.txt /work/bucket/prod/daily/2026-12-01T00.dump.age >"$WORK/restored.dump"
 head -c 5 "$WORK/restored.dump" | grep -q PGDMP || fail "the decrypted object is not a pg_dump custom-format file"
 pass "decrypted ($(wc -c <"$WORK/restored.dump" | tr -d ' ') bytes)"
 
@@ -231,7 +269,7 @@ docker rm -f "$container" >/dev/null
 # ---- 5. failure cases ----
 step "backup.sh failure cases"
 if BACKUP_DATABASE_URL=$(backup_url "wrong-$(rand 4)") BACKUP_AGE_RECIPIENT=$recipient \
-  run_backup "$WORK/bucket-bad" badurl 2026-12-01 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/bad.out" 2>&1; then
+  run_backup "$WORK/bucket-bad" badurl 2026-12-01T00 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/bad.out" 2>&1; then
   fail "backup.sh succeeded with a bad BACKUP_DATABASE_URL"
 fi
 [ "$(find "$WORK/bucket-bad" -type f | wc -l | tr -d ' ')" = 0 ] || fail "a bad BACKUP_DATABASE_URL still wrote an object"
@@ -241,7 +279,7 @@ if grep -qF "wrong-" "$WORK/bad.out"; then fail "backup.sh printed the database 
 pass "bad BACKUP_DATABASE_URL: exit non-zero, no object, /fail pinged, password not printed"
 
 if BACKUP_DATABASE_URL=$(backup_url "$backup_pw") \
-  run_backup "$WORK/bucket-norecip" norecip 2026-12-01 -e BACKUP_DATABASE_URL >"$WORK/norecip.out" 2>&1; then
+  run_backup "$WORK/bucket-norecip" norecip 2026-12-01T00 -e BACKUP_DATABASE_URL >"$WORK/norecip.out" 2>&1; then
   fail "backup.sh succeeded without BACKUP_AGE_RECIPIENT"
 fi
 grep -q 'BACKUP_AGE_RECIPIENT' "$WORK/norecip.out" || fail "the refusal does not name BACKUP_AGE_RECIPIENT: $(cat "$WORK/norecip.out")"
@@ -251,7 +289,7 @@ hit "GET /hb/norecip/fail" || fail "a missing recipient did not ping /fail"
 pass "missing BACKUP_AGE_RECIPIENT: refused before dumping, no object, /fail pinged"
 
 if BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT="not-an-age-key" \
-  run_backup "$WORK/bucket-norecip" badrecip 2026-12-01 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/badrecip.out" 2>&1; then
+  run_backup "$WORK/bucket-norecip" badrecip 2026-12-01T00 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/badrecip.out" 2>&1; then
   fail "backup.sh accepted a recipient that is not an age1 key"
 fi
 hit "GET /hb/badrecip/fail" || fail "a malformed recipient did not ping /fail"
@@ -372,13 +410,13 @@ run_jobs_backup() {
   shift 3
   BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-$mode" \
     JOBS_TOKEN=$STUB_JOBS_TOKEN RECONCILE_HEARTBEAT_URL="$stub/hb/$name-rec" JOBS_HOUR_UTC=$hour \
-    run_backup "$WORK/bucket-jobs" "$name-backup" 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+    run_backup "$WORK/bucket-jobs" "$name-backup" 2026-12-03T00 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
     -e JOBS_TOKEN -e RECONCILE_HEARTBEAT_URL -e JOBS_HOUR_UTC "$@" >"$WORK/$name.out" 2>&1
 }
 no_jobs_token() { ! grep -qF "$STUB_JOBS_TOKEN" "$1" || fail "backup.sh printed the jobs token ($1)"; }
 # backup_ok <name>: exit 0 (checked by the caller), the object written and the BACKUP heartbeat OK, never /fail.
 backup_ok() {
-  [ -s "$WORK/bucket-jobs/prod/daily/2026-12-03.dump.age" ] || fail "$1: no daily object"
+  [ -s "$WORK/bucket-jobs/prod/daily/2026-12-03T00.dump.age" ] || fail "$1: no daily object"
   hit "GET /hb/$1-backup" || fail "$1: the backup heartbeat was not pinged"
   ! hit "GET /hb/$1-backup/fail" || fail "$1: the jobs failed the BACKUP heartbeat"
   no_jobs_token "$WORK/$1.out"
@@ -441,7 +479,7 @@ pass "the jobs step's deadline (45 minutes by default; 0 here): no call starts p
 # and the cron's own JOBS_TOKEN unset.
 BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-ok" \
   JOBS_TOKEN="wrong-$(rand 8)" RECONCILE_HEARTBEAT_URL="$stub/hb/jobs-badtoken-rec" \
-  run_backup "$WORK/bucket-jobs" jobs-badtoken-backup 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+  run_backup "$WORK/bucket-jobs" jobs-badtoken-backup 2026-12-03T00 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
   -e JOBS_TOKEN -e RECONCILE_HEARTBEAT_URL >"$WORK/jobs-badtoken.out" 2>&1 || { cat "$WORK/jobs-badtoken.out" >&2; fail "wrong token: exit non-zero"; }
 backup_ok jobs-badtoken
 hit "GET /hb/jobs-badtoken-rec/fail" || fail "a refused token did not ping the reconcile /fail"
@@ -450,7 +488,7 @@ pass "a token the API refuses (401): backup heartbeat OK, reconcile /fail, exit 
 before=$(grep -c '^JOB ' "$REQLOG" || true)
 BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-ok" \
   RECONCILE_HEARTBEAT_URL="$stub/hb/jobs-notoken-rec" \
-  run_backup "$WORK/bucket-jobs" jobs-notoken-backup 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+  run_backup "$WORK/bucket-jobs" jobs-notoken-backup 2026-12-03T00 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
   -e RECONCILE_HEARTBEAT_URL >"$WORK/jobs-notoken.out" 2>&1 || { cat "$WORK/jobs-notoken.out" >&2; fail "unset JOBS_TOKEN: exit non-zero"; }
 backup_ok jobs-notoken
 hit "GET /hb/jobs-notoken-rec/fail" || fail "an unset JOBS_TOKEN did not ping the reconcile /fail"
@@ -461,7 +499,7 @@ pass "unset JOBS_TOKEN (Review Focus 2): no job call, backup heartbeat OK, recon
 before=$(grep -c '^JOB ' "$REQLOG" || true)
 if BACKUP_DATABASE_URL=$(backup_url "wrong-$(rand 4)") BACKUP_AGE_RECIPIENT=$recipient JOBS_URL="$stub/jobs-ok" \
   JOBS_TOKEN=$STUB_JOBS_TOKEN RECONCILE_HEARTBEAT_URL="$stub/hb/jobs-badbackup-rec" \
-  run_backup "$WORK/bucket-bad" jobs-badbackup-backup 2026-12-03 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
+  run_backup "$WORK/bucket-bad" jobs-badbackup-backup 2026-12-03T00 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT -e JOBS_URL \
   -e JOBS_TOKEN -e RECONCILE_HEARTBEAT_URL >"$WORK/jobs-badbackup.out" 2>&1; then
   fail "a failed backup exited 0"
 fi
@@ -471,6 +509,53 @@ hit "GET /hb/jobs-badbackup-backup/fail" || fail "a failed backup did not ping i
 no_jobs_token "$WORK/jobs-badbackup.out"
 pass "a failed backup exits non-zero through its trap and runs no job"
 
+# ---- 9. the database-size alert (audit-16 L20, M16-l) ----
+step "backup.sh database-size check (DB_SIZE_ALERT_MB, DB_SIZE_HEARTBEAT_URL)"
+mkdir -p "$WORK/bucket-size"
+chmod 0777 "$WORK/bucket-size"
+# run_size_backup <name> [extra docker args...]: a real backup into bucket-size with the backup heartbeat
+# /hb/<name>-backup; the size heartbeat, when a case sets it, is /hb/<name>-size. No JOBS_URL: the jobs step only logs.
+run_size_backup() {
+  local name=$1
+  shift
+  BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient \
+    run_backup "$WORK/bucket-size" "$name-backup" 2026-12-04T06 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT "$@" \
+    >"$WORK/$name.out" 2>&1 || { cat "$WORK/$name.out" >&2; fail "$name: backup.sh exited non-zero"; }
+  [ -s "$WORK/bucket-size/prod/daily/2026-12-04T06.dump.age" ] || fail "$name: no daily object"
+  hit "GET /hb/$name-backup" || fail "$name: the backup heartbeat was not pinged"
+  ! grep -q "^[A-Z]* /hb/$name-backup/fail\$" "$REQLOG" || fail "$name: the size check failed the BACKUP heartbeat"
+}
+# size_pings <name>: every request to the size heartbeat, any method, one per line.
+size_pings() { grep -E "^[A-Z]+ /hb/$1-size(/|\$)" "$REQLOG" || true; }
+# req_line <request>: the request log's line number of that exact request.
+req_line() { grep -nxF "$1" "$REQLOG" | head -1 | cut -d: -f1; }
+src_mb=$(( $(q "$src_url" "SELECT pg_database_size(current_database())") / 1048576 ))
+[ "$src_mb" -ge 1 ] || fail "$src_db is under 1 MB; DB_SIZE_ALERT_MB=1 would not trip"
+
+run_size_backup size-over -e DB_SIZE_ALERT_MB=1 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-over-size"
+[ "$(size_pings size-over)" = "POST /hb/size-over-size/fail" ] || fail "size-over: the size heartbeat got '$(size_pings size-over | tr '\n' ',')', not one POST /fail"
+[ "$(req_line "GET /hb/size-over-backup")" -lt "$(req_line "POST /hb/size-over-size/fail")" ] || fail "size-over: the size /fail came before the backup's success ping"
+grep -qE '^backup: database size [0-9]+ MB is over DB_SIZE_ALERT_MB=1 MB' "$WORK/size-over.out" || fail "size-over: the size and limit are not in the log: $(grep -i size "$WORK/size-over.out")"
+pass "DB_SIZE_ALERT_MB=1 (the source is $src_mb MB): the SIZE heartbeat gets /fail after the upload and the backup's success ping; exit 0"
+sed -n 's/^\(backup: database size .*\)/      \1/p' "$WORK/size-over.out"
+
+run_size_backup size-under -e DB_SIZE_ALERT_MB=1000000 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-under-size"
+[ "$(size_pings size-under)" = "GET /hb/size-under-size" ] || fail "size-under: the size heartbeat got '$(size_pings size-under | tr '\n' ',')', not one success ping"
+grep -qE '^backup: database size [0-9]+ MB \(limit 1000000 MB\)' "$WORK/size-under.out" || fail "size-under: the size is not logged"
+pass "under the limit: the size heartbeat gets its success ping, the size is logged; exit 0"
+
+run_size_backup size-badlimit -e DB_SIZE_ALERT_MB=80% -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-badlimit-size"
+[ "$(size_pings size-badlimit)" = "POST /hb/size-badlimit-size/fail" ] || fail "size-badlimit: the size heartbeat got '$(size_pings size-badlimit | tr '\n' ',')', not one POST /fail"
+grep -q 'DB_SIZE_ALERT_MB is not a whole number' "$WORK/size-badlimit.out" || fail "size-badlimit: the bad limit is not named"
+pass "a DB_SIZE_ALERT_MB that is not a whole number: size /fail, backup OK, exit 0"
+
+run_size_backup size-nourl -e DB_SIZE_ALERT_MB=1
+! grep -q 'database size' "$WORK/size-nourl.out" || fail "size-nourl: the size was checked without DB_SIZE_HEARTBEAT_URL"
+run_size_backup size-nolimit -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-nolimit-size"
+[ -z "$(size_pings size-nolimit)" ] || fail "size-nolimit: the size heartbeat was pinged without DB_SIZE_ALERT_MB: $(size_pings size-nolimit)"
+! grep -q 'database size' "$WORK/size-nolimit.out" || fail "size-nolimit: the size was checked without DB_SIZE_ALERT_MB"
+pass "either variable unset: no size check, no size ping; the backup is OK"
+
 # ---- teardown, checked ----
 step "teardown: drop raseed_backup from $src_db"
 drop_backup_role
@@ -479,4 +564,4 @@ rls "$src_url" >"$WORK/rls.after"
 diff -u "$WORK/rls.before" "$WORK/rls.after" >&2 || fail "$src_db's RLS flags, policies or grants changed"
 pass "raseed_backup dropped; $src_db's flags, policies and grants are as they were"
 
-step "PASS: ops image (backup, restore, extraction, synthetic, scheduled jobs)"
+step "PASS: ops image (backup, restore, extraction, synthetic, scheduled jobs, database-size alert)"
