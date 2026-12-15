@@ -135,8 +135,9 @@ test.describe('offline mode when the API is down and the browser online, in Engl
   });
 
   test('a receipt queues while every /api request answers 502, and syncs on its own once the API is back', async ({ page }) => {
-    // Two pings 3 s apart to go offline, then up to a 30 s re-ping or backoff retry to come back.
-    test.slow();
+    // Two sync backoff waits (up to 30 s each: after the I3 step and after the outage) plus two pings 3 s apart to go
+    // offline: about 70 s locally, so the 90 s of test.slow() is too thin for a CI runner.
+    test.setTimeout(240_000);
     const seeded = await seed();
 
     await test.step('the storekeeper signs in online and the reference cache loads', async () => {
