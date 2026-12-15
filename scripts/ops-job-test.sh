@@ -29,7 +29,9 @@
 #      triggers, functions; none of those sections empty), and --keep leaves a copy raseed_app logs in to. Then on
 #      three copies of the restored database, each with one planted change and dumped with scripts/backup.sh: a
 #      policy's USING body and a revoked column grant (both invisible to rls(): same policy count, same relacl) are
-#      reported as those exact lines, and a missing migration row is refused as a migration mismatch;
+#      reported as those exact lines, and a missing migration row is refused as a migration mismatch. Fix round 1:
+#      a --schema-only dump, a dump with companies truncated, a dump with every companyId table empty, and
+#      --min-companies above the real count are each refused on the counts; an extra schema is refused by name;
 #   5. failures: a bad BACKUP_DATABASE_URL and a missing BACKUP_AGE_RECIPIENT exit non-zero, write no
 #      object and ping <heartbeat>/fail; the missing recipient is refused before any dump starts;
 #   6. extract-tenant.sh: one company's CSVs, nobody else's id in them, the table set equals
@@ -334,6 +336,35 @@ grep -q "applied migrations differ from this checkout's" "$WORK/plant_migrations
   || { cat "$WORK/plant_migrations.out" >&2; fail "a dump missing migration $newest was not refused as a migration mismatch"; }
 ! grep -q 'build the reference' "$WORK/plant_migrations.out" || fail "the drill built a reference for a dump whose migrations differ"
 pass "a dump missing migration $newest is refused before any reference is built, naming it"
+
+# Data, not only schema (fix round 1): a dump without the data restores cleanly and matches the schema, so the drill
+# must refuse it on the counts.
+# drill_refused <database> <expected FAIL text> <what>: drill_red, then the refusal names that reason.
+drill_refused() {
+  drill_red "$1"
+  grep -qF -- "$2" "$WORK/$1.out" || { cat "$WORK/$1.out" >&2; fail "$3 was not refused with \"$2\""; }
+  grep -m1 '^FAIL' "$WORK/$1.out" | sed 's/^/      /'
+}
+pgrun "$fresh" 'pg_dump --format=custom --schema-only "$DATABASE_URL"' </dev/null >"$WORK/plant_schemaonly.dump"
+drill_refused plant_schemaonly "FAIL: the restored copy has 0 companies" "a --schema-only dump"
+pass "a --schema-only dump is refused on its empty companies table"
+plant plant_nodata "TRUNCATE companies CASCADE;"
+drill_refused plant_nodata "FAIL: the restored copy has 0 companies" "a dump whose companies (and everything tied to them) are empty"
+pass "a dump with its tenant data emptied (TRUNCATE companies CASCADE) is refused"
+plant plant_notenantrows "$(q "$fresh" "SELECT 'TRUNCATE ' || string_agg(format('%I', c.relname), ', ' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind = 'r'")"
+drill_refused plant_notenantrows "FAIL: the restored copy has 0 rows in its tenant tables" "a dump whose companies are kept but every tenant table is empty"
+pass "a dump with companies but every table holding a companyId empty is refused"
+if bash scripts/offsite-drill.sh "$WORK/restored.dump" --min-companies 100000 >"$WORK/mincompanies.out" 2>&1; then
+  cat "$WORK/mincompanies.out" >&2; fail "--min-companies 100000 passed"
+fi
+grep -q "companies; --min-companies is 100000" "$WORK/mincompanies.out" || { cat "$WORK/mincompanies.out" >&2; fail "--min-companies was not the reason for the refusal"; }
+pass "--min-companies 100000 refuses the same dump that passes with the default, naming the count"
+
+# Only schema public is compared, so any other schema must stop the drill (fix round 1).
+plant plant_schema "CREATE SCHEMA drill_extra; CREATE FUNCTION drill_extra.helper() RETURNS integer LANGUAGE sql SECURITY DEFINER AS 'SELECT 1';"
+drill_refused plant_schema "drill_extra" "a dump with an extra schema"
+grep -q "FAIL: .*schema.*drill_extra" "$WORK/plant_schema.out" || { cat "$WORK/plant_schema.out" >&2; fail "the extra schema was not the reason for the refusal"; }
+pass "a dump with an extra schema (drill_extra, a SECURITY DEFINER function in it) is refused, naming it"
 docker rm -f "$container" >/dev/null
 
 # ---- 5. failure cases ----
