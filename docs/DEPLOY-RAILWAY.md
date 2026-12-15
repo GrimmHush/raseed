@@ -52,7 +52,8 @@ api ──> Postgres (private network), as four roles (raseed_owner, raseed_app,
 The app never connects as `postgres`. It uses four roles, created by `docker/provision-roles.sql`
 (the production version of `docker/init-db.sql`'s role section, for one database).
 
-Generate one password per role, URL-safe (hex), and keep them in your password manager:
+Generate one password per role, URL-safe (hex), and keep them where the other secrets live (the owner has no
+password manager: files under the git-ignored `out/`, `docs/AGENT-HANDOVER.md` §1):
 
 ```bash
 for r in OWNER APP AUTH PLATFORM; do echo "$r=$(openssl rand -hex 24)"; done
@@ -126,6 +127,13 @@ railway api 'mutation { serviceInstanceUpdate(serviceId: "<api id>", environment
 
 `apps/api/railway.json` stays in the repository as the record of those values. Railway's replacement,
 `.railway/railway.ts`, is not adopted yet.
+
+**Draining window (M16, D-138): set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api`.** On a redeploy Railway sends
+the old container SIGTERM, then kills it once the draining window ends. The API's shutdown lets in-flight requests
+finish, then closes the pools and Chromium within 25 s (`apps/api/src/app-shutdown.ts`). That only helps if the
+window is longer than zero. Task 9 read Railway's docs as giving a default of 0 s. Without this variable a deploy
+still cuts requests in flight, and the graceful shutdown does nothing in production. It is an owner action; a
+config-as-code file cannot set it (see above).
 
 The pre-deploy command `npm run db:release` is
 `node dist/scripts/migrate-release.js && node dist/prisma/seed.js`: the migrations (`prisma migrate deploy` with
@@ -284,6 +292,15 @@ random `JOBS_TOKEN` (`openssl rand -hex 32`) on the `api` service and on the `ba
 result goes to their own heartbeat (`RECONCILE_HEARTBEAT_URL`) and never fails the backup's; until `JOBS_TOKEN`
 is set the route answers 404 and the reconcile heartbeat reports `/fail`. Variables and the alert response are in
 `docs/runbooks/monitoring.md` ("Scheduled jobs").
+
+**A job call cut by a deploy is safe (M16, D-138).**
+- Each company runs in its own transaction (`apps/api/src/jobs/jobs.controller.ts`, `JobsController`). A company cut
+  mid-run rolls back as a whole, and the companies before it stay committed.
+- Billing notices are reserved under the unique key (company, kind, key) before they are sent
+  (`BillingNoticesService.reserve`, `ON CONFLICT DO NOTHING`). A rerun therefore reserves no second copy of a reminder.
+  A reservation left unsent is retried by a later sweep.
+- A call that fails `/fail`s the reconcile heartbeat. The next cron run, 6 hours later, calls `billing-sweep` and
+  `ledger-reconcile` again; `paystack-reconcile` runs on the next 00 UTC run, and its 48-hour window covers the gap.
 
 The image is Caddy running as a non-root user with `apps/web/Caddyfile`: the PWA from `/srv`, `/api/*`
 to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`, `registerSW.js` and
