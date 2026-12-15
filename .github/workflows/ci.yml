@@ -40,6 +40,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint:rtl:test
       - run: pnpm lint:tokens:test
+      - run: pnpm perf:logs:test
       # docs/ERROR-CODES.md is generated (scripts/error-code-table.mjs); this fails when it is stale.
       - run: pnpm docs:errors:test
       - run: pnpm test:e2e:guard
