@@ -300,7 +300,8 @@ is set the route answers 404 and the reconcile heartbeat reports `/fail`. Variab
   (`BillingNoticesService.reserve`, `ON CONFLICT DO NOTHING`), so a rerun never sends a second copy.
   - The emails go out after the company's commit. If the deploy cuts the call between the commit and the send, a
     price notice or a receipt is sent by a later sweep (`EXEMPT_KINDS`).
-  - A trial or grace reminder cut that way is not retried; that one reminder is lost.
+  - A capped reminder cut that way is not retried; that one reminder is lost. The capped kinds are trial ending,
+    renewal due, grace day and read-only (`CAPPED_KINDS`).
 - A call that fails `/fail`s the reconcile heartbeat. The next cron run, 6 hours later, calls `billing-sweep` and
   `ledger-reconcile` again; `paystack-reconcile` runs on the next 00 UTC run, and its 48-hour window covers the gap.
 
