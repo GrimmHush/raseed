@@ -7,6 +7,72 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-147 — The owner's legal position, from the answers to the counsel brief (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided by the owner (adopted 2026-12-15). Not a lawyer's opinion: no lawyer is retained. The answers are
+in `docs/legal/legal-answers-2026-12-15.md`; points they flag stay **[counsel]** in the drafts.
+
+**Context.** `docs/legal/counsel-brief.md` asked 16 questions. The owner supplied answers and adopted them.
+
+**Decision.**
+- **Provider.** The owner contracts personally, trading as Raseed Stock, until a private limited company is
+  incorporated (planned before or soon after the first paying customer). The Terms carry an assignment clause so
+  contracts move to the company on notice.
+- **ODPC.** Not required to register today (below the reg 13 thresholds; subscriptions through Paystack are not
+  "financial services"). Register voluntarily once the company exists.
+- **Roles.** Processor for each customer's data, including the user account as it exists in that customer; controller
+  for billing, support, and sign-in credentials and security data (password hashes, sessions, devices, sign-in
+  abuse logs).
+- **Transfers.** Every provider is a transfer out of Kenya (Railway counted as a US transfer). A short transfer impact
+  assessment per provider, checked against the ODPC's Kenyan Standard Clauses; the customer DPA lists subprocessors
+  and countries and the customer authorises them.
+- **Billing records are kept 7 years** after the reporting period, apart from app data. Company deletion goes ahead
+  once the billing export is kept for 7 years (Ruling M16-r below); a customer's early deletion request never removes
+  billing records.
+- **User erasure is "de-identification"**, not anonymisation: the records stay personal data and the customer
+  decides. The words change in the docs; the CLI name `privacy-anonymise-user` stays.
+- **Rights requests and breaches.** Raseed forwards a data subject's request to the customer within 2 working days
+  and does not answer it unless told to. Raseed tells a customer of a breach within 48 hours; the customer notifies
+  the ODPC within 72. For Raseed's own controller data, Raseed meets the 7-day access, 14-day rectification and
+  14-day erasure deadlines and notifies the ODPC itself.
+- **Terms.** Refund, change-notice, governing-law, dispute, warranty, availability, liability, suspension and VAT
+  wording as in the answers, entered in `docs/legal/drafts/terms.en.md` as drafts.
+- **Ruling M16-r (controller).** The hold on production `tenant:delete --execute` (M16-c) is lifted on one condition:
+  the billing export from step 3 of `docs/runbooks/tenant-deletion.md` is kept for 7 years, in two places, one
+  offline. Why: the billing rows are the only records the answers require to stay, and the export already keeps
+  them apart from app data. Cost if wrong: a deleted company's billing must be rebuilt from Paystack's records.
+
+**Consequences (M17 and owner actions).**
+- Owner: incorporate; then register with the ODPC; move `info@` and `security@` to a business mailbox with a DPA
+  (Google Workspace); keep customer data out of the personal WhatsApp, or move to the WhatsApp Business Platform.
+- M17 build: the VAT line ("exclusive of VAT; not registered") on pricing, Billing and the invoice PDF, which
+  reverses D-145's "No VAT wording"; the refund rule shown at checkout; a terms-change flow (30 days' notice, admin
+  click-through recording who accepted and in what capacity); de-identification also clears the person's free-text
+  notes; transfer impact assessments in `docs/privacy/`.
+
+## D-146 — The owner's answers to the M16 close-out questions (M16)
+
+**Date:** 2026-12-15
+**Status:** Decided by the owner ("agree to all", 2026-12-15), on the recommendations given with each question.
+
+**Decision.**
+1. A company that paid only the setup fee counts as paying: deleted 12 months after its paid period, not 6 after
+   its trial.
+2. A manager-requested data export goes to the account holder's verified signup email.
+3. A read-only company may take one export without cancelling, and without restarting its 12-month clock (M17).
+4. A company with one manager cannot correct that manager's own email in the app: accepted for now; a support CLI
+   in M17.
+5. A new user starts in the language of the manager who creates them (M17).
+6. 99.5% monthly availability is an internal target (`docs/SLO.md`); it is not promised in the Terms. D-147's
+   availability wording states it as a target with no credits.
+7. A fallback, not a circuit breaker, when Paystack is down (D-145 item confirmed).
+8. When a whole company is restored, payments made after the backup are taken from Paystack's records, never
+   typed in by hand (`docs/runbooks/restore.md` C3).
+9. During a restore, both the backup cron and the synthetic check are paused (`docs/runbooks/restore.md`).
+
+**Consequences.** Items 3, 4 and 5 are M17 builds. D-145's circuit-breaker item is no longer pending.
+
 ## D-145 — Where M16 meets checklists 15 to 18 differently from their wording, on purpose (M16)
 
 **Date:** 2026-12-15
@@ -28,8 +94,7 @@ cited under it.
   because the M-Pesa prompt may already be on the phone: the invoice is held 180 s (`PAYMENT_HOLD_MS`) and the user
   retries. Billing emails retry once on 429/5xx; auth emails are not retried (the user asks again). There is no SMS
   provider.
-- **A fallback, not a circuit breaker, when Paystack is down (checklist 16; pending the owner, audit-16 owner
-  question 7).** Entitlements come from the
+- **A fallback, not a circuit breaker, when Paystack is down (checklist 16; confirmed by the owner, D-146).** Entitlements come from the
   subscription's dates, so no request outside billing calls Paystack and site work goes on. Paystack retries its
   webhooks, the verify poll retries, the daily reconciliation (D-124) catches a paid-but-unapplied payment, and the
   platform admin can record a bank payment (`docs/runbooks/payment-outage.md`). At tens of tenants a breaker adds
