@@ -177,67 +177,122 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
 1. **Rehearse.** Restore production's newest dump into a second side database (B steps 1 to 6) as the stand-in
    "production", run C3 steps 2 to 8 against it, then C4. The rehearsal must include a company that has an edit
    request (step 6 is the part most likely to fail), a request that is PENDING in the dump but already approved in
-   the target, and a row the customer deleted on purpose and is NOT in the plan (it must stay deleted). Only when the counts and the reconciliation are right, run it on
-   production.
-2. **A scratch schema, made by a superuser.** `raseed_owner` has only CONNECT on the database and cannot create a
-   schema, so a superuser creates it for the owner (and drops it at the end). Never stage in `public`: the owner's
-   default privileges would give `raseed_app` DML on the staging tables.
+   the target, and a row the customer deleted on purpose and is NOT in the plan (it must stay deleted). Only when the
+   counts and the reconciliation are right, run it on production.
+2. **A scratch schema, made by a superuser, and every staging table from one list.** `raseed_owner` has only CONNECT
+   on the database and cannot create a schema, so a superuser creates it for the owner (and drops it at the end).
+   Never stage in `public`: the owner's default privileges would give `raseed_app` DML on the staging tables.
 
    ```sql
    -- as the superuser of the target database
    CREATE SCHEMA merge_<ticket> AUTHORIZATION raseed_owner;
    ```
 
-   Everything below is `raseed_owner`, on the target. Create an empty copy of each table you are merging (the list in
-   step 3; leave out the tables the customer did not lose), in the scratch schema:
+   Everything below is `raseed_owner`, on the target. `merge_<ticket>.tables` is THE list: steps 3, 4 and 6 and the
+   recovery all read it, and every table on it is staged, whatever the case. A table the customer did not lose stays
+   empty after step 4 and inserts nothing. `ord` is the insert order (parents first), `conflict` the table's own key,
+   `kind` how step 4 filters it (`row`: by id; `pair`: by the two ids of its key; `company`: kept whole only when the
+   company itself is in the plan, case (c)), `phase` when step 6 inserts it (1 before the ledger, 2 the ledger, 3
+   after it).
 
    ```sql
-   CREATE TABLE merge_<ticket>.plan_lines (LIKE public.plan_lines);   -- one per table
+   CREATE TABLE merge_<ticket>.tables (ord int PRIMARY KEY, tbl text NOT NULL UNIQUE, conflict text NOT NULL,
+                                       kind text NOT NULL, phase int NOT NULL);
+   INSERT INTO merge_<ticket>.tables (ord, tbl, conflict, kind, phase) VALUES
+     ( 1, 'companies',                'id',                    'company', 1),
+     ( 2, 'subscriptions',            'id',                    'company', 1),
+     ( 3, 'projects',                 'id',                    'row',     1),
+     ( 4, 'users',                    'id',                    'row',     1),   -- homeProjectId needs projects
+     ( 5, 'invoices',                 'id',                    'company', 1),
+     ( 6, 'payments',                 'id',                    'company', 1),   -- recordedById needs users
+     ( 7, 'payment_attempts',         'id',                    'company', 1),
+     ( 8, 'payment_attempt_outcomes', '"attemptId"',           'company', 1),
+     ( 9, 'billing_notices',          'id',                    'company', 1),
+     (10, 'import_jobs',              'id',                    'row',     1),   -- items, categories, plan_lines,
+     (11, 'categories',               'id',                    'row',     1),   -- assets, movements point at it
+     (12, 'items',                    'id',                    'row',     1),
+     (13, 'field_definitions',        'id',                    'row',     1),
+     (14, 'project_list_entries',     'id',                    'row',     1),
+     (15, 'plan_lines',               'id',                    'row',     1),
+     (16, 'project_item_settings',    '"projectId", "itemId"', 'pair',    1),
+     (17, 'assets',                   'id',                    'row',     1),
+     (18, 'asset_assignments',        'id',                    'row',     1),
+     (19, 'transfers',                'id',                    'row',     1),
+     (20, 'transfer_lines',           'id',                    'row',     1),
+     (21, 'edit_requests',            'id',                    'row',     2),
+     (22, 'movements',                'id',                    'row',     2),
+     (23, 'sync_commands',            '"companyId", id',       'row',     3),
+     (24, 'audit_logs',               'id',                    'row',     3);
+   DO $create$
+   DECLARE t text;
+   BEGIN
+     FOR t IN SELECT tbl FROM merge_<ticket>.tables ORDER BY ord LOOP
+       EXECUTE format('CREATE TABLE merge_<ticket>.%I (LIKE public.%I)', t, t);
+     END LOOP;
+   END $create$;
    ```
 3. **Stream the rows, database to database** (psql from the `postgres:16` image, `scripts/lib/pg-docker.sh`). The
    source is the side database as its superuser; it reads past RLS, so the `WHERE` is the only filter. Both databases
-   are at the same schema (C1 step 2), so the column order matches:
+   are at the same schema (C1 step 2), so the column order matches. Every table on the list is streamed; step 4 keeps
+   only the approved rows:
 
    ```bash
-   for t in projects users import_jobs categories items field_definitions project_list_entries plan_lines \
-            project_item_settings assets asset_assignments transfers transfer_lines edit_requests movements \
-            sync_commands audit_logs; do
-     psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM $t WHERE \"companyId\" = '<companyId>') TO STDOUT" \
-       | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.$t FROM STDIN"
+   set -o pipefail
+   for t in $(psql "<target raseed_owner URL>" -Atc "SELECT tbl FROM merge_<ticket>.tables ORDER BY ord"); do
+     if [ "$t" = companies ]; then where="id = '<companyId>'"; else where="\"companyId\" = '<companyId>'"; fi
+     psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM $t WHERE $where) TO STDOUT" \
+       | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.$t FROM STDIN" \
+       || { echo "step 3 FAILED on $t: run the reset in step 6, then step 3 again"; break; }
    done
-   # case (c) only, the company itself and its subscription:
-   psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM companies WHERE id = '<companyId>') TO STDOUT" \
-     | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.companies FROM STDIN"
-   psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM subscriptions WHERE \"companyId\" = '<companyId>') TO STDOUT" \
-     | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.subscriptions FROM STDIN"
    ```
 4. **Keep only the approved rows.** Step 3 streamed every row of the company, including rows the customer deleted on
    purpose after the backup (plan lines, list entries and item settings are hard-deleted by the app). Only the ids in the
    owner-approved plan (C2) may go back. Load the plan as a table, then filter every staged table against it; a table
    with no approved ids is emptied. The plan has one line per row: the table, its id, and for `project_item_settings`
    the item id as `key2` (its key is the pair `("projectId","itemId")`, `key1` = the project id); for `sync_commands`
-   `key1` is the command id.
+   `key1` is the command id. **Case (c) only:** add the line `('companies', '<companyId>', NULL)`. It keeps the
+   company's subscription and its billing whole (see "Case (c): billing" below); without it they are emptied. The ids
+   are normalised before the filter (trimmed, and uuids lower-cased; a `sync_commands` id is the device's own string,
+   so it is trimmed only), so a pasted upper-case or padded id still matches.
 
    ```sql
    CREATE TABLE merge_<ticket>.plan (tbl text NOT NULL, key1 text NOT NULL, key2 text);
    INSERT INTO merge_<ticket>.plan (tbl, key1, key2) VALUES ('plan_lines', '<approved id>', NULL);   -- one per approved row
+   UPDATE merge_<ticket>.plan SET tbl = lower(trim(tbl));
+   UPDATE merge_<ticket>.plan
+      SET key1 = CASE WHEN tbl = 'sync_commands' THEN trim(key1) ELSE lower(trim(key1)) END, key2 = lower(trim(key2));
    DO $filter$
-   DECLARE t text;
+   DECLARE r record; whole boolean;
    BEGIN
-     FOREACH t IN ARRAY ARRAY['companies','subscriptions','projects','users','import_jobs','categories','items',
-       'field_definitions','project_list_entries','plan_lines','assets','asset_assignments','transfers','transfer_lines',
-       'edit_requests','movements','audit_logs'] LOOP
-       EXECUTE format('DELETE FROM merge_<ticket>.%I WHERE id::text NOT IN (SELECT key1 FROM merge_<ticket>.plan WHERE tbl = %L)', t, t);
+     IF EXISTS (SELECT 1 FROM merge_<ticket>.plan WHERE tbl NOT IN (SELECT tbl FROM merge_<ticket>.tables)) THEN
+       RAISE EXCEPTION 'the plan names a table that is not on the list: %', (SELECT string_agg(DISTINCT tbl, ', ')
+         FROM merge_<ticket>.plan WHERE tbl NOT IN (SELECT tbl FROM merge_<ticket>.tables));
+     END IF;
+     whole := EXISTS (SELECT 1 FROM merge_<ticket>.plan WHERE tbl = 'companies' AND key1 = lower(trim('<companyId>')));
+     FOR r IN SELECT tbl, kind FROM merge_<ticket>.tables ORDER BY ord LOOP
+       IF r.kind = 'company' THEN
+         IF NOT whole THEN EXECUTE format('DELETE FROM merge_<ticket>.%I', r.tbl); END IF;
+       ELSIF r.kind = 'pair' THEN
+         EXECUTE format('DELETE FROM merge_<ticket>.%I s WHERE NOT EXISTS (SELECT 1 FROM merge_<ticket>.plan p
+           WHERE p.tbl = %L AND p.key1 = s."projectId"::text AND p.key2 = s."itemId"::text)', r.tbl, r.tbl);
+       ELSE
+         EXECUTE format('DELETE FROM merge_<ticket>.%I WHERE id::text NOT IN
+           (SELECT key1 FROM merge_<ticket>.plan WHERE tbl = %L)', r.tbl, r.tbl);
+       END IF;
      END LOOP;
-     DELETE FROM merge_<ticket>.sync_commands WHERE id NOT IN (SELECT key1 FROM merge_<ticket>.plan WHERE tbl = 'sync_commands');
-     DELETE FROM merge_<ticket>.project_item_settings s WHERE NOT EXISTS (
-       SELECT 1 FROM merge_<ticket>.plan p WHERE p.tbl = 'project_item_settings'
-          AND p.key1 = s."projectId"::text AND p.key2 = s."itemId"::text);
    END $filter$;
+   -- planned against kept, per table: equal on every `row` and `pair` line, or a planned id matched nothing (a typo,
+   -- or a row that is not in the dump): look again before going on. A `company` line keeps every row in case (c), none
+   -- otherwise.
+   SELECT t.tbl, t.kind, (SELECT count(*) FROM merge_<ticket>.plan p WHERE p.tbl = t.tbl) AS planned,
+          (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM merge_<ticket>.%I', t.tbl),
+            false, true, '')))[1]::text::int AS kept
+     FROM merge_<ticket>.tables t ORDER BY t.ord;
    ```
 
    A parent that is already live in the target need not be in the plan, but a child whose parent is neither live nor in
-   the plan fails its foreign key and aborts the transaction in step 6: add the parent to the plan.
+   the plan fails its foreign key and aborts the transaction in step 6: add the parent to the plan (the reset in
+   step 6).
 5. **Break the edit_requests and movements cycle in the staged copy.** An edit request points at movements (its
    target, void and replacement), and those movements point back at it. Keep the target, blank the two rows that are
    written at approval, and keep the links aside:
@@ -253,61 +308,92 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    ISSUE request.
 6. **One transaction, as `raseed_owner`, with the company set.** FORCE row level security binds the owner too, so any
    row of another company is refused: that is the guard. Never use a superuser for this step and never
-   `session_replication_role = replica` (it would skip the triggers). Parents go first. The conflict target is the
-   table's own key, so a collision on any OTHER unique (an item code, a user's email) aborts the whole transaction,
-   which is what you want: nothing half-merged. Keys: `id` everywhere except `project_item_settings`
-   (`("projectId", "itemId")`) and `sync_commands` (`("companyId", id)`).
+   `session_replication_role = replica` (it would skip the triggers). Every table on the list is inserted, parents
+   first, each on its own key (`conflict`); an empty one inserts nothing. A collision on any OTHER unique (an item code,
+   a user's email, an invoice number) aborts the whole transaction, which is what you want: nothing half-merged. The
+   NOTICE lines give the rows each table inserted.
 
    ```sql
    BEGIN;
    SET LOCAL app.current_company_id = '<companyId>';
-   -- case (c) only: INSERT INTO companies SELECT * FROM merge_<ticket>.companies ON CONFLICT (id) DO NOTHING;
-   --                INSERT INTO subscriptions SELECT * FROM merge_<ticket>.subscriptions ON CONFLICT (id) DO NOTHING;
-   INSERT INTO projects SELECT * FROM merge_<ticket>.projects ON CONFLICT (id) DO NOTHING;
-   INSERT INTO users SELECT * FROM merge_<ticket>.users ON CONFLICT (id) DO NOTHING;            -- homeProjectId needs projects
-   INSERT INTO import_jobs SELECT * FROM merge_<ticket>.import_jobs ON CONFLICT (id) DO NOTHING; -- items, categories, plan_lines, assets, movements point at it
-   INSERT INTO categories SELECT * FROM merge_<ticket>.categories ON CONFLICT (id) DO NOTHING;
-   INSERT INTO items SELECT * FROM merge_<ticket>.items ON CONFLICT (id) DO NOTHING;
-   INSERT INTO field_definitions SELECT * FROM merge_<ticket>.field_definitions ON CONFLICT (id) DO NOTHING;
-   INSERT INTO project_list_entries SELECT * FROM merge_<ticket>.project_list_entries ON CONFLICT (id) DO NOTHING;
-   INSERT INTO plan_lines SELECT * FROM merge_<ticket>.plan_lines ON CONFLICT (id) DO NOTHING;
-   INSERT INTO project_item_settings SELECT * FROM merge_<ticket>.project_item_settings
-     ON CONFLICT ("projectId", "itemId") DO NOTHING;
-   INSERT INTO assets SELECT * FROM merge_<ticket>.assets ON CONFLICT (id) DO NOTHING;
-   INSERT INTO asset_assignments SELECT * FROM merge_<ticket>.asset_assignments ON CONFLICT (id) DO NOTHING;
-   INSERT INTO transfers SELECT * FROM merge_<ticket>.transfers ON CONFLICT (id) DO NOTHING;
-   INSERT INTO transfer_lines SELECT * FROM merge_<ticket>.transfer_lines ON CONFLICT (id) DO NOTHING;
-
-   -- movements and edit_requests together, oldest first: a request is created after its target movement, and the
-   -- rows written at its approval (void, replacement, issue) after the request.
    DO $merge$
-   DECLARE r record; n integer;
+   DECLARE r record; e record; n integer;
    BEGIN
-     FOR r IN SELECT 'M' AS t, id, "createdAt" FROM merge_<ticket>.movements
+     IF (SELECT array_agg(tbl ORDER BY tbl) FROM merge_<ticket>.tables WHERE phase = 2)
+        IS DISTINCT FROM ARRAY['edit_requests', 'movements'] THEN
+       RAISE EXCEPTION 'phase 2 of the list must be exactly edit_requests and movements';
+     END IF;
+     FOR r IN SELECT tbl, conflict FROM merge_<ticket>.tables WHERE phase = 1 ORDER BY ord LOOP
+       EXECUTE format('INSERT INTO public.%I SELECT * FROM merge_<ticket>.%I ON CONFLICT (%s) DO NOTHING',
+                      r.tbl, r.tbl, r.conflict);
+       GET DIAGNOSTICS n = ROW_COUNT;
+       RAISE NOTICE '% inserted %', r.tbl, n;
+     END LOOP;
+
+     -- movements and edit_requests together, oldest first: a request is created after its target movement, and the
+     -- rows written at its approval (void, replacement, issue) after the request.
+     FOR e IN SELECT 'M' AS t, id, "createdAt" FROM merge_<ticket>.movements
               UNION ALL SELECT 'E', id, "createdAt" FROM merge_<ticket>.edit_requests
               ORDER BY "createdAt", id
      LOOP
-       IF r.t = 'M' THEN
-         INSERT INTO movements SELECT * FROM merge_<ticket>.movements WHERE id = r.id ON CONFLICT (id) DO NOTHING;
+       IF e.t = 'M' THEN
+         INSERT INTO movements SELECT * FROM merge_<ticket>.movements WHERE id = e.id ON CONFLICT (id) DO NOTHING;
        ELSE
-         INSERT INTO edit_requests SELECT * FROM merge_<ticket>.edit_requests WHERE id = r.id ON CONFLICT (id) DO NOTHING;
+         INSERT INTO edit_requests SELECT * FROM merge_<ticket>.edit_requests WHERE id = e.id ON CONFLICT (id) DO NOTHING;
          GET DIAGNOSTICS n = ROW_COUNT;
-         IF n = 1 THEN INSERT INTO merge_<ticket>.inserted_requests VALUES (r.id); END IF;   -- a live row is never back-linked
+         IF n = 1 THEN INSERT INTO merge_<ticket>.inserted_requests VALUES (e.id); END IF;   -- a live row is never back-linked
        END IF;
      END LOOP;
+
+     -- the back-links, only on the requests this merge inserted (a request that was PENDING in the dump and approved in
+     -- production since has NULL staged links; it is not in inserted_requests and is never touched)
+     UPDATE edit_requests x SET "voidMovementId" = l."voidMovementId", "replacementMovementId" = l."replacementMovementId"
+       FROM merge_<ticket>.edit_request_links l
+      WHERE x.id = l.id AND x."companyId" = '<companyId>' AND x.id IN (SELECT id FROM merge_<ticket>.inserted_requests);
+
+     FOR r IN SELECT tbl, conflict FROM merge_<ticket>.tables WHERE phase = 3 ORDER BY ord LOOP
+       EXECUTE format('INSERT INTO public.%I SELECT * FROM merge_<ticket>.%I ON CONFLICT (%s) DO NOTHING',
+                      r.tbl, r.tbl, r.conflict);
+       GET DIAGNOSTICS n = ROW_COUNT;
+       RAISE NOTICE '% inserted %', r.tbl, n;
+     END LOOP;
    END $merge$;
-
-   -- the back-links, only on the requests this merge inserted (a request that was PENDING in the dump and approved in
-   -- production since has NULL staged links; it is not in inserted_requests and is never touched)
-   UPDATE edit_requests e SET "voidMovementId" = l."voidMovementId", "replacementMovementId" = l."replacementMovementId"
-     FROM merge_<ticket>.edit_request_links l
-    WHERE e.id = l.id AND e."companyId" = '<companyId>' AND e.id IN (SELECT id FROM merge_<ticket>.inserted_requests);
-
-   INSERT INTO sync_commands SELECT * FROM merge_<ticket>.sync_commands ON CONFLICT ("companyId", id) DO NOTHING;
-   INSERT INTO audit_logs SELECT * FROM merge_<ticket>.audit_logs ON CONFLICT (id) DO NOTHING;
    SELECT count(*) FROM movements WHERE "companyId" = '<companyId>';   -- and the other tables: check against the plan
    COMMIT;                                                             -- or ROLLBACK
    ```
+
+   **The ledger order assumes `createdAt` follows cause.** A request's `createdAt` is later than its target movement's,
+   and the movements written at its approval are later than the request. Rows written by hand, or a server clock that
+   went back, can break that; the merge then fails on `edit_requests_companyId_movementId_fkey` (a request before its
+   target movement) or `movements_companyId_editRequestId_fkey` (an approval's movement before its request). Do not
+   reorder by hand: stop, and take it to the owner and the second reader with the two rows' ids and `createdAt`.
+
+   **If step 6 fails** (a foreign key, a unique, anything): the transaction is aborted and nothing was written.
+   `ROLLBACK;`, then as `raseed_owner` empty the staging tables and drop the tables steps 4 and 5 made:
+
+   ```sql
+   DO $reset$
+   DECLARE t text;
+   BEGIN
+     FOR t IN SELECT tbl FROM merge_<ticket>.tables ORDER BY ord LOOP
+       EXECUTE format('TRUNCATE merge_<ticket>.%I', t);
+     END LOOP;
+   END $reset$;
+   DROP TABLE merge_<ticket>.edit_request_links, merge_<ticket>.inserted_requests, merge_<ticket>.plan;
+   ```
+
+   Then fix the plan (for a foreign key: add the missing parent, with the owner's approval) and run steps 3, 4, 5 and 6
+   again. The list and the empty staging tables stay.
+
+   **Case (c): billing.** Billing is merged from the backup only when the company is wholly gone (the rule above C1).
+   With the company in the plan, step 6 inserts its subscription, `invoices`, `payments`, `payment_attempts`,
+   `payment_attempt_outcomes` and `billing_notices` in that order, after `users`, and `companies."nextInvoiceNumber"`
+   comes back with the company row. `payments."platformAdminId"` and `billing_notices."planPriceId"` point at global
+   tables (`platform_admins`, `plan_prices`); a row whose admin or price is gone fails its foreign key (the reset
+   above, then ask the owner). The backup holds the billing up to its own time only: compare it with Paystack's records,
+   and for a company removed by `tenant:delete` with the billing file saved before the deletion
+   (`docs/runbooks/tenant-deletion.md` step 3). **[owner]**: how a payment made after the backup's time is entered
+   (there is no tool for it).
 7. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
    role, and the append-only grants refuse the rest. For the ledger, prefer re-entry through the app over INSERTing old
    movements: an old movement put back into a live ledger changes the value of everything after it, and the
