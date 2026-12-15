@@ -19,6 +19,7 @@
     "lint:tokens": "node scripts/check-design-tokens.mjs",
     "lint:tokens:test": "node --test scripts/check-design-tokens.test.mjs",
     "docs:errors": "node scripts/error-code-table.mjs",
+    "perf:logs:test": "node --test scripts/perf/log-latency-report.test.mjs",
     "docs:errors:test": "node --test scripts/error-code-table.test.mjs",
     "typecheck": "pnpm -r typecheck && pnpm typecheck:root",
     "db:up": "docker compose up -d --wait",
