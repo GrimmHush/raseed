@@ -38,21 +38,24 @@ From `docs/privacy/data-inventory.md`:
 
 ## 3. Scale
 
-- Number of tenants, number of users, and the expected growth over the next year: **[owner]**.
+- Number of tenants and users: none yet (the owner, 2026-12-15); Raseed is pre-launch. Expected growth over the next
+  year: re-screen this section when the first paying tenants sign up.
 - Countries of the people whose data is processed: Kenya first; Egypt and Turkey are possible later markets
   (checklist 15 line 31, deferred).
 
 ### ODPC registration (owner)
 
-Whether Raseed must register with the ODPC is **[owner]**. The rule, from the Data Protection (Registration of Data
+Owner's facts (2026-12-15): two people, no revenue yet, so below both reg 13(2) thresholds. Unless a Third Schedule
+purpose applies (the "financial services" question below, **[counsel]**), Raseed is exempt from mandatory registration
+today; re-check when turnover nears KES 5,000,000 or headcount nears 10. The rule, from the Data Protection (Registration of Data
 Controllers and Data Processors) Regulations 2021 (LN 265), reg 13: a data controller or processor is exempt from
 mandatory registration only if its annual turnover is below KES 5,000,000 **and** it has fewer than 10 employees
 (reg 13(2)); an exempt entity still complies with the Act (reg 13(3)); entities processing for the purposes in the Third
 Schedule must register regardless (reg 13(4)), and those purposes include provision of financial services, direct
-marketing, education, transport and hospitality. The owner states turnover and headcount; whether this SaaS counts as
+marketing, education, transport and hospitality. Whether this SaaS counts as
 "financial services" is **[counsel]**. Portal: https://dataportal.odpc.go.ke/ ; fees KES 4,000 to 40,000. Source:
 https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-REGISTRATION-OF-DATA-CONTROLLERS-AND-DATA-PROCESSORS-REGULATIONS-2021.pdf
-(checked 2026-12-15). Registration number: **[owner]** if registered.
+(checked 2026-12-15). Registration number: none (not registered).
 
 ## 4. Risks and existing controls
 
