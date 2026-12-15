@@ -1,0 +1,143 @@
+# Personal-data inventory
+
+Written in M16 (2026-12-15, Task 8; checklist 15 lines 6, 20, 21, 22 and 52). It lists every place Raseed holds
+personal data, who decides about it (the role), why it is kept, how long, and why each field beyond plain identity is
+needed. Not legal advice: the role split and every retention period stated as "pending counsel" go to the owner's
+lawyer before they are published in a Privacy Policy (`docs/legal/drafts/privacy.en.md`).
+
+Keep it current: a migration that adds a column holding personal data, a new log field, a new subprocessor or a new
+browser storage key updates this file (or `subprocessors.md`, `storage-and-cookies.md`) in the same commit.
+
+Sources are given as file paths (`apps/api/...`) or decision numbers (`D-NNN` in `docs/DECISIONS.md`). "M16 O1", "M16
+O4" and "Ruling M16-x" are the owner answers and controller rulings in the header of
+`docs/superpowers/plans/2026-12-15-m16-checklists-15-18.md` (earlier milestones have their own O-numbers; those are cited
+by D-number).
+
+## Roles
+
+Under the Kenya Data Protection Act 2019, a **controller** decides why and how personal data is processed; a
+**processor** processes it on a controller's behalf. The split below is the working position; **[counsel]** confirms it.
+
+- **Raseed is controller (C)** for:
+  - the company's signup and billing identity (`companies`), the subscription and billing tables;
+  - the signup owner's account (the MANAGEMENT user who signed the company up);
+  - security records it decides to keep: sign-in IPs and devices, the token and two-step sign-in tables, the platform
+    operators and their audit trail;
+  - its own logs and error reports (Railway logs, Sentry).
+- **Raseed is processor (P)** for everything a tenant enters: the company's other users (its staff list), movements,
+  transfers, assets and who holds them, imports, custom fields and free-text notes.
+- **Grey zone, [counsel]:** a tenant user's sign-in identity (email or phone, password hash, sign-in IPs and devices).
+  The tenant decides who has an account; Raseed decides how sign-in is secured (D-109, D-110). Raseed may be
+  controller for that part.
+
+Who handles a request from a person about their data: the tenant first, through its managers, with Raseed assisting
+(M16 O4; `docs/runbooks/privacy-requests.md`).
+
+## Retention in one place
+
+Deletion is never automatic. A company's data is deleted by the platform CLI `tenant:delete`, run by the operator with
+the owner's go, once the company meets one of the M16 O1 rules (`apps/api/scripts/tenant-delete.ts`
+`retentionVerdict`; `docs/runbooks/tenant-deletion.md`):
+
+| Rule | Eligible from |
+|---|---|
+| `cancelled` | 12 months after the later of `cancelledAt` and the end of the period it paid for |
+| `formerly-paying-read-only` | 90 days + 12 months after the read-only start (the end of the last paid period plus the 5 grace days, `GRACE_DAYS` in `packages/shared/src/subscription.ts`) |
+| `never-paid-trial` | 6 months after the trial ended (`trialEndsAt`) |
+
+Before it deletes, the operator offers the company its one data export (D-053), and `--execute` refuses while an
+export the company requested has not been served. The company's invoices and payments are saved first with
+`tenant:delete billing-export` (Ruling M16-c). **No production `--execute` until counsel answers** whether Raseed must
+keep those billing records in its database (Ruling M16-c; `docs/runbooks/tenant-deletion.md`).
+
+One `DELETE FROM companies` removes every tenant table by `ON DELETE CASCADE` (the 28 models of
+`TENANT_MODELS` in `apps/api/src/tenancy/tenant-models.ts`, `companies` included). In the table below this is written
+**"company life (O1)"**: kept while the company exists, deleted with it by `tenant:delete`.
+
+After that, copies remain outside the live database until they age out (see "Outside the database"):
+- encrypted backups: `daily/` at most 35 days, `monthly/` at most 400 days (the bucket lifecycle,
+  `docs/runbooks/monitoring.md` "Bucket lifecycle rules"; D-082, D-084). So deleted data can persist in encrypted
+  backups for up to about 13 months; a restore re-applies the deletion register (`docs/runbooks/restore.md`,
+  `docs/runbooks/tenant-deletion.md` step 6).
+- Railway logs and Sentry events: by plan; the periods are **[owner]** to look up (`docs/runbooks/monitoring.md` "Log
+  retention and drain").
+
+One user's erasure is anonymisation, never deletion (M16 O4; `apps/api/scripts/privacy-anonymise-user.ts`): the name
+becomes `Former user #<n>`, email, phone, the last sign-in details and the active device are cleared, the user is
+deactivated, and their two-step sign-in row and link tokens are deleted. Audit rows and the records they made keep the
+user id.
+
+No signup-email tombstone is kept after a deletion: the same mailbox can start a new trial (Ruling M16-d).
+
+**Open [owner] gap.** The export is served only to a CANCELLED company (`apps/api/src/platform/platform.service.ts`,
+`NOT_CANCELLED`; D-051, D-053). A READ_ONLY company (a lapsed trial, or a formerly paying one) can be offered the
+export only by cancelling first (`POST /billing/cancel` is allowed while read-only, D-049, D-051), and a cancellation
+starts the `cancelled` rule's 12 months from that date (`retentionVerdict`). Whether to accept that, or to let the
+platform serve a READ_ONLY company's export, is the owner's call.
+
+## Tables
+
+Role: C = Raseed is controller, P = processor for the tenant. Sources for the columns: `apps/api/prisma/schema.prisma`.
+
+| Table | Personal fields | Purpose | Role | Retention | Source |
+|---|---|---|---|---|---|
+| `companies` | `name` (may be a sole trader's name); `signupEmailKey` (the normalised signup email) | Tenant identity; one trial per mailbox | C | Company life (O1). `signupEmailKey` never changes (D-095) | D-095 |
+| `users` | `name`, `email`, `phone`, `passwordHash` (argon2id), `locale`, `role`, `homeProjectId`, `active`, `mustChangePassword`, `lastLoginAt`, `lastLoginIp`, `lastLoginDevice` ("Browser · OS"), `lastLoginDeviceId`, `activeDeviceId`, `emailVerifiedAt`, `mfaEnabled`, `termsVersion`, `termsAcceptedAt`, `privacyVersion` | Accounts, sign-in and its security; the tenant's staff list | C for the signup owner and for sign-in security; P for the staff list | Company life (O1). A user is deactivated, never deleted; on a verified request, anonymised (O4) | D-109; M16 O4; `prisma/migrations/20261215190000_m16_legal_acceptance` |
+| `user_mfa` | TOTP secret (AES-256-GCM, `TENANT_MFA_KEY`), recovery-code hashes | Two-step sign-in | C | Until the user turns it off or a manager resets it; deleted on anonymisation; company life (O1) | D-110 |
+| `password_reset_tokens` | `tokenHash`, the user | Reset links (valid 30 minutes, `RESET_LINK_MINUTES` in `apps/api/src/email/templates.ts`) | C | Used and expired rows are not purged; a user's rows are deleted on anonymisation; company life (O1). A purge job is **[owner]** | `apps/api/scripts/privacy-anonymise-user.ts` |
+| `email_verification_tokens` | `tokenHash`, `email` | Verification links (valid 48 hours, `EMAIL_VERIFICATION_LINK_HOURS` in `packages/shared/src/schemas/auth.ts`) | C | As reset tokens | D-090 |
+| `audit_logs` | `actorId`, `ip`, `deviceId`, `before`/`after` JSON (names, emails, phones on `USER_*` rows; field names only on a manager's email or phone change) | The tenant's audit trail; sign-in security | C (security rows) and P | Company life (O1). Append-only: no UPDATE or DELETE policy. Anonymisation does not rewrite earlier rows (pending counsel, `docs/runbooks/privacy-requests.md`) | D-009, D-109; Ruling M16-h |
+| `sync_commands` | `userId`, `deviceId` | Offline idempotency | P | Company life (O1); insert-only | D-044 |
+| `movements` | `createdById`; free text `supplier`, `supervisor`, `docNo`, `reason`, `returnNote`; `customFields` | The stock ledger | P | Company life (O1); append-only (a correction is a VOID row, never an edit) | D-020 |
+| `transfers` | dispatched-, received- and cancelled-by ids; `note`, `cancelReason` | Transfers between projects | P | Company life (O1) | `schema.prisma` |
+| `edit_requests` | requested- and decided-by ids; `reason`, `decisionNote`, `proposed` JSON | Approvals | P | Company life (O1) | `schema.prisma` |
+| `asset_assignments` | `personName` (a person who may have no account), issued- and returned-by ids, notes | Equipment custody | P | Company life (O1) | `schema.prisma` |
+| `assets` | `serialNumbers`, notes | Equipment | P (seldom personal) | Company life (O1) | `schema.prisma` |
+| `import_jobs` | `fileName`; `rows` (the whole parsed upload, which may hold supplier or supervisor names); created-, committed- and reversed-by ids | The saved import report | P | Company life (O1). No DELETE grant: a job is the import report | D-039 |
+| `items`, `categories`, `field_definitions`, `plan_lines`, `project_list_entries` | Free text only (notes, labels, `customFields`) | Catalogue and plans | P | Company life (O1) | `schema.prisma` |
+| `invoices`, `payments`, `payment_attempts`, `payment_attempt_outcomes`, `billing_notices` | `payments.recordedById`, `platformAdminId`, `note`; provider references. The M-Pesa phone and the payer email are sent to Paystack and **not stored** | Billing | C | Company life (O1), exported first with `billing-export`. Whether they must be kept after deletion is **[counsel]** (Ruling M16-c) | `apps/api/src/billing/providers/paystack.provider.ts` (`initiate`); Ruling M16-c |
+| `platform_admins` | `email`, `name`, `passwordHash`, TOTP secret (encrypted, `PLATFORM_MFA_KEY`), recovery-code hashes | Operator accounts | C | Kept; an operator is deactivated, not deleted | D-053, D-088 |
+| `platform_audit_logs` | `platformAdminId`, `ip`, `companyId`, `details` (ids, amounts, dates, notes; no tenant personal data) | The operator trail | C | **Forever, no purge** (Ruling M16-r): a trigger refuses UPDATE and DELETE to every role. Rows survive a tenant deletion, keeping the company id | D-087; Ruling M16-r |
+| `plan_prices` | `createdBy` = `cli:<operator>` (may hold an operator's email) | Price history | C | Forever; append-only | D-117 |
+| `rate_limit_buckets` | SHA-256 keys only | Throttling | C | Purged on expiry | D-085 |
+| `payment_events` | Provider event id and reference only; no company column | Webhook idempotency | C | Forever; survives a tenant deletion | `docs/runbooks/tenant-deletion.md` "What remains" |
+| `subscriptions`, `projects`, `item_balances`, `transfer_lines`, `project_item_settings`, `plans` | None | | | Company life (O1); `plans` global | |
+
+## Minimisation: why each field beyond identity is kept
+
+What signup asks for is the minimum to run an account: company name, the person's name, an email (required, D-094),
+an optional phone, a password and a language (`signupSchema` in `packages/shared/src/schemas/auth.ts`). Every field
+beyond that, and why:
+
+| Field | Why it is needed | Source |
+|---|---|---|
+| `users.lastLoginIp`, `lastLoginDevice`, `lastLoginDeviceId` | A manager sees where each user last signed in, to spot a stolen account. Overwritten at each sign-in | D-109 |
+| `users.activeDeviceId` | Binds the session to one device (the single active device binding); logout clears it | `docs/THREAT-MODEL.md` §7; D-109 |
+| `users.termsVersion`, `termsAcceptedAt`, `privacyVersion` | Proof of which Terms and Privacy Policy the signup owner accepted, and when. NULL while `LEGAL_VERSIONS` is null (switched off) | Ruling M16-g; `packages/shared/src/legal.ts` |
+| `audit_logs.ip`, `deviceId` | The tenant's audit trail of sign-ins, failures and lockouts | D-109 |
+| `platform_audit_logs.ip` | Who acted on the platform, from where | D-087 |
+| `movements.supervisor`, `movements.supplier`, `asset_assignments.personName` | The tenant's operational record: who received stock, who supplied it, who holds a tool. Free text the tenant chooses to enter | `schema.prisma` |
+| `import_jobs.rows` | The import report: the parsed rows are validated again at commit, so they are kept whole | D-039 |
+| `companies.signupEmailKey` | One free trial per mailbox | D-095 |
+| `user_mfa` secret and recovery hashes | Two-step sign-in; encrypted at rest | D-110 |
+
+Two things to state plainly:
+- **The request log keeps the raw user-agent** on every line (`apps/api/src/common/logging/pino-options.ts`, the
+  `userAgent` field), while the database stores only the coarse "Browser · OS" label. It is kept on purpose for
+  debugging (Ruling M16-i). API Sentry drops the `user-agent` header (Ruling M16-i, **(M16)**: the target state of M16
+  Task 7, which removes it from `KEPT_HEADERS` in `apps/api/src/common/errors/sentry-scrub.ts`).
+- **`import_jobs.rows` keeps the whole parsed upload** for the company's life (no DELETE grant, D-039).
+
+## Outside the database
+
+| Where | What | How long | Source |
+|---|---|---|---|
+| Railway request logs | Request id, method, path (no query string), route, status, time, raw user-agent, `companyId`, `userId` | By plan, **[owner]**; no drain | `apps/api/src/common/logging/pino-options.ts`; `docs/runbooks/monitoring.md` |
+| Railway app logs | User and company ids in error lines (pseudonymous by design); the platform operator's IP on sign-in, on purpose; Paystack references. An email-send failure logs the error class only, never a message that may quote an address (Ruling M16-i, **(M16)**, Task 7) | By plan, **[owner]** | `apps/api/src/platform/platform.service.ts` (sign-in log lines); D-087 |
+| Sentry (EU) | User id, company id, route, method, scrubbed message and stack; no IP, body, cookie or query | By plan, **[owner]** | D-079; `apps/api/src/instrument.ts`; `apps/api/src/common/errors/sentry-scrub.ts`; `apps/web/src/observability/sentry.ts` |
+| Resend | Recipient address and the message | Resend's policy, **[owner]** | `docs/privacy/subprocessors.md` |
+| Paystack | Payer email; the M-Pesa phone | Paystack's policy, **[owner]** | `paystack.provider.ts` `initiate` |
+| R2 backups | The whole database, `age`-encrypted | `daily/` ≤ 35 days, `monthly/` ≤ 400 days | D-082; `docs/runbooks/monitoring.md` |
+| Tenants' phones and browsers | The offline copy and settings | Until sign-out or reinstall; see `storage-and-cookies.md` | `docs/privacy/storage-and-cookies.md` |
+| The owner's machine, `out/` (git-ignored) | Pilot data, evidence screenshots, credentials | Until the owner deletes them, **[owner]** | `docs/AGENT-HANDOVER.md` §1 "Where the secrets live" |
+| The owner's mailbox (via ImprovMX) and WhatsApp | Whatever people send to `info@`, `security@` or the support line | **[owner]** | `docs/privacy/subprocessors.md` |
