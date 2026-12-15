@@ -263,7 +263,7 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
      if [ "$t" = companies ]; then where="id = '<companyId>'"; else where="\"companyId\" = '<companyId>'"; fi
      psql "<SIDE superuser URL>" -c "\copy (SELECT * FROM $t WHERE $where) TO STDOUT" \
        | psql "<target raseed_owner URL>" -c "\copy merge_<ticket>.$t FROM STDIN" \
-       || { echo "step 3 FAILED on $t: run the reset in step 6, then step 3 again"; break; }
+       || { echo "step 3 FAILED on $t: run the reset (step 6), then step 3 again"; break; }
    done
    ```
 4. **Keep only the approved rows.** Step 3 streamed every row of the company, including rows the customer deleted on
@@ -389,8 +389,10 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    target movement) or `movements_companyId_editRequestId_fkey` (an approval's movement before its request). Do not
    reorder by hand: stop, and take it to the owner and the second reader with the two rows' ids and `createdAt`.
 
-   **If step 6 fails** (a foreign key, a unique, anything): the transaction is aborted and nothing was written.
-   `ROLLBACK;`, then as `raseed_owner` empty the staging tables and drop the tables steps 4 and 5 made:
+   **The reset, if step 3, 4 or 6 fails** (a foreign key, a unique, a plan line naming no listed table, a broken
+   stream, anything). A failed step 6 is aborted and wrote nothing: `ROLLBACK;` first. Then as `raseed_owner` empty the
+   staging tables and drop the tables steps 4 and 5 made (`IF EXISTS`: a failure in step 3 or 4 comes before some of
+   them exist):
 
    ```sql
    DO $reset$
@@ -400,11 +402,11 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
        EXECUTE format('TRUNCATE merge_<ticket>.%I', t);
      END LOOP;
    END $reset$;
-   DROP TABLE merge_<ticket>.edit_request_links, merge_<ticket>.inserted_requests, merge_<ticket>.plan;
+   DROP TABLE IF EXISTS merge_<ticket>.edit_request_links, merge_<ticket>.inserted_requests, merge_<ticket>.plan;
    ```
 
-   Then fix the plan (for a foreign key: add the missing parent, with the owner's approval) and run steps 3, 4, 5 and 6
-   again. The list and the empty staging tables stay.
+   Then fix the cause (for a foreign key: add the missing parent to the plan, with the owner's approval) and run steps
+   3, 4, 5 and 6 again. The list and the empty staging tables stay.
 
    **Case (c): billing.** Billing is merged from the backup only when the company is wholly gone (the rule above C1).
    With the company in the plan, step 6 inserts its subscription, `invoices`, `payments`, `payment_attempts`,
