@@ -31,6 +31,8 @@
     "valuation:recompute": "dotenv -e ../../.env -- tsx scripts/valuation-recompute.ts",
     "pilot:migrate": "tsx --no-experimental-require-module scripts/migrate-pilot.ts",
     "pilot:load": "tsx scripts/load-pilot.ts",
+    "seed:demo": "dotenv -e ../../.env -- tsx scripts/seed-demo.ts",
+    "seed:large": "jest --config jest-seed.config.js --runInBand",
     "reports:samples": "dotenv -v REPORT_SAMPLES_OUT=1 -- jest --config jest-e2e.config.js --runInBand test/report-samples.e2e-spec.ts",
     "disposable:update": "tsx scripts/update-disposable-domains.ts",
     "db:release": "node dist/scripts/migrate-release.js && node dist/prisma/seed.js"

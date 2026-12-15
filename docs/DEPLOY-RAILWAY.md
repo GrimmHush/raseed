@@ -383,6 +383,12 @@ export PILOT_OWNER_EMAIL=… PILOT_OWNER_PASSWORD=… PILOT_SM_EMAIL=…
 pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<company name>"
 ```
 
+- **A real re-load uses the original workbooks, not `docs/source/`.** Since M16 (audit-18 B11) the committed
+  `_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` has fake first names in the Supervisor column of
+  `Consolidated_Transactions_Log`; every other cell is unchanged, so the tests and the counts still hold. The
+  customer's original is in the git-ignored `out/pilot-original/` (with the other two workbooks, unchanged) on the
+  workstation that made the change, and in git history before that commit. For a real load, run
+  `pnpm --filter @raseed/api pilot:migrate --source out/pilot-original` instead of the default.
 - **Review first:** read `out/pilot/data-quality-report.xlsx` before loading; the migration reports
   changes, it does not silently fix them.
 - **Credentials:** the stores manager's temporary password is written to
