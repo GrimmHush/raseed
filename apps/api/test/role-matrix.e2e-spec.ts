@@ -171,6 +171,40 @@ describe('role matrix (checklist 09, M14-h)', () => {
     });
   });
 
+  describe('anonymous requests (audit-18 B2)', () => {
+    /** The platform sign-in steps: `@Public()` and credential-taking by design (each has its own e2e). */
+    const SIGN_IN = ['POST /platform/auth/login', 'POST /platform/auth/mfa/enroll/confirm', 'POST /platform/auth/mfa/enroll/start', 'POST /platform/auth/mfa/verify'];
+    /**
+     * Chosen by the hand-written matrix, never by the route's own metadata: a route someone made `@Public` (or whose
+     * guard someone dropped) stays in the sweep, because its matrix row still says tenant or platform. The matrix and
+     * the app's routes are held equal by "every tenant route has a matrix entry" above, so a new route is swept too.
+     */
+    const mustRefuse = (key: string) => {
+      const realm = ROLE_MATRIX[key]?.realm;
+      return realm === 'tenant' || (realm === 'platform' && !SIGN_IN.includes(key));
+    };
+
+    it('every tenant and platform route answers 401 UNAUTHENTICATED with no token, and nothing past the guards runs', async () => {
+      const swept = routes.filter((r) => mustRefuse(r.key));
+      // Every matrix row of those realms is a route here, so the sweep is the whole of them.
+      expect(swept.length).toBe(Object.keys(ROLE_MATRIX).filter(mustRefuse).length);
+      expect(swept.filter((r) => r.path.startsWith('/platform/')).length).toBeGreaterThan(0);
+      const wrong: string[] = [];
+      for (const route of swept) {
+        pastGuards.mockClear();
+        const verb = route.method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
+        const res = await http()[verb](fill(route.path)).send(verb === 'get' ? undefined : {});
+        if (res.status !== 401 || res.body.code !== ERROR_CODES.UNAUTHENTICATED) wrong.push(`${route.key}: ${res.status} ${JSON.stringify(res.body)}`);
+        if (pastGuards.mock.calls.length > 0) wrong.push(`${route.key}: refused, yet the request went past the guards`);
+      }
+      expect(wrong).toEqual([]);
+
+      // Positive control: a public route answers an anonymous request, so the 401s above are the guards' and not the
+      // harness's.
+      expect((await http().get('/health/live')).status).toBe(200);
+    });
+  });
+
   describe('behaviour (every role on every tenant route)', () => {
     // Session-ending routes last: logout ends the caller's session, and MANAGEMENT's empty-body cancel
     // may really cancel. Each role also gets a fresh company, so nothing carries over between roles.

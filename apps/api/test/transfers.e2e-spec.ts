@@ -391,6 +391,60 @@ describe('transfers', () => {
     });
   });
 
+  describe('two receives racing (audit-18 B3)', () => {
+    it('two receives of one transfer with different clientCommandIds: exactly one 201, the other TRANSFER_NOT_IN_TRANSIT; one receipt only', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+
+      // Hold the ITEM row (the ledger lock, which receive takes after the transfer row lock) rather than the transfer
+      // row: with the transfer lock in place the first receive takes it, reads DISPATCHED and parks on the item while
+      // the second parks on the transfer row; without it both read DISPATCHED and park on the item. Either way both are
+      // in flight together before either decides, so the outcome below is the transfer lock's, not the scheduler's.
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      let held!: () => void;
+      const holding = new Promise<void>((r) => (held = r));
+      const holder = ctx.owner.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "items" WHERE "id" = ${itemId}::uuid FOR UPDATE`;
+          held();
+          await released;
+        },
+        { timeout: 20_000 },
+      );
+      await holding;
+
+      const receiveOnce = () =>
+        post(`/transfers/${sent.id}/receive`, { occurredAt: ago(4 * HOUR), lines: allOf(sent), clientCommandId: randomUUID() }, skB.token).then((r) => r);
+      const pending = Promise.all([receiveOnce(), receiveOnce()]);
+      // Counted in the database: a backend blocked on a row lock. Safe because the e2e files run one at a time.
+      const start = Date.now();
+      for (;;) {
+        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`;
+        if ((rows[0]?.n ?? 0n) >= 2n) break;
+        if (Date.now() - start > 5_000) {
+          release();
+          await Promise.allSettled([holder, pending]);
+          throw new Error('the two receives never both parked on a lock');
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      release();
+      await holder;
+      const results = await pending;
+
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(results.find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT);
+      expect((await ctx.owner.transfer.findUniqueOrThrow({ where: { id: sent.id } })).status).toBe('RECEIVED');
+      expect(await transferIns(sent.id)).toHaveLength(1);
+      expect([await qtyOf(projectA), await qtyOf(projectB)]).toEqual(['70', '30']);
+      // Only the winner's id is recorded: the refused receive wrote nothing.
+      expect(await ctx.owner.syncCommand.count({ where: { companyId, type: 'TRANSFER_RECEIVE' } })).toBe(1);
+    });
+  });
+
   describe('cost propagation (D-018)', () => {
     it('a late price on A\'s pending receipt after B received revalues B\'s TRANSFER_IN, B\'s balance, and an issue B made from it', async () => {
       await receipt({ qty: '100', unitPrice: '800', occurredAt: ago(10 * HOUR) }).expect(201);
