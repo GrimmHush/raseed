@@ -46,6 +46,25 @@ strike its section in the next close-out.
     - M16 makes the `plans` price columns nullable and stops reading them. The migration that drops them (M17) ships
       only in a later release, once an M16 container is live. Never in the same release.
     - Until then `prisma migrate diff` shows eight `DROP COLUMN`s on `plans`. That is expected.
+    - **The `platform_audit_logs` index (M16 final review M4).** `20261215190000_m16_legal_acceptance` builds a
+      partial index with a plain `CREATE INDEX`, which blocks platform audit inserts while it builds (they are
+      best-effort, so rows are lost, not requests). Before the deploy, count the rows (`railway connect postgres`):
+      `SELECT count(*) FROM platform_audit_logs;`. If it is large (over about 1 million), build the index by hand
+      first, as the superuser or `raseed_owner`, on its own: `CONCURRENTLY` cannot run inside a transaction, so not
+      in a `BEGIN` block.
+
+      ```sql
+      CREATE INDEX CONCURRENTLY IF NOT EXISTS "platform_audit_logs_company_id_unapplied_resolved_idx" ON "platform_audit_logs" ("company_id")
+        WHERE "action" = 'PAYMENT_UNAPPLIED_RESOLVED';
+      SELECT indisvalid FROM pg_index
+       WHERE indexrelid = '"platform_audit_logs_company_id_unapplied_resolved_idx"'::regclass;   -- must be t
+      ```
+
+      A failed or cancelled `CONCURRENTLY` build leaves an INVALID index, and the migration's `IF NOT EXISTS` would
+      accept it silently. If `indisvalid` is `f`, drop it with
+      `DROP INDEX CONCURRENTLY "platform_audit_logs_company_id_unapplied_resolved_idx";` and build it again. With a
+      valid index in place, the migration's statement does nothing. The three M16 indexes of
+      `20261215180000_m16_carryover` are on small tables and need no hand build.
 14. **Terms acceptance stays off.** `LEGAL_VERSIONS` is `null` (D-134). Setting it is a separate change, and that
     change must add the `/legal` routes and links in the same release, after counsel approves the texts.
 15. **Privacy CLIs.** No production `tenant:delete --execute` until counsel answers on billing records
