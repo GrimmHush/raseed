@@ -26,7 +26,8 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  *   - `email`, `phone`, `lastLoginAt`, `lastLoginDeviceId`, `lastLoginDevice`, `lastLoginIp`, `activeDeviceId` and
  *     `emailVerifiedAt` (a fact about the address, which is gone) become NULL; `active=false`; `mfaEnabled=false` (it
  *     mirrors the user_mfa row, deleted in the same transaction); `passwordHash` becomes the argon2id hash of 32 random
- *     bytes nobody holds; `sessionVersion` + 1, so every access and refresh token of the user dies;
+ *     bytes nobody holds; `sessionVersion` + 1, so every access and refresh token of the user dies. `termsVersion`,
+ *     `termsAcceptedAt` and `privacyVersion` (M16-g) are kept: they identify nobody and are the proof of acceptance;
  *   - the user's `user_mfa` row, `password_reset_tokens` and `email_verification_tokens` (which hold the address) are
  *     deleted;
  *   - a USER_ANONYMISED tenant audit row: no actor, `after: { name: <placeholder>, via: 'cli' }` (as USER_MFA_RESET from
