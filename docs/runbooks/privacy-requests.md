@@ -120,6 +120,12 @@ What it does not erase (tell the requester):
 - A signup owner anonymised with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
   until `tenant:delete` runs.
 
+**An anonymised user can be reused by the company (accepted, M16 final review M1).** Nothing stops a manager putting a
+new email or phone on `Former user #<n>`, reactivating it and issuing a temporary password; the new person's account then
+carries the erased person's history. Accepted: it is the company's data, every step is audited, and a manager can create
+a new user anyway (`docs/THREAT-MODEL.md` section 11, residual risk). A guard that refuses these on an anonymised user is
+possible in M17. If the requester asks, tell the managers not to reuse the row.
+
 **A restore undoes an erasure.** A full restore (`docs/runbooks/restore.md` A or B) from a backup taken before the
 anonymisation brings the person's details back. The restore runbook re-runs every erasure the request log records after
 the backup's time, after the deletion register ("The rules, always"); that is why the log must hold the exact command
