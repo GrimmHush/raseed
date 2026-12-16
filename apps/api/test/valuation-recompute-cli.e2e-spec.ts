@@ -67,9 +67,13 @@ describe('valuation:recompute CLI (M16 Task 12)', () => {
 
   it('refuses an unknown company, an unknown item and malformed arguments', async () => {
     const a = await buildTenantFixture(ctx.app, ctx, 'vr-c');
+    const other = await buildTenantFixture(ctx.app, ctx, 'vr-d');
+    const otherItem = (await ctx.owner.itemBalance.findFirst({ where: { companyId: other.companyId }, select: { itemId: true } }))!.itemId;
     const none = '00000000-0000-4000-8000-000000000000';
     expect(runCli(['--company', none])).toMatchObject({ status: 1, stderr: expect.stringContaining('no company') });
     expect(runCli(['--company', a.companyId, '--item', none])).toMatchObject({ status: 1, stderr: expect.stringContaining('no item') });
+    // Another real tenant's item id under company A is refused too: RLS scopes the lookup, not just absence.
+    expect(runCli(['--company', a.companyId, '--item', otherItem])).toMatchObject({ status: 1, stderr: expect.stringContaining('no item') });
     expect(runCli(['--company', 'x'])).toMatchObject({ status: 1, stderr: expect.stringContaining('uuid') });
     expect(runCli([])).toMatchObject({ status: 1, stderr: expect.stringContaining('usage:') });
   });

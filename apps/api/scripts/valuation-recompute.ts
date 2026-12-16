@@ -32,6 +32,7 @@ export const USAGE = [
   'usage: valuation:recompute --company <companyId> [--item <itemId>] [--execute]',
   '  dry run by default: prints each drifted ledger (item id, stored vs replayed quantity / value / average cost) and a total',
   '  --execute  recompute and write the drifted ledgers (one transaction per item, under the item lock); a second run reports 0',
+  '             this rewrites item_balances AND the movements\' unit costs and values (and the dependent transfer ledgers) from the replay',
 ].join('\n');
 
 /** One item's transaction: a 10,000-row ledger replays in about 9.4 s (OPERATIONS.md section 7), and an item has several ledgers. */
@@ -87,7 +88,12 @@ export interface RecomputeReport {
 }
 
 /** Recomputes (or, when not `execute`, only measures) one company's ledgers, one item per transaction. */
-export async function recomputeCompany(prisma: PrismaService, valuation: ValuationService, args: RecomputeArgs): Promise<RecomputeReport> {
+export async function recomputeCompany(
+  prisma: PrismaService,
+  valuation: ValuationService,
+  args: RecomputeArgs,
+  onFailure?: (line: string) => void,
+): Promise<RecomputeReport> {
   const context = systemTenantContext(args.companyId);
   const keys = await prisma.runInTenant(context, async (db) => {
     const found = await db.company.findFirst({ where: { id: args.companyId }, select: { id: true } });
@@ -111,37 +117,53 @@ export async function recomputeCompany(prisma: PrismaService, valuation: Valuati
 
   const report: RecomputeReport = { ledgers: keys.length, drifted: [], written: 0 };
   for (const [itemId, ledgers] of byItem) {
-    await prisma.runInTenant(
-      context,
-      async (db) => {
-      if (args.execute) await valuation.lockLedgers(ledgers);
-      for (const { projectId } of ledgers) {
-        const stored = await db.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId } } });
-        const replayed = await valuation.project(projectId, itemId);
-        const same =
-          stored !== null &&
-          replayed.qty.equals(stored.qty.toString()) &&
-          replayed.value.equals(stored.value.toString()) &&
-          replayed.avgCost.equals(stored.avgCost.toString());
-        // A ledger with no balance row and no live quantity (every movement voided) replays to zero all the same: a row
-        // is still missing, so it is drift, and writing it is what every save does.
-        if (same) continue;
-        report.drifted.push({
-          projectId,
-          itemId,
-          stored: stored && { qty: stored.qty.toString(), value: stored.value.toString(), avgCost: stored.avgCost.toString() },
-          replayed: { qty: replayed.qty.toString(), value: replayed.value.toString(), avgCost: replayed.avgCost.toString() },
-        });
-        if (args.execute) {
-          await valuation.recompute(projectId, itemId);
-          report.written += 1;
-        }
-      }
-      },
-      { timeoutMs: ITEM_TX_TIMEOUT_MS },
-    );
+    const itemDrift: Drift[] = [];
+    let itemWritten = 0;
+    try {
+      await prisma.runInTenant(
+        context,
+        async (db) => {
+          if (args.execute) await valuation.lockLedgers(ledgers);
+          for (const { projectId } of ledgers) {
+            const stored = await db.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId } } });
+            const replayed = await valuation.project(projectId, itemId);
+            const same =
+              stored !== null &&
+              replayed.qty.equals(stored.qty.toString()) &&
+              replayed.value.equals(stored.value.toString()) &&
+              replayed.avgCost.equals(stored.avgCost.toString());
+            // A ledger with no balance row and no live quantity (every movement voided) replays to zero all the same: a row
+            // is still missing, so it is drift, and writing it is what every save does.
+            if (same) continue;
+            itemDrift.push({
+              projectId,
+              itemId,
+              stored: stored && { qty: stored.qty.toString(), value: stored.value.toString(), avgCost: stored.avgCost.toString() },
+              replayed: { qty: replayed.qty.toString(), value: replayed.value.toString(), avgCost: replayed.avgCost.toString() },
+            });
+            if (args.execute) {
+              await valuation.recompute(projectId, itemId);
+              itemWritten += 1;
+            }
+          }
+        },
+        { timeoutMs: ITEM_TX_TIMEOUT_MS },
+      );
+      report.drifted.push(...itemDrift);
+      report.written += itemWritten;
+    } catch (error) {
+      // A mid-run failure still tells the operator what was done: items before this one committed (one transaction per
+      // item); this item's own transaction rolled back, so its ledgers are not counted.
+      onFailure?.(formatPartial(args, report, itemId));
+      throw error;
+    }
   }
   return report;
+}
+
+/** The partial report a failed run prints: what the items before the failing one found and wrote. */
+export function formatPartial(args: RecomputeArgs, report: RecomputeReport, itemId: string): string {
+  return `${formatReport(args, report)}\nSTOPPED at item ${itemId}: it and the items after it were not processed; the figures above cover only the items before it.`;
 }
 
 export function formatReport(args: RecomputeArgs, report: RecomputeReport): string {
@@ -158,7 +180,7 @@ export function formatReport(args: RecomputeArgs, report: RecomputeReport): stri
   }
   lines.push(
     args.execute
-      ? `recomputed ${report.written} ledger(s) of ${report.drifted.length} drifted`
+      ? `recomputed ${report.written} ledger(s) of ${report.drifted.length} drifted (item_balances, movement unit costs and values, and dependent transfer ledgers rewritten)`
       : `${report.drifted.length} ledger(s) drifted. DRY RUN: nothing was changed. Add --execute to recompute.`,
   );
   return lines.join('\n');
@@ -174,7 +196,7 @@ async function main(): Promise<void> {
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard
-    const report = await recomputeCompany(prisma, new ValuationService(prisma), command.args);
+    const report = await recomputeCompany(prisma, new ValuationService(prisma), command.args, (line) => console.error(line));
     console.log(formatReport(command.args, report));
   } finally {
     await prisma.close();
