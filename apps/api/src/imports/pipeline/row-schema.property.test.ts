@@ -183,7 +183,10 @@ const customCells: fc.Arbitrary<Record<string, ImportCell>> = fc
 /** A file of 1 to 6 data rows of `kind`: every template column present (null for a blank), the header on row 1. */
 function fileOf(kind: ImportKindValue): fc.Arbitrary<ParsedRow[]> {
   const columns = IMPORT_TEMPLATES[kind].columns;
-  const cells = fc.record(Object.fromEntries(columns.map((c) => [c.key, cellFor(c)]))) as fc.Arbitrary<Record<string, ImportCell>>;
+  // requiredKeys: [] so a key may be missing altogether (a column the sheet lacks), not only null (a blank cell).
+  const cells = fc.record(Object.fromEntries(columns.map((c) => [c.key, cellFor(c)])), { requiredKeys: [] }) as fc.Arbitrary<
+    Record<string, ImportCell>
+  >;
   return fc
     .array(fc.record({ cells, custom: customCells }), { minLength: 1, maxLength: 6 })
     .map((rows) => rows.map((r, i) => ({ row: i + 2, cells: r.cells, custom: r.custom })));

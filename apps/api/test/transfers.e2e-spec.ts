@@ -404,36 +404,49 @@ describe('transfers', () => {
       const released = new Promise<void>((r) => (release = r));
       let held!: () => void;
       const holding = new Promise<void>((r) => (held = r));
+      let holderPid = 0;
       const holder = ctx.owner.$transaction(
         async (tx) => {
           await tx.$queryRaw`SELECT "id" FROM "items" WHERE "id" = ${itemId}::uuid FOR UPDATE`;
+          holderPid = (await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
           held();
           await released;
         },
         { timeout: 20_000 },
       );
-      await holding;
+      // A holder that fails before it holds rejects here instead of leaving `holding` pending for ever.
+      await Promise.race([holding, holder]);
 
       const receiveOnce = () =>
         post(`/transfers/${sent.id}/receive`, { occurredAt: ago(4 * HOUR), lines: allOf(sent), clientCommandId: randomUUID() }, skB.token).then((r) => r);
       const pending = Promise.all([receiveOnce(), receiveOnce()]);
-      // Counted in the database: a backend blocked on a row lock. Safe because the e2e files run one at a time.
-      const start = Date.now();
-      for (;;) {
-        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
-          SELECT count(*) AS n FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`;
-        if ((rows[0]?.n ?? 0n) >= 2n) break;
-        if (Date.now() - start > 5_000) {
-          release();
-          await Promise.allSettled([holder, pending]);
-          throw new Error('the two receives never both parked on a lock');
+      let results: Awaited<typeof pending>;
+      // The holder is released and both receives settled on every path, so a throw below cannot leave the holder's
+      // transaction (and its row lock) open for the next test.
+      try {
+        // Counted in the database: backends waiting on a lock that the holder is, directly or through another waiter,
+        // the reason for (the first receive parks on the item the holder holds, the second on the transfer row the
+        // first holds). Any other blocked backend (the pool, another connection) is not counted.
+        const start = Date.now();
+        for (;;) {
+          const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+            WITH RECURSIVE waiting(pid) AS (
+              SELECT a.pid FROM pg_stat_activity a WHERE pg_blocking_pids(a.pid) @> ARRAY[${holderPid}::int]
+              UNION
+              SELECT a.pid FROM pg_stat_activity a JOIN waiting w ON pg_blocking_pids(a.pid) @> ARRAY[w.pid]
+            )
+            SELECT count(*) AS n FROM waiting`;
+          if ((rows[0]?.n ?? 0n) >= 2n) break;
+          if (Date.now() - start > 5_000) throw new Error('the two receives never both parked behind the holder');
+          await new Promise((r) => setTimeout(r, 20));
         }
-        await new Promise((r) => setTimeout(r, 20));
+        release();
+        await holder;
+        results = await pending;
+      } finally {
+        release();
+        await Promise.allSettled([holder, pending]);
       }
-      release();
-      await holder;
-      const results = await pending;
 
       expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
       expect(results.find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT);
