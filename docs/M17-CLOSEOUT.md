@@ -159,8 +159,17 @@ The fix wave is `2c82da7..81405e1`, 10 commits, and its scoped re-review was cle
 
 ## Gates
 
-- **CI** on the PR is the gate, per the owner's rule that CI's suites are never run locally. Result: see
-  the PR.
+- **CI** on PR #35 is the gate, per the owner's rule that CI's suites are never run locally.
+  - Run 49765077055 at `f0fb07e`: lint, typecheck and unit tests, API e2e against Postgres, browser e2e,
+    the production build and the production images all passed. gitleaks (run 49765077016) passed.
+  - The first run, at `513881f`, failed the production images job. `build:scripts` hit TS2339 on
+    `req.requestId`: since Task 9 (`5bc5d34`), `tenant:correct-email` reaches `TenantSessionCheck` through
+    `AuthService`, but `tsconfig.scripts.json` never included the global `Request` augmentation in
+    `request-id.middleware.ts`.
+  - `f0fb07e` adds that file to the scripts build. `tsc -p tsconfig.scripts.json --noEmit` fails without
+    it and passes with it.
+  - **The image does not build at commits `5bc5d34` to `513881f`.** That history is pushed and was not
+    rewritten. No reviewer ran the scripts build, because only the image job runs it.
 - **Run locally during the build (focused files only):**
   - each task's touched unit, e2e and web files;
   - root `pnpm lint` and `pnpm typecheck`;
