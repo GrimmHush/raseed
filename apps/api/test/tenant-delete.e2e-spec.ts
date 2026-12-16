@@ -43,7 +43,7 @@ describe('tenant:delete (M16 Task 3)', () => {
   /** The platform-global tables a deletion must not touch. */
   const globals = async () => {
     const out: Record<string, string> = {};
-    for (const [table, order] of [['plans', 'id'], ['plan_prices', 'id'], ['payment_events', '"eventId"']] as const) {
+    for (const [table, order] of [['plans', 'id'], ['plan_prices', 'id'], ['payment_events', '"eventId"'], ['terms_versions', 'version']] as const) {
       const [row] = await ctx.owner.$queryRawUnsafe<{ s: string }[]>(`SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, ',' ORDER BY ${order})), '') AS s FROM "${table}" t`);
       out[table] = row!.s;
     }
@@ -61,13 +61,26 @@ describe('tenant:delete (M16 Task 3)', () => {
     const invoiceId = f.ids.invoice!;
     const hash = () => randomBytes(32).toString('hex');
     await ctx.owner.syncCommand.create({ data: { companyId, id: randomUUID(), userId, deviceId: `device-${slug}`, type: 'RECEIPT', resultId: f.ids.movement! } });
-    await ctx.owner.payment.create({ data: { companyId, invoiceId, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: ago(400), note: `fixture ${slug}` } });
+    const payment = await ctx.owner.payment.create({ data: { companyId, invoiceId, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: ago(400), note: `fixture ${slug}` } });
+    // M17c (C8): a refund of that payment.
+    await ctx.owner.paymentRefund.create({ data: { companyId, paymentId: payment.id, amountKes: 100, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'cli:test' } });
     const attempt = await ctx.owner.paymentAttempt.create({ data: { companyId, invoiceId, provider: 'paystack', providerRef: `ref-${slug}`, method: 'MPESA' } });
     await ctx.owner.paymentAttemptOutcome.create({ data: { companyId, attemptId: attempt.id, outcome: 'FAILED', reason: 'declined', source: 'VERIFY' } });
     await ctx.owner.billingNotice.create({ data: { companyId, kind: 'TRIAL_ENDING', key: `trial-${slug}`, sentAt: ago(500), recipients: 1 } });
     await ctx.owner.passwordResetToken.create({ data: { companyId, userId, tokenHash: hash(), expiresAt: ago(-1) } });
     await ctx.owner.emailVerificationToken.create({ data: { companyId, userId, tokenHash: hash(), email: `${slug}@example.com`, expiresAt: ago(-1) } });
     await ctx.owner.userMfa.create({ data: { companyId, userId, recoveryCodeHashes: [hash()] } });
+    // M17c (T1, T3, C4 to C6): the terms rows of one published version. terms_versions is platform-global: it stays.
+    const version = '2027-01-01';
+    await ctx.owner.termsVersion.upsert({
+      where: { version },
+      create: { version, effectiveAt: ago(500), isMaterial: false, summaryEn: 's', summaryAr: 'م', bodyEn: 'b', bodyAr: 'ب', createdBy: 'test', publishedAt: ago(500) },
+      update: {},
+    });
+    await ctx.owner.termsAcceptance.create({ data: { companyId, userId, version, method: 'SIGNUP', ip: '10.0.0.1' } });
+    await ctx.owner.termsBannerState.create({ data: { companyId, userId, version } });
+    const notice = await ctx.owner.billingNotice.create({ data: { companyId, kind: 'TERMS_CHANGE', key: version } });
+    await ctx.owner.termsEmailSend.create({ data: { companyId, noticeId: notice.id, userId, version, locale: 'en', sendStatus: 'SENT' } });
 
     const seeded = await counts(companyId);
     expect(Object.keys(seeded).sort()).toEqual(tenantTables().map((t) => t.table).sort());

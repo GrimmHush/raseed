@@ -653,6 +653,129 @@ describe('Postgres Row Level Security', () => {
     });
   });
 
+  describe('M17c tables (C3, C5, C8)', () => {
+    const version = '2031-01-01';
+    const userA = randomUUID();
+    const userB = randomUUID();
+    const paymentA = randomUUID();
+    const paymentB = randomUUID();
+    /** One statement in a tenant transaction as the app role. */
+    const asApp = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+
+    beforeAll(async () => {
+      await admin.$executeRaw`INSERT INTO terms_versions (version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy")
+                              VALUES (${version}, now(), false, 's', 'م', 'b', 'ب', 'test')`;
+      for (const [companyId, userId, paymentId] of [[companyA, userA, paymentA], [companyB, userB, paymentB]] as const) {
+        const invoiceId = randomUUID();
+        await admin.$executeRaw`INSERT INTO users (id, "companyId", role, name, "passwordHash", "updatedAt")
+                                VALUES (${userId}::uuid, ${companyId}::uuid, 'MANAGEMENT', 'M17c', 'x', now())`;
+        await admin.$executeRaw`INSERT INTO invoices (id, "companyId", number, kind, status, "amountKes", effect, description)
+                                VALUES (${invoiceId}::uuid, ${companyId}::uuid, 1, 'SUBSCRIPTION', 'PAID', 1000, '{}'::jsonb, 'M17c')`;
+        await admin.$executeRaw`INSERT INTO payments (id, "companyId", "invoiceId", "amountKes", method, "paidAt")
+                                VALUES (${paymentId}::uuid, ${companyId}::uuid, ${invoiceId}::uuid, 1000, 'BANK_TRANSFER', now())`;
+      }
+    });
+
+    afterAll(async () => {
+      for (const table of ['payment_refunds', 'terms_email_sends', 'terms_banner_states', 'terms_acceptances']) {
+        await admin.$executeRawUnsafe(`DELETE FROM ${table} WHERE "companyId" IN ($1::uuid, $2::uuid)`, companyA, companyB);
+      }
+      await admin.$executeRaw`DELETE FROM payments WHERE "companyId" IN (${companyA}::uuid, ${companyB}::uuid)`;
+      await admin.$executeRaw`DELETE FROM invoices WHERE "companyId" IN (${companyA}::uuid, ${companyB}::uuid)`;
+      await admin.$executeRaw`DELETE FROM users WHERE id IN (${userA}::uuid, ${userB}::uuid)`;
+      await admin.$executeRaw`DELETE FROM terms_versions WHERE version = ${version}`;
+    });
+
+    it('terms_versions has no RLS; the app role reads it and cannot write it', async () => {
+      const [row] = await admin.$queryRaw<{ rls: boolean; forced: boolean }[]>`
+        SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_class
+        WHERE relname = 'terms_versions' AND relnamespace = 'public'::regnamespace`;
+      expect(row).toEqual({ rls: false, forced: false });
+      expect(await app.$queryRaw<{ version: string }[]>`SELECT version FROM terms_versions WHERE version = ${version}`).toEqual([{ version }]);
+      for (const sql of [`UPDATE terms_versions SET "isMaterial" = true`, `DELETE FROM terms_versions`, `INSERT INTO terms_versions (version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy") VALUES ('2031-01-02', now(), false, 's', 'م', 'b', 'ب', 'x')`]) {
+        await expect(app.$executeRawUnsafe(sql)).rejects.toThrow(/permission denied/i);
+      }
+    });
+
+    it('terms_acceptances: the app role inserts, reads its own and clears an IP; one row per user and version', async () => {
+      await asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO terms_acceptances (id, "companyId", "userId", version, method, ip)
+                                                  VALUES (gen_random_uuid(), ${companyA}::uuid, ${userA}::uuid, ${version}, 'CONTINUED_USE', '10.0.0.1')`);
+      const twice = await pgRejection(
+        asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO terms_acceptances (id, "companyId", "userId", version, method)
+                                               VALUES (gen_random_uuid(), ${companyA}::uuid, ${userA}::uuid, ${version}, 'CONTINUED_USE')`),
+      );
+      expect(twice.code).toBe('23505');
+      expect(await asApp(companyA, (tx) => tx.$executeRaw`UPDATE terms_acceptances SET ip = NULL WHERE "userId" = ${userA}::uuid`)).toBe(1);
+      expect(await asApp(companyB, (tx) => tx.$queryRaw<unknown[]>`SELECT id FROM terms_acceptances`)).toHaveLength(0);
+      for (const sql of [`UPDATE terms_acceptances SET method = 'SIGNUP'`, `UPDATE terms_acceptances SET "acceptedAt" = now()`, `DELETE FROM terms_acceptances`]) {
+        await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);
+      }
+      const unknownMethod = await pgRejection(
+        asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO terms_acceptances (id, "companyId", "userId", version, method)
+                                               VALUES (gen_random_uuid(), ${companyA}::uuid, ${userB}::uuid, ${version}, 'CLICK')`),
+      );
+      expect(unknownMethod.code).toBe('23514');
+    });
+
+    it('terms_acceptances: raseed_auth inserts the SIGNUP row with no tenant, and can read nothing back', async () => {
+      const auth = new PrismaClient({ datasourceUrl: authUrl });
+      try {
+        await auth.$executeRaw`INSERT INTO terms_acceptances (id, "companyId", "userId", version, method, ip)
+                               VALUES (gen_random_uuid(), ${companyB}::uuid, ${userB}::uuid, ${version}, 'SIGNUP', '10.0.0.2')`;
+        const refusal = await pgRejection(auth.$queryRaw`SELECT ip FROM terms_acceptances`);
+        expect(refusal.code).toBe('42501');
+        await expect(auth.$executeRaw`UPDATE terms_acceptances SET ip = NULL`).rejects.toThrow(/permission denied/i);
+        const [row] = await admin.$queryRaw<{ method: string; ip: string }[]>`SELECT method, ip FROM terms_acceptances WHERE "userId" = ${userB}::uuid`;
+        expect(row).toEqual({ method: 'SIGNUP', ip: '10.0.0.2' });
+      } finally {
+        await auth.$disconnect();
+      }
+    });
+
+    it('terms_banner_states: the app role records impressions and a dismissal, and can change nothing else', async () => {
+      await asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO terms_banner_states (id, "companyId", "userId", version) VALUES (gen_random_uuid(), ${companyA}::uuid, ${userA}::uuid, ${version})`);
+      expect(
+        await asApp(companyA, (tx) => tx.$executeRaw`UPDATE terms_banner_states SET "lastSeenAt" = now(), "seenCount" = "seenCount" + 1, "dismissedAt" = now() WHERE "userId" = ${userA}::uuid`),
+      ).toBe(1);
+      for (const sql of [`UPDATE terms_banner_states SET "firstSeenAt" = now()`, `UPDATE terms_banner_states SET version = version`, `DELETE FROM terms_banner_states`]) {
+        await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);
+      }
+    });
+
+    it('terms_email_sends: the app role logs a send and its delivery, and can change nothing else', async () => {
+      await asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO terms_email_sends (id, "companyId", "userId", version, locale) VALUES (gen_random_uuid(), ${companyA}::uuid, ${userA}::uuid, ${version}, 'ar')`);
+      expect(
+        await asApp(companyA, (tx) => tx.$executeRaw`UPDATE terms_email_sends SET "providerMessageId" = 'msg-1', "sendStatus" = 'SENT', "deliveryStatus" = 'delivered', "deliveryAt" = now() WHERE "userId" = ${userA}::uuid`),
+      ).toBe(1);
+      for (const sql of [`UPDATE terms_email_sends SET locale = 'en'`, `UPDATE terms_email_sends SET "userId" = "userId"`, `DELETE FROM terms_email_sends`]) {
+        await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);
+      }
+      await expect(asApp(companyA, (tx) => tx.$executeRaw`UPDATE terms_email_sends SET "sendStatus" = 'LOST'`)).rejects.toThrow(/terms_email_sends_send_status_check/);
+    });
+
+    it('payment_refunds: insert-only, tied to a payment of the same company, and never past what was paid (P9)', async () => {
+      const refund = (companyId: string, paymentId: string, amount: number) =>
+        asApp(companyId, (tx) => tx.$executeRaw`INSERT INTO payment_refunds (id, "companyId", "paymentId", "amountKes", reason, "endAccess", "recordedBy")
+                                                VALUES (gen_random_uuid(), ${companyId}::uuid, ${paymentId}::uuid, ${amount}, 'WRONG_PLAN', 'NONE', 'cli:test')`);
+      await refund(companyA, paymentA, 600);
+      // 600 + 401 > 1000: refused by the trigger; 600 + 400 = 1000 is the whole payment, allowed.
+      await expect(refund(companyA, paymentA, 401)).rejects.toThrow(/past its 1000 KES/);
+      await refund(companyA, paymentA, 400);
+      await expect(refund(companyA, paymentA, 1)).rejects.toThrow(/past its 1000 KES/);
+      // Another company's payment is invisible under RLS, and the composite key refuses it too.
+      await expect(refund(companyA, paymentB, 1)).rejects.toThrow(/not visible|foreign key/);
+      await expect(refund(companyA, paymentA, 0)).rejects.toThrow(/payment_refunds_amount_positive/);
+      for (const sql of [`UPDATE payment_refunds SET "amountKes" = 1`, `DELETE FROM payment_refunds`]) {
+        await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);
+      }
+      expect(await asApp(companyB, (tx) => tx.$queryRaw<unknown[]>`SELECT id FROM payment_refunds`)).toHaveLength(0);
+    });
+  });
+
   describe('coverage guard: every tenant table must be protected', () => {
     // Derived from the live catalog, never hardcoded, so it also catches tables
     // that do not exist yet: a future migration that adds a table with a
