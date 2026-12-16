@@ -117,6 +117,12 @@ describe('terms status: GET /legal/status (M17c)', () => {
       .expect(404);
   });
 
+  it('dormant: the banner POSTs are 204 no-ops (no version, no banner)', async () => {
+    await http().post('/legal/banner-seen').set('authorization', `Bearer ${a.token}`).expect(204);
+    await http().post('/legal/banner-dismiss').set('authorization', `Bearer ${a.token}`).expect(204);
+    expect(await ctx.owner.termsBannerState.count()).toBe(0);
+  });
+
   describe('continued use = acceptance (T6, C5)', () => {
     const VERSION = '2027-01-02';
     let effectiveAt: Date;
@@ -229,6 +235,120 @@ describe('terms status: GET /legal/status (M17c)', () => {
       ctx.clock.set(effectiveAt);
       await http().get('/legal/terms/current').expect(200);
       expect(await rows()).toEqual([]);
+    });
+  });
+
+  /**
+   * M17c Task 3 (T3, C6): the banner's impressions and its dismissal, per user and the current version, in
+   * `terms_banner_states`. MANAGEMENT only (the banner is theirs). No body: the server takes the version itself. A no-op
+   * while dormant or once the window has closed. A READ_ONLY company's manager may still call both (a personal UI state,
+   * not company data).
+   */
+  describe('POST /legal/banner-seen and /legal/banner-dismiss (T3, C6)', () => {
+    const seen = (token: string) => http().post('/legal/banner-seen').set('authorization', `Bearer ${token}`);
+    const dismissed = (token: string) => http().post('/legal/banner-dismiss').set('authorization', `Bearer ${token}`);
+    const states = () =>
+      ctx.owner.termsBannerState.findMany({
+        select: { userId: true, version: true, firstSeenAt: true, lastSeenAt: true, seenCount: true, dismissedAt: true },
+        orderBy: [{ version: 'asc' }, { userId: 'asc' }],
+      });
+    let publishedAt: Date;
+    let effectiveAt: Date;
+
+    beforeEach(async () => {
+      publishedAt = new Date(base - DAY_MS);
+      effectiveAt = new Date(base + 29 * DAY_MS);
+      await publish('2027-01-01', new Date(base - 3 * DAY_MS), new Date(base - 3 * DAY_MS), false);
+      await publish('2027-01-02', publishedAt, effectiveAt);
+    });
+
+    it('seen: the first call writes the row at the app clock, each later one counts and moves lastSeenAt only', async () => {
+      await seen(a.token).expect(204);
+      expect(await states()).toEqual([
+        { userId: a.userId, version: '2027-01-02', firstSeenAt: new Date(base), lastSeenAt: new Date(base), seenCount: 1, dismissedAt: null },
+      ]);
+      ctx.clock.set(new Date(base + 60_000));
+      await seen(a.token).expect(204);
+      ctx.clock.set(new Date(base + 120_000));
+      await seen(a.token).expect(204);
+      expect(await states()).toEqual([
+        { userId: a.userId, version: '2027-01-02', firstSeenAt: new Date(base), lastSeenAt: new Date(base + 120_000), seenCount: 3, dismissedAt: null },
+      ]);
+      // An impression is not a dismissal.
+      expect((await status(a.token).expect(200)).body.dismissed).toBe(false);
+    });
+
+    it('seen counts every call when they come at once (no lost update)', async () => {
+      await Promise.all(Array.from({ length: 6 }, () => seen(a.token).expect(204)));
+      expect(await states()).toEqual([expect.objectContaining({ userId: a.userId, version: '2027-01-02', seenCount: 6 })]);
+    });
+
+    it('dismiss: stored per user and version, read back by GET /legal/status; the first dismissal is kept', async () => {
+      const other = await userOf('MANAGEMENT');
+      await seen(a.token).expect(204);
+      ctx.clock.set(new Date(base + 60_000));
+      await dismissed(a.token).expect(204);
+      expect((await status(a.token).expect(200)).body.dismissed).toBe(true);
+      // Another manager's banner is theirs.
+      expect((await status(other.token).expect(200)).body.dismissed).toBe(false);
+      ctx.clock.set(new Date(base + 120_000));
+      await dismissed(a.token).expect(204);
+      expect(await states()).toEqual([
+        { userId: a.userId, version: '2027-01-02', firstSeenAt: new Date(base), lastSeenAt: new Date(base), seenCount: 1, dismissedAt: new Date(base + 60_000) },
+      ]);
+    });
+
+    it('dismiss with no impression first writes the row as seen once', async () => {
+      await dismissed(a.token).expect(204);
+      expect(await states()).toEqual([
+        { userId: a.userId, version: '2027-01-02', firstSeenAt: new Date(base), lastSeenAt: new Date(base), seenCount: 1, dismissedAt: new Date(base) },
+      ]);
+    });
+
+    it('a newer version starts afresh: the old dismissal does not carry over', async () => {
+      await dismissed(a.token).expect(204);
+      await publish('2027-01-03', new Date(base), new Date(base + 31 * DAY_MS));
+      expect((await status(a.token).expect(200)).body).toMatchObject({ current: '2027-01-03', dismissed: false });
+      await seen(a.token).expect(204);
+      expect((await states()).map((s) => [s.version, s.dismissedAt === null])).toEqual([
+        ['2027-01-02', false],
+        ['2027-01-03', true],
+      ]);
+    });
+
+    it('MANAGEMENT only: every other role is refused 403 and writes nothing', async () => {
+      for (const role of ['STORES_MANAGER', 'STOREKEEPER', 'ACCOUNTANT'] as const) {
+        const user = await userOf(role);
+        await seen(user.token).expect(403);
+        await dismissed(user.token).expect(403);
+      }
+      expect(await states()).toEqual([]);
+    });
+
+    it('unauthenticated: 401', async () => {
+      await http().post('/legal/banner-seen').expect(401);
+      await http().post('/legal/banner-dismiss').expect(401);
+    });
+
+    it('outside the window (effectiveAt + 14 days and after): 204 and nothing written', async () => {
+      ctx.clock.set(new Date(effectiveAt.getTime() + 14 * DAY_MS));
+      await seen(a.token).expect(204);
+      await dismissed(a.token).expect(204);
+      expect(await states()).toEqual([]);
+      // One millisecond before, still inside.
+      ctx.clock.set(new Date(effectiveAt.getTime() + 14 * DAY_MS - 1));
+      await seen(a.token).expect(204);
+      expect(await states()).toHaveLength(1);
+    });
+
+    it('a READ_ONLY company\'s manager may still record and dismiss (a personal UI state, D-049 exemption)', async () => {
+      await ctx.owner.subscription.update({
+        where: { companyId: a.companyId },
+        data: { status: 'READ_ONLY', periodEndsAt: new Date(base - 30 * DAY_MS), graceEndsAt: null },
+      });
+      await seen(a.token).expect(204);
+      await dismissed(a.token).expect(204);
+      expect(await states()).toEqual([expect.objectContaining({ userId: a.userId, seenCount: 1, dismissedAt: new Date(base) })]);
     });
   });
 });

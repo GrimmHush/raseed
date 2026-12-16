@@ -29,6 +29,9 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/change-password', // M8 Task 9: a personal credential, not company data
   'PATCH /me/locale',
   'POST /me/verification-email', // M11 Task 4: a personal credential, and a lapsed owner's way back to the trial
+  // M17c Task 3 (T3, C6): the manager's own record of the terms banner (seen, dismissed), not company data.
+  'POST /legal/banner-seen',
+  'POST /legal/banner-dismiss',
   // M14 (D-110): the user's own two-step sign-in, a personal credential (as change-password).
   'POST /me/mfa/enroll/start',
   'POST /me/mfa/enroll/confirm',

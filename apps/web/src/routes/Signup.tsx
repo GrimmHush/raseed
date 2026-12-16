@@ -18,6 +18,12 @@ interface ShownVersions {
   privacy: string;
 }
 
+/**
+ * M17c Task 3: how long submit waits for the Terms version read before it gives up waiting. A read that hangs must not
+ * leave a dead button; if a version was missed, the server's TERMS_NOT_ACCEPTED brings the box back (onSubmit).
+ */
+export const TERMS_READ_WAIT_MS = 5_000;
+
 export function Signup() {
   const { t, i18n } = useTranslation(['auth', 'common']);
   const { signup, loading } = useAuth();
@@ -29,16 +35,27 @@ export function Signup() {
   // published, or while it cannot be read: no checkbox is rendered and nothing is sent (the server then refuses a
   // signup it needs acceptance for with TERMS_NOT_ACCEPTED, shown on the form).
   const [legalVersions, setLegalVersions] = useState<ShownVersions | null>(null);
+  // M17c Task 3: submit waits for that read to settle (answered or failed), so a form is not sent without its box
+  // because it was quicker than the read (Task 1 concern 9).
+  const [termsSettled, setTermsSettled] = useState(false);
   useEffect(() => {
     let live = true;
+    const giveUp = setTimeout(() => {
+      if (live) setTermsSettled(true);
+    }, TERMS_READ_WAIT_MS);
     fetchCurrentTerms().then(
       (current) => {
-        if (live) setLegalVersions(current ? { terms: current.version, privacy: current.version } : null);
+        if (!live) return;
+        setLegalVersions(current ? { terms: current.version, privacy: current.version } : null);
+        setTermsSettled(true);
       },
-      () => undefined,
+      () => {
+        if (live) setTermsSettled(true);
+      },
     );
     return () => {
       live = false;
+      clearTimeout(giveUp);
     };
   }, []);
 
@@ -80,10 +97,16 @@ export function Signup() {
         setFieldErrors({ email: forError(error) });
         return;
       }
-      // M16-g: a version published while the form was open. Its text (reload first) sits under the checkbox.
-      if (error instanceof ApiError && error.code === ERROR_CODES.TERMS_NOT_ACCEPTED && legalVersions) {
-        setFieldErrors({ acceptTerms: forError(error) });
-        return;
+      // M16-g: a version published while the form was open, or one the first read missed (it failed, or the 60 s cache
+      // answered before a publish). M17c Task 3: ask again past the browser cache and show that version's box, unticked
+      // (keyed by version below), with the error under it. If there is still none to show, the error is the form's.
+      if (error instanceof ApiError && error.code === ERROR_CODES.TERMS_NOT_ACCEPTED) {
+        const fresh = await fetchCurrentTerms({ fresh: true }).catch(() => null);
+        if (fresh) {
+          setLegalVersions({ terms: fresh.version, privacy: fresh.version });
+          setFieldErrors({ acceptTerms: forError(error) });
+          return;
+        }
       }
       setFormError(forError(error));
     }
@@ -116,7 +139,7 @@ export function Signup() {
         </Field>
 
         {legalVersions && (
-          <div className="space-y-1.5">
+          <div key={legalVersions.terms} className="space-y-1.5">
             <label className="flex min-h-11 items-start gap-3 text-sm text-ink">
               <input
                 id="acceptTerms"
@@ -129,13 +152,22 @@ export function Signup() {
               />
               <span>{t('auth:signup.acceptTerms', { terms: legalVersions.terms, privacy: legalVersions.privacy })}</span>
             </label>
+            {/* A new tab, so what was typed here is kept. */}
+            <a
+              href={`/terms/${legalVersions.terms}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ms-8 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
+            >
+              {t('auth:signup.readTerms')}
+            </a>
             {fieldErrors['acceptTerms'] && (
               <p id="acceptTerms-error" className="text-xs font-medium text-danger-700">{fieldErrors['acceptTerms']}</p>
             )}
           </div>
         )}
 
-        <Button type="submit" loading={loading} className="w-full">
+        <Button type="submit" loading={loading} disabled={!termsSettled} className="w-full">
           {t('auth:signup.submit')}
         </Button>
       </form>

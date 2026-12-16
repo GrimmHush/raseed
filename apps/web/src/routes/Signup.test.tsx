@@ -1,12 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { TermsVersionMeta } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
-import { Signup } from './Signup';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
+import { Signup, TERMS_READ_WAIT_MS } from './Signup';
 
 function renderSignup() {
   return render(
@@ -246,6 +246,91 @@ describe('Signup', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
       await waitFor(() => expect(screen.getByRole('checkbox')).toHaveAttribute('aria-invalid', 'true'));
       expect(screen.getByRole('checkbox')).toHaveAccessibleDescription(/reload it first/);
+    });
+
+    // M17c Task 3 (Task 1 concern 9): the wiring around a database-held version.
+    it('links the box to the version\'s public page, in a new tab so the form is kept', async () => {
+      stubApi(published);
+      await setLocale('en');
+      renderSignup();
+      const link = await screen.findByRole('link', { name: 'Read the Terms' });
+      expect(link).toHaveAttribute('href', '/terms/2027-01-01');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    });
+
+    it('keeps submit disabled until the version read settles, so a form is never sent without its box', async () => {
+      const meta = deferred<Reply>();
+      stubApi({ '/legal/terms/current/meta': () => meta.promise });
+      await setLocale('en');
+      renderSignup();
+      const submit = screen.getByRole('button', { name: 'Create account' });
+      expect(submit).toBeDisabled();
+      meta.resolve(reply(200, { current: version }));
+      await screen.findByRole('checkbox');
+      expect(submit).toBeEnabled();
+    });
+
+    it('a version read that never answers stops holding submit after TERMS_READ_WAIT_MS', async () => {
+      await setLocale('en');
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        stubApi({ '/legal/terms/current/meta': () => new Promise<Reply>(() => undefined) });
+        renderSignup();
+        const submit = screen.getByRole('button', { name: 'Create account' });
+        await act(async () => { vi.advanceTimersByTime(TERMS_READ_WAIT_MS - 1); });
+        expect(submit).toBeDisabled();
+        await act(async () => { vi.advanceTimersByTime(1); });
+        expect(submit).toBeEnabled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a failed version read still settles: submit is enabled and the server answers for itself', async () => {
+      stubApi({ '/legal/terms/current/meta': reply(500, { code: 'INTERNAL' }) });
+      await setLocale('en');
+      renderSignup();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled());
+    });
+
+    it('on TERMS_NOT_ACCEPTED with no box shown (the read failed, or a version was published since), asks again past the cache and shows the box', async () => {
+      let metaCalls = 0;
+      let signups = 0;
+      const api = stubApi({
+        '/legal/terms/current/meta': () => (++metaCalls === 1 ? reply(500, { code: 'INTERNAL' }) : reply(200, { current: version })),
+        '/auth/signup': () => (++signups === 1 ? reply(422, { code: 'TERMS_NOT_ACCEPTED' }) : created),
+      });
+      await setLocale('en');
+      renderSignup();
+      await fillValid();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled());
+      await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+      const box = await screen.findByRole('checkbox', { name: /Terms of Service \(2027-01-01\)/ });
+      expect(box).not.toBeChecked();
+      expect(box).toHaveAttribute('aria-invalid', 'true');
+      expect(callsTo(api, '/legal/terms/current/meta')[1]![1]).toMatchObject({ cache: 'reload' });
+      await userEvent.click(box);
+      await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+      await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(2));
+      expect(bodyOf(callsTo(api, '/auth/signup')[1])).toMatchObject({ acceptTerms: true, termsVersion: '2027-01-01' });
+    });
+
+    it('on TERMS_NOT_ACCEPTED because a newer version was published, the box names it and is unticked again', async () => {
+      let metaCalls = 0;
+      stubApi({
+        '/legal/terms/current/meta': () => reply(200, { current: ++metaCalls === 1 ? version : { ...version, version: '2027-01-02' } }),
+        '/auth/signup': reply(422, { code: 'TERMS_NOT_ACCEPTED' }),
+      });
+      await setLocale('en');
+      renderSignup();
+      await fillValid();
+      await userEvent.click(await screen.findByRole('checkbox', { name: /2027-01-01/ }));
+      await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+      const box = await screen.findByRole('checkbox', { name: /Terms of Service \(2027-01-02\)/ });
+      expect(box).not.toBeChecked();
+      expect(box).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('link', { name: 'Read the Terms' })).toHaveAttribute('href', '/terms/2027-01-02');
     });
   });
 });

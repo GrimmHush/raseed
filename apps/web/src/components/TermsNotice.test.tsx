@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeSubscription } from '@raseed/shared';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
-import { LegalStatusProvider } from './shell/LegalStatus';
+import { LegalStatusProvider, resetBannerSeenForTests } from './shell/LegalStatus';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { referenceData } from '../test/offlineFixtures';
@@ -38,6 +38,7 @@ function open(role: string, body: unknown, extra: Record<string, unknown> = {}, 
 describe('TermsNotice (M17c T5, T7)', () => {
   beforeEach(async () => {
     localStorage.clear();
+    resetBannerSeenForTests();
     await initI18n();
     await setLocale('en');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
@@ -50,7 +51,7 @@ describe('TermsNotice (M17c T5, T7)', () => {
     await new Promise((r) => setTimeout(r, 50));
   }
 
-  it('renders nothing with no scheduled cancel, dormant or with a version published (no dialog any more, T5)', async () => {
+  it('no scheduled-cancel banner with no scheduled cancel, dormant or with a version published (no dialog any more, T5)', async () => {
     for (const body of [DORMANT, status({ cancelsAt: null })]) {
       const api = open('MANAGEMENT', body);
       await settled(api);
@@ -143,4 +144,132 @@ describe('TermsNotice (M17c T5, T7)', () => {
     open('MANAGEMENT', status(), {}, '/', scheduled);
     expect(await screen.findByTestId('terms-banner')).toBeInTheDocument();
   });
+});
+
+/** M17c Task 3 (T3, C6): the banner for a new Terms version, managers only, from bannerFrom to bannerUntil. */
+describe('the terms-change banner (M17c T3, C6)', () => {
+  const COPY = "Our terms are changing on 2027-02-01. See what's changed. If you don't agree, you can cancel before 2027-02-01.";
+  beforeEach(async () => {
+    localStorage.clear();
+    resetBannerSeenForTests();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-16T09:00:00Z') });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it('a manager inside the window sees the T3 copy, a link to the version, a dismiss button; the impression is posted once', async () => {
+    const api = open('MANAGEMENT', status({ cancelsAt: null }));
+    const banner = await screen.findByTestId('terms-change-banner');
+    expect(banner).toHaveTextContent(COPY);
+    expect(screen.getByRole('link', { name: "See what's changed" })).toHaveAttribute('href', '/terms/2027-02-01');
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(api, '/legal/banner-seen')).toHaveLength(1));
+    expect(callsTo(api, '/legal/banner-seen')[0]![1]).toMatchObject({ method: 'POST' });
+    expect(screen.queryByTestId('terms-banner')).toBeNull();
+  });
+
+  it('reads in Arabic with Western digits', async () => {
+    await setLocale('ar');
+    open('MANAGEMENT', status({ cancelsAt: null }));
+    const banner = await screen.findByTestId('terms-change-banner');
+    expect(banner).toHaveTextContent('ستتغير شروطنا في 2027-02-01. اطّلع على ما تغيّر. إذا لم توافق، يمكنك إلغاء اشتراكك قبل 2027-02-01.');
+    expect(banner.textContent).not.toMatch(/[٠-٩]/);
+    expect(screen.getByRole('button', { name: 'إخفاء' })).toBeInTheDocument();
+    await setLocale('en');
+  });
+
+  it('the impression is posted once per page load, not on each route the shell remounts on', async () => {
+    const api = stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'), '/me': meReply(sub()),
+      '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
+      '/legal/status': reply(200, status({ cancelsAt: null })),
+    });
+    render(
+      <AuthProvider><OfflineProvider><SubscriptionProvider><LegalStatusProvider>
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<><TermsNotice /><Link to="/b">to b</Link></>} />
+            {/* A different wrapper, so TermsNotice really remounts on each change of route (as the shell does). */}
+            <Route path="/b" element={<section><TermsNotice /><Link to="/">to a</Link></section>} />
+          </Routes>
+        </MemoryRouter>
+      </LegalStatusProvider></SubscriptionProvider></OfflineProvider></AuthProvider>,
+    );
+    await screen.findByTestId('terms-change-banner');
+    await userEvent.click(screen.getByRole('link', { name: 'to b' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'to a' }));
+    await screen.findByRole('link', { name: 'to b' });
+    expect(screen.getByTestId('terms-change-banner')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(callsTo(api, '/legal/banner-seen')).toHaveLength(1);
+  });
+
+  it('dismiss hides it at once and posts the dismissal; the cancel banner stays', async () => {
+    const api = open('MANAGEMENT', status());
+    await screen.findByTestId('terms-change-banner');
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+    expect(screen.getByTestId('terms-banner')).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(api, '/legal/banner-dismiss')).toHaveLength(1));
+    expect(callsTo(api, '/legal/banner-dismiss')[0]![1]).toMatchObject({ method: 'POST' });
+  });
+
+  it('a failed dismissal post still hides it for this page load', async () => {
+    open('MANAGEMENT', status({ cancelsAt: null }), { '/legal/banner-dismiss': reply(500, { code: 'INTERNAL' }) });
+    await screen.findByTestId('terms-change-banner');
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+  });
+
+  it.each([
+    ['dismissed already (on any device)', status({ cancelsAt: null, dismissed: true })],
+    ['dormant', DORMANT],
+    ['before bannerFrom', status({ cancelsAt: null, bannerFrom: '2026-12-16T09:00:00.001Z' })],
+    ['at bannerUntil', status({ cancelsAt: null, bannerUntil: '2026-12-16T09:00:00.000Z' })],
+  ])('shows nothing and posts nothing when %s', async (_name, body) => {
+    const api = open('MANAGEMENT', body);
+    await waitFor(() => expect(callsTo(api, '/legal/status').length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+    expect(callsTo(api, '/legal/banner-seen')).toHaveLength(0);
+  });
+
+  it('positive control for the window: one millisecond inside bannerUntil it shows', async () => {
+    open('MANAGEMENT', status({ cancelsAt: null, bannerUntil: '2026-12-16T09:00:00.001Z' }));
+    expect(await screen.findByTestId('terms-change-banner')).toBeInTheDocument();
+  });
+
+  it('with a scheduled cancel too, both show, the scheduled-cancel banner first', async () => {
+    open('MANAGEMENT', status());
+    const change = await screen.findByTestId('terms-change-banner');
+    const cancel = screen.getByTestId('terms-banner');
+    expect(cancel.compareDocumentPosition(change) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('a STOREKEEPER sees nothing and posts nothing', async () => {
+    const api = open('STOREKEEPER', status({ cancelsAt: null }));
+    await waitFor(() => expect(callsTo(api, '/sync/reference').length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+    expect(callsTo(api, '/legal/banner-seen')).toHaveLength(0);
+  });
+
+  it('a CANCELLED company sees nothing, also while /me is still loading (T7b), and posts nothing', async () => {
+    const me = deferred<Reply>();
+    const api = open('MANAGEMENT', status({ cancelsAt: null }), { '/me': () => me.promise }, '/', CANCELLED);
+    await settled(api);
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+    me.resolve(meReply(CANCELLED));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+    expect(callsTo(api, '/legal/banner-seen')).toHaveLength(0);
+  });
+
+  async function settled(api: ReturnType<typeof open>) {
+    await waitFor(() => expect(callsTo(api, '/legal/status').length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+  }
 });

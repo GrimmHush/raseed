@@ -2,5 +2,22 @@
   "banner": {
     "leaving": "Your subscription ends on {{date}}. If you renew, the terms in effect at that time will apply.",
     "billing": "Go to billing"
+  },
+  "termsBanner": {
+    "message": "Our terms are changing on {{date}}. {{link}}. If you don't agree, you can cancel before {{date}}.",
+    "seeChanges": "See what's changed",
+    "dismiss": "Dismiss"
+  },
+  "terms": {
+    "title": "Terms of Service",
+    "version": "Version {{version}}",
+    "inEffectFrom": "In effect from {{date}}",
+    "takesEffectOn": "Takes effect on {{date}}",
+    "summary": "What's changed",
+    "versions": "All versions",
+    "listEffective": "effective {{date}}",
+    "none": "No terms have been published yet.",
+    "notFound": "There is no version {{version}} of the terms.",
+    "error": "The terms could not be loaded."
   }
 }

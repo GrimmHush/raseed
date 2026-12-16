@@ -8,3 +8,8 @@ export async function legalStatusQuery(authedFetch: AuthedFetch): Promise<LegalS
   const parsed = legalStatusSchema.safeParse(await authedFetch<unknown>('/legal/status'));
   return parsed.success ? parsed.data : null;
 }
+
+/** M17c Task 3 (T3, C6): the terms banner was shown (`seen`) or dismissed (`dismiss`); the server takes the current version. */
+export async function postTermsBanner(authedFetch: AuthedFetch, kind: 'seen' | 'dismiss'): Promise<void> {
+  await authedFetch<void>(`/legal/banner-${kind}`, { method: 'POST' });
+}

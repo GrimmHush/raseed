@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { ERROR_CODES, termsCurrentMetaSchema, termsCurrentSchema, termsVersionSchema } from '@raseed/shared';
+import { ERROR_CODES, termsCurrentMetaSchema, termsCurrentSchema, termsVersionListSchema, termsVersionSchema } from '@raseed/shared';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 
 /**
@@ -73,5 +73,23 @@ describe('GET /legal/terms (M17c T2, C3)', () => {
     // The full routes stay as they were: never cached (M13).
     const full = await request(ctx.app.getHttpServer()).get('/legal/terms/current').expect(200);
     expect(full.headers['cache-control']).toBe('no-store');
+  });
+
+  // M17c Task 3: the version list for the public /terms page: every version's label and dates, newest first, no texts.
+  it('GET /legal/terms lists every version newest first, labels and dates only, without a session; empty while dormant', async () => {
+    const dormant = await request(ctx.app.getHttpServer()).get('/legal/terms').expect(200);
+    expect(dormant.body).toEqual({ versions: [] });
+    await publish('2027-01-01', at('2027-01-01T09:00:00.000Z'), at('2027-01-01T09:00:00.000Z'));
+    await publish('2027-01-01.1', at('2027-01-01T10:00:00.000Z'), at('2027-02-01T10:00:00.000Z'), true);
+    await publish('2027-01-02', at('2027-01-02T10:00:00.000Z'), at('2027-02-02T10:00:00.000Z'));
+    const res = await request(ctx.app.getHttpServer()).get('/legal/terms').expect(200);
+    expect(res.body).toEqual({
+      versions: [
+        { version: '2027-01-02', publishedAt: '2027-01-02T10:00:00.000Z', effectiveAt: '2027-02-02T10:00:00.000Z', isMaterial: false },
+        { version: '2027-01-01.1', publishedAt: '2027-01-01T10:00:00.000Z', effectiveAt: '2027-02-01T10:00:00.000Z', isMaterial: true },
+        { version: '2027-01-01', publishedAt: '2027-01-01T09:00:00.000Z', effectiveAt: '2027-01-01T09:00:00.000Z', isMaterial: false },
+      ],
+    });
+    expect(termsVersionListSchema.parse(res.body)).toEqual(res.body);
   });
 });
