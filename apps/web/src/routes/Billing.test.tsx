@@ -353,7 +353,7 @@ describe('Billing', () => {
       await u.click(button);
       await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
       expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
-      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30; full access until then.');
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30; full access until then');
       expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Undo cancellation' })).toBeEnabled();
     });
@@ -404,7 +404,7 @@ describe('Billing', () => {
     it('Arabic: the scheduled line and the Undo button', async () => {
       await setLocale('ar');
       open(PRO_ACTIVE, {}, SCHEDULED);
-      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('يُلغى الاشتراك في 2026-12-30، ويبقى لك الوصول الكامل حتى ذلك الحين.');
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('يُلغى الاشتراك في 2026-12-30، ويبقى لك الوصول الكامل حتى ذلك الحين');
       expect(screen.getByRole('button', { name: 'التراجع عن الإلغاء' })).toBeInTheDocument();
     });
   });

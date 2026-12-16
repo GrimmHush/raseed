@@ -169,7 +169,7 @@
     "warningNow": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it.",
     "confirmLabel": "Type “{{name}}” to confirm",
     "button": "Cancel subscription",
-    "scheduled": "Cancels on {{date}}; full access until then.",
+    "scheduled": "Cancels on {{date}}; full access until then",
     "undo": "Undo cancellation"
   },
   "unavailable": {
