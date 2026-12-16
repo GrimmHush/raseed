@@ -87,6 +87,38 @@ describe('POST /webhooks/resend (M17c C4)', () => {
     expect(await row(send.id)).toMatchObject({ deliveryStatus: 'complained', deliveryAt: new Date('2027-03-01T09:00:00.000Z') });
   });
 
+  it('concurrent events (review I1): a sent that read the row before a complaint committed cannot overwrite it', async () => {
+    const send = await seedSend('race', 'm-race');
+    // Forced contention: hold the row's lock, let the `sent` event start and block on it, then commit a complaint under
+    // that lock. The `sent` event's rank check must see the complaint (it ranks lower, so it is stale).
+    let pending: Promise<request.Response> | null = null;
+    await ctx.owner.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM terms_email_sends WHERE id = ${send.id}::uuid FOR UPDATE`;
+        pending = post(event('email.sent', 'm-race', '2027-03-01T08:00:01.000Z')).expect(200).then((r) => r);
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          const [w] = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+            SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          if (Number(w!.n) > 0) break;
+          if (Date.now() > deadline) throw new Error('the webhook never waited on the row lock');
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        await tx.$executeRaw`UPDATE terms_email_sends SET "deliveryStatus" = 'complained', "deliveryAt" = '2027-03-01T09:00:00Z' WHERE id = ${send.id}::uuid`;
+      },
+      { timeout: 20_000 },
+    );
+    await pending!;
+    expect(await row(send.id)).toMatchObject({ deliveryStatus: 'complained', deliveryAt: new Date('2027-03-01T09:00:00.000Z') });
+  });
+
+  it('concurrent events: many at once leave the highest-ranked one', async () => {
+    const send = await seedSend('many', 'm-many');
+    const types = ['sent', 'delivery_delayed', 'delivered', 'bounced', 'complained', 'sent', 'delivered', 'delivery_delayed'];
+    await Promise.all(types.map((t, i) => post(event(`email.${t}`, 'm-many', `2027-03-01T08:00:0${i}.000Z`)).expect(200)));
+    expect(await row(send.id)).toMatchObject({ deliveryStatus: 'complained', deliveryAt: new Date('2027-03-01T08:00:04.000Z') });
+  });
+
   it('an event about any other email (no terms row) is answered 200 and changes nothing', async () => {
     const send = await seedSend('unknown', 'm-known');
     await post(event('email.delivered', 'm-not-a-terms-email', '2027-03-01T08:00:05.000Z')).expect(200);

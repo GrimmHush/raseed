@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { Clock } from '../common/clock';
 import { PlatformDirectoryService } from '../platform/platform-directory.service';
@@ -19,6 +20,12 @@ const RANK: Record<string, number> = {
   bounced: 4,
   complained: 5,
 };
+
+/** The stored status's rank, in SQL (the same table as RANK; an unknown or NULL status ranks 0). */
+const STORED_RANK = Prisma.sql`(CASE "deliveryStatus" ${Prisma.join(
+  Object.entries(RANK).map(([k, v]) => Prisma.sql`WHEN ${k} THEN ${v}`),
+  ' ',
+)} ELSE 0 END)`;
 
 const eventSchema = z.object({
   type: z.string().max(60),
@@ -62,13 +69,18 @@ export class ResendWebhookService {
     const companyId = await this.directory.findTermsEmailSendCompany(emailId);
     if (companyId === null) return 'unknown';
     const outcome = await this.prisma.runInTenant(systemTenantContext(companyId, requestId), async (db): Promise<ResendWebhookOutcome> => {
-      const row = await db.termsEmailSend.findFirst({ where: { providerMessageId: emailId }, select: { id: true, deliveryStatus: true, deliveryAt: true } });
-      if (!row) return 'unknown';
-      const current = row.deliveryStatus === null ? 0 : (RANK[row.deliveryStatus] ?? 0);
-      const newer = row.deliveryAt === null || at.getTime() >= row.deliveryAt.getTime();
-      if (rank < current || (rank === current && !newer)) return 'stale';
-      await db.termsEmailSend.updateMany({ where: { id: row.id }, data: { deliveryStatus: status, deliveryAt: at } });
-      return 'updated';
+      // Review I1: the rank rule is in the UPDATE's WHERE, so it is checked against the row as it stands when the update
+      // takes the row lock. Two events for one email at once serialise on that lock and the second re-checks the rule
+      // against the first's write (READ COMMITTED re-evaluates WHERE on the updated row): a late `sent` committed
+      // after `complained` cannot overwrite it.
+      const updated = await db.$executeRaw`
+        UPDATE "terms_email_sends" SET "deliveryStatus" = ${status}, "deliveryAt" = ${at}::timestamptz
+        WHERE "providerMessageId" = ${emailId}
+          AND (${STORED_RANK} < ${rank}
+            OR (${STORED_RANK} = ${rank} AND ("deliveryAt" IS NULL OR "deliveryAt" <= ${at}::timestamptz)))`;
+      if (updated > 0) return 'updated';
+      const row = await db.termsEmailSend.findFirst({ where: { providerMessageId: emailId }, select: { id: true } });
+      return row ? 'stale' : 'unknown';
     });
     if (outcome === 'updated') this.logger.log(`terms email delivery company=${companyId} status=${status}`);
     return outcome;
