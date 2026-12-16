@@ -9,9 +9,9 @@ wording. Since then (D-147) the clauses marked "draft from `docs/legal/legal-ans
 are the owner's adopted working position, taken from legal research that is not a lawyer's opinion: no lawyer has
 reviewed them. Where a clause still has no draft, the section says **[counsel]**. Where a business fact is the owner's to give, it says **[owner]**.
 
-**Not published.** Nothing here is served by the app. After counsel approves a text, it moves to a versioned file served
-at `/legal/terms/<version>`, and that version string goes into `LEGAL_VERSIONS.terms` in
-`packages/shared/src/legal.ts`, which switches on the signup checkbox (Ruling M16-g). No Arabic version is drafted
+**Not published.** Nothing here is served by the app. After counsel approves a text, it is published with the
+`legal:publish` command (`docs/runbooks/legal-publish.md`) as a versioned row served at `/terms/<version>`, which
+switches on the signup checkbox (Ruling M16-g, D-161). No Arabic version is drafted
 until the English text is approved (M16 O2).
 
 Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x" are in the header of
@@ -37,25 +37,20 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
 ## 2. Acceptance and versions
 
 - At signup the signup owner ticks an unticked box accepting the Terms and the Privacy Policy. Raseed records the
-  version of each and the time, on the signup owner's account (`users.termsVersion`, `privacyVersion`,
-  `termsAcceptedAt`) and in the company's audit log (`TERMS_ACCEPTED`) (Ruling M16-g; `apps/api/src/auth/auth.service.ts`).
-  This is switched off until counsel-approved text is published (`LEGAL_VERSIONS` is `null`).
-- Companies that signed up before the switch have no record. **[owner]**: how they are asked to accept.
-- A flow to ask existing customers to accept a new version is built and switched off while `LEGAL_VERSIONS` is `null`
-  (D-151, D-152). When a version is published with a notice date and an effective date, every active manager gets an
-  email and an in-app banner from the notice date; a manager accepts with an authority tick and their typed capacity
-  ("Director"), recorded on their account and in the audit log. For a material change, after the effective date (for
-  the company, the start of its next paid period on or after that date, either interval; M17b O3) managers see a blocking accept-or-cancel dialog (not while a cancellation
-  is scheduled); other users keep working. A minor change needs no action: managers see the same notice and may accept it, and continued use after the
-  effective date counts as acceptance. The owner marks each version material or not.
-- Changes to the terms (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): material changes need
-  at least 30 days' notice by email and in the app, with click-through acceptance by an account admin, who confirms
-  authority to accept for the company; Raseed records who accepted and in what capacity. A customer that objects can
-  cancel (M17b O1): on a monthly plan the subscription ends at the end of the month paid for, with no refund; on an
-  annual plan the whole months not yet started are refunded (a month counts as used once it has started: used for one
-  and a half months, ten months come back), and access ends at the end of the last started month. Minor changes:
-  notice plus continued use. A subscription runs on the terms it was paid under: a material change applies from the
-  company's next paid period (M17b O3). The Privacy Policy is a notice: changes are notified, not accepted.
+  version, the user, the company, the time and the IP address in `terms_acceptances` (method `SIGNUP`; M17c T1,
+  D-161). This is switched off until counsel-approved text is published with `legal:publish` (no published version
+  means no checkbox).
+- **Changes to the terms (M17c, D-161; owner answers T1 to T8; counsel to refine).** A material change takes effect
+  at least 30 days after it is published. On publishing, every manager of an active, trialling or grace company gets
+  an email in their language, and managers see a banner from publication until 14 days after the effective date. Each
+  version stays readable at `/terms/<version>`. There is no accept or reject step: continued use after the effective
+  date is acceptance, and Raseed records it (`terms_acceptances`, method `CONTINUED_USE`, at each user's first request
+  on or after that date). A customer that does not agree can cancel before the effective date: on a monthly plan the
+  subscription ends at the end of the month paid for, with no refund; on an annual plan the whole months not yet
+  started are refunded (a month counts as used once it has started: used for one and a half months, ten months come
+  back). A non-price change applies to every company on the effective date; a price change applies from each company's
+  first renewal on or after its date (the 30-day price notice). The Privacy Policy is a notice: changes are
+  notified, not accepted.
 
 ## 3. The service
 

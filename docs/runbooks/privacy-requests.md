@@ -70,7 +70,8 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
 - It finds the user in whichever company holds the address or id, and, if the same address is a platform admin, that
   admin too. What it holds (an allowlist, `scripts/privacy-user-export.ts`): the user's account fields (no password
   hash, session version or device token; with the Terms and Privacy versions accepted and when, `termsVersion`,
-  `termsAcceptedAt` and `privacyVersion`, which stay empty until acceptance is switched on, D-134), whether two-step sign-in is on (no secret), the times of reset and
+  `termsAcceptedAt` and `privacyVersion`, written at signup only while a version is published, D-134), their terms acceptances
+  (version, method, time and the IP kept as proof), their terms-banner state and the terms emails sent to them (D-161), whether two-step sign-in is on (no secret), the times of reset and
   verification links (no link), the audit rows they made or that are about them (with IP and device, except on a row another
   user made; the old and new values only on the rows about them), their offline commands, and the ids and dates of the movements, transfers, edit
   requests, imports, asset assignments and payments they recorded.
@@ -127,6 +128,8 @@ What `--execute` does, in one transaction (`scripts/privacy-anonymise-user.ts`):
   last sign-in details, the active device and the email-verified date are cleared; the user is deactivated (the seat
   is freed); two-step sign-in is removed; the password is replaced by one nobody knows; every session ends;
 - the user's authenticator row, password-reset links and email-verification links are deleted;
+- **the IP address on their terms acceptances** (`terms_acceptances.ip`, M17c C5, D-161) is set to NULL; the acceptance rows
+  stay as the proof of which version was accepted, when and how (the dry run counts the IPs);
 - **the free text the person wrote** (owner ruling O4, D-147; M17) is cleared, found by who wrote each column (one row
   can hold two people's text):
   - set to empty (NULL): a movement's return note, a transfer's note (the dispatcher's) and cancel reason (the

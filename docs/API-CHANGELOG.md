@@ -17,7 +17,7 @@ ignored.
 **Two answers are parsed strictly by the web**, so a new key in them is a breaking change for an installed client
 (bump `CLIENT_LEVEL`, or loosen the schema in one release and add the key in a later one):
 - `GET /public/plans`: each plan through `billingPlanSchema` (`apps/web/src/api/publicPlans.ts`);
-- `GET /legal/status` and the terms-acceptance answer: `legalStatusSchema` (`apps/web/src/api/legal.ts`).
+- `GET /legal/status`: `legalStatusSchema` (`apps/web/src/api/legal.ts`).
 
 The sync answer is parsed with `syncResponseSchema`, which is not strict.
 
@@ -39,10 +39,10 @@ Additive only; `CLIENT_LEVEL` stays 2.
   cancel while `now < cancelsAt`; otherwise `BILLING_ACTION_UNAVAILABLE { reason: 'CANCEL_NOT_SCHEDULED' }`. Once
   `cancelsAt` has passed, the company is CANCELLED and the read-only gate answers 403 `SUBSCRIPTION_READ_ONLY` first
   (D-148).
-- `GET /legal/status` (any tenant role): `legalStatusSchema` `{ current, accepted, noticeFrom, effectiveFrom,
+- `GET /legal/status` (any tenant role; **reshaped in M17c, see below**): `legalStatusSchema` `{ current, accepted, noticeFrom, effectiveFrom,
   mustAccept, material }` (`packages/shared/src/legal.ts`). While no version is published (`LEGAL_VERSIONS` is null, as
   shipped), nothing is due (D-151).
-- `POST /company/terms-acceptance` (MANAGEMENT, allowed while read-only, 200 with the new status): body
+- `POST /company/terms-acceptance` (**removed in M17c, see below**; MANAGEMENT, allowed while read-only, 200 with the new status): body
   `termsAcceptanceSchema` (the versions, `authority: true`, `capacity` 2 to 80 characters). 409 `TERMS_NOT_PUBLISHED`
   while nothing is published; 422 `TERMS_NOT_ACCEPTED` for a stale version (D-151).
 
@@ -75,10 +75,10 @@ Additive only; `CLIENT_LEVEL` stays 2.
 - `GET /users` rows: `deIdentified` (boolean; optional in `userSchema`, which the create and change answers share).
 - Import job (`ImportJobDto`): `planned { create, update, skip }`; absent from the list item.
 
-**New error codes**: `TERMS_NOT_PUBLISHED` (409), `USER_DE_IDENTIFIED` (409).
+**New error codes**: `TERMS_NOT_PUBLISHED` (409; removed again in M17c), `USER_DE_IDENTIFIED` (409).
 
 **Job route:** `POST /jobs/:job` accepts the new job name `terms-notice` (`JOB_NAMES`; called by the cron after
-`billing-sweep`; sends nothing while `LEGAL_VERSIONS` is null).
+`billing-sweep`; sends nothing while no terms version is published; M17c).
 
 **Audit actions** (read in the audit log, not a route contract): `SUBSCRIPTION_CANCEL_UNDONE`.
 
@@ -91,8 +91,8 @@ no released web build parses `/legal/status` yet (it arrives with M17). If M17 i
   period boundary at or after `max(termsEffectiveFrom, the end of what the company paid for before the notice)`, for
   both intervals (before: monthly companies took `termsEffectiveFrom` itself, annual ones the first boundary at or
   after it). A minor change still gives `termsEffectiveFrom`. This change of meaning alone keeps the shape; the new
-  `cancelsAt` key (last item) does not. A refund recorded by `billing:refund-unused` cuts the covered end.
-- **No new route for refunds.** The refund is a CLI, `billing:refund-unused` (`apps/api/scripts/billing-refund-unused.ts`,
+  `cancelsAt` key (last item) does not. A refund recorded by `billing:refund-unused` (now `billing:refund`, M17c) cuts the covered end.
+- **No new route for refunds.** The refund is a CLI, `billing:refund-unused` (renamed `billing:refund` in M17c; it was `apps/api/scripts/billing-refund-unused.ts`,
   `pnpm --filter @raseed/api billing:refund-unused`; flags `--company`, `--reason`, `--execute`, `--expect-kes`,
   `--paystack-ref`; D-159). It shows through existing routes: `periodEndsAt` and `cancelsAt` in the billing summary
   move to the cutoff, and open invoices are voided with reason `REFUNDED`.
@@ -103,6 +103,68 @@ no released web build parses `/legal/status` yet (it arrives with M17). If M17 i
   scheduled and not yet effective, otherwise null. The web parses this answer strictly, so this is safe only because
   M17 and M17b ship in the same release, with the web and the API deployed together (see the condition above).
 
+### M17c (branch `m17b-owner-rulings`, owner answers of 2026-12-16; D-161, D-162)
+
+`CLIENT_LEVEL` stays 2 on the same condition as M17b: M17, M17b and M17c ship in one release, with the web and the API
+deployed together. `GET /legal/status` is parsed strictly by the web and is reshaped, and a route the M17 web calls is
+removed, so an M17 or M17b web build against this API (or the reverse) breaks the terms banner. If M17 or M17b is
+released alone first, bump `CLIENT_LEVEL` or loosen `legalStatusSchema` first.
+
+**Removed**
+- `POST /company/terms-acceptance` and the error code `TERMS_NOT_PUBLISHED` (409). Terms are accepted by continued
+  use; nothing is asked or gated (D-161). `TERMS_NOT_ACCEPTED` stays, for signup without the checkbox. Error codes
+  are append-only, but nothing can answer `TERMS_NOT_PUBLISHED` now; it is gone from the shared map and `errors.json`.
+- The old `LegalStatus` keys `accepted`, `noticeFrom`, `effectiveFrom`, `mustAccept`, `material`.
+
+**Reshaped**
+- `GET /legal/status` (any tenant role): `{ current, effectiveAt, bannerFrom, bannerUntil, dismissed, cancelsAt }`
+  (`legalStatusSchema`, strict). `current` is the latest published version's label, or null while none is (dormant,
+  and then the four terms fields are null and `dismissed` is false). The window is `publishedAt` to `effectiveAt` +
+  14 days; `dismissed` is the caller's own dismissal of `current`; `cancelsAt` is answered while dormant too.
+
+**New routes**
+- `GET /legal/terms` (public): `{ versions: [{ version, publishedAt, effectiveAt, isMaterial }] }`, newest first, no
+  texts; `{ versions: [] }` while dormant.
+- `GET /legal/terms/current` (public): `{ current: TermsVersion | null }`, with the summaries and bodies in both
+  languages.
+- `GET /legal/terms/current/meta` (public, `Cache-Control: public, max-age=60`): `{ current: { version, publishedAt,
+  effectiveAt, isMaterial } | null }`, all the signup form needs.
+- `GET /legal/terms/:version` (public): one version, or 404 `NOT_FOUND` for an unknown or malformed label.
+- `POST /legal/banner-seen` and `POST /legal/banner-dismiss` (MANAGEMENT, no body, 204, allowed while read-only): the
+  server takes the latest version; a no-op outside the banner window. Seen counts an impression; dismiss keeps the
+  first dismissal.
+- `POST /webhooks/resend` (public, never throttled; Svix signature; 404 while `RESEND_WEBHOOK_SECRET` is unset; 401
+  `WEBHOOK_SIGNATURE_INVALID` on a bad signature): sets a terms email's delivery status by Resend's `email_id`; any
+  other event or unknown id is 200 and dropped.
+
+**Changed behaviour of existing routes**
+- Every authenticated tenant request may write one `terms_acceptances` row (method `CONTINUED_USE`) at a user's first
+  request on or after a version's `effectiveAt`. It never changes a response.
+- `POST /auth/signup` with `acceptTerms` and the version: the checkbox is required only while a version is published,
+  and the version is the latest published one. A stale version or a missing tick is 422 `TERMS_NOT_ACCEPTED`.
+
+**New keys in answers**
+- `tenant:delete billing-export`: `refunds` (every `payment_refunds` column); the format stays
+  `raseed-billing-export/1`.
+- `GET /platform/companies/:id`: each `payments[]` row gains `refundedKes` (strict schema; 0 when none).
+
+**Operator CLIs (not routes)**
+- `legal:publish` (`apps/api/scripts/legal-publish.ts`; `docs/runbooks/legal-publish.md`): `--version --effective-at
+  now|YYYY-MM-DD|instant --material --summary-en --summary-ar --body-en-file --body-ar-file [--by] [--execute]`.
+- `billing:refund` (replaces `billing:refund-unused`; `docs/runbooks/refunds.md`): `--company [--payment] --reason
+  [--amount-kes --note] [--override-note] [--end-access now|period-end|none] [--execute --expect-kes
+  --paystack-ref --by]`. Reasons are `TERMS_CHANGE` (was `TERMS_OBJECTION`), `FORGOT_TO_CANCEL`, `WRONG_PLAN`,
+  `NOT_AS_PROMISED`.
+- `privacy:anonymise-user` also clears `terms_acceptances.ip`; `privacy:user-export` also carries `termsAcceptances`,
+  `termsBannerStates` and `termsEmailSends`.
+
+**Job route:** `POST /jobs/terms-notice` now sends per manager from `publishedAt` until `effectiveAt` and logs each
+send; it is idle while no version is published.
+
+**Config:** `RESEND_WEBHOOK_SECRET` (optional).
+
+**Audit actions:** `TERMS_VERSION_PUBLISHED` (platform audit, null admin id, `via: 'cli'`).
+
 ### M16 (merged as PR #33, not released)
 
 Additive only.
@@ -111,7 +173,7 @@ Additive only.
 - `PATCH /users/:id` takes optional `email` and `phone`: MANAGEMENT corrects another user's contact (D-136). Collisions
   and throwaway domains are the existing `EMAIL_TAKEN`, `PHONE_TAKEN` and `DISPOSABLE_EMAIL`.
 - Platform payment rows gain `resolvedAt` and `resolvedNote` (both null until resolved).
-- Signup accepts `acceptTerms` and the two legal versions. While `LEGAL_VERSIONS` is null they are ignored; once set,
+- Signup accepts `acceptTerms` and the two legal versions. While no terms version is published (M17c; was `LEGAL_VERSIONS`) they are ignored; once one is,
   a missing or stale acceptance is 422 `TERMS_NOT_ACCEPTED` (D-134).
 - New error codes: `PAYMENT_ALREADY_RESOLVED` (409), `TERMS_NOT_ACCEPTED` (422).
 

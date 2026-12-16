@@ -83,3 +83,24 @@ Always record the real reason.
      Look in the company's audit log for `PAYMENT_UNAPPLIED` after the refund, and refund any you find.
 5. **Tell the customer.** The amount and the refund reference; that the bank may take several working days; and when
    their access ends, if it does. They can pay again at any time to come back.
+
+## Cases to know (M17c rulings, D-162)
+
+- **A customer asked to cancel before the terms' effective date, and you record it after.** `TERMS_CHANGE` is
+  refused: the app has no record of the earlier request. Use another reason with `--amount-kes` and `--note` saying
+  what you saw (their email and its date). Whether an operator may attest the cancel date with a flag is the owner's
+  call (not built).
+- **`--end-access now` ends access at the refund moment**, not at the end of the last started month: the rest of the
+  month in progress is lost to the customer. Use `period-end` to keep it.
+- **`TERMS_CHANGE` has no lower bound:** a cancel made at any time before `effectiveAt` counts, even before the
+  version was published.
+- **A prepaid year.** The default payment is the latest one (the prepaid year, refunded in full). The year in progress
+  is a second run with `--payment <id>` for that payment; it is a different payment, so it needs no override.
+- **An invoice paid by several payments.** The default is worked out from the invoice and then capped at the payment,
+  so it can be off: use a custom amount and a note.
+- **Add-on, upgrade and unapplied payments.** Name the payment with `--payment`; there is no default, so give
+  `--amount-kes` and `--note`.
+- **A second refund of one payment** (`--override-note`) nets the earlier refunds out of the default, so the same
+  months are never offered twice.
+- **The terms emails.** The objector's refund rule is stated in the terms-change email (`docs/runbooks/legal-publish.md`).
+  A retried PENDING terms email may duplicate an email; that is not a refund matter.
