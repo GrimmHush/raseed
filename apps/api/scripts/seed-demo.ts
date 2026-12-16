@@ -12,6 +12,8 @@ import { assertLocalSeedDatabase } from './seed-guard';
  * for the plan upgrade and an edit-window back-date, through ADMIN_DATABASE_URL. The local-database guard runs on
  * both before anything connects, then the API's /health must report that same database
  * (e2e/assert-test-database.ts), so a server started on another database is refused before the first write.
+ * Limit: that check compares the database NAME only, not the host, so an API on another host whose database is also
+ * called `raseed_test` would pass it. `seed:demo` cannot confirm where the API's database lives.
  */
 
 export const SEED_DEMO_KEYS = ['DATABASE_URL', 'ADMIN_DATABASE_URL'] as const;
@@ -54,6 +56,8 @@ async function loadDeps(): Promise<SeedDemoDeps> {
 }
 
 async function main(): Promise<void> {
+  // The guard first: loadDeps() imports the e2e helpers, which must not run (or load) for a refused database.
+  assertLocalSeedDatabase(process.env, SEED_DEMO_KEYS);
   const { database, companies } = await seedDemo(process.env, await loadDeps());
   const who = (role: string, c: { email: string; password: string }) => `  ${role.padEnd(15)} ${c.email} / ${c.password}\n`;
   process.stdout.write(`seed:demo: two demo companies in ${database} (local only):\n`);
