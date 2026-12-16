@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { DAY_MS, legalStatusSchema, type RoleValue } from '@raseed/shared';
 import { ContinuedUseService } from '../src/legal/continued-use.service';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
 
@@ -339,6 +340,21 @@ describe('terms status: GET /legal/status (M17c)', () => {
       ctx.clock.set(new Date(effectiveAt.getTime() + 14 * DAY_MS - 1));
       await seen(a.token).expect(204);
       expect(await states()).toHaveLength(1);
+    });
+
+    it('status, seen and dismiss read the version on the request\'s own connection, never a second one (final review I1)', async () => {
+      // The interceptor holds the request's transaction connection for the whole handler; a read through
+      // `prisma.raw` would ask the pool for a second one (the pool can then drain under load). Continued use reads
+      // `prisma.raw` on purpose, after the transaction: held out here so only the three handlers are watched.
+      jest.spyOn(ctx.app.get(ContinuedUseService) as unknown as { inEffect: () => Promise<string | null> }, 'inEffect').mockResolvedValue(null);
+      const raw = ctx.app.get(PrismaService).raw.termsVersion;
+      const second = (['findFirst', 'findMany', 'findUnique'] as const).map((op) => jest.spyOn(raw, op));
+      expect((await status(a.token).expect(200)).body).toMatchObject({ current: '2027-01-02', effectiveAt: effectiveAt.toISOString() });
+      await seen(a.token).expect(204);
+      await dismissed(a.token).expect(204);
+      // The handlers did find the version (the row is for it), through the request's client.
+      expect(await states()).toEqual([expect.objectContaining({ userId: a.userId, version: '2027-01-02', seenCount: 1, dismissedAt: new Date(base) })]);
+      for (const spy of second) expect(spy).not.toHaveBeenCalled();
     });
 
     it('a READ_ONLY company\'s manager may still record and dismiss (a personal UI state, D-049 exemption)', async () => {

@@ -180,6 +180,23 @@ describe('auth', () => {
           expect(await app.get(LegalVersionsProvider).current()).toMatchObject({ terms: version, privacy: version, material: false });
         });
 
+        it('signup reads the version\'s label and dates only, never its bodies (final review I1)', async () => {
+          const provider = app.get(LegalVersionsProvider);
+          const full = jest.spyOn(provider, 'latest');
+          const meta = jest.spyOn(provider, 'latestMeta');
+          try {
+            await request(app.getHttpServer())
+              .post('/auth/signup')
+              .send({ ...signup, acceptTerms: true, termsVersion: version, privacyVersion: version })
+              .expect(201);
+            expect(meta).toHaveBeenCalled();
+            expect(full).not.toHaveBeenCalled();
+          } finally {
+            full.mockRestore();
+            meta.mockRestore();
+          }
+        });
+
         it('refuses a signup without acceptance or with an old version: 422 TERMS_NOT_ACCEPTED, nothing written', async () => {
           for (const body of [
             signup,

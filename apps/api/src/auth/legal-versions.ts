@@ -20,7 +20,9 @@ const COLUMNS = {
  *
  * "Current" is the latest version published (`ORDER BY version DESC`: plain string order is version order,
  * `TERMS_VERSION_PATTERN`). Every reader uses that one rule: signup's checkbox and its check, `GET /legal/terms/current`,
- * `GET /legal/status` and the terms-notice job. (Continued use reads the version in effect instead, `ContinuedUseService`.) A test controls it by publishing a row, or by `jest.spyOn(provider, 'current')`.
+ * `GET /legal/status` and the terms-notice job. (`GET /legal/status` and the banner POSTs apply it on the request's own
+ * transaction client instead, `LegalService.latestMeta`: this provider reads through `prisma.raw`, a second pool
+ * connection, which a handler holding the interceptor's connection must not take; final review I1.) (Continued use reads the version in effect instead, `ContinuedUseService`.) A test controls it by publishing a row, or by `jest.spyOn(provider, 'current')`.
  */
 @Injectable()
 export class LegalVersionsProvider {
@@ -67,10 +69,11 @@ export class LegalVersionsProvider {
   /**
    * The latest version in the M16 shape (`LegalVersions`), for the readers that still take it: signup's clickwrap check
    * (AuthService). `terms` and `privacy` are the version (one version covers both
-   * documents), `termsNoticeFrom` is `publishedAt` and `termsEffectiveFrom` is `effectiveAt`.
+   * documents), `termsNoticeFrom` is `publishedAt` and `termsEffectiveFrom` is `effectiveAt`. It reads the label and dates
+   * only (`latestMeta`), never the bodies (up to 1 MB each), which signup does not need (final review I1).
    */
   async current(): Promise<LegalVersions | null> {
-    const row = await this.latest();
+    const row = await this.latestMeta();
     return row === null ? null : toLegalVersions(row);
   }
 }
