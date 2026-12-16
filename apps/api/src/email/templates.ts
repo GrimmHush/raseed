@@ -486,8 +486,8 @@ export interface TermsChangeFacts {
 
 /**
  * M17 (O2, M17-l, M17-r, D-147): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the
- * daily cap. `effectiveOn` is the day it takes effect for this company (`termsEffectiveAt`: an ANNUAL company's material
- * change waits for its renewal). A material change asks a manager to accept it in the app and names the way out (legal
+ * daily cap. `effectiveOn` is the day it takes effect for this company (`termsEffectiveAt`: a material change waits for
+ * the company's next paid period not paid for before the notice, O3). A material change asks a manager to accept it in the app and names the way out (legal
  * answer 13: cancel, with the unused paid time refunded outside the app); a minor one is notice plus continued use. A
  * company whose cancel is scheduled is not asked to accept (fix round 1, M17-r: banner only).
  */

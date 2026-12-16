@@ -236,6 +236,35 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
     expect(fake.sent.find((m) => m.to === 'en@annual.test')!.text).toContain(`take effect for your company on ${dayInZone(renews, NAIROBI)}`);
   });
 
+  it('an ANNUAL year paid for before the notice runs on the old terms: the email names its end (O3, R1, as GET /legal/status)', async () => {
+    stub();
+    // Renewed early, before the notice: the year from at(40 days) to at(405 days) was paid on the old terms. Without
+    // that row the date would be at(40 days), the renewal inside it (the first boundary after termsEffectiveFrom).
+    const renewal = at(40 * DAY_MS);
+    const yearEnd = at(405 * DAY_MS);
+    const id = await company('covered', managers('covered'), {
+      interval: 'ANNUAL',
+      earlierPeriodStarts: [at(40 * DAY_MS - 365 * DAY_MS)],
+      periodStartsAt: renewal,
+      periodEndsAt: yearEnd,
+    });
+    const renewed = (rowAt: Date, start: Date, end: Date) =>
+      ctx.owner.auditLog.create({
+        data: {
+          companyId: id,
+          action: 'SUBSCRIPTION_RENEWED',
+          entity: 'Subscription',
+          at: rowAt,
+          after: { status: 'ACTIVE', planId: 'BASIC', interval: 'ANNUAL', periodStartsAt: start.toISOString(), periodEndsAt: end.toISOString(), invoiceId: 'not-an-invoice' },
+        },
+      });
+    await renewed(at(-DAY_MS), renewal, yearEnd);
+    // Written at the notice instant, so not before it: ignored (else the date would be its end, at(770 days)).
+    await renewed(T0, yearEnd, at(770 * DAY_MS));
+    await run();
+    expect(fake.sent.find((m) => m.to === 'en@covered.test')!.text).toContain(`take effect for your company on ${dayInZone(yearEnd, NAIROBI)}`);
+  });
+
   it('retries its own unsent notice reserved over an hour ago; the billing sweep never sends it', async () => {
     stub();
     const id = await company('retry', managers('retry'));

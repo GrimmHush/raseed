@@ -13,8 +13,9 @@ import { DAY_MS, cancelScheduled, resolveSubscription, type SubscriptionTimes } 
  * M17 (O2, M17-l, M17-r, D-147): a new version is also a terms change for the companies already signed up.
  * - `termsNoticeFrom`: from this instant the `terms-notice` job emails each company's managers, and the web shows
  *   managers a banner (`GET /legal/status`).
- * - `termsEffectiveFrom`: from this instant (for an ANNUAL company, a material change only from its next paid-period
- *   boundary, `termsEffectiveAt`) an unaccepted material version blocks managers with an accept-or-cancel dialog.
+ * - `termsEffectiveFrom`: from this instant (for a material change, only from the company's next paid period not paid
+ *   for before the notice, `termsEffectiveAt`) an unaccepted material version blocks managers with an accept-or-cancel
+ *   dialog.
  * - `material`: the owner's call per version. A material change needs a manager's click-through
  *   (`POST /company/terms-acceptance`) and at least TERMS_NOTICE_DAYS of notice; a minor one is notice plus continued
  *   use.
@@ -98,24 +99,32 @@ export type LegalSubscription = SubscriptionTimes & {
 };
 
 /**
- * M17-r (legal answer 13, D-147; fix round 1 ruling): when `versions` takes effect for one company. `termsEffectiveFrom`,
- * except that a material change reaches an ANNUAL company only at a renewal: the first paid-period boundary at or after
- * `termsEffectiveFrom`, from the stored starts (`earlierPeriodStarts`, `periodStartsAt`) and `periodEndsAt`. Using the
- * stored starts, not `max(termsEffectiveFrom, periodEndsAt)`, keeps an early renewal from moving the date: it pushes
- * `periodEndsAt` a year on but keeps the renewal's start (the old period end) among the starts. With no boundary at or
- * after it (no paid period reaches it), and for a minor change or a MONTHLY company, it is `termsEffectiveFrom`.
+ * M17b (O3, R1; reverses D-151's ruling 9): when `versions` takes effect for one company. A subscription runs on the
+ * terms it was paid under; a material change applies from the company's next paid period, for both intervals:
+ * - the threshold is `max(termsEffectiveFrom, coveredBeforeNotice)`; `coveredBeforeNotice` is the latest paid-period
+ *   end of the company's renewals paid before `termsNoticeFrom` (`coveredBeforeNotice` in the API), null with none;
+ * - the date is the first paid-period boundary at or after the threshold, from the stored starts
+ *   (`earlierPeriodStarts`, `periodStartsAt`) and `periodEndsAt`; with no boundary that late (no paid period reaches
+ *   it, or no subscription row), it is the threshold itself.
+ * Using the stored starts, not `periodEndsAt` alone, keeps a renewal paid early after the notice from moving the date
+ * a period on: it keeps the renewal's start (the old period end) among the starts.
+ * A minor change (notice plus continued use) takes effect at `termsEffectiveFrom`.
  */
 export function termsEffectiveAt(
   versions: LegalVersions,
-  sub: Pick<LegalSubscription, 'interval' | 'periodStartsAt' | 'earlierPeriodStarts' | 'periodEndsAt'> | null,
+  sub: Pick<LegalSubscription, 'periodStartsAt' | 'earlierPeriodStarts' | 'periodEndsAt'> | null,
+  coveredBeforeNotice: Date | null,
 ): Date {
   const effective = Date.parse(versions.termsEffectiveFrom);
-  if (!versions.material || sub?.interval !== 'ANNUAL') return new Date(effective);
-  const boundaries = [...sub.earlierPeriodStarts, ...(sub.periodStartsAt ? [sub.periodStartsAt] : []), ...(sub.periodEndsAt ? [sub.periodEndsAt] : [])]
-    .map((d) => d.getTime())
-    .filter((t) => t >= effective)
-    .sort((a, b) => a - b);
-  return new Date(boundaries[0] ?? effective);
+  if (!versions.material) return new Date(effective);
+  const threshold = Math.max(effective, coveredBeforeNotice?.getTime() ?? -Infinity);
+  const boundaries = sub
+    ? [...sub.earlierPeriodStarts, ...(sub.periodStartsAt ? [sub.periodStartsAt] : []), ...(sub.periodEndsAt ? [sub.periodEndsAt] : [])]
+        .map((d) => d.getTime())
+        .filter((t) => t >= threshold)
+        .sort((a, b) => a - b)
+    : [];
+  return new Date(boundaries[0] ?? threshold);
 }
 
 /**
@@ -123,7 +132,7 @@ export function termsEffectiveAt(
  * - `current`: the published versions, null while none are (as shipped);
  * - `accepted`: some user of the company (a deactivated one too) holds `termsVersion = current.terms` (M17-l);
  * - `noticeFrom`: when the notice window opened; `effectiveFrom`: when the version takes effect for THIS company
- *   (`termsEffectiveAt`);
+ *   (`termsEffectiveAt`, with its `coveredBeforeNotice`);
  * - `mustAccept`: the blocking dialog is due for its managers (`legalStatus`);
  * - `material`: whether this version needs a click-through.
  */
@@ -147,10 +156,17 @@ export type LegalStatus = z.infer<typeof legalStatusSchema>;
  * !cancelScheduled && not CANCELLED && now >= the company's effective date (`termsEffectiveAt`). Once a cancel is
  * scheduled the dialog is not shown (the banner only); a CANCELLED company (effective status, a scheduled cancel that
  * took effect included) is never asked either (fix round 1 ruling): it has already left. READ_ONLY is still asked.
+ * `coveredBeforeNotice` is passed to `termsEffectiveAt`.
  */
-export function legalStatus(versions: LegalVersions | null, accepted: boolean, sub: LegalSubscription | null, now: Date): LegalStatus {
+export function legalStatus(
+  versions: LegalVersions | null,
+  accepted: boolean,
+  sub: LegalSubscription | null,
+  now: Date,
+  coveredBeforeNotice: Date | null,
+): LegalStatus {
   if (versions === null) return { current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false };
-  const effective = termsEffectiveAt(versions, sub);
+  const effective = termsEffectiveAt(versions, sub, coveredBeforeNotice);
   const scheduled = sub !== null && cancelScheduled(sub, now);
   const cancelled = sub !== null && resolveSubscription(sub, now).status === 'CANCELLED';
   return {

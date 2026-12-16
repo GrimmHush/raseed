@@ -47,7 +47,23 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
     cancelsAt?: Date | null;
     cancelledAt?: Date | null;
   }) =>
-    ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'ACTIVE', interval: 'MONTHLY', periodEndsAt: new Date(base + 100 * DAY_MS), ...data } });
+    ctx.owner.subscription.update({
+      where: { companyId: a.companyId },
+      // By default a MONTHLY period that starts exactly at termsEffectiveFrom (base + 29 days), so the version takes
+      // effect at termsEffectiveFrom (O3, R1: the first paid-period boundary at or after it) while the company is ACTIVE.
+      data: { status: 'ACTIVE', interval: 'MONTHLY', periodStartsAt: new Date(base + 29 * DAY_MS), periodEndsAt: new Date(base + 59 * DAY_MS), ...data },
+    });
+  /** A SUBSCRIPTION_RENEWED audit row written at `at` (the column is the database's clock, not ctx.clock), as a paid renewal writes it. */
+  const renewedRow = (companyId: string, at: Date, periodStartsAt: Date, periodEndsAt: Date) =>
+    ctx.owner.auditLog.create({
+      data: {
+        companyId,
+        action: 'SUBSCRIPTION_RENEWED',
+        entity: 'Subscription',
+        at,
+        after: { status: 'ACTIVE', planId: 'BASIC', interval: 'ANNUAL', periodStartsAt: periodStartsAt.toISOString(), periodEndsAt: periodEndsAt.toISOString(), invoiceId: 'not-an-invoice' },
+      },
+    });
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -221,6 +237,26 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
       expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: false, effectiveFrom: renewal.toISOString() });
       ctx.clock.set(renewal);
       expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: true, effectiveFrom: renewal.toISOString() });
+    });
+
+    it('an ANNUAL year paid for before the notice runs on the old terms: effectiveFrom is its end, not the renewal inside it (O3, R1)', async () => {
+      const notice = Date.parse(versions.termsNoticeFrom);
+      const renewal = new Date(base + 60 * DAY_MS);
+      const yearEnd = new Date(renewal.getTime() + 365 * DAY_MS);
+      // Renewed early, before the notice: the year from `renewal` to `yearEnd` was paid for on the old terms.
+      await setSubscription({ interval: 'ANNUAL', earlierPeriodStarts: [new Date(renewal.getTime() - 365 * DAY_MS)], periodStartsAt: renewal, periodEndsAt: yearEnd });
+      await renewedRow(a.companyId, new Date(notice - DAY_MS), renewal, yearEnd);
+      // Ignored: a row written at the notice instant (only rows before it count), and another company's row (RLS).
+      await renewedRow(a.companyId, new Date(notice), yearEnd, new Date(yearEnd.getTime() + 365 * DAY_MS));
+      const b = await ctx.owner.company.create({ data: { name: 'Company legal-b', defaultLocale: 'en' } });
+      await renewedRow(b.id, new Date(notice - DAY_MS), yearEnd, new Date(yearEnd.getTime() + 730 * DAY_MS));
+
+      ctx.clock.set(renewal);
+      expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: false, effectiveFrom: yearEnd.toISOString() });
+      ctx.clock.set(new Date(yearEnd.getTime() - 1));
+      expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: false, effectiveFrom: yearEnd.toISOString() });
+      ctx.clock.set(yearEnd);
+      expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: true, effectiveFrom: yearEnd.toISOString() });
     });
 
     it('a CANCELLED company is never asked; a READ_ONLY one still is (fix round 1)', async () => {
