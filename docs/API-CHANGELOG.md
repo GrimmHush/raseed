@@ -95,7 +95,9 @@ Additive only; `CLIENT_LEVEL` stays 2.
 - **Audit action:** `SUBSCRIPTION_REFUND_RECORDED` (null actor).
 - **Copy only:** `billing.refundRule`, `billing.cancel.warning`, the decline dialog and the Terms-change email state
   the new refund rule (D-159).
-- **A status field:** see task 3 (the controller fills this line if the web task added one).
+- **`GET /legal/status` gains a required field, `cancelsAt`** (`legalStatusSchema`): an ISO string while a cancel is
+  scheduled and not yet effective, otherwise null. The web parses this answer strictly, so the web and the API deploy
+  together (release the API and the web in the same release).
 
 ### M16 (merged as PR #33, not released)
 

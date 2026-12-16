@@ -280,8 +280,8 @@ fresh implementer per task, a reviewer, and scoped re-reviews of fix rounds.
     `docs/runbooks/refunds.md`, and the copy in `billing:refundRule`, `billing:cancel.warning`, `legal:dialog.decline`,
     the Terms-change email and the draft Terms. The refund itself is paid by hand in the Paystack dashboard (R2).
 - **O2, the banner after a manager declines and schedules a cancel.** It drops "please accept" and shows "ends on
-  {date}; the new terms don't apply to you" with a link to Billing. Built in Task 3 of M17b (web). Strings: see the
-  placeholder in the Arabic list below.
+  {date}; the new terms don't apply to you" with a link to Billing. Built in Task 3 of M17b (web, `76b3919`). Strings are in the
+  Arabic list below. Task 3 also resolved the T7a and T7b release blockers (R5).
 - **O3, a subscription runs on the old terms** (D-160; `18df308`, `2e5aea0`, `f8def0b`). The new terms apply from the
   first paid-period boundary at or after the later of `termsEffectiveFrom` and the end of what was paid before the
   notice, for both intervals. The notice email names that date. D-151's ruling 9 is superseded.
@@ -337,7 +337,9 @@ Each is also in the repository at the path shown.
    «ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في {D} أو بعده ولم يُدفع مقابلها قبل هذا الإشعار.»
 6. The audit label `SUBSCRIPTION_REFUND_RECORDED` (`apps/api/src/reports/report-labels.ts` and
    `apps/web/src/locales/ar/settings.json`): «تسجيل استرداد مبلغ»
-7. Task 3 banner strings: see task 3.
+7. `apps/web/src/locales/ar/legal.json` `banner.leaving` (en: "Your subscription ends on {{date}}. The new terms do
+   not apply to you."): «ينتهي اشتراكك في {{date}}. لا تنطبق الشروط الجديدة عليك.»
+8. `apps/web/src/locales/ar/legal.json` `banner.billing` (en: "Go to billing"): «الانتقال إلى الفوترة»
 
 ### Still owed
 
