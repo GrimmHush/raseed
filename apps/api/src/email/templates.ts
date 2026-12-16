@@ -476,70 +476,57 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
   };
 }
 
-/** What a terms-change notice states (O2): the company-zone day the version takes effect for the company, and whether it needs accepting. */
+/** What a terms-change notice states (M17c T3, C4). */
 export interface TermsChangeFacts {
+  /** The company-zone day of the version's `effectiveAt`, the same for every company (T4). */
   effectiveOn: string;
   material: boolean;
-  /** A cancel is scheduled and not yet in effect: banner only, no click-through asked (M17-r). */
-  cancelScheduled?: boolean;
-  /**
-   * M17b fix round 1 (I1): set when `effectiveOn` is the start of a billing period (`termsNoticeEffectiveAt`): the
-   * company-zone day of `termsEffectiveFrom`. A material change's email then says `effectiveOn` is the start of the
-   * company's first billing period that begins on or after it and was not paid for before the notice (fix round 2).
-   */
-  firstPeriodOnOrAfter?: string;
+  /** The version's summary in the reader's language (`summaryEn` or `summaryAr`), operator text: escaped in the HTML. */
+  summary: string;
+  /** `${PUBLIC_WEB_URL}/terms/{version}`, where the version stays readable (T2). */
+  link: string;
 }
 
 /**
- * M17 (O2, M17-l, M17-r, D-147): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the
- * daily cap. `effectiveOn` is the day it takes effect for this company: for a material change, the first billing-period
- * start at or after max(termsEffectiveFrom, the end of what the company paid for before the notice), projected over
- * on-time renewals (`termsNoticeEffectiveAt`, M17b O3); with `firstPeriodOnOrAfter` the email says it is that period start. A material change asks a manager to accept it in the app and names the way out (legal
- * answer 13; M17b O1: cancel; a monthly plan ends with its paid month, unrefunded, and an annual one has its unstarted whole
- * months refunded by hand, `billing:refund-unused`); a minor one is notice plus continued use. A
- * company whose cancel is scheduled is not asked to accept (fix round 1, M17-r: banner only).
+ * M17c (T3, T5, T6, C4): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the daily
+ * cap. It states the day the version takes effect, the summary in the reader's language and the link to the version.
+ * Acceptance is by continued use: nothing is asked. A material change names the way out (T3: "If you don't agree, you
+ * can cancel before {date}."), with the refund rules (a monthly plan ends with its paid period, unrefunded; an annual
+ * one has its unused whole months refunded, T8).
  */
 export function termsChangeEmail(locale: string, facts: TermsChangeFacts): EmailContent {
-  const lang = langOf(locale);
-  if (lang === 'en') {
-    return enBody('Raseed is updating its Terms of Service', [
-      `We are updating Raseed's Terms of Service. The updated terms take effect for your company on ${facts.effectiveOn}.`,
-      ...(facts.material && !facts.cancelScheduled && facts.firstPeriodOnOrAfter
+  const href = escapeHtml(facts.link);
+  if (langOf(locale) === 'en') {
+    const lines = [
+      `We are updating Raseed's Terms of Service. The updated terms take effect on ${facts.effectiveOn}.`,
+      `What's changing: ${facts.summary}`,
+      `Read the updated terms: ${facts.link}`,
+      ...(facts.material
         ? [
-            `That is the start of your company's first billing period that begins on or after ${facts.firstPeriodOnOrAfter} and was not paid for before this notice.`,
+            `If you don't agree, you can cancel before ${facts.effectiveOn}. On a monthly plan your subscription ends at the end of the period you have paid for, with no refund. On an annual plan we refund the whole months you have not used; contact support.`,
           ]
         : []),
-      ...(facts.material && facts.cancelScheduled
-        ? ["Your company's subscription is set to end, so there is nothing you need to do. If you undo the cancellation, a manager will be asked to accept them. You can read them in Raseed."]
-        : facts.material
-          ? [
-              'This is a significant change, so a manager of your company needs to accept them in Raseed. Sign in to read and accept them.',
-              'If you do not accept, you can cancel. On a monthly plan your subscription ends at the end of the month you have paid for, with no refund. On an annual plan we refund the whole months you have not started; contact support.',
-            ]
-          : ['There is nothing you need to do: using Raseed after that day means you accept them. You can read them in Raseed.']),
-    ]);
+      'If you keep using Raseed after that day, you accept the updated terms.',
+    ];
+    const htmlLines = lines.map((line, k) => (k === 2 ? `${escapeHtml('Read the updated terms: ')}<a href="${href}">${href}</a>` : escapeHtml(line)));
+    return { subject: 'Raseed is updating its Terms of Service', text: lines.join('\n\n'), html: html('en', htmlLines) };
   }
-  return {
-    subject: 'رصيد يحدّث شروط الخدمة',
-    ...arBody([
-      ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة على شركتك اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
-      ...(facts.material && !facts.cancelScheduled && facts.firstPeriodOnOrAfter
-        ? [
-            [
-              'ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في ',
-              { ltr: facts.firstPeriodOnOrAfter },
-              ' أو بعده ولم يُدفع مقابلها قبل هذا الإشعار.',
-            ],
-          ]
-        : []),
-      ...(facts.material && facts.cancelScheduled
-        ? [['اشتراك شركتك مقرّر أن ينتهي، لذا لا يلزمك فعل أي شيء. إذا تراجعت عن الإلغاء، فسيُطلب من أحد المديرين قبولها. يمكنك قراءتها في رصيد.']]
-        : facts.material
-          ? [
-              ['هذا تغيير جوهري، لذا يلزم أن يقبلها أحد مديري شركتك في رصيد. سجّل الدخول لقراءتها وقبولها.'],
-              ['إذا لم تقبلها، يمكنك إلغاء الاشتراك. في الخطة الشهرية ينتهي اشتراكك بنهاية الشهر الذي دفعت مقابله، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تبدأ؛ تواصل مع الدعم.'],
-            ]
-          : [['لا يلزمك فعل أي شيء: استخدامك رصيد بعد ذلك اليوم يعني قبولك لها. يمكنك قراءتها في رصيد.']]),
-    ]),
-  };
+  const body = arBody([
+    ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
+    ['ما الذي يتغير: ', facts.summary],
+    ['اقرأ الشروط المحدّثة: ', { ltr: facts.link }],
+    ...(facts.material
+      ? [
+          [
+            'إذا لم توافق، يمكنك إلغاء اشتراكك قبل ',
+            { ltr: facts.effectiveOn },
+            '. في الخطة الشهرية ينتهي اشتراكك بنهاية الفترة التي دفعت مقابلها، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تستخدمها؛ تواصل مع الدعم.',
+          ],
+        ]
+      : []),
+    ['استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.'],
+  ]);
+  // The link line's `<span dir="ltr">` becomes an anchor (the URL is the only escaped copy of the link in the HTML).
+  const linked = body.html.replace(`<span dir="ltr">${href}</span>`, `<a href="${href}" dir="ltr">${href}</a>`);
+  return { subject: 'رصيد يحدّث شروط الخدمة', text: body.text, html: linked };
 }

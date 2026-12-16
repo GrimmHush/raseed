@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, cancelScheduled, dayInZone, formatInvoiceNumber, resolveSubscription, termsNoticeEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
+import { getEnv } from '../config/env';
 import { getErrorReporter } from '../common/errors/error-reporter';
 import { safeTrace } from '../common/errors/safe-error';
 import { isRetryableSend, type EmailMessage, type EmailProvider } from '../email/email-provider';
@@ -17,7 +18,6 @@ import {
   termsChangeEmail,
   trialEndingEmail,
 } from '../email/templates';
-import { coveredBeforeNotice } from '../legal/covered-before-notice';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
@@ -65,6 +65,18 @@ interface Prepared {
   id: string;
   kind: string;
   content: (locale: string) => EmailContent;
+  /**
+   * M17c (T3, C4): a TERMS_CHANGE notice's version, and the users already SENT it (`terms_email_sends`), whom a retry
+   * passes over. Each send to a manager is logged there, one row per user and version.
+   */
+  terms?: { version: string; alreadySent: ReadonlySet<string> };
+}
+
+/** One recipient: an active MANAGEMENT user with an email. */
+interface Recipient {
+  id: string;
+  email: string;
+  locale: string;
 }
 
 /**
@@ -99,13 +111,46 @@ export class BillingNoticesService {
    * FR-M3: one send, retried once when the provider answered 429 or a 5xx, after its `Retry-After` (default 1 s,
    * never more than 2 s). Anything else, or a second refusal, rejects.
    */
-  private async sendWithRetry(provider: EmailProvider, msg: EmailMessage): Promise<void> {
+  private async sendWithRetry(provider: EmailProvider, msg: EmailMessage): Promise<{ id: string | null }> {
+    let answer: { id: string | null } | void;
     try {
-      await provider.send(msg);
+      answer = await provider.send(msg);
     } catch (err) {
       if (!isRetryableSend(err)) throw err;
       await this.retryPause(Math.min(err.retryAfterMs ?? SEND_RETRY_DEFAULT_MS, SEND_RETRY_MAX_MS));
-      await provider.send(msg);
+      answer = await provider.send(msg);
+    }
+    return { id: answer?.id ?? null };
+  }
+
+  /**
+   * M17c (T3, C4): one PENDING `terms_email_sends` row per manager about to be sent a terms notice, before any send
+   * (ON CONFLICT DO NOTHING: a retry keeps the row it has). Its own short transaction, never across a send.
+   */
+  private async reserveTermsSends(companyId: string, requestId: string | undefined, noticeId: string, version: string, users: readonly Recipient[]): Promise<void> {
+    await this.prisma.runInTenant(systemTenantContext(companyId, requestId), (db) =>
+      db.termsEmailSend.createMany({
+        data: users.map((u) => ({ companyId, noticeId, userId: u.id, version, locale: u.locale === 'en' ? 'en' : 'ar' })),
+        skipDuplicates: true,
+      }),
+    );
+  }
+
+  /**
+   * M17c (C4): the send result of one manager's terms email, stamped right after the send (so the provider's delivery
+   * webhook, which looks the row up by message id, rarely arrives first): SENT with the provider's message id, or
+   * FAILED. A row already SENT is never moved back. A failure here is logged and does not stop the other sends.
+   */
+  private async stampTermsSend(companyId: string, requestId: string | undefined, userId: string, version: string, sent: { id: string | null } | null): Promise<void> {
+    try {
+      await this.prisma.runInTenant(systemTenantContext(companyId, requestId), (db) =>
+        db.termsEmailSend.updateMany({
+          where: { userId, version, sendStatus: { not: 'SENT' } },
+          data: sent ? { sendStatus: 'SENT', providerMessageId: sent.id } : { sendStatus: 'FAILED' },
+        }),
+      );
+    } catch (err) {
+      this.failed(companyId, `TERMS_CHANGE send log version=${version}`, err, requestId);
     }
   }
 
@@ -189,18 +234,24 @@ export class BillingNoticesService {
         for (const n of read.notices) outcome.set(n.id, 0);
       } else {
         for (const n of read.notices) {
-          let reached = 0;
+          const terms = n.terms;
+          // M17c (C4): a terms notice's retry passes over the managers already SENT it, who count as reached.
+          const targets = terms ? read.recipients.filter((r) => !terms.alreadySent.has(r.id)) : read.recipients;
+          let reached = read.recipients.length - targets.length;
           let lastError: unknown = null;
-          for (const r of read.recipients) {
+          if (terms && targets.length > 0) await this.reserveTermsSends(companyId, requestId, n.id, terms.version, targets);
+          for (const r of targets) {
+            let sent: { id: string | null } | null = null;
             try {
               // N3: one key per notice, recipient and delivery (sentAt), shared by the retry inside this call only; a
               // later sweep's attempt builds new content (its own sentAt) and so gets its own key.
               const idempotencyKey = `billing-notice/${n.id}/${r.email}/${sentAt.toISOString()}`;
-              await this.sendWithRetry(provider, { to: r.email, ...n.content(r.locale), idempotencyKey });
+              sent = await this.sendWithRetry(provider, { to: r.email, ...n.content(r.locale), idempotencyKey });
               reached += 1;
             } catch (err) {
               lastError = err;
             }
+            if (terms) await this.stampTermsSend(companyId, requestId, r.id, terms.version, sent);
           }
           if (reached === 0) {
             // Nothing stamped: an exempt kind is retried by the sweep after NOTICE_RETRY_MS, a capped one never.
@@ -232,16 +283,16 @@ export class BillingNoticesService {
   }
 
   /** The unsent notices among `ids`, each with its email per locale, and the recipients; one read-only transaction. */
-  private async prepare(db: TenantDb, ids: readonly string[], sentAt: Date): Promise<{ notices: Prepared[]; recipients: { email: string; locale: string }[] }> {
+  private async prepare(db: TenantDb, ids: readonly string[], sentAt: Date): Promise<{ notices: Prepared[]; recipients: Recipient[] }> {
     const rows = await db.billingNotice.findMany({ where: { id: { in: [...ids] }, sentAt: null }, orderBy: { reservedAt: 'asc' } });
     if (rows.length === 0) return { notices: [], recipients: [] };
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
     const sub = await db.subscription.findFirst({
-      select: { id: true, planId: true, interval: true, status: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
+      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
     const users = await db.user.findMany({
       where: { role: 'MANAGEMENT', active: true, email: { not: null } },
-      select: { email: true, locale: true },
+      select: { id: true, email: true, locale: true },
       orderBy: { id: 'asc' },
     });
     if (!company) return { notices: [], recipients: [] };
@@ -301,30 +352,28 @@ export class BillingNoticesService {
           break;
         }
         case 'TERMS_CHANGE': {
-          // M17-l: keyed by the Terms version; built only while that version is still the published one.
-          const current = await this.legal.current();
-          if (!current || current.terms !== row.key) {
+          // M17-l: keyed by the Terms version; built only while that version is still the latest published one.
+          const latest = await this.legal.latest();
+          if (!latest || latest.version !== row.key) {
             this.unbuildable(row, 'terms version no longer published');
             break;
           }
-          // A company with a scheduled cancel gets the banner only, never the dialog (M17-r): its email does not ask.
-          // M17b (O3, R1; fix round 1, I1): the renewals paid before the notice run on the old terms, and the date is
-          // projected as on-time renewals would reach it (`termsNoticeEffectiveAt`, from the status at the send);
-          // `GET /legal/status` answers the real date, which agrees once the company has renewed up to it.
-          const covered = sub ? await coveredBeforeNotice(db, sub.id, new Date(Date.parse(current.termsNoticeFrom))) : null;
-          const projected = termsNoticeEffectiveAt(current, effective, covered);
-          const facts = {
-            effectiveOn: day(projected.at),
-            material: current.material,
-            cancelScheduled: sub !== null && cancelScheduled(sub, sentAt),
-            ...(projected.periodStart ? { firstPeriodOnOrAfter: day(new Date(Date.parse(current.termsEffectiveFrom))) } : {}),
-          };
-          notices.push({ id: row.id, kind: row.kind, content: (l) => termsChangeEmail(l, facts) });
+          // M17c (T3, T4): one date for every company, the version's effectiveAt, in the company's zone; the summary in
+          // each reader's language; the link to the version on the web origin.
+          const link = `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/terms/${encodeURIComponent(latest.version)}`;
+          const base = { effectiveOn: day(latest.effectiveAt), material: latest.isMaterial, link };
+          const sentTo = await db.termsEmailSend.findMany({ where: { version: latest.version, sendStatus: 'SENT' }, select: { userId: true } });
+          notices.push({
+            id: row.id,
+            kind: row.kind,
+            content: (l) => termsChangeEmail(l, { ...base, summary: l === 'en' ? latest.summaryEn : latest.summaryAr }),
+            terms: { version: latest.version, alreadySent: new Set(sentTo.map((u) => u.userId)) },
+          });
           break;
         }
       }
     }
-    return { notices, recipients: users.filter((u): u is { email: string; locale: string } => u.email !== null) };
+    return { notices, recipients: users.filter((u): u is Recipient => u.email !== null) };
   }
 
   /**

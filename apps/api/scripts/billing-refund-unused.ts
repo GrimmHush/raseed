@@ -5,7 +5,6 @@ import {
   REFUND_REASONS,
   refundForPeriod,
   resolveSubscription,
-  termsEffectiveAt,
   unusedWholeMonths,
   type LegalVersions,
   type RefundReason,
@@ -14,7 +13,6 @@ import { z } from 'zod';
 import { AuditService } from '../src/audit/audit.service';
 import { LegalVersionsProvider } from '../src/auth/legal-versions';
 import { safeTrace } from '../src/common/errors/safe-error';
-import { coveredBeforeNotice } from '../src/legal/covered-before-notice';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { AuditActionCode } from '../src/reports/report-labels';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
@@ -277,7 +275,8 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       ? {
           version: legal.terms,
           material: legal.material,
-          effectiveAt: termsEffectiveAt(legal, sub, await coveredBeforeNotice(db, sub.id, new Date(Date.parse(legal.termsNoticeFrom)))),
+          // M17c (T4): a terms change takes effect for every company at the version's effectiveAt (Task 4 reworks this CLI).
+          effectiveAt: new Date(Date.parse(legal.termsEffectiveFrom)),
         }
       : null;
 

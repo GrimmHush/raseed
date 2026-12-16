@@ -114,6 +114,5 @@
   "STALE_WRITE": "Someone changed this since you opened it. Reload to see their changes, then save again.",
   "PAYMENT_ALREADY_RESOLVED": "This payment is already marked resolved. Reload the company page to see it.",
   "TERMS_NOT_ACCEPTED": "Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first.",
-  "TERMS_NOT_PUBLISHED": "No updated terms are published, so there is nothing to accept. Reload the page.",
   "USER_DE_IDENTIFIED": "This person's details were erased, so their contact, name and access cannot be restored. To give them access again, add them as a new user."
 }

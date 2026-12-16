@@ -318,7 +318,7 @@ describe('billing:refund-unused (M17b)', () => {
       await expect(run('TERMS_OBJECTION', false)).rejects.toThrow('MONTHLY');
     });
 
-    it('prints the terms date: published material terms give the company\'s own effective date (information only)', async () => {
+    it('prints the terms date: published material terms give their effectiveAt, the same for every company (M17c T4; information only)', async () => {
       const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
       await activeOn([p], 'ANNUAL');
       const noticeFrom = new Date(Date.now() + DAY_MS);
@@ -330,8 +330,8 @@ describe('billing:refund-unused (M17b)', () => {
         material: true,
       };
       const done = await run('TERMS_OBJECTION', false, new Date(), legal);
-      // Paid before the notice: the year runs on the old terms; the new ones apply from its end (O3). Still refunded (O1).
-      expect(done.terms).toEqual({ version: '2027-01', material: true, effectiveAt: p.end });
+      // M17c (T4, C7): a terms change takes effect for everyone at effectiveAt (M17b's period rule is gone). Still refunded (O1).
+      expect(done.terms).toEqual({ version: '2027-01', material: true, effectiveAt: new Date(legal.termsEffectiveFrom) });
       expect(done.refundKes).toBe(100_000);
     });
 
