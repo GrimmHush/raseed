@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
-import { DAY_MS, dayInZone, invoiceSchema, jobRunResultSchema } from '@raseed/shared';
+import { addInterval, DAY_MS, dayInZone, invoiceSchema, jobRunResultSchema } from '@raseed/shared';
 import { PrismaClient, type SubscriptionStatus } from '@prisma/client';
 import { BillingNoticesService } from '../src/billing/billing-notices.service';
 import { BillingService } from '../src/billing/billing.service';
@@ -350,6 +350,25 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     ctx.clock.set(at(7 * DAY_MS));
     await sweep();
     expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription has not been renewed', 'Your Raseed account is now read-only']);
+  });
+
+  it('M17c (P2, C2): the price notice gives the price date and the expected renewal, projected from periodEndsAt by the interval', async () => {
+    // Monthly, renewing in 20 days: renewals at 20 d, 50 d, ...; the rise takes effect at 40 d, so 50 d is the expected renewal.
+    await company('p2', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [
+      { locale: 'en', email: 'en@p2.test' },
+      { locale: 'ar', email: 'ar@p2.test' },
+    ]);
+    await addPrice(at(40 * DAY_MS), 12_000);
+    await sweep();
+    const zone = (d: Date) => dayInZone(d, 'Africa/Nairobi');
+    const priceDate = zone(at(40 * DAY_MS));
+    const renewal = zone(addInterval(at(20 * DAY_MS), 'MONTHLY'));
+    expect(priceDate).not.toBe(renewal);
+    const notice = (to: string) => fake.sent.find((m) => m.to === to && (m.subject.includes('price') || m.subject.includes('سعر')))!;
+    expect(notice('en@p2.test').text).toContain(
+      `The new price applies from your first renewal on or after ${priceDate}. For you, that's expected to be ${renewal}. The app will always show your exact date.`,
+    );
+    expect(notice('ar@p2.test').text).toContain(`يسري السعر الجديد من أول تجديد لاشتراكك في ${priceDate} أو بعده. ومن المتوقع أن يكون ذلك بالنسبة لك في ${renewal}.`);
   });
 
   it('a price notice is sent beside a capped reminder (exempt from the cap)', async () => {
