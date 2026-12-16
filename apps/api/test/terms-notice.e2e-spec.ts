@@ -180,7 +180,7 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
     ctx.clock.set(T0);
     await run();
     // M17b I1: the month paid to at(20 days) ends before termsEffectiveFrom (at(30 days)), so the email states the
-    // projected next renewal, one month on, and says it is the start of the first billing period on or after it.
+    // projected next renewal, one month on, and says it is the start of the first billing period that begins on or after termsEffectiveFrom and was not paid for before the notice.
     const effectiveOn = dayInZone(addInterval(at(20 * DAY_MS), 'MONTHLY'), NAIROBI);
     const firstPeriodOnOrAfter = dayInZone(versions.termsEffectiveFrom, NAIROBI);
     expect(effectiveOn).not.toBe(firstPeriodOnOrAfter);
@@ -196,7 +196,7 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
     );
     expect(fake.sent.find((m) => m.to === 'en@one.test')!.text).toBe(termsChangeEmail('en', facts).text);
     expect(fake.sent.find((m) => m.to === 'ar@one.test')!.text).toBe(termsChangeEmail('ar', facts).text);
-    expect(fake.sent.find((m) => m.to === 'en@one.test')!.text).toContain(`first billing period on or after ${firstPeriodOnOrAfter}`);
+    expect(fake.sent.find((m) => m.to === 'en@one.test')!.text).toContain(`first billing period that begins on or after ${firstPeriodOnOrAfter} and was not paid for before this notice`);
     for (const companyId of [id, other]) {
       expect(await notices(companyId)).toEqual([expect.objectContaining({ kind: 'TERMS_CHANGE', key: versions.terms, capDay: null, planPriceId: null, sentAt: T0, recipients: 2 })]);
     }

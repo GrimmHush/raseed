@@ -485,7 +485,7 @@ export interface TermsChangeFacts {
   /**
    * M17b fix round 1 (I1): set when `effectiveOn` is the start of a billing period (`termsNoticeEffectiveAt`): the
    * company-zone day of `termsEffectiveFrom`. A material change's email then says `effectiveOn` is the start of the
-   * company's first billing period on or after it.
+   * company's first billing period that begins on or after it and was not paid for before the notice (fix round 2).
    */
   firstPeriodOnOrAfter?: string;
 }
@@ -506,7 +506,7 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
       `We are updating Raseed's Terms of Service. The updated terms take effect for your company on ${facts.effectiveOn}.`,
       ...(facts.material && !facts.cancelScheduled && facts.firstPeriodOnOrAfter
         ? [
-            `That is the start of your company's first billing period on or after ${facts.firstPeriodOnOrAfter}. Any period you paid for before this notice stays on the current terms.`,
+            `That is the start of your company's first billing period that begins on or after ${facts.firstPeriodOnOrAfter} and was not paid for before this notice.`,
           ]
         : []),
       ...(facts.material && facts.cancelScheduled
@@ -528,7 +528,7 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
             [
               'ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في ',
               { ltr: facts.firstPeriodOnOrAfter },
-              ' أو بعده. وتبقى أي فترة دفعت مقابلها قبل هذا الإشعار على الشروط الحالية.',
+              ' أو بعده ولم يُدفع مقابلها قبل هذا الإشعار.',
             ],
           ]
         : []),
