@@ -7,6 +7,110 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-160 — A subscription runs on the old terms; new terms apply from the next paid period (M17b)
+
+**Date:** 2026-12-16
+**Status:** Decided (owner answer O3, 2026-12-16; controller ruling R1; Task 1 rulings I1 and fix rounds). Built in
+`18df308`, `2e5aea0` and `f8def0b`. Dormant while `LEGAL_VERSIONS` is null. **Supersedes the "annual year prepaid"
+part of D-151** (its `termsEffectiveAt` rule and its ruling 9). D-151 is not otherwise edited.
+
+**Context.** D-151 bound an annual company at the first paid-period boundary at or after `termsEffectiveFrom`, which
+could land inside a year already paid for, and bound a monthly company at `termsEffectiveFrom` itself. The owner
+ruled the other way: a subscription runs to the end of what the customer paid for on the old terms, and the new terms
+apply to the new period.
+
+**Decision.**
+- **The rule (O3, R1), both intervals, material changes only.** A company's effective date is the first paid-period
+  boundary at or after `max(termsEffectiveFrom, coveredBeforeNotice)`. With no boundary that late, it is that max.
+  `coveredBeforeNotice` is the latest `after.periodEndsAt` of the company's `SUBSCRIPTION_RENEWED` audit rows with
+  `at < termsNoticeFrom`, or null. `termsEffectiveAt(versions, sub, coveredBeforeNotice)` in
+  `packages/shared/src/legal.ts`; the helper is `apps/api/src/legal/covered-before-notice.ts`. A minor change still
+  takes effect on `termsEffectiveFrom` (notice plus continued use).
+- **A refund cuts coverage.** `coveredBeforeNotice` applies the `SUBSCRIPTION_REFUND_RECORDED` rows the same way
+  `billing:refund-unused` does (D-159): a refund at or after a renewal row cuts that renewal's end at `after.cutoff`,
+  so refunded time never holds a company on old terms. A refund recorded after the notice still counts.
+- **The notice email states a projected date (ruling I1).** For an ACTIVE or GRACE company with a paid period and no
+  scheduled cancel, `termsNoticeEffectiveAt` rolls `periodEndsAt` forward by the interval until it reaches the
+  threshold, so the email names a real period start. It adds: "That is the start of your company's first billing
+  period that begins on or after {D} and was not paid for before this notice." `GET /legal/status` keeps the real
+  rule, without projection.
+- **`mustAccept`** is unchanged in shape: published, material, not accepted, no scheduled cancel, not CANCELLED, and
+  now at or after the company's date.
+
+**Consequences.** A monthly company's date can move up to a month later than D-151's; a renewal paid before the
+notice keeps the old terms to its end. Tests: `packages/shared/src/legal.test.ts` (41), `test/legal.e2e-spec.ts` and
+`test/terms-notice.e2e-spec.ts`.
+
+**Rulings and their cost if wrong.**
+- **I1 (the email projects the date).** A company that lets its subscription lapse gets a later real date than the
+  email said; status and the dialog show the true one. Projection applies only to ACTIVE or GRACE with a paid period
+  and no scheduled cancel (cost: none; a scheduled cancel never renews, and READ_ONLY has no boundary to project).
+- **The audit column `at` is the database's `now()`**, not the app clock (cost: none; production clock is real time;
+  tests seed `at` explicitly).
+- **The extra email clause** ("Any period you paid for before this notice...") was folded into one sentence in fix
+  round 2 (cost: none).
+- **Minors accepted:** no cross-company refund-row decoy in the e2e (the tenant database and RLS separate them); the
+  RLS decoys are not proven by breaking RLS.
+- **Controller diff check stands in for a scoped re-review of the 3-line copy change in `f8def0b`** (cost: none).
+
+## D-159 — Refunds: disputes only, whole unused months for an annual objector, recorded by `billing:refund-unused` (M17b)
+
+**Date:** 2026-12-16
+**Status:** Decided (owner answer O1, 2026-12-16; controller rulings R2, R3, R4; Task 2 rulings c2 and I2). Built in
+`047b433`, `3157ecc` and `8aef651`. **Amends D-148's refund rule** ("Payments are not refunded for unused time", and
+the cancel copy "Unused time is not refunded"). D-148 is not otherwise edited.
+
+**Context.** D-148 said unused time is never refunded, while the terms-change dialog and email said it is. The owner
+ruled which is true.
+
+**Decision.**
+- **Cancel (O1).** A cancel always runs to the end of the paid period (built in M17, D-148). Subscribe on 1 Nov,
+  cancel on 13 Nov: the plan still ends a month after 1 Nov.
+- **Refunds are only for disputes:** the customer forgot to cancel before a renewal, chose the wrong plan, or the app
+  did not work as promised. Rejecting new terms is also a valid reason. MONTHLY: no refund; the plan ends at the end
+  of the paid month. ANNUAL: the unused whole months are refunded (used 1.5 months, 10 months back).
+- **Paid by hand (R2).** The refund is made in the Paystack dashboard. The app records it and ends access through a
+  CLI; nothing calls a refund API.
+- **Counting (R3).** Months count from each paid period's start, in calendar months (`addCalendarMonths`,
+  `packages/shared/src/refunds.ts`); a month is used once it has started; a period that has not started refunds in
+  full. Amount per period is `floor(invoice.amountKes x unusedMonths / monthsInPeriod)`, from the invoice its
+  `SUBSCRIPTION_RENEWED` row names. Only SUBSCRIPTION invoices count; add-ons are listed as "not included" and are the
+  owner's call.
+- **The CLI (R4).** `pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason>
+  [--execute --expect-kes <n> [--paystack-ref <ref>]]` (`apps/api/scripts/billing-refund-unused.ts`). Reasons:
+  `TERMS_OBJECTION`, `FORGOT_TO_CANCEL`, `WRONG_PLAN`, `NOT_AS_PROMISED`; `TERMS_OBJECTION` is refused for a MONTHLY
+  period in progress. Without `--execute` it prints (company name, one line per period, how each was paid, the total,
+  the cutoff, add-ons not included, and the company's terms date). `--execute` needs `--expect-kes` equal to the
+  computed refund, then sets `periodEndsAt` and `cancelsAt` to the end of the last started month, drops the unstarted
+  periods, voids open invoices (reason `REFUNDED`) and writes a `SUBSCRIPTION_REFUND_RECORDED` audit row (reason,
+  months, KES, per-period lines, optional `paystackRef`). Undo cannot bring the refunded time back. A second run, or a
+  refund, undo, renewal and refund again, never pays the same months twice. It runs under RLS in one transaction with
+  the company row locked. Runbook: `docs/runbooks/refunds.md`.
+- **Copy** changed in en and ar: `billing:refundRule`, `billing:cancel.warning`, `legal:dialog.decline`, the material
+  sentence of the Terms-change email, the draft Terms 2 and 8, and the audit label.
+
+**Consequences.** Wrong-plan and not-as-promised disputes use the same computation, but the amount is the owner's
+call; when the owner decides a different amount the refund is made by hand and the CLI is not run.
+
+**Rulings and their cost if wrong.**
+- **R2 (refunds by hand).** A manual step for the owner on every refund.
+- **R3 (floor, whole months).** Rounding down costs the customer under 1 KES per period.
+- **R4 (reasons, `--execute` ends access).** A dispute needing a partial refund is handled by hand.
+- **c2 (the MONTHLY refusal follows the interval of the period in progress, not the latest paid).** By-hand cases
+  where an annual period in progress is followed by a monthly prepaid one, or the reverse.
+- **I2 (honour O1 literally).** Any annual objector gets the unused whole months back even while still on the old
+  terms (D-160). Cost: refunds to a customer not yet bound by the new terms. **Surface to the owner.**
+- **c3, c4, c5, c8 accepted (the runbook covers them).** Cost: by-hand cases (a monthly `FORGOT_TO_CANCEL` usually
+  refunds nothing because the started month is used; mid-period upgrades and seats are not counted; a legacy period
+  with no renewal row is refused "by hand").
+- **c1: an owner-set dispute amount has no in-app record** (the CLI records only computed amounts). Carried to M18.
+  Cost: such refunds are tracked outside the app.
+- **c3 (fix 1): add-ons are listed by payment date** (on or after the start of the period in progress). Cost: a seat
+  bought on the previous period's last day is not listed.
+- **Minors accepted:** a stranded comment; `--paystack-ref` takes no spaces (cost: none).
+
+---
+
 ## D-158 — Imports, reports, the pilot check and the M16 minors: the calls made while building them (M17)
 
 **Date:** 2026-12-16
@@ -197,7 +301,10 @@ Dormant while `LEGAL_VERSIONS` is null.
 - Inside the notice window, a banner with an accept dialog (Later or Accept), for a material and for a minor change
   alike. Accept needs a capacity of 2 or more characters and the authority box.
 - Once `mustAccept` is true, the dialog blocks (no Later, Escape does nothing) and its decline path says "If you do not
-  accept, you can cancel. We refund the unused part of your paid period; contact support." with a link to Billing.
+  accept, you can cancel. We refund the unused part of your paid period; contact support." with a link to Billing. **The decline text
+  changed in M17b (D-159): monthly, no refund and the plan ends at the end of the paid month; annual, the unused whole
+  months are refunded. The banner for a manager who declined and scheduled a cancel changed too (owner answer O2):
+  it drops "please accept" and says the plan ends on the date and the new terms do not apply, with a link to Billing.**
 - **The dialog steps aside on the Billing page** (the banner stays), so a manager can reach the cancel button; a
   blocked manager can use Billing without accepting (ruling).
 - **Nothing is shown to a CANCELLED company;** a scheduled cancel keeps the banner and never blocks (rulings).
@@ -209,7 +316,7 @@ Dormant while `LEGAL_VERSIONS` is null.
 **Date:** 2026-12-16
 **Status:** Decided (owner ruling O2, 2026-12-16; rulings M17-l, M17-r; Task 6 controller rulings). Built in
 `78fef51` (columns), `52b4ac2` and `4b48b6e`. Dormant while `LEGAL_VERSIONS` is null. **Amends D-134** ("There is no
-re-acceptance flow yet").
+re-acceptance flow yet"). **Its effective-date rule and ruling 9 are superseded by D-160 (M17b).**
 
 **Decision.**
 - **Storage (M17-l).** On the accepting user's row (`termsVersion`, `privacyVersion`, `termsAcceptedAt`, and the new
@@ -223,7 +330,9 @@ re-acceptance flow yet").
   ANNUAL company, the first paid-period boundary at or after `termsEffectiveFrom` (from `earlierPeriodStarts`,
   `periodStartsAt` and `periodEndsAt`); otherwise `termsEffectiveFrom`. Ruling: not `max(termsEffectiveFrom,
   periodEndsAt)`, which slid a year further at every early renewal. **An annual year prepaid before the notice is
-  still bound at that year's start** (ruling; owed to the owner in the close-out).
+  still bound at that year's start** (ruling; owed to the owner in the close-out). **Superseded by D-160 (owner
+  answer O3, 2026-12-16): a subscription runs on the old terms to the end of what was paid, and the new terms apply
+  to the next paid period, for both intervals. The rule and ruling 9 in this bullet no longer apply.**
 - **`mustAccept`** = published, material, not accepted, no scheduled cancel, not CANCELLED, and now at or after the
   company's date. READ_ONLY companies are still asked (they can accept while read-only).
 - **The `terms-notice` job** (`apps/api/src/jobs/terms-notice.ts`) reserves one `billing_notices` row per company and
@@ -285,7 +394,9 @@ minor, the pattern is older).
 **Status:** Decided (owner rulings O1 and O3, 2026-12-16; rulings M17-d, M17-e, M17-q; Task 2 controller rulings).
 Built in `78fef51` (`cancelsAt`), `12b7f3c`, `abc1f01`, `c2b94df`, `5175288` (Task 2) and `f622b2f` (Task 3).
 **Amends D-051** (Ruling M6-e: cancellation immediate, the rest of a paid period forfeited) **and D-145** ("No VAT
-wording anywhere yet", M16-q). Neither entry is edited.
+wording anywhere yet", M16-q). Neither entry is edited. **The refund rule below ("Unused time is not refunded",
+"Payments are not refunded for unused time") is amended by D-159 (M17b): refunds are for disputes, and an annual
+objector gets the unused whole months back.**
 
 **Context.** The legal answers (D-147) give access to the end of the paid period; the product cancelled at once. D-147
 also decided the VAT position and that the refund rule is shown before payment.

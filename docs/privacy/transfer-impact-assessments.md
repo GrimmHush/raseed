@@ -76,9 +76,17 @@ against the Kenyan clauses; date checked.
 - **Data and data subjects.** All customer data and all of Raseed's own data, as encrypted dumps. Same subjects as
   Railway.
 - **Recipient and country.** Cloudflare, bucket `raseed-backups`, created with the EU jurisdiction.
-- **The provider's safeguard.** **Gap:** Cloudflare's data processing terms and the transfer mechanism they state are
-  not recorded in `subprocessors.md` (**[owner]**: look them up and record them with the date, as for the other
-  providers).
+- **The provider's safeguard.** Cloudflare's Customer DPA, version 6.4, effective 3 April 2026
+  (https://www.cloudflare.com/cloudflare-customer-dpa/). The Self-Serve Subscription Agreement s6.1 incorporates it
+  by reference (https://www.cloudflare.com/terms/; that page says an updated agreement takes effect 15 January 2027).
+  Transfer mechanism: the EU SCCs, with the UK Addendum for the UK and the SCCs for Switzerland; Cloudflare also
+  states it complies with the Data Privacy Framework, and the SCCs apply if that lapses. Sub-processor list:
+  https://www.cloudflare.com/gdpr/subprocessors/ (last updated 1 October 2025; R2 has no row). R2: a new bucket's data
+  location is "Automatic" by default, a jurisdiction (`eu`) restriction "guarantee[s] objects ... are stored within a
+  specific jurisdiction" and cannot be changed after creation; all objects and their metadata are encrypted at rest
+  (https://developers.cloudflare.com/r2/reference/data-location/ ; https://developers.cloudflare.com/r2/reference/data-security/).
+  *(read 2026-12-16 via automated fetch, which returns an extraction, not a verbatim copy; re-check against the live page before relying)*. Not confirmed: a DPA date for the Self-Serve agreement; where DNS, CDN and Tunnel traffic is processed
+  (a global network). **[owner]**: confirm the account's own terms are the Self-Serve ones.
 - **The recipient country's law and government access.** The bucket is in the EU jurisdiction, under EU law. Cloudflare
   is a US company, so US legal process could reach data it holds *(general knowledge, not checked)*. **[counsel]**.
 - **Extra measures in place.** Each dump is encrypted with `age` before it leaves Railway, so R2 holds ciphertext only;
@@ -86,9 +94,9 @@ against the Kenyan clauses; date checked.
   on the bucket's lifecycle rules: 35 days for the 6-hourly objects (`daily/`), 400 days for the monthly ones
   (`docs/runbooks/monitoring.md`, "Bucket lifecycle rules").
 - **Residual risk.** Low for content: anyone compelling Cloudflare gets ciphertext without the key. What remains is
-  the metadata (object names carry the backup time) and the provider's own terms, which are not yet recorded.
-- **Check against the Kenyan clauses.** **[counsel]**, after the owner records Cloudflare's terms (gap above).
-- **Date checked.** Repository facts 2026-12-16; Cloudflare's terms not yet checked.
+  the metadata (object names carry the backup time) and the provider's terms (recorded above, to be re-checked).
+- **Check against the Kenyan clauses.** **[counsel]**, comparing the DPA and SCCs recorded above.
+- **Date checked.** Repository facts 2026-12-16; Cloudflare's terms read 2026-12-16 (O5).
 
 ## Sentry
 
@@ -99,8 +107,20 @@ against the Kenyan clauses; date checked.
 - **Recipient and country.** Sentry, EU region: data at rest in Frankfurt, Germany, backups included. The API refuses
   to boot with a DSN outside `.ingest.de.sentry.io` (`apps/api/src/config/env.ts` `SENTRY_EU_HOST`), and the web CSP
   allows only that host (`apps/web/security-headers.ts`).
-- **The provider's safeguard.** **Gap:** Sentry's data processing terms and transfer mechanism are not recorded in
-  `subprocessors.md` (**[owner]**: record them with the date).
+- **The provider's safeguard.** Sentry's DPA (https://sentry.io/legal/dpa/; the page shows no version or date).
+  **It is not automatic:** "This DPA is effective as of the date electronically agreed and accepted by you." So it
+  binds only once accepted in the account (**[owner]**: accept it in the account's Legal & Compliance settings and
+  record the date; until then there is no confirmed DPA). Transfer mechanism (s6.2, Schedule 3): Sentry complies with
+  the Data Privacy Framework; the SCCs apply if it is invalidated or does not otherwise apply; the UK Addendum and
+  the Swiss modifications are provided. Sub-processors: https://sentry.io/legal/subprocessors/ (no date; AWS,
+  Cloudflare and GCP, EU and US). Default retention, Developer plan: errors 30 days, logs 30, spans 30, session
+  replays 30 (Team: errors 90, replays 90), set at ingest on the then-current plan
+  (https://docs.sentry.io/security-legal-pii/security/data-retention-periods/). EU data storage covers error events,
+  transactions, spans, profiles, logs, metrics, release health, replays, releases, source maps and their backups, and
+  "determines your data storage location only". **It does not cover** account and organization data (user accounts,
+  access tokens, org settings, audit logs, DSN keys, usage data), which is stored in the US; organization-identifying
+  metadata that is replicated out; data shared in a support ticket or chat, stored in the US; and uptime check data
+  (https://docs.sentry.io/organization/data-storage-location/). *(read 2026-12-16 via automated fetch, which returns an extraction, not a verbatim copy; re-check against the live page before relying)*.
 - **The recipient country's law and government access.** Stored in Germany under EU law; Sentry is a US company, so
   US legal process could reach what it holds *(general knowledge, not checked)*. **[counsel]**.
 - **Extra measures in place.** Scrubbing of emails, credentials and tokens from messages (`sentry-scrub.ts`); ids in
@@ -108,8 +128,9 @@ against the Kenyan clauses; date checked.
   owner").
 - **Residual risk.** Low: an event names a user and a company by id, and a message could still carry text the
   scrubber does not recognise as personal.
-- **Check against the Kenyan clauses.** **[counsel]**, after the owner records Sentry's terms (gap above).
-- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+- **Check against the Kenyan clauses.** **[counsel]**, once the DPA is accepted and its Schedule 3 is compared.
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); Sentry's DPA and storage pages read 2026-12-16 (O5);
+  acceptance of the DPA on this account not confirmed.
 
 ## Resend
 
@@ -143,12 +164,22 @@ against the Kenyan clauses; date checked.
 - **Recipient and country.** Paystack: "a private AWS cloud with servers located in Ireland".
 - **The provider's safeguard.** PCI-DSS Level 1, ISO 27001 and ISO 27701. Transfers between Paystack's own entities
   rely on its Binding Corporate Rules, inferred from search snippets of the BCR document, which was not read in full.
-  Retention: **[owner]** (not public; ask Paystack support and record the answer and date, ruling M17-p).
+  Retention: **[owner]**.
+  **Paystack facts for 2026-12-16 are not confirmed.** Every paystack.com page and the BCR PDF refused the automated
+  fetch (HTTP 403), so none of the following was read from a Paystack page; it comes from search-result snippets only:
+  the Kenya merchant privacy policy (https://paystack.com/ke/merchant-privacy-ke ; https://paystack.com/ke/terms)
+  says closing an account ends merchant access but "transactional history and KYC details are stored in line with
+  applicable laws", with no retention period in years; Paystack is described as "a Stripe company"; storage "on AWS
+  servers in Ireland" (BCR PDF, https://assets.paystack.com/assets/img/content/Website-Copy-of-Paystacks-BCRs.pdf);
+  other transfer mechanisms (SCCs, adequacy), a published DPA, the governing law and the policy dates were not found.
+  **[owner]**: read these pages in a browser, record the date, the retention figures and the transfer mechanism, and
+  if Paystack states no retention period, ask Paystack support in writing and record the answer (ruling M17-p).
 - **The recipient country's law and government access.** Ireland, under EU law, for storage; onward access between
   Paystack entities under its BCRs *(not read in full)*. **[counsel]**.
 - **Extra measures in place.** Card details never touch Raseed (Paystack's hosted checkout; checklist 13); Raseed sends
   only what the charge needs; the webhook is signature-checked (`docs/THREAT-MODEL.md` §3).
-- **Residual risk.** Low for Raseed's part; the retention period is unknown until Paystack answers.
+- **Residual risk.** Low for Raseed's part; the retention period is unknown until the owner reads Paystack's pages or
+  Paystack answers.
 - **Check against the Kenyan clauses.** Controller to processor. Paystack's merchant terms and BCRs have not been
   compared with the Kenyan set: **[counsel]**, after the BCR document is read in full.
 - **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
@@ -159,8 +190,19 @@ against the Kenyan clauses; date checked.
 - **Data and data subjects.** No customer personal data. The synthetic check signs in as a user on a plus-address of
   the owner's own mailbox, so the only personal data is the owner's.
 - **Recipient and country.** Better Stack: "in the United States of America and other locations" (DPA s7.1).
-- **The provider's safeguard.** A DPA relying on the DPF, with the SCCs as fallback
-  (https://betterstack.com/dpa). Retention for this plan: **[owner]** (not public; ask support, ruling M17-p).
+- **The provider's safeguard.** A DPA, "Last updated: Feb 25, 2025", no version number (https://betterstack.com/dpa).
+  It is "entered into by the Better Stack customer identified on the applicable Better Stack ordering document" and
+  stays in effect while Better Stack processes personal data for the customer; whether it applies automatically to a
+  free account is not stated (**[owner]**). Transfers (s7.2): "the parties rely on Better Stack's certification under
+  the EU-U.S. Data Privacy Framework"; if that is not used, is invalidated or stops being an appropriate safeguard, the
+  SCCs apply. Authorized sub-processors, Schedule A, "Last updated: Feb 14, 2025" (https://betterstack.com/dpa/schedules):
+  Amazon Web Services (US), Google Ireland (Europe), Cloudflare (Global), Hetzner Online GmbH (Europe), FrontApp (US),
+  Chartmogul (Global), Linear Orbit (US), Slack Technologies (US), OpenAI (US). A separate sub-processor page is
+  referred to but not found (/legal/subprocessors is 404). Retention: free plan logs "3 GB logs retained for 3 days",
+  traces and web events 3 days, paid bundles 30 days of logs (https://betterstack.com/pricing ;
+  https://betterstack.com/uptime/pricing). **Retention of monitors, heartbeats, response times and the status page is
+  not public**: the pricing pages state no duration (**[owner]**: ask support in writing if it matters, ruling
+  M17-p). *(read 2026-12-16 via automated fetch, which returns an extraction, not a verbatim copy; re-check against the live page before relying)*.
 - **The recipient country's law and government access.** United States and other places, as for Railway *(general
   knowledge, not checked)*.
 - **Extra measures in place.** Nothing a customer enters reaches it: the monitors call the web app, `/api/health/ready` and the
@@ -168,7 +210,7 @@ against the Kenyan clauses; date checked.
 - **Residual risk.** Negligible for customers.
 - **Check against the Kenyan clauses.** Not a transfer of customer data. For the owner's own address, a DPA with SCCs
   exists; whether that needs any further check is **[counsel]**.
-- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); the DPA, schedule and pricing pages re-read 2026-12-16 (O5).
 
 ## ImprovMX
 
@@ -238,7 +280,8 @@ against the Kenyan clauses; date checked.
 - **Recipient and country.** GitHub, a US company; the repository's storage location is not recorded. Counted as a
   transfer to the **United States** *(general knowledge, not checked)*.
 - **The provider's safeguard.** **Gap:** which GitHub terms cover this account (a data protection agreement, the
-  mechanism it states) is not recorded (**[owner]**).
+  mechanism it states) were not among the pages read on 2026-12-16 (**[owner]**: record GitHub's data protection
+  terms and the date).
 - **The recipient country's law and government access.** United States, as for Railway *(general knowledge, not
   checked)*. **[counsel]**.
 - **Extra measures in place.** The repository is private; access is limited to its collaborators; the current file
@@ -246,18 +289,21 @@ against the Kenyan clauses; date checked.
 - **Residual risk.** Low in volume (first names in one column), but it is customer personal data at a US provider with
   no recorded agreement, for as long as the history keeps it.
 - **Check against the Kenyan clauses.** **Gap** until the terms are recorded; then **[counsel]**.
-- **Conclusion.** **[owner]**: either rewrite the history to drop the real names (a forced push to the private repo,
-  and every clone re-made), or record GitHub's data protection terms and keep the history. **[counsel]**: whether the
-  pilot customer must be told.
+- **Conclusion: record (owner answer O4, 2026-12-16).** The history is **not rewritten**. The exposure (the pilot
+  customer's supervisors' first names, in earlier commits of a private repository) is recorded here, in
+  `subprocessors.md` and in `data-inventory.md`, and GitHub is in the data inventory. **[owner]**: record GitHub's
+  data protection terms with the date. **[counsel]**: whether the pilot customer must be told.
 - **Date checked.** Repository facts 2026-12-16 (D-135).
 
 ---
 
 ## What is owed
 
-- **[owner]:** record Cloudflare's and Sentry's data processing terms and transfer mechanisms in
-  `subprocessors.md`, with the date; for GitHub, rewrite the history to drop the pilot names or record its terms; ask Paystack and Better Stack for their retention periods (M17-p); move the
-  inbound mailbox; keep customer data out of the personal WhatsApp.
+- **[owner]:** Cloudflare's and Sentry's terms and Better Stack's DPA are recorded (read 2026-12-16, O5) and are to
+  be re-checked against the live pages. Still owed: accept Sentry's DPA in the account and record the date; read
+  Paystack's pages in a browser and record the date, retention and transfer mechanism (they refused automated
+  fetches); ask Better Stack for its monitor and heartbeat retention if it matters; record GitHub's data protection
+  terms (the history is kept, O4); move the inbound mailbox; keep customer data out of the personal WhatsApp.
 - **[counsel]:** the processor-to-processor point; each verdict marked **[counsel]** above; whether s48's "proof to the
   Data Commissioner" means lodging proof before a transfer; the government-access statements marked *(general
   knowledge, not checked)*.

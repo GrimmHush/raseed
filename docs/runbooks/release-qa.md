@@ -77,21 +77,23 @@ run `billing:set-price` between a partial deploy and that check.
       `20261215180000_m16_carryover` are on small tables and need no hand build.
 14. **Terms acceptance stays off.** `LEGAL_VERSIONS` is `null` (D-134). Setting it is a separate change, and that
     change must add the `/legal` routes and links in the same release, after counsel approves the texts.
-    **Publish blockers (M17 final review).** None of these blocks a release while `LEGAL_VERSIONS` stays `null`. Each
-    blocks the change that sets it:
-    - **[owner] Refund wording, a copy and behaviour ruling.** The decline copy (`legal:dialog.decline`, en and ar) and
-      the Terms-change email (`termsChangeEmail`, `apps/api/src/email/templates.ts`) say "We refund the unused part of
-      your paid period", but `billing:cancel.warning` says unused time is not refunded. The owner rules which is true,
-      and the copy (and, if refunds are owed, the behaviour) follows before `LEGAL_VERSIONS` is set.
-    - **[owner] The banner for an objector.** A manager who declines and schedules a cancel still sees
-      `legal:banner.messageDue` ("Please review and accept to keep using Raseed") until the cancel takes effect. The
-      owner rules the copy or the behaviour for that case first.
-    - **Stale status after a user switch** (Task 7 minor a). In `apps/web/src/components/shell/LegalStatus.tsx` a slow
-      status read for the previous user can land after a switch and hide the new user's status. Guard on the user id
-      before `setHeld`, with a test.
-    - **CANCELLED banner flash** (Task 7 minor b). Before `/me` loads, a CANCELLED company's manager can see the Terms
-      notice for a moment: `apps/web/src/components/TermsNotice.tsx` hides it only once the subscription reads
-      CANCELLED. Wait for the subscription before showing it, with a test.
+    **Publish blockers (M17 final review), resolved by M17b (owner answers, 2026-12-16).** The four below are fixed on
+    branch `m17b-owner-rulings` and no longer block setting `LEGAL_VERSIONS`:
+    - **Refund wording.** Resolved (O1, D-159): the decline copy, the Terms-change email, `billing:refundRule` and
+      `billing:cancel.warning` now say the same thing. Refunds are for disputes; an annual objector gets the unused
+      whole months back; a monthly plan just ends at the end of the paid month.
+    - **The banner for an objector.** Resolved (O2): after a manager declines and schedules a cancel, the banner drops
+      "please accept" and says the plan ends on the date and the new terms do not apply, with a link to Billing.
+    - **Stale status after a user switch** (Task 7 minor a). Resolved (R5), with a test.
+    - **CANCELLED banner flash** (Task 7 minor b). Resolved (R5), with a test.
+    - Also settled: a year prepaid before the notice keeps the old terms to its end (O3, D-160).
+
+    **What still blocks `LEGAL_VERSIONS` (all owner or counsel):**
+    - counsel's approved Terms, Privacy Policy and DPA text (the drafts are in `docs/legal/drafts/`);
+    - the `/legal` routes and links, in the same change that sets `LEGAL_VERSIONS`;
+    - setting `LEGAL_VERSIONS` itself;
+    - the owner's native Arabic read of the new copy (see the "Owner answers (2026-12-16)" addendum in
+      `docs/M17-CLOSEOUT.md`).
 15. **Privacy CLIs.** No production `tenant:delete --execute` until counsel answers on billing records
     (`docs/runbooks/tenant-deletion.md`, D-133). The CLIs ship in the image but run only on request.
 

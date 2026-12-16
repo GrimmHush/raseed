@@ -62,6 +62,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
     - correction: MANAGEMENT corrects another user's email or phone, `PATCH /users/:id` (`users/users.service.ts:UsersService.update`); test `test/users.e2e-spec.ts` "contact correction (M16 Task 5)";
     - erasure: `scripts/privacy-anonymise-user.ts`; test `test/privacy-cli.e2e-spec.ts` "privacy:anonymise-user";
     - process: `docs/runbooks/privacy-requests.md`.
+  - M17b: the operator CLI `billing:refund-unused` (`scripts/billing-refund-unused.ts`) reads and writes one company's subscription and audit rows under RLS as the app role, and writes no personal data beyond the company's own audit trail; see `docs/THREAT-MODEL.md` (system work).
   - Status 2026-12-15 (D-147): user erasure is now called de-identification (the records stay personal data); Raseed forwards a customer's staff request to the customer within 2 working days; for Raseed's own controller data the deadlines are 7 days access, 14 rectification, 14 erasure (`docs/runbooks/privacy-requests.md`). Clearing the person's free-text notes is M17, so the box stays open.
   - M17 evidence (O4, D-155, `b18b782`, `28115ff`): de-identification now clears the text the person wrote (notes and reasons by their own author column, text-kind custom-field values, an approval's movements by the requester), with `[removed: de-identified]` where a rule needs text; import-written rows are kept and counted. Test: `test/privacy-cli.e2e-spec.ts` "O4: the text the person wrote is cleared or replaced, …". A sole manager's own contact is corrected by `tenant:correct-email` (D-154; `test/tenant-correct-email-cli.e2e-spec.ts`). An in-app email correction now ends the person's sessions, and a de-identified user's contact, name or access can no longer be restored (409 `USER_DE_IDENTIFIED`; D-153, `cf3794f`; `test/users.e2e-spec.ts` "an email change ends the user's sessions: …", "a de-identified user"). The box stays open only for counsel's statutory list.
 
@@ -109,7 +110,8 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
 - [ ] Refund and cancellation policy published
   - **[counsel]** (part of the Terms, `docs/legal/drafts/terms.en.md`).
   - Status 2026-12-15 (D-147): the refund wording is drafted in `docs/legal/drafts/terms.en.md` (counsel to refine); showing the rule at checkout is M17. Not published, so the box stays open.
-  - M17 status (O1, D-148, `f622b2f`): shown at checkout: `billing:refundRule` in the pending-quote card and the pay panel above Pay (`Billing.test.tsx` "O3, O1: …"), and cancelling now runs to the end of the paid period. It stays open until counsel publishes the Terms.
+  - M17b (O1, D-159): the rule changed. Refunds are for disputes and for an annual customer who rejects new terms (the unused whole months back); a monthly plan ends at the end of the paid month. The draft Terms 2 and 8, `billing:refundRule`, `billing:cancel.warning`, the decline dialog and the Terms-change email follow it. Still counsel's to publish.
+  - M17 status (O1, D-148, `f622b2f`; the "not refunded" wording there is amended by D-159): shown at checkout: `billing:refundRule` in the pending-quote card and the pay panel above Pay (`Billing.test.tsx` "O3, O1: …"), and cancelling now runs to the end of the paid period. It stays open until counsel publishes the Terms.
 
 ## Cookies and tracking
 - [x] App uses only strictly necessary cookies/storage (auth, preferences); documented
