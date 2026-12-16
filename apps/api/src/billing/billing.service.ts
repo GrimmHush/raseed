@@ -1214,7 +1214,10 @@ export class BillingService {
    * stored, so a proration could price against the coming period. Checked after `CANCEL_SCHEDULED`.
    */
   private refuseAddOnWhileRenewalPending(sub: CurrentSubscription, now: Date): void {
-    if (sub.periodStartsAt && sub.periodStartsAt.getTime() > now.getTime()) throw unavailable(sub.status, 'RENEWAL_PENDING');
+    // A paid trial conversion also starts later (at the trial end) but records no earlier start: not a renewal.
+    if (sub.periodStartsAt && sub.periodStartsAt.getTime() > now.getTime() && (sub.earlierPeriodStarts ?? []).length > 0) {
+      throw unavailable(sub.status, 'RENEWAL_PENDING');
+    }
   }
 
   /** UPGRADE, EXTRA_SEAT and EXTRA_PROJECT are ACTIVE only: the trial changes freely, the other states renew first. */
