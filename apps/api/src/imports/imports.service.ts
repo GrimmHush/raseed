@@ -133,14 +133,13 @@ export function negativeKeyOf(issues: readonly ImportIssue[]): string | null {
 }
 
 /**
- * M17 (audit 11k): what a confirm would do, from the job's row count and issues. Every import kind only
- * adds records (an existing code or name is an error, never an update), so `update` is 0; a row with any
- * ERROR is skipped, counted once. File-level findings (row 0) skip nothing.
+ * M17 (audit 11k): what a confirm would do, from the job's row count and issues. A commit is all or
+ * nothing: any ERROR (a row's or the file's) makes the job INVALID and the commit refuses, so nothing is
+ * written and every row is skipped. With none, every row is created. Every import kind only adds
+ * records (an existing code or name is an error, never an update), so `update` is 0.
  */
 export function plannedCounts(rowCount: number, issues: readonly ImportIssue[]): { create: number; update: number; skip: number } {
-  const failed = new Set(issues.filter((i) => i.severity === 'ERROR' && i.row > 0).map((i) => i.row));
-  const skip = Math.min(failed.size, rowCount);
-  return { create: rowCount - skip, update: 0, skip };
+  return issues.some((i) => i.severity === 'ERROR') ? { create: 0, update: 0, skip: rowCount } : { create: rowCount, update: 0, skip: 0 };
 }
 
 function toDto(job: JobRow): ImportJobDto {
@@ -217,8 +216,9 @@ export class ImportsService {
   private async templateLists(kind: ImportKindValue): Promise<TemplateLists> {
     if (kind !== 'ITEMS') return {};
     const [units, categories] = await Promise.all([
-      this.prisma.db.item.findMany({ distinct: ['unit'], select: { unit: true }, orderBy: { unit: 'asc' }, take: 1000 }),
-      this.prisma.db.category.findMany({ select: { nameEn: true, nameAr: true }, orderBy: { createdAt: 'asc' }, take: 1000 }),
+      this.prisma.db.item.findMany({ where: { active: true }, distinct: ['unit'], select: { unit: true }, orderBy: { unit: 'asc' }, take: 1000 }),
+      // 500 categories, each with at most two names: at most the 1000 names a list holds (the writer caps again after dedupe).
+      this.prisma.db.category.findMany({ select: { nameEn: true, nameAr: true }, orderBy: { createdAt: 'asc' }, take: 500 }),
     ]);
     return {
       units: units.map((u) => u.unit),
