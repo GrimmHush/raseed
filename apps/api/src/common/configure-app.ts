@@ -82,6 +82,10 @@ export function configureApp(app: INestApplication): void {
   app.use('/billing/webhooks', function paymentWebhookRawBody(req: unknown, res: unknown, next: () => void) {
     (webhookRaw as (req: unknown, res: unknown, next: () => void) => void)(req, res, next);
   });
+  // M17c (C4): the Resend webhook is signed the same way (Svix, over the exact bytes), so it gets the same parser.
+  app.use('/webhooks/resend', function resendWebhookRawBody(req: unknown, res: unknown, next: () => void) {
+    (webhookRaw as (req: unknown, res: unknown, next: () => void) => void)(req, res, next);
+  });
   app.enableCors({
     origin: getEnv().CORS_ORIGINS,
     credentials: true, // the refresh token is an httpOnly cookie

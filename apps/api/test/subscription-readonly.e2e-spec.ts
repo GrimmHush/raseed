@@ -47,6 +47,7 @@ const NOT_WRITE_ALLOWLIST = [
   // D-052 (Task 5b): paying is what a read-only company needs most; the provider-facing routes are @Public.
   'POST /billing/invoices/:id/pay',
   'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
+  'POST /webhooks/resend', // M17c (C4) @Public: Resend's delivery events, Svix-verified
   'POST /billing/fake/complete', // @Public: the fake provider only (404 otherwise)
   'POST /jobs/:job', // @Public to the tenant guard: the job realm, bearer JOBS_TOKEN, no company session (D-122)
   // D-053 (Task 6): the platform-admin realm. @Public to the tenant guard (no company session, so no
