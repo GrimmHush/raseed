@@ -176,7 +176,8 @@
   },
   "unavailable": {
     "CANCEL_SCHEDULED": "Your subscription is set to cancel. Undo the cancellation first, then try again.",
-    "CANCEL_NOT_SCHEDULED": "There is no scheduled cancellation to undo. Refresh the billing page."
+    "CANCEL_NOT_SCHEDULED": "There is no scheduled cancellation to undo. Refresh the billing page.",
+    "RENEWAL_PENDING": "Your renewal has not started yet. You can add seats, projects or a plan change once the new period begins."
   },
   "export": {
     "title": "Data export",

@@ -1011,7 +1011,10 @@ export class BillingService {
   /** Prices one quote kind against the resolved subscription, refusing what the state does not allow. */
   private async price(query: BillingQuoteQuery, sub: CurrentSubscription): Promise<Priced> {
     const now = this.clock.now();
-    if (query.kind !== 'SUBSCRIPTION') this.refuseAddOnWhileCancelScheduled(sub, now);
+    if (query.kind !== 'SUBSCRIPTION') {
+      this.refuseAddOnWhileCancelScheduled(sub, now);
+      this.refuseAddOnWhileRenewalPending(sub, now);
+    }
     switch (query.kind) {
       case 'SUBSCRIPTION': {
         const planId = query.planId!;
@@ -1203,6 +1206,15 @@ export class BillingService {
    */
   private refuseAddOnWhileCancelScheduled(sub: CurrentSubscription, now: Date): void {
     if (cancelScheduled(sub, now)) throw unavailable(sub.status, 'CANCEL_SCHEDULED');
+  }
+
+  /**
+   * M17-j: while a paid early renewal has not started (the latest paid start, `periodStartsAt`, is still ahead of now,
+   * D-117), an upgrade, extra seat or extra project is refused `RENEWAL_PENDING`: the in-progress period's plan is not
+   * stored, so a proration could price against the coming period. Checked after `CANCEL_SCHEDULED`.
+   */
+  private refuseAddOnWhileRenewalPending(sub: CurrentSubscription, now: Date): void {
+    if (sub.periodStartsAt && sub.periodStartsAt.getTime() > now.getTime()) throw unavailable(sub.status, 'RENEWAL_PENDING');
   }
 
   /** UPGRADE, EXTRA_SEAT and EXTRA_PROJECT are ACTIVE only: the trial changes freely, the other states renew first. */

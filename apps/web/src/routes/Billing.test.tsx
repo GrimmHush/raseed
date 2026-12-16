@@ -418,6 +418,14 @@ describe('Billing', () => {
       expect(await screen.findByText('Your subscription is set to cancel. Undo the cancellation first, then try again.')).toBeInTheDocument();
     });
 
+    it('M17-j: an upgrade quote refused RENEWAL_PENDING says to wait for the renewal', async () => {
+      open(PRO_ACTIVE, {
+        '/billing/quote?kind=UPGRADE&planId=ENTERPRISE': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'RENEWAL_PENDING' } }),
+      });
+      await userEvent.setup().click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Enterprise/))).getByRole('button', { name: 'Upgrade' }));
+      expect(await screen.findByText('Your renewal has not started yet. You can add seats, projects or a plan change once the new period begins.')).toBeInTheDocument();
+    });
+
     it('another BILLING_ACTION_UNAVAILABLE reason keeps the generic message', async () => {
       open(PRO_ACTIVE, {
         '/billing/quote?kind=UPGRADE&planId=ENTERPRISE': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'NOT_AN_UPGRADE' } }),

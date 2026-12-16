@@ -58,7 +58,7 @@ const ALL_METHODS: readonly PayMethod[] = ['MPESA', 'CARD'];
  * M17 (M17-e, M17-q): the BILLING_ACTION_UNAVAILABLE reasons with their own copy (`billing:unavailable.<reason>`);
  * any other reason reads the generic error.
  */
-const UNAVAILABLE_REASONS = new Set(['CANCEL_SCHEDULED', 'CANCEL_NOT_SCHEDULED']);
+const UNAVAILABLE_REASONS = new Set(['CANCEL_SCHEDULED', 'CANCEL_NOT_SCHEDULED', 'RENEWAL_PENDING']);
 
 /** A quote the user has seen and not yet confirmed: confirming creates the invoice. */
 interface PendingQuote {
