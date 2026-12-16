@@ -13,6 +13,7 @@ import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SyncIndicator } from '../SyncIndicator';
 import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
+import { TermsNotice } from '../TermsNotice';
 import { BrandMark } from './BrandMark';
 import { useHomeProjectName } from './HomeProject';
 import { MobileDrawer } from './MobileDrawer';
@@ -150,6 +151,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <InstallBanner />
         <SubscriptionBanner />
         <VerificationBanner />
+        <TermsNotice />
         <MfaNudgeBanner />
         <AlertBanner />
         {children}

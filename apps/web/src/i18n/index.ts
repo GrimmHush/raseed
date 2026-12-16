@@ -7,7 +7,7 @@ import { loadOnce } from '../lazyRoute';
 export const LOCALE_STORAGE_KEY = 'raseed.locale';
 const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
-const NAMESPACES: readonly string[] = ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing'];
+const NAMESPACES: readonly string[] = ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing', 'legal'];
 
 // One chunk per language (M12): only the active language is fetched at start. Both chunks are precached, so a
 // switch works offline too. An explicit map, not a template-string import, so Vite emits exactly these two chunks.

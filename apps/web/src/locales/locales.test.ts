@@ -31,6 +31,8 @@ import enBilling from './en/billing.json';
 import arBilling from './ar/billing.json';
 import enLanding from './en/landing.json';
 import arLanding from './ar/landing.json';
+import enLegal from './en/legal.json';
+import arLegal from './ar/legal.json';
 import enReports from './en/reports.json';
 import arReports from './ar/reports.json';
 import enPlatform from './en/platform.json';
@@ -66,6 +68,7 @@ const pairs = [
   ['offline', enOffline, arOffline],
   ['billing', enBilling, arBilling],
   ['landing', enLanding, arLanding],
+  ['legal', enLegal, arLegal],
   ['reports', enReports, arReports],
   ['platform', enPlatform, arPlatform],
 ] as const;
