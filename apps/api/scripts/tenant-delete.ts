@@ -19,7 +19,7 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  *   node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <original deletedAt, ISO>
  *
  * O1: a CANCELLED company is eligible 12 months after the later of `cancelledAt` and the end of the period it paid for
- * (cancelling sets CANCELLED at once and keeps `periodEndsAt`, BillingService.cancel); a formerly paying company 90 days + 12 months
+ * (cancelling keeps `periodEndsAt`; with paid time left it schedules CANCELLED at `cancelsAt` = `periodEndsAt`, M17 O1, BillingService.cancel); a formerly paying company 90 days + 12 months
  * after its read-only start; a never-paid trial 6 months after `trialEndsAt`. The read-only start is derived, never
  * stored (M16-f): `resolveSubscription` (packages/shared/src/subscription.ts, the logic SubscriptionService.current
  * runs) must give READ_ONLY now; "never paid" is `periodEndsAt` null on a row stored TRIALING or READ_ONLY (the same
@@ -83,6 +83,8 @@ export interface RetentionSubscription {
   periodEndsAt: Date | null;
   graceEndsAt: Date | null;
   cancelledAt: Date | null;
+  /** M17 (O1): a scheduled cancel's effective instant; a lapsed schedule reads CANCELLED from it, while stored ACTIVE. */
+  cancelsAt: Date | null;
 }
 
 export type Verdict =
@@ -245,7 +247,7 @@ async function readCompany(tx: Tx, companyId: string, lock: boolean): Promise<Co
   if (found.length !== 1) return null;
   const subscription = await tx.subscription.findFirst({
     where: { companyId },
-    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelledAt: true, exportUsed: true, exportRequestedAt: true },
+    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelledAt: true, cancelsAt: true, exportUsed: true, exportRequestedAt: true },
   });
   return { id: companyId, subscription };
 }

@@ -20,6 +20,11 @@ export interface SubscriptionTimes {
   trialEndsAt: Date | null;
   periodEndsAt: Date | null;
   graceEndsAt: Date | null;
+  /**
+   * M17 (O1, M17-d): when a scheduled cancel takes effect, the paid period's end; null when none is scheduled. From
+   * this instant the company is CANCELLED (read-only) with no grace, with no job running (Review Focus 1).
+   */
+  cancelsAt: Date | null;
 }
 
 export interface ResolvedSubscription {
@@ -57,6 +62,8 @@ export function resolveSubscription(row: SubscriptionTimes, now: Date): Resolved
     }
     case 'ACTIVE':
     case 'GRACE': {
+      // O1: a scheduled cancel ends the paid time at `cancelsAt`, straight to CANCELLED: no grace, no read-only.
+      if (row.cancelsAt && t >= row.cancelsAt.getTime()) return ending('CANCELLED', null, row.graceEndsAt, now);
       if (!row.periodEndsAt) return ending('READ_ONLY', null, null, now);
       const periodEnd = row.periodEndsAt.getTime();
       if (t < periodEnd) return ending('ACTIVE', row.periodEndsAt, null, now);
@@ -69,6 +76,34 @@ export function resolveSubscription(row: SubscriptionTimes, now: Date): Resolved
       // Only a payment leaves these; the clock never does.
       return ending(row.status, null, row.graceEndsAt, now);
   }
+}
+
+/** What `POST /billing/cancel` does to a row at `now` (O1, M17-d). */
+export type CancelPlan =
+  | { kind: 'schedule'; cancelsAt: Date }
+  | { kind: 'now' }
+  | { kind: 'refuse'; reason: 'ALREADY_CANCELLED' };
+
+/**
+ * O1/M17-d: an ACTIVE company with paid time left schedules the end at `periodEndsAt` (full access until then); a trial,
+ * grace or read-only company has no paid time left and is CANCELLED at once; a CANCELLED company, or one whose cancel is
+ * already scheduled, is refused `ALREADY_CANCELLED`.
+ */
+export function planCancel(row: SubscriptionTimes, now: Date): CancelPlan {
+  const { status } = resolveSubscription(row, now);
+  if (status === 'CANCELLED' || cancelScheduled(row, now)) return { kind: 'refuse', reason: 'ALREADY_CANCELLED' };
+  if (status === 'ACTIVE' && row.periodEndsAt) return { kind: 'schedule', cancelsAt: row.periodEndsAt };
+  return { kind: 'now' };
+}
+
+/** M17-e/M17-q: a cancel is scheduled and has not yet taken effect (the company is still ACTIVE until `cancelsAt`). */
+export function cancelScheduled(row: SubscriptionTimes, now: Date): boolean {
+  return row.cancelsAt !== null && now.getTime() < row.cancelsAt.getTime() && resolveSubscription(row, now).status === 'ACTIVE';
+}
+
+/** M17-e: undo is open only while a scheduled cancel has not taken effect (`now < cancelsAt`). */
+export function canUndoCancel(row: SubscriptionTimes, now: Date): boolean {
+  return cancelScheduled(row, now);
 }
 
 /**

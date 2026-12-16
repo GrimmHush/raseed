@@ -7,11 +7,12 @@ const NOW = new Date('2027-03-10T09:00:00.000Z');
 const at = (ms: number) => new Date(NOW.getTime() + ms);
 const TODAY = '2027-03-10';
 
-const sub = (s: { status: 'TRIALING' | 'ACTIVE' | 'GRACE' | 'READ_ONLY' | 'CANCELLED'; trialEndsAt?: Date; periodEndsAt?: Date; graceEndsAt?: Date }) => ({
+const sub = (s: { status: 'TRIALING' | 'ACTIVE' | 'GRACE' | 'READ_ONLY' | 'CANCELLED'; trialEndsAt?: Date; periodEndsAt?: Date; graceEndsAt?: Date; cancelsAt?: Date }) => ({
   status: s.status,
   trialEndsAt: s.trialEndsAt ?? null,
   periodEndsAt: s.periodEndsAt ?? null,
   graceEndsAt: s.graceEndsAt ?? null,
+  cancelsAt: s.cancelsAt ?? null,
 });
 
 /** M15 (O6, D-125): which capped reminder is due, at its exact-millisecond edges (D-048). */
@@ -36,6 +37,13 @@ describe('dueReminders', () => {
       { kind: 'RENEWAL_DUE_1', key: at(DAY_MS).toISOString() },
     ]);
     expect(kinds({ status: 'ACTIVE', periodEndsAt: at(1) })).toEqual(['RENEWAL_DUE_1']);
+  });
+
+  it('M17-q: no renewal reminder at 7 or 1 days while a cancel is scheduled', () => {
+    for (const end of [at(7 * DAY_MS), at(DAY_MS), at(1)]) {
+      expect(kinds({ status: 'ACTIVE', periodEndsAt: end, cancelsAt: end })).toEqual([]);
+      expect(kinds({ status: 'ACTIVE', periodEndsAt: end })).not.toEqual([]);
+    }
   });
 
   it('GRACE_DAY every day of grace, keyed by the company-zone day', () => {

@@ -77,6 +77,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
 
   // Billing: MANAGEMENT (D-050..D-052), except the price list every role reads (the upgrade prompt).
   'POST /billing/cancel': tenant([M]),
+  'POST /billing/cancel/undo': tenant([M]), // M17-e
   'POST /billing/checkout': tenant([M]),
   'POST /billing/export-request': tenant([M]),
   'POST /billing/extra-projects': tenant([M]),

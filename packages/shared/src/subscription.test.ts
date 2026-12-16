@@ -17,7 +17,7 @@ const at = (base: Date, ms: number) => new Date(base.getTime() + ms);
 const GRACE_MS = GRACE_DAYS * DAY_MS;
 
 function row(over: Partial<SubscriptionTimes>): SubscriptionTimes {
-  return { status: 'TRIALING', trialEndsAt: null, periodEndsAt: null, graceEndsAt: null, ...over };
+  return { status: 'TRIALING', trialEndsAt: null, periodEndsAt: null, graceEndsAt: null, cancelsAt: null, ...over };
 }
 
 describe('subscription constants', () => {
@@ -90,6 +90,30 @@ describe('resolveSubscription (D-048)', () => {
         daysLeft: null,
         graceEndsAt,
       });
+    });
+  });
+
+  describe('a scheduled cancel (O1, M17-d)', () => {
+    const scheduled = row({ status: 'ACTIVE', periodEndsAt: T, cancelsAt: T });
+
+    it('is ACTIVE 1 ms before cancelsAt, ending at it', () => {
+      expect(resolveSubscription(scheduled, at(T, -1))).toEqual({ status: 'ACTIVE', endsAt: T, daysLeft: 1, graceEndsAt: null });
+    });
+    it('is CANCELLED at exactly cancelsAt, with no end and no grace (Review Focus 1: from the date alone)', () => {
+      expect(resolveSubscription(scheduled, T)).toEqual({ status: 'CANCELLED', endsAt: null, daysLeft: null, graceEndsAt: null });
+    });
+    it('is CANCELLED long after, never GRACE or READ_ONLY', () => {
+      expect(resolveSubscription(scheduled, at(T, GRACE_MS + 1)).status).toBe('CANCELLED');
+    });
+    it('a stored GRACE row with a passed cancelsAt is CANCELLED too', () => {
+      expect(resolveSubscription({ ...scheduled, status: 'GRACE' }, at(T, 1)).status).toBe('CANCELLED');
+    });
+    it('cancelsAt null keeps the old results', () => {
+      expect(resolveSubscription(row({ status: 'ACTIVE', periodEndsAt: T }), T).status).toBe('GRACE');
+    });
+    it('the written CANCELLED row resolves to itself', () => {
+      const first = resolveSubscription(scheduled, at(T, 1));
+      expect(resolveSubscription({ ...scheduled, status: first.status, graceEndsAt: first.graceEndsAt }, at(T, 1))).toEqual(first);
     });
   });
 

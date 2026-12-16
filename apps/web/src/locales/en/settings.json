@@ -178,6 +178,7 @@
       "SUBSCRIPTION_RENEWED": "Subscription renewed",
       "SUBSCRIPTION_PLAN_CHANGED": "Plan changed",
       "SUBSCRIPTION_CANCELLED": "Subscription cancelled",
+      "SUBSCRIPTION_CANCEL_UNDONE": "Cancellation undone",
       "INVOICE_CREATED": "Invoice created",
       "INVOICE_VOIDED": "Invoice voided",
       "INVOICE_PAID": "Invoice paid",
