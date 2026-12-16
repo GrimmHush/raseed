@@ -135,6 +135,10 @@ window is longer than zero. Task 9 read Railway's docs as giving a default of 0 
 still cuts requests in flight, and the graceful shutdown does nothing in production. It is an owner action; a
 config-as-code file cannot set it (see above).
 
+The 25 s budget is a ceiling, not a promise: the PDF close can take up to 20 s (`PDF_TIMEOUT_MS`), the sign-in
+drain 3 s and the Sentry flush 2 s, and 20 + 3 + 2 already fills it before the HTTP drain. A shutdown that uses
+all of it hits the deadline and exits 1 with a log line, by design (still before Railway's SIGKILL at 30 s).
+
 The pre-deploy command `npm run db:release` is
 `node dist/scripts/migrate-release.js && node dist/prisma/seed.js`: the migrations (`prisma migrate deploy` with
 `MIGRATION_DATABASE_URL` pinned to a UTC session, D-119), then the plan rows (signup needs
