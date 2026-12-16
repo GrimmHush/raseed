@@ -104,8 +104,8 @@ counsel).
   EU-US DPF or Paystack's Binding Corporate Rules, which are evidence of safeguards, not compliance by themselves,
   because Kenya publishes no adequacy list), and how a person gets a copy of the safeguards (by asking
   `info@raseedstock.com`).
-- Planned, not done: a short transfer impact assessment per provider, checked against the ODPC's Kenyan Standard
-  Clauses (an M17 task, D-147, in `docs/privacy/`). **[counsel]**: the Kenyan clauses have no processor-to-processor
+- Written: a short transfer impact assessment per provider (`docs/privacy/transfer-impact-assessments.md`, D-147).
+  Its check against the ODPC's Kenyan Standard Clauses is **[counsel]** for each provider. **[counsel]**: the Kenyan clauses have no processor-to-processor
   set, which is Raseed's position with its subprocessors; and whether "proof to the Data Commissioner" (s48) means
   lodging proof before transferring (checklist 15 line 30).
 
@@ -153,7 +153,8 @@ passwords, optional two-step sign-in, encrypted backups, scrubbed logs, EU-locat
   - correction: managers correct name, role, project, language, email and phone in Users (Ruling M16-h);
   - erasure by de-identification: the name is replaced by "Former user #n", the email, phone and sign-in details are
     cleared and the account is closed; records and audit entries keep an id (M16 O4). The records stay personal data
-    and the customer, as controller, decides (D-147). Free-text notes the person wrote are not yet cleared (M17).
+    and the customer, as controller, decides (D-147). The notes and reasons the person wrote are cleared or replaced
+    by `[removed: de-identified]`; text an import wrote stays with the company's spreadsheet (D-155).
     Earlier audit entries keep the values they recorded (**[counsel]**: legal-obligation or legitimate-interest
     grounds).
 - A customer's staff ask their employer (the customer's managers) first; Raseed assists the customer (M16 O4).

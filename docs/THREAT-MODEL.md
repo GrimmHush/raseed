@@ -110,6 +110,14 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   all while none are (409 `TERMS_NOT_PUBLISHED`, the shipped state); the user update schema cannot set these columns
   (`apps/api/test/mass-assignment.e2e-spec.ts`, `apps/api/test/legal.e2e-spec.ts`). `GET /legal/status` reads the
   company's own subscription and whether any of its users holds the version, under RLS.
+- **Undo a scheduled cancel (M17, M17-e, D-148).** `POST /billing/cancel/undo` (`billing/billing.controller.ts:undoCancel`,
+  `billing/billing.service.ts:BillingService.undoCancel`) is MANAGEMENT only (role matrix), takes an empty strict body,
+  runs under the company lock, and changes only the caller's own company's subscription (RLS): it clears `cancelsAt`
+  and `cancelledAt` while `now < cancelsAt`, audited `SUBSCRIPTION_CANCEL_UNDONE`, and refuses every other state
+  (`CANCEL_NOT_SCHEDULED`). It is not exempt from the read-only gate, so once the cancel has taken effect it cannot
+  bring a company back without a payment (403 `SUBSCRIPTION_READ_ONLY`). Tests: `apps/api/test/billing.e2e-spec.ts`
+  "M17-e: …", "Review Focus 1: at cancelsAt the company is CANCELLED …"; the route is in
+  `apps/api/test/fixtures/role-matrix.ts` and `tenancy-generated.e2e-spec.ts`.
 
 **Residual risk.**
 - `EMAIL_TAKEN` and `PHONE_TAKEN` reveal that an address is registered in some company (email and phone are global
@@ -217,7 +225,11 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
   `runInTenant(systemTenantContext(owner.companyId, requestId))` → `billing/billing.service.ts:applyPayment`.
 - **Idempotent apply.** `applyPayment` takes an advisory lock on `provider:eventId` (`PAYMENT_LOCK_CLASS`) and the
   `(companyId, provider, providerEventId)` unique; a replay is `DUPLICATE` and never re-applies (D-052 A1). Lock order
-  (subscription row, then company) avoids the deadlock with write requests; one retry on 40P01.
+  (subscription row, then company) avoids the deadlock with write requests. A deadlock that still happens re-runs the
+  whole apply once, through `runInTenant(..., { retryOnDeadlock: 1 })` (M17-n, D-157; `prisma/deadlock.ts:isDeadlock`):
+  the receipt is sent only after the commit, so the retry repeats nothing outside the transaction. The same option is
+  used on invoice pay, the platform manual payment and setup fee, and `PATCH /users/:id`
+  (`apps/api/test/deadlock-retry.e2e-spec.ts`).
 - **Amount.** A payment that does not cover the invoice's current price is recorded `UNAPPLIED` with a
   `PAYMENT_UNAPPLIED` audit row, not applied (`applyPayment`, D-050).
 - **Fake provider fenced.** `billing/payment-webhook.controller.ts:FakeProviderOnly` answers 404 unless the provider is

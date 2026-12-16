@@ -9,9 +9,13 @@ decision meets differently keep their wording and are ticked "Amended", with the
 marked **[owner]** (the owner, counsel or the partner), or "Deferred" with where. The owner's answers O1 to O4 are in
 D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
 
+*M17 (2026-12-16, branch `m17-carryover`, not merged; record in `docs/M17-CLOSEOUT.md`): the owner answered most M16
+**[owner]** points in D-146 and D-147, so those markers now read **[counsel]** where only counsel's part is left, and
+lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 to D-155).*
+
 ## Roles under the Kenya Data Protection Act 2019
 - [x] Raseed (the operating company) is a **data controller** for account and billing data and a **data processor** for the data tenants enter (users, suppliers, supervisors)
-  - M16 evidence: `docs/privacy/data-inventory.md` "Roles" and its per-table role column (Task 8, `8644f16`). **[owner]**: counsel confirms the grey zone that file names (tenant users' sign-in identity and security records).
+  - M16 evidence: `docs/privacy/data-inventory.md` "Roles" and its per-table role column (Task 8, `8644f16`). **[counsel]** (the owner answered in D-147): counsel confirms the grey zone that file names (tenant users' sign-in identity and security records).
   - Status 2026-12-15 (D-147; owner's working position from legal research, not a lawyer's opinion): sign-in identity is a dual role. Raseed is processor for the account as it exists in the tenant and controller for credentials and security data (`docs/privacy/data-inventory.md` "Roles"). **[counsel]** still confirms the split.
 - [ ] **[owner]** Legal entity that operates Raseed decided (company name, registration)
   - Status 2026-12-15 (D-147): decided in principle. The owner contracts personally, trading as Raseed Stock, until a private limited company is incorporated (planned before or soon after the first paying customer); the Terms draft carries an assignment clause. Not done: no company exists yet, so this stays open.
@@ -22,21 +26,24 @@ D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
 
 ## Documents
 - [ ] Terms of Service: subscription terms, trial, payment, grace, read-only, cancellation, export, acceptable use, liability limits, governing law (Kenya)
-  - **[owner]** (counsel). An English draft with only facts from the code is in `docs/legal/drafts/terms.en.md` (marked "DRAFT for counsel — not legal advice — not published").
+  - **[counsel]**. An English draft with only facts from the code is in `docs/legal/drafts/terms.en.md` (marked "DRAFT for counsel — not legal advice — not published").
+  - M17: the draft's facts now match the product: cancel at the end of the paid period with undo (D-148), one export while read-only (D-149), the VAT line and the refund rule shown at checkout (D-148), and the terms-change flow built and dormant (D-151, D-152).
   - Status 2026-12-15 (D-147): the refund, change-notice, governing-law, dispute, warranty, availability, liability, suspension, VAT and assignment clauses are now drafted in the file from the owner's legal answers (`docs/legal/legal-answers-2026-12-15.md`; counsel to refine). Not a lawyer's opinion and not published, so the box stays open.
 - [ ] Privacy Policy: what is collected, why, legal basis, processors, retention, international transfers, rights, contact
-  - **[owner]** (counsel). Draft: `docs/legal/drafts/privacy.en.md`.
+  - **[counsel]**. Draft: `docs/legal/drafts/privacy.en.md`.
   - Status 2026-12-15 (D-146, D-147): the draft now carries the controller and processor split with an account-and-security-data section, the transfer countries, providers and safeguards, retention including backups and the 7-year billing records, and Raseed's own 7, 14 and 14 day deadlines (counsel to refine). Not published and not counsel-reviewed, so the box stays open.
 - [ ] Data Processing Agreement (DPA) template for tenants
-  - **[owner]** (counsel). Draft with annexes (processing description, subprocessors, measures): `docs/legal/drafts/dpa.en.md`.
+  - **[counsel]**. Draft with annexes (processing description, subprocessors, measures): `docs/legal/drafts/dpa.en.md`.
   - Status 2026-12-15 (D-147): the draft now carries subprocessors and countries with customer authorisation, retention with reasons, deletion within 30 days of written request, the 2 working day forwarding rule and the 48 hour breach notice (counsel to refine). Not counsel-reviewed, so the box stays open.
 - [ ] Subprocessor list (Railway, payment provider, email/SMS provider, error tracking, analytics) with locations
   - Written: `docs/privacy/subprocessors.md` (Railway `ams`, R2 EU jurisdiction, Sentry EU, Resend `eu-west-1`; no SMS provider and no analytics). **[owner]**: the regions of Paystack, Better Stack and ImprovMX are not documented ("Open for the owner" in that file).
+  - M17 status: that marker is out of date. The regions are documented in `docs/privacy/subprocessors.md` (Paystack AWS Ireland, Better Stack the United States and other locations, ImprovMX France; checked 2026-12-15), and each provider has a transfer impact assessment (`docs/privacy/transfer-impact-assessments.md`). It stays open only for Gmail, whose location Google does not state, until `info@` and `security@` move to a business mailbox (**[owner]** action, D-147).
 - [ ] Documents available in Arabic and English; the governing version stated
-  - **[owner]** (counsel and a native Arabic translation, D-029). The drafts state English governs as a draft position (ruling M16-q, D-145). No Arabic text until the English is approved.
+  - **[counsel]** (and a native Arabic translation, D-029). The drafts state English governs as a draft position (ruling M16-q, D-145). No Arabic text until the English is approved.
   - Status 2026-12-15 (D-147): the draft sentence "If the English and Arabic versions conflict, the English version prevails" is in `docs/legal/drafts/terms.en.md`. The Arabic text is still not written, so the box stays open.
 - [ ] Acceptance recorded at signup (version and timestamp)
   - Built and switched off (owner ruling O2, ruling M16-g, D-134). `users.termsVersion`, `termsAcceptedAt` and `privacyVersion`; `LEGAL_VERSIONS` (`packages/shared/src/legal.ts`) is `null`, so nothing is recorded yet. Test: `test/auth.e2e-spec.ts` "Terms and Privacy acceptance (O2, Ruling M16-g)" (`ff37c9c`). Ticked when counsel's texts are published and `LEGAL_VERSIONS` is set, together with the `/legal` routes (D-134's release gate).
+  - M17: the re-acceptance flow for existing customers is built and dormant while `LEGAL_VERSIONS` is null (D-151, D-152; `52b4ac2`, `05a3eb1`): `POST /company/terms-acceptance` records the accepting manager, the capacity they typed and the authority tick on their user row and in a `TERMS_ACCEPTED` audit row. Tests: `test/legal.e2e-spec.ts`, `test/terms-notice.e2e-spec.ts`, `apps/web/src/components/TermsNotice.test.tsx`.
 
 ## Data handling
 - [x] Data inventory: every table and field containing personal data, purpose, retention
@@ -44,7 +51,7 @@ D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
 - [x] Data minimization: only collect what the product needs (phone or email, name, role)
   - M16 evidence: `docs/privacy/data-inventory.md` "Minimisation: why each field beyond identity is kept". Signup takes company name, name, email, optional phone, password and locale (`packages/shared/src/schemas/auth.ts` `signupSchema`).
 - [ ] Retention policy: active tenants, cancelled tenants (e.g. 12 months then deletion), backups, logs **[owner]**
-  - Tenants decided (owner ruling O1, D-133): cancelled 12 months, formerly paying 90 days read-only then 12 months, never-paid trials 6 months; `docs/privacy/data-inventory.md` "Retention in one place". `platform_audit_logs` kept forever (ruling M16-r). **[owner]**: the backup windows (35 days daily, 400 days monthly) are still defaults (D-082). Railway log retention (plan, no drain) and Sentry's retention are not decided.
+  - Tenants decided (owner ruling O1, D-133): cancelled 12 months, formerly paying 90 days read-only then 12 months, never-paid trials 6 months; `docs/privacy/data-inventory.md` "Retention in one place". `platform_audit_logs` kept forever (ruling M16-r). The backup windows (35 days daily, 400 days monthly) are written in the policy (D-082). Railway logs 7 days (Hobby) and Sentry 30 days (Developer) are confirmed by the owner (`docs/privacy/subprocessors.md` "Open for the owner"). Left: counsel review, and the notice-before-deletion flow (status line below).
   - Status 2026-12-15 (D-146, D-147): written. A company that paid only the setup fee counts as paying (D-146 item 1); backups age out within 400 days and deletion is complete when they do; billing records are kept 7 years apart from app data; reasons for 12 months are in `docs/legal/drafts/dpa.en.md`. Counsel has not reviewed it, and a notice-before-deletion flow is not built (by hand today), so the box stays open.
 - [x] Tenant deletion process: full deletion of a company's data on verified request after the retention window, including backups aging out
   - M16 evidence (D-133): `scripts/tenant-delete.ts` (`retentionVerdict`, `billing-export`, dry run, `--execute`, `--reapply-register`) and `docs/runbooks/tenant-deletion.md` (verify, offer the export, save billing, dry run, execute, register, what ages out). A restore re-applies the register (`docs/runbooks/restore.md`). Controls: `docs/THREAT-MODEL.md` §10 (`6246fc0`, `11d315e`, `919c6b7`). **No production `--execute` until counsel answers** on billing records (ruling M16-c).
@@ -56,8 +63,9 @@ D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
     - erasure: `scripts/privacy-anonymise-user.ts`; test `test/privacy-cli.e2e-spec.ts` "privacy:anonymise-user";
     - process: `docs/runbooks/privacy-requests.md`.
   - Status 2026-12-15 (D-147): user erasure is now called de-identification (the records stay personal data); Raseed forwards a customer's staff request to the customer within 2 working days; for Raseed's own controller data the deadlines are 7 days access, 14 rectification, 14 erasure (`docs/runbooks/privacy-requests.md`). Clearing the person's free-text notes is M17, so the box stays open.
+  - M17 evidence (O4, D-155, `b18b782`, `28115ff`): de-identification now clears the text the person wrote (notes and reasons by their own author column, text-kind custom-field values, an approval's movements by the requester), with `[removed: de-identified]` where a rule needs text; import-written rows are kept and counted. Test: `test/privacy-cli.e2e-spec.ts` "O4: the text the person wrote is cleared or replaced, …". A sole manager's own contact is corrected by `tenant:correct-email` (D-154). The box stays open only for counsel's statutory list.
 
-    **[owner]** (counsel): the statutory response times, written into the runbook's request log.
+    **[counsel]**: the reg 9(4), 10(4) and 12(3) times as written. The owner's position (D-147): forward a customer's staff request within 2 working days; 7, 14 and 14 days for Raseed's own data.
 - [x] No personal data in logs, analytics events, or error reports (scrubbing configured)
   - M16 evidence (D-137, ruling M16-i; D-078, D-079):
     - a failed email send logs the error class only (`auth/auth.service.test.ts` "a provider error that quotes the recipient leaves no address in the log");
@@ -70,8 +78,9 @@ D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
 - [x] Hosting region of Railway services known and documented
   - M16 evidence (audit-15, already done): `docs/DEPLOY-RAILWAY.md` (every service and the volume in `ams`, Amsterdam); `docs/privacy/subprocessors.md`.
 - [ ] Cross-border transfer basis documented in the privacy policy (Kenya DPA requires safeguards for transfers outside Kenya)
-  - **[owner]** (counsel). The facts for counsel are in `docs/privacy/subprocessors.md` "Cross-border transfers (facts for counsel)".
+  - **[counsel]**. The facts for counsel are in `docs/privacy/subprocessors.md` "Cross-border transfers (facts for counsel)".
   - Status 2026-12-15 (D-147): the draft policy lists countries, providers and safeguards per provider and how to get a copy. A transfer impact assessment per provider and a check against the ODPC's Kenyan Standard Clauses are planned for M17, not done, and the policy is not published, so the box stays open. **[counsel]**: no processor-to-processor clause set; what "proof to the Data Commissioner" requires.
+  - M17 evidence (D-147, ruling M17-p): `docs/privacy/transfer-impact-assessments.md`, one assessment per provider (purpose, data and people, recipient and country, the provider's safeguard, the country's law and government access, extra measures, residual risk, the check against the Kenyan clauses, date). The Kenyan clauses' text is not in the repository, so every comparison is **[counsel]** or a gap (Gmail, WhatsApp: no agreement), and the policy is not published, so the box stays open.
 - [ ] Before selling in Egypt or Turkey: Egypt's Personal Data Protection Law (151/2020) and Turkey's KVKK reviewed (registration, cross-border transfer rules, local-language notices) **[owner: lawyer]** *(added 2026-12-10, partner feedback)*
   - Deferred (`00-AUDIT.md` gap 37): before the first Egyptian or Turkish customer.
 
@@ -79,7 +88,7 @@ D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
 - [x] Incident response plan: detection, containment, assessment, notification
   - M16 evidence: `docs/runbooks/data-breach.md` (detect and declare, contain, assess, notify, keep the evidence, afterwards), linked from `docs/runbooks/incident.md` §3 (`8644f16`).
 - [ ] ODPC notification within 72 hours of becoming aware of a qualifying breach; affected tenants notified without undue delay
-  - `docs/runbooks/data-breach.md` starts the clock on becoming aware ("1. Detect and declare") and quotes the 72 hours from this checklist ("4. Notify" has the templates). **[owner]** (counsel): confirm the deadline and the processor-to-controller timeline, and name the decision maker.
+  - `docs/runbooks/data-breach.md` starts the clock on becoming aware ("1. Detect and declare") and quotes the 72 hours from this checklist ("4. Notify" has the templates). Deadline and timeline answered (D-147: 48 hours to the customer; the customer's 72 hours to the ODPC). **[owner]**: name the decision maker. **[counsel]**: the reg 37 categories.
   - Status 2026-12-15 (D-147): the runbook now states the split: Raseed tells a customer within 48 hours; the customer, as controller, notifies the ODPC within 72 hours; Raseed notifies the ODPC directly for its own controller data. The reg 37 categories stay **[counsel]**, so the box stays open.
 - [ ] Contact list and templates ready in Arabic and English
   - Templates drafted in `docs/runbooks/data-breach.md` (ODPC in English; tenant email and WhatsApp in en and ar, the Arabic marked for native review, D-029). **[owner]**: the contact list ("Contacts": ODPC channel, counsel, the backup person) and the native Arabic read.
@@ -92,12 +101,15 @@ D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
 
 ## Tax and commerce
 - [ ] **[owner]** KRA PIN, VAT registration status, eTIMS invoicing for subscriptions (Q8)
-- [ ] Prices displayed inclusive or exclusive of VAT, clearly
-  - **[owner]** (Q8). No VAT wording anywhere until the owner rules (ruling M16-q, D-145). After the ruling it is one line under the landing pricing, Billing and the invoice PDF, in en and ar.
+  - Status 2026-12-16 (D-147, answer 16): not registered for VAT (threshold KES 5 million of taxable supplies in 12 months). KRA PIN and eTIMS stay **[owner]**, so the line stays open.
+- [x] Prices displayed inclusive or exclusive of VAT, clearly
+  - Answered (D-147); superseded by D-148, which amends D-145. Before: no VAT wording anywhere until the owner ruled (ruling M16-q, D-145).
   - Status 2026-12-15 (D-147): decided ("exclusive of VAT; not registered" on pricing, Billing and the invoice PDF, reversing D-145's "No VAT wording"). Not built: that is M17, so the box stays open.
+  - M17 evidence (O3, D-148, `f622b2f`): "Prices exclude VAT. Raseed Stock is not registered for VAT." (and Arabic) under the landing pricing, also when the price list fails (`apps/web/src/routes/landing/LandingPricing.tsx`, `landing:pricing.vatNote`), on Billing (`apps/web/src/routes/Billing.tsx`, `billing:vatNote`), as a note on the invoice PDF (`apps/api/src/reports/pdf/invoice.view.ts` `invoiceReport`) and in the receipt email (`paymentReceivedEmail`). Tests: `LandingPricing.test.tsx` "O3: states the VAT position under the prices, also when the price list fails"; `Billing.test.tsx` "O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay"; `src/reports/pdf/invoice.view.test.ts` "O3: the VAT position is printed as a note, in both languages"; `src/email/templates.test.ts` (the receipt's VAT sentence).
 - [ ] Refund and cancellation policy published
-  - **[owner]** (counsel; part of the Terms, `docs/legal/drafts/terms.en.md`).
+  - **[counsel]** (part of the Terms, `docs/legal/drafts/terms.en.md`).
   - Status 2026-12-15 (D-147): the refund wording is drafted in `docs/legal/drafts/terms.en.md` (counsel to refine); showing the rule at checkout is M17. Not published, so the box stays open.
+  - M17 status (O1, D-148, `f622b2f`): shown at checkout: `billing:refundRule` in the pending-quote card and the pay panel above Pay (`Billing.test.tsx` "O3, O1: …"), and cancelling now runs to the end of the paid period. It stays open until counsel publishes the Terms.
 
 ## Cookies and tracking
 - [x] App uses only strictly necessary cookies/storage (auth, preferences); documented
@@ -109,7 +121,7 @@ D-133 to D-136. The counsel drafts in `docs/legal/drafts/` are not published.*
 - [x] Data inventory document committed (`docs/privacy/data-inventory.md`)
   - M16 evidence: `docs/privacy/data-inventory.md` (`8644f16`).
 - [ ] Legal documents reviewed by counsel (record date and reviewer)
-  - **[owner]** (counsel). The drafts are in `docs/legal/drafts/`.
+  - **[counsel]**. The drafts are in `docs/legal/drafts/`.
   - Status 2026-12-15 (D-147): no lawyer is retained. The drafts carry the owner's adopted research (`docs/legal/legal-answers-2026-12-15.md`), which is not counsel review; the box stays open.
 - [ ] Log sample reviewed for personal data leakage; none found
   - **[owner]**: needs production logs (`railway logs` is the owner's). After the M16 release, pull a day of `api` logs, grep for `@`, `+254`, `Bearer`, `password` and `phone`, and record the date here.

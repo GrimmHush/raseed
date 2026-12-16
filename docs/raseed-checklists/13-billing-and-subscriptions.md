@@ -2,9 +2,12 @@
 
 *M15 (2026-12-15, branch `m15-checklists-11-14`, record in `docs/M15-CLOSEOUT.md`): each done item carries an "M15 evidence" pointer (a `file:symbol`, a test name or a D-number; paths under `apps/api/` unless they start with another top folder). Items marked "(audit-13)" were found already done when the code was read for the M15 audit (`.superpowers/sdd/2026-12-14-m15-checklists-11-14/audit-13.md`). Lines that a decision meets differently keep their wording and are ticked with "Amended" and the D-entry under them (D-132 collects the M15 ones). The M8 lines keep their M8 evidence. What is left is marked **[owner]**, "Not built in M15" or "Deferred (M15 close-out)" with its reason.*
 
+*M17 (2026-12-16, branch `m17-carryover`, not merged; record in `docs/M17-CLOSEOUT.md`): lines M17 changed carry an "M17 evidence" or "M17 status" sub-line with the commit, test or D-entry (D-148 to D-150). The M15 wording above them is kept as history.*
+
 ## State machine
 - [ ] States TRIALING, ACTIVE, GRACE, READ_ONLY, CANCELLED implemented as an explicit state machine with allowed transitions only
   - Deferred (M15 close-out, audit-13 task 2): the clock-driven transitions are one pure table (`packages/shared/src/subscription.ts` `resolveSubscription`, D-048), but the event transitions (payment, cancel, refusals) are coded in `BillingService`, and no `(from, event) → to` table refuses every other pair.
+  - M17 status (`12b7f3c`, D-148, audit 11h): the cancel and undo decisions are now shared pure functions the service runs (`planCancel`, `canUndoCancel`, `cancelScheduled` in `packages/shared/src/subscription.ts`), and `packages/shared/src/subscription-transitions.test.ts` checks every from-state × event (time, cancel, undo, pay renewal), with a scheduled cancel as its own state. The payment refusals are still coded in `BillingService.applyPayment`, so the line stays open.
 - [x] Every transition audited with reason and actor (system, payment, admin)
   - M15 evidence (audit-13): `SUBSCRIPTION_STATUS_CHANGED` (system, `after.source: 'clock'`), `SUBSCRIPTION_RENEWED` (null actor for a webhook, the platform admin for a manual payment), `SUBSCRIPTION_CANCELLED`, `SUBSCRIPTION_PLAN_CHANGED` with its reason. Test: `test/subscriptions.e2e-spec.ts` "3 days on (unverified), /me reports READ_ONLY, the row is written through and audited once with a system actor".
 - [x] Transitions driven by a scheduled job using server time; job idempotent and safe with multiple instances
@@ -19,10 +22,12 @@
 ## Plans and prices
 - [x] Plans and prices stored in DB, not hardcoded
   - M15 evidence (`66aeb11`, `2c4525a`, D-117, O3, C15): prices live in `plan_prices` with `effectiveFrom`, written by the `billing:set-price` CLI (`apps/api/scripts/set-plan-price.ts`, runbook `docs/runbooks/plan-prices.md`); the seed is create-only and never puts the code prices back. Every quote reads `PlanPricesService.priceAt`. Tests: `test/seed.e2e-spec.ts` "a re-seed leaves a CLI price row and the plans row untouched"; `test/plan-prices-cli.e2e-spec.ts` "billing:set-price (M15 Task 2)". The landing page's "2 months free" is still static copy (next line but one).
+  - M17 status (audit 11i): that last sentence was out of date; see the next line but one.
 - [x] Price changes apply to new periods only; existing subscribers notified in advance **[owner: notice period]**
   - M15 evidence (`66aeb11`, `328d003`, `0505a35`, `6d2639e`, D-117, D-125, O4, O5): the owner ruled 30 days by email. A new period pays the price in effect on its start date; an open invoice is honoured at its quote until its period starts or for 7 days; annual subscribers keep their price to their period end. A rise reaches a company only 30 days after its notice was sent, and the CLI refuses a rise dated under 30 days ahead. Tests: `src/billing/pricing.test.ts` "resolvePrice: a rise applies 30 days after the notice was sent, not before", "a rise with no sent notice never applies"; `test/billing.e2e-spec.ts` "an annual period keeps its price to its end; the renewal pays the new price", "Review Focus 1: a rise during an open prompt"; `test/plan-prices-cli.e2e-spec.ts` "refuses an increase dated 29 days ahead; accepts 30"; `test/billing-sweep.e2e-spec.ts` "a failed price-notice send is retried and the rise slides to 30 days after the retry".
-- [ ] Annual = 10x monthly; displayed savings correct
+- [x] Annual = 10x monthly; displayed savings correct
   - The CLI refuses annual ≠ 10 × monthly unless `--allow-non-10x` is passed (`test/plan-prices-cli.e2e-spec.ts` "refuses annual != 10 x monthly without --allow-non-10x", D-117). Deferred (M15 close-out): the landing "2 months free" is static copy, not derived from the prices, so an override would make it false.
+  - M17 evidence (audit 11i): already derived before M15 closed, so the deferral above was wrong. `apps/web/src/routes/landing/LandingPricing.tsx` shows `pricing.twoMonthsFree` only when `annualIsTenMonths(plans)` (`apps/web/src/api/publicPlans.ts`, from the live `GET /public/plans`; `75fcbb8`). Test: `LandingPricing.test.tsx` "claims two months free only when it is true".
 - [x] Extra seat add-on (2,000 KES/month) attached to a project, billed with the subscription, prorated when added mid-period
   - M15 evidence (audit-13, D-050): `POST /billing/extra-seats`, the prorated `EXTRA_SEAT` invoice, seats in every renewal. Tests: `src/billing/pricing.test.ts`, `test/billing.e2e-spec.ts`. Since D-117 a seat bought mid-period uses the price of the period in progress (`billing.e2e-spec.ts` "an extra seat mid-period uses the current period's price after a rise").
 - [x] ENTERPRISE capped at 5 active projects (was unlimited), price unchanged at 30,000 KES/month; `plans.maxProjects` = 5 for ENTERPRISE *(added 2026-12-10, partner feedback)*
@@ -97,22 +102,28 @@
   - **[owner]**: Q8. The invoice PDF is not a tax invoice and says nothing about tax (D-131).
 - [ ] VAT registration status and VAT handling decided (16% VAT if registered) **[owner]**
   - **[owner]**: D-050 has no tax lines.
+  - M17 status (D-147, D-148): decided for now: not registered for VAT (threshold KES 5 million of taxable supplies in 12 months), prices exclude VAT, and the line "Prices exclude VAT. Raseed Stock is not registered for VAT." is on the landing pricing, Billing, the invoice PDF and the receipt email (`f622b2f`). VAT at 16% once registered stays future work, and KRA PIN and eTIMS stay **[owner]** (previous line), so the line stays open.
 - [ ] Refund policy defined and supported by admin tooling **[owner]**
   - **[owner]**: refunds are outside the app (ruling M6-b); the Paystack reconciliation lists unapplied payments to refund (D-124). No customer policy text exists.
+  - M17 status (O1, D-148, `f622b2f`): the policy is defined (D-147: no refund of unused time; the setup fee not refundable once setup is done; pro-rata only where Raseed ends the service, breaches the terms or the law requires it, or a customer objects to a material terms change, D-151) and shown before payment: `billing:refundRule` in the pending-quote card and the pay panel above Pay. Test: `apps/web/src/routes/Billing.test.tsx` "O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay". Refunds themselves stay outside the app (M6-b), and the Terms text is unpublished (checklist 15), so the line stays open.
 
 ## Cancellation
 - [x] MANAGEMENT can cancel; clear confirmation of what happens
   - M15 evidence (audit-13, D-051): `POST /billing/cancel` (MANAGEMENT, `{ confirm: true }`); the web copy `billing.cancel.warning` says it is read-only at once, data kept, one export.
+  - M17 evidence (O1, D-148, `12b7f3c`, `abc1f01`): an ACTIVE company's cancel now runs to the end of the paid period. `billing:cancel.warning` reads "Your plan ends on <date>. You keep full access until then; after that the app becomes read-only. Unused time is not refunded. You can pay again at any time to reactivate."; a scheduled company sees "Cancels on <date>; full access until then" with Undo (`POST /billing/cancel/undo`). TRIALING, GRACE and READ_ONLY still cancel at once, with the old text (`billing:cancel.warningNow`). Tests: `test/billing.e2e-spec.ts` "O1/M17-d: cancel on ACTIVE schedules the end at periodEndsAt: …", "M17-e: undo before cancelsAt clears cancelsAt and cancelledAt, …"; `apps/web/src/routes/Billing.test.tsx` "cancellation at the end of the paid period (O1, M17-d, M17-e)".
 - [x] One-time full Excel export on request, fulfilled by platform admin, `exportUsed` enforced
   - M15 evidence (audit-13, D-053): `POST /billing/export-request`, then `POST /platform/companies/:id/export` with a compare-and-set on `exportUsed`. Test: `test/platform-export.e2e-spec.ts`.
+  - M17 (D-149, `5a281be`): a READ_ONLY company may take its one export too, without cancelling; one per lapse (`apps/api/src/billing/export-eligibility.ts` `exportAllowed`). Tests: `test/billing.e2e-spec.ts` "M17-f: one export for a READ_ONLY company, without cancelling"; `test/platform-export.e2e-spec.ts` "M17-f: a READ_ONLY company, without cancelling".
 - [ ] Data retention after cancellation defined (checklist 15) **[owner]**
   - **[owner]**: checklist 15.
-- [ ] Reactivation path documented
+- [x] Reactivation path documented
   - Not built in M15: D-050 and D-051 document it for developers (a checkout from CANCELLED restores ACTIVE), but no customer-facing text says it (audit-13: one line in `billing.cancel.warning`, en and ar, and a runbook line).
+  - M17 evidence (audit 11a, D-150, ruling M17-i): any MANAGEMENT user reactivates by paying from READ_ONLY or CANCELLED, at the prices in effect when the new period starts (D-050, D-117). Customer text: `billing:cancel.warning` (en and ar) ends "You can pay again at any time to reactivate." (`abc1f01`). Operator text: `docs/runbooks/tenant-deletion.md` "When a company may be deleted" (paying again stops the clock). Tests: `test/billing.e2e-spec.ts` "M17-d: cancel on TRIALING, GRACE or READ_ONLY is CANCELLED at once (no paid time left); a later checkout restores ACTIVE from now"; `apps/web/src/routes/Billing.test.tsx` "CANCELLED can resubscribe: Renew now and Renew on this plan post /billing/checkout". Not said: the immediate-cancel text (`billing:cancel.warningNow`) and the export card (`billing:export.intro`) do not repeat the sentence.
 
 ## Verify before done
-- [ ] State machine tests with simulated clocks passing; transition table attached
+- [x] State machine tests with simulated clocks passing; transition table attached
   - Deferred (M15 close-out, audit-13 task 2): the clock tests pass (above); the transition table and its table-driven test come with the state machine table.
+  - M17 evidence (audit 11h, D-148, `12b7f3c`): the table is `packages/shared/src/subscription-transitions.test.ts` `TABLE` (6 from-states × 4 events, each outcome the effective status or the refusal), run by "subscription transitions (O1, M17-d, M17-e)" with "the table covers every from-state x event exactly once". The clock tests above still pass.
 - [ ] Sandbox payment run: successful STK push, cancelled push, timeout, card success, card failure
   - **[owner]**: a Paystack test-mode run on staging, now that a failed push shows its reason (D-123).
 - [x] Duplicate webhook test creates one payment

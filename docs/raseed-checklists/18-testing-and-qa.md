@@ -127,6 +127,7 @@ where. The suites run in CI, not on a workstation.*
 ## Coverage
 - [ ] Coverage reported; domain modules (valuation, limits, subscriptions, sync) at 90%+ line and branch
   - Reported, not gated (ruling M16-o, D-142). `jest.config.js` (domain paths) and `packages/shared/vitest.config.ts` (`@vitest/coverage-v8`) collect it, and CI uploads the `coverage` artifact (`.github/workflows/ci.yml` "Upload coverage", `b0470cb`). First measurement: API unit 50.4% of statements, shared 99.7%. The API's database logic is covered by e2e, which is not measured. Not at 90%; the gate is M17's choice.
+  - M17 status: M17 left the gate deferred, with the other D-142 deferrals, to M18 (ruling M17-c, CI minutes).
 - [x] Coverage is a guide, not a target for UI code
   - M16 evidence (D-142): no threshold anywhere, and UI code (`apps/web`) is never gated.
 

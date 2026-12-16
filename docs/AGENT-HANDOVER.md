@@ -285,8 +285,9 @@ and "What is deferred" sections.
     with a scratch shadow DB. It must report "No difference detected". Drop the scratch DB
     afterwards.
     - **Exception since M16 (D-144):** the check reports eight `DROP COLUMN`s on `plans`, the price columns. The
-      model no longer lists them; they are dropped in M17, in a release after an M16 container is live. That is
-      expected. Never "fix" it with `migrate dev`, and never drop them in the same release as M16.
+      model no longer lists them; they are dropped in their own PR, opened only once the owner confirms an M16+
+      container is live (ruling M17-b; not on the M17 branch). That is expected. Never "fix" it with `migrate dev`,
+      and never drop them in the same release as M16.
   - **Every new migration's first line is `-- Rollback: <how to undo it or fix it forward>`** (ruling M16-m, D-141).
     `pnpm lint` runs `lint:migrations` (`scripts/check-migration-headers.mjs`) on every migration from
     `20261215180000` on. Bad migrations are fixed forward. Write each one so the previous release's API still runs
@@ -329,8 +330,26 @@ and "What is deferred" sections.
   `JobsTokenGuard`, bearer `JOBS_TOKEN`). A new job implements `JobRunner` (`jobs/job-runner.ts`) and joins
   `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
   `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
-  `run_jobs`): `billing-sweep`, `paystack-reconcile` (daily) and `ledger-reconcile`, in that order (D-122, D-124,
-  D-125, FR-M6).
+  `run_jobs`): `billing-sweep`, `terms-notice` (M17, D-151; sends nothing while `LEGAL_VERSIONS` is null),
+  `paystack-reconcile` (daily) and `ledger-reconcile`, in that order (D-122, D-124, D-125, FR-M6).
+- **A deadlock retry only where nothing leaves the transaction before the commit** (M17-n, D-157). Pass
+  `runInTenant(..., { retryOnDeadlock: 1 })` only when the body sends no mail, calls no provider and writes on no other
+  connection before `runInTenant` returns; the whole body runs again. Routes whose company lock is taken inside the
+  `TenantTransactionInterceptor`'s transaction are not retried (a retry would re-run the handler).
+- **A scheduled cancel is `subscriptions."cancelsAt"`, read in `resolveSubscription`** (`packages/shared/src/subscription.ts`,
+  M17-d, D-148): at or after it the company resolves CANCELLED with no grace. It is the only scheduled-state column:
+  a future "pause" or other scheduled change gets its own column, never this one. Code that builds a
+  `SubscriptionTimes` passes it, and a renewal clears it.
+- **Terms acceptance lives on the accepting user's row** (`termsVersion`, `privacyVersion`, `termsAcceptedAt`,
+  `termsAcceptedCapacity`; history in `TERMS_ACCEPTED` audit rows; M17-l, D-151). "The company accepted version X"
+  means some user of the company, active or not, holds `termsVersion = X`; there is no company-level row. The flow is
+  dormant: publishing means setting `LEGAL_VERSIONS`, adding the `/legal` routes in the same change (D-134), and letting
+  the cron's `terms-notice` send the notice.
+- **A de-identified user is the one with a `USER_ANONYMISED` audit row** (`apps/api/src/users/de-identified.ts`
+  `isDeIdentified`; M17-i, D-153). There is no column. A new path that restores a user's contact, name or access must
+  refuse such a user (`USER_DE_IDENTIFIED`).
+- **`project_item_settings.version` comes from a global sequence** (M17-m, D-156): `GREATEST(nextval(...), version + 1)`
+  on update. A restore sets the sequence above `max(version)` (`docs/runbooks/restore.md` B step 6).
 - **Trust boundaries are in `docs/THREAT-MODEL.md`.** A change that adds a realm, role, upload, outbound call,
   background job or secret updates its section in the same commit.
 - **Days are company-zone calendar days** (D-024).
@@ -356,10 +375,9 @@ and "What is deferred" sections.
 - **Overlapping agents never revert or check out a file outside their own list.** In M16 one implementer's
   `git checkout` erased another's live edit. Stage only your own paths (`git add <files>`). If a file you did not
   touch shows as changed, leave it alone and report it.
-- **`bash scripts/ops-job-test.sh` needs at least two companies in `raseed_test`** (its §6 extraction check). Any e2e
-  run resets that database, so first re-seed it with a spec that builds several companies. The script's header
-  names one: `test/jobs.e2e-spec.ts -t "pages companies"`. This stands until the script seeds its own precondition
-  (M16 final fix wave).
+- **`bash scripts/ops-job-test.sh` no longer needs a seeded `raseed_test`** (M17, T14d, `fd0d584`): when the restored
+  copy holds fewer than two companies, the script seeds the minimal rows into that throwaway copy, never into the
+  source.
 
 ## 5. Running the suites
 

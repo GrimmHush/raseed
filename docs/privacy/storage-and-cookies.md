@@ -41,7 +41,11 @@ in again (`apps/web/src/platform/platformClient.ts`).
 
 | Store | What | When it goes |
 |---|---|---|
-| `session` | A snapshot of the signed-in user (id, name, role, language, home project) and company (id, name, language, zone, currency), plus the device id. Never a token | At sign-out (`clearSessionData` in `apps/web/src/offline/session.ts`) |
+| `session`, row `snapshot` | A snapshot of the signed-in user (id, name, role, language, home project) and company (id, name, language, zone, currency), plus the device id. Never a token | At sign-out (`clearSessionData` in `apps/web/src/offline/session.ts` deletes only this row) |
+| `session`, row `deviceId` | The install's device id (`apps/web/src/auth/deviceId.ts`), mirrored in localStorage. Not a secret | Kept across sign-outs: sessions and queued commands are bound to the device |
+| `session`, row `storagePersisted` | Whether the browser granted persistent storage (true or false) | Kept across sign-outs |
+| `session`, row `logoutPending` | Set while a sign-out could not reach the server, so the next online start finishes it | Deleted once that sign-out completes |
+| `session`, row `referenceGeneration` | A counter that marks the reference cache stale (D-046) | Kept across sign-outs |
 | `reference` | The sync reference cache: company, projects, items, balances, transfers | At sign-out |
 | `outbox` | Movements and other commands queued offline, each with the user's name; the payloads may hold free text such as a supervisor's or supplier's name | Kept per user across sign-outs until they sync, by design: "waiting for <name> to sign in" (D-046) |
 | `issues` | Commands the server refused, for the user to review | Kept per user across sign-outs (D-046) |
@@ -66,5 +70,7 @@ no API data is cached there.
 - The queued commands and refused commands of a user who had not synced (`outbox`, `issues`): they wait for that user
   (D-046).
 - The language, the device id and the dismissal times above.
+- The `session` store's own rows: `deviceId`, `storagePersisted`, `referenceGeneration`, and `logoutPending` while a
+  sign-out is still pending. None names the user.
 - Everything else of the user (the snapshot, the reference cache, recent items and remembered tags) is cleared by
   `clearSessionData`.

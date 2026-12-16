@@ -65,6 +65,7 @@ Raseed reports stock value in money. Customers will make purchasing and accounti
   - M15 evidence (audit-11, D-052): `PaymentEvent` primary key `(provider, eventId)`. Test: `test/payments.e2e-spec.ts` "the same signed body twice: one payment; the replay leaves the event APPLIED".
 - [ ] Transaction isolation level chosen per operation; serialization failures retried
   - The choice is recorded (D-132): READ COMMITTED with ordered row locks, no SERIALIZABLE, so there are no serialization failures. Deferred (M15 close-out): a one-time retry on a deadlock (`40P01`) outside the payment webhook.
+  - M17 status (M17-n, D-157, `257790c`): built for the transactions with no outside effect before the commit (the webhook, invoice pay, the platform manual payment and setup fee, `PATCH /users/:id`; `test/deadlock-retry.e2e-spec.ts`). The routes whose company lock is taken in the interceptor's transaction still answer 500 on a deadlock (ruling, carried to M18), so the line stays open.
 
 ## Dates and time
 - [x] All timestamps stored as `timestamptz` in UTC
