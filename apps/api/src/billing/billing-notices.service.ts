@@ -17,6 +17,7 @@ import {
   termsChangeEmail,
   trialEndingEmail,
 } from '../email/templates';
+import { coveredBeforeNotice } from '../legal/covered-before-notice';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
@@ -307,7 +308,9 @@ export class BillingNoticesService {
             break;
           }
           // A company with a scheduled cancel gets the banner only, never the dialog (M17-r): its email does not ask.
-          const facts = { effectiveOn: day(termsEffectiveAt(current, sub)), material: current.material, cancelScheduled: sub !== null && cancelScheduled(sub, sentAt) };
+          // The same date `GET /legal/status` answers (M17b, O3, R1): the renewals paid before the notice run on the old terms.
+          const covered = await coveredBeforeNotice(db, new Date(Date.parse(current.termsNoticeFrom)));
+          const facts = { effectiveOn: day(termsEffectiveAt(current, sub, covered)), material: current.material, cancelScheduled: sub !== null && cancelScheduled(sub, sentAt) };
           notices.push({ id: row.id, kind: row.kind, content: (l) => termsChangeEmail(l, facts) });
           break;
         }

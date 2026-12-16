@@ -8,6 +8,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { requireUserId } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
+import { coveredBeforeNotice } from './covered-before-notice';
 
 /**
  * M17 (O2, M17-l, M17-r, D-147): the terms-change flow. Dormant while `LegalVersionsProvider.current()` is null (the
@@ -32,12 +33,13 @@ export class LegalService {
   async status(): Promise<LegalStatus> {
     const current = this.legal.current();
     const now = this.clock.now();
-    if (current === null) return legalStatus(null, false, null, now);
+    if (current === null) return legalStatus(null, false, null, now, null);
     const db = this.prisma.db;
     const sub = await db.subscription.findFirst({
       select: { status: true, interval: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
-    return legalStatus(current, await companyAccepted(db, current.terms), sub, now);
+    const covered = await coveredBeforeNotice(db, new Date(Date.parse(current.termsNoticeFrom)));
+    return legalStatus(current, await companyAccepted(db, current.terms), sub, now, covered);
   }
 
   /**
