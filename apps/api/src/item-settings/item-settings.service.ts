@@ -94,11 +94,12 @@ export class ItemSettingsService {
       after = roundQty(input.minQty).toString();
       let count = 0;
       if (existing) {
-        // Raw SQL for the sequence; each statement starts with its verb (the lock-wait tests match on it).
+        // Raw SQL for the sequence; each statement starts with its verb (the lock-wait tests match on it). Raw SQL
+        // bypasses the tenancy extension, so the tenant is named here as the insert names it; RLS still checks it.
         const sameVersion = expected === undefined ? Prisma.empty : Prisma.sql`AND "version" = ${expected}`;
         count = await this.prisma.db.$executeRaw`UPDATE "project_item_settings"
           SET "minQty" = ${after}::decimal, "version" = GREATEST(${NEXT_VERSION}, "version" + 1)
-          WHERE "projectId" = ${projectId}::uuid AND "itemId" = ${itemId}::uuid ${sameVersion}`;
+          WHERE "companyId" = ${currentTenant().companyId}::uuid AND "projectId" = ${projectId}::uuid AND "itemId" = ${itemId}::uuid ${sameVersion}`;
       }
       // Inserted when there was no override, or (an older client, A2: no version) when the one read was cleared
       // meanwhile, so the update found nothing: last-write-wins sets it again rather than answering a 409.
