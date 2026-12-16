@@ -173,6 +173,8 @@ export const userSchema = z
     lastLoginDevice: z.string().nullable().optional(),
     lastLoginIp: z.string().nullable().optional(),
     mfaEnrolled: z.boolean().optional(),
+    /** M17 (M17-i): in `GET /users` only, for every caller: the person was de-identified (privacy:anonymise-user). */
+    deIdentified: z.boolean().optional(),
     createdAt: instant,
     updatedAt: instant,
   })

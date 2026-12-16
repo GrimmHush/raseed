@@ -47,8 +47,9 @@
   - Not built by decision (C8, D-127): no OpenAPI until an outside integration is committed. The route inventory (`test/helpers/route-inventory.ts`) and the shared schemas are the groundwork (gap 23).
 - [x] Typed client for the web app generated or shared from `packages/shared`
   - M15 evidence (`4a4ce33`, D-129, C8): request bodies were already the shared zod schemas; the main resources' responses are now shared strict schemas, and `apps/web/src/api/queries.ts` types them with `z.infer` (`ItemResponse`, `ItemCardResponse`, `ProjectResponse`, `UserResponse`, `TransferViewResponse`, `InvoicePage`). Report results and smaller lists are still typed by hand in `queries.ts` (C8 scoped the move to the main resources).
-- [ ] Changelog of breaking changes
+- [x] Changelog of breaking changes
   - Deferred (M15 close-out, audit-12 T-12i): `docs/API-CHANGELOG.md` per `CLIENT_LEVEL`. The level comment in `packages/shared/src/client-level.ts` is the only record today.
+  - M17 evidence (audit 11g): `docs/API-CHANGELOG.md`, grouped by `CLIENT_LEVEL` (D-103) and then by milestone: the one breaking change (level 2, M14, D-107) and every additive change since, from D-127 (the error body), D-129 (opt-in paging), D-128 (edit versions) and the M15 to M17 route lists, with the new error codes and `details.reason` values.
 
 ## Contracts
 - [x] Contract tests ensure web and API agree on shared schemas

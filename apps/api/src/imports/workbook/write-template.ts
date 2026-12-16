@@ -3,7 +3,11 @@ import {
   bilingualCustomHeader,
   bilingualHeader,
   EXAMPLE_MARKER,
+  IMPORT_MAX_ROWS,
+  IMPORT_TEMPLATE_VERSION,
   IMPORT_TEMPLATES,
+  TEMPLATE_VERSION_KEY,
+  TEMPLATE_VERSION_SHEET,
   type ImportColumnType,
   type ImportCustomDef,
   type ImportKindValue,
@@ -18,6 +22,17 @@ export interface TemplateCustomDef extends ImportCustomDef {
 
 export const DATA_SHEET = 'data';
 export const GUIDE_SHEET = 'how to fill';
+/** The hidden sheet the list validations read their values from. */
+export const LISTS_SHEET = '_lists';
+
+/** The company's own values the template offers as dropdowns (M17, audit 11j). */
+export interface TemplateLists {
+  units?: readonly string[];
+  categories?: readonly string[];
+}
+
+/** At most this many values per list: a hidden column of a few hundred is a dropdown, not a catalog. */
+const MAX_LIST_VALUES = 1000;
 
 const WORDS = {
   en: {
@@ -72,10 +87,15 @@ export function templateFileName(kind: ImportKindValue): string {
  * one line per column in the downloader's language, then the date and number rules. Right-to-left
  * for Arabic; the header is bilingual either way. Text columns are formatted as text, so a code like
  * `001` keeps its zeros.
+ *
+ * M17 (audit 11j, 11k): the enum columns (movement type, return reason) and, for ITEMS, the unit and
+ * category columns are dropdowns over the data rows, their values on a hidden sheet (`_lists`). A
+ * dropdown only warns on a value outside it: a new unit or category is allowed. A hidden sheet
+ * (`_raseed`) holds `_raseed_template_version` and its number, which the reader checks.
  */
 export async function writeTemplate(
   kind: ImportKindValue,
-  opts: { locale: LocaleValue; customDefs: readonly TemplateCustomDef[] },
+  opts: { locale: LocaleValue; customDefs: readonly TemplateCustomDef[]; lists?: TemplateLists },
 ): Promise<Buffer> {
   const template = IMPORT_TEMPLATES[kind];
   const rtl = opts.locale === 'ar';
@@ -115,5 +135,62 @@ export async function writeTemplate(
   guide.addRow([]);
   for (const rule of w.rules) guide.addRow([rule]);
 
+  addLists(wb, ws, kind, opts.lists ?? {});
+
+  const version = wb.addWorksheet(TEMPLATE_VERSION_SHEET, { state: 'veryHidden' });
+  version.getCell('A1').value = TEMPLATE_VERSION_KEY;
+  version.getCell('B1').value = IMPORT_TEMPLATE_VERSION;
+
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/**
+ * exceljs writes and keeps a validation per address string, so a range key ("E2:E5001") is one entry
+ * in the file; its typings only expose the per-cell `dataValidation`, so the range form is typed here.
+ */
+interface RangeValidations {
+  dataValidations: { add(range: string, validation: ExcelJS.DataValidation): void };
+}
+
+/** A column letter for a 1-based column number. */
+function letter(n: number): string {
+  let s = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
+  return s;
+}
+
+/**
+ * The dropdowns of the data sheet: each list column's values go down a column of the hidden `_lists`
+ * sheet, and the validation over rows 2 to `IMPORT_MAX_ROWS + 1` points at that range. Text is written
+ * as a string cell, never a formula. A list with no values gets no validation.
+ */
+function addLists(wb: ExcelJS.Workbook, ws: ExcelJS.Worksheet, kind: ImportKindValue, lists: TemplateLists): void {
+  const template = IMPORT_TEMPLATES[kind];
+  const columns: { index: number; values: readonly string[] }[] = [];
+  template.columns.forEach((c, i) => {
+    let values: readonly string[] = [];
+    if (c.type === 'enum' && c.enumValues) values = c.enumValues;
+    else if (kind === 'ITEMS' && c.key === 'unit') values = lists.units ?? [];
+    else if (kind === 'ITEMS' && c.key === 'category') values = lists.categories ?? [];
+    const kept = Array.from(new Set(values.filter((v) => v !== ''))).slice(0, MAX_LIST_VALUES);
+    if (kept.length > 0) columns.push({ index: i + 1, values: kept });
+  });
+  if (columns.length === 0) return;
+
+  const sheet = wb.addWorksheet(LISTS_SHEET, { state: 'veryHidden' });
+  columns.forEach(({ index, values }, n) => {
+    const col = letter(n + 1);
+    values.forEach((v, r) => {
+      sheet.getCell(r + 1, n + 1).value = v;
+    });
+    const range = `'${LISTS_SHEET}'!$${col}$1:$${col}$${values.length}`;
+    const target = letter(index);
+    (ws as unknown as RangeValidations).dataValidations.add(`${target}2:${target}${IMPORT_MAX_ROWS + 1}`, {
+      type: 'list',
+      allowBlank: true,
+      formulae: [range],
+      showErrorMessage: true,
+      errorStyle: 'warning',
+    });
+  });
 }

@@ -166,6 +166,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const errors = issues.filter((i) => i.severity === 'ERROR').length;
   const warnings = issues.length - errors;
   const negatives = issues.some((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+  const planned = job.planned;
   const committed = job.status === ImportStatus.COMMITTED;
   const reversed = job.status === ImportStatus.REVERSED;
   const canConfirm = job.status === ImportStatus.VALIDATED && errors === 0 && (!negatives || accepted) && !busy && !uploadAgain;
@@ -234,6 +235,25 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
           <dd data-testid="count-warnings" className="text-xl font-bold tabular-nums text-warning-700">{formatInt(warnings, locale)}</dd>
         </div>
       </dl>
+
+      {planned && errors === 0 && !committed && !reversed && (
+        <dl aria-label={t('preview.planned')} className="grid grid-cols-3 gap-3 text-center">
+          {(
+            [
+              ['create', 'plannedCreate'],
+              ['update', 'plannedUpdate'],
+              ['skip', 'plannedSkip'],
+            ] as const
+          ).map(([key, label]) => (
+            <div key={key} className="rounded-control bg-surface p-3">
+              <dt className="text-xs font-semibold text-ink-muted">{t(`preview.${label}`)}</dt>
+              <dd data-testid={`planned-${key}`} className="text-xl font-bold tabular-nums text-ink">
+                {formatInt(planned[key], locale)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
       {changed && <Alert tone="warning">{t('preview.dataChanged')}</Alert>}
       {error && <Alert>{error}</Alert>}

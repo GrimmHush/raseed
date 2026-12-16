@@ -34,6 +34,7 @@ import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service
 import { AccountLockService, isFirstLockout } from '../auth/account-lock.service';
 import { PasswordService } from '../auth/password.service';
 import { BillingNoticesService } from '../billing/billing-notices.service';
+import { exportAllowed } from '../billing/export-eligibility';
 import { BillingService, toInvoice } from '../billing/billing.service';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { Clock } from '../common/clock';
@@ -386,17 +387,21 @@ export class PlatformService {
   async recordPayment(companyId: string, input: PlatformManualPaymentInput, actor: PlatformActor) {
     const paidAt = this.paidAtOrRefuse(input.paidAt);
     await this.companyOr404(companyId);
-    const result = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
-      // applyPayment takes its own locks (subscription row, then company); nothing here takes one first.
-      this.billing.applyPayment(input.invoiceId, {
-        amountKes: input.amountKes,
-        method: input.method,
-        providerRef: input.reference,
-        paidAt,
-        recordedById: null,
-        platformAdminId: actor.admin.id,
-        note: input.note ?? null,
-      }),
+    // M17-n: one retry on a deadlock. The transaction has no outside effect; the trail and the receipt come after it.
+    const result = await this.prisma.runInTenant(
+      systemTenantContext(companyId, actor.requestId),
+      () =>
+        // applyPayment takes its own locks (subscription row, then company); nothing here takes one first.
+        this.billing.applyPayment(input.invoiceId, {
+          amountKes: input.amountKes,
+          method: input.method,
+          providerRef: input.reference,
+          paidAt,
+          recordedById: null,
+          platformAdminId: actor.admin.id,
+          note: input.note ?? null,
+        }),
+      { retryOnDeadlock: 1 },
     );
     if (result.outcome === 'DUPLICATE') {
       // Only a provider event can be a duplicate; a manual payment carries none.
@@ -435,15 +440,19 @@ export class PlatformService {
     // M2 (final review): the same typo guard as a manual payment.
     const paidAt = this.paidAtOrRefuse(input.paidAt);
     await this.companyOr404(companyId);
-    const invoice = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
-      this.billing.recordSetupFee({
-        amountKes: input.amountKes,
-        withMigration: input.withMigration,
-        method: input.method ?? PaymentMethod.BANK_TRANSFER,
-        reference: input.reference,
-        paidAt,
-        platformAdminId: actor.admin.id,
-      }),
+    // M17-n: one retry on a deadlock. The transaction has no outside effect; the trail and the receipt come after it.
+    const invoice = await this.prisma.runInTenant(
+      systemTenantContext(companyId, actor.requestId),
+      () =>
+        this.billing.recordSetupFee({
+          amountKes: input.amountKes,
+          withMigration: input.withMigration,
+          method: input.method ?? PaymentMethod.BANK_TRANSFER,
+          reference: input.reference,
+          paidAt,
+          platformAdminId: actor.admin.id,
+        }),
+      { retryOnDeadlock: 1 },
     );
     await this.trail('SETUP_FEE_RECORDED', {
       ...byActor(actor, companyId),
@@ -455,12 +464,13 @@ export class PlatformService {
   }
 
   /**
-   * `POST /platform/companies/:id/export` (D-053, M6-l): the cancelled company's one full export.
+   * `POST /platform/companies/:id/export` (D-053, M6-l): the lapsed company's one full export (READ_ONLY or CANCELLED, M17-f).
    *
-   * In ONE tenant transaction (system context, 120 s): resolve the subscription; refuse unless CANCELLED
+   * In ONE tenant transaction (system context, 120 s): resolve the subscription; refuse unless `exportAllowed` (READ_ONLY or CANCELLED)
    * (`BILLING_ACTION_UNAVAILABLE NOT_CANCELLED`), not yet used (`EXPORT_ALREADY_USED`) and requested
-   * (`EXPORT_NOT_REQUESTED`); set `exportUsed` by compare-and-set (a concurrent export waits on the row lock and
-   * then finds it set); audit `EXPORT_FULFILLED`; build the workbook. A failed build rolls the flag back. The
+   * (`EXPORT_NOT_REQUESTED`); set `exportUsed` by compare-and-set on "not used and still requested" (a concurrent
+   * export waits on the row lock and then finds it set: EXPORT_ALREADY_USED; a renewal committed since the read has
+   * cleared the request: EXPORT_NOT_REQUESTED, final review M4); audit `EXPORT_FULFILLED`; build the workbook. A failed build rolls the flag back. The
    * bytes are sent after the commit, so a served workbook always has its flag; a download lost on the admin's
    * side is what the reset is for.
    */
@@ -470,11 +480,20 @@ export class PlatformService {
       systemTenantContext(companyId, actor.requestId),
       async (db) => {
         const sub = await this.currentOrFail();
-        if (sub.status !== 'CANCELLED') throw unavailable(sub.status, 'NOT_CANCELLED');
+        if (!exportAllowed(sub.status)) throw unavailable(sub.status, 'NOT_CANCELLED');
         if (sub.exportUsed) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
         if (!sub.exportRequestedAt) throw DomainException.conflict(ERROR_CODES.EXPORT_NOT_REQUESTED);
-        const { count } = await db.subscription.updateMany({ where: { id: sub.id, exportUsed: false }, data: { exportUsed: true } });
-        if (count !== 1) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
+        // Final review M4: still requested too. A renewal committed since the read nulls exportRequestedAt (and the
+        // company is ACTIVE again), so it must not be left with exportUsed set.
+        const { count } = await db.subscription.updateMany({
+          where: { id: sub.id, exportUsed: false, exportRequestedAt: { not: null } },
+          data: { exportUsed: true },
+        });
+        if (count !== 1) {
+          // Lost the compare-and-set: a concurrent export spent it (ALREADY_USED), or a renewal withdrew the request.
+          const now = await db.subscription.findUnique({ where: { id: sub.id }, select: { exportUsed: true } });
+          throw DomainException.conflict(now?.exportUsed ? ERROR_CODES.EXPORT_ALREADY_USED : ERROR_CODES.EXPORT_NOT_REQUESTED);
+        }
         await this.audit.record({
           action: 'EXPORT_FULFILLED',
           entity: 'Subscription',
@@ -494,14 +513,14 @@ export class PlatformService {
   }
 
   /**
-   * `POST /platform/companies/:id/export/reset` (M6-l, Ruling P-5): a CANCELLED company whose export was used
+   * `POST /platform/companies/:id/export/reset` (M6-l, Ruling P-5): a READ_ONLY or CANCELLED company whose export was used
    * gets it back (a download the admin lost). Compare-and-set `exportUsed` true -> false; audit `EXPORT_RESET`.
    */
   async resetExport(companyId: string, actor: PlatformActor): Promise<PlatformCompanyRow> {
     await this.companyOr404(companyId);
     await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), async (db) => {
       const sub = await this.currentOrFail();
-      if (sub.status !== 'CANCELLED') throw unavailable(sub.status, 'NOT_CANCELLED');
+      if (!exportAllowed(sub.status)) throw unavailable(sub.status, 'NOT_CANCELLED');
       const { count } = await db.subscription.updateMany({ where: { id: sub.id, exportUsed: true }, data: { exportUsed: false } });
       if (count !== 1) throw unavailable(sub.status, 'EXPORT_NOT_USED');
       await this.audit.record({
@@ -675,6 +694,7 @@ function companyRow(c: DirectoryCompany, openInvoiceTotalKes: number, now: Date)
     graceEndsAt: iso(resolved?.graceEndsAt),
     daysLeft: resolved?.daysLeft ?? null,
     cancelledAt: iso(s?.cancelledAt),
+    cancelsAt: iso(s?.cancelsAt),
     openInvoiceTotalKes,
     exportRequestedAt: iso(s?.exportRequestedAt),
     exportUsed: s?.exportUsed ?? false,

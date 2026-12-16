@@ -1,0 +1,265 @@
+# Transfer impact assessments, one per provider
+
+Written in M17 (2026-12-16, Task 18; D-147 "Transfers", ruling M17-p). Not legal advice: no lawyer is retained, and
+nothing here has been reviewed by counsel. It is the short assessment per provider that the owner's adopted position
+asks for (`docs/legal/legal-answers-2026-12-15.md`, answer 4: purpose, categories of data and people, the recipient
+country's laws including government access, and extra measures, checked against the ODPC's Kenyan Standard Clauses).
+
+**Where the facts come from.** Every provider fact below is taken from `docs/privacy/subprocessors.md`, which records
+each provider's own pages as read on 2026-12-15, with the links. A fact that file does not hold is marked **gap**
+with who closes it. Statements about a country's law that the repository holds no source for are marked *(general
+knowledge, not checked)*, and the conclusion on them is **[counsel]**. A change of provider or region updates
+`subprocessors.md` first, then the section here, in the same commit.
+
+**The Kenyan Standard Clauses.** The answers say the ODPC published them on 8 September 2026, in a
+controller-to-controller and a controller-to-processor set. That fact is marked *(unverified)* in the answers, and the
+clauses' text is not in this repository. So no provider's terms have been compared with them clause by clause, and
+no section below says "equivalent". Each section records what a comparison would start from (does a written
+processing agreement exist, and what mechanism the provider states), and the verdict is **[counsel]**, except where
+there is no agreement at all (**gap**) or no personal data (not a transfer).
+
+**Processor to processor.** For the data customers enter, Raseed is the customers' processor (D-147 "Roles"), so each
+provider that receives that data is a sub-processor: a processor-to-processor transfer. The Kenyan clauses, as the
+answers describe them, have no processor-to-processor set, so neither published set fits these transfers directly
+**[counsel]**: which set to use, or whether the customer DPA (`docs/legal/drafts/dpa.en.md`, Annex 2 and its
+authorisation) plus the provider's own terms carries them. For Raseed's own controller data (billing, support,
+sign-in credentials and security data), the controller-to-processor set is the one to compare against.
+
+**The people and data, in short.** "Customer data" below means what a customer's users enter and Raseed processes
+for the customer: the users' names, emails, phones and roles, and the records they make (movements, transfers,
+equipment custody, imports, free-text names such as supervisors and suppliers). "Raseed's own data" means the
+account holder's and payers' billing details, support conversations, and sign-in credentials and security data
+(`docs/privacy/data-inventory.md`, "Roles").
+
+Each section uses the same headings: purpose; data and data subjects; recipient and country; the provider's
+safeguard; the recipient country's law and government access; extra measures in place; residual risk; the check
+against the Kenyan clauses; date checked.
+
+---
+
+## Railway
+
+- **Purpose.** Hosting: the database, the API and web services, the backup and synthetic crons, and the logs.
+- **Data and data subjects.** All customer data and all of Raseed's own data, live, plus the request and app logs.
+  Data subjects: every customer user, the people named in customers' records, account holders and payers.
+- **Recipient and country.** Railway. The services and the database volume run in Amsterdam (`ams`), but Railway's
+  DPA (s9.1) states that "primary processing operations take place in the United States" (Google Cloud Platform).
+  Counted as a transfer to the **United States** (D-147).
+- **The provider's safeguard.** A DPA (https://railway.com/legal/dpa). The transfer mechanism it states is the SCCs
+  and/or the EU-US Data Privacy Framework (DPF), as recorded in `subprocessors.md` "Cross-border transfers". New
+  sub-processors are announced 10 days ahead; a breach is notified "without undue delay" (no fixed hours).
+- **The recipient country's law and government access.** United States. US law lets US authorities require a US
+  provider to hand over data it holds, including data stored outside the US, and US intelligence law allows
+  surveillance of non-US persons' data held by US providers *(general knowledge, not checked)*. The DPF's redress
+  route is for people from the states the US has designated; Kenya is not known to be one *(general knowledge, not
+  checked)*. **[counsel]**.
+- **Extra measures in place.**
+  - Railway encrypts databases at rest and traffic inside its network with WireGuard (DPA Exhibit C).
+  - TLS ends at Railway's edge, with HSTS on both origins (`apps/web/security-headers.ts`,
+    `apps/api/src/common/configure-app.ts`).
+  - Logs keep a fixed field list and never bodies, cookies or query strings
+    (`apps/api/src/common/logging/pino-options.ts`, D-078); logs are kept 7 days (Hobby plan).
+  - Row-level security separates customers (`docs/THREAT-MODEL.md` §1).
+  - There is no application-level encryption of the live database: Railway can read it.
+- **Residual risk.** The live data is readable by a US-based provider and reachable by US legal process. Railway's
+  breach notice has no fixed hours, while Raseed promises customers 48 hours (D-147). The hops inside Railway's
+  private network are plain (`docs/THREAT-MODEL.md` §7). Volume disk encryption is an owner confirmation still open
+  (checklist 15, "Encryption in transit (TLS) and at rest").
+- **Check against the Kenyan clauses.** A written DPA exists. For customer data this is processor to processor
+  (no Kenyan set fits, above); for Raseed's own data, the comparison with the controller-to-processor set is
+  **[counsel]**.
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## Cloudflare R2
+
+- **Purpose.** Offsite backups: full database dumps every 6 hours (D-082, D-140).
+- **Data and data subjects.** All customer data and all of Raseed's own data, as encrypted dumps. Same subjects as
+  Railway.
+- **Recipient and country.** Cloudflare, bucket `raseed-backups`, created with the EU jurisdiction.
+- **The provider's safeguard.** **Gap:** Cloudflare's data processing terms and the transfer mechanism they state are
+  not recorded in `subprocessors.md` (**[owner]**: look them up and record them with the date, as for the other
+  providers).
+- **The recipient country's law and government access.** The bucket is in the EU jurisdiction, under EU law. Cloudflare
+  is a US company, so US legal process could reach data it holds *(general knowledge, not checked)*. **[counsel]**.
+- **Extra measures in place.** Each dump is encrypted with `age` before it leaves Railway, so R2 holds ciphertext only;
+  only the public key is on Railway, and the private key is generated and kept by the owner (D-082). Objects age out
+  on the bucket's lifecycle rules: 35 days for the 6-hourly objects (`daily/`), 400 days for the monthly ones
+  (`docs/runbooks/monitoring.md`, "Bucket lifecycle rules").
+- **Residual risk.** Low for content: anyone compelling Cloudflare gets ciphertext without the key. What remains is
+  the metadata (object names carry the backup time) and the provider's own terms, which are not yet recorded.
+- **Check against the Kenyan clauses.** **[counsel]**, after the owner records Cloudflare's terms (gap above).
+- **Date checked.** Repository facts 2026-12-16; Cloudflare's terms not yet checked.
+
+## Sentry
+
+- **Purpose.** Error reports from the API and the web app (D-079).
+- **Data and data subjects.** A user id, a company id, the route and method, and a scrubbed message and stack. No IP,
+  cookie, body or query string; of the request headers the API keeps only the request id
+  (`apps/api/src/common/errors/sentry-scrub.ts` `KEPT_HEADERS`). Data subjects: customer users, identified by id only.
+- **Recipient and country.** Sentry, EU region: data at rest in Frankfurt, Germany, backups included. The API refuses
+  to boot with a DSN outside `.ingest.de.sentry.io` (`apps/api/src/config/env.ts` `SENTRY_EU_HOST`), and the web CSP
+  allows only that host (`apps/web/security-headers.ts`).
+- **The provider's safeguard.** **Gap:** Sentry's data processing terms and transfer mechanism are not recorded in
+  `subprocessors.md` (**[owner]**: record them with the date).
+- **The recipient country's law and government access.** Stored in Germany under EU law; Sentry is a US company, so
+  US legal process could reach what it holds *(general knowledge, not checked)*. **[counsel]**.
+- **Extra measures in place.** Scrubbing of emails, credentials and tokens from messages (`sentry-scrub.ts`); ids in
+  place of names; events kept 30 days on the Developer plan (confirmed by the owner, `subprocessors.md` "Open for the
+  owner").
+- **Residual risk.** Low: an event names a user and a company by id, and a message could still carry text the
+  scrubber does not recognise as personal.
+- **Check against the Kenyan clauses.** **[counsel]**, after the owner records Sentry's terms (gap above).
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## Resend
+
+- **Purpose.** Service emails: verification, password reset, sign-in lock, billing notices and receipts, the terms
+  notice.
+- **Data and data subjects.** The recipient's email address and the content of each email (a name, the company name,
+  links, amounts). Data subjects: customer users who receive Raseed's emails, mostly managers.
+- **Recipient and country.** Resend. Mail is sent from `eu-west-1`, but "stored data is held in the United States", and
+  its DPA states primary processing is in the US: a transfer to the **United States**.
+- **The provider's safeguard.** A DPA with the SCCs and the DPF (https://resend.com/legal/dpa). Content, metadata,
+  events and logs kept 30 days, backups 7 days; customer data deleted within 90 days of termination; encrypted at
+  rest, TLS 1.3 in transit.
+- **The recipient country's law and government access.** United States, as for Railway *(general knowledge, not
+  checked)*. **[counsel]**.
+- **Extra measures in place.** Minimisation: the emails carry what the reader needs and no stock data; a failed send
+  logs the error class only, never the address (D-137, M16-i).
+- **Residual risk.** Medium-low: addresses and short messages held in the US for 30 days, reachable by US legal
+  process.
+- **Check against the Kenyan clauses.** A DPA with SCCs exists. For customer users' addresses this is processor to
+  processor (no Kenyan set fits); for Raseed's own data, the comparison with the controller-to-processor set is
+  **[counsel]**.
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## Paystack
+
+- **Purpose.** Taking payments for Raseed's subscriptions. Raseed is the controller here (billing is Raseed's own
+  data).
+- **Data and data subjects.** The payer's email and, for M-Pesa, the phone number; amounts and references. The phone is
+  not stored in Raseed's database (`apps/api/src/billing/providers/paystack.provider.ts` `initiate`). Data subjects:
+  the person who pays for a customer.
+- **Recipient and country.** Paystack: "a private AWS cloud with servers located in Ireland".
+- **The provider's safeguard.** PCI-DSS Level 1, ISO 27001 and ISO 27701. Transfers between Paystack's own entities
+  rely on its Binding Corporate Rules, inferred from search snippets of the BCR document, which was not read in full.
+  Retention: **[owner]** (not public; ask Paystack support and record the answer and date, ruling M17-p).
+- **The recipient country's law and government access.** Ireland, under EU law, for storage; onward access between
+  Paystack entities under its BCRs *(not read in full)*. **[counsel]**.
+- **Extra measures in place.** Card details never touch Raseed (Paystack's hosted checkout; checklist 13); Raseed sends
+  only what the charge needs; the webhook is signature-checked (`docs/THREAT-MODEL.md` §3).
+- **Residual risk.** Low for Raseed's part; the retention period is unknown until Paystack answers.
+- **Check against the Kenyan clauses.** Controller to processor. Paystack's merchant terms and BCRs have not been
+  compared with the Kenyan set: **[counsel]**, after the BCR document is read in full.
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## Better Stack
+
+- **Purpose.** Uptime monitors, heartbeats from the crons, and the status page.
+- **Data and data subjects.** No customer personal data. The synthetic check signs in as a user on a plus-address of
+  the owner's own mailbox, so the only personal data is the owner's.
+- **Recipient and country.** Better Stack: "in the United States of America and other locations" (DPA s7.1).
+- **The provider's safeguard.** A DPA relying on the DPF, with the SCCs as fallback
+  (https://betterstack.com/dpa). Retention for this plan: **[owner]** (not public; ask support, ruling M17-p).
+- **The recipient country's law and government access.** United States and other places, as for Railway *(general
+  knowledge, not checked)*.
+- **Extra measures in place.** Nothing a customer enters reaches it: the monitors call the web app, `/api/health/ready` and the
+  webhook route, and the crons' heartbeats are plain pings (`docs/runbooks/monitoring.md`).
+- **Residual risk.** Negligible for customers.
+- **Check against the Kenyan clauses.** Not a transfer of customer data. For the owner's own address, a DPA with SCCs
+  exists; whether that needs any further check is **[counsel]**.
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## ImprovMX
+
+- **Purpose.** Receiving mail to `info@raseedstock.com` and `security@raseedstock.com` and forwarding it to the owner's
+  mailbox.
+- **Data and data subjects.** Whatever people email: privacy requests, support questions, security reports. Data
+  subjects: anyone who writes, and anyone named in what they write.
+- **Recipient and country.** ImprovMX: inbound mail is "received and stored transiently in France, in AWS's Paris
+  region" and deleted after delivery; outbound through Scaleway (France) and US providers.
+- **The provider's safeguard.** The SCCs. It states it never logs email content; delivery logs go after 7 days,
+  setup-change logs after 365 days, encrypted backups after 1 week, and a cancelled account's data after 2 years.
+- **The recipient country's law and government access.** France, under EU law, while in transit; US providers on the
+  outbound path *(general knowledge, not checked)*. **[counsel]**.
+- **Extra measures in place.** None of Raseed's own beyond the provider's: the mail is forwarded as received.
+- **Residual risk.** Low at ImprovMX itself (transient); the risk sits at the destination mailbox (Gmail, below).
+- **Check against the Kenyan clauses.** **[counsel]**: the SCCs are the starting point.
+- **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## Gmail (the owner's consumer account)
+
+- **Purpose.** The mailbox ImprovMX forwards `info@` and `security@` to.
+- **Data and data subjects.** As ImprovMX: privacy requests, support, security reports, possibly breach reports.
+- **Recipient and country.** Google. Google states no storage location for a consumer account.
+- **The provider's safeguard.** None found: no data processing terms for a consumer account. Section 42 of the Data
+  Protection Act requires a written contract with every processor (answer 5).
+- **The recipient country's law and government access.** Unknown location; Google is a US company *(general
+  knowledge, not checked)*.
+- **Extra measures in place.** None.
+- **Residual risk.** High: personal data, possibly breach reports, held with no processor contract in an unknown
+  place.
+- **Check against the Kenyan clauses.** **Gap:** there is no agreement to compare.
+- **Conclusion.** Move `info@` and `security@` to a business mailbox with a DPA (Google Workspace or another business
+  mail service with one). Owner action, not done yet (D-147; `subprocessors.md` "Open for the owner").
+- **Date checked.** 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## WhatsApp (Meta), the support line
+
+- **Purpose.** Support conversations, and incident messages to customers' owners (`docs/runbooks/incident.md` §2).
+- **Data and data subjects.** Whatever is said in a chat: names, phone numbers, questions. Data subjects: customers'
+  staff who write in.
+- **Recipient and country.** WhatsApp LLC for Kenya (inferred from the policy's "elsewhere" clause), on Meta's global
+  infrastructure "including in the United States".
+- **The provider's safeguard.** End-to-end encryption of messages. No processor terms for a personal account; chat
+  backups are not end-to-end encrypted unless the user turns that on.
+- **The recipient country's law and government access.** United States *(general knowledge, not checked)*; message
+  content is end-to-end encrypted, metadata is not.
+- **Extra measures in place.** The rule in `subprocessors.md`: never send a data export over WhatsApp.
+- **Residual risk.** Medium while customer data enters chats: no processor contract.
+- **Check against the Kenyan clauses.** **Gap:** there is no agreement to compare.
+- **Conclusion.** Keep customer data out of the personal WhatsApp (no exports, no customer records), or move support to
+  the WhatsApp Business Platform. Owner action, not done yet (D-147).
+- **Date checked.** 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
+
+## Have I Been Pwned, Hostinger
+
+- **Have I Been Pwned** receives the first 5 characters of a new password's SHA-1 hash (k-anonymity, D-089): not
+  personal data, so no transfer of personal data.
+- **Hostinger** holds DNS records only: no transfer of personal data.
+
+## GitHub
+
+- **Purpose.** The code repository (private) and CI.
+- **Data and data subjects.** CI runs on synthetic data only. But the git history holds personal data: the pilot
+  workbook (`docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx`) had the pilot customer's real first names in its
+  Supervisor column, and D-135 pseudonymised them in HEAD only. The history was not rewritten, so the real names are
+  still in earlier commits on GitHub. Data subjects: the pilot customer's supervisors.
+- **Recipient and country.** GitHub, a US company; the repository's storage location is not recorded. Counted as a
+  transfer to the **United States** *(general knowledge, not checked)*.
+- **The provider's safeguard.** **Gap:** which GitHub terms cover this account (a data protection agreement, the
+  mechanism it states) is not recorded (**[owner]**).
+- **The recipient country's law and government access.** United States, as for Railway *(general knowledge, not
+  checked)*. **[counsel]**.
+- **Extra measures in place.** The repository is private; access is limited to its collaborators; the current file
+  holds fake names (D-135).
+- **Residual risk.** Low in volume (first names in one column), but it is customer personal data at a US provider with
+  no recorded agreement, for as long as the history keeps it.
+- **Check against the Kenyan clauses.** **Gap** until the terms are recorded; then **[counsel]**.
+- **Conclusion.** **[owner]**: either rewrite the history to drop the real names (a forced push to the private repo,
+  and every clone re-made), or record GitHub's data protection terms and keep the history. **[counsel]**: whether the
+  pilot customer must be told.
+- **Date checked.** Repository facts 2026-12-16 (D-135).
+
+---
+
+## What is owed
+
+- **[owner]:** record Cloudflare's and Sentry's data processing terms and transfer mechanisms in
+  `subprocessors.md`, with the date; for GitHub, rewrite the history to drop the pilot names or record its terms; ask Paystack and Better Stack for their retention periods (M17-p); move the
+  inbound mailbox; keep customer data out of the personal WhatsApp.
+- **[counsel]:** the processor-to-processor point; each verdict marked **[counsel]** above; whether s48's "proof to the
+  Data Commissioner" means lodging proof before a transfer; the government-access statements marked *(general
+  knowledge, not checked)*.
+- Linked from: checklist 15 "Cross-border transfer basis", `docs/legal/drafts/dpa.en.md` Annex 2,
+  `docs/legal/drafts/privacy.en.md` §6, and `docs/privacy/subprocessors.md`.

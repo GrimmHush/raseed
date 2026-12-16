@@ -111,6 +111,7 @@ export function invoiceReport(
       { key: 'value', label: labels.value, kind: 'text' },
     ],
     rows,
+    notes: [labels.vatNote],
     provisional: false,
     // Company-wide: the header names no project. KES: an invoice's currency, not the company's.
     companyWide: true,

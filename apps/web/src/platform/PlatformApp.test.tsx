@@ -24,6 +24,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   graceEndsAt: null,
   daysLeft: 16,
   cancelledAt: null,
+  cancelsAt: null,
   openInvoiceTotalKes: 15000,
   exportRequestedAt: null,
   exportUsed: false,
@@ -163,6 +164,22 @@ describe('PlatformApp', () => {
       expect(await screen.findByText('ref-zzz')).toBeInTheDocument();
     });
 
+    it('M17-q: a scheduled cancel shows "Cancels on <date>" under the status; none without one', async () => {
+      signedIn();
+      stubApi({
+        '/platform/companies': list(
+          row({ cancelsAt: '2026-12-20T00:00:00.000Z', cancelledAt: '2026-12-02T08:00:00.000Z' }),
+          row({ id: '33333333-3333-4333-8333-333333333333', name: 'Staying Co' }),
+        ),
+        '/platform/payment-events/unmatched': reply(200, unmatched),
+      });
+      renderAt('/platform');
+      const rows = await screen.findAllByRole('row');
+      const rowOf = (name: string) => rows.find((r) => r.textContent?.includes(name))!;
+      expect(within(rowOf('Acme Builders')).getByTestId('cancels-on')).toHaveTextContent('Cancels on 2026-12-20');
+      expect(within(rowOf('Staying Co')).queryByTestId('cancels-on')).toBeNull();
+    });
+
     it('Load more fetches the next page (M15 Task 13, C12, D-129)', async () => {
       signedIn();
       const api = stubApi({
@@ -209,6 +226,26 @@ describe('PlatformApp', () => {
         ...extra,
       });
     }
+
+    it('M17-q: the detail shows "Cancels on" for a scheduled cancel', async () => {
+      signedIn();
+      stubDetail(row({ cancelsAt: '2026-12-20T00:00:00.000Z', cancelledAt: '2026-12-02T08:00:00.000Z' }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByTestId('cancels-on')).toHaveTextContent('Cancels on: 2026-12-20');
+    });
+
+    it('M17: an ACTIVE company with a stale cancelledAt and no cancelsAt shows no Cancelled row; a CANCELLED one does', async () => {
+      signedIn();
+      stubDetail(row({ cancelledAt: '2026-12-02T08:00:00.000Z' }));
+      const view = renderAt(`/platform/companies/${COMPANY}`);
+      await screen.findByRole('heading', { name: 'Acme Builders' });
+      expect(screen.queryByTestId('cancelled-at')).toBeNull();
+      expect(screen.queryByTestId('cancels-on')).toBeNull();
+      view.unmount();
+      stubDetail(row({ status: 'CANCELLED', daysLeft: null, cancelledAt: '2026-12-02T08:00:00.000Z' }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByTestId('cancelled-at')).toHaveTextContent('Cancelled: 2026-12-02');
+    });
 
     it('aligns invoice and payment amounts to the end (checklist 06)', async () => {
       signedIn();
@@ -299,8 +336,17 @@ describe('PlatformApp', () => {
       expect((callsTo(api, '/export')[0]![1] as RequestInit).method).toBe('POST');
     });
 
+    it('M17-f: a READ_ONLY company that asked for its export is offered the download', async () => {
+      signedIn();
+      stubDetail(row({ status: 'READ_ONLY', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByRole('button', { name: 'Download export' })).toBeInTheDocument();
+    });
+
     it.each([
       ['not requested', row({ status: 'CANCELLED', exportRequestedAt: null, exportUsed: false })],
+      ['READ_ONLY and not requested', row({ status: 'READ_ONLY', exportRequestedAt: null, exportUsed: false })],
+      ['GRACE and requested', row({ status: 'GRACE', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false })],
       ['already used', row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true })],
       // M1 (final review): the API refuses an export unless CANCELLED, so a requested export of a company that
       // has since resubscribed is not offered.
@@ -417,7 +463,14 @@ describe('PlatformApp', () => {
       expect(await screen.findByText('The export can be provided again.')).toBeInTheDocument();
     });
 
-    it('offers no reset for an unused export or a company that is not cancelled', async () => {
+    it('M17-f: a READ_ONLY company with a used export can be reset', async () => {
+      signedIn();
+      stubDetail(row({ status: 'READ_ONLY', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByRole('button', { name: 'Allow another export' })).toBeInTheDocument();
+    });
+
+    it('offers no reset for an unused export or a company that is not lapsed', async () => {
       signedIn();
       stubDetail(row({ status: 'ACTIVE', exportUsed: true }));
       renderAt(`/platform/companies/${COMPANY}`);

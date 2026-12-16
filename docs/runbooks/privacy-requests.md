@@ -77,7 +77,7 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
 - Send it encrypted (a password-protected zip with the password sent another way) to the verified address, then
   delete your local copy and record the date sent in the log.
 - A company-wide export (all of a company's data) is a different thing: the one export the platform console serves to
-  a CANCELLED company (D-053).
+  a CANCELLED or READ_ONLY company (D-053, D-149).
 
 ## Correction
 
@@ -87,7 +87,16 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
   open password-reset link; the audit row `USER_UPDATED` names the field (`contactChanged`), never the value.
   `companies.signupEmailKey` never changes (D-095). A manager cannot change their OWN email or phone there (403
   SELF_CHANGE: the route asks for no password): another manager of the company does it, or, for a company with one
-  manager, the owner in SQL after the identity check, recorded in the log.
+  manager, the operator runs `tenant:correct-email` after the identity check (M17-g), recorded in the log:
+  `pnpm --filter @raseed/api tenant:correct-email --company <uuid> --user <uuid> (--email <new> | --phone <+E.164>)`
+  (production: `node dist/scripts/tenant-correct-email.js` with the same flags). It is a dry run until `--execute`, and
+  the dry run runs every check and the update itself, then rolls back. It refuses when the company has another active
+  MANAGEMENT user (they correct it in Users), the user is unknown, inactive or de-identified, the new email is a
+  disposable domain or the same as now, or any user of any company holds the contact. `--execute` does what the in-app
+  change does (clears the verification, ends the user's sessions, spends the open reset links, mails the verification
+  link to the new address and a notice to the old one) and audits `USER_UPDATED { contactChanged, via: 'cli' }` with no
+  actor. `signupEmailKey` never changes (D-095), so a later data export goes to the signup owner's current address
+  once it is verified again: have the person open the verification link first.
 - A platform admin's own details: `docs/runbooks/platform-mfa.md` and the admin CLIs.
 
 ## Erasure: de-identify one user
@@ -104,14 +113,41 @@ railway ssh --service api -- node dist/scripts/privacy-anonymise-user.js <userId
 railway ssh --service api -- node dist/scripts/privacy-anonymise-user.js <userId> --execute  # does it
 ```
 
-Find the user id with an export by email (`tenantUser.user.id`); the managers confirm it is the right person.
+Find the user id with an export by email (`tenantUser.user.id`); the managers confirm it is the right person. The
+lookup opens one tenant transaction per company until it finds the user (carry D5, accepted): RLS keeps a transaction to
+one company, and at today's size that is seconds. Revisit it if the company count reaches the thousands.
+
+The dry run prints counts, never text: the rows of text the person wrote that `--execute` would change (per column), the
+import jobs they created, the movements written by imports they uploaded or committed, and how many rows of other
+people's text hold their name (below). Give the counts to the
+managers with the plan.
 
 What `--execute` does, in one transaction (`scripts/privacy-anonymise-user.ts`):
 - the name becomes `Former user #<n>` (n counts the company's earlier de-identifications: #1, #2, …); email, phone, the
   last sign-in details, the active device and the email-verified date are cleared; the user is deactivated (the seat
   is freed); two-step sign-in is removed; the password is replaced by one nobody knows; every session ends;
 - the user's authenticator row, password-reset links and email-verification links are deleted;
-- a `USER_ANONYMISED` row goes into the company's audit log (no actor, no old value).
+- **the free text the person wrote** (owner ruling O4, D-147; M17) is cleared, found by who wrote each column (one row
+  can hold two people's text):
+  - set to empty (NULL): a movement's return note, a transfer's note (the dispatcher's) and cancel reason (the
+    canceller's), an edit request's decision note (the decider's), an asset assignment's issue notes (the issuer's) and
+    return notes (the returner's);
+  - replaced by `[removed: de-identified]`, where the record needs some text: a movement's reason (an adjustment or a
+    void must have one), an edit request's reason, the `reason`, `notes` and `returnNote` of a proposed correction,
+    and the values of the company's **text** custom fields on the person's movements and proposed corrections
+    (number, date and pick-list values stay);
+  - a movement written when a request was approved (the void, the replacement or the approved issue) holds the
+    **requester's** text, though it carries the approver's id: it is cleared with the requester, never with the
+    approver. Direct corrections, transfer-cancel voids and import-undo voids are their recorder's;
+- a `USER_ANONYMISED` row goes into the company's audit log (no actor, no old value; the counts above, never text).
+
+Stock on hand, valuation and every report total are unchanged: none of these columns feeds a cost or a value.
+
+A movement's document number, supplier, block, floor, apartment and element are kept on purpose: they are the
+company's record of the stock (where it went, where it came from), not the person's notes.
+
+Users de-identified before M17 (staging only; no production erasure ran) cannot be re-run to clear their text: the CLI
+refuses a user who is already de-identified. Their notes stay until the company is deleted.
 
 The company's reports, item cards and audit log keep working and show `Former user #<n>` where the name was.
 
@@ -127,22 +163,32 @@ It refuses, changing nothing:
   record it in the request log.
 
 What it does not erase (tell the requester):
-- **Free-text notes the person wrote are not yet cleared** (M17, D-147). Attachments such as receipt photos with
-  signatures, and application logs, are not cleared either; backups clear as they rotate.
-- **Earlier audit rows keep the old values they recorded** (for example "user created: <name>"). Rewriting the audit
-  trail is not done pending counsel (audit-15 owner question 6: legal-obligation or legitimate-interest grounds).
-- Free text other users typed (a supervisor's name on a movement, an asset handed to a named person, an import file's
-  rows) is the company's data; the managers edit it where the product allows.
+- Attachments such as receipt photos with signatures, and application logs, are not cleared; backups clear as they
+  rotate.
+- **Earlier audit rows keep the old values they recorded** (for example "user created: <name>", the copies of a reason
+  in "movement created", "movement voided", "movement corrected", "edit request created", "transfer cancelled" and
+  "import undone", and the decision note in "edit request approved" and "edit request rejected"). The audit trail
+  is append-only (D-136) and is not rewritten pending counsel (audit-15 owner question 6: legal-obligation or
+  legitimate-interest grounds).
+- **The person's import files are kept** (`import_jobs.rows`: the company's spreadsheet, not the person's own text). The
+  dry run lists the person's import jobs by id. The customer may ask for those jobs' rows to be cleared; that is a
+  separate request, decided by the managers.
+- **Text with no author on record** (item and asset notes, item custom fields, project pick lists) cannot be attributed
+  and is not touched.
+- **Movements an import wrote are kept** (their reason, return note and custom fields come from the company's
+  spreadsheet, like the import file). The dry run counts those of the imports the person uploaded or committed.
+- Free text other users typed (a supervisor's name on a movement, an asset handed to a named person) is the company's
+  data. The dry run counts the rows whose supervisor or custodian equals the person's former name (ignoring case); it
+  never changes them. Give the counts to the managers, who edit them where the product allows.
 - Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs (7 days) and Sentry (30 days)
   (see `docs/privacy/data-inventory.md`), Resend (30 days) and Paystack (by its policy), and the app on the person's own phone (at the next sign-out).
 - A signup owner de-identified with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
   until `tenant:delete` runs.
 
-**A de-identified user can be reused by the company (accepted, M16 final review M1).** Nothing stops a manager putting
-a new email or phone on `Former user #<n>`, reactivating it and issuing a temporary password; the new person's account then
-carries the erased person's history. Accepted: it is the company's data, every step is audited, and a manager can create
-a new user anyway (`docs/THREAT-MODEL.md` section 11, residual risk). A guard that refuses these on a de-identified user is
-possible in M17. If the requester asks, tell the managers not to reuse the row.
+**A de-identified user cannot be reused by the company (M16 final review M1, refused since M17).** The app refuses a new
+email, phone or name on `Former user #<n>`, reactivating it and issuing it a temporary password (`USER_DE_IDENTIFIED`), so
+the erased person's history never becomes a new person's account (`docs/THREAT-MODEL.md` section 11). A manager may still
+change its role or project. If the same person, or anyone else, needs access again, a manager adds them as a new user.
 
 **A restore undoes an erasure.** A full restore (`docs/runbooks/restore.md` A or B) from a backup taken before the
 de-identification brings the person's details back. The restore runbook re-runs every erasure the request log records after

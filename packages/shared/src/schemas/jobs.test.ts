@@ -3,7 +3,7 @@ import { JOB_NAMES, jobNameSchema, jobRunBodySchema, jobRunResultSchema } from '
 
 describe('job route schemas (M15, D-122)', () => {
   it('names the three jobs', () => {
-    expect([...JOB_NAMES]).toEqual(['ledger-reconcile', 'paystack-reconcile', 'billing-sweep']);
+    expect([...JOB_NAMES]).toEqual(['ledger-reconcile', 'paystack-reconcile', 'billing-sweep', 'terms-notice']);
     expect(jobNameSchema.safeParse('ledger-reconcile').success).toBe(true);
     expect(jobNameSchema.safeParse('drop-tables').success).toBe(false);
   });

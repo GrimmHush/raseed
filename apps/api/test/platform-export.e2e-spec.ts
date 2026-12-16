@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { ERROR_CODES } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
 import { FULL_EXPORT_SHEETS, FullExportService } from '../src/platform/full-export.service';
+import { PlatformService } from '../src/platform/platform.service';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { insertLedgerFixture, insertM3aFixture, insertTransferFixture } from './helpers/ledger-fixture';
 import { platformLogin } from './helpers/platform';
@@ -225,6 +226,27 @@ describe('platform full export (D-053)', () => {
     expect((await sub()).exportUsed).toBe(true);
   });
 
+  it('a renewal committed between the status read and the compare-and-set: EXPORT_NOT_REQUESTED, exportUsed stays false (final review M4)', async () => {
+    await cancelAndRequest();
+    const platform = ctx.app.get(PlatformService) as unknown as { currentOrFail: () => Promise<unknown> };
+    const original = platform.currentOrFail.bind(platform);
+    // The serve reads the still-cancelled row; then a renewal commits on another connection (as billing.service
+    // does: ACTIVE, exportRequestedAt and exportUsed cleared) before the serve's UPDATE runs.
+    const spy = jest.spyOn(platform, 'currentOrFail').mockImplementationOnce(async () => {
+      const stale = await original();
+      await ctx.owner.subscription.updateMany({ where: { companyId }, data: { status: 'ACTIVE', cancelsAt: null, exportRequestedAt: null, exportUsed: false } });
+      return stale;
+    });
+    try {
+      const res = await exportCall().expect(409);
+      expect(JSON.parse(res.body.toString())).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EXPORT_NOT_REQUESTED });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await sub()).toMatchObject({ status: 'ACTIVE', exportUsed: false, exportRequestedAt: null });
+    expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'EXPORT_FULFILLED' } })).toBe(0);
+  });
+
   it('a sheet over the row limit is refused EXPORT_TOO_LARGE, and exportUsed stays false', async () => {
     await seed();
     await cancelAndRequest();
@@ -284,6 +306,55 @@ describe('platform full export (D-053)', () => {
     await cancelAndRequest();
     await bearer(http().post(`/platform/companies/${companyId}/export`), founder).expect(401);
     expect((await sub()).exportUsed).toBe(false);
+  });
+
+  describe('M17-f: a READ_ONLY company, without cancelling', () => {
+    const DAY = 86_400_000;
+    const lapsePaid = () =>
+      ctx.owner.subscription.update({ where: { companyId }, data: { status: 'ACTIVE', planId: 'BASIC', trialEndsAt: null, periodEndsAt: new Date(Date.now() - 30 * DAY) } });
+    const lapseTrial = () => ctx.owner.subscription.update({ where: { companyId }, data: { trialEndsAt: new Date(Date.now() - 30 * DAY) } });
+    const request = () => bearer(http().post('/billing/export-request'), founder).send({});
+    const reset = () => bearer(http().post(`/platform/companies/${companyId}/export/reset`), token).send({});
+
+    it.each([
+      ['a lapsed paid company', lapsePaid],
+      ['a lapsed never-paid trial', lapseTrial],
+    ])('%s: request, serve, EXPORT_ALREADY_USED, reset, serve again (no cancel in between)', async (_label, lapse) => {
+      await lapse();
+      await request().expect(200);
+      expect((await sub()).status).not.toBe('CANCELLED');
+      const res = await exportCall().expect(200);
+      expect(res.headers['content-type']).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      expect((await sub()).exportUsed).toBe(true);
+      const again = await exportCall().expect(409);
+      expect(JSON.parse(again.body.toString()).code).toBe(ERROR_CODES.EXPORT_ALREADY_USED);
+      await reset().expect(200);
+      expect((await sub()).exportUsed).toBe(false);
+      await exportCall().expect(200);
+    });
+
+    it('TRIALING, ACTIVE (even with a scheduled cancel) and GRACE are refused NOT_CANCELLED on serve and on reset, flags untouched', async () => {
+      const refused = async (label: string) => {
+        await ctx.owner.subscription.update({ where: { companyId }, data: { exportRequestedAt: new Date(), exportUsed: true } });
+        const served = await exportCall().expect(409);
+        const rest = await reset().expect(409);
+        expect({ label, served: JSON.parse(served.body.toString()).details?.reason, reset: rest.body.details?.reason }).toEqual({
+          label,
+          served: 'NOT_CANCELLED',
+          reset: 'NOT_CANCELLED',
+        });
+        expect((await sub()).exportUsed).toBe(true);
+      };
+      await refused('TRIALING');
+      const future = new Date(Date.now() + 15 * DAY);
+      await ctx.owner.subscription.update({ where: { companyId }, data: { status: 'ACTIVE', planId: 'BASIC', trialEndsAt: null, periodEndsAt: future } });
+      await refused('ACTIVE');
+      await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt: future, cancelledAt: future } });
+      await refused('ACTIVE scheduled cancel');
+      await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt: null, cancelledAt: null, periodEndsAt: new Date(Date.now() - 1 * DAY) } });
+      await refused('GRACE');
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: { in: ['EXPORT_FULFILLED', 'EXPORT_RESET'] } } })).toBe(0);
+    });
   });
 
   describe('reset (M6-l, Ruling P-5)', () => {

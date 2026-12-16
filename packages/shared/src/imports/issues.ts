@@ -45,11 +45,17 @@ export const importJobDtoSchema = z.object({
    * A commit with `acceptNegative` sends back the key of the job it displayed.
    */
   negativeKey: z.string().nullable(),
+  /**
+   * M17 (audit 11k): what a confirm would do with the file, from its rows and issues: rows written, rows
+   * updated (no import kind updates an existing record, so 0) and rows skipped (those with an ERROR).
+   * Absent on a list entry.
+   */
+  planned: z.object({ create: z.number().int().min(0), update: z.number().int().min(0), skip: z.number().int().min(0) }).optional(),
 });
 export type ImportJobDto = z.infer<typeof importJobDtoSchema>;
 
 /** A job in `GET /imports` (Ruling T2-c): no rows and no issues, only how many of each severity. */
-export const importJobListItemSchema = importJobDtoSchema.omit({ issues: true, negativeKey: true }).extend({
+export const importJobListItemSchema = importJobDtoSchema.omit({ issues: true, negativeKey: true, planned: true }).extend({
   errorCount: z.number().int().min(0),
   warningCount: z.number().int().min(0),
 });

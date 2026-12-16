@@ -146,6 +146,13 @@ test.describe('M16: an accountant prices a pending receipt, in English', () => {
       await expect(page.getByTestId('balance-qty')).toHaveText('110');
       await expect(page.getByText(interpolate(enMovements.card.provisional_one, { n: '1' }))).toBeHidden();
       await expect(page.getByRole('button', { name: enMovements.card.price.action })).toHaveCount(0);
+
+      // M17 (T16c): the same figures from the server after a reload, not only the live page the save left behind.
+      await page.reload();
+      await expect(page.getByTestId('balance-value')).toHaveText('3,300.00');
+      await expect(page.getByTestId('balance-avg')).toHaveText('30.00');
+      await expect(page.getByTestId('balance-qty')).toHaveText('110');
+      await expect(page.getByText(interpolate(enMovements.card.provisional_one, { n: '1' }))).toBeHidden();
     });
   });
 });

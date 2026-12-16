@@ -34,7 +34,7 @@ import { ImportPipelineRegistry } from './pipeline/registry';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/types';
 import { loadWorkbook, mapSheet, sheetRowsSha256 } from './workbook/read-workbook';
 import { issuesFileName, writeIssuesWorkbook } from './workbook/write-issues';
-import { templateFileName, writeTemplate, type TemplateCustomDef } from './workbook/write-template';
+import { templateFileName, writeTemplate, type TemplateCustomDef, type TemplateLists } from './workbook/write-template';
 import type { AuditActionCode } from '../reports/report-labels';
 
 /** D-039, A5: the upload's own transaction may run this long (validation of up to 5,000 rows). */
@@ -132,6 +132,16 @@ export function negativeKeyOf(issues: readonly ImportIssue[]): string | null {
   return negatives.length === 0 ? null : sha256Hex(negativeSetKey(negatives));
 }
 
+/**
+ * M17 (audit 11k): what a confirm would do, from the job's row count and issues. A commit is all or
+ * nothing: any ERROR (a row's or the file's) makes the job INVALID and the commit refuses, so nothing is
+ * written and every row is skipped. With none, every row is created. Every import kind only adds
+ * records (an existing code or name is an error, never an update), so `update` is 0.
+ */
+export function plannedCounts(rowCount: number, issues: readonly ImportIssue[]): { create: number; update: number; skip: number } {
+  return issues.some((i) => i.severity === 'ERROR') ? { create: 0, update: 0, skip: rowCount } : { create: rowCount, update: 0, skip: 0 };
+}
+
 function toDto(job: JobRow): ImportJobDto {
   return {
     id: job.id,
@@ -149,6 +159,7 @@ function toDto(job: JobRow): ImportJobDto {
     reversedAt: job.reversedAt?.toISOString() ?? null,
     reversedById: job.reversedById,
     negativeKey: negativeKeyOf(job.issues as unknown as ImportIssue[]),
+    planned: plannedCounts(job.rowCount, job.issues as unknown as ImportIssue[]),
   };
 }
 
@@ -197,10 +208,28 @@ export class ImportsService {
     return defs.map((d) => ({ key: d.key, labelEn: d.labelEn ?? '', labelAr: d.labelAr ?? '', type: d.type, required: d.required }));
   }
 
+  /**
+   * M17 (audit 11j): the values the ITEMS template offers as dropdowns, the company's own: the units its
+   * items use and the names of its categories (English and Arabic, as the importer matches either).
+   * Other kinds list only fixed values. Read in the request transaction, so RLS scopes them.
+   */
+  private async templateLists(kind: ImportKindValue): Promise<TemplateLists> {
+    if (kind !== 'ITEMS') return {};
+    const [units, categories] = await Promise.all([
+      this.prisma.db.item.findMany({ where: { active: true }, distinct: ['unit'], select: { unit: true }, orderBy: { unit: 'asc' }, take: 1000 }),
+      // 500 categories, each with at most two names: at most the 1000 names a list holds (the writer caps again after dedupe).
+      this.prisma.db.category.findMany({ select: { nameEn: true, nameAr: true }, orderBy: { createdAt: 'asc' }, take: 500 }),
+    ]);
+    return {
+      units: units.map((u) => u.unit),
+      categories: categories.flatMap((c) => [c.nameEn, c.nameAr]).filter((n): n is string => n !== null && n !== ''),
+    };
+  }
+
   /** The template workbook in the caller's language (D-040). Runs in the request transaction. */
   async template(kind: ImportKindValue): Promise<{ file: Buffer; fileName: string }> {
-    const [locale, customDefs] = await Promise.all([callerLocale(this.prisma), this.customDefs(kind)]);
-    return { file: await writeTemplate(kind, { locale, customDefs }), fileName: templateFileName(kind) };
+    const [locale, customDefs, lists] = await Promise.all([callerLocale(this.prisma), this.customDefs(kind), this.templateLists(kind)]);
+    return { file: await writeTemplate(kind, { locale, customDefs, lists }), fileName: templateFileName(kind) };
   }
 
   /**

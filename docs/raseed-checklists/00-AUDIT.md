@@ -48,7 +48,7 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | 8 | No per-account failed-login counter; rate-limit store is in memory | 08, 10 | Must be shared (Redis or Postgres) before a second API instance (D-029). **Done in M10** (not yet merged): the store is Postgres (`db5fd64`, D-085, `test/pg-throttler-storage.e2e-spec.ts`), and each account has a limit of 10 failures per 15 minutes (`069e93a`, `24a07f2`, D-086, `test/auth-account-lock.e2e-spec.ts`). No progressive delay and no lockout notification. **M14** (not yet merged; `daa0e5a`, `47bcd78`, D-109, owner ruling O2): the first lockout of a window emails the user and writes `USER_LOGIN_LOCKED`; tenant sign-in failures are audited with IP and device. Progressive delay is not built by decision (ruling M14-b, D-113). Per-user, sync, import and export limits added (`52b535c`, D-111). |
 | 9 | No signup abuse protection (CAPTCHA/Turnstile, email or phone verification) | 10, 21 | Prevents trial farming once signup is public. **Done in M11** (not yet merged; `e92d880`, `58aad4b`, `ab16c5f`, D-090, `test/email-verification.e2e-spec.ts`): an unverified signup gets 3 days and verifying the email restores the 7; no CAPTCHA (M11-b), and phone-only signups no longer exist (D-094 requires an email); only older phone-only owners cannot extend. |
 | 10 | No breached-password check | 08 | HIBP k-anonymity range API, no personal data leaves. **Done in M10** (not yet merged; `2ccf0d2`, D-089, `test/breached-password.e2e-spec.ts`): signup, change, reset and platform-admin creation; fail-open with a 3 s timeout; never on login. |
-| 11 | No Terms of Service, Privacy Policy, DPA, subprocessor list | 15 | Also the ODPC registration question and Q8 (VAT, eTIMS). Owner and lawyer items. **Drafted in M16** (branch `m16-checklists-15-18`, not yet merged; `8644f16`, `ff37c9c`, D-134): fact-only English drafts for counsel in `docs/legal/drafts/` (not published), `docs/privacy/subprocessors.md` and the data inventory. The acceptance plumbing at signup is built and switched off until counsel's texts are published. Counsel review, ODPC and Q8 remain owner items. |
+| 11 | No Terms of Service, Privacy Policy, DPA, subprocessor list | 15 | Also the ODPC registration question and Q8 (VAT, eTIMS). Owner and lawyer items. **Drafted in M16** (branch `m16-checklists-15-18`, not yet merged; `8644f16`, `ff37c9c`, D-134): fact-only English drafts for counsel in `docs/legal/drafts/` (not published), `docs/privacy/subprocessors.md` and the data inventory. The acceptance plumbing at signup is built and switched off until counsel's texts are published. Counsel review, ODPC and Q8 remain owner items. **Merged** (PR #33). **M17** (branch `m17-carryover`, not merged): D-147 answered the ODPC question (registration not required today; voluntary once incorporated) and decided the VAT display, now built (D-148); a transfer impact assessment per provider (`docs/privacy/transfer-impact-assessments.md`); the re-acceptance flow is built and dormant (D-151, D-152). Counsel review remains. |
 | 12 | Platform audit table deferred | 09, 24 | Platform sign-ins exist only in logs (M7-i, D-063). **Done in M10** (not yet merged; `0c49259`, D-087, `test/platform-audit.e2e-spec.ts`): `platform_audit_logs`, append-only, with the IP, read at `GET /platform/audit`. Rows are kept indefinitely, so a purge job is a checklist 15 question. |
 | 13 | Tenancy tests are hand-written per endpoint | 09, 18 | The read-only suite already enumerates routes. Reuse that inventory so every new endpoint is automatically tested for cross-tenant and cross-project access. **Done in M10** (not yet merged; `f47bc07`, `2f2ad98`, `test/tenancy-generated.e2e-spec.ts`): generated from the route inventory for path-parameter and `?projectId` ids. Request-BODY ids are not generated; `test/cross-tenant-fk.e2e-spec.ts` and RLS cover them. **Body ids generated in M14** (not yet merged; `47cb750`, `c5863e6`): `BODY_ID_FIXTURES` with a completeness test over the body schemas, ACCOUNTANT cross-project reruns, and a generated role matrix (`4d8d2b8`, `test/role-matrix.e2e-spec.ts`). |
 | 14 | No automated accessibility tests | 02, 18 | Add `@axe-core/playwright` to the existing browser suite, both languages. **Done in M11** (not yet merged; `0416e2c`, `fe84a9d`, `5c33edd`, `e2e/a11y.spec.ts`): axe in en and ar over 11 screens, zero violations, plus a guard for text on the brand gradient. Not every route is scanned (checklist 02). **Every route in M12** (branch `m12-ux-a11y-perf`, not yet merged; `34122be`, `07ab98c`, `f0a50b6`): WCAG 2.2 tags, every route and the platform console in en and ar, at 320 px and with text spacing, plus dialogs and states; a keyboard-only e2e and a token contrast table (`e4fc761`). |
@@ -132,10 +132,10 @@ Branch `m15-checklists-11-14` (not yet merged), record in `docs/M15-CLOSEOUT.md`
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 11 Data integrity and financial correctness | 36 | 4 | Q6 return cost (owner, C6); the deadlock retry outside the webhook and report-to-item-card links (deferred); the reconciliation run on production pilot data (owner) |
-| 12 API design | 21 | 3 | OpenAPI and its coverage test (not built by decision, C8, D-127, gap 23); the API changelog (deferred) |
-| 13 Billing and subscriptions | 36 | 16 | the transition table and its test, "2 months free" derived from prices (deferred); the in-app webhook replay (no ruling; the Paystack dashboard replays); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT, refunds, retention (owner, gaps 16 and 32); reactivation text (not built) |
-| 14 Imports, exports and reports | 31 | 7 | template dropdowns, template version, planned counts in the preview, the pilot reconciliation script, web report windowing and the 5,000-row PDF timing, the error screenshots (deferred) |
+| 11 Data integrity and financial correctness | 36 | 4 | Q6 return cost (owner, C6); the deadlock retry outside the webhook and report-to-item-card links (deferred; built in M17, D-157 and D-158, the retry line still open for the interceptor-held routes); the reconciliation run on production pilot data (owner) |
+| 12 API design | 21 | 3 | OpenAPI and its coverage test (not built by decision, C8, D-127, gap 23); the API changelog (deferred; re-counted in M17, below) |
+| 13 Billing and subscriptions | 36 | 16 | the transition table and its test, "2 months free" derived from prices (deferred); the in-app webhook replay (no ruling; the Paystack dashboard replays); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT, refunds, retention (owner, gaps 16 and 32); reactivation text (not built) (re-counted in M17, below) |
+| 14 Imports, exports and reports | 31 | 7 | template dropdowns, template version, planned counts in the preview, the pilot reconciliation script, web report windowing and the 5,000-row PDF timing, the error screenshots (deferred) (re-counted in M17, below) |
 
 ### Checklists 15 to 18 (M16, 2026-12-15)
 
@@ -153,22 +153,23 @@ Branch `m16-checklists-15-18`, merged as PR #33 (`fe85c27`, not released), recor
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 15 Privacy, legal and compliance | 13 | 21 | counsel review of the drafted Terms, Privacy Policy and DPA; acceptance at signup (built, off until those texts are published, D-134); legal entity, ODPC, DPIA sign-off; backup and log retention; statutory timelines; subprocessor regions; disk encryption; access review; VAT and eTIMS (Q8); the production log sample |
-| 16 Observability and reliability | 26 | 7 | log drain; phone alerts; threshold tuning; database connections; the 99.5% target and the first error-budget review (`docs/SLO.md`); kill-the-DB in two halves |
+| 15 Privacy, legal and compliance | 14 | 20 | counsel review of the drafted Terms, Privacy Policy and DPA; acceptance at signup (built, off until those texts are published, D-134); legal entity, ODPC, DPIA sign-off; backup and log retention; statutory timelines; Gmail location; disk encryption; access review; KRA PIN and eTIMS (Q8); the production log sample (re-counted in M17: the VAT display line is ticked, D-148) |
+| 16 Observability and reliability | 27 | 6 | log drain; phone alerts; threshold tuning; database connections; the first error-budget review (`docs/SLO.md`); kill-the-DB in two halves (re-counted in M17: the 99.5% internal target is ticked Amended, D-146 item 6) |
 | 17 Backups and disaster recovery | 17 | 2 | backup owner and recovery codes; extraction on a restored real backup at the next drill |
 | 18 Testing and QA | 31 | 8 | the mobile project, visual regression and k6 (M17, D-142); coverage at 90% (report-only, D-142); the manual release QA (`docs/runbooks/release-qa.md`); the release's Playwright report (at release) |
 
 **[owner] items in checklists 15 to 18** (each is marked **[owner]** on its line):
 - **15:**
-  - counsel: the controller/processor grey zone, the Terms, Privacy Policy and DPA (drafts in `docs/legal/drafts/`), the Arabic texts and the governing language, the transfer basis, statutory timelines for privacy requests, the ODPC 72-hour clock and the processor timeline, the refund and cancellation policy, and the counsel review record;
-  - legal entity; ODPC registration;
+  - counsel: the controller/processor grey zone (owner position D-147; counsel confirms), the Terms, Privacy Policy and DPA (drafts in `docs/legal/drafts/`), the Arabic texts and the governing language, the transfer basis (TIAs written in M17), statutory timelines for privacy requests, the reg 37 breach categories, the refund and cancellation policy (drafted, D-147; shown at checkout since M17, D-148; counsel publishes), and the counsel review record;
+  - statutory timelines and the breach clock: owner position D-147 (2 working days to forward a request; 48 hours to tell a customer of a breach); the reg 37 categories are **[counsel]**;
+  - legal entity; ODPC registration: decided in principle (D-147: a sole trader until incorporation; registration not required today, voluntary later), open until done;
   - the DPIA scale figures and sign-off (`docs/privacy/dpia-screening.md`);
-  - the regions of Paystack, Better Stack and ImprovMX (`docs/privacy/subprocessors.md`);
+  - Paystack and Better Stack retention (ask their support, M17-p); Gmail's location (`docs/privacy/subprocessors.md`);
   - backup and log retention (tenant retention is decided, D-133);
   - the breach contact list and the native Arabic read of its templates;
   - Railway disk encryption at rest;
   - holders, 2FA and the quarterly calendar entry (`docs/runbooks/access-review.md`);
-  - KRA PIN, VAT and eTIMS (Q8), and how VAT is shown;
+  - KRA PIN and eTIMS (Q8); VAT: not registered (D-147), and the VAT line is built (M17, D-148);
   - a production log sample checked for leakage;
   - Egypt PDPL and Turkey KVKK before selling there (deferred, gap 37).
 - **16:**
@@ -176,10 +177,9 @@ Branch `m16-checklists-15-18`, merged as PR #33 (`fe85c27`, not released), recor
   - phone delivery of alerts, and tuning the thresholds;
   - database connections on Railway's Metrics tab;
   - the `db-size` heartbeat with `DB_SIZE_ALERT_MB` and `DB_SIZE_HEARTBEAT_URL`;
-  - confirm 99.5% (`docs/SLO.md`), and put the monthly error-budget review on the calendar;
+  - 99.5% is internal (D-146 item 6); put the monthly error-budget review on the calendar;
   - `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api` (graceful shutdown is inert without it);
   - accept or defer the two-halves kill-the-DB proof;
-  - accept the fallback-without-breaker Amended tick (D-145);
   - a production job log line once `JOBS_TOKEN` is set.
 - **17:**
   - create the `db-size` heartbeat;
@@ -191,7 +191,8 @@ Branch `m16-checklists-15-18`, merged as PR #33 (`fe85c27`, not released), recor
   - an exploratory session per release (`docs/runbooks/release-qa.md`).
 
 **Not in M16** (from the M15 close-out's "M16" list and M16's own findings, with reasons):
-- **Reactivation path (checklist 13):** a billing-flow design question for the owner (who reactivates, at what price). → M17, with checklist 13.
+- **Reactivation path (checklist 13):** a billing-flow design question for the owner (who reactivates, at what price). → M17, with checklist 13. **Documented in M17** (audit 11a, D-150): any manager, at current prices, as built.
+- **"2 months free" (checklist 13):** already derived on the landing page (`annualIsTenMonths`, `75fcbb8`); ticked in M17.
 - **Item-minimum A-B-A (D-128):** needs a sequence and a migration on the item-settings form; rare, accepted by D-128. → M17.
 - **T1 backfill month-clamp; proration after an early renewal that changed plan or interval:** pre-existing billing arithmetic. It needs a test-first task with the owner's examples. → M17.
 - **The plan's deferred list:**
@@ -211,6 +212,30 @@ Branch `m16-checklists-15-18`, merged as PR #33 (`fe85c27`, not released), recor
 - **CI `db:deploy` UTC pin:** test databases only, harmless. Not added in M16.
 - **An index on `import_jobs."createdById"`** (a NO ACTION foreign key to `users` without an index; found in Task 1, D-144). It needs a migration. → M17.
 - **Dropping the `plans` price columns** (the contract half of ruling M16-a, D-144). It ships in a release after an M16 container is live. → M17.
+
+### M17: the M16 close-out carry list (2026-12-16)
+
+Branch `m17-carryover` (not merged), record in `docs/M17-CLOSEOUT.md`, decisions D-148 to D-158. It builds the D-146 and
+D-147 items and the M15 and M16 carry-overs, and re-ticks the lines they touch with an "M17" sub-line (commit, test or
+D-entry). Lines it changed:
+- checklist 12: the API changelog (`docs/API-CHANGELOG.md`);
+- checklist 13: "2 months free" (already derived), the transition table, the reactivation text; status lines for the
+  end-of-period cancel and undo (D-148), the read-only export (D-149), the refund rule at checkout and the VAT line
+  (D-148);
+- checklist 14: template dropdowns and version, planned counts, report windowing and the 5,000-row PDF timing (D-158);
+  the pilot reconciliation script is built and its real run is owed;
+- checklists 15 and 16: as above (D-146, D-147, D-148, D-151 to D-155);
+- checklists 04 and 11: the deadlock retry is built where nothing leaves the transaction before the commit (D-157);
+  the interceptor-held lock routes are carried to M18, so both lines stay open.
+
+| Checklist | Ticked | Left open | Main open items |
+|---|---|---|---|
+| 12 API design | 22 | 2 | OpenAPI and its coverage test (not built by decision, C8, D-127) |
+| 13 Billing and subscriptions | 39 | 13 | the payment refusals outside the shared transition functions; the in-app webhook replay (no ruling); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT once registered, refund tooling, retention (owner) |
+| 14 Imports, exports and reports | 35 | 3 | the pilot reconciliation run on the real workbooks (two lines); the error screenshots (M18, M17-c) |
+
+Not in M17 (ruling M17-a to M17-c): the `plans` `DROP COLUMN` (its own PR once an M16+ container is live); the
+screenshots and the D-142 deferrals (M18); checklists 19 to 24 (M18+).
 
 ## Open owner and client decisions (not code)
 

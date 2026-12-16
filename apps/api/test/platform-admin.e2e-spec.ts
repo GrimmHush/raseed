@@ -280,6 +280,17 @@ describe('platform admin (D-053)', () => {
       expect(companies.find((c) => c.id === companyId)!.openInvoiceTotalKes).toBe(inv.amountKes);
     });
 
+    it('M17-q: a scheduled cancel shows its date ("Cancels on") in the list and the detail, while the status stays ACTIVE', async () => {
+      const periodEndsAt = new Date(ctx.clock.now().getTime() + 20 * DAY_MS);
+      await ctx.owner.subscription.update({ where: { companyId }, data: { status: 'ACTIVE', periodEndsAt, trialEndsAt: null } });
+      await bearer(http().post('/billing/cancel'), founder).send({ confirm: true }).expect(200);
+      const token = await adminToken();
+      const { companies } = platformCompanyListSchema.parse((await bearer(http().get('/platform/companies'), token).expect(200)).body);
+      expect(companies.find((c) => c.id === companyId)).toMatchObject({ status: 'ACTIVE', cancelsAt: periodEndsAt.toISOString() });
+      const detail = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
+      expect(detail.company).toMatchObject({ status: 'ACTIVE', cancelsAt: periodEndsAt.toISOString() });
+    });
+
     it('detail: invoices, payments, the company webhook events, and project, user and seat counts', async () => {
       const project = await ctx.owner.project.create({ data: { companyId, name: 'Site A', extraSeats: 2 } });
       await ctx.owner.project.create({ data: { companyId, name: 'Old site', status: 'ARCHIVED' } });

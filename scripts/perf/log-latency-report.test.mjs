@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildReport, parseLine, percentile, toRequest } from './log-latency-report.mjs';
@@ -49,4 +49,16 @@ test('parseLine and toRequest reject what is not a finished request', () => {
   assert.equal(toRequest(parseLine('{"msg":"sync batch","applied":1}')), null);
   assert.equal(toRequest({ msg: 'request completed', path: '/health/ready', statusCode: 200, responseTime: 1 }), null);
   assert.equal(buildReport([]).rows.length, 0);
+});
+
+test('--min-count must be a whole number of at least 1: anything else prints usage and exits 2', () => {
+  for (const bad of ['abc', '0', '1.5', '-2', '']) {
+    const result = spawnSync(process.execPath, [script, '--min-count', bad, fixture], { encoding: 'utf8' });
+    assert.equal(result.status, 2, `--min-count '${bad}'`);
+    assert.match(result.stderr, /--min-count needs a whole number/);
+    assert.match(result.stderr, /Usage:/);
+    assert.equal(result.stdout, '');
+  }
+  assert.equal(spawnSync(process.execPath, [script, '--min-count'], { encoding: 'utf8' }).status, 2);
+  assert.equal(spawnSync(process.execPath, [script, '--min-count', '2', fixture], { encoding: 'utf8' }).status, 0);
 });

@@ -190,6 +190,7 @@
       "SUBSCRIPTION_RENEWED": "تجديد الاشتراك",
       "SUBSCRIPTION_PLAN_CHANGED": "تغيير الخطة",
       "SUBSCRIPTION_CANCELLED": "إلغاء الاشتراك",
+      "SUBSCRIPTION_CANCEL_UNDONE": "التراجع عن إلغاء الاشتراك",
       "INVOICE_CREATED": "إنشاء فاتورة",
       "INVOICE_VOIDED": "إلغاء فاتورة",
       "INVOICE_PAID": "دفع فاتورة",

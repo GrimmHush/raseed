@@ -19,7 +19,7 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  *   node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <original deletedAt, ISO>
  *
  * O1: a CANCELLED company is eligible 12 months after the later of `cancelledAt` and the end of the period it paid for
- * (cancelling sets CANCELLED at once and keeps `periodEndsAt`, BillingService.cancel); a formerly paying company 90 days + 12 months
+ * (cancelling keeps `periodEndsAt`; with paid time left it schedules CANCELLED at `cancelsAt` = `periodEndsAt`, M17 O1, BillingService.cancel); a formerly paying company 90 days + 12 months
  * after its read-only start; a never-paid trial 6 months after `trialEndsAt`. The read-only start is derived, never
  * stored (M16-f): `resolveSubscription` (packages/shared/src/subscription.ts, the logic SubscriptionService.current
  * runs) must give READ_ONLY now; "never paid" is `periodEndsAt` null on a row stored TRIALING or READ_ONLY (the same
@@ -83,6 +83,8 @@ export interface RetentionSubscription {
   periodEndsAt: Date | null;
   graceEndsAt: Date | null;
   cancelledAt: Date | null;
+  /** M17 (O1): a scheduled cancel's effective instant; a lapsed schedule reads CANCELLED from it, while stored ACTIVE. */
+  cancelsAt: Date | null;
 }
 
 export type Verdict =
@@ -151,6 +153,12 @@ export function exportState(sub: { exportUsed: boolean; exportRequestedAt: Date 
 
 // ---------------------------------------------------------------------------------------------------- list
 
+/** The skip list, lowercased (carry D1): every check compares lowercased ids, whatever case a caller passes. */
+function skipSet(skipIds: readonly string[]): Set<string> {
+  return new Set(skipIds.map((id) => id.toLowerCase()));
+}
+const skipped = (skipIds: readonly string[], companyId: string) => skipSet(skipIds).has(companyId.toLowerCase());
+
 export interface ListedCompany {
   id: string;
   name: string;
@@ -162,7 +170,7 @@ export interface ListedCompany {
 
 /** Every company eligible at `now`, newest first, with the skip-list ones marked. Pages the directory 500 at a time. */
 export async function listEligible(directory: PlatformDirectoryService, now: Date, skipIds: readonly string[]): Promise<ListedCompany[]> {
-  const skip = new Set(skipIds.map((id) => id.toLowerCase()));
+  const skip = skipSet(skipIds);
   const out: ListedCompany[] = [];
   let after: { at: Date; id: string } | null = null;
   for (;;) {
@@ -245,7 +253,7 @@ async function readCompany(tx: Tx, companyId: string, lock: boolean): Promise<Co
   if (found.length !== 1) return null;
   const subscription = await tx.subscription.findFirst({
     where: { companyId },
-    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelledAt: true, exportUsed: true, exportRequestedAt: true },
+    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelledAt: true, cancelsAt: true, exportUsed: true, exportRequestedAt: true },
   });
   return { id: companyId, subscription };
 }
@@ -275,7 +283,7 @@ export async function dryRun(owner: PrismaClient, companyId: string, now: Date, 
     return {
       companyId,
       verdict: retentionVerdict(company.subscription, now),
-      skip: skipIds.includes(companyId),
+      skip: skipped(skipIds, companyId),
       export: exportState(company.subscription),
       counts: await countRows(tx, companyId),
     };
@@ -352,7 +360,7 @@ export async function executeDeletion(owner: PrismaClient, companyId: string, fl
   if (!flags.billingSaved) {
     throw new Error('refusing: --execute needs --billing-saved (run `tenant:delete billing-export <companyId>` first and keep its output)');
   }
-  if (skipIds.includes(companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
+  if (skipped(skipIds, companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
   return inCompany(owner, companyId, false, async (tx) => {
     const company = await readCompany(tx, companyId, true);
     if (!company) throw new Error(`refusing: no company ${companyId}`);
@@ -391,7 +399,7 @@ export interface ReapplyResult {
  * database (the backup predates it, or it was already re-applied): nothing to do.
  */
 export async function reapplyDeletion(owner: PrismaClient, companyId: string, originalDeletedAt: Date, now: Date, skipIds: readonly string[]): Promise<ReapplyResult | null> {
-  if (skipIds.includes(companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
+  if (skipped(skipIds, companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
   if (originalDeletedAt.getTime() > now.getTime()) throw new Error(`refusing: --reapply-register ${originalDeletedAt.toISOString()} is in the future`);
   return inCompany(owner, companyId, false, async (tx) => {
     if (!(await readCompany(tx, companyId, true))) return null;
@@ -437,10 +445,18 @@ export type Command =
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
-/** A register line's `deletedAt`: an ISO instant in UTC, as the CLI prints it. */
+/**
+ * A register line's `deletedAt`: an ISO instant in UTC, as the CLI prints it. The parsed instant must print back as the
+ * input (its fraction padded to 3 digits), so an impossible day such as 2027-02-30, which `Date` rolls over into
+ * March, is refused (carry D3).
+ */
 export function parseRegisterDate(raw: string): Date {
   const at = new Date(raw);
-  if (!ISO_INSTANT.test(raw) || Number.isNaN(at.getTime())) throw new Error('invalid input: --reapply-register needs the ISO instant from the register line, e.g. 2027-06-01T10:00:00.000Z');
+  const match = ISO_INSTANT.exec(raw);
+  const canonical = match ? `${raw.slice(0, 19)}.${(match[1] ?? '.').slice(1).padEnd(3, '0')}Z` : null;
+  if (canonical === null || Number.isNaN(at.getTime()) || at.toISOString() !== canonical) {
+    throw new Error('invalid input: --reapply-register needs the ISO instant from the register line, e.g. 2027-06-01T10:00:00.000Z');
+  }
   return at;
 }
 

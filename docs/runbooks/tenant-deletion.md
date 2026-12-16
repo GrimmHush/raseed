@@ -17,7 +17,7 @@ runs:
 
 | Rule (as the CLI prints it) | Eligible from |
 |---|---|
-| `cancelled` | 12 months after the later of `cancelledAt` and the end of the period it paid for (cancelling takes effect at once, and a prepaid period runs on) |
+| `cancelled` | 12 months after the later of `cancelledAt` and the end of the period it paid for (since M17 an ACTIVE company's cancel runs to the end of its paid period, `cancelsAt`, so that end is the later date; a trial, grace or read-only cancel takes effect at once, D-148) |
 | `formerly-paying-read-only` | 90 days + 12 months after the read-only start: the end of the last paid period plus the 5 grace days |
 | `never-paid-trial` | 6 months after the trial ended (`trialEndsAt`) |
 
@@ -32,6 +32,11 @@ also refuses:
 - any `--execute` without `--billing-saved` (you ran `billing-export` and kept the file, step 3).
 
 No signup-email tombstone is kept (M16-d): once deleted, the same mailbox can start a new trial.
+
+Paying again reactivates a company at any time before it is deleted (D-150, audit 11a): any MANAGEMENT user checks out
+from READ_ONLY or CANCELLED on the Billing page, at the prices in effect when the new period starts (D-050, D-117).
+The company is ACTIVE again with all its data, and the clock above starts again from its next lapse. Tell a company
+that asks how to come back exactly that; there is nothing for the operator to do.
 
 ## How to run it
 
@@ -72,6 +77,16 @@ console, D-053) before anything else; `--execute` refuses until it is served. If
 its one data export first (the platform console serves it, D-053) and
 give it reasonable time to answer. Record the date of the offer. Pass `--export-offered` only after you have offered
 it. A company that already used its export needs no flag.
+
+The export is available to a READ_ONLY company as well as a CANCELLED one (M17-f, D-146 item 3): a lapsed trial or a
+formerly paying company need not cancel first, and the platform console can serve and reset it in either status. One
+export per lapse: a payment from READ_ONLY or CANCELLED gives the next lapse a fresh one. A READ_ONLY company that
+took its export and then cancels has used it; a lost download is what the platform reset is for. Neither requesting
+nor serving the export moves the retention clock (`retentionVerdict` reads dates only).
+
+Send the file, or tell the company it is ready, to the signup owner's current verified address. If the owner's address
+has changed, use `tenant:correct-email` (M17-g) first, after the identity check in that runbook; the export then goes
+to the address once it is verified again.
 
 ## 3. Save the billing records
 

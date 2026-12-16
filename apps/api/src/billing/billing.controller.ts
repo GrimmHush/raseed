@@ -193,6 +193,17 @@ export class BillingController {
     return this.billing.cancel();
   }
 
+  /**
+   * M17-e: undo a scheduled cancel while it has not taken effect. `write` (no `@AllowWhenReadOnly()`): once the cancel
+   * has taken effect the company is CANCELLED and the read-only gate refuses first; the service answers
+   * `CANCEL_NOT_SCHEDULED` for every other state.
+   */
+  @Post('cancel/undo')
+  @HttpCode(200)
+  undoCancel(@Body(emptyBody) _body: unknown) {
+    return this.billing.undoCancel();
+  }
+
   @Post('export-request')
   @HttpCode(200)
   @AllowWhenReadOnly()

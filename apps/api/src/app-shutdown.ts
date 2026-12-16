@@ -6,6 +6,11 @@ import { BrowserPool } from './reports/pdf/browser-pool';
 /**
  * M16-j: the whole shutdown, from the signal to the exit, gets at most this long. Railway SIGKILLs the old instance at
  * the end of its draining window (owner setting, 30 s); exiting first, with a log line, beats being killed mid-write.
+ *
+ * Budget note: the worst-case steps do not fit in it by design. The PDF close can take PDF_TIMEOUT_MS (20 s, reports/pdf/
+ * browser-pool.ts), the sign-in drain 3 s and the Sentry flush 2 s: 20 + 3 + 2 = 25 s only if they ran back to back, and
+ * the HTTP drain comes first. A shutdown that uses its whole budget therefore hits the deadline and exits 1; that is the
+ * intended outcome (a logged exit before Railway's SIGKILL), not a bug.
  */
 export const SHUTDOWN_TIMEOUT_MS = 25_000;
 
@@ -27,7 +32,11 @@ export class AppShutdown implements OnApplicationShutdown {
   ) {}
 
   async onApplicationShutdown(): Promise<void> {
-    await Promise.all([this.auth.drain().then(() => this.prisma.close()), this.pdf.close()]);
+    // allSettled, not all: a fast PDF-close rejection must not return before the Prisma close has finished. The first
+    // rejection is rethrown afterwards, so gracefulShutdown still logs it and exits 1.
+    const results = await Promise.allSettled([this.auth.drain().then(() => this.prisma.close()), this.pdf.close()]);
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed) throw failed.reason;
   }
 }
 
@@ -72,4 +81,16 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: NodeJS.Signals) =
       deps.exit(code);
     }
   };
+}
+
+export interface SignalTarget {
+  on(signal: NodeJS.Signals, listener: () => void): unknown;
+}
+
+/**
+ * Registers the handler for SIGTERM and SIGINT. `on`, not `once`: a repeated signal must reach the handler (which ignores
+ * it), not Node's default, which kills the process mid-drain.
+ */
+export function installShutdownHandlers(target: SignalTarget, shutdown: (signal: NodeJS.Signals) => Promise<void>): void {
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) target.on(signal, () => void shutdown(signal));
 }

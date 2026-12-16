@@ -1109,7 +1109,7 @@ export class AuthService {
       });
       if (!sub || sub.periodEndsAt !== null || (sub.status !== 'TRIALING' && sub.status !== 'READ_ONLY')) return null;
       const trialEndsAt = sub.trialEndsAt && sub.trialEndsAt.getTime() > restored.getTime() ? sub.trialEndsAt : restored;
-      const resolved = resolveSubscription({ status: 'TRIALING', trialEndsAt, periodEndsAt: null, graceEndsAt: null }, now);
+      const resolved = resolveSubscription({ status: 'TRIALING', trialEndsAt, periodEndsAt: null, graceEndsAt: null, cancelsAt: null }, now);
 
       const { count } = await db.subscription.updateMany({
         where: { id: sub.id, status: sub.status, periodEndsAt: null },
@@ -1228,9 +1228,10 @@ export class AuthService {
    * link is refused for an inactive one), a new link is bound to the new address, as resendVerification binds one.
    *
    * Returns what to send once that transaction has COMMITTED, never before (a rolled-back change must mail nothing),
-   * or null when there is nothing to send. The sends are this class's (`deliver`, D-090): the link to the new address
-   * (`verifyEmailEmail` with `changedBy`), and a notice to the old one when there was one, which names the company
-   * but never the new address. Not rate-limited: only MANAGEMENT reaches it, and every call is audited.
+   * or null when there is nothing to send. The sends are this class's (`deliver`, D-090), each on its own: first a
+   * notice to the old address when there was one, which names the company but never the new address, then the link
+   * to the new address (`verifyEmailEmail` with `changedBy`). Not rate-limited: only MANAGEMENT reaches it, and every
+   * call is audited.
    */
   async prepareEmailChangeMail(
     db: TenantContext['db'],
@@ -1245,15 +1246,37 @@ export class AuthService {
     }
     if (token === null && target.oldEmail === null) return null;
     const { name: companyName } = await db.company.findUniqueOrThrow({ where: { id: target.companyId }, select: { name: true } });
+    // Final review M2: the old-address notice (anti-takeover) goes first, and each send is on its own, so a throw
+    // building one message never drops the other. Each failure is logged like `deliver` (its kind and error class,
+    // never an address); the first is then rethrown, so the callers' own handling still sees that mail failed (the
+    // CLI reports `mailFailed`).
     return (meta) => {
+      const failures: unknown[] = [];
+      const sendOne = (kind: string, send: () => void): void => {
+        try {
+          send();
+        } catch (error) {
+          this.logger.error(
+            `[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${target.id} was not sent`,
+            error instanceof Error ? error.name : 'error',
+          );
+          failures.push(error);
+        }
+      };
+      const oldEmail = target.oldEmail;
+      if (oldEmail !== null) {
+        sendOne('email changed notice', () => {
+          const notice = emailChangedNoticeEmail(target.locale, companyName);
+          this.deliver(provider, { to: oldEmail, ...notice }, 'email changed notice', target.id, meta);
+        });
+      }
       if (token !== null) {
-        const content = verifyEmailEmail(target.locale, this.verifyLink(token), { companyName });
-        this.deliver(provider, { to: target.email, ...content }, 'email verification', target.id, meta);
+        sendOne('email verification', () => {
+          const content = verifyEmailEmail(target.locale, this.verifyLink(token), { companyName });
+          this.deliver(provider, { to: target.email, ...content }, 'email verification', target.id, meta);
+        });
       }
-      if (target.oldEmail !== null) {
-        const notice = emailChangedNoticeEmail(target.locale, companyName);
-        this.deliver(provider, { to: target.oldEmail, ...notice }, 'email changed notice', target.id, meta);
-      }
+      if (failures.length > 0) throw failures[0];
     };
   }
 

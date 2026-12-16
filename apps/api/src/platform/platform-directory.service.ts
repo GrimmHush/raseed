@@ -38,6 +38,7 @@ export interface DirectoryCompany {
     periodEndsAt: Date | null;
     graceEndsAt: Date | null;
     cancelledAt: Date | null;
+    cancelsAt: Date | null;
     exportUsed: boolean;
     exportRequestedAt: Date | null;
   } | null;
@@ -265,6 +266,7 @@ export class PlatformDirectoryService {
             periodEndsAt: true,
             graceEndsAt: true,
             cancelledAt: true,
+            cancelsAt: true,
             exportUsed: true,
             exportRequestedAt: true,
           },

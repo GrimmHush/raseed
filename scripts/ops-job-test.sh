@@ -4,12 +4,10 @@
 #
 #   bash scripts/ops-job-test.sh
 #
-# Needs Docker, Node and the local Postgres (pnpm db:up), and raseed_test holding at least 2 companies from a prior
-# API e2e run: the isolation checks compare one company's extract with the others'. Every e2e spec resets the
-# database first, so the LAST spec run decides; one that leaves too few makes this script stop early with "needs at
-# least 2". Re-seed with any spec that builds several companies, for example:
-#   pnpm --filter @raseed/api exec jest --config jest-e2e.config.js --runInBand test/jobs.e2e-spec.ts -t "pages companies"
-# (Not self-seeding: the source is only READ here, and seeding it means booting the API test app.)
+# Needs Docker, Node and the local Postgres (pnpm db:up) with the migrated raseed_test. It does not depend on what an
+# earlier API e2e run left there (M17, T14d): when the restored copy of the source holds fewer than 2 companies, the
+# script seeds the minimal rows into that throwaway copy (never into the source, which is only READ) so the drill and
+# the extract isolation checks always have 2 companies to tell apart.
 # The superuser URL comes from ADMIN_DATABASE_URL (environment, else .env); the source database is raseed_test (OPS_SOURCE_DB to change it), which it
 # only READS, apart from creating the raseed_backup role on it for the duration of the run (the role must
 # not exist beforehand). On exit, also on failure, it drops that role (DROP OWNED BY, then DROP ROLE),
@@ -31,7 +29,8 @@
 #      policy's USING body and a revoked column grant (both invisible to rls(): same policy count, same relacl) are
 #      reported as those exact lines, and a missing migration row is refused as a migration mismatch. Fix round 1:
 #      a --schema-only dump, a dump with companies truncated, a dump with every companyId table empty, and
-#      --min-companies above the real count are each refused on the counts; an extra schema is refused by name;
+#      --min-companies above the real count are each refused on the counts; an extra schema is refused by name; a dump
+#      with an empty _prisma_migrations is refused on that (M17, T14b);
 #   5. failures: a bad BACKUP_DATABASE_URL and a missing BACKUP_AGE_RECIPIENT exit non-zero, write no
 #      object and ping <heartbeat>/fail; the missing recipient is refused before any dump starts;
 #   6. extract-tenant.sh: one company's CSVs, nobody else's id in them, the table set equals
@@ -40,7 +39,8 @@
 #      is a 422): 200s exit 0, a 500 or a bad login exits 1 and pings /fail, and the password and token
 #      never appear in its output;
 #   8. backup.sh's scheduled jobs (M15 Task 6, D-122) against a stub job route: a good run calls every page of each
-#      job, billing-sweep first, then paystack-reconcile (only at 00 UTC), then ledger-reconcile (FR-M6), with the hour
+#      job, billing-sweep first, then terms-notice (M17, O2), then paystack-reconcile (only at 00 UTC), then
+#      ledger-reconcile (FR-M6), with the hour
 #      read before the dump, and pings the reconcile heartbeat; findings, an API that is down or
 #      answers non-JSON, a Paystack outage (paystack-reconcile alone answers 503; the jobs after it still run, M15
 #      Task 8), a wrong token, and an unset JOBS_TOKEN (Review Focus 2) each ping <reconcile>/fail while the
@@ -276,10 +276,29 @@ roles=$(q "$fresh" "SELECT count(*) FROM pg_roles WHERE rolname IN ('raseed_owne
 [ "$roles" = 4 ] || fail "expected 4 non-superuser NOBYPASSRLS app roles in the restored copy, found $roles"
 pass "the four app roles NOBYPASSRLS; raseed_backup restored with SELECT on every table and nothing else"
 
+# ---- 4a. at least 2 companies, whatever the source holds (M17, T14d) ----
+# The drill and the extract isolation check need 2 companies. A source with fewer (an e2e spec that reset the database
+# last) is topped up in the throwaway copy, as the superuser: a minimal company and one category each (a table with a
+# companyId, so the tenant-rows check has a row), then dumped with backup.sh as the drill's input. The source is not touched.
+drill_dump="$WORK/restored.dump"
+n=$(q "$fresh" "SELECT count(*) FROM companies")
+if [ "$n" -lt 2 ]; then
+  printf '%s\n' \
+    "INSERT INTO companies (id, name, \"updatedAt\") SELECT gen_random_uuid(), 'Ops seed ' || g, now() FROM generate_series(1, 2 - $n) g;" \
+    "INSERT INTO categories (id, \"companyId\", \"nameEn\", \"nameAr\", \"updatedAt\") SELECT gen_random_uuid(), c.id, 'Seed', 'Seed', now() FROM companies c WHERE NOT EXISTS (SELECT 1 FROM categories k WHERE k.\"companyId\" = c.id);" \
+    | pgrun "$fresh" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f -'
+  [ "$(q "$fresh" "SELECT count(*) FROM companies")" -ge 2 ] || fail "seeding the restored copy left fewer than 2 companies"
+  bash scripts/backup.sh "$fresh" "$WORK/seeded.dump" >/dev/null
+  drill_dump="$WORK/seeded.dump"
+  pass "$src_db held $n companies: 2 minimal companies now in the throwaway copy and in $drill_dump"
+else
+  pass "$src_db holds $n companies; nothing to seed"
+fi
+
 # ---- 4b. offsite-drill.sh (audit-17 B1, M16 Task 14) ----
 step "offsite-drill.sh on the decrypted object, then on copies with a planted change"
 mkdir -p "$WORK/keep"
-bash scripts/offsite-drill.sh "$WORK/restored.dump" --keep "$WORK/keep" >"$WORK/drill.out" 2>&1 \
+bash scripts/offsite-drill.sh "$drill_dump" --keep "$WORK/keep" >"$WORK/drill.out" 2>&1 \
   || { cat "$WORK/drill.out" >&2; fail "offsite-drill.sh failed on the backup's own dump"; }
 drill_container=$(sed -n 's/^DRILL_CONTAINER=//p' "$WORK/keep/offsite-drill.env")
 sed -n -e '/^==> PASS/,$p' -e '/^  ok  /p' -e '/^      reference: /p' "$WORK/drill.out" | sed 's/^/      /'
@@ -299,7 +318,7 @@ pass "--keep leaves the restored copy running and writes its role URLs; raseed_a
 # by scripts/backup.sh to $WORK/<database>.dump. The sql is generated by the server (format %I), sent on stdin.
 plant() {
   q "$(pg_with_db "$fresh" postgres)" "CREATE DATABASE $1 TEMPLATE raseed" >/dev/null
-  printf '%s\n' "$2" | pgrun "$(pg_with_db "$fresh" "$1")" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f -'
+  printf 'SET client_min_messages = warning;\n%s\n' "$2" | pgrun "$(pg_with_db "$fresh" "$1")" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f -'
   bash scripts/backup.sh "$(pg_with_db "$fresh" "$1")" "$WORK/$1.dump" >/dev/null
 }
 # drill_red <database>: offsite-drill.sh on the planted dump must fail; its output is $WORK/<database>.out.
@@ -351,10 +370,15 @@ pass "a --schema-only dump is refused on its empty companies table"
 plant plant_nodata "TRUNCATE companies CASCADE;"
 drill_refused plant_nodata "FAIL: the restored copy has 0 companies" "a dump whose companies (and everything tied to them) are empty"
 pass "a dump with its tenant data emptied (TRUNCATE companies CASCADE) is refused"
-plant plant_notenantrows "$(q "$fresh" "SELECT 'TRUNCATE ' || string_agg(format('%I', c.relname), ', ' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind = 'r'")"
+# CASCADE: without it TRUNCATE fails the moment a table outside the list references one inside it (T14c).
+plant plant_notenantrows "$(q "$fresh" "SELECT 'TRUNCATE ' || string_agg(format('%I', c.relname), ', ' ORDER BY c.relname) || ' CASCADE' FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped WHERE n.nspname = 'public' AND c.relkind = 'r'")"
 drill_refused plant_notenantrows "FAIL: the restored copy has 0 rows in its tenant tables" "a dump whose companies are kept but every tenant table is empty"
 pass "a dump with companies but every table holding a companyId empty is refused"
-if bash scripts/offsite-drill.sh "$WORK/restored.dump" --min-companies 100000 >"$WORK/mincompanies.out" 2>&1; then
+[ "$(q "$(pg_with_db "$fresh" plant_notenantrows)" "SELECT count(*) FROM companies")" -gt 0 ] || fail "the tenant-rows plant also emptied companies, so it would be refused for another reason"
+plant plant_nomigrations "DELETE FROM _prisma_migrations;"
+drill_refused plant_nomigrations "0 rows in _prisma_migrations" "a dump with an empty _prisma_migrations"
+pass "a dump with companies and data but an empty _prisma_migrations is refused"
+if bash scripts/offsite-drill.sh "$drill_dump" --min-companies 100000 >"$WORK/mincompanies.out" 2>&1; then
   cat "$WORK/mincompanies.out" >&2; fail "--min-companies 100000 passed"
 fi
 grep -q "companies; --min-companies is 100000" "$WORK/mincompanies.out" || { cat "$WORK/mincompanies.out" >&2; fail "--min-companies was not the reason for the refusal"; }
@@ -365,7 +389,6 @@ plant plant_schema "CREATE SCHEMA drill_extra; CREATE FUNCTION drill_extra.helpe
 drill_refused plant_schema "drill_extra" "a dump with an extra schema"
 grep -q "FAIL: .*schema.*drill_extra" "$WORK/plant_schema.out" || { cat "$WORK/plant_schema.out" >&2; fail "the extra schema was not the reason for the refusal"; }
 pass "a dump with an extra schema (drill_extra, a SECURITY DEFINER function in it) is refused, naming it"
-docker rm -f "$container" >/dev/null
 
 # ---- 5. failure cases ----
 step "backup.sh failure cases"
@@ -397,14 +420,15 @@ hit "GET /hb/badrecip/fail" || fail "a malformed recipient did not ping /fail"
 pass "a recipient that is not an age1... key is refused"
 
 # ---- 6. extract-tenant.sh ----
-step "extract-tenant.sh against $src_db"
-ncompanies=$(q "$src_url" "SELECT count(*) FROM companies")
-[ "$ncompanies" -ge 2 ] || fail "$src_db has $ncompanies companies; the isolation check needs at least 2 (run the API e2e suite once to seed it)"
-cid=$(q "$src_url" "SELECT c.id FROM companies c LEFT JOIN movements m ON m.\\\"companyId\\\" = c.id GROUP BY c.id ORDER BY count(m.id) DESC, c.id LIMIT 1")
-bash scripts/extract-tenant.sh "$src_url" "$cid" "$WORK/extract" | sed 's/^/      /'
+# Run against the throwaway restored copy (a restore of $src_db, topped up to 2 companies in 4a), not the source.
+step "extract-tenant.sh against the restored copy of $src_db"
+ncompanies=$(q "$fresh" "SELECT count(*) FROM companies")
+[ "$ncompanies" -ge 2 ] || fail "the restored copy has $ncompanies companies; the isolation check needs at least 2 (4a seeds them)"
+cid=$(q "$fresh" "SELECT c.id FROM companies c LEFT JOIN movements m ON m.\\\"companyId\\\" = c.id GROUP BY c.id ORDER BY count(m.id) DESC, c.id LIMIT 1")
+bash scripts/extract-tenant.sh "$fresh" "$cid" "$WORK/extract" | sed 's/^/      /'
 [ "$(wc -l <"$WORK/extract/companies.csv" | tr -d ' ')" = 2 ] || fail "companies.csv does not hold exactly one row"
 grep -qF "$cid" "$WORK/extract/companies.csv" || fail "companies.csv is not the chosen company"
-q "$src_url" "SELECT id FROM companies WHERE id <> '$cid'" >"$WORK/others.txt"
+q "$fresh" "SELECT id FROM companies WHERE id <> '$cid'" >"$WORK/others.txt"
 if grep -rlF -f "$WORK/others.txt" "$WORK/extract" >"$WORK/leaks.txt"; then
   fail "another company's id appears in: $(tr '\n' ' ' <"$WORK/leaks.txt")"
 fi
@@ -427,25 +451,26 @@ got=$(cd "$WORK/extract" && ls -1 ./*.csv | sed 's#^\./##; s#\.csv$##' | sort)
 [ "$(printf '%s\n' "$want" | wc -l | tr -d ' ')" -gt 10 ] || fail "could not read TENANT_MODELS"
 diff -u <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2 || fail "the extracted table set differs from TENANT_MODELS (left: expected, right: extracted)"
 pass "the table set equals TENANT_MODELS ($(printf '%s\n' "$got" | wc -l | tr -d ' ') tables, companies included)"
-if grep -q '^movements$' <<<"$got" && [ "$(q "$src_url" "SELECT count(*) FROM movements WHERE \\\"companyId\\\" = '$cid'")" -gt 0 ]; then
+if grep -q '^movements$' <<<"$got" && [ "$(q "$fresh" "SELECT count(*) FROM movements WHERE \\\"companyId\\\" = '$cid'")" -gt 0 ]; then
   [ "$(wc -l <"$WORK/extract/movements.csv" | tr -d ' ')" -gt 1 ] || fail "movements.csv is empty though the company has movements"
   pass "movements.csv carries the company's movements"
 fi
 
-host=$(printf '%s' "$src_url" | sed -E 's#^postgres(ql)?://([^@/]*@)?([^:/?]*).*#\3#')
-if PROTECTED_DB_HOST=$(printf '%s' "$host" | tr '[:lower:]' '[:upper:]') bash scripts/extract-tenant.sh "$src_url" "$cid" "$WORK/extract-protected" >/dev/null 2>"$WORK/protected.err"; then
+host=$(printf '%s' "$fresh" | sed -E 's#^postgres(ql)?://([^@/]*@)?([^:/?]*).*#\3#')
+if PROTECTED_DB_HOST=$(printf '%s' "$host" | tr '[:lower:]' '[:upper:]') bash scripts/extract-tenant.sh "$fresh" "$cid" "$WORK/extract-protected" >/dev/null 2>"$WORK/protected.err"; then
   fail "extract-tenant.sh ran against PROTECTED_DB_HOST"
 fi
 [ ! -e "$WORK/extract-protected" ] || fail "the refused extraction created its output directory"
 pass "PROTECTED_DB_HOST=$host (any case) is refused before anything is written"
-if bash scripts/extract-tenant.sh "$src_url" "x'; SELECT 1; --" "$WORK/extract-bad" >/dev/null 2>&1; then
+if bash scripts/extract-tenant.sh "$fresh" "x'; SELECT 1; --" "$WORK/extract-bad" >/dev/null 2>&1; then
   fail "extract-tenant.sh accepted a company id that is not a UUID"
 fi
 pass "a company id that is not a UUID is refused"
-if bash scripts/extract-tenant.sh "$src_url" "$cid" "$WORK/extract" >/dev/null 2>&1; then
+if bash scripts/extract-tenant.sh "$fresh" "$cid" "$WORK/extract" >/dev/null 2>&1; then
   fail "extract-tenant.sh wrote into a directory that is not empty"
 fi
 pass "a non-empty output directory is refused"
+docker rm -f "$container" >/dev/null
 
 # ---- 7. synthetic.sh ----
 step "synthetic.sh against the stub API"
@@ -526,15 +551,16 @@ backup_ok() {
 run_jobs_backup jobs-ok ok 00 || { cat "$WORK/jobs-ok.out" >&2; fail "backup.sh with good jobs exited non-zero"; }
 sed 's/^/      /' "$WORK/jobs-ok.out"
 backup_ok jobs-ok
-for r in "JOB ok ledger-reconcile -" "JOB ok ledger-reconcile page-2" "JOB ok paystack-reconcile -" "JOB ok billing-sweep -" "GET /hb/jobs-ok-rec"; do
+for r in "JOB ok ledger-reconcile -" "JOB ok ledger-reconcile page-2" "JOB ok paystack-reconcile -" "JOB ok billing-sweep -" "JOB ok terms-notice -" "GET /hb/jobs-ok-rec"; do
   hit "$r" || fail "the good run did not make: $r"
 done
 ! hit "GET /hb/jobs-ok-rec/fail" || fail "the good run pinged the reconcile /fail"
 # FR-M6: the customer-facing job first. Line numbers of the first call of each job in the request log.
 first_call() { grep -nxF "JOB ok $1 -" "$REQLOG" | head -1 | cut -d: -f1; }
-[ "$(first_call billing-sweep)" -lt "$(first_call paystack-reconcile)" ] && [ "$(first_call paystack-reconcile)" -lt "$(first_call ledger-reconcile)" ] \
-  || fail "the jobs did not run billing-sweep, then paystack-reconcile, then ledger-reconcile: $(grep '^JOB ok' "$REQLOG" | tr '\n' ',')"
-pass "good run (00 UTC): billing-sweep, then paystack-reconcile, then both ledger-reconcile pages; reconcile heartbeat OK; exit 0"
+[ "$(first_call billing-sweep)" -lt "$(first_call terms-notice)" ] && [ "$(first_call terms-notice)" -lt "$(first_call paystack-reconcile)" ] \
+  && [ "$(first_call paystack-reconcile)" -lt "$(first_call ledger-reconcile)" ] \
+  || fail "the jobs did not run billing-sweep, then terms-notice, then paystack-reconcile, then ledger-reconcile: $(grep '^JOB ok' "$REQLOG" | tr '\n' ',')"
+pass "good run (00 UTC): billing-sweep, then terms-notice, then paystack-reconcile, then both ledger-reconcile pages; reconcile heartbeat OK; exit 0"
 # FR-M6: the hour gate is read before the dump starts (a backup past the hour still makes the 00 run's Paystack check).
 hour_line=$(grep -n 'jobs_hour=\${JOBS_HOUR_UTC:-\$(date -u +%H)}' docker/ops/backup.sh | head -1 | cut -d: -f1)
 dump_line=$(grep -n '^pg_dump ' docker/ops/backup.sh | head -1 | cut -d: -f1)
@@ -546,6 +572,7 @@ run_jobs_backup jobs-day ok 07 || { cat "$WORK/jobs-day.out" >&2; fail "backup.s
 backup_ok jobs-day
 [ "$(grep -cxF "JOB ok paystack-reconcile -" "$REQLOG")" = 1 ] || fail "paystack-reconcile ran outside the 00 UTC run"
 [ "$(grep -cxF "JOB ok billing-sweep -" "$REQLOG")" = 2 ] || fail "billing-sweep did not run on the 07 UTC run"
+[ "$(grep -cxF "JOB ok terms-notice -" "$REQLOG")" = 2 ] || fail "terms-notice did not run on the 07 UTC run"
 hit "GET /hb/jobs-day-rec" || fail "the 07 UTC run did not ping the reconcile heartbeat"
 pass "at 07 UTC paystack-reconcile is not called; the rest run and the reconcile heartbeat is OK"
 
@@ -649,6 +676,11 @@ run_size_backup size-badlimit -e DB_SIZE_ALERT_MB=80% -e DB_SIZE_HEARTBEAT_URL="
 [ "$(size_pings size-badlimit)" = "POST /hb/size-badlimit-size/fail" ] || fail "size-badlimit: the size heartbeat got '$(size_pings size-badlimit | tr '\n' ',')', not one POST /fail"
 grep -q 'DB_SIZE_ALERT_MB is not a whole number' "$WORK/size-badlimit.out" || fail "size-badlimit: the bad limit is not named"
 pass "a DB_SIZE_ALERT_MB that is not a whole number: size /fail, backup OK, exit 0"
+
+run_size_backup size-hugelimit -e DB_SIZE_ALERT_MB=99999999999999999999 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-hugelimit-size"
+[ "$(size_pings size-hugelimit)" = "POST /hb/size-hugelimit-size/fail" ] || fail "size-hugelimit: the size heartbeat got '$(size_pings size-hugelimit | tr '\n' ',')', not one POST /fail"
+grep -q 'DB_SIZE_ALERT_MB is not a whole number' "$WORK/size-hugelimit.out" || fail "size-hugelimit: the 20-digit limit is not refused"
+pass "a 20-digit DB_SIZE_ALERT_MB (integer overflow): size /fail, never the success ping"
 
 run_size_backup size-nourl -e DB_SIZE_ALERT_MB=1
 ! grep -q 'database size' "$WORK/size-nourl.out" || fail "size-nourl: the size was checked without DB_SIZE_HEARTBEAT_URL"

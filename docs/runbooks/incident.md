@@ -77,8 +77,10 @@ Finish the incident note. It has no blame and is short: one page. Its point is t
 is a change that stops this from happening again or finds it sooner: a test, an alert, or a runbook fix.
 Track each action item as a GitHub issue, and link the issues from the note.
 
-If personal data was exposed, the Kenya Data Protection Act requires notifying the ODPC within 72 hours,
-and possibly the affected people. That is the owner's decision (checklist 15); follow `data-breach.md`.
+If personal data was exposed, follow `data-breach.md`. For customer data Raseed is the processor: it tells the
+affected customer within 48 hours of becoming aware, and the customer, as controller, notifies the ODPC within 72
+hours. For Raseed's own controller data, Raseed notifies the ODPC itself within 72 hours (D-147;
+`docs/legal/legal-answers-2026-12-15.md`, "Breaches").
 
 ## 5. Template
 

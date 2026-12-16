@@ -192,65 +192,73 @@ export class SyncService {
    */
   async run(commands: readonly SyncCommand[], req: Request, auth: AccessPayload): Promise<SyncResult[]> {
     const base = TenantSessionCheck.contextFor(req, auth);
-    await this.prisma.runInTenant(base, (db) => TenantSessionCheck.verify(db, auth));
-
     const results: SyncResult[] = [];
-    for (const command of commands) {
-      const type = syncCommandTypeSchema.safeParse(command.type);
-      if (!type.success) {
-        results.push({ id: command.id, status: 'REJECTED', code: ERROR_CODES.SYNC_UNKNOWN_TYPE, details: { type: command.type } });
-        continue;
-      }
-      try {
-        const outcome = await this.prisma.runInTenant(
-          { ...base, requestId: `${base.requestId ?? 'no-request-id'}:${command.id}` },
-          async (db) => {
-            let refusal: DomainException | null;
-            try {
-              refusal = await TenantSessionCheck.verifyCommitting(db, auth, this.gate);
-            } catch (error) {
-              throw new SessionFailure(error);
-            }
-            if (refusal) return { refusal };
-            return this.ledger.once({ id: command.id, type: type.data, resultId: namedResult(type.data, command.payload) }, () =>
-              this.apply(type.data, command, auth),
-            );
-          },
-          { timeoutMs: COMMAND_TX_TIMEOUT_MS },
-        );
-        if ('refusal' in outcome) {
-          // A 403 DomainException: rejectionOf makes it REJECTED with `details.status`, as it does FORBIDDEN.
-          results.push(rejectionOf(command.id, outcome.refusal)!);
+    // The line is written in `finally`, so a batch the session check aborts (a replaced or inactive session, 401) is
+    // logged too, with `aborted: true` and the counts of what ran before it (none, for the pre-loop check).
+    let aborted = true;
+    try {
+      await this.prisma.runInTenant(base, (db) => TenantSessionCheck.verify(db, auth));
+
+      for (const command of commands) {
+        const type = syncCommandTypeSchema.safeParse(command.type);
+        if (!type.success) {
+          results.push({ id: command.id, status: 'REJECTED', code: ERROR_CODES.SYNC_UNKNOWN_TYPE, details: { type: command.type } });
           continue;
         }
-        results.push({ id: command.id, status: outcome.duplicate ? 'DUPLICATE' : 'APPLIED', resultId: outcome.resultId });
-      } catch (error) {
-        if (error instanceof SessionFailure) throw error.cause;
-        const rejected = rejectionOf(command.id, error);
-        if (rejected) {
-          results.push(rejected);
-          continue;
+        try {
+          const outcome = await this.prisma.runInTenant(
+            { ...base, requestId: `${base.requestId ?? 'no-request-id'}:${command.id}` },
+            async (db) => {
+              let refusal: DomainException | null;
+              try {
+                refusal = await TenantSessionCheck.verifyCommitting(db, auth, this.gate);
+              } catch (error) {
+                throw new SessionFailure(error);
+              }
+              if (refusal) return { refusal };
+              return this.ledger.once({ id: command.id, type: type.data, resultId: namedResult(type.data, command.payload) }, () =>
+                this.apply(type.data, command, auth),
+              );
+            },
+            { timeoutMs: COMMAND_TX_TIMEOUT_MS },
+          );
+          if ('refusal' in outcome) {
+            // A 403 DomainException: rejectionOf makes it REJECTED with `details.status`, as it does FORBIDDEN.
+            results.push(rejectionOf(command.id, outcome.refusal)!);
+            continue;
+          }
+          results.push({ id: command.id, status: outcome.duplicate ? 'DUPLICATE' : 'APPLIED', resultId: outcome.resultId });
+        } catch (error) {
+          if (error instanceof SessionFailure) throw error.cause;
+          const rejected = rejectionOf(command.id, error);
+          if (rejected) {
+            results.push(rejected);
+            continue;
+          }
+          this.logger.error(
+            `[${base.requestId ?? 'no-request-id'}] sync command ${command.id} (${type.data}) failed unexpectedly; batch stopped`,
+            // Never the raw message: a Prisma error's prints the call's argument values (M9).
+            safeTrace(error),
+          );
+          break;
         }
-        this.logger.error(
-          `[${base.requestId ?? 'no-request-id'}] sync command ${command.id} (${type.data}) failed unexpectedly; batch stopped`,
-          // Never the raw message: a Prisma error's prints the call's argument values (M9).
-          safeTrace(error),
-        );
-        break;
       }
+      aborted = false;
+    } finally {
+      // One line per batch (M16, audit-16 L19): counts and ids only, never a payload, item name, supplier or
+      // supervisor. APPLIED, DUPLICATE and REJECTED map to the three counts; a command after a stopped batch
+      // has no result and is in none of them. `msg` is the key pino prints as the line's message.
+      const count = (status: SyncResult['status']) => results.filter((r) => r.status === status).length;
+      this.logger.log({
+        msg: 'sync batch',
+        applied: count('APPLIED'),
+        rejected: count('REJECTED'),
+        duplicate: count('DUPLICATE'),
+        companyId: auth.cid,
+        userId: auth.sub,
+        ...(aborted ? { aborted: true } : {}),
+      });
     }
-    // One line per batch (M16, audit-16 L19): counts and ids only, never a payload, item name, supplier or
-    // supervisor. APPLIED, DUPLICATE and REJECTED map to the three counts; a command after a stopped batch
-    // has no result and is in none of them. `msg` is the key pino prints as the line's message.
-    const count = (status: SyncResult['status']) => results.filter((r) => r.status === status).length;
-    this.logger.log({
-      msg: 'sync batch',
-      applied: count('APPLIED'),
-      rejected: count('REJECTED'),
-      duplicate: count('DUPLICATE'),
-      companyId: auth.cid,
-      userId: auth.sub,
-    });
     return results;
   }
 

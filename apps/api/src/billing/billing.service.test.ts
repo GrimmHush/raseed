@@ -21,6 +21,7 @@ function sub(status: CurrentSubscription['status']): CurrentSubscription {
     earlierPeriodStarts: [] as Date[],
     graceEndsAt: null,
     cancelledAt: null,
+    cancelsAt: null,
     exportUsed: false,
     exportRequestedAt: null,
     extraProjects: 0,

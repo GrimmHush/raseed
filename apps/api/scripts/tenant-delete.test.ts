@@ -1,5 +1,6 @@
 import { DAY_MS, GRACE_DAYS } from '@raseed/shared';
-import { addUtcMonths, exportState, parseArgs, retentionVerdict, USAGE, type RetentionSubscription } from './tenant-delete';
+import type { PrismaClient } from '@prisma/client';
+import { addUtcMonths, dryRun, executeDeletion, exportState, parseArgs, parseRegisterDate, reapplyDeletion, retentionVerdict, USAGE, type RetentionSubscription } from './tenant-delete';
 
 /** M16 Task 3 (O1, M16-f): the retention verdict and the argument parser, without a database. */
 const at = (iso: string) => new Date(iso);
@@ -9,6 +10,7 @@ const sub = (over: Partial<RetentionSubscription>): RetentionSubscription => ({
   periodEndsAt: null,
   graceEndsAt: null,
   cancelledAt: null,
+  cancelsAt: null,
   ...over,
 });
 const MS = 1;
@@ -45,6 +47,19 @@ describe('retentionVerdict (O1)', () => {
     expect(retentionVerdict(s, at('2026-01-10T00:00:00.000Z'))).toMatchObject({ eligible: false });
     expect(retentionVerdict(s, at('2027-12-31T23:59:59.999Z'))).toMatchObject({ eligible: false });
     expect(retentionVerdict(s, at('2028-01-01T00:00:00.000Z'))).toMatchObject({ eligible: true, since: s.periodEndsAt });
+  });
+
+  it('M17 (O1): a scheduled cancel that lapsed, still stored ACTIVE, is CANCELLED and counts from cancelsAt', () => {
+    // Cancelled on day 1 of a paid month: cancelledAt is the click, cancelsAt (= periodEndsAt) the end of paid access.
+    const cancelsAt = at('2026-02-01T00:00:00.000Z');
+    const s = sub({ status: 'ACTIVE', cancelledAt: at('2026-01-02T00:00:00.000Z'), periodEndsAt: cancelsAt, cancelsAt });
+    const from = at('2027-02-01T00:00:00.000Z');
+    // Not GRACE or the 90-day formerly-paying rule: the cancelled rule, from cancelsAt.
+    expect(retentionVerdict(s, at('2026-02-03T00:00:00.000Z'))).toMatchObject({ eligible: false, rule: 'cancelled', since: cancelsAt });
+    expect(retentionVerdict(s, new Date(from.getTime() - MS))).toMatchObject({ eligible: false, rule: 'cancelled' });
+    expect(retentionVerdict(s, from)).toEqual({ eligible: true, rule: 'cancelled', since: cancelsAt, eligibleFrom: from });
+    // Before cancelsAt the company is still ACTIVE: refused.
+    expect(retentionVerdict(s, at('2026-01-31T23:59:59.999Z'))).toMatchObject({ eligible: false, reason: expect.stringMatching(/ACTIVE/) });
   });
 
   it('CANCELLED without cancelledAt fails closed', () => {
@@ -98,6 +113,31 @@ describe('retentionVerdict (O1)', () => {
   });
 });
 
+describe('M17-f (Review Focus 5): a read-only export does not move the retention clock', () => {
+  const asked = at('2026-09-01T00:00:00.000Z');
+  const rows: [string, RetentionSubscription][] = [
+    ['a lapsed paid company', sub({ status: 'ACTIVE', periodEndsAt: at('2026-06-01T00:00:00.000Z') })],
+    ['a lapsed never-paid trial', sub({ status: 'TRIALING', trialEndsAt: at('2026-06-01T00:00:00.000Z') })],
+  ];
+  const now = at('2026-10-01T00:00:00.000Z');
+
+  it.each(rows)('%s: the verdict is the same before and after the export is requested and served', (_label, s) => {
+    const before = retentionVerdict(s, now);
+    // Positive control: the company is READ_ONLY on these dates, so the READ_ONLY rules are what is being pinned.
+    expect(before).toMatchObject({ eligible: false });
+    expect(before).toHaveProperty('since');
+    for (const state of [
+      { exportRequestedAt: asked, exportUsed: false },
+      { exportRequestedAt: asked, exportUsed: true },
+    ]) {
+      expect(retentionVerdict({ ...s, ...state } as RetentionSubscription, now)).toEqual(before);
+      // And at the day it becomes eligible.
+      const from = (before as { eligibleFrom: Date }).eligibleFrom;
+      expect(retentionVerdict({ ...s, ...state } as RetentionSubscription, from)).toEqual(retentionVerdict(s, from));
+    }
+  });
+});
+
 describe('exportState', () => {
   it('a request not yet served is its own state', () => {
     expect(exportState({ exportUsed: true, exportRequestedAt: at('2026-01-01T00:00:00.000Z') })).toBe('used');
@@ -131,8 +171,22 @@ describe('parseArgs', () => {
     expect(() => parseArgs([id, '--reapply-register', when])).toThrow(USAGE);
     expect(() => parseArgs([id, '--execute', '--billing-saved', '--reapply-register', when])).toThrow(USAGE);
     expect(() => parseArgs([id, '--execute', '--reapply-register'])).toThrow(USAGE);
-    for (const bad of ['2027-06-01', '2027-06-01T10:00:00+03:00', '2027-13-01T10:00:00.000Z', 'yesterday']) {
+    for (const bad of ['2027-06-01', '2027-06-01T10:00:00+03:00', '2027-13-01T10:00:00.000Z', 'yesterday', '2027-02-30T10:00:00.000Z', '2026-02-29T10:00:00Z', '2027-04-31T00:00:00.5Z', '2027-06-01T24:00:00.000Z']) {
       expect(() => parseArgs([id, '--execute', '--reapply-register', bad])).toThrow(/ISO instant/);
+    }
+  });
+
+  it('carry D3: an impossible day is refused (Date would roll it into the next month); real instants pass in every fraction width', () => {
+    expect(new Date('2027-02-30T10:00:00.000Z').toISOString()).toBe('2027-03-02T10:00:00.000Z'); // why the regex alone is not enough
+    expect(() => parseRegisterDate('2027-02-30T10:00:00.000Z')).toThrow(/ISO instant/);
+    for (const [raw, iso] of [
+      ['2027-06-01T10:00:00.000Z', '2027-06-01T10:00:00.000Z'],
+      ['2027-06-01T10:00:00Z', '2027-06-01T10:00:00.000Z'],
+      ['2027-06-01T10:00:00.5Z', '2027-06-01T10:00:00.500Z'],
+      ['2027-06-01T10:00:00.25Z', '2027-06-01T10:00:00.250Z'],
+      ['2028-02-29T23:59:59.999Z', '2028-02-29T23:59:59.999Z'],
+    ]) {
+      expect(parseRegisterDate(raw!).toISOString()).toBe(iso);
     }
   });
 
@@ -142,5 +196,85 @@ describe('parseArgs', () => {
     }
     expect(() => parseArgs([id, '--force'])).toThrow(USAGE);
     expect(USAGE).toMatch(/NO PRODUCTION --execute until counsel answers/);
+  });
+});
+
+/**
+ * A stand-in for the owner client: `$transaction` runs the callback on a fake transaction that answers the queries
+ * tenant-delete.ts makes, by their SQL text. `deleted` is what `DELETE FROM companies` reports; `survivors` the rows
+ * the second count finds per table. `inserts` counts the COMPANY_DELETED audit inserts.
+ */
+function stubOwner(companyId: string, opts: { deleted?: number; survivors?: Record<string, number> } = {}) {
+  const state = { deletedRan: false, inserts: 0 };
+  const sqlOf = (strings: TemplateStringsArray | string) => (typeof strings === 'string' ? strings : strings.join('?'));
+  const tx = {
+    $executeRaw: jest.fn(async (strings: TemplateStringsArray) => {
+      if (/DELETE FROM companies/.test(sqlOf(strings))) {
+        state.deletedRan = true;
+        return opts.deleted ?? 1;
+      }
+      return 0; // set_config, SET TRANSACTION
+    }),
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+      const sql = sqlOf(strings);
+      if (/INSERT INTO platform_audit_logs/.test(sql)) {
+        state.inserts += 1;
+        return [{ at: new Date('2027-06-01T10:00:00.000Z') }];
+      }
+      if (/current_user/.test(sql)) return [{ role: 'raseed_owner' }];
+      if (/FROM companies/.test(sql)) return [{ id: companyId }];
+      throw new Error(`unexpected query: ${sql}`);
+    }),
+    $queryRawUnsafe: jest.fn(async (sql: string) => {
+      const table = /FROM "([^"]+)"/.exec(sql)![1]!;
+      return [{ n: state.deletedRan ? (opts.survivors?.[table] ?? 0) : 2 }];
+    }),
+    subscription: { findFirst: jest.fn(async () => null) },
+  };
+  const owner = { $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) } as unknown as PrismaClient;
+  return { owner, state };
+}
+
+describe('carry D2: the defensive checks of the deletion, without a database', () => {
+  const companyId = '0b0e1d7e-2222-4222-8222-222222222222';
+  const now = at('2027-06-02T00:00:00.000Z');
+  const deletedAt = at('2027-06-01T00:00:00.000Z');
+
+  it('positive control: the stub reaches the audit insert when the delete matches 1 row and nothing survives', async () => {
+    const { owner, state } = stubOwner(companyId);
+    await expect(reapplyDeletion(owner, companyId, deletedAt, now, [])).resolves.toMatchObject({ companyId });
+    expect(state.inserts).toBe(1);
+  });
+
+  it.each([0, 2])('a delete that matches %i rows is refused and the audit row is never written', async (deleted) => {
+    const { owner, state } = stubOwner(companyId, { deleted });
+    await expect(reapplyDeletion(owner, companyId, deletedAt, now, [])).rejects.toThrow(`refusing: the delete matched ${deleted} rows, not 1; nothing was changed`);
+    expect(state.inserts).toBe(0);
+  });
+
+  it('rows that survive the cascade are refused, named with their counts, and the audit row is never written', async () => {
+    const { owner, state } = stubOwner(companyId, { survivors: { movements: 3 } });
+    await expect(reapplyDeletion(owner, companyId, deletedAt, now, [])).rejects.toThrow('refusing: rows survived the cascade (movements 3); nothing was changed');
+    expect(state.inserts).toBe(0);
+  });
+});
+
+describe('carry D1: the skip list matches whatever the case', () => {
+  const lower = '0b0e1d7e-3333-4333-8333-333333333333';
+  const upper = lower.toUpperCase();
+  const now = at('2027-06-02T00:00:00.000Z');
+  const flags = { billingSaved: true, exportOffered: true };
+
+  it.each([
+    ['an upper-case skip entry', lower, [upper]],
+    ['an upper-case company id', upper, [lower]],
+  ] as const)('%s: execute and re-apply refuse, the dry run marks it skipped', async (_label, companyId, skip) => {
+    const { owner, state } = stubOwner(lower);
+    await expect(executeDeletion(owner, companyId, flags, now, skip)).rejects.toThrow('is in JOBS_SKIP_COMPANY_IDS');
+    await expect(reapplyDeletion(owner, companyId, at('2027-06-01T00:00:00.000Z'), now, skip)).rejects.toThrow('is in JOBS_SKIP_COMPANY_IDS');
+    expect(state.deletedRan).toBe(false);
+    expect((await dryRun(owner, companyId, now, skip)).skip).toBe(true);
+    // Control: a different id is not skipped.
+    expect((await dryRun(owner, companyId, now, ['0b0e1d7e-4444-4444-8444-444444444444'])).skip).toBe(false);
   });
 });

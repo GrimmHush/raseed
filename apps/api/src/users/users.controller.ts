@@ -91,6 +91,7 @@ export class UsersController {
    * M8 Task 9 (R8): a new temporary password, shown once; the user must change it at the next sign-in.
    * @ManualTenantTransaction (M10 final review I2): the service commits the reset in its own transaction and
    * then clears the user's failed-login count. The interceptor's pre-check still refuses a read-only company.
+   * M17 (M17-i): 409 USER_DE_IDENTIFIED for a de-identified user.
    */
   @Post(':id/reset-password')
   @Roles(Role.MANAGEMENT)
@@ -125,6 +126,7 @@ export class UsersController {
     return {};
   }
 
+  /** Takes a seat again (409 SEAT_LIMIT when full). M17 (M17-i): 409 USER_DE_IDENTIFIED for a de-identified user. */
   @Post(':id/reactivate')
   @Roles(Role.MANAGEMENT)
   @HttpCode(201)

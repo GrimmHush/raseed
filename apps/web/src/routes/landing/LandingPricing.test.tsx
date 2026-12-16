@@ -91,6 +91,25 @@ describe('LandingPricing', () => {
     expect(within(screen.getByRole('region', { name: 'Pricing' })).getAllByRole('link', { name: 'Start free trial' })).toHaveLength(3);
   });
 
+  it('O3: states the VAT position under the prices, also when the price list fails', async () => {
+    stubPlans(SEED);
+    const first = renderPricing();
+    await screen.findByText('$75');
+    expect(screen.getByText('Prices exclude VAT. Raseed Stock is not registered for VAT.')).toBeInTheDocument();
+    first.unmount();
+    stubApi({ '/public/plans': reply(500, { code: 'INTERNAL' }) });
+    renderPricing();
+    await screen.findByText('See current prices after you sign up.');
+    expect(screen.getByText('Prices exclude VAT. Raseed Stock is not registered for VAT.')).toBeInTheDocument();
+  });
+
+  it('O3: the VAT line in Arabic', async () => {
+    await setLocale('ar');
+    stubPlans(SEED);
+    renderPricing();
+    expect(await screen.findByText('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.')).toBeInTheDocument();
+  });
+
   it('uses Western digits in Arabic', async () => {
     await setLocale('ar');
     stubPlans(SEED);

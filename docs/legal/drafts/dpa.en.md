@@ -26,8 +26,9 @@ draft wording the owner adopted from legal research that is not a lawyer's opini
 5. **Security.** Annex 3.
 6. **Subprocessors and transfers.** Annex 2 lists each subprocessor and its country, and the customer authorises them
    (draft from `docs/legal/legal-answers-2026-12-15.md`, answer 4; counsel to refine). Every provider is a transfer
-   out of Kenya, Railway counted as a United States transfer. Transfer impact assessments per provider and a check
-   against the ODPC's Kenyan Standard Clauses are planned, not done (M17, D-147). How the customer is told of a new
+   out of Kenya, Railway counted as a United States transfer. A transfer impact assessment per provider is written
+   (`docs/privacy/transfer-impact-assessments.md`); its check against the ODPC's Kenyan Standard Clauses is
+   **[counsel]** for each provider, since the clauses' text has not been compared. How the customer is told of a new
    subprocessor, and any right to object: **[counsel]** and **[owner]**. The list is kept in `docs/privacy/subprocessors.md` and changes in the same commit as
    any new provider.
 7. **Helping the customer with requests from its staff.** Requests reach the customer's managers first. On a
@@ -119,6 +120,9 @@ DPA, and keep customer data out of the personal WhatsApp account or move to the 
 **[counsel]**: which of these are subprocessors of customer data in the legal sense (Paystack and Better Stack
 receive no customer-entered data).
 
+A transfer impact assessment for each of these providers, with the safeguard each relies on and the open points for
+counsel, is in `docs/privacy/transfer-impact-assessments.md`.
+
 ## Annex 3: Technical and organisational measures
 
 Each with its source; `docs/THREAT-MODEL.md` has the detail and the tests that prove them.
@@ -150,7 +154,7 @@ Each with its source; `docs/THREAT-MODEL.md` has the detail and the tests that p
 - The request log records a fixed list of fields, never bodies, cookies or query strings
   (`apps/api/src/common/logging/pino-options.ts`). It keeps the browser's user-agent (Ruling M16-i).
 - Error reports collect no IP, cookie or body; of the request headers the API keeps only the request id (the
-  `user-agent` header is dropped by M16 Task 7, Ruling M16-i, **(M16)**); messages are scrubbed of email addresses,
+  `user-agent` header is dropped); messages are scrubbed of email addresses,
   credentials and tokens; events are stored in the EU (D-079; `apps/api/src/instrument.ts`;
   `apps/api/src/common/errors/sentry-scrub.ts`).
 
@@ -169,4 +173,6 @@ Each with its source; `docs/THREAT-MODEL.md` has the detail and the tests that p
 
 **Data minimisation and deletion**
 - The minimisation notes in `docs/privacy/data-inventory.md`; retention rules applied by `tenant:delete`
-  (M16 O1); erasure of one person by de-identification (M16 O4; free-text notes are not yet cleared, M17).
+  (M16 O1); erasure of one person by de-identification: the name is replaced, contact and sign-in details are cleared,
+  and the notes and reasons the person wrote are cleared or replaced by `[removed: de-identified]` (M16 O4, D-155;
+  `docs/runbooks/privacy-requests.md` "Erasure").

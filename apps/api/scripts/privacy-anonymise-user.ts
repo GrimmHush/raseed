@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { emailIdentityKey, resolveSubscription, Role, type SubscriptionStatusValue } from '@raseed/shared';
 import { z } from 'zod';
 import { PasswordService } from '../src/auth/password.service';
@@ -8,6 +8,7 @@ import { getEnv } from '../src/config/env';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { AuditActionCode } from '../src/reports/report-labels';
+import { isDeIdentified } from '../src/users/de-identified';
 import { findUserCompany, logToStderr } from './privacy-user-export';
 import { inCompany, ownerClient, type Tx } from './tenant-delete';
 
@@ -27,11 +28,26 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  *     `emailVerifiedAt` (a fact about the address, which is gone) become NULL; `active=false`; `mfaEnabled=false` (it
  *     mirrors the user_mfa row, deleted in the same transaction); `passwordHash` becomes the argon2id hash of 32 random
  *     bytes nobody holds; `sessionVersion` + 1, so every access and refresh token of the user dies. `termsVersion`,
- *     `termsAcceptedAt` and `privacyVersion` (M16-g) are kept: they identify nobody and are the proof of acceptance;
+ *     `termsAcceptedAt` and `privacyVersion` (M16-g), and `termsAcceptedCapacity` (M17-l, a job title) are kept: they
+ *     identify nobody and are the proof of acceptance;
  *   - the user's `user_mfa` row, `password_reset_tokens` and `email_verification_tokens` (which hold the address) are
  *     deleted;
- *   - a USER_ANONYMISED tenant audit row: no actor, `after: { name: <placeholder>, via: 'cli' }` (as USER_MFA_RESET from
- *     reset-tenant-mfa.ts), no old value. The database role that ran it is printed, not stored: managers read this row.
+ *   - M17 (owner ruling O4, audit build 7, D-147): the free text the person WROTE, found by each column's own author
+ *     column (one row can hold two people's text: a transfer's note is the dispatcher's, its cancel reason the
+ *     canceller's), is cleared: nullable text becomes NULL, text a NOT NULL or CHECK rule needs (`movements.reason`,
+ *     `movements_reason_required`; `edit_requests.reason`) becomes `[removed: de-identified]`, and so do the string
+ *     values of `edit_requests.proposed` keys `reason`, `notes` and `returnNote` and of the text-kind custom fields
+ *     (`field_definitions` MOVEMENT/TEXT, deactivated ones included) in `movements.customFields` and in a proposed body's
+ *     `customFields`. Number, date and select values stay. A movement an approved request wrote is the requester's
+ *     text, not the approver's (movementWrittenBy). See AUTHORED_TEXT. Not changed, only counted: the user's import
+ *     jobs (`import_jobs.rows` is the company's spreadsheet; the customer may ask for them to be cleared), the
+ *     movements imports wrote of jobs they uploaded or committed (the same spreadsheet), and
+ *     `movements.supervisor` / `asset_assignments.personName` equal to the former name, case-insensitive (others' text,
+ *     which names third parties more often than the user). No column here feeds `unitCost` or `totalValue`, and the
+ *     `movements_value_rules` trigger fires only on the value columns, so the ledger's numbers do not move;
+ *   - a USER_ANONYMISED tenant audit row: no actor, `after: { name: <placeholder>, via: 'cli', cleared, importJobs,
+ *     importMovements, nameMatches }` (counts only, never text; as USER_MFA_RESET from reset-tenant-mfa.ts), no old value. The database
+ *     role that ran it is printed, not stored: managers read this row.
  *   No CHECK constraint on `users` needs an email or a phone (the only constraints are the primary key and two foreign
  *   keys: 20261107054027_m0_core_tenancy, 20261108130000_m1_tenant_composite_fks), so NULL is used, not a placeholder
  *   address.
@@ -60,8 +76,11 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  * take, so a manager demoted or deactivated at the same moment cannot also pass the last-MANAGEMENT count), then
  * `user_mfa` before `users` (src/auth/tenant-mfa.ts LOCK ORDER).
  *
- * The audit trail is not rewritten: rows before this one keep their `before`/`after` (names, emails), as audit-15 L25
- * recommends pending counsel (question 6). Copies outside the database age out on their own schedule (the runbook).
+ * The audit trail is not rewritten: rows before this one keep their `before`/`after` (names, emails, and the copies of a
+ * reason or note: MOVEMENT_CREATED, MOVEMENT_VOIDED, MOVEMENT_CORRECTED, EDIT_REQUEST_CREATED, EDIT_REQUEST_APPROVED and
+ * EDIT_REQUEST_REJECTED (the decision note), TRANSFER_CANCELLED, IMPORT_REVERSED (the undo reason)), as audit-15 L25 recommends
+ * pending counsel (question 6; D-136: append-only, no UPDATE policy). Copies outside the database age out on their own
+ * schedule (the runbook).
  */
 
 /** The tenant audit code this script writes (labelled in settings.json audit.actions and report-labels.ts). */
@@ -99,6 +118,150 @@ export function placeholderName(n: number): string {
   return `Former user #${n}`;
 }
 
+/** O4: what replaces text the person wrote where a rule needs some text. Data, not UI copy, so English. */
+const DE_IDENTIFIED_TEXT = '[removed: de-identified]';
+
+/** The keys of an edit request's proposed body whose string values are the requester's free text. */
+const PROPOSED_TEXT_KEYS = ['reason', 'notes', 'returnNote'];
+
+/** True when the JSON object `obj` holds a string under one of `keys`. CASE first: jsonb_each refuses a non-object. */
+const hasText = (obj: Prisma.Sql, keys: Prisma.Sql) =>
+  Prisma.sql`(CASE WHEN jsonb_typeof(${obj}) = 'object' THEN EXISTS (SELECT 1 FROM jsonb_each(${obj}) AS e(k, v) WHERE e.k = ANY(${keys}) AND jsonb_typeof(e.v) = 'string') ELSE false END)`;
+
+/** `obj` with the string values under `keys` replaced by the placeholder (only where hasText holds). */
+const withText = (obj: Prisma.Sql, keys: Prisma.Sql) =>
+  Prisma.sql`(${obj} || COALESCE((SELECT jsonb_object_agg(e.k, to_jsonb(${DE_IDENTIFIED_TEXT}::text)) FROM jsonb_each(${obj}) AS e(k, v) WHERE e.k = ANY(${keys}) AND jsonb_typeof(e.v) = 'string'), '{}'::jsonb))`;
+
+const col = (name: string) => Prisma.raw(`"${name}"`);
+
+/** Who wrote a row's text: a predicate on the row, given the company and the user. */
+type WrittenBy = (companyId: string, userId: string) => Prisma.Sql;
+
+/** The row's own author column. */
+const byColumn =
+  (author: string): WrittenBy =>
+  (_companyId, userId) =>
+    Prisma.sql`${col(author)} = ${userId}::uuid`;
+
+/**
+ * Who wrote a movement's text (controller rulings A and B on Task 10):
+ * - a row an approved edit request wrote (`editRequestId` set: the VOID, the CORRECT replacement, the approved ISSUE)
+ *   holds the REQUESTER's text, passed through verbatim from the request, though `createdById` is the approver's;
+ * - any other row is its `createdById`'s (direct entries and corrections, transfer-cancel and import-undo voids);
+ * - a row an import wrote (`importJobId` set) is never cleared: it is the company's spreadsheet, as `import_jobs.rows`
+ *   is. Those rows are counted instead (importMovements).
+ */
+const movementWrittenBy: WrittenBy = (companyId, userId) =>
+  Prisma.sql`"importJobId" IS NULL AND (("editRequestId" IS NULL AND "createdById" = ${userId}::uuid) OR "editRequestId" IN (SELECT er."id" FROM "edit_requests" er WHERE er."companyId" = ${companyId}::uuid AND er."requestedById" = ${userId}::uuid))`;
+
+/**
+ * The free-text columns, each with who wrote it (audit build 7). `match` picks the rows with text to change and `set`
+ * changes it; the count (dry run) and the UPDATE share both, so they agree. `textKeys` is the company's text-kind
+ * MOVEMENT custom-field keys, as a `text[]` parameter. `updatedAt` is moved where the table has one.
+ */
+interface AuthoredText {
+  label: string;
+  table: string;
+  writtenBy: WrittenBy;
+  match: (textKeys: Prisma.Sql) => Prisma.Sql;
+  set: (textKeys: Prisma.Sql) => Prisma.Sql;
+}
+const toNull = (table: string, column: string, writtenBy: WrittenBy, touch = false): AuthoredText => ({
+  label: `${table}.${column}`,
+  table,
+  writtenBy,
+  match: () => Prisma.sql`${col(column)} IS NOT NULL`,
+  set: () => (touch ? Prisma.sql`${col(column)} = NULL, "updatedAt" = now()` : Prisma.sql`${col(column)} = NULL`),
+});
+const toPlaceholder = (table: string, column: string, writtenBy: WrittenBy, touch = false): AuthoredText => ({
+  label: `${table}.${column}`,
+  table,
+  writtenBy,
+  match: () => Prisma.sql`${col(column)} IS NOT NULL`,
+  set: () => (touch ? Prisma.sql`${col(column)} = ${DE_IDENTIFIED_TEXT}, "updatedAt" = now()` : Prisma.sql`${col(column)} = ${DE_IDENTIFIED_TEXT}`),
+});
+const proposedKeys = Prisma.sql`${PROPOSED_TEXT_KEYS}::text[]`;
+const proposedFields = Prisma.sql`("proposed" -> 'customFields')`;
+const proposedTop = Prisma.sql`(CASE WHEN ${hasText(Prisma.sql`"proposed"`, proposedKeys)} THEN ${withText(Prisma.sql`"proposed"`, proposedKeys)} ELSE "proposed" END)`;
+
+const AUTHORED_TEXT: readonly AuthoredText[] = [
+  toPlaceholder('movements', 'reason', movementWrittenBy),
+  toNull('movements', 'returnNote', movementWrittenBy),
+  {
+    label: 'movements.customFields',
+    table: 'movements',
+    writtenBy: movementWrittenBy,
+    match: (keys) => hasText(Prisma.sql`"customFields"`, keys),
+    set: (keys) => Prisma.sql`"customFields" = ${withText(Prisma.sql`"customFields"`, keys)}`,
+  },
+  toNull('transfers', 'note', byColumn('dispatchedById'), true),
+  toNull('transfers', 'cancelReason', byColumn('cancelledById'), true),
+  toPlaceholder('edit_requests', 'reason', byColumn('requestedById'), true),
+  {
+    label: 'edit_requests.proposed',
+    table: 'edit_requests',
+    writtenBy: byColumn('requestedById'),
+    match: (keys) => Prisma.sql`(${hasText(Prisma.sql`"proposed"`, proposedKeys)} OR ${hasText(proposedFields, keys)})`,
+    set: (keys) =>
+      Prisma.sql`"proposed" = (CASE WHEN ${hasText(proposedFields, keys)} THEN jsonb_set(${proposedTop}, '{customFields}', ${withText(proposedFields, keys)}) ELSE ${proposedTop} END), "updatedAt" = now()`,
+  },
+  toNull('edit_requests', 'decisionNote', byColumn('decidedById'), true),
+  toNull('asset_assignments', 'notes', byColumn('issuedById')),
+  toNull('asset_assignments', 'returnNotes', byColumn('returnedById')),
+];
+
+/** Others' text that may name the user: counted against the former name (case-insensitive), never changed. */
+const NAME_COLUMNS = [
+  { label: 'movements.supervisor', table: 'movements', column: 'supervisor' },
+  { label: 'asset_assignments.personName', table: 'asset_assignments', column: 'personName' },
+] as const;
+
+const authorOf = (spec: AuthoredText, companyId: string, userId: string, keys: Prisma.Sql) =>
+  Prisma.sql`"companyId" = ${companyId}::uuid AND ${spec.writtenBy(companyId, userId)} AND ${spec.match(keys)}`;
+
+/** Ruling B: movements imports wrote, of the jobs the user uploaded or committed. Counted, never changed. */
+async function countImportMovements(tx: Tx, companyId: string, userId: string): Promise<number> {
+  const [row] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM "movements" WHERE "companyId" = ${companyId}::uuid AND "importJobId" IN (
+      SELECT j."id" FROM "import_jobs" j WHERE j."companyId" = ${companyId}::uuid AND (j."createdById" = ${userId}::uuid OR j."committedById" = ${userId}::uuid))`;
+  return row!.n;
+}
+
+async function textKeysOf(tx: Tx, companyId: string): Promise<Prisma.Sql> {
+  const fields = await tx.fieldDefinition.findMany({ where: { companyId, entity: 'MOVEMENT', type: 'TEXT' }, select: { key: true } });
+  return Prisma.sql`${fields.map((f) => f.key)}::text[]`;
+}
+
+/** Rows per AUTHORED_TEXT column that hold text the user wrote. Every query names the company as well. */
+async function countAuthoredText(tx: Tx, companyId: string, userId: string): Promise<Record<string, number>> {
+  const keys = await textKeysOf(tx, companyId);
+  const counts: Record<string, number> = {};
+  for (const spec of AUTHORED_TEXT) {
+    const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM ${col(spec.table)} WHERE ${authorOf(spec, companyId, userId, keys)}`;
+    counts[spec.label] = row!.n;
+  }
+  return counts;
+}
+
+/** Clears the text the user wrote (AUTHORED_TEXT); the rows changed per column. */
+async function clearAuthoredText(tx: Tx, companyId: string, userId: string): Promise<Record<string, number>> {
+  const keys = await textKeysOf(tx, companyId);
+  const counts: Record<string, number> = {};
+  for (const spec of AUTHORED_TEXT) {
+    counts[spec.label] = await tx.$executeRaw`UPDATE ${col(spec.table)} SET ${spec.set(keys)} WHERE ${authorOf(spec, companyId, userId, keys)}`;
+  }
+  return counts;
+}
+
+async function countNameMatches(tx: Tx, companyId: string, name: string): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  for (const { label, table, column } of NAME_COLUMNS) {
+    const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM ${col(table)} WHERE "companyId" = ${companyId}::uuid AND lower(${col(column)}) = lower(${name})`;
+    counts[label] = row!.n;
+  }
+  return counts;
+}
+
 /** The resolved statuses of a company in use: its last active manager is never anonymised. */
 const LIVE: readonly SubscriptionStatusValue[] = ['TRIALING', 'ACTIVE', 'GRACE'];
 
@@ -109,6 +272,14 @@ export interface AnonymisePlan {
   /** The company's resolved subscription status, or null when it has no subscription row. */
   companyStatus: SubscriptionStatusValue | null;
   rows: { userMfa: number; passwordResetTokens: number; emailVerificationTokens: number };
+  /** O4: rows per AUTHORED_TEXT column holding text the user wrote (after `--execute`: the rows changed). */
+  authoredText: Record<string, number>;
+  /** The user's import jobs: counted, not cleared (the company's spreadsheet). Ids only. */
+  importJobIds: string[];
+  /** Movements written by imports the user uploaded or committed: counted, not cleared (ruling B). */
+  importMovements: number;
+  /** Rows of others' text equal to the former name, case-insensitive: counted, never changed. */
+  nameMatches: Record<string, number>;
 }
 
 /**
@@ -118,15 +289,13 @@ export interface AnonymisePlan {
 async function check(tx: Tx, companyId: string, userId: string, flags: AnonymiseFlags, now: Date): Promise<AnonymisePlan> {
   // Every query names the company as well as relying on the setting (as tenant-delete.ts does): were the URL ever a
   // role that bypasses RLS, the guards below would still count one company only.
-  const user = await tx.user.findFirst({ where: { companyId, id: userId }, select: { id: true, role: true, active: true, email: true } });
+  const user = await tx.user.findFirst({ where: { companyId, id: userId }, select: { id: true, role: true, active: true, email: true, name: true } });
   if (!user) throw new Error(`refusing: no user ${userId} in company ${companyId}`);
-  if ((await tx.auditLog.count({ where: { companyId, action: USER_ANONYMISED, entity: 'User', entityId: userId } })) > 0) {
-    throw new Error(`refusing: user ${userId} is already anonymised`);
-  }
+  if (await isDeIdentified(tx, companyId, userId)) throw new Error(`refusing: user ${userId} is already anonymised`);
   const company = await tx.company.findFirstOrThrow({ where: { id: companyId }, select: { signupEmailKey: true } });
   const subscription = await tx.subscription.findFirst({
     where: { companyId },
-    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
+    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
   });
   const companyStatus = subscription ? resolveSubscription(subscription, now).status : null;
 
@@ -158,6 +327,10 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
       passwordResetTokens: await tx.passwordResetToken.count({ where: { companyId, userId } }),
       emailVerificationTokens: await tx.emailVerificationToken.count({ where: { companyId, userId } }),
     },
+    authoredText: await countAuthoredText(tx, companyId, userId),
+    importJobIds: (await tx.importJob.findMany({ where: { companyId, createdById: userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } })).map((j) => j.id),
+    importMovements: await countImportMovements(tx, companyId, userId),
+    nameMatches: await countNameMatches(tx, companyId, user.name),
   };
 }
 
@@ -221,6 +394,7 @@ export async function anonymiseUser(
     if (updated.count !== 1) throw new Error(`refusing: the update matched ${updated.count} users, not 1; nothing was changed`);
     const resets = await tx.passwordResetToken.deleteMany({ where: { companyId, userId } });
     const verifications = await tx.emailVerificationToken.deleteMany({ where: { companyId, userId } });
+    const authoredText = await clearAuthoredText(tx, companyId, userId);
     const [who] = await tx.$queryRaw<{ role: string }[]>`SELECT current_user AS role`;
     const audit = await tx.auditLog.create({
       data: {
@@ -229,13 +403,14 @@ export async function anonymiseUser(
         action: USER_ANONYMISED,
         entity: 'User',
         entityId: userId,
-        after: { name: plan.placeholder, via: 'cli' },
+        after: { name: plan.placeholder, via: 'cli', cleared: authoredText, importJobs: plan.importJobIds.length, importMovements: plan.importMovements, nameMatches: plan.nameMatches },
       },
       select: { id: true },
     });
     return {
       ...plan,
       rows: { userMfa: mfa.count, passwordResetTokens: resets.count, emailVerificationTokens: verifications.count },
+      authoredText,
       auditId: audit.id,
       dbRole: who!.role,
     };
@@ -248,7 +423,21 @@ function formatPlan(plan: AnonymisePlan, done: boolean): string {
     `  name -> ${plan.placeholder}${done ? '' : ' (the number is fixed when it runs)'}`,
     '  email, phone, last sign-in, active device, email verified -> NULL; inactive; two-step sign-in off; new random password hash; sessions ended',
     `  rows ${done ? 'deleted' : 'to delete'}: user_mfa ${plan.rows.userMfa}, password_reset_tokens ${plan.rows.passwordResetTokens}, email_verification_tokens ${plan.rows.emailVerificationTokens}`,
+    `  text they wrote -> ${DE_IDENTIFIED_TEXT} or NULL (${done ? 'changed' : 'would change'}): ${counts(plan.authoredText)}`,
+    `  import jobs they created (kept: the company's spreadsheet): ${plan.importJobIds.length}${plan.importJobIds.length > 0 ? ` (${plan.importJobIds.join(', ')})` : ''}`,
+    `  movements written by imports they uploaded or committed (kept: the company's spreadsheet): ${plan.importMovements}`,
+    `  their former name in others' text (counted, not changed): ${counts(plan.nameMatches)}`,
   ].join('\n');
+}
+
+const counts = (byColumn: Record<string, number>) => Object.entries(byColumn).map(([column, n]) => `${column} ${n}`).join(', ');
+
+/** Carry D4: printed on the dry run ("will remain") and after `--execute` ("remain"). */
+function companyDeletedNextReminder(companyId: string, done: boolean): string {
+  return (
+    `REMINDER: --company-deleted-next: company ${companyId} and its companies.signupEmailKey (the signup address) ${done ? 'remain' : 'will remain'} until ` +
+    `tenant:delete runs for it (docs/runbooks/tenant-deletion.md). Record it in the request log.`
+  );
 }
 
 async function main(): Promise<void> {
@@ -273,6 +462,7 @@ async function main(): Promise<void> {
   try {
     if (!flags.execute) {
       console.log(`${formatPlan(await planAnonymise(owner, found.companyId, userId, flags, new Date()), false)}\nDRY RUN: nothing was changed. Add --execute to anonymise.`);
+      if (flags.companyDeletedNext) console.log(companyDeletedNextReminder(found.companyId, false));
       return;
     }
     // The hash is computed before the transaction opens: argon2id takes a noticeable time and the company lock is held
@@ -280,12 +470,7 @@ async function main(): Promise<void> {
     const passwordHash = await new PasswordService().hash(randomBytes(32).toString('base64url'));
     const done = await anonymiseUser(owner, found.companyId, userId, flags, passwordHash, new Date());
     console.log(`${formatPlan(done, true)}\naudit USER_ANONYMISED ${done.auditId} (database role ${done.dbRole})`);
-    if (flags.companyDeletedNext) {
-      console.log(
-        `REMINDER: --company-deleted-next: company ${done.companyId} and its companies.signupEmailKey (the signup address) remain until ` +
-          `tenant:delete runs for it (docs/runbooks/tenant-deletion.md). Record it in the request log.`,
-      );
-    }
+    if (flags.companyDeletedNext) console.log(companyDeletedNextReminder(done.companyId, true));
   } finally {
     await owner.$disconnect();
   }

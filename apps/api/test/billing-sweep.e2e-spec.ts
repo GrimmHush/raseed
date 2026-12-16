@@ -68,7 +68,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
   /** A company in the Nairobi zone with a subscription and the given people (email addresses unique per slug). */
   const company = async (
     slug: string,
-    sub: { status: SubscriptionStatus; trialEndsAt?: Date; periodEndsAt?: Date; graceEndsAt?: Date; interval?: 'MONTHLY' | 'ANNUAL' },
+    sub: { status: SubscriptionStatus; trialEndsAt?: Date; periodEndsAt?: Date; graceEndsAt?: Date; cancelsAt?: Date; interval?: 'MONTHLY' | 'ANNUAL' },
     people: Person[],
   ) => {
     const c = await ctx.owner.company.create({ data: { name: `Company ${slug}`, defaultLocale: 'en', createdAt: BORN } });
@@ -81,6 +81,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
         trialEndsAt: sub.trialEndsAt ?? null,
         periodEndsAt: sub.periodEndsAt ?? null,
         graceEndsAt: sub.graceEndsAt ?? null,
+        cancelsAt: sub.cancelsAt ?? null,
       },
     });
     for (const [i, p] of people.entries()) {
@@ -236,6 +237,44 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       await sweep();
       expect(sent()).toEqual([]);
       expect(await ctx.owner.billingNotice.count()).toBe(0);
+    });
+  });
+
+  describe('M17-q: a scheduled cancel', () => {
+    it('gets no renewal reminder at 7 or 1 days; the same company without the schedule does (positive control)', async () => {
+      const seven = await company('s7', { status: 'ACTIVE', periodEndsAt: at(7 * DAY_MS), cancelsAt: at(7 * DAY_MS) }, [{ locale: 'en', email: 'm@s7.test' }]);
+      const one = await company('s1', { status: 'ACTIVE', periodEndsAt: at(DAY_MS), cancelsAt: at(DAY_MS) }, [{ locale: 'en', email: 'm@s1.test' }]);
+      await sweep();
+      expect(sent()).toEqual([]);
+      expect(await ctx.owner.billingNotice.count()).toBe(0);
+      await ctx.owner.subscription.updateMany({ where: { companyId: { in: [seven, one] } }, data: { cancelsAt: null } });
+      ctx.clock.set(at(HOUR_MS));
+      await sweep();
+      expect(sent().map((m) => m.to).sort()).toEqual(['m@s1.test', 'm@s7.test']);
+    });
+
+    it('a renewal reminder reserved before the cancel is not sent after it', async () => {
+      const id = await company('late', { status: 'ACTIVE', periodEndsAt: at(DAY_MS) }, [{ locale: 'en', email: 'm@late.test' }]);
+      const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+      await sweep();
+      failing.mockRestore();
+      const [reserved] = await notices(id);
+      expect(reserved).toMatchObject({ kind: 'RENEWAL_DUE_1', sentAt: null });
+      await ctx.owner.subscription.update({ where: { companyId: id }, data: { cancelsAt: at(DAY_MS), cancelledAt: T0 } });
+      await ctx.app.get(BillingNoticesService).deliver(id, [reserved!.id]);
+      expect(sent()).toEqual([]);
+    });
+
+    it('after cancelsAt the company is CANCELLED: no grace-day or read-only email, ever', async () => {
+      // Stored ACTIVE (never opened): period and schedule ended 1 day ago, and 6 days ago (past where grace would end).
+      const a = await company('g', { status: 'ACTIVE', periodEndsAt: at(-DAY_MS), cancelsAt: at(-DAY_MS) }, [{ locale: 'en', email: 'm@g.test' }]);
+      const b = await company('r', { status: 'ACTIVE', periodEndsAt: at(-6 * DAY_MS), cancelsAt: at(-6 * DAY_MS) }, [{ locale: 'en', email: 'm@r.test' }]);
+      await sweep();
+      ctx.clock.set(at(DAY_MS));
+      await sweep();
+      expect(sent()).toEqual([]);
+      expect(await ctx.owner.billingNotice.count()).toBe(0);
+      for (const id of [a, b]) expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: id } })).status).toBe('CANCELLED');
     });
   });
 

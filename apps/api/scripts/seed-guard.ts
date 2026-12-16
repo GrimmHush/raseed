@@ -24,7 +24,7 @@ export function seedDatabaseName(key: string, url: string | undefined): string {
   if (parsed.protocol !== 'postgresql:' && parsed.protocol !== 'postgres:') {
     throw new Error(`${key} is not a PostgreSQL URL; refusing to seed`);
   }
-  if (!LOCAL_HOSTS.has(parsed.hostname) || parsed.searchParams.has('host') || parsed.searchParams.has('hostaddr')) {
+  if (!LOCAL_HOSTS.has(parsed.hostname.toLowerCase()) || parsed.searchParams.has('host') || parsed.searchParams.has('hostaddr')) {
     throw new Error(`${key} is not a localhost database; seeds run against a local database only, refusing to seed`);
   }
   const name = decodeURIComponent(parsed.pathname.replace(/^\//, ''));
