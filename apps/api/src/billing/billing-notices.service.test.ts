@@ -6,7 +6,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { BillingNoticesService } from './billing-notices.service';
 
 /** M17c (C3): no Terms version published. */
-const legalOff = { current: async () => null } as unknown as LegalVersionsProvider;
+const legalOff = { current: async () => null, latest: async () => null } as unknown as LegalVersionsProvider;
 const report = jest.fn();
 jest.mock('../common/errors/error-reporter', () => ({ getErrorReporter: () => ({ report: (...args: unknown[]) => report(...args) }) }));
 
