@@ -109,7 +109,7 @@ where. The suites run in CI, not on a workstation.*
 ## Test data
 - [x] Seed scripts: small demo tenant, large performance tenant, pilot-like tenant from anonymized data
   - M16 evidence (audit-18 B8, `87abc33`, `716262d`):
-    - `seed:demo` (`scripts/seed-demo.ts`, one company per language through a local API);
+    - `seed:demo` (`scripts/seed-demo.ts`, one company per language through a local API; the API's `/health` is matched to the database by NAME only, so an API on another host with a `raseed_test` database would pass);
     - `seed:large` (`test/seed/seed-large.seed-spec.ts` with `buildLargeTenant`, 2,000 items and 50,000 movements by default);
     - both refuse any database but `raseed_test` or `raseed_dev` on localhost (`scripts/seed-guard.ts`, `scripts/seed-guard.test.ts`);
     - pilot-like: `pilot:migrate` reads the committed workbooks, now pseudonymised (D-135), and `pilot:load` loads the result into a local API (`docs/DEPLOY-RAILWAY.md`, the pilot load section).
