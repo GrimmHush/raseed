@@ -164,9 +164,11 @@ What it does not erase (tell the requester):
   separate request, decided by the managers.
 - **Text with no author on record** (item and asset notes, item custom fields, project pick lists) cannot be attributed
   and is not touched.
-- **A movement written when a request is approved names the approver,** not the requester: the void row an approved
-  request writes carries the request's reason under the approver's id. That copy is cleared with the approver, not with
-  the requester (the request's own reason is cleared with the requester).
+- **A movement written when a request is approved names the approver,** not the requester: the void row carries the
+  request's reason, and the replacement or issue row carries the proposed return note and custom-field values, under
+  the approver's id. Those copies are cleared with the approver, not with the requester (the request itself, its reason
+  and its proposed text, is cleared with the requester). Likewise, movements an import wrote name the user who committed
+  it.
 - Free text other users typed (a supervisor's name on a movement, an asset handed to a named person) is the company's
   data. The dry run counts the rows whose supervisor or custodian equals the person's former name (ignoring case); it
   never changes them. Give the counts to the managers, who edit them where the product allows.
