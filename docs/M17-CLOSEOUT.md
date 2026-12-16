@@ -279,6 +279,8 @@ fresh implementer per task, a reviewer, and scoped re-reviews of fix rounds.
     (`packages/shared/src/refunds.ts`), the audit action `SUBSCRIPTION_REFUND_RECORDED`, the runbook
     `docs/runbooks/refunds.md`, and the copy in `billing:refundRule`, `billing:cancel.warning`, `legal:dialog.decline`,
     the Terms-change email and the draft Terms. The refund itself is paid by hand in the Paystack dashboard (R2).
+  - The `billing:cancel.warning` wording ("except in a dispute or, on an annual plan, if you reject a change to our
+    terms") was a controller copy call, not your text. It needs your read, en and ar (Arabic list, item 2).
 - **O2, the banner after a manager declines and schedules a cancel.** It drops "please accept" and shows "ends on
   {date}; the new terms don't apply to you" with a link to Billing. Built in Task 3 of M17b (web, `76b3919`). Strings are in the
   Arabic list below. Task 3 also resolved the T7a and T7b release blockers (R5).
@@ -315,9 +317,15 @@ fresh implementer per task, a reviewer, and scoped re-reviews of fix rounds.
 - **I1.** The notice email projects the date (the first boundary at or after the threshold); a company that lapses gets
   a later real date than the email said, and the status shows the true one.
 - **c1.** A refund amount you set yourself has no in-app record (the CLI records computed amounts only); carried to M18.
-- **c2, c3, c4, c5, c8, c3 (fix 1).** By-hand cases the runbook covers: a monthly forgot-to-cancel usually refunds
+- **c2, c3, c4, c5, c8, c3b (fix 1).** By-hand cases the runbook covers: a monthly forgot-to-cancel usually refunds
   nothing, mid-period upgrades and seats are not counted, a legacy period with no renewal row is refused "by hand",
   and a seat bought on a previous period's last day is not listed as "not included".
+- **Task 3 (web).** `GET /legal/status` gains a required `cancelsAt`; the web and the API deploy together, so a
+  version skew briefly hides the banner. The `legal.e2e` edit was first run in CI. The review found Billing did not
+  re-read the terms status after cancel or undo; the fix round (`41010e9`) makes it re-read it, guarded by a
+  generation counter against late writes. Accepted minors: a `/me` failure hides the banner, and the held date stays
+  after `cancelsAt` passes until `/me` flips; cost: a banner missing or stale until reload, and the server still
+  decides.
 - The audit `at` is the database clock; the minor decoy and wording items are accepted at no cost. The full list is
   in D-159 and D-160.
 
