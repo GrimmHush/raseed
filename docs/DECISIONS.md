@@ -11,7 +11,8 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 **Date:** 2026-12-17
 **Status:** Decided (owner answers P5, P9 and T8, 2026-12-16; controller ruling C8; Task 1 review M9; Task 4 rulings
-c1 to c8). Built in `c6e3933` (table), `2f9c934`, `385cc92`, `5771e9d`, `8c92353` and `b970568`. **Amends D-159** (the
+c1 to c8). Built in `c6e3933` (table), `2f9c934`, `385cc92`, `5771e9d`, `8c92353`, `b970568` and, for the Task 4 fix round
+(rulings C1, I1, I2, M1, M2, M6, migration `20261217120000_m17c_refund_month_end`), `7b8da01`. **Amends D-159** (the
 CLI name, its reasons, how a refund is recorded and what it does to access). D-159's cancel rule and its list of valid
 reasons stand.
 
@@ -22,19 +23,32 @@ months twice, and ending access was welded to the refund.
 **Decision.**
 - **A refund is a row.** The `payment_refunds` table (insert-only for the app role): `paymentId`, `amountKes`, `reason`
   (`TERMS_CHANGE`, `FORGOT_TO_CANCEL`, `WRONG_PLAN`, `NOT_AS_PROMISED`), `note`, `overrideNote`, `endAccess`
-  (`NOW`, `PERIOD_END`, `NONE`), `providerRef`, `at`, and `recordedBy` (`cli:<operator>`). The composite key
+  (`NOW`, `MONTH_END`, `PERIOD_END`, `NONE`), `providerRef`, `at`, and `recordedBy` (`cli:<operator>`). The composite key
   `(companyId, paymentId)` ties it to the payment. A database trigger refuses a row that takes the payment's refunds
   past `payments.amountKes`, under a per-payment advisory lock (P9; the CLI also takes the company lock).
 - **The CLI is `billing:refund`** (renamed; `apps/api/scripts/billing-refund.ts`). It takes `--payment <id>` or picks
-  the company's latest subscription payment, and offers `remaining = amount - sum(refunds)`. An earlier refund on the
+  the company's latest **applied** subscription payment (fix round I2: a payment with a `PAYMENT_UNAPPLIED` audit row,
+  the marker `BillingService.applyPayment` writes in the payment's own transaction, bought no period; it gets no
+  period and no default, is labelled unapplied, and is refunded by `--payment` with a custom amount and a note), and offers `remaining = amount - sum(refunds)`. An earlier refund on the
   payment stops it, a dry run included, whatever the reason; `--override-note` goes on, still within what is left (P5).
   Earlier refunds are netted out of the default, so an override never offers the same months twice.
-- **Default by reason:** `TERMS_CHANGE` is the unused whole months of an ANNUAL period in progress, only when a
-  material version is the latest material one and the cancel was recorded before its `effectiveAt` (T8);
+- **Default by reason:** `TERMS_CHANGE` is the unused whole months of an ANNUAL period in progress (and the refunded
+  payment's own period must be ANNUAL, fix round M6), only when a material version is the latest material one and the cancel was recorded before its `effectiveAt` (T8);
   `FORGOT_TO_CANCEL` and `WRONG_PLAN` follow the PREPAID_ONLY rule of D-159; `NOT_AS_PROMISED` has none.
   `--amount-kes` replaces the default, is capped at what is left, and needs `--note`.
-- **Access is a separate choice** (`--end-access now|period-end|none`, required with `--execute`). A prepaid period
-  not yet started whose payment the refund completes is dropped in every mode.
+- **Access is a separate choice** (`--end-access now|month-end|period-end|none`, required with `--execute`). A
+  prepaid period not yet started whose payment the refund completes is dropped in every mode.
+  - **Fix round ruling C1 (supersedes c2):** a refund of unused months must stop them. `month-end` ends access at the
+    end of the last started month of the period in progress (`addCalendarMonths(start, unusedWholeMonths(...).used)`,
+    the cut the amount is counted from). `TERMS_CHANGE` (unless it pays a prepaid period back in full, which drops
+    it) and the default unused-months amount of the period in progress accept only `month-end` or `now`;
+    `period-end` and `none` are refused. Undoing the cancel leaves the paid time at the cut, and a renewal starts at
+    the cut, so the refunded months are never free again (tested). Why: the owner's "1.5 months used, 10 back"
+    implies the refunded months stop.
+  - **Fix round I1:** `now` and `month-end` are refused while a later prepaid period is paid and not refunded in
+    full. The order is the prepaid payment first (dropped), then the period in progress (runbook).
+  - **Fix round M1, M2:** the dry run lists the add-on payments of the period as not included; a flag with no value,
+    or another flag as its value, is refused.
 - **The daily Paystack check understands it.** A `reversed` Paystack transaction whose payments' refunds total their
   full amount is matched; a partial refund on a `success` transaction was already matched. A reversed transaction
   without a full refund on record is still reported.
@@ -43,7 +57,7 @@ months twice, and ending access was welded to the refund.
 - **The price notice** (owner answer P2, with C2): "The new price applies from your first renewal on or after {date}.
   For you, that's expected to be {renewal}. The app will always show your exact date." The app is right in every case;
   the email gives an expected date, not a promised one.
-- **Tests:** `test/billing-refund-cli.e2e-spec.ts` (20), `src/jobs/paystack-reconcile.test.ts`, `test/jobs.e2e-spec.ts`,
+- **Tests:** `test/billing-refund-cli.e2e-spec.ts` (29), `src/jobs/paystack-reconcile.test.ts`, `test/jobs.e2e-spec.ts`,
   `test/rls.e2e-spec.ts` (the cap at exactly the payment, and concurrent inserts).
 
 **Consequences.** One dispute gets one refund unless an operator overrides in writing. Refunds are by hand in
@@ -54,14 +68,22 @@ Paystack, as before (D-159 R2): the CLI records, it does not pay.
   earlier request). Cost: a customer who asked by email before the date and was recorded after it needs a by-hand
   refund with another reason, a custom amount and a note. **Owed to the owner:** whether an operator may attest the
   cancel date with a flag.
-- **c2: `--end-access now` cuts at the refund moment**, not at the end of the last started month. Cost: the rest of
-  the month in progress is lost to the customer; `period-end` keeps it.
+- **c2 (superseded by fix-round ruling C1): `--end-access now` cuts at the refund moment.** Cost: the rest of the
+  month in progress is lost to the customer; `month-end` keeps it.
+- **Fix round C1: unused-month refunds take only `month-end` or `now`.** Cost: the operator cannot refund the months
+  and keep access; a custom goodwill amount under another reason does that.
+- **Fix round M3: the default nets out every earlier refund, goodwill ones included.** Cost: paying both needs a
+  custom amount (runbook).
+- **Fix round M5: a `reversed` payment refunded in full on record is matched whatever caused the reversal,** so a
+  chargeback on a payment also refunded by hand reads as matched, within the 48-hour window. Cost: money out twice
+  unnoticed by the check; the runbook sends the operator to the Paystack dashboard. **Owed to the owner:** one
+  test-mode partial refund to confirm Paystack keeps a partly refunded transaction at `success` with its amount.
 - **c3: `TERMS_CHANGE` has no lower bound** (the owner's literal "cancel before `effectiveAt`"). Cost: a customer who
   cancelled before the version was even published also qualifies.
 - **c4, c5: a by-hand amount, and a second run with `--payment` for a prepaid year, are documented** in the runbook.
   Cost: a manual step.
-- **c7: M17b's add-on "not included" list, the end-to-end period check, the PAID-invoice check, the "company not
-  ACTIVE" refusal and the end-of-month cutoff were dropped** with the audit-row reconstruction of periods. Periods now
+- **c7: M17b's end-to-end period check, the PAID-invoice check and the "company not ACTIVE" refusal were dropped**
+  (the add-on list and the end-of-month cutoff came back in the fix round, M1 and C1) with the audit-row reconstruction of periods. Periods now
   come from the subscription row. Cost: add-on and unapplied payments are refunded by naming the payment.
 - **A default computed from the invoice may be off for an invoice paid by several payments** (Task 4 concern 3). Cost:
   the operator uses a custom amount.
