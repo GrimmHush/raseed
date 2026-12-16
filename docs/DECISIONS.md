@@ -12,7 +12,8 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 **Date:** 2026-12-17
 **Status:** Decided (owner answers P5, P9 and T8, 2026-12-16; controller ruling C8; Task 1 review M9; Task 4 rulings
 c1 to c8). Built in `c6e3933` (table), `2f9c934`, `385cc92`, `5771e9d`, `8c92353`, `b970568` and, for the Task 4 fix round
-(rulings C1, I1, I2, M1, M2, M6, migration `20261217120000_m17c_refund_month_end`), `7b8da01`. **Amends D-159** (the
+(rulings C1, I1, I2, M1, M2, M6, migration `20261217120000_m17c_refund_month_end`), `7b8da01`, and fix round 2
+(N1 to N4), `9aee84a`. **Amends D-159** (the
 CLI name, its reasons, how a refund is recorded and what it does to access). D-159's cancel rule and its list of valid
 reasons stand.
 
@@ -47,6 +48,14 @@ months twice, and ending access was welded to the refund.
     implies the refunded months stop.
   - **Fix round I1:** `now` and `month-end` are refused while a later prepaid period is paid and not refunded in
     full. The order is the prepaid payment first (dropped), then the period in progress (runbook).
+  - **Fix round 2, N1:** step 1 of that order is `--end-access period-end`. On a TERMS_CHANGE run that pays a prepaid
+    period back in full, `period-end` records the cancel (so a customer who objected by email, with no cancel in the
+    app, qualifies), and `now` and `month-end` are refused while a year is in progress, so the year in progress is
+    cut only by its own run, at the month its refund is counted from. `none` still records nothing.
+  - **Fix round 2, N2:** a prepaid period is paid back in full once its refunds reach `min(payment, invoice)`, so an
+    overpaid period refunded at the PREPAID_FULL default (the invoice amount) is dropped.
+  - **Fix round 2, N3:** a payment whose invoice has a second payment that also looks applied (no
+    `PAYMENT_UNAPPLIED` row) is refused; the operator resolves it by hand.
   - **Fix round M1, M2:** the dry run lists the add-on payments of the period as not included; a flag with no value,
     or another flag as its value, is refused.
 - **The daily Paystack check understands it.** A `reversed` Paystack transaction whose payments' refunds total their
@@ -57,7 +66,7 @@ months twice, and ending access was welded to the refund.
 - **The price notice** (owner answer P2, with C2): "The new price applies from your first renewal on or after {date}.
   For you, that's expected to be {renewal}. The app will always show your exact date." The app is right in every case;
   the email gives an expected date, not a promised one.
-- **Tests:** `test/billing-refund-cli.e2e-spec.ts` (29), `src/jobs/paystack-reconcile.test.ts`, `test/jobs.e2e-spec.ts`,
+- **Tests:** `test/billing-refund-cli.e2e-spec.ts` (32), `src/jobs/paystack-reconcile.test.ts`, `test/jobs.e2e-spec.ts`,
   `test/rls.e2e-spec.ts` (the cap at exactly the payment, and concurrent inserts).
 
 **Consequences.** One dispute gets one refund unless an operator overrides in writing. Refunds are by hand in
@@ -74,6 +83,12 @@ Paystack, as before (D-159 R2): the CLI records, it does not pay.
   and keep access; a custom goodwill amount under another reason does that.
 - **Fix round M3: the default nets out every earlier refund, goodwill ones included.** Cost: paying both needs a
   custom amount (runbook).
+- **Fix round 2, N4: the C1 guarantee covers the default amount only.** A smaller custom amount, under any reason, is
+  a goodwill refund and takes any mode (runbook). Cost: an operator can refund nearly all of the unused months and
+  keep access by typing a different amount; the owner should know.
+- **Fix round 2, N5 and N6: deferred.** N5: the "not included" list also shows add-on payments already refunded or
+  unapplied (a listing only; P5 stops a repeat). N6: an undo after `month-end` gives the standard 5 grace days at the
+  cut. Cost: a misleading line; up to 5 days of refunded time for a customer who undoes and does not renew.
 - **Fix round M5: a `reversed` payment refunded in full on record is matched whatever caused the reversal,** so a
   chargeback on a payment also refunded by hand reads as matched, within the 48-hour window. Cost: money out twice
   unnoticed by the check; the runbook sends the operator to the Paystack dashboard. **Owed to the owner:** one
