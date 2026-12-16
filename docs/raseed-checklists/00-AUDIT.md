@@ -139,7 +139,7 @@ Branch `m15-checklists-11-14` (not yet merged), record in `docs/M15-CLOSEOUT.md`
 
 ### Checklists 15 to 18 (M16, 2026-12-15)
 
-Branch `m16-checklists-15-18` (an open PR, not merged), record in `docs/M16-CLOSEOUT.md`, decisions D-133 to D-145.
+Branch `m16-checklists-15-18`, merged as PR #33 (`fe85c27`, not released), record in `docs/M16-CLOSEOUT.md`, decisions D-133 to D-147.
 - Each checklist is ticked item by item with an evidence pointer.
 - Lines a decision meets differently keep their wording and are ticked "Amended", with the D-entry under them:
   - the outbound timeouts and the payment fallback without a breaker (D-145);
@@ -156,7 +156,7 @@ Branch `m16-checklists-15-18` (an open PR, not merged), record in `docs/M16-CLOS
 | 15 Privacy, legal and compliance | 13 | 21 | counsel review of the drafted Terms, Privacy Policy and DPA; acceptance at signup (built, off until those texts are published, D-134); legal entity, ODPC, DPIA sign-off; backup and log retention; statutory timelines; subprocessor regions; disk encryption; access review; VAT and eTIMS (Q8); the production log sample |
 | 16 Observability and reliability | 26 | 7 | log drain; phone alerts; threshold tuning; database connections; the 99.5% target and the first error-budget review (`docs/SLO.md`); kill-the-DB in two halves |
 | 17 Backups and disaster recovery | 17 | 2 | backup owner and recovery codes; extraction on a restored real backup at the next drill |
-| 18 Testing and QA | 30 | 9 | the mobile project, visual regression and k6 (M17, D-142); coverage at 90% (report-only, D-142); the manual release QA (`docs/runbooks/release-qa.md`); the CI link and the release's Playwright report (at close-out) |
+| 18 Testing and QA | 31 | 8 | the mobile project, visual regression and k6 (M17, D-142); coverage at 90% (report-only, D-142); the manual release QA (`docs/runbooks/release-qa.md`); the release's Playwright report (at release) |
 
 **[owner] items in checklists 15 to 18** (each is marked **[owner]** on its line):
 - **15:**
