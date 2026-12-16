@@ -65,7 +65,8 @@ transaction's body has no effect outside it before it commits.
   payment webhook (its hand-made retry removed), `POST /billing/invoices/:id/pay`,
   `POST /platform/companies/:id/payments`, `POST /platform/companies/:id/setup-fee` and `PATCH /users/:id`.
 - **Not retried, by ruling:** every route whose company lock is taken inside the transaction the
-  `TenantTransactionInterceptor` holds, for example: project create and archive; user create and reactivation (the
+  `TenantTransactionInterceptor` holds, for example: project create and archive; the project extra-seats edit
+  (`PATCH /projects/:id` with `extraSeats`, `ProjectsService.update`, through `assertExtraSeatsFit`); user create and reactivation (the
   seat checks in `EntitlementsService`); company update; custom-field create; terms acceptance; and every
   `BillingService.locked()` caller (checkout, upgrade, plan change, extra seats, extra projects bought or set, cancel,
   undo, the export request). A retry there re-runs the handler, which is unsafe
