@@ -209,7 +209,9 @@ rewritten; the replay is the truth, and the next movement on that ledger rewrite
 event per company (counts by kind, the first 10 references or payment ids) and log lines `paystack mismatch
 company=… kind=…`. Kinds: `PAID_NOT_RECORDED` (Paystack took the money, no payment row: replay the webhook from the
 Paystack dashboard, `docs/runbooks/payment-outage.md`, or record it manually), `AMOUNT_MISMATCH`, `RECORDED_NOT_PAID`
-(a webhook payment Paystack does not list as paid: check the transaction in the dashboard before anything else),
+(a webhook payment Paystack does not list as paid: check the transaction in the dashboard before anything else; a
+`reversed` one whose refunds recorded with `billing:refund` total its full amount is matched and not reported, M17c C8,
+so a reported reversal means the refund is not recorded in full: record it, `docs/runbooks/refunds.md`),
 `UNAPPLIED` (a payment that did not apply, recorded in the last 48 h: refund or apply it by hand, then press Resolve on
 it in the platform console's company page, with a note saying what was done), and
 `UNKNOWN_REFERENCE` (`company=none`: a success in Raseed's `rsd_…` format that no attempt owns). Not findings (info
