@@ -6,6 +6,6 @@
   // migrate-pilot.ts is left out on purpose: it reads docs/source, which is never in an image.
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": ".", "outDir": "dist", "declaration": false, "sourceMap": false, "types": ["node"] },
-  "include": ["scripts/migrate-release.ts", "scripts/create-platform-admin.ts", "scripts/reset-platform-mfa.ts", "scripts/reset-tenant-mfa.ts", "scripts/tenant-correct-email.ts", "scripts/platform-admin.ts", "scripts/tenant-delete.ts", "scripts/privacy-user-export.ts", "scripts/privacy-anonymise-user.ts", "scripts/valuation-recompute.ts", "scripts/set-plan-price.ts", "scripts/load-pilot.ts", "scripts/pilot/**/*.ts", "prisma/seed.ts"],
+  "include": ["scripts/migrate-release.ts", "scripts/create-platform-admin.ts", "scripts/reset-platform-mfa.ts", "scripts/reset-tenant-mfa.ts", "scripts/tenant-correct-email.ts", "scripts/platform-admin.ts", "scripts/tenant-delete.ts", "scripts/privacy-user-export.ts", "scripts/privacy-anonymise-user.ts", "scripts/valuation-recompute.ts", "scripts/set-plan-price.ts", "scripts/load-pilot.ts", "scripts/pilot/**/*.ts", "prisma/seed.ts", "src/common/logging/request-id.middleware.ts"],
   "exclude": ["**/*.test.ts", "**/*.e2e-spec.ts"]
 }
