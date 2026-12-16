@@ -7,8 +7,9 @@ import { PlatformDirectoryService } from '../src/platform/platform-directory.ser
  * D-055: the fourth database role, raseed_platform. It reads companies, subscriptions,
  * invoices, payments and payment_attempts ACROSS tenants through explicit platform_directory
  * policies, reads plans, reads and appends to plan_prices (D-117), and reads and writes the platform-global payment_events and
- * platform_admins, and reads and appends to platform_audit_logs (M10 Task 5). It writes no tenant table and holds
- * nothing on any other table.
+ * platform_admins, and reads and appends to platform_audit_logs (M10 Task 5). M17c: it reads and appends to terms_versions
+ * (the legal:publish CLI, C3) and reads terms_email_sends across tenants (the Resend webhook's lookup, C4). It writes no
+ * tenant table and holds nothing on any other table.
  *
  * The role is opened here on its own URL rather than through PrismaService, whose field for it
  * may be named only in src/platform/platform-directory.service.ts (root .eslintrc.cjs).
@@ -153,6 +154,54 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
+    const TERMS_COLUMNS = `version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy"`;
+    const TERMS_TEXTS = `'s', 'م', 'b', 'ب', 'cli:ops'`;
+
+    it('M17c (C3): reads and inserts terms_versions (the legal:publish CLI), but never updates or deletes', async () => {
+      try {
+        await platform.$executeRawUnsafe(`INSERT INTO terms_versions (${TERMS_COLUMNS}) VALUES ('2031-06-01', now(), false, ${TERMS_TEXTS})`);
+        expect(await platform.$queryRaw<{ version: string }[]>`SELECT version FROM terms_versions`).toEqual([{ version: '2031-06-01' }]);
+        for (const sql of [`UPDATE terms_versions SET "isMaterial" = true`, `DELETE FROM terms_versions`]) {
+          const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
+          expect(refusal.code).toBe('42501');
+        }
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM terms_versions WHERE version = '2031-06-01'`);
+      }
+    });
+
+    it('M17c (C3): cannot back-date publishedAt, so a material version cannot skip its 30 days (trigger terms_versions_published_now)', async () => {
+      try {
+        // Back-dated 40 days with an effective date 10 days ahead: the server's publishedAt (now) makes it 10 days' notice.
+        const refusal = await pgRejection(
+          platform.$executeRawUnsafe(
+            `INSERT INTO terms_versions (${TERMS_COLUMNS}, "publishedAt") VALUES ('2031-07-01', now() + interval '10 days', true, ${TERMS_TEXTS}, now() - interval '40 days')`,
+          ),
+        );
+        expect(refusal.code).toBe('23514');
+        await platform.$executeRawUnsafe(
+          `INSERT INTO terms_versions (${TERMS_COLUMNS}, "publishedAt") VALUES ('2031-07-01', now() + interval '31 days', true, ${TERMS_TEXTS}, '2020-01-01T00:00:00Z')`,
+        );
+        const rows = await ctx.owner.$queryRaw<{ publishedAt: Date }[]>`SELECT "publishedAt" FROM terms_versions WHERE version = '2031-07-01'`;
+        expect(Math.abs(rows[0]!.publishedAt.getTime() - Date.now())).toBeLessThan(5_000);
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM terms_versions WHERE version = '2031-07-01'`);
+      }
+    });
+
+    it('M17c (C4): reads terms_email_sends across tenants, and cannot write it (42501)', async () => {
+      await platform.$queryRawUnsafe(`SELECT "companyId" FROM terms_email_sends LIMIT 1`);
+      for (const sql of [`UPDATE terms_email_sends SET "deliveryStatus" = 'x'`, `DELETE FROM terms_email_sends`]) {
+        const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
+        expect(refusal.code).toBe('42501');
+      }
+    });
+
+    it.each(['terms_acceptances', 'terms_banner_states', 'payment_refunds'])('M17c: holds nothing on %s (42501)', async (table) => {
+      const refusal = await pgRejection(platform.$queryRawUnsafe(`SELECT 1 FROM ${table} LIMIT 1`));
+      expect(refusal.code).toBe('42501');
+    });
+
     it('holds nothing on billing_notices (42501)', async () => {
       const refusal = await pgRejection(platform.$queryRawUnsafe(`SELECT 1 FROM billing_notices LIMIT 1`));
       expect(refusal.code).toBe('42501');
@@ -171,7 +220,7 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
-    it('holds no privilege outside its ten tables (catalog)', async () => {
+    it('holds no privilege outside its twelve tables (catalog)', async () => {
       const rows = await ctx.owner.$queryRaw<{ relname: string }[]>`
         SELECT c.relname::text AS relname
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -183,7 +232,7 @@ describe('raseed_platform (D-055)', () => {
             OR has_table_privilege('raseed_platform', c.oid, 'TRUNCATE'))
         ORDER BY 1`;
       expect(rows.map((r) => r.relname)).toEqual(
-        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plan_prices', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions'],
+        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plan_prices', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions', 'terms_email_sends', 'terms_versions'],
       );
     });
 

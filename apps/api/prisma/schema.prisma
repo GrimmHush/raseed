@@ -163,6 +163,10 @@ model Company {
   paymentAttempts         PaymentAttempt[]
   billingNotices          BillingNotice[]
   paymentAttemptOutcomes  PaymentAttemptOutcome[]
+  termsAcceptances        TermsAcceptance[]
+  termsBannerStates       TermsBannerState[]
+  termsEmailSends         TermsEmailSend[]
+  paymentRefunds          PaymentRefund[]
 
   // The platform console's keyset page (D-129), in its exact order (M16 Task 1).
   @@index([createdAt(sort: Desc), id])
@@ -290,56 +294,56 @@ model Project {
 }
 
 model User {
-  id                 String    @id @default(uuid()) @db.Uuid
-  companyId          String    @db.Uuid
+  id                    String    @id @default(uuid()) @db.Uuid
+  companyId             String    @db.Uuid
   /// Nullable for exactly one state: the founder, between signup and the company's first
   /// project. D-015 makes a home project mandatory for EVERY role, company-wide ones
   /// included, and the API refuses to clear it on update. D-014 explains why a composite
   /// reference cannot null itself when its project is deleted.
-  homeProjectId      String?   @db.Uuid
-  role               Role
-  name               String    @db.VarChar(120)
+  homeProjectId         String?   @db.Uuid
+  role                  Role
+  name                  String    @db.VarChar(120)
   /// Globally unique, not per-company: the login form asks for one identifier
   /// with no company selector, so it must resolve to exactly one account.
-  email              String?   @unique @db.VarChar(254)
-  phone              String?   @unique @db.VarChar(20)
-  passwordHash       String
-  locale             String    @default("ar") @db.VarChar(5)
+  email                 String?   @unique @db.VarChar(254)
+  phone                 String?   @unique @db.VarChar(20)
+  passwordHash          String
+  locale                String    @default("ar") @db.VarChar(5)
   /// Deactivating frees the seat but keeps the rows (HANDOVER section 5).
-  active             Boolean   @default(true)
+  active                Boolean   @default(true)
   /// Incremented on every login; old tokens then fail with SESSION_REPLACED.
-  sessionVersion     Int       @default(0)
-  activeDeviceId     String?   @db.VarChar(200)
+  sessionVersion        Int       @default(0)
+  activeDeviceId        String?   @db.VarChar(200)
   /// M8 Task 9: set by a temporary password (creation or a MANAGEMENT reset), cleared by the
   /// user's own change. While true, TenantSessionCheck refuses every route not marked
   /// @AllowWhenPasswordChangeRequired() with 403 PASSWORD_CHANGE_REQUIRED.
-  mustChangePassword Boolean   @default(false)
-  lastLoginAt        DateTime?
+  mustChangePassword    Boolean   @default(false)
+  lastLoginAt           DateTime?
   /// M14 (O2, O6, D-109): the last successful sign-in's device id, its coarse "Browser · OS" label (from the
   /// user agent, never the raw header) and IP, written in the same update as lastLoginAt. Kept apart from
   /// activeDeviceId, which logout clears and no response exposes. Returned to MANAGEMENT only.
-  lastLoginDeviceId  String?   @db.VarChar(200)
-  lastLoginDevice    String?   @db.VarChar(200)
-  lastLoginIp        String?   @db.VarChar(64)
+  lastLoginDeviceId     String?   @db.VarChar(200)
+  lastLoginDevice       String?   @db.VarChar(200)
+  lastLoginIp           String?   @db.VarChar(64)
   /// M11 Task 4 (gap 9, Rulings M11-a, M11-d): when this address was proven, by a verification link or by
   /// the M11 backfill (every user that had an email then). Null: never proven. Only the signup owner's
   /// verification changes anything (it restores the 7-day trial); for anyone else it is a fact, not a gate.
-  emailVerifiedAt    DateTime? @db.Timestamptz
+  emailVerifiedAt       DateTime? @db.Timestamptz
   /// M14 (O1, D-110): the user has a confirmed authenticator, so the password step answers 401 MFA_REQUIRED
   /// instead of a session. Kept on users because login runs as raseed_auth, which may not read user_mfa (the
   /// secret's table). Set and cleared in the same transaction as the user_mfa row it mirrors.
-  mfaEnabled         Boolean   @default(false)
+  mfaEnabled            Boolean   @default(false)
   /// M16 (O2, Ruling M16-g): the Terms of Service and Privacy Policy versions the signup owner accepted, and when
   /// (the company's createdAt). Written by signup only while LEGAL_VERSIONS (packages/shared/src/legal.ts) is set;
   /// NULL for every other user: users a manager creates are covered by the company's acceptance, and companies
   /// created before the switch have no record.
-  termsVersion       String?   @db.VarChar(40)
-  termsAcceptedAt    DateTime? @db.Timestamptz(3)
-  privacyVersion     String?   @db.VarChar(40)
+  termsVersion          String?   @db.VarChar(40)
+  termsAcceptedAt       DateTime? @db.Timestamptz(3)
+  privacyVersion        String?   @db.VarChar(40)
   /// M17 (M17-l, D-147): the capacity in which this manager accepted a terms change. NULL until they do.
-  termsAcceptedCapacity String? @db.VarChar(80)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  termsAcceptedCapacity String?   @db.VarChar(80)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   homeProject             Project?                 @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
@@ -359,6 +363,9 @@ model User {
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
   mfa                     UserMfa?
+  termsAcceptances        TermsAcceptance[]
+  termsBannerStates       TermsBannerState[]
+  termsEmailSends         TermsEmailSend[]
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -1012,12 +1019,15 @@ model Payment {
   platformAdminId String?       @db.Uuid
   note            String?       @db.VarChar(500)
 
-  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  invoice       Invoice        @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: NoAction)
-  recordedBy    User?          @relation("PaymentRecordedBy", fields: [companyId, recordedById], references: [companyId, id], onDelete: NoAction)
-  platformAdmin PlatformAdmin? @relation(fields: [platformAdminId], references: [id], onDelete: NoAction)
+  company       Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice       Invoice         @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: NoAction)
+  recordedBy    User?           @relation("PaymentRecordedBy", fields: [companyId, recordedById], references: [companyId, id], onDelete: NoAction)
+  platformAdmin PlatformAdmin?  @relation(fields: [platformAdminId], references: [id], onDelete: NoAction)
+  refunds       PaymentRefund[]
 
   @@unique([companyId, provider, providerEventId])
+  /// M17c (C8): the composite key a refund names (D-014).
+  @@unique([companyId, id])
   @@index([companyId, invoiceId])
   @@map("payments")
 }
@@ -1080,8 +1090,9 @@ model BillingNotice {
   sentAt      DateTime? @db.Timestamptz(3)
   recipients  Int?
 
-  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  planPrice PlanPrice? @relation(fields: [planPriceId], references: [id])
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  planPrice       PlanPrice?       @relation(fields: [planPriceId], references: [id])
+  termsEmailSends TermsEmailSend[]
 
   @@unique([companyId, kind, key])
   @@map("billing_notices")
@@ -1232,4 +1243,127 @@ model PlatformAuditLog {
   // "platform_audit_logs_company_id_unapplied_resolved_idx" ("company_id") WHERE action = 'PAYMENT_UNAPPLIED_RESOLVED',
   // the resolve-marker lookup (PlatformDirectoryService.listUnappliedResolutions).
   @@map("platform_audit_logs")
+}
+
+/// M17c (T2, C3): a published Terms of Service version. Platform-global like `plan_prices` (no RLS). Append-only by
+/// grant: raseed_app reads it (signup, the public routes, the terms flow), raseed_platform reads and inserts (the
+/// `legal:publish` CLI), nobody updates or deletes but the owner. `publishedAt` is stamped by the server for every role
+/// but the owner (trigger `terms_versions_published_now`), so the 30-day rule cannot be back-dated. CHECKs: the version
+/// pattern (`TERMS_VERSION_PATTERN`), effectiveAt >= publishedAt, and a material one 30 days after. Bodies are Markdown.
+model TermsVersion {
+  version     String   @id @db.VarChar(40)
+  publishedAt DateTime @default(now()) @db.Timestamptz(3)
+  effectiveAt DateTime @db.Timestamptz(3)
+  isMaterial  Boolean
+  summaryEn   String
+  summaryAr   String
+  bodyEn      String
+  bodyAr      String
+  /// 'cli:<operator>'.
+  createdBy   String   @db.VarChar(100)
+
+  acceptances  TermsAcceptance[]
+  bannerStates TermsBannerState[]
+  emailSends   TermsEmailSend[]
+
+  @@map("terms_versions")
+}
+
+/// M17c (T1, T6, C5): one user's acceptance of one version, kept. method: SIGNUP (the clickwrap checkbox) |
+/// CONTINUED_USE (the first authenticated request after `effectiveAt`) (CHECK). At most one row per (user, version).
+/// The IP is the legal record (personal data); de-identification clears it and keeps the row. raseed_app: SELECT,
+/// INSERT, UPDATE ("ip") only. raseed_auth: INSERT only (signup's transaction, no tenant yet; policy auth_bootstrap).
+model TermsAcceptance {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @db.Uuid
+  userId     String   @db.Uuid
+  version    String   @db.VarChar(40)
+  method     String   @db.VarChar(20)
+  acceptedAt DateTime @default(now()) @db.Timestamptz(3)
+  ip         String?  @db.VarChar(64)
+
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [companyId, userId], references: [companyId, id], onDelete: NoAction)
+  termsVersion TermsVersion @relation(fields: [version], references: [version])
+
+  @@unique([userId, version])
+  @@index([companyId, userId])
+  @@map("terms_acceptances")
+}
+
+/// M17c (T3, C6): a manager's terms banner for one version: the first and last impression, how many, and the
+/// dismissal (kept per user and version, so it survives devices). raseed_app: SELECT, INSERT, UPDATE of
+/// lastSeenAt, seenCount and dismissedAt.
+model TermsBannerState {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @db.Uuid
+  userId      String    @db.Uuid
+  version     String    @db.VarChar(40)
+  firstSeenAt DateTime  @default(now()) @db.Timestamptz(3)
+  lastSeenAt  DateTime  @default(now()) @db.Timestamptz(3)
+  seenCount   Int       @default(1)
+  dismissedAt DateTime? @db.Timestamptz(3)
+
+  company      Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [companyId, userId], references: [companyId, id], onDelete: NoAction)
+  termsVersion TermsVersion @relation(fields: [version], references: [version])
+
+  @@unique([userId, version])
+  @@index([companyId, userId])
+  @@map("terms_banner_states")
+}
+
+/// M17c (T3, C4): one terms-change email to one manager. `noticeId` is the company's TERMS_CHANGE `billing_notices`
+/// row. sendStatus: PENDING | SENT | FAILED (CHECK); `providerMessageId` is the email provider's id, which the Resend
+/// webhook (`POST /webhooks/resend`) looks up to set deliveryStatus and deliveryAt. At most one row per (user,
+/// version). raseed_app: SELECT, INSERT, UPDATE of the four send/delivery columns. raseed_platform: SELECT (policy
+/// platform_directory), the webhook's cross-tenant lookup by message id.
+model TermsEmailSend {
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @db.Uuid
+  noticeId          String?   @db.Uuid
+  userId            String    @db.Uuid
+  version           String    @db.VarChar(40)
+  locale            String    @db.VarChar(5)
+  providerMessageId String?   @unique @db.VarChar(100)
+  sendStatus        String    @default("PENDING") @db.VarChar(10)
+  deliveryStatus    String?   @db.VarChar(40)
+  deliveryAt        DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  notice       BillingNotice? @relation(fields: [noticeId], references: [id], onDelete: NoAction)
+  user         User           @relation(fields: [companyId, userId], references: [companyId, id], onDelete: NoAction)
+  termsVersion TermsVersion   @relation(fields: [version], references: [version])
+
+  @@unique([userId, version])
+  @@index([companyId, userId])
+  @@index([noticeId])
+  @@map("terms_email_sends")
+}
+
+/// M17c (P5, P9, C8): one refund of one payment. Insert-only (grants SELECT, INSERT). A trigger
+/// (`payment_refunds_within_payment`) refuses a row that would take the payment's refunds past its `amountKes`.
+/// reason: TERMS_CHANGE | FORGOT_TO_CANCEL | WRONG_PLAN | NOT_AS_PROMISED; endAccess: NOW | PERIOD_END | NONE (CHECKs).
+/// `note` is the operator's reason for a custom amount; `overrideNote` the reason a second refund on one payment went
+/// ahead. `recordedBy` is the operator's label ('cli:<operator>').
+model PaymentRefund {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @db.Uuid
+  paymentId    String   @db.Uuid
+  /// Whole KES, more than 0.
+  amountKes    Int
+  reason       String   @db.VarChar(30)
+  note         String?  @db.VarChar(500)
+  overrideNote String?  @db.VarChar(500)
+  endAccess    String   @db.VarChar(12)
+  providerRef  String?  @db.VarChar(100)
+  at           DateTime @default(now()) @db.Timestamptz(3)
+  recordedBy   String   @db.VarChar(100)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [companyId, paymentId], references: [companyId, id], onDelete: NoAction)
+
+  @@index([companyId, paymentId])
+  @@map("payment_refunds")
 }
