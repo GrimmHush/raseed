@@ -16,6 +16,8 @@ undo (D-121). Check which first.
 - anything built on the import would go negative, or any imported row was edited since.
 
 Outside those limits, void the wrong movements one by one, or enter the correcting movements by hand.
+Never edit ledger rows as `raseed_owner`: the column grants bind `raseed_app` only, and the owner owns the tables, so only
+the trigger `movements_value_rules` stops it (`docs/runbooks/replay-failure.md` step 4).
 **Undoing an undo:** a reversed job does not block importing the same file again (D-121), so upload the same file again.
 
 ## B. Movements voided by mistake (re-enter them)

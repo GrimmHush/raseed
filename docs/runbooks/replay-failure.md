@@ -15,10 +15,12 @@ the whole request back, so the ledger never holds a half-valued state.
 3. **A disputed `INSUFFICIENT_STOCK`.** The save is checked against the balance at the movement's own date
    (back-dated entries are checked at that date). Open the item card for the item, check the ledger around
    the date. If the ledger is right, explain it to the user; if not, find the movement that is wrong.
-4. **A bad entry is fixed by a void, never an UPDATE.** The ledger is append-only: `raseed_app` may UPDATE only a few
-   `movements` columns (`voided`, `unitPrice` and the valuation columns, by column grant), and the trigger
-   `movements_value_rules` refuses an un-void for every role (D-120; `test/append-only.e2e-spec.ts`). Void the wrong movement from the app (by a role allowed to void) and record the correct one; the replay then reprices.
-   Do not edit rows as `raseed_owner`. Many voids by mistake: `docs/runbooks/mass-void.md`.
+4. **A bad entry is fixed by a void, never an UPDATE.** The ledger is append-only: `raseed_app` may UPDATE only six
+   `movements` columns, by column grant: `unitCost`, `totalValue`, `unitPrice`, `pricePending`, `voided` and
+   `sourceUnitCost`. The trigger `movements_value_rules` refuses an un-void for every role (D-120;
+   `test/append-only.e2e-spec.ts`). Void the wrong movement from the app (by a role allowed to void) and record the correct one; the replay then reprices.
+   The column grants bind `raseed_app` only. `raseed_owner` owns the tables and is not stopped by them; only the
+   trigger `movements_value_rules` still binds it. So do not edit rows as `raseed_owner` either. Many voids by mistake: `docs/runbooks/mass-void.md`.
 5. **Valuation state looks stale** (after a bulk SQL insert, a restore merge, or a hand-edited `item_balances`;
    the app does none of these): recompute it with the CLI, dry run first. It replays each ledger with the app's own
    `ValuationService` and compares the result with the stored `item_balances` row:
