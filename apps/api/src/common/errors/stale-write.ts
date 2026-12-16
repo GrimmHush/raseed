@@ -7,7 +7,8 @@ import { DomainException } from './domain.exception';
  * `updateMany({ where: { id, ...expectVersion(version) }, data: { ..., ...BUMP_VERSION } })`: the database decides,
  * under the row lock the UPDATE takes, whether the row still has it. A count of 0 is answered with `staleWrite(row)`.
  * A save without one (an older client, A2) is written as before and still bumps the version, so a newer client's copy
- * goes stale. Only these saves bump it: no trigger, and billing and the platform never touch it.
+ * goes stale. Only these saves bump it: no trigger, and billing and the platform never touch it. The per-project item
+ * minimum does not use BUMP_VERSION: its versions come from a sequence (M17-m, item-settings.service.ts).
  */
 export const BUMP_VERSION = { version: { increment: 1 } } as const;
 

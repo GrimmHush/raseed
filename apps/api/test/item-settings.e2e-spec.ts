@@ -178,47 +178,52 @@ describe('item settings (per-project minimum quantities)', () => {
       const loaded = (await get(path(), sm).expect(200)).body.find((r: { projectId: string }) => r.projectId === projectA);
       expect(loaded.version).toBe(0);
       const first = await put(path(), { projectId: projectA, minQty: '5', version: loaded.version }, sm).expect(200);
-      expect(first.body).toEqual({ projectId: projectA, itemId, minQty: '5', version: 1 });
+      // M17-m: versions come from a global sequence, so they jump in steps; only "above the last one" is fixed.
+      const v1 = first.body.version as number;
+      expect(v1).toBeGreaterThan(0);
+      expect(first.body).toEqual({ projectId: projectA, itemId, minQty: '5', version: v1 });
 
       // The second save also changes the value, so only the version condition can refuse it.
       const second = await put(path(), { projectId: projectA, minQty: '9', version: loaded.version }, sm).expect(409);
       expect(second.body).toMatchObject({
         code: ERROR_CODES.STALE_WRITE,
-        details: { current: { projectId: projectA, itemId, minQty: '5', version: 1 } },
+        details: { current: { projectId: projectA, itemId, minQty: '5', version: v1 } },
       });
-      expect(await stored()).toMatchObject({ version: 1 });
+      expect(await stored()).toMatchObject({ version: v1 });
       expect((await stored())!.minQty!.toString()).toBe('5');
       expect(await audits()).toBe(1);
 
       // From the current version it saves, and the version moves on.
-      const third = await put(path(), { projectId: projectA, minQty: '9', version: 1 }, sm).expect(200);
-      expect(third.body).toEqual({ projectId: projectA, itemId, minQty: '9', version: 2 });
+      const third = await put(path(), { projectId: projectA, minQty: '9', version: v1 }, sm).expect(200);
+      expect(third.body).toMatchObject({ projectId: projectA, itemId, minQty: '9' });
+      expect(third.body.version).toBeGreaterThan(v1);
     });
 
     it('a stale update of an existing override is refused at the write itself', async () => {
-      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
-      await put(path(), { projectId: projectA, minQty: '6', version: 1 }, sm).expect(200);
-      const res = await put(path(), { projectId: projectA, minQty: '7', version: 1 }, sm).expect(409);
-      expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { minQty: '6', version: 2 } } });
+      const v1 = (await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200)).body.version as number;
+      const v2 = (await put(path(), { projectId: projectA, minQty: '6', version: v1 }, sm).expect(200)).body.version as number;
+      expect(v2).toBeGreaterThan(v1);
+      const res = await put(path(), { projectId: projectA, minQty: '7', version: v1 }, sm).expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { minQty: '6', version: v2 } } });
       expect((await stored())!.minQty!.toString()).toBe('6');
     });
 
     it('a clear from an outdated copy is refused and the override stays', async () => {
-      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
-      await put(path(), { projectId: projectA, minQty: '6', version: 1 }, sm).expect(200);
-      const res = await put(path(), { projectId: projectA, minQty: null, version: 1 }, sm).expect(409);
-      expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { minQty: '6', version: 2 } } });
+      const v1 = (await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200)).body.version as number;
+      const v2 = (await put(path(), { projectId: projectA, minQty: '6', version: v1 }, sm).expect(200)).body.version as number;
+      const res = await put(path(), { projectId: projectA, minQty: null, version: v1 }, sm).expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { minQty: '6', version: v2 } } });
       expect(await stored()).not.toBeNull();
       // From the current version the clear goes through; the absent override reads as version 0 again.
-      const cleared = await put(path(), { projectId: projectA, minQty: null, version: 2 }, sm).expect(200);
+      const cleared = await put(path(), { projectId: projectA, minQty: null, version: v2 }, sm).expect(200);
       expect(cleared.body).toEqual({ projectId: projectA, itemId, minQty: null, version: 0 });
       expect(await stored()).toBeNull();
     });
 
     it('a save that expects an override someone else has cleared is refused with the absent row', async () => {
-      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
-      await put(path(), { projectId: projectA, minQty: null, version: 1 }, sm).expect(200);
-      const res = await put(path(), { projectId: projectA, minQty: '8', version: 1 }, sm).expect(409);
+      const v1 = (await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200)).body.version as number;
+      await put(path(), { projectId: projectA, minQty: null, version: v1 }, sm).expect(200);
+      const res = await put(path(), { projectId: projectA, minQty: '8', version: v1 }, sm).expect(409);
       expect(res.body).toMatchObject({
         code: ERROR_CODES.STALE_WRITE,
         details: { current: { projectId: projectA, itemId, minQty: null, version: 0 } },
@@ -226,16 +231,46 @@ describe('item settings (per-project minimum quantities)', () => {
       expect(await stored()).toBeNull();
     });
 
+    it('A-B-A: an override set, cleared and set again does not take back a version a stale copy still holds (M17-m)', async () => {
+      // Tab 1 loads the override at v1. Tab 2 clears it and sets it again: the re-created row must not be v1 again,
+      // or tab 1's save from its outdated copy would be written over tab 2's.
+      const v1 = (await put(path(), { projectId: projectA, minQty: '5', version: 0 }, sm).expect(200)).body.version as number;
+      await put(path(), { projectId: projectA, minQty: null, version: v1 }, sm).expect(200);
+      const again = await put(path(), { projectId: projectA, minQty: '6', version: 0 }, sm).expect(200);
+      expect(again.body.version).toBeGreaterThan(v1);
+
+      const stale = await put(path(), { projectId: projectA, minQty: '9', version: v1 }, sm).expect(409);
+      expect(stale.body).toMatchObject({
+        code: ERROR_CODES.STALE_WRITE,
+        details: { current: { projectId: projectA, itemId, minQty: '6', version: again.body.version } },
+      });
+      expect((await stored())!.minQty!.toString()).toBe('6');
+    });
+
+    it('an update never moves a version backwards, even past the sequence (pre-M17 data, a restore) (M17-m)', async () => {
+      // A row whose version is above anything the sequence has handed out, as after a restore that left it behind.
+      const seq = await ctx.owner.$queryRaw<{ last: bigint }[]>`
+        SELECT last_value AS last FROM project_item_settings_version_seq`;
+      const high = Number(seq[0]!.last) + 1000;
+      await ctx.owner.projectItemSetting.create({ data: { companyId, projectId: projectA, itemId, minQty: '3', version: high } });
+
+      const res = await put(path(), { projectId: projectA, minQty: '4', version: high }, sm).expect(200);
+      expect(res.body.version).toBeGreaterThan(high);
+      // And a save still carrying the old version is refused.
+      await put(path(), { projectId: projectA, minQty: '5', version: high }, sm).expect(409);
+    });
+
     it('a save without version still succeeds (old client) and bumps the version', async () => {
       const created = await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
-      expect(created.body.version).toBe(1);
+      expect(created.body.version).toBeGreaterThan(0);
       const updated = await put(path(), { projectId: projectA, minQty: '6' }, sm).expect(200);
-      expect(updated.body).toEqual({ projectId: projectA, itemId, minQty: '6', version: 2 });
-      expect(await stored()).toMatchObject({ version: 2 });
+      expect(updated.body).toMatchObject({ projectId: projectA, itemId, minQty: '6' });
+      expect(updated.body.version).toBeGreaterThan(created.body.version);
+      expect(await stored()).toMatchObject({ version: updated.body.version });
     });
 
     it('an old client (no version) whose override is cleared meanwhile sets it again, last-write-wins, not a 409', async () => {
-      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
+      const v1 = (await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200)).body.version as number;
       // Another writer's clear is held uncommitted: the PUT still reads the override, then its UPDATE waits on the row
       // and finds nothing once the clear commits.
       let deleted!: () => void;
@@ -256,7 +291,8 @@ describe('item settings (per-project minimum quantities)', () => {
 
       const res = await pending;
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ projectId: projectA, itemId, minQty: '6', version: 1 });
+      expect(res.body).toMatchObject({ projectId: projectA, itemId, minQty: '6' });
+      expect(res.body.version).toBeGreaterThan(v1);
       expect((await stored())!.minQty!.toString()).toBe('6');
     });
 

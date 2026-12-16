@@ -3,10 +3,9 @@ import { Prisma } from '@prisma/client';
 import { roundQty, type UpsertItemMinInput } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
-import { BUMP_VERSION, expectVersion, staleWrite } from '../common/errors/stale-write';
+import { expectVersion, staleWrite } from '../common/errors/stale-write';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
-import { tenantCreate } from '../tenancy/tenant-create';
 
 /**
  * THE single definition of a project's effective minimum for an item (HANDOVER 7.1): the per-project
@@ -24,6 +23,14 @@ import { tenantCreate } from '../tenancy/tenant-create';
  * `effectiveMinQty` below is the single-pair form and uses the same fragment.
  */
 export const EFFECTIVE_MIN_QTY_SQL = Prisma.sql`COALESCE(pis."minQty", i."minQty")`;
+
+/**
+ * M17-m (audit 11b): the version an insert or update writes comes from one global sequence, so an override that is
+ * cleared (row deleted, version 0) and set again never takes back a version an outdated copy still holds (A-B-A).
+ * An update writes the larger of the next value and `version + 1`, so a row's version never goes backwards even if
+ * the sequence lags behind it (pre-M17 rows, a restore). Versions jump by other edits, other tenants' too (M17-s).
+ */
+const NEXT_VERSION = Prisma.sql`nextval('project_item_settings_version_seq')`;
 
 @Injectable()
 export class ItemSettingsService {
@@ -55,11 +62,12 @@ export class ItemSettingsService {
    * Sets, or with `minQty: null` clears, the override. Idempotent; audited either way.
    *
    * O8 (D-128): with a `version`, the save is written only while the override still has it, and is refused 409
-   * STALE_WRITE { current } otherwise. An absent override is version 0; the insert writes 1, each update bumps it, and
-   * a clear deletes the row (version 0 again). Without one (an older client) it is last-write-wins, as before. An
-   * insert that meets an override another request inserted meanwhile is refused the same way, with or without a
-   * version: ON CONFLICT DO NOTHING (createMany skipDuplicates) waits for that insert and then skips, where catching
-   * the unique violation would leave the request transaction aborted and the 409's row unreadable.
+   * STALE_WRITE { current } otherwise. An absent override is version 0; the insert and each update write a version
+   * above any the override has had (NEXT_VERSION, M17-m), and a clear deletes the row (version 0 again). Without one
+   * (an older client) it is last-write-wins, as before. An insert that meets an override another request inserted
+   * meanwhile is refused the same way, with or without a version: ON CONFLICT DO NOTHING waits for that insert and
+   * then skips, where catching the unique violation would leave the request transaction aborted and the 409's row
+   * unreadable.
    */
   async set(input: UpsertItemMinInput) {
     const { projectId, itemId, version: expected } = input;
@@ -86,16 +94,21 @@ export class ItemSettingsService {
       after = roundQty(input.minQty).toString();
       let count = 0;
       if (existing) {
-        ({ count } = await this.prisma.db.projectItemSetting.updateMany({ where, data: { minQty: after, ...BUMP_VERSION } }));
+        // Raw SQL for the sequence; each statement starts with its verb (the lock-wait tests match on it).
+        const sameVersion = expected === undefined ? Prisma.empty : Prisma.sql`AND "version" = ${expected}`;
+        count = await this.prisma.db.$executeRaw`UPDATE "project_item_settings"
+          SET "minQty" = ${after}::decimal, "version" = GREATEST(${NEXT_VERSION}, "version" + 1)
+          WHERE "projectId" = ${projectId}::uuid AND "itemId" = ${itemId}::uuid ${sameVersion}`;
       }
       // Inserted when there was no override, or (an older client, A2: no version) when the one read was cleared
       // meanwhile, so the update found nothing: last-write-wins sets it again rather than answering a 409.
       const insert = existing ? count === 0 && expected === undefined : expected === undefined || expected === 0;
       if (insert) {
-        ({ count } = await this.prisma.db.projectItemSetting.createMany({
-          data: [tenantCreate<Prisma.ProjectItemSettingCreateManyInput>({ projectId, itemId, minQty: after, version: 1 })],
-          skipDuplicates: true,
-        }));
+        // Raw SQL bypasses the tenancy extension, so companyId is written here; RLS still checks it.
+        const { companyId } = currentTenant();
+        count = await this.prisma.db.$executeRaw`INSERT INTO "project_item_settings" ("companyId", "projectId", "itemId", "minQty", "version")
+          VALUES (${companyId}::uuid, ${projectId}::uuid, ${itemId}::uuid, ${after}::decimal, ${NEXT_VERSION})
+          ON CONFLICT DO NOTHING`;
       }
       if (count === 0) throw staleWrite(await this.current(projectId, itemId));
     }
