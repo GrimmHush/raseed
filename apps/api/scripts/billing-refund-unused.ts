@@ -28,7 +28,7 @@ import { logToStderr } from './privacy-user-export';
  *   pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason>                                   dry run
  *   pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason> --execute --expect-kes <n> [--paystack-ref <ref>]
  *   (in the image: node dist/scripts/billing-refund-unused.js ...)
- *   <reason>: TERMS_OBJECTION | FORGOT_TO_CANCEL | WRONG_PLAN | NOT_AS_PROMISED (the last two: the same computation, the
+ *   <reason>: TERMS_OBJECTION | FORGOT_TO_CANCEL | WRONG_PLAN | NOT_AS_PROMISED (WRONG_PLAN and NOT_AS_PROMISED: the
  *   amount a suggestion the owner decides on; fix round 1, M5)
  *
  * The dry run prints the company's name, each period's payment (method, provider, reference: where to refund it), the
@@ -46,9 +46,16 @@ import { logToStderr } from './privacy-user-export';
  * SUBSCRIPTION_REFUND_RECORDED rows written after them. The periods left must run end to end from one in progress now
  * to the subscription's `periodEndsAt`; otherwise the record does not match and the case is handled by hand.
  *
+ * Which periods are refunded (final review, I1):
+ * - PREPAID_ONLY: for FORGOT_TO_CANCEL and WRONG_PLAN, when a paid period that has not started exists (a prepaid
+ *   renewal), only those periods are refunded, in full. The dispute is about the renewal: the period in progress keeps
+ *   its paid time, and the cutoff is its end.
+ * - UNUSED_MONTHS: otherwise (and always for TERMS_OBJECTION and NOT_AS_PROMISED), every period not yet ended: the
+ *   unused whole months of the period in progress and any prepaid periods in full. The cutoff is the end of the last
+ *   started month of the period in progress.
  * Per period (R3): months count from its start in calendar months, a month is used once it has started, and the refund
  * is `floor(invoice.amountKes x unusedMonths / monthsInPeriod)` of the PAID SUBSCRIPTION invoice its row names. A prepaid
- * period not yet started refunds in full. The cutoff is the end of the last started month of the period in progress.
+ * period not yet started refunds in full.
  *
  * Refused, with nothing written: the company or its subscription is unknown; it is not ACTIVE (no paid period in
  * progress: a trial, grace, read-only or cancelled company); `TERMS_OBJECTION` when the period in progress is MONTHLY (O1:
@@ -110,12 +117,19 @@ export interface RefundPeriodLine {
   payments: PaymentLine[];
 }
 
+/** Which periods are refunded (final review, I1); see the header. */
+export type RefundRule = 'PREPAID_ONLY' | 'UNUSED_MONTHS';
+
 export interface RefundResult {
   companyId: string;
   companyName: string;
   subscriptionId: string;
   reason: RefundReason;
-  /** The end of the last started month of the period in progress: the new `periodEndsAt` and `cancelsAt`. */
+  rule: RefundRule;
+  /**
+   * The new `periodEndsAt` and `cancelsAt`: under UNUSED_MONTHS the end of the last started month of the period in
+   * progress; under PREPAID_ONLY the end of the period in progress.
+   */
   cutoff: Date;
   /** The periods with unused months, in order. */
   periods: RefundPeriodLine[];
@@ -202,11 +216,16 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       if (periods[i]!.start.getTime() !== periods[i - 1]!.end.getTime()) throw new Error(`refusing: ${BY_HAND}`);
     }
     if (periods[periods.length - 1]!.end.getTime() !== sub.periodEndsAt.getTime()) throw new Error(`refusing: ${BY_HAND}`);
-    // O1 (fix round 1, M1): the interval of the period in progress decides.
+    // O1 (fix round 1, M1): the interval of the period in progress decides. It is also the interval of the period that is
+    // left: a dropped prepaid period may have changed it, and the interval prices upgrades and extra seats for the rest of
+    // the period in progress.
     const interval = first.interval ?? sub.interval;
     if (args.reason === 'TERMS_OBJECTION' && interval === 'MONTHLY') {
       throw new Error('refusing: TERMS_OBJECTION on a MONTHLY plan is not refunded (O1); the plan ends at the end of the paid month when the customer cancels');
     }
+
+    // Every period after the first starts at the end of the one before, so after the first: none has started.
+    const rule: RefundRule = (args.reason === 'FORGOT_TO_CANCEL' || args.reason === 'WRONG_PLAN') && periods.length > 1 ? 'PREPAID_ONLY' : 'UNUSED_MONTHS';
 
     const lines: RefundPeriodLine[] = [];
     let cutoff: Date | null = null;
@@ -218,6 +237,10 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       const months = unusedWholeMonths(p.start, p.end, now);
       const monthsInPeriod = unusedWholeMonths(p.start, p.paidEnd, now).total;
       if (p === first) {
+        if (rule === 'PREPAID_ONLY') {
+          cutoff = p.end; // the period in progress keeps its paid time
+          continue;
+        }
         const end = addCalendarMonths(p.start, months.used);
         cutoff = end.getTime() < p.end.getTime() ? end : p.end;
       }
@@ -263,6 +286,7 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       companyName,
       subscriptionId: sub.id,
       reason: args.reason,
+      rule,
       cutoff,
       periods: lines,
       unusedMonths,
@@ -278,9 +302,6 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
         `refusing: --expect-kes ${args.expectKes} does not match the computed refund KES ${refundKes}; nothing was changed. Run the dry run again (a month may have started) and settle the difference by hand (docs/runbooks/refunds.md).`,
       );
     }
-    // The interval of the period that is left: a dropped prepaid period may have changed it, and the interval prices
-    // upgrades and extra seats for the rest of the period in progress.
-
     const { count } = await db.subscription.updateMany({
       where: { id: sub.id, periodEndsAt: sub.periodEndsAt },
       data: { periodEndsAt: cutoff, cancelsAt: cutoff, cancelledAt: sub.cancelledAt ?? now, periodStartsAt: first.start, earlierPeriodStarts: [], interval },
@@ -319,6 +340,7 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       after: {
         reason: args.reason,
         via: 'cli',
+        rule,
         ...(args.paystackRef !== undefined ? { paystackRef: args.paystackRef } : {}),
         cutoff: cutoff.toISOString(),
         interval,
@@ -349,11 +371,14 @@ export function formatRefund(r: RefundResult): string {
   const paid = (p: PaymentLine) => `${p.method} ${p.provider ?? 'no provider'} ${p.providerRef ?? 'no reference'} (KES ${p.amountKes})`;
   return [
     `Company ${r.companyName} (${r.companyId}), reason ${r.reason}:`,
+    r.rule === 'PREPAID_ONLY'
+      ? 'Rule: prepaid periods only (FORGOT_TO_CANCEL or WRONG_PLAN with a paid period not yet started): those are refunded in full; the period in progress keeps its paid time to its end.'
+      : 'Rule: unused whole months (the period in progress from the next month, and any prepaid periods in full).',
     ...r.periods.flatMap((l) => [
       `  ${formatInvoiceNumber(l.invoiceNumber)} (KES ${l.amountKes}), ${day(l.periodStartsAt)} to ${day(l.periodEndsAt)}: ${l.unusedMonths} of ${l.monthsInPeriod} months unused, refund KES ${l.refundKes}`,
       `    paid by: ${l.payments.length ? l.payments.map(paid).join('; ') : 'no payment row on record'}`,
     ]),
-    `Total: ${r.unusedMonths} months, KES ${r.refundKes}. Access ends ${r.cutoff.toISOString()} (the end of the last started month).`,
+    `Total: ${r.unusedMonths} months, KES ${r.refundKes}. Access ends ${r.cutoff.toISOString()} (${r.rule === 'PREPAID_ONLY' ? 'the end of the period in progress' : 'the end of the last started month'}).`,
     r.notIncluded.length
       ? `Not included (add-ons paid in the period in progress; the owner decides): ${r.notIncluded
           .map((i) => `${formatInvoiceNumber(i.invoiceNumber)} ${i.kind} KES ${i.amountKes}${i.paidAt ? ` paid ${day(i.paidAt)}` : ''}`)

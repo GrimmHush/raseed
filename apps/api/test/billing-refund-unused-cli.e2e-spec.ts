@@ -5,7 +5,7 @@ import { addCalendarMonths, DAY_MS, Role, type LegalVersions, type RefundReason 
 import { AuditService } from '../src/audit/audit.service';
 import { BillingService } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { refundUnused } from '../scripts/billing-refund-unused';
+import { formatRefund, refundUnused } from '../scripts/billing-refund-unused';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { snapshotTenant } from './helpers/tenancy-fixtures';
 
@@ -279,6 +279,36 @@ describe('billing:refund-unused (M17b)', () => {
       await activeOn([year, month], 'MONTHLY');
       const done = await run('TERMS_OBJECTION', false);
       expect(done).toMatchObject({ unusedMonths: 11, refundKes: 110_000 });
+    });
+
+    it('FORGOT_TO_CANCEL with a year in progress and a year prepaid after it: only the prepaid year is refunded; the year in progress keeps its paid time', async () => {
+      const year = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+      const next = await paidPeriod(year.end, 'ANNUAL', 120_000);
+      await activeOn([year, next], 'ANNUAL');
+      const dry = await run('FORGOT_TO_CANCEL', false);
+      expect(dry).toMatchObject({ rule: 'PREPAID_ONLY', unusedMonths: 12, refundKes: 120_000, cutoff: year.end });
+      expect(formatRefund(dry)).toContain('Rule: prepaid periods only');
+      // WRONG_PLAN follows the same rule.
+      expect(await run('WRONG_PLAN', false)).toMatchObject({ rule: 'PREPAID_ONLY', refundKes: 120_000, cutoff: year.end });
+      // Controls: TERMS_OBJECTION and NOT_AS_PROMISED still refund the unused months of the year in progress as well.
+      for (const reason of ['TERMS_OBJECTION', 'NOT_AS_PROMISED'] as const) {
+        expect(await run(reason, false)).toMatchObject({ rule: 'UNUSED_MONTHS', unusedMonths: 22, refundKes: 220_000, cutoff: addCalendarMonths(year.start, 2) });
+      }
+
+      const done = await run('FORGOT_TO_CANCEL', 120_000);
+      expect(done).toMatchObject({ executed: true, rule: 'PREPAID_ONLY', refundKes: 120_000, cutoff: year.end });
+      expect(await sub()).toMatchObject({ interval: 'ANNUAL', periodStartsAt: year.start, earlierPeriodStarts: [], periodEndsAt: year.end, cancelsAt: year.end });
+      expect((await refundRows())[0]!.after).toMatchObject({
+        reason: 'FORGOT_TO_CANCEL',
+        rule: 'PREPAID_ONLY',
+        cutoff: year.end.toISOString(),
+        unusedMonths: 12,
+        refundKes: 120_000,
+        periods: [{ invoiceId: next.invoiceId, monthsInPeriod: 12, unusedMonths: 12, refundKes: 120_000 }],
+      });
+      // With the prepaid year gone, a second run falls to the other rule: the year in progress's unused months (the
+      // runbook: one dispute, one refund; the operator does not run it again for the same dispute).
+      expect(await run('FORGOT_TO_CANCEL', false)).toMatchObject({ rule: 'UNUSED_MONTHS', unusedMonths: 10, refundKes: 100_000 });
     });
 
     it('a month in progress with a year prepaid after it: TERMS_OBJECTION is refused (O1, monthly)', async () => {
