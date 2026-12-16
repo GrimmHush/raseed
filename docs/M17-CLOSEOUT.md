@@ -420,12 +420,13 @@ D-151, D-152 and D-160; amends D-134) and **D-162** (refunds as payment rows; am
 | 3 | The managers' banner, banner seen and dismiss routes, the public `/terms` pages and version list, a Markdown renderer, signup wired to the published version | `e5f6b17` (squashed) |
 | 3 fix | Past-tense banner, no cancel line while a cancel is scheduled, Terms links, `safeHref`, one signup at a time | `a264d8d` |
 | 4 | `billing:refund` (one payment, capped, a separate end-access choice); the Paystack check matches a reversed payment refunded in full; the billing export `refunds`; the platform "Refunded" column; the price notice's expected-renewal wording | `2f9c934`, `385cc92`, `5771e9d`, `8c92353`, `b970568` |
+| 4 fix | `--end-access month-end`; unused-month refunds (TERMS_CHANGE, the default of the period in progress) take only month-end or now; the prepaid payment first; unapplied payments get no period; add-ons listed; strict flags; the payment's own period must be annual for TERMS_CHANGE; migration `20261217120000_m17c_refund_month_end` | `7b8da01` |
 | 5 | Docs (D-161, D-162, runbooks, privacy inventory, API changelog, this addendum); `privacy:anonymise-user` clears the acceptance IP and `privacy:user-export` carries the acceptance, banner and send rows; `docs/ERROR-CODES.md` regenerated (it was stale after `TERMS_NOT_PUBLISHED` was removed) | see `git log` |
 
-Task 4 had its review in flight when this was written; a fix round on the API may follow and would add to this table.
+Task 4's review led to one fix round (the "4 fix" row).
 
 **Migrations (all expand-only):** `20261216120000_m17c_terms_refunds`, `20261216120500_m17c_fixes`,
-`20261216120600_m17c_material_pending`, `20261216120700_m17c_send_attempts`. The old `users.terms*` columns stay,
+`20261216120600_m17c_material_pending`, `20261216120700_m17c_send_attempts`, `20261217120000_m17c_refund_month_end`. The old `users.terms*` columns stay,
 unused (still written at signup); dropping them is a later contract migration.
 
 ### Owner confirmations of 2026-12-16
@@ -466,9 +467,12 @@ short:
 | `GET /legal/terms` has no cache header | none |
 | The signed-out `/terms` page uses the default zone | a date can read a day off near midnight |
 | **Refund c1: a cancel recorded after `effectiveAt` is refused for `TERMS_CHANGE`** | the customer needs a by-hand refund. **Owed to the owner** (below) |
-| Refund c2: `--end-access now` cuts at the refund moment | the rest of the month is lost; `period-end` keeps it |
+| Refund C1 (fix round; supersedes c2): unused-month refunds take only `month-end` or `now`; `now` loses the rest of the month | refunding months while keeping access needs a custom goodwill amount under another reason |
+| Refund I1: the prepaid payment is refunded before the period in progress | a fixed order (runbook) |
+| Refund M3: the default nets out every earlier refund, goodwill ones included | paying both needs a custom amount |
+| **Refund M5: a reversal refunded in full on record is matched, chargeback or not** | money out twice unseen by the check (48 h window). **Owed to the owner:** one test-mode partial refund to confirm Paystack keeps it a `success` at its amount |
 | **Refund c3: `TERMS_CHANGE` has no lower bound** | a customer who cancelled before the version was published also qualifies |
-| Refund c4, c5, c7: by-hand amount and a second `--payment` run documented; M17b's add-on list, period checks and end-of-month cutoff dropped | a manual step; add-ons are refunded by naming the payment |
+| Refund c4, c5, c7: by-hand amount and a second `--payment` run documented; M17b's period checks dropped (the add-on list and the month-end cut came back in the fix round) | a manual step; add-ons are refunded by naming the payment |
 | The default is computed from the invoice | off for an invoice paid by several payments: use a custom amount |
 | The reconcile sees the 48-hour window only | a refund of an older payment is neither matched nor reported |
 | Migration `120700` edited after its local apply | a local checksum warning only |

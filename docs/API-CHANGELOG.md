@@ -152,7 +152,7 @@ released alone first, bump `CLIENT_LEVEL` or loosen `legalStatusSchema` first.
 - `legal:publish` (`apps/api/scripts/legal-publish.ts`; `docs/runbooks/legal-publish.md`): `--version --effective-at
   now|YYYY-MM-DD|instant --material --summary-en --summary-ar --body-en-file --body-ar-file [--by] [--execute]`.
 - `billing:refund` (replaces `billing:refund-unused`; `docs/runbooks/refunds.md`): `--company [--payment] --reason
-  [--amount-kes --note] [--override-note] [--end-access now|period-end|none] [--execute --expect-kes
+  [--amount-kes --note] [--override-note] [--end-access now|month-end|period-end|none] [--execute --expect-kes
   --paystack-ref --by]`. Reasons are `TERMS_CHANGE` (was `TERMS_OBJECTION`), `FORGOT_TO_CANCEL`, `WRONG_PLAN`,
   `NOT_AS_PROMISED`.
 - `privacy:anonymise-user` also clears `terms_acceptances.ip`; `privacy:user-export` also carries `termsAcceptances`,
