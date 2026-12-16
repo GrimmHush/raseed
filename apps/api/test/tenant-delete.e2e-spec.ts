@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import { DAY_MS } from '@raseed/shared';
+import { LegalVersionsProvider } from '../src/auth/legal-versions';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { TENANT_MODELS } from '../src/tenancy/tenant-models';
 import { addUtcMonths, dryRun, executeDeletion, formatDryRun, formatEligibleList, listEligible, ownerClient, reapplyDeletion, tenantTables } from '../scripts/tenant-delete';
@@ -55,7 +56,11 @@ describe('tenant:delete (M16 Task 3)', () => {
    * TENANT_MODELS table holds at least one row for the company, so a table added later fails here until covered.
    */
   async function fullTenant(slug: string): Promise<TenantFixture> {
+    // The second tenant signs up after the first published a Terms version below: signup reads it from the database
+    // (M17c Task 1) and would then require the checkbox. The terms rows are seeded by hand instead.
+    const versions = jest.spyOn(ctx.app.get(LegalVersionsProvider), 'current').mockResolvedValue(null);
     const f = await buildTenantFixture(ctx.app, ctx, slug);
+    versions.mockRestore();
     const { companyId } = f;
     const userId = f.ids.founder!;
     const invoiceId = f.ids.invoice!;
