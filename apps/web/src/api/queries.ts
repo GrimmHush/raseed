@@ -168,7 +168,7 @@ export type UserList = UserListResponse;
 /** The only response that ever carries `temporaryPassword`; it is shown once and never sent again. */
 export type CreatedUser = CreatedUserResponse;
 
-/** `reauthRequired` is the server's decision: the role or home project changed. */
+/** `reauthRequired` is the server's decision: the role, home project or (M17) email changed, so the user is signed out. */
 export type UserChange = UserChangeResponse;
 
 /** Either name may be null: an item or category has at least one, not necessarily both. */

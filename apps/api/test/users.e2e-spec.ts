@@ -1,9 +1,10 @@
 import request from 'supertest';
 import type { Response } from 'supertest';
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { ERROR_CODES, createdUserSchema, userChangeSchema, userListSchema, userSchema, type RoleValue } from '@raseed/shared';
 import { AuthService } from '../src/auth/auth.service';
 import { EmailRegistry } from '../src/email/email.registry';
+import * as templates from '../src/email/templates';
 import { FakeEmailProvider } from '../src/email/fake.provider';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { raceOnCompanyLock } from './helpers/company-lock';
@@ -507,6 +508,7 @@ describe('/users', () => {
   describe('contact correction (M16 Task 5)', () => {
     let fake: FakeEmailProvider;
     let targetId: string;
+    let targetPassword: string;
     const OLD = 'keeper@example.com';
     const NEW = 'keeper.new@example.com';
     const tokenIn = (text: string): string => {
@@ -520,8 +522,10 @@ describe('/users', () => {
       const provider = app.get(EmailRegistry).provider();
       if (!(provider instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
       fake = provider;
-      // English, so the mails below read in the user's own locale (the default is Arabic).
-      targetId = (await post('/users', newUser('keeper', { locale: 'en' })).expect(201)).body.user.id;
+      // English, so the mails below read in the user's own locale (named, though the founder's English is the default).
+      const created = (await post('/users', newUser('keeper', { locale: 'en' })).expect(201)).body;
+      targetId = created.user.id;
+      targetPassword = created.temporaryPassword;
       // As if the keeper had verified: the change must clear it.
       await ctx.owner.user.update({ where: { id: targetId }, data: { emailVerifiedAt: new Date() } });
       fake.sent.length = 0;
@@ -530,7 +534,8 @@ describe('/users', () => {
     it('an email change clears emailVerifiedAt, mails a link to the new address that verifies it, and a notice to the old one', async () => {
       const res = await patch(`/users/${targetId}`, { email: '  Keeper.New@Example.com ' }).expect(200);
       expect(userChangeSchema.parse(res.body)).toEqual(res.body);
-      expect(res.body).toMatchObject({ user: { email: NEW }, reauthRequired: false });
+      // M17 (carry E2): the user is signed out by the change, which the screen says.
+      expect(res.body).toMatchObject({ user: { email: NEW }, reauthRequired: true });
       expect((await row()).emailVerifiedAt).toBeNull();
 
       expect(fake.sent.map((m) => m.to).sort()).toEqual([OLD, NEW].sort());
@@ -544,6 +549,42 @@ describe('/users', () => {
       const verified = await http().post('/auth/verify-email').send({ token: tokenIn(link.text) }).expect(200);
       expect(verified.body).toEqual({ verified: true, trialRestored: false });
       expect((await row()).emailVerifiedAt).not.toBeNull();
+    });
+
+    it("an email change ends the user's sessions: their old access token is refused; a phone change does not (M17-k, carry E2)", async () => {
+      const old: string = (await login(OLD, targetPassword, 'device-keeper').expect(200)).body.accessToken;
+      await get('/me', old).expect(200);
+      // Control: a phone correction leaves the session alone, so the refusal below is the email's.
+      expect((await patch(`/users/${targetId}`, { phone: '+254712345678' }).expect(200)).body.reauthRequired).toBe(false);
+      await get('/me', old).expect(200);
+      await patch(`/users/${targetId}`, { email: NEW }).expect(200);
+      // The moved sessionVersion's code, as after a password reset.
+      expect((await get('/me', old).expect(401)).body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
+    });
+
+    it('a template that throws after the commit: the change is saved and answered 200, the error class logged without the address (M17-k, carry E3)', async () => {
+      class TemplateFault extends Error {
+        constructor(message: string) {
+          super(message);
+          this.name = 'TemplateFault';
+        }
+      }
+      const template = jest.spyOn(templates, 'verifyEmailEmail').mockImplementation(() => {
+        throw new TemplateFault(`cannot render for ${NEW}`);
+      });
+      const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      try {
+        const res = await patch(`/users/${targetId}`, { email: NEW }).expect(200);
+        expect(userChangeSchema.parse(res.body)).toMatchObject({ user: { email: NEW } });
+        expect(template).toHaveBeenCalledTimes(1);
+        expect((await row()).email).toBe(NEW);
+        const lines = logged.mock.calls.map((args) => args.map(String).join(' '));
+        expect(lines.find((l) => l.includes(`email-change emails for user ${targetId} were not sent`))).toContain('TemplateFault');
+        expect(lines.join('\n')).not.toContain('keeper.new');
+      } finally {
+        template.mockRestore();
+        logged.mockRestore();
+      }
     });
 
     it('spends the reset links that went to the old mailbox', async () => {
@@ -653,6 +694,97 @@ describe('/users', () => {
       await patch(`/users/${founderId}`, { email: 'owner.fixed@example.com' }, second).expect(200);
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).email).toBe('owner.fixed@example.com');
       expect(await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId }, select: { signupEmailKey: true } })).toEqual(before);
+    });
+  });
+
+  /** M17 (M17-h, D-146 item 5). The founder signed up in English. */
+  describe("a new user's language", () => {
+    const stored = async (id: string) => (await ctx.owner.user.findUniqueOrThrow({ where: { id } })).locale;
+
+    beforeEach(async () => {
+      await ctx.owner.project.update({ where: { id: projectId }, data: { extraSeats: 5 } });
+    });
+
+    it("an en manager's new user is en, an ar manager's is ar, and a locale the request names wins", async () => {
+      const en = (await post('/users', newUser('en-user')).expect(201)).body.user;
+      expect(en.locale).toBe('en');
+      expect(await stored(en.id)).toBe('en');
+
+      // The language toggle stores the manager's choice (PATCH /me/locale); the next user follows it.
+      await http().patch('/me/locale').set('authorization', `Bearer ${token}`).send({ locale: 'ar' }).expect(200);
+      const ar = (await post('/users', newUser('ar-user')).expect(201)).body.user;
+      expect(ar.locale).toBe('ar');
+      expect(await stored(ar.id)).toBe('ar');
+
+      const named = (await post('/users', newUser('named', { locale: 'en' })).expect(201)).body.user;
+      expect(named.locale).toBe('en');
+      expect(await stored(named.id)).toBe('en');
+    });
+  });
+
+  /**
+   * M17 (M17-i, audit 10): a user is de-identified when a USER_ANONYMISED audit row names them, the row
+   * privacy:anonymise-user writes (privacy-cli.e2e-spec.ts runs the CLI itself).
+   */
+  describe('a de-identified user', () => {
+    let targetId: string;
+    const anonymisedRow = (entityId: string, action = 'USER_ANONYMISED') =>
+      ctx.owner.auditLog.create({ data: { companyId, action, entity: 'User', entityId, after: { name: 'Former user #1', via: 'cli' } } });
+    const target = () => ctx.owner.user.findUniqueOrThrow({ where: { id: targetId } });
+
+    beforeEach(async () => {
+      targetId = (await post('/users', newUser('erased')).expect(201)).body.user.id;
+      // As the CLI leaves the row: inactive, no contact, the placeholder name.
+      await ctx.owner.user.update({ where: { id: targetId }, data: { active: false, email: null, phone: null, name: 'Former user #1' } });
+      await anonymisedRow(targetId);
+    });
+
+    it('refuses an email, phone, name or active: true change, a reactivation and a temporary password with 409 USER_DE_IDENTIFIED; nothing is written', async () => {
+      const before = await target();
+      const auditsBefore = await ctx.owner.auditLog.count({ where: { companyId } });
+      const attempts: [string, () => request.Test][] = [
+        ['email', () => patch(`/users/${targetId}`, { email: 'new.person@example.com' })],
+        ['phone', () => patch(`/users/${targetId}`, { phone: '+254712345678' })],
+        ['name', () => patch(`/users/${targetId}`, { name: 'New Person' })],
+        ['active: true', () => patch(`/users/${targetId}`, { active: true })],
+        ['reactivate', () => post(`/users/${targetId}/reactivate`)],
+        ['reset-password', () => post(`/users/${targetId}/reset-password`)],
+      ];
+      for (const [label, send] of attempts) {
+        const res = await send();
+        expect({ label, status: res.status, body: res.body }).toEqual({
+          label,
+          status: 409,
+          body: { requestId: expect.any(String), code: ERROR_CODES.USER_DE_IDENTIFIED },
+        });
+      }
+      expect(await target()).toEqual(before);
+      expect(await ctx.owner.auditLog.count({ where: { companyId } })).toBe(auditsBefore);
+    });
+
+    it('allows a role, home project or language change and a deactivation', async () => {
+      const second = (await ctx.owner.project.create({ data: { companyId, name: 'OSTREA' } })).id;
+      const res = await patch(`/users/${targetId}`, { role: 'ACCOUNTANT', homeProjectId: second, locale: 'ar' }).expect(200);
+      expect(res.body.user).toMatchObject({ role: 'ACCOUNTANT', homeProjectId: second, locale: 'ar', active: false });
+      await post(`/users/${targetId}/deactivate`).expect(201);
+    });
+
+    it('the list marks the row deIdentified, for MANAGEMENT and a STORES_MANAGER, and no other row', async () => {
+      for (const t of [token, await userToken('STORES_MANAGER', projectId)]) {
+        const users = userListSchema.parse((await get('/users', t).expect(200)).body).users;
+        expect(users.length).toBeGreaterThan(1);
+        for (const u of users) expect({ id: u.id, deIdentified: u.deIdentified }).toEqual({ id: u.id, deIdentified: u.id === targetId });
+      }
+    });
+
+    it('controls: a USER_ANONYMISED row naming another user, or another action naming this one, refuses nothing', async () => {
+      const other = (await post('/users', newUser('other')).expect(201)).body.user.id as string;
+      // The beforeEach row names the target, another user; this one names `other` with another action.
+      await anonymisedRow(other, 'USER_UPDATED');
+      await patch(`/users/${other}`, { name: 'Other Renamed', email: 'other.new@example.com' }).expect(200);
+      await post(`/users/${other}/deactivate`).expect(201);
+      await post(`/users/${other}/reactivate`).expect(201);
+      await post(`/users/${other}/reset-password`).expect(201);
     });
   });
 });

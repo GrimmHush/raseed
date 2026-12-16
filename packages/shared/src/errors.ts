@@ -332,6 +332,13 @@ export const ERROR_CODES = {
    * shipped). HTTP 409; nothing is written. There is nothing to accept.
    */
   TERMS_NOT_PUBLISHED: 'TERMS_NOT_PUBLISHED',
+  /**
+   * M17 (M17-i): a change that would bring a de-identified user back (`Former user #<n>`, `privacy:anonymise-user`):
+   * PATCH /users/:id with an email, phone, name or `active: true`, POST /users/:id/reactivate, or POST
+   * /users/:id/reset-password. HTTP 409; nothing is written. A role, home project or language change is allowed. To
+   * give the person access again, create a new user.
+   */
+  USER_DE_IDENTIFIED: 'USER_DE_IDENTIFIED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -488,5 +495,6 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   PAYMENT_ALREADY_RESOLVED: [409],
   TERMS_NOT_ACCEPTED: [422],
   TERMS_NOT_PUBLISHED: [409],
+  USER_DE_IDENTIFIED: [409],
   // A code added to ERROR_CODES is added here too, at the end, in the same order.
 };
