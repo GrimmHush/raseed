@@ -98,8 +98,10 @@ run `billing:set-price` between a partial deploy and that check.
       `GET /legal/status` strictly; the reshaped answer and the removed `POST /company/terms-acceptance` break an older
       web or API).
     - **M17c migrations (all expand-only, in order):** `20261216120000_m17c_terms_refunds` (the five new tables and the
-      `payments_companyId_id_key` index), `20261216120500_m17c_fixes`, `20261216120600_m17c_material_pending` and
-      `20261216120700_m17c_send_attempts`. `db:release` applies them.
+      `payments_companyId_id_key` index), `20261216120500_m17c_fixes`, `20261216120600_m17c_material_pending`,
+      `20261216120700_m17c_send_attempts` and `20261217120000_m17c_refund_month_end` (widens the CHECK on
+      `payment_refunds.endAccess` to accept `MONTH_END`: without it every `billing:refund --end-access month-end`
+      fails, the usual mode for a TERMS_CHANGE refund of unused months). `db:release` applies all five.
     - **Unchanged:** a refund is paid by hand in Paystack and recorded with `billing:refund` (`refunds.md`), whose
       `billing:refund-unused` predecessor no longer exists.
 15. **Privacy CLIs.** No production `tenant:delete --execute` until counsel answers on billing records
@@ -116,8 +118,8 @@ run `billing:set-price` between a partial deploy and that check.
     - M15: nine migrations, `20261215100000` to `20261215170000`.
     - M16: `20261215180000_m16_carryover` and `20261215190000_m16_legal_acceptance`.
     - M17 (if released with these): `20261216100000_m17_carryover` (expand-only).
-    - M17c: `20261216120000`, `20261216120500`, `20261216120600` and `20261216120700` (item 14). M17, M17b and M17c
-      are one release; deploy `api` and `web` together, and `api` before `backup`.
+    - M17c: `20261216120000`, `20261216120500`, `20261216120600`, `20261216120700` and `20261217120000` (item 14).
+      M17, M17b and M17c are one release; deploy `api` and `web` together, and `api` before `backup`.
 
 ## C. After the deploy
 
