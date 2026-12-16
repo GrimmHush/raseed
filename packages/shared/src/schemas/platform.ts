@@ -220,6 +220,8 @@ export const platformPaymentSchema = z
      */
     resolvedAt: z.string().datetime().nullable(),
     resolvedNote: z.string().nullable(),
+    /** M17c (C8): the KES refunded against this payment on record (`payment_refunds`, `billing:refund`); 0 when none. */
+    refundedKes: z.number().int().nonnegative(),
   })
   .strict();
 export type PlatformPayment = z.infer<typeof platformPaymentSchema>;

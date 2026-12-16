@@ -121,6 +121,7 @@
       "method": "Method",
       "reference": "Reference",
       "applied": "Applied",
+      "refunded": "Refunded",
       "note": "Note"
     },
     "applied": "Applied",

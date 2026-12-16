@@ -337,7 +337,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(cli.stdout).toContain(cancelled);
   }, 120_000);
 
-  it('billing-export streams only JSON: the company, its invoices and its payments; it writes nothing', async () => {
+  it('billing-export streams only JSON: the company, its invoices, its payments and their refunds; it writes nothing', async () => {
     const a = await fullTenant('bill-a');
     await fullTenant('bill-b');
     const before = await snapshotTenant(ctx, a.companyId);
@@ -350,6 +350,11 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(json.invoices.map((i: { id: string }) => i.id).sort()).toEqual(invoices.map((i) => i.id).sort());
     expect(json.payments.map((p: { id: string }) => p.id).sort()).toEqual(payments.map((p) => p.id).sort());
     expect(json.payments[0]).toMatchObject({ amountKes: 1000, method: 'BANK_TRANSFER', note: 'fixture bill-a' });
+    // M17c (C8, Task 1 review M9): the refunds recorded against those payments, every column.
+    const refunds = await ctx.owner.paymentRefund.findMany({ where: { companyId: a.companyId } });
+    expect(refunds.length).toBeGreaterThan(0);
+    expect(json.refunds.map((r: { id: string }) => r.id).sort()).toEqual(refunds.map((r) => r.id).sort());
+    expect(json.refunds[0]).toMatchObject({ paymentId: refunds[0]!.paymentId, amountKes: refunds[0]!.amountKes, reason: refunds[0]!.reason, recordedBy: refunds[0]!.recordedBy });
     expect(await snapshotTenant(ctx, a.companyId)).toEqual(before);
 
     const unknown = runCli(['billing-export', randomUUID()]);
