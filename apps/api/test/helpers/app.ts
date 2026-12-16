@@ -10,6 +10,7 @@ import { Clock } from '../../src/common/clock';
 import { configureApp } from '../../src/common/configure-app';
 import { buildPinoHttpOptions } from '../../src/common/logging/pino-options';
 import { getEnv } from '../../src/config/env';
+import { ContinuedUseService } from '../../src/legal/continued-use.service';
 import { FakeClock } from './clock';
 import { installErrorContract } from './error-contract';
 
@@ -111,6 +112,8 @@ export async function resetDb(ctx: TestApp): Promise<void> {
   // so it can neither fail on a vanished company nor appear in the next test.
   await ctx.app.get(AuthService).settled();
   ctx.clock.reset();
+  // M17c (T6): the continued-use cache and memo describe rows the TRUNCATE below removes.
+  ctx.app.get(ContinuedUseService).reset();
   // payment_events, platform_admins, platform_audit_logs, rate_limit_buckets and terms_versions are platform-global: the
   // cascade from companies does not reach them, so they are named here. terms_versions (M17c, C3) above all: a version
   // left by one test would switch the signup checkbox on for every later one.
