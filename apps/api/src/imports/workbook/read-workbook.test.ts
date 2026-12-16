@@ -7,6 +7,8 @@ import {
   IMPORT_MAX_ROWS,
   IMPORT_TEMPLATES,
   ISSUES_HEADER,
+  TEMPLATE_VERSION_KEY,
+  TEMPLATE_VERSION_SHEET,
   type ImportCustomDef,
 } from '@raseed/shared';
 import { loadWorkbook, readWorkbook, sheetRowsSha256 } from './read-workbook';
@@ -145,6 +147,62 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
     });
     const r = await refusal(readWorkbook(buf, ITEMS, []));
     expect(r).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, status: 422, details: { missing: ['unit'] } });
+  });
+
+  describe('M17 (audit 11k): the template version cell', () => {
+    const withVersion = (value: unknown) => async () =>
+      book(
+        (ws, wb) => {
+          ws.addRow(HEADERS);
+          ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+          const hidden = wb.addWorksheet(TEMPLATE_VERSION_SHEET, { state: 'veryHidden' });
+          hidden.getCell('A1').value = TEMPLATE_VERSION_KEY;
+          if (value !== undefined) hidden.getCell('B1').value = value as ExcelJS.CellValue;
+        },
+      );
+
+    it('a different version is refused as a template mismatch that names the version it found', async () => {
+      const r = await refusal(readWorkbook(await withVersion(2)(), ITEMS, []));
+      expect(r).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, status: 422, details: { version: '2', expected: 1 } });
+      const text = await refusal(readWorkbook(await withVersion('0')(), ITEMS, []));
+      expect(text.details).toEqual({ version: '0', expected: 1 });
+    });
+
+    it('is checked before the columns, so a newer template with other headers names the version, not the columns', async () => {
+      const buf = await book((ws, wb) => {
+        ws.addRow(['something', 'else']);
+        const hidden = wb.addWorksheet(TEMPLATE_VERSION_SHEET, { state: 'veryHidden' });
+        hidden.getCell('A1').value = TEMPLATE_VERSION_KEY;
+        hidden.getCell('B1').value = 3;
+      });
+      expect((await refusal(readWorkbook(buf, ITEMS, []))).details).toEqual({ version: '3', expected: 1 });
+    });
+
+    it('version 1, as a number or as text, is accepted', async () => {
+      for (const v of [1, '1', ' 1 ']) {
+        expect((await readWorkbook(await withVersion(v)(), ITEMS, [])).rows).toHaveLength(1);
+      }
+    });
+
+    it('no version cell at all (an older template, or a file made by hand) is accepted', async () => {
+      const none = await book((ws) => {
+        ws.addRow(HEADERS);
+        ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+      });
+      expect((await readWorkbook(none, ITEMS, [])).rows).toHaveLength(1);
+      // The sheet exists but the value is blank: still no version.
+      expect((await readWorkbook(await withVersion(undefined)(), ITEMS, [])).rows).toHaveLength(1);
+    });
+
+    it('the version sheet is not data: it changes neither the rows nor rowsSha256', async () => {
+      const plain = await book((ws) => {
+        ws.addRow(HEADERS);
+        ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+      });
+      const a = sheetRowsSha256(await loadWorkbook(plain), ITEMS);
+      const b = sheetRowsSha256(await loadWorkbook(await withVersion(1)()), ITEMS);
+      expect(b).toBe(a);
+    });
   });
 
   it('Review Focus 1: the "how to fill" sheet moved first gives IMPORT_TEMPLATE_MISMATCH, not an empty import', async () => {

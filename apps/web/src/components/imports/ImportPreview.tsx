@@ -235,6 +235,25 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
         </div>
       </dl>
 
+      {job.planned && !committed && !reversed && (
+        <dl aria-label={t('preview.planned')} className="grid grid-cols-3 gap-3 text-center">
+          {(
+            [
+              ['create', 'plannedCreate'],
+              ['update', 'plannedUpdate'],
+              ['skip', 'plannedSkip'],
+            ] as const
+          ).map(([key, label]) => (
+            <div key={key} className="rounded-control bg-surface p-3">
+              <dt className="text-xs font-semibold text-ink-muted">{t(`preview.${label}`)}</dt>
+              <dd data-testid={`planned-${key}`} className="text-xl font-bold tabular-nums text-ink">
+                {formatInt(job.planned![key], locale)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
       {changed && <Alert tone="warning">{t('preview.dataChanged')}</Alert>}
       {error && <Alert>{error}</Alert>}
 

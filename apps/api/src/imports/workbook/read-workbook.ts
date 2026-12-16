@@ -6,10 +6,13 @@ import {
   EXAMPLE_MARKER,
   IMPORT_MAX_COLUMNS,
   IMPORT_MAX_ROWS,
+  IMPORT_TEMPLATE_VERSION,
   ImportIssueCode,
   ImportTooLargeReason,
   ISSUES_HEADER,
   matchHeader,
+  TEMPLATE_VERSION_KEY,
+  TEMPLATE_VERSION_SHEET,
   type ImportCell,
   type ImportCustomDef,
   type ImportIssue,
@@ -30,6 +33,11 @@ export interface LoadedSheet {
   header: string[];
   /** Non-blank rows below the header, the example row included, in sheet order. */
   rows: { row: number; cells: ImportCell[] }[];
+  /**
+   * M17 (audit 11k): the text of the template-version cell, or null when the file has none (a template
+   * written before M17, or a file made by hand). Absent counts as null.
+   */
+  templateVersion?: string | null;
 }
 
 /** Phase B: the sheet mapped onto a template and the company's custom fields. Pure. */
@@ -109,6 +117,18 @@ function headerText(cell: ExcelJS.Cell): string {
   return String(c.v);
 }
 
+/**
+ * The hidden `_raseed` sheet's version, as text: B1 beside the key in A1. Null when the sheet, the key or
+ * the value is missing, so a file without one is read by its headers alone.
+ */
+function readTemplateVersion(wb: ExcelJS.Workbook): string | null {
+  const ws = wb.getWorksheet(TEMPLATE_VERSION_SHEET);
+  if (!ws || ws === wb.worksheets[0]) return null;
+  if (headerText(ws.getCell('A1')) !== TEMPLATE_VERSION_KEY) return null;
+  const version = headerText(ws.getCell('B1'));
+  return version === '' ? null : version;
+}
+
 /** A row whose first cell is the template's example marker (D-040) is never data. */
 function isExampleRow(cells: ImportCell[]): boolean {
   const first = cells[0];
@@ -167,7 +187,7 @@ export async function loadWorkbook(buffer: Buffer): Promise<LoadedSheet> {
   });
   if (dataRows > IMPORT_MAX_ROWS) throw unprocessable(ERROR_CODES.IMPORT_TOO_LARGE, { rows: dataRows, max: IMPORT_MAX_ROWS });
 
-  return { date1904: Boolean(wb.properties.date1904), header, rows };
+  return { date1904: Boolean(wb.properties.date1904), header, rows, templateVersion: readTemplateVersion(wb) };
 }
 
 /** The issue report's own `Issues / المشاكل` header, trimmed and case-insensitive like every header. */
@@ -211,6 +231,7 @@ function cellText(cell: ImportCell): string {
 /**
  * Phase B. Maps the header onto the template's columns and the company's custom fields
  * (`matchHeader`, A6), then each row onto `ParsedRow`.
+ * - M17: a template-version cell other than the current one: IMPORT_TEMPLATE_MISMATCH `{ version, expected }`.
  * - A required column the header lacks: IMPORT_TEMPLATE_MISMATCH `{ missing }`, in template order.
  * - Two header cells naming one key, built-in or custom: IMPORT_TEMPLATE_MISMATCH `{ duplicate }`.
  * - A header it does not know, or a blank header with data under it: an UNKNOWN_COLUMN warning on
@@ -219,6 +240,10 @@ function cellText(cell: ImportCell): string {
  *   EXAMPLE_ROW_EDITED warning names the columns (A6): the user may have typed a real row there.
  */
 export function mapSheet(sheet: LoadedSheet, template: ImportTemplate, customDefs: readonly ImportCustomDef[]): ReadWorkbookResult {
+  // M17 (audit 11k): another version's file is refused before its headers are judged. No cell: accepted.
+  if (sheet.templateVersion != null && sheet.templateVersion !== String(IMPORT_TEMPLATE_VERSION)) {
+    throw unprocessable(ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, { version: sheet.templateVersion, expected: IMPORT_TEMPLATE_VERSION });
+  }
   // Column index -> where its cells go.
   const targets: ({ kind: 'cell' | 'custom'; key: string } | null)[] = [];
   const seen = new Set<string>();

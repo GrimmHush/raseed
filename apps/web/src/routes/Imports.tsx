@@ -122,6 +122,11 @@ export function Imports() {
   /** File-level refusals as form errors: the template mismatch and the row cap name what they found. */
   const uploadErrors = (failure: unknown, submitted: ImportKindValue): string[] => {
     if (failure instanceof ApiError && failure.code === ERROR_CODES.IMPORT_TEMPLATE_MISMATCH) {
+      // M17 (audit 11k): a template of another version names both versions; the columns are not judged.
+      const { version, expected } = failure.details ?? {};
+      if (typeof version === 'string' && typeof expected === 'number') {
+        return [t('form.version', { version, expected: formatInt(expected, locale) })];
+      }
       const label = (key: string) => columnLabel(submitted, key, customFor(submitted), locale);
       const missing = stringList(failure.details?.missing).map(label);
       const duplicate = stringList(failure.details?.duplicate).map(label);
