@@ -285,7 +285,7 @@ Response to an alert: `docs/runbooks/monitoring.md` ("Database size").
 **Scheduled jobs (M15, C17, D-122).** After each successful backup, the `backup` service also calls the API's
 `POST /jobs/<job>` over the private network (`http://api.railway.internal:3000`, no `/api` prefix; the web
 service's Caddy answers 404 to `/api/jobs/*`, so the route is never reachable from the public domain). It runs
-`billing-sweep` every run, then `paystack-reconcile` on the 00 UTC run (the hour the backup started), then
+`billing-sweep` every run, then `terms-notice` every run (M17), then `paystack-reconcile` on the 00 UTC run (the hour the backup started), then
 `ledger-reconcile` every run. Set the same
 random `JOBS_TOKEN` (`openssl rand -hex 32`) on the `api` service and on the `backup` service, `JOBS_URL` on the
 `backup` service, and `JOBS_SKIP_COMPANY_IDS` (the synthetic tenant's company id) on the `api` service. The jobs'

@@ -100,7 +100,7 @@ describe('termsAcceptanceSchema (O2)', () => {
 describe('legalStatus (O2, M17-l, M17-r)', () => {
   const v = sample();
   const effectiveAt = Date.parse(v.termsEffectiveFrom);
-  const monthly: LegalSubscription = { status: 'ACTIVE', interval: 'MONTHLY', trialEndsAt: null, periodEndsAt: new Date(effectiveAt + 10 * DAY_MS), graceEndsAt: null, cancelsAt: null };
+  const monthly: LegalSubscription = { status: 'ACTIVE', interval: 'MONTHLY', trialEndsAt: null, periodEndsAt: new Date(effectiveAt + 10 * DAY_MS), graceEndsAt: null, cancelsAt: null, periodStartsAt: new Date(effectiveAt - 20 * DAY_MS), earlierPeriodStarts: [] };
   const at = (ms: number) => new Date(effectiveAt + ms);
 
   it('while nothing is published: nothing to accept, nothing due', () => {
@@ -125,22 +125,41 @@ describe('legalStatus (O2, M17-l, M17-r)', () => {
     expect(legalStatus(v, false, { ...monthly, cancelsAt: monthly.periodEndsAt }, at(0)).mustAccept).toBe(false);
   });
 
-  it('a scheduled cancel that has taken effect no longer shields: the company is CANCELLED, not scheduled', () => {
+  it('a CANCELLED company is never asked, a scheduled cancel that took effect included; READ_ONLY still is (fix round 1)', () => {
     const tookEffect = { ...monthly, cancelsAt: at(-DAY_MS) };
-    expect(legalStatus(v, false, tookEffect, at(0)).mustAccept).toBe(true);
+    expect(legalStatus(v, false, tookEffect, at(0)).mustAccept).toBe(false);
+    expect(legalStatus(v, false, { ...monthly, status: 'CANCELLED' }, at(0)).mustAccept).toBe(false);
+    expect(legalStatus(v, false, { ...monthly, status: 'READ_ONLY', periodEndsAt: null }, at(0)).mustAccept).toBe(true);
   });
 
-  it('an ANNUAL company: a material change takes effect at max(termsEffectiveFrom, periodEndsAt)', () => {
-    const annual: LegalSubscription = { ...monthly, interval: 'ANNUAL', periodEndsAt: at(40 * DAY_MS) };
+  it('an ANNUAL company: a material change takes effect at the first paid-period boundary at or after termsEffectiveFrom', () => {
+    const annual: LegalSubscription = { ...monthly, interval: 'ANNUAL', periodStartsAt: at(40 * DAY_MS - 365 * DAY_MS), periodEndsAt: at(40 * DAY_MS) };
     expect(termsEffectiveAt(v, annual).toISOString()).toBe(at(40 * DAY_MS).toISOString());
     expect(legalStatus(v, false, annual, at(40 * DAY_MS - 1)).mustAccept).toBe(false);
     expect(legalStatus(v, false, annual, at(40 * DAY_MS))).toMatchObject({ mustAccept: true, effectiveFrom: at(40 * DAY_MS).toISOString() });
-    // A period that ends before the effective date: the effective date.
+    // A period that ends before the effective date (no paid boundary reaches it): the effective date.
     expect(termsEffectiveAt(v, { ...annual, periodEndsAt: at(-DAY_MS) }).toISOString()).toBe(v.termsEffectiveFrom);
+    // A boundary exactly at the effective date is that date.
+    expect(termsEffectiveAt(v, { ...annual, periodEndsAt: at(0) }).toISOString()).toBe(v.termsEffectiveFrom);
     // A minor change is not held to renewal.
     expect(termsEffectiveAt({ ...v, material: false }, annual).toISOString()).toBe(v.termsEffectiveFrom);
     // A MONTHLY company is not held to renewal either.
     expect(termsEffectiveAt(v, { ...monthly, periodEndsAt: at(20 * DAY_MS) }).toISOString()).toBe(v.termsEffectiveFrom);
+  });
+
+  it('an ANNUAL company that renews early after the notice is still bound at the boundary after termsEffectiveFrom, not a year later', () => {
+    const renewal = at(40 * DAY_MS);
+    // Paid early (before `renewal`): the new period starts at the old end; the period in progress stays among the starts.
+    const renewedEarly: LegalSubscription = {
+      ...monthly,
+      interval: 'ANNUAL',
+      earlierPeriodStarts: [new Date(renewal.getTime() - 365 * DAY_MS)],
+      periodStartsAt: renewal,
+      periodEndsAt: new Date(renewal.getTime() + 365 * DAY_MS),
+    };
+    expect(termsEffectiveAt(v, renewedEarly).toISOString()).toBe(renewal.toISOString());
+    expect(legalStatus(v, false, renewedEarly, new Date(renewal.getTime() - 1)).mustAccept).toBe(false);
+    expect(legalStatus(v, false, renewedEarly, renewal)).toMatchObject({ mustAccept: true, effectiveFrom: renewal.toISOString() });
   });
 
   it('a company with no subscription row still follows the effective date', () => {

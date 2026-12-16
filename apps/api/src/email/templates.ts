@@ -480,37 +480,44 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
 export interface TermsChangeFacts {
   effectiveOn: string;
   material: boolean;
+  /** A cancel is scheduled and not yet in effect: banner only, no click-through asked (M17-r). */
+  cancelScheduled?: boolean;
 }
 
 /**
  * M17 (O2, M17-l, M17-r, D-147): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the
  * daily cap. `effectiveOn` is the day it takes effect for this company (`termsEffectiveAt`: an ANNUAL company's material
  * change waits for its renewal). A material change asks a manager to accept it in the app and names the way out (legal
- * answer 13: cancel, with the unused paid time refunded outside the app); a minor one is notice plus continued use.
+ * answer 13: cancel, with the unused paid time refunded outside the app); a minor one is notice plus continued use. A
+ * company whose cancel is scheduled is not asked to accept (fix round 1, M17-r: banner only).
  */
 export function termsChangeEmail(locale: string, facts: TermsChangeFacts): EmailContent {
   const lang = langOf(locale);
   if (lang === 'en') {
     return enBody('Raseed is updating its Terms of Service', [
       `We are updating Raseed's Terms of Service. The updated terms take effect for your company on ${facts.effectiveOn}.`,
-      ...(facts.material
-        ? [
-            'This is a significant change, so a manager of your company needs to accept them in Raseed. Sign in to read and accept them.',
-            'If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.',
-          ]
-        : ['There is nothing you need to do: using Raseed after that day means you accept them. You can read them in Raseed.']),
+      ...(facts.material && facts.cancelScheduled
+        ? ["Your company's subscription is set to end, so there is nothing you need to do. If you undo the cancellation, a manager will be asked to accept them. You can read them in Raseed."]
+        : facts.material
+          ? [
+              'This is a significant change, so a manager of your company needs to accept them in Raseed. Sign in to read and accept them.',
+              'If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.',
+            ]
+          : ['There is nothing you need to do: using Raseed after that day means you accept them. You can read them in Raseed.']),
     ]);
   }
   return {
     subject: 'رصيد يحدّث شروط الخدمة',
     ...arBody([
       ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة على شركتك اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
-      ...(facts.material
-        ? [
-            ['هذا تغيير جوهري، لذا يلزم أن يقبلها أحد مديري شركتك في رصيد. سجّل الدخول لقراءتها وقبولها.'],
-            ['إذا لم تقبلها، يمكنك إلغاء الاشتراك. نردّ إليك الجزء غير المستخدم من فترتك المدفوعة؛ تواصل مع الدعم.'],
-          ]
-        : [['لا يلزمك فعل أي شيء: استخدامك رصيد بعد ذلك اليوم يعني قبولك لها. يمكنك قراءتها في رصيد.']]),
+      ...(facts.material && facts.cancelScheduled
+        ? [['اشتراك شركتك مقرّر أن ينتهي، لذا لا يلزمك فعل أي شيء. إذا تراجعت عن الإلغاء، فسيُطلب من أحد المديرين قبولها. يمكنك قراءتها في رصيد.']]
+        : facts.material
+          ? [
+              ['هذا تغيير جوهري، لذا يلزم أن يقبلها أحد مديري شركتك في رصيد. سجّل الدخول لقراءتها وقبولها.'],
+              ['إذا لم تقبلها، يمكنك إلغاء الاشتراك. نردّ إليك الجزء غير المستخدم من فترتك المدفوعة؛ تواصل مع الدعم.'],
+            ]
+          : [['لا يلزمك فعل أي شيء: استخدامك رصيد بعد ذلك اليوم يعني قبولك لها. يمكنك قراءتها في رصيد.']]),
     ]),
   };
 }

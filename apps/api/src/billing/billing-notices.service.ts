@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, termsEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, cancelScheduled, dayInZone, formatInvoiceNumber, resolveSubscription, termsEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { getErrorReporter } from '../common/errors/error-reporter';
@@ -35,6 +35,8 @@ export type CappedKind = (typeof CAPPED_KINDS)[number];
  */
 export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE'] as const;
 export type BillingNoticeKind = CappedKind | (typeof EXEMPT_KINDS)[number];
+/** The exempt kinds the billing sweep retries: every one but TERMS_CHANGE, which the terms-notice job retries. */
+export const SWEEP_RETRIED_KINDS = EXEMPT_KINDS.filter((k): k is Exclude<(typeof EXEMPT_KINDS)[number], 'TERMS_CHANGE'> => k !== 'TERMS_CHANGE');
 
 const isExemptKind = (kind: string): boolean => (EXEMPT_KINDS as readonly string[]).includes(kind);
 
@@ -234,7 +236,7 @@ export class BillingNoticesService {
     if (rows.length === 0) return { notices: [], recipients: [] };
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
     const sub = await db.subscription.findFirst({
-      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
+      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
     const users = await db.user.findMany({
       where: { role: 'MANAGEMENT', active: true, email: { not: null } },
@@ -304,7 +306,8 @@ export class BillingNoticesService {
             this.unbuildable(row, 'terms version no longer published');
             break;
           }
-          const facts = { effectiveOn: day(termsEffectiveAt(current, sub)), material: current.material };
+          // A company with a scheduled cancel gets the banner only, never the dialog (M17-r): its email does not ask.
+          const facts = { effectiveOn: day(termsEffectiveAt(current, sub)), material: current.material, cancelScheduled: sub !== null && cancelScheduled(sub, sentAt) };
           notices.push({ id: row.id, kind: row.kind, content: (l) => termsChangeEmail(l, facts) });
           break;
         }

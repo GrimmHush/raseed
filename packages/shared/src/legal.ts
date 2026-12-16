@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { BillingIntervalValue } from './enums';
-import { DAY_MS, cancelScheduled, type SubscriptionTimes } from './subscription';
+import { DAY_MS, cancelScheduled, resolveSubscription, type SubscriptionTimes } from './subscription';
 
 /**
  * M16 (O2, Ruling M16-g, audit-15 L17): the published Terms of Service and Privacy Policy versions a new company
@@ -13,8 +13,8 @@ import { DAY_MS, cancelScheduled, type SubscriptionTimes } from './subscription'
  * M17 (O2, M17-l, M17-r, D-147): a new version is also a terms change for the companies already signed up.
  * - `termsNoticeFrom`: from this instant the `terms-notice` job emails each company's managers, and the web shows
  *   managers a banner (`GET /legal/status`).
- * - `termsEffectiveFrom`: from this instant (for an ANNUAL company, a material change only from its renewal,
- *   `termsEffectiveAt`) an unaccepted material version blocks managers with an accept-or-cancel dialog.
+ * - `termsEffectiveFrom`: from this instant (for an ANNUAL company, a material change only from its next paid-period
+ *   boundary, `termsEffectiveAt`) an unaccepted material version blocks managers with an accept-or-cancel dialog.
  * - `material`: the owner's call per version. A material change needs a manager's click-through
  *   (`POST /company/terms-acceptance`) and at least TERMS_NOTICE_DAYS of notice; a minor one is notice plus continued
  *   use.
@@ -87,18 +87,35 @@ export const termsAcceptanceSchema = z.object({
 });
 export type TermsAcceptanceInput = z.infer<typeof termsAcceptanceSchema>;
 
-/** The subscription columns the terms rules read (M17-r: the interval and period end; the scheduled cancel). */
-export type LegalSubscription = SubscriptionTimes & { interval: BillingIntervalValue };
+/**
+ * The subscription columns the terms rules read (M17-r: the interval and the stored paid-period boundaries; the
+ * scheduled cancel).
+ */
+export type LegalSubscription = SubscriptionTimes & {
+  interval: BillingIntervalValue;
+  periodStartsAt: Date | null;
+  earlierPeriodStarts: readonly Date[];
+};
 
 /**
- * M17-r (legal answer 13, D-147): when `versions` takes effect for one company. `termsEffectiveFrom`, except that a
- * material change reaches an ANNUAL company only at its renewal: `max(termsEffectiveFrom, periodEndsAt)`. A minor
- * change, a MONTHLY company, or one with no period end follows `termsEffectiveFrom`.
+ * M17-r (legal answer 13, D-147; fix round 1 ruling): when `versions` takes effect for one company. `termsEffectiveFrom`,
+ * except that a material change reaches an ANNUAL company only at a renewal: the first paid-period boundary at or after
+ * `termsEffectiveFrom`, from the stored starts (`earlierPeriodStarts`, `periodStartsAt`) and `periodEndsAt`. Using the
+ * stored starts, not `max(termsEffectiveFrom, periodEndsAt)`, keeps an early renewal from moving the date: it pushes
+ * `periodEndsAt` a year on but keeps the renewal's start (the old period end) among the starts. With no boundary at or
+ * after it (no paid period reaches it), and for a minor change or a MONTHLY company, it is `termsEffectiveFrom`.
  */
-export function termsEffectiveAt(versions: LegalVersions, sub: Pick<LegalSubscription, 'interval' | 'periodEndsAt'> | null): Date {
+export function termsEffectiveAt(
+  versions: LegalVersions,
+  sub: Pick<LegalSubscription, 'interval' | 'periodStartsAt' | 'earlierPeriodStarts' | 'periodEndsAt'> | null,
+): Date {
   const effective = Date.parse(versions.termsEffectiveFrom);
-  if (versions.material && sub?.interval === 'ANNUAL' && sub.periodEndsAt) return new Date(Math.max(effective, sub.periodEndsAt.getTime()));
-  return new Date(effective);
+  if (!versions.material || sub?.interval !== 'ANNUAL') return new Date(effective);
+  const boundaries = [...sub.earlierPeriodStarts, ...(sub.periodStartsAt ? [sub.periodStartsAt] : []), ...(sub.periodEndsAt ? [sub.periodEndsAt] : [])]
+    .map((d) => d.getTime())
+    .filter((t) => t >= effective)
+    .sort((a, b) => a - b);
+  return new Date(boundaries[0] ?? effective);
 }
 
 /**
@@ -127,19 +144,21 @@ export type LegalStatus = z.infer<typeof legalStatusSchema>;
 
 /**
  * M17 (O2, M17-r): the terms status of one company at `now`. `mustAccept` = published && material && !accepted &&
- * !cancelScheduled && now >= the company's effective date (`termsEffectiveAt`). Once a cancel is scheduled the
- * dialog is not shown (the banner only); once it has taken effect the company is CANCELLED, not scheduled.
+ * !cancelScheduled && not CANCELLED && now >= the company's effective date (`termsEffectiveAt`). Once a cancel is
+ * scheduled the dialog is not shown (the banner only); a CANCELLED company (effective status, a scheduled cancel that
+ * took effect included) is never asked either (fix round 1 ruling): it has already left. READ_ONLY is still asked.
  */
 export function legalStatus(versions: LegalVersions | null, accepted: boolean, sub: LegalSubscription | null, now: Date): LegalStatus {
   if (versions === null) return { current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false };
   const effective = termsEffectiveAt(versions, sub);
   const scheduled = sub !== null && cancelScheduled(sub, now);
+  const cancelled = sub !== null && resolveSubscription(sub, now).status === 'CANCELLED';
   return {
     current: { terms: versions.terms, privacy: versions.privacy, termsNoticeFrom: versions.termsNoticeFrom, termsEffectiveFrom: versions.termsEffectiveFrom, material: versions.material },
     accepted,
     noticeFrom: new Date(Date.parse(versions.termsNoticeFrom)).toISOString(),
     effectiveFrom: effective.toISOString(),
-    mustAccept: versions.material && !accepted && !scheduled && now.getTime() >= effective.getTime(),
+    mustAccept: versions.material && !accepted && !scheduled && !cancelled && now.getTime() >= effective.getTime(),
     material: versions.material,
   };
 }

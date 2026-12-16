@@ -660,8 +660,9 @@ from the API (the cron never holds the key).
   `termsNoticeFrom`; then it reserves one `billing_notices` row per company (kind `TERMS_CHANGE`, keyed by the version,
   exempt from the daily cap) in the company's transaction under RLS, passing over a CANCELLED company and one that
   already accepted the version, and retries only its own unsent row. The email goes to the company's own active
-  MANAGEMENT users after the commit, with no link (`apps/api/test/terms-notice.e2e-spec.ts`). The `backup` cron does
-  not call it yet: the change that sets `LEGAL_VERSIONS` adds it to `run_jobs`.
+  MANAGEMENT users after the commit, with no link (`apps/api/test/terms-notice.e2e-spec.ts`). The `backup` cron calls
+  it on every run, after `billing-sweep` (`docker/ops/backup.sh` `run_jobs`, `scripts/ops-job-test.sh` step 8). Two
+  overlapping runs can re-send an unsent row more than an hour old, as for the sweep's exempt notices below.
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).

@@ -35,7 +35,7 @@ export class LegalService {
     if (current === null) return legalStatus(null, false, null, now);
     const db = this.prisma.db;
     const sub = await db.subscription.findFirst({
-      select: { status: true, interval: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
+      select: { status: true, interval: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
     return legalStatus(current, await companyAccepted(db, current.terms), sub, now);
   }

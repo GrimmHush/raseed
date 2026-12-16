@@ -247,6 +247,14 @@ describe('billing emails (D-125)', () => {
     expect(ar.text).toContain('2027-04-01');
     expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
     expect(ar.text).toContain('يلزم أن يقبلها أحد مديري شركتك في رصيد');
+    // A scheduled cancel: banner only, no click-through asked (M17-r).
+    const enScheduled = termsChangeEmail('en', { ...material, cancelScheduled: true });
+    expect(enScheduled.text).toContain('2027-04-01');
+    expect(enScheduled.text).toContain('there is nothing you need to do');
+    expect(enScheduled.text).not.toMatch(/needs to accept|refund/);
+    const arScheduled = termsChangeEmail('ar', { ...material, cancelScheduled: true });
+    expect(arScheduled.text).toContain('لا يلزمك فعل أي شيء');
+    expect(arScheduled.text).not.toContain('يلزم أن يقبلها');
     const arMinor = termsChangeEmail('ar', minor);
     expect(arMinor.text).toContain('لا يلزمك فعل أي شيء');
     expect(arMinor.text).not.toContain('يقبلها');
