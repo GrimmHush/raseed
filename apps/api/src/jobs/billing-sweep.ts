@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DAY_MS, dayInZone } from '@raseed/shared';
-import { BillingNoticesService, CAPPED_KINDS, EXEMPT_KINDS, NOTICE_RETRY_MS, type CappedKind } from '../billing/billing-notices.service';
+import { BillingNoticesService, CAPPED_KINDS, NOTICE_RETRY_MS, type CappedKind } from '../billing/billing-notices.service';
 import { sentPriceNotices } from '../billing/plan-prices.service';
 import { PRICE_NOTICE_MS, exemptFromNotice, raisesPrice, resolvePriceDetailed, sortPriceRows, type PlanPriceRow } from '../billing/pricing';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
@@ -167,7 +167,8 @@ export class BillingSweepJob implements JobRunner {
     // after a plan change, a cancellation, a superseding row, or the row's deletion, which nulls planPriceId); a receipt
     // only while its payment exists. The rest stay unsent and are never selected again.
     const stale = await db.billingNotice.findMany({
-      where: { kind: { in: [...EXEMPT_KINDS] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
+      // TERMS_CHANGE, the third exempt kind, is retried by the terms-notice job, never here.
+      where: { kind: { in: ['PRICE_CHANGE', 'PAYMENT_RECEIVED'] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
       select: { id: true, kind: true, key: true, planPriceId: true },
       orderBy: { reservedAt: 'asc' },
     });

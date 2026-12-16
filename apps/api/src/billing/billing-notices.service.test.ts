@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import type { EmailRegistry } from '../email/email.registry';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -14,7 +15,7 @@ describe('BillingNoticesService: a failed send logs the error class only (M16 L2
     const read = { notices: [{ id: 'n-1', kind: 'PRICE_CHANGE', content: () => ({ subject: 's', html: 'h', text: 't' }) }], recipients: [{ email: 'jane@example.co.ke', locale: 'en' }] };
     const prisma = { runInTenant: jest.fn().mockResolvedValueOnce(read).mockResolvedValue(undefined) } as unknown as PrismaService;
     const registry = { provider: () => ({ send: () => Promise.reject(new Error('rejected recipient jane@example.co.ke')) }) } as unknown as EmailRegistry;
-    const service = new BillingNoticesService(prisma, new Clock(), registry);
+    const service = new BillingNoticesService(prisma, new Clock(), registry, new LegalVersionsProvider());
 
     await service.deliver('c-1', ['n-1'], 'req-1');
 

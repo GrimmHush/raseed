@@ -75,7 +75,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const mine = await seedSecrets(a, target, 'target');
       const theirs = await seedSecrets(a, colleague, 'colleague');
       const other = await seedSecrets(b, b.ids.storesManagerUser!, 'other');
-      await ctx.owner.user.update({ where: { id: target }, data: { lastLoginAt: ago(1), lastLoginIp: '203.0.113.7', lastLoginDevice: 'Chrome · Windows', lastLoginDeviceId: 'device-target', termsVersion: 'terms-px', termsAcceptedAt: new Date('2027-01-15T09:30:00.123Z'), privacyVersion: 'privacy-px' } });
+      await ctx.owner.user.update({ where: { id: target }, data: { lastLoginAt: ago(1), lastLoginIp: '203.0.113.7', lastLoginDevice: 'Chrome · Windows', lastLoginDeviceId: 'device-target', termsVersion: 'terms-px', termsAcceptedAt: new Date('2027-01-15T09:30:00.123Z'), privacyVersion: 'privacy-px', termsAcceptedCapacity: 'Director' } });
       const payment = await ctx.owner.payment.create({ data: { companyId: a.companyId, invoiceId: a.ids.invoice!, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: ago(2), recordedById: target } });
       // About the user: one made by a manager (the manager's ip and device), one with no actor (a failed sign-in).
       const byManager = await ctx.owner.auditLog.create({
@@ -95,11 +95,11 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect(data.platformAdmin).toBeNull();
       expect(out.company).toEqual({ id: a.companyId, name: a.companyName });
       expect(Object.keys(out.user).sort()).toEqual(
-        ['id', 'companyId', 'name', 'email', 'phone', 'role', 'locale', 'homeProjectId', 'active', 'createdAt', 'lastLoginAt', 'lastLoginDevice', 'lastLoginIp', 'emailVerifiedAt', 'mfaEnabled', 'termsVersion', 'termsAcceptedAt', 'privacyVersion'].sort(),
+        ['id', 'companyId', 'name', 'email', 'phone', 'role', 'locale', 'homeProjectId', 'active', 'createdAt', 'lastLoginAt', 'lastLoginDevice', 'lastLoginIp', 'emailVerifiedAt', 'mfaEnabled', 'termsVersion', 'termsAcceptedAt', 'privacyVersion', 'termsAcceptedCapacity'].sort(),
       );
       expect(out.user).toMatchObject({ id: target, email: 'manager-px-a@example.com', lastLoginIp: '203.0.113.7', mfaEnabled: true });
       // M16-g: the user's own acceptance record (the controller's ruling after Task 6).
-      expect(out.user).toMatchObject({ termsVersion: 'terms-px', termsAcceptedAt: '2027-01-15T09:30:00.123Z', privacyVersion: 'privacy-px' });
+      expect(out.user).toMatchObject({ termsVersion: 'terms-px', termsAcceptedAt: '2027-01-15T09:30:00.123Z', privacyVersion: 'privacy-px', termsAcceptedCapacity: 'Director' });
       expect(out.mfa).toEqual({ enabledAt: expect.any(String) });
       expect(out.passwordResetLinks).toEqual([{ createdAt: expect.any(String), expiresAt: expect.any(String), usedAt: null }]);
       expect(out.emailVerificationLinks).toEqual([{ createdAt: expect.any(String), expiresAt: expect.any(String), usedAt: null }]);
@@ -190,8 +190,9 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const b = await buildTenantFixture(ctx.app, ctx, 'an-b');
       const target = a.ids.user!; // P2's storekeeper: the fixture's receipt and edit request are theirs
       await seedSecrets(a, target, 'an-target');
-      // M16-g: an acceptance record, which anonymising keeps (no identifying data; it is the proof of acceptance).
-      const acceptance = { termsVersion: 'terms-an', termsAcceptedAt: new Date('2027-01-15T09:30:00.123Z'), privacyVersion: 'privacy-an' };
+      // M16-g: an acceptance record, which anonymising keeps (no identifying data; it is the proof of acceptance). M17-l:
+      // the capacity is a job title, kept too, as proof.
+      const acceptance = { termsVersion: 'terms-an', termsAcceptedAt: new Date('2027-01-15T09:30:00.123Z'), privacyVersion: 'privacy-an', termsAcceptedCapacity: 'Director' };
       await ctx.owner.user.update({ where: { id: target }, data: { mfaEnabled: false, phone: '+254700000001', ...acceptance } });
       await ctx.owner.userMfa.delete({ where: { userId: target } }); // sign in with the password alone
       const email = 'keepertwo-an-a@example.com';

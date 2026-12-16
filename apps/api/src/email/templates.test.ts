@@ -1,4 +1,4 @@
-import { accountLockedEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts } from './templates';
+import { accountLockedEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
 
 /** O2 (D-109): the email a user gets when the per-account sign-in lock trips. */
@@ -121,6 +121,7 @@ describe('billing emails (D-125)', () => {
     readOnlyEmail(locale),
     priceChangeEmail(locale, priceFacts({ monthly: { old: 10_000, new: 12_000 }, annual: { old: 100_000, new: 120_000 } })),
     paymentReceivedEmail(locale, { invoiceNumber: 'INV-000042', amountKes: 12_000, paidAt: '2027-03-04' }),
+    termsChangeEmail(locale, { effectiveOn: '2027-04-01', material: true }),
   ];
 
   it('each template has an English and an Arabic version, in its direction, with Western digits and no link', () => {
@@ -137,9 +138,9 @@ describe('billing emails (D-125)', () => {
     }
     // Any locale but en is Arabic, as every other template.
     expect(all('fr').map((m) => m.subject)).toEqual(all('ar').map((m) => m.subject));
-    // Seven distinct subjects per language: no two kinds read alike.
-    expect(new Set(all('en').map((m) => m.subject)).size).toBe(7);
-    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(7);
+    // Eight distinct subjects per language: no two kinds read alike.
+    expect(new Set(all('en').map((m) => m.subject)).size).toBe(8);
+    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(8);
   });
 
   it('trial ending and renewal due name the date; renewal says 7 days or tomorrow', () => {
@@ -226,5 +227,28 @@ describe('billing emails (D-125)', () => {
     expect(ar.text).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.');
     expect(ar.html).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.');
     expect(paymentReceivedEmail('en', { ...facts, invoiceNumber: '<b>x</b>' }).html).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+
+  it('the terms notice names the day it takes effect; a material change asks a manager to accept, a minor one does not (O2)', () => {
+    const material = { effectiveOn: '2027-04-01', material: true };
+    const minor = { effectiveOn: '2027-04-01', material: false };
+    const en = termsChangeEmail('en', material);
+    expect(en.subject).toBe('Raseed is updating its Terms of Service');
+    expect(en.text).toContain('take effect for your company on 2027-04-01');
+    expect(en.text).toContain('a manager of your company needs to accept them in Raseed');
+    expect(en.text).toContain('If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.');
+    const enMinor = termsChangeEmail('en', minor);
+    expect(enMinor.subject).toBe(en.subject);
+    expect(enMinor.text).toContain('2027-04-01');
+    expect(enMinor.text).toContain('There is nothing you need to do');
+    expect(enMinor.text).not.toMatch(/needs to accept|refund/);
+
+    const ar = termsChangeEmail('ar', material);
+    expect(ar.text).toContain('2027-04-01');
+    expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
+    expect(ar.text).toContain('يلزم أن يقبلها أحد مديري شركتك في رصيد');
+    const arMinor = termsChangeEmail('ar', minor);
+    expect(arMinor.text).toContain('لا يلزمك فعل أي شيء');
+    expect(arMinor.text).not.toContain('يقبلها');
   });
 });

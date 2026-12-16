@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { LoginInput, SignupInput } from '@raseed/shared';
+import type { LegalVersions, LoginInput, SignupInput } from '@raseed/shared';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -420,10 +420,10 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
 });
 
 describe('M16-g: Terms and Privacy acceptance at signup (LegalVersionsProvider)', () => {
-  const versions = { terms: '2027-01-01', privacy: '2027-01-02' };
+  const versions: LegalVersions = { terms: '2027-01-01', privacy: '2027-01-02', termsNoticeFrom: '2027-01-01', termsEffectiveFrom: '2027-01-31', material: true };
   const createdAt = new Date('2027-01-15T09:30:00.123Z');
 
-  function legalHarness(current: { terms: string; privacy: string } | null) {
+  function legalHarness(current: LegalVersions | null) {
     const userCreate = jest.fn((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'u0000000-0000-0000-0000-000000000001', role: 'MANAGEMENT', homeProjectId: null, mustChangePassword: false, emailVerifiedAt: null, ...args.data }),
     );

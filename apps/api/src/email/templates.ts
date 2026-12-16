@@ -475,3 +475,42 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
     ]),
   };
 }
+
+/** What a terms-change notice states (O2): the company-zone day the version takes effect for the company, and whether it needs accepting. */
+export interface TermsChangeFacts {
+  effectiveOn: string;
+  material: boolean;
+}
+
+/**
+ * M17 (O2, M17-l, M17-r, D-147): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the
+ * daily cap. `effectiveOn` is the day it takes effect for this company (`termsEffectiveAt`: an ANNUAL company's material
+ * change waits for its renewal). A material change asks a manager to accept it in the app and names the way out (legal
+ * answer 13: cancel, with the unused paid time refunded outside the app); a minor one is notice plus continued use.
+ */
+export function termsChangeEmail(locale: string, facts: TermsChangeFacts): EmailContent {
+  const lang = langOf(locale);
+  if (lang === 'en') {
+    return enBody('Raseed is updating its Terms of Service', [
+      `We are updating Raseed's Terms of Service. The updated terms take effect for your company on ${facts.effectiveOn}.`,
+      ...(facts.material
+        ? [
+            'This is a significant change, so a manager of your company needs to accept them in Raseed. Sign in to read and accept them.',
+            'If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.',
+          ]
+        : ['There is nothing you need to do: using Raseed after that day means you accept them. You can read them in Raseed.']),
+    ]);
+  }
+  return {
+    subject: 'رصيد يحدّث شروط الخدمة',
+    ...arBody([
+      ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة على شركتك اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
+      ...(facts.material
+        ? [
+            ['هذا تغيير جوهري، لذا يلزم أن يقبلها أحد مديري شركتك في رصيد. سجّل الدخول لقراءتها وقبولها.'],
+            ['إذا لم تقبلها، يمكنك إلغاء الاشتراك. نردّ إليك الجزء غير المستخدم من فترتك المدفوعة؛ تواصل مع الدعم.'],
+          ]
+        : [['لا يلزمك فعل أي شيء: استخدامك رصيد بعد ذلك اليوم يعني قبولك لها. يمكنك قراءتها في رصيد.']]),
+    ]),
+  };
+}

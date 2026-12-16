@@ -7,7 +7,7 @@ import { AccountLockService } from './account-lock.service';
 import { AuthController } from './auth.controller';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { AuthService } from './auth.service';
-import { LegalVersionsProvider } from './legal-versions';
+import { LegalModule } from '../legal/legal.module';
 import { MfaService } from './mfa.service';
 import { authThrottlerOptions } from './auth.throttle';
 import { PasswordService } from './password.service';
@@ -18,6 +18,9 @@ import { TokenService } from './token.service';
   imports: [
     JwtModule.register({}),
     EmailModule,
+    // M16-g/M17: the Terms and Privacy versions signup holds a new owner to (LegalVersionsProvider, one instance, owned
+    // by LegalModule; a test stubs it).
+    LegalModule,
     // forRootAsync, not forRoot: the factory runs at module init, so importing
     // this module in a unit test does not demand a full environment at import
     // time. ThrottlerModule is @Global(), so its providers reach the
@@ -42,8 +45,6 @@ import { TokenService } from './token.service';
     BreachedPasswordRegistry,
     // M14 (D-110): the signed-in user's own two-step sign-in, behind /me/mfa (MeModule).
     MfaService,
-    // M16-g: the Terms and Privacy versions signup holds a new owner to (LEGAL_VERSIONS; a test overrides it).
-    LegalVersionsProvider,
   ],
   exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService, AuthService, MfaService],
 })

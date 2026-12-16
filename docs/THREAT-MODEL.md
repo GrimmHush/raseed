@@ -102,6 +102,14 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
 - **Operator CLIs on the app role (M16).** `privacy:user-export` (section 11) and `valuation:recompute`
   (`apps/api/scripts/valuation-recompute.ts`, D-141) run tenant work like the system work above:
   `runInTenant(systemTenantContext(companyId))` as `raseed_app` under RLS, so each transaction sees one company.
+- **Terms acceptance (M17, O2, M17-l).** `POST /company/terms-acceptance` (`company/company.controller.ts:acceptTerms`,
+  `legal/legal.service.ts:LegalService.accept`) is MANAGEMENT only (role matrix) and writes only the caller's own
+  `users` row (`termsVersion`, `privacyVersion`, `termsAcceptedAt`, `termsAcceptedCapacity`, by `requireUserId()`, never
+  an id from the body) plus a `TERMS_ACCEPTED` audit row recording the capacity and the authority tick, under the
+  company lock. Only the current published versions are accepted (422 `TERMS_NOT_ACCEPTED` otherwise), and nothing at
+  all while none are (409 `TERMS_NOT_PUBLISHED`, the shipped state); the user update schema cannot set these columns
+  (`apps/api/test/mass-assignment.e2e-spec.ts`, `apps/api/test/legal.e2e-spec.ts`). `GET /legal/status` reads the
+  company's own subscription and whether any of its users holds the version, under RLS.
 
 **Residual risk.**
 - `EMAIL_TAKEN` and `PHONE_TAKEN` reveal that an address is registered in some company (email and phone are global
@@ -647,6 +655,13 @@ from the API (the cron never holds the key).
   active MANAGEMENT users with an email (read under RLS in that company's transaction), with no link and no amount in
   a grace or read-only subject; log lines carry the company id, notice id and kind, never an address. A rise's 30 days
   count from the stamped `sentAt` only, so a failed or skipped send slides the rise and never shortens notice (A4).
+- **The terms notice sends once per company and version (M17, O2, M17-l).** `jobs/terms-notice.ts:TermsNoticeJob`
+  does nothing while no Terms version is published (`LegalVersionsProvider.current()` null, as shipped) or before its
+  `termsNoticeFrom`; then it reserves one `billing_notices` row per company (kind `TERMS_CHANGE`, keyed by the version,
+  exempt from the daily cap) in the company's transaction under RLS, passing over a CANCELLED company and one that
+  already accepted the version, and retries only its own unsent row. The email goes to the company's own active
+  MANAGEMENT users after the commit, with no link (`apps/api/test/terms-notice.e2e-spec.ts`). The `backup` cron does
+  not call it yet: the change that sets `LEGAL_VERSIONS` adds it to `run_jobs`.
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).

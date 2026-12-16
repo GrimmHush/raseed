@@ -324,6 +324,7 @@ export const NO_BODY_IDS = new Set([
   'POST /me/mfa/disable',
   'POST /me/mfa/recovery-codes',
   'PATCH /company',
+  'POST /company/terms-acceptance', // M17 (O2): two version strings, a capacity and a tick; no ids
   'POST /projects',
   'PATCH /projects/:id',
   'POST /projects/:id/archive',
