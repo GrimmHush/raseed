@@ -9,8 +9,8 @@ import { DomainException } from '../common/errors/domain.exception';
 import { LegalService } from './legal.service';
 
 /**
- * M17 (O2): the terms status every signed-in user's app reads. The banner and the blocking dialog are for managers
- * (the web decides who sees them); the other roles read it so the app knows nothing is asked of them.
+ * M17c (T3, C6, C7): the terms status every signed-in user's app may read. The banner is for managers (the web decides
+ * who sees it); nothing is asked of anyone, since acceptance is by continued use (T6).
  *
  * M17c (T2, C3): the published Terms versions, public (no session: the signup form, and `/terms/{version}` for anyone
  * holding the link), on the `public` throttle bucket as `GET /public/plans` (D-064). `terms_versions` holds no tenant

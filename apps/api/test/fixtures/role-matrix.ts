@@ -107,8 +107,6 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
 
   'GET /company': tenant('ANY'),
   'PATCH /company': tenant([M]),
-  // M17 (O2): a manager accepts the current Terms for the company (dormant while no Terms version is published).
-  'POST /company/terms-acceptance': tenant([M]),
 
   'GET /custom-fields': tenant('ANY'),
   'POST /custom-fields': tenant([M]),
@@ -139,7 +137,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // job realm: bearer JOBS_TOKEN, no tenant session (M15 Task 6, C17, A1, D-122). The backup cron's scheduled work.
   'POST /jobs/:job': { realm: 'public' },
 
-  // M17 (O2): the terms status; every role reads it, the web shows the banner and dialog to managers only.
+  // M17c (C7): the terms status; every role reads it, the web shows the banners to managers only.
   'GET /legal/status': tenant('ANY'),
 
   // Item card: every role, scope and the consolidated view in the service.

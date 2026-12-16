@@ -7,8 +7,8 @@ const auth = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock('../../auth/AuthProvider', () => ({ useAuth: () => auth.value }));
 
 const statusFor = (terms: string): LegalStatus => ({
-  current: { terms, privacy: terms, termsNoticeFrom: '2026-12-01', termsEffectiveFrom: '2027-02-01', material: true },
-  accepted: false, noticeFrom: '2026-12-01T00:00:00.000Z', effectiveFrom: '2027-02-01T00:00:00.000Z', mustAccept: false, material: true, cancelsAt: null,
+  current: terms, effectiveAt: '2027-02-01T00:00:00.000Z', bannerFrom: '2026-12-01T00:00:00.000Z', bannerUntil: '2027-02-15T00:00:00.000Z',
+  dismissed: false, cancelsAt: null,
 });
 
 function setUser(id: string, fetchImpl: () => Promise<unknown>, over: { role?: string; offline?: boolean } = {}) {
@@ -17,7 +17,7 @@ function setUser(id: string, fetchImpl: () => Promise<unknown>, over: { role?: s
 
 function Probe() {
   const { status } = useLegalStatus();
-  return <p data-testid="terms">{status?.current?.terms ?? 'none'}</p>;
+  return <p data-testid="terms">{status?.current ?? 'none'}</p>;
 }
 
 describe('LegalStatusProvider (T7a)', () => {

@@ -1,4 +1,4 @@
-import { accountLockedEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts } from './templates';
+import { accountLockedEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
 
 /** O2 (D-109): the email a user gets when the per-account sign-in lock trips. */
@@ -121,7 +121,6 @@ describe('billing emails (D-125)', () => {
     readOnlyEmail(locale),
     priceChangeEmail(locale, priceFacts({ monthly: { old: 10_000, new: 12_000 }, annual: { old: 100_000, new: 120_000 } })),
     paymentReceivedEmail(locale, { invoiceNumber: 'INV-000042', amountKes: 12_000, paidAt: '2027-03-04' }),
-    termsChangeEmail(locale, { effectiveOn: '2027-04-01', material: true }),
   ];
 
   it('each template has an English and an Arabic version, in its direction, with Western digits and no link', () => {
@@ -138,9 +137,10 @@ describe('billing emails (D-125)', () => {
     }
     // Any locale but en is Arabic, as every other template.
     expect(all('fr').map((m) => m.subject)).toEqual(all('ar').map((m) => m.subject));
-    // Eight distinct subjects per language: no two kinds read alike.
-    expect(new Set(all('en').map((m) => m.subject)).size).toBe(8);
-    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(8);
+    // Seven distinct subjects per language: no two kinds read alike (the terms notice, which carries a link, is tested
+    // on its own below; its subject is checked distinct there).
+    expect(new Set(all('en').map((m) => m.subject)).size).toBe(7);
+    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(7);
   });
 
   it('trial ending and renewal due name the date; renewal says 7 days or tomorrow', () => {
@@ -229,53 +229,55 @@ describe('billing emails (D-125)', () => {
     expect(paymentReceivedEmail('en', { ...facts, invoiceNumber: '<b>x</b>' }).html).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 
-  it('the terms notice names the day it takes effect; a material change asks a manager to accept, a minor one does not (O2)', () => {
-    const material = { effectiveOn: '2027-04-01', material: true };
-    const minor = { effectiveOn: '2027-04-01', material: false };
-    const en = termsChangeEmail('en', material);
+  it('the terms notice gives effectiveAt, the summary in the reader\'s language and the link to the version (M17c T3)', () => {
+    const LINK = 'https://app.raseed.example/terms/2027-03-01';
+    const facts = (over: Partial<TermsChangeFacts> = {}): TermsChangeFacts => ({ effectiveOn: '2027-04-01', material: true, summary: 'Section 4 now covers refunds.', link: LINK, ...over });
+    const en = termsChangeEmail('en', facts());
     expect(en.subject).toBe('Raseed is updating its Terms of Service');
-    expect(en.text).toContain('take effect for your company on 2027-04-01');
-    expect(en.text).toContain('a manager of your company needs to accept them in Raseed');
-    expect(en.text).toContain('If you do not accept, you can cancel. On a monthly plan your subscription ends at the end of the month you have paid for, with no refund. On an annual plan we refund the whole months you have not started; contact support.');
-    expect(en.html).toContain('On an annual plan we refund the whole months you have not started; contact support.');
-    const enMinor = termsChangeEmail('en', minor);
-    expect(enMinor.subject).toBe(en.subject);
-    expect(enMinor.text).toContain('2027-04-01');
-    expect(enMinor.text).toContain('There is nothing you need to do');
-    expect(enMinor.text).not.toMatch(/needs to accept|refund/);
+    expect(en.text).toBe(
+      [
+        "We are updating Raseed's Terms of Service. The updated terms take effect on 2027-04-01.",
+        "What's changing: Section 4 now covers refunds.",
+        `Read the updated terms: ${LINK}`,
+        "If you don't agree, you can cancel before 2027-04-01. On a monthly plan your subscription ends at the end of the period you have paid for, with no refund. On an annual plan we refund the whole months you have not used; contact support.",
+        'If you keep using Raseed after that day, you accept the updated terms.',
+      ].join('\n\n'),
+    );
+    expect(en.html).toContain(`<a href="${LINK}">${LINK}</a>`);
+    expect(en.html).toContain('lang="en" dir="ltr"');
+    // A minor change: no way out offered, only continued use.
+    const minor = termsChangeEmail('en', facts({ material: false, summary: 'Wording.' }));
+    expect(minor.text).not.toMatch(/cancel|refund/);
+    expect(minor.text).toContain('If you keep using Raseed after that day, you accept the updated terms.');
 
-    const ar = termsChangeEmail('ar', material);
-    expect(ar.text).toContain('2027-04-01');
+    const ar = termsChangeEmail('ar', facts({ summary: 'يغطي البند 4 الآن المبالغ المستردة.' }));
+    expect(ar.subject).toBe('رصيد يحدّث شروط الخدمة');
+    expect(ar.text).toBe(
+      [
+        'نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة اعتبارًا من 2027-04-01.',
+        'ما الذي يتغير: يغطي البند 4 الآن المبالغ المستردة.',
+        `اقرأ الشروط المحدّثة: ${LINK}`,
+        'إذا لم توافق، يمكنك إلغاء اشتراكك قبل 2027-04-01. في الخطة الشهرية ينتهي اشتراكك بنهاية الفترة التي دفعت مقابلها، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تستخدمها؛ تواصل مع الدعم.',
+        'استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.',
+      ].join('\n\n'),
+    );
     expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
-    expect(ar.text).toContain('يلزم أن يقبلها أحد مديري شركتك في رصيد');
-    expect(ar.text).toContain('إذا لم تقبلها، يمكنك إلغاء الاشتراك. في الخطة الشهرية ينتهي اشتراكك بنهاية الشهر الذي دفعت مقابله، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تبدأ؛ تواصل مع الدعم.');
-    // A scheduled cancel: banner only, no click-through asked (M17-r).
-    const enScheduled = termsChangeEmail('en', { ...material, cancelScheduled: true });
-    expect(enScheduled.text).toContain('2027-04-01');
-    expect(enScheduled.text).toContain('there is nothing you need to do');
-    expect(enScheduled.text).not.toMatch(/needs to accept|refund/);
-    const arScheduled = termsChangeEmail('ar', { ...material, cancelScheduled: true });
-    expect(arScheduled.text).toContain('لا يلزمك فعل أي شيء');
-    expect(arScheduled.text).not.toContain('يلزم أن يقبلها');
-    const arMinor = termsChangeEmail('ar', minor);
-    expect(arMinor.text).toContain('لا يلزمك فعل أي شيء');
-    expect(arMinor.text).not.toContain('يقبلها');
+    expect(ar.html).toContain(`<a href="${LINK}" dir="ltr">${LINK}</a>`);
+    expect(ar.html).toContain('lang="ar" dir="rtl"');
+    expect(termsChangeEmail('ar', facts({ material: false, summary: 'صياغة.' })).text).not.toMatch(/إلغاء|استرداد/);
+    // Its subject differs from every other billing email's.
+    expect(all('en').map((m) => m.subject)).not.toContain(en.subject);
+    expect(all('ar').map((m) => m.subject)).not.toContain(ar.subject);
+    expect(ar.text).not.toMatch(/[٠-٩۰-۹]/);
   });
 
-  it('a material notice whose date is a billing-period start says so, in en and ar; never for a minor change or a scheduled cancel (M17b I1)', () => {
-    const facts = { effectiveOn: '2027-05-01', material: true, firstPeriodOnOrAfter: '2027-04-01' };
-    const EN = "That is the start of your company's first billing period that begins on or after 2027-04-01 and was not paid for before this notice.";
-    const AR = 'ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في 2027-04-01 أو بعده ولم يُدفع مقابلها قبل هذا الإشعار.';
-    expect(termsChangeEmail('en', facts).text).toContain(EN);
-    const ar = termsChangeEmail('ar', facts);
-    expect(ar.text).toContain(AR);
-    expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
-    // One sentence: the earlier second clause ("Any period you paid for…") is merged into it.
-    expect(termsChangeEmail('en', facts).text).not.toContain('Any period you paid for');
-    expect(ar.text).not.toContain('على الشروط الحالية');
-    for (const over of [{ material: false }, { cancelScheduled: true }, { firstPeriodOnOrAfter: undefined }]) {
-      expect(termsChangeEmail('en', { ...facts, ...over }).text).not.toContain('first billing period');
-      expect(termsChangeEmail('ar', { ...facts, ...over }).text).not.toContain('أول فترة فوترة');
+  it('the terms notice escapes the operator\'s summary and the link in its HTML', () => {
+    const facts: TermsChangeFacts = { effectiveOn: '2027-04-01', material: false, summary: '<script>x</script> & "y"', link: 'https://a.example/terms/2027-03-01?a=1&b=2' };
+    for (const locale of ['en', 'ar']) {
+      const html = termsChangeEmail(locale, facts).html;
+      expect(html).not.toContain('<script>');
+      expect(html).toContain('&lt;script&gt;x&lt;/script&gt; &amp; &quot;y&quot;');
+      expect(html).toContain('href="https://a.example/terms/2027-03-01?a=1&amp;b=2"');
     }
   });
 });

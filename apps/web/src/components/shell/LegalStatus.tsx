@@ -5,9 +5,9 @@ import { useAuth } from '../../auth/AuthProvider';
 
 interface LegalStatusValue {
   status: LegalStatus | null;
-  /** Reads `GET /legal/status` again (after a 409 TERMS_NOT_PUBLISHED). */
+  /** Reads `GET /legal/status` again (after a cancel or an undo on Billing). */
   reload: () => Promise<void>;
-  /** Takes the fresh status the accept call answered. */
+  /** Takes a fresh status a call answered. */
   setStatus: (status: LegalStatus | null) => void;
 }
 
