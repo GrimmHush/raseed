@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { DAY_MS, dayInZone, jobRunResultSchema, type LegalVersions } from '@raseed/shared';
+import { DAY_MS, addInterval, dayInZone, jobRunResultSchema, type LegalVersions } from '@raseed/shared';
 import type { SubscriptionStatus } from '@prisma/client';
 import { LegalVersionsProvider } from '../src/auth/legal-versions';
 import { resetEnvCache } from '../src/config/env';
@@ -108,6 +108,23 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
     }
     return c.id;
   };
+  /**
+   * A SUBSCRIPTION_RENEWED audit row about `companyId`'s subscription (`entityId`), written at `rowAt` (the column is
+   * the database's clock, not ctx.clock), into `intoCompanyId`'s audit log (by default the same company).
+   */
+  const renewed = async (companyId: string, rowAt: Date, start: Date, end: Date, intoCompanyId = companyId) => {
+    const sub = await ctx.owner.subscription.findUniqueOrThrow({ where: { companyId }, select: { id: true, interval: true } });
+    await ctx.owner.auditLog.create({
+      data: {
+        companyId: intoCompanyId,
+        action: 'SUBSCRIPTION_RENEWED',
+        entity: 'Subscription',
+        entityId: sub.id,
+        at: rowAt,
+        after: { status: 'ACTIVE', planId: 'BASIC', interval: sub.interval, periodStartsAt: start.toISOString(), periodEndsAt: end.toISOString(), invoiceId: 'not-an-invoice' },
+      },
+    });
+  };
   const managers = (slug: string): Person[] => [
     { locale: 'ar', email: `ar@${slug}.test` },
     { locale: 'en', email: `en@${slug}.test` },
@@ -162,17 +179,24 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
 
     ctx.clock.set(T0);
     await run();
-    const effectiveOn = dayInZone(versions.termsEffectiveFrom, NAIROBI);
+    // M17b I1: the month paid to at(20 days) ends before termsEffectiveFrom (at(30 days)), so the email states the
+    // projected next renewal, one month on, and says it is the start of the first billing period on or after it.
+    const effectiveOn = dayInZone(addInterval(at(20 * DAY_MS), 'MONTHLY'), NAIROBI);
+    const firstPeriodOnOrAfter = dayInZone(versions.termsEffectiveFrom, NAIROBI);
+    expect(effectiveOn).not.toBe(firstPeriodOnOrAfter);
+    const facts = { effectiveOn, material: true, firstPeriodOnOrAfter };
     expect(sent()).toHaveLength(4);
     expect(sent()).toEqual(
       expect.arrayContaining([
-        { to: 'ar@one.test', subject: termsChangeEmail('ar', { effectiveOn, material: true }).subject },
-        { to: 'en@one.test', subject: termsChangeEmail('en', { effectiveOn, material: true }).subject },
-        { to: 'ar@two.test', subject: termsChangeEmail('ar', { effectiveOn, material: true }).subject },
-        { to: 'en@two.test', subject: termsChangeEmail('en', { effectiveOn, material: true }).subject },
+        { to: 'ar@one.test', subject: termsChangeEmail('ar', facts).subject },
+        { to: 'en@one.test', subject: termsChangeEmail('en', facts).subject },
+        { to: 'ar@two.test', subject: termsChangeEmail('ar', facts).subject },
+        { to: 'en@two.test', subject: termsChangeEmail('en', facts).subject },
       ]),
     );
-    expect(fake.sent.find((m) => m.to === 'en@one.test')!.text).toBe(termsChangeEmail('en', { effectiveOn, material: true }).text);
+    expect(fake.sent.find((m) => m.to === 'en@one.test')!.text).toBe(termsChangeEmail('en', facts).text);
+    expect(fake.sent.find((m) => m.to === 'ar@one.test')!.text).toBe(termsChangeEmail('ar', facts).text);
+    expect(fake.sent.find((m) => m.to === 'en@one.test')!.text).toContain(`first billing period on or after ${firstPeriodOnOrAfter}`);
     for (const companyId of [id, other]) {
       expect(await notices(companyId)).toEqual([expect.objectContaining({ kind: 'TERMS_CHANGE', key: versions.terms, capDay: null, planPriceId: null, sentAt: T0, recipients: 2 })]);
     }
@@ -222,16 +246,19 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
     expect(fake.sent.find((m) => m.to === 'en@scheduled.test')!.text).toBe(termsChangeEmail('en', { effectiveOn, material: true, cancelScheduled: true }).text);
   });
 
-  it('an ANNUAL company is told the day its period renews, when that is later than effectiveFrom (M17-r)', async () => {
+  it('an ANNUAL company that renewed early after the notice is told the day that renewal starts, not a year later (O3, R1)', async () => {
     stub();
     const renews = at(200 * DAY_MS);
-    // Renewed early already: the renewal's start is kept, so the date is `renews`, not a year after it.
-    await company('annual', managers('annual'), {
+    // The year in progress was paid before the notice (covered to `renews`); the early renewal from `renews` after it.
+    const id = await company('annual', managers('annual'), {
       interval: 'ANNUAL',
       earlierPeriodStarts: [at(200 * DAY_MS - 365 * DAY_MS)],
       periodStartsAt: renews,
       periodEndsAt: at(200 * DAY_MS + 365 * DAY_MS),
     });
+    await renewed(id, at(-165 * DAY_MS), at(200 * DAY_MS - 365 * DAY_MS), renews);
+    await renewed(id, at(HOUR_MS), renews, at(200 * DAY_MS + 365 * DAY_MS));
+    ctx.clock.set(at(2 * HOUR_MS));
     await run();
     expect(fake.sent.find((m) => m.to === 'en@annual.test')!.text).toContain(`take effect for your company on ${dayInZone(renews, NAIROBI)}`);
   });
@@ -248,19 +275,13 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
       periodStartsAt: renewal,
       periodEndsAt: yearEnd,
     });
-    const renewed = (rowAt: Date, start: Date, end: Date) =>
-      ctx.owner.auditLog.create({
-        data: {
-          companyId: id,
-          action: 'SUBSCRIPTION_RENEWED',
-          entity: 'Subscription',
-          at: rowAt,
-          after: { status: 'ACTIVE', planId: 'BASIC', interval: 'ANNUAL', periodStartsAt: start.toISOString(), periodEndsAt: end.toISOString(), invoiceId: 'not-an-invoice' },
-        },
-      });
-    await renewed(at(-DAY_MS), renewal, yearEnd);
+    await renewed(id, at(-DAY_MS), renewal, yearEnd);
     // Written at the notice instant, so not before it: ignored (else the date would be its end, at(770 days)).
-    await renewed(T0, yearEnd, at(770 * DAY_MS));
+    await renewed(id, T0, yearEnd, at(770 * DAY_MS));
+    // Another company's row naming this subscription id, before the notice (m5): only RLS keeps it out of the job's
+    // read (else the date would be at(1135 days)).
+    const decoy = await company('decoy', []);
+    await renewed(id, at(-DAY_MS), yearEnd, at(1135 * DAY_MS), decoy);
     await run();
     expect(fake.sent.find((m) => m.to === 'en@covered.test')!.text).toContain(`take effect for your company on ${dayInZone(yearEnd, NAIROBI)}`);
   });

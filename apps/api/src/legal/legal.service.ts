@@ -36,9 +36,9 @@ export class LegalService {
     if (current === null) return legalStatus(null, false, null, now, null);
     const db = this.prisma.db;
     const sub = await db.subscription.findFirst({
-      select: { status: true, interval: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
+      select: { id: true, status: true, interval: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
-    const covered = await coveredBeforeNotice(db, new Date(Date.parse(current.termsNoticeFrom)));
+    const covered = sub ? await coveredBeforeNotice(db, sub.id, new Date(Date.parse(current.termsNoticeFrom))) : null;
     return legalStatus(current, await companyAccepted(db, current.terms), sub, now, covered);
   }
 

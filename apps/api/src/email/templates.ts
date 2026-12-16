@@ -482,12 +482,19 @@ export interface TermsChangeFacts {
   material: boolean;
   /** A cancel is scheduled and not yet in effect: banner only, no click-through asked (M17-r). */
   cancelScheduled?: boolean;
+  /**
+   * M17b fix round 1 (I1): set when `effectiveOn` is the start of a billing period (`termsNoticeEffectiveAt`): the
+   * company-zone day of `termsEffectiveFrom`. A material change's email then says `effectiveOn` is the start of the
+   * company's first billing period on or after it.
+   */
+  firstPeriodOnOrAfter?: string;
 }
 
 /**
  * M17 (O2, M17-l, M17-r, D-147): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the
- * daily cap. `effectiveOn` is the day it takes effect for this company (`termsEffectiveAt`: a material change waits for
- * the company's next paid period not paid for before the notice, O3). A material change asks a manager to accept it in the app and names the way out (legal
+ * daily cap. `effectiveOn` is the day it takes effect for this company: for a material change, the first billing-period
+ * start at or after max(termsEffectiveFrom, the end of what the company paid for before the notice), projected over
+ * on-time renewals (`termsNoticeEffectiveAt`, M17b O3); with `firstPeriodOnOrAfter` the email says it is that period start. A material change asks a manager to accept it in the app and names the way out (legal
  * answer 13; M17b O1: cancel; a monthly plan ends with its paid month, unrefunded, and an annual one has its unstarted whole
  * months refunded by hand, `billing:refund-unused`); a minor one is notice plus continued use. A
  * company whose cancel is scheduled is not asked to accept (fix round 1, M17-r: banner only).
@@ -497,6 +504,11 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
   if (lang === 'en') {
     return enBody('Raseed is updating its Terms of Service', [
       `We are updating Raseed's Terms of Service. The updated terms take effect for your company on ${facts.effectiveOn}.`,
+      ...(facts.material && !facts.cancelScheduled && facts.firstPeriodOnOrAfter
+        ? [
+            `That is the start of your company's first billing period on or after ${facts.firstPeriodOnOrAfter}. Any period you paid for before this notice stays on the current terms.`,
+          ]
+        : []),
       ...(facts.material && facts.cancelScheduled
         ? ["Your company's subscription is set to end, so there is nothing you need to do. If you undo the cancellation, a manager will be asked to accept them. You can read them in Raseed."]
         : facts.material
@@ -511,6 +523,15 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
     subject: 'رصيد يحدّث شروط الخدمة',
     ...arBody([
       ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة على شركتك اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
+      ...(facts.material && !facts.cancelScheduled && facts.firstPeriodOnOrAfter
+        ? [
+            [
+              'ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في ',
+              { ltr: facts.firstPeriodOnOrAfter },
+              ' أو بعده. وتبقى أي فترة دفعت مقابلها قبل هذا الإشعار على الشروط الحالية.',
+            ],
+          ]
+        : []),
       ...(facts.material && facts.cancelScheduled
         ? [['اشتراك شركتك مقرّر أن ينتهي، لذا لا يلزمك فعل أي شيء. إذا تراجعت عن الإلغاء، فسيُطلب من أحد المديرين قبولها. يمكنك قراءتها في رصيد.']]
         : facts.material
