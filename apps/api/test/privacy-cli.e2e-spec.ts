@@ -243,7 +243,26 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const [audit, ...more] = await ctx.owner.auditLog.findMany({ where: { action: 'USER_ANONYMISED' } });
       expect(more).toEqual([]);
       expect(audit).toMatchObject({ companyId: a.companyId, actorId: null, entity: 'User', entityId: target, before: null });
-      expect(audit!.after).toEqual({ name: 'Former user #1', via: 'cli' });
+      // O4 (M17 Task 10): counts only. The fixture's edit request ("Entered twice") is the target's.
+      expect(audit!.after).toEqual({
+        name: 'Former user #1',
+        via: 'cli',
+        cleared: {
+          'movements.reason': 0,
+          'movements.returnNote': 0,
+          'movements.customFields': 0,
+          'transfers.note': 0,
+          'transfers.cancelReason': 0,
+          'edit_requests.reason': 1,
+          'edit_requests.proposed': 0,
+          'edit_requests.decisionNote': 0,
+          'asset_assignments.notes': 0,
+          'asset_assignments.returnNotes': 0,
+        },
+        importJobs: 0,
+        nameMatches: { 'movements.supervisor': 0, 'asset_assignments.personName': 0 },
+      });
+      expect(await ctx.owner.editRequest.findUniqueOrThrow({ where: { id: a.ids.editRequest! }, select: { reason: true } })).toEqual({ reason: '[removed: de-identified]' });
       // The ledger and the trail keep the id.
       expect(await ctx.owner.movement.count({ where: { createdById: target } })).toBeGreaterThan(0);
       expect(await snapshotTenant(ctx, b.companyId)).toEqual(bBefore);
@@ -340,6 +359,148 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect(await ctx.owner.user.count({ where: { companyId: a.companyId, role: 'MANAGEMENT', active: true } })).toBe(1);
     }, 240_000);
 
+    it('O4: the text the person wrote is cleared or replaced, the same rows\' text by others is unchanged, the CHECK holds, stock and valuation are identical; the dry run counts, names included', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'dt-a');
+      const target = a.ids.storesManagerUser!; // dispatched both transfers, issued the assignment, created the import job
+      const other = a.ids.founder!;
+      const { companyId } = a;
+      const P = '[removed: de-identified]';
+      const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
+      const post = (token: string, path: string, body: object) => http().post(path).set('Authorization', `Bearer ${token}`).send(body);
+
+      // Movement custom fields: two TEXT (one deactivated: its values are still the person's text), a NUMBER, a SELECT,
+      // and an ITEM text field whose key a movement's values also hold (judged by MOVEMENT definitions only, so kept).
+      for (const [key, type, active] of [['note_txt', 'TEXT', true], ['old_txt', 'TEXT', false], ['qty_num', 'NUMBER', true], ['pick', 'SELECT', true]] as const) {
+        await ctx.owner.fieldDefinition.create({ data: { companyId, entity: 'MOVEMENT', key, labelEn: key, type, active, options: type === 'SELECT' ? ['A', 'B'] : [] } });
+      }
+      await ctx.owner.fieldDefinition.create({ data: { companyId, entity: 'ITEM', key: 'item_txt', labelEn: 'item_txt', type: 'TEXT' } });
+
+      // ADJUSTMENTs (the CHECK-bound reason): the target's through the API (only a stores manager may adjust), and a copy
+      // of it as the other user's (the owner inserts it, with the same valued columns).
+      const res = await post(a.tokens.storesManager, '/movements/adjustment', { projectId: a.ids.projectP2, itemId: a.ids.item, direction: 'OUT', qty: '1', reason: 'target adjustment reason', occurredAt: anHourAgo });
+      expect({ status: res.status, body: res.status === 201 ? null : res.body }).toEqual({ status: 201, body: null });
+      const mine = (res.body.id ?? res.body.movement?.id) as string;
+      const { id: _id, createdAt: _created, customFields: _cf, ...copy } = await ctx.owner.movement.findUniqueOrThrow({ where: { id: mine } });
+      const theirs = (await ctx.owner.movement.create({ data: { ...copy, createdById: other, reason: 'other adjustment reason' } })).id;
+      const targetName = (await ctx.owner.user.findUniqueOrThrow({ where: { id: target } })).name; // 'Manager dt-a'
+      // Owner-side writes (the app role cannot UPDATE these columns): the text, as the person's own rows would hold it.
+      await ctx.owner.movement.update({
+        where: { id: mine },
+        data: { returnNote: 'target return note', supervisor: 'Someone Else', customFields: { note_txt: 'target cf', old_txt: 'target old', qty_num: '5', pick: 'A', item_txt: 'kept' } },
+      });
+      await ctx.owner.movement.update({
+        where: { id: theirs },
+        data: { returnNote: 'other return note', supervisor: targetName.toUpperCase(), customFields: { note_txt: 'other cf', qty_num: '7' } },
+      });
+
+      // Transfers: the same row's note (target) and cancel reason (other), and the reverse on a second row.
+      await ctx.owner.transfer.update({ where: { id: a.ids.transfer }, data: { note: 'target note', cancelledById: other, cancelReason: 'other cancel reason' } });
+      const reverse = await ctx.owner.transfer.create({
+        data: { companyId, fromProjectId: a.ids.projectP2!, toProjectId: a.ids.projectP3!, occurredAt: new Date(anHourAgo), dispatchedById: other, note: 'other note', status: 'CANCELLED', cancelledAt: new Date(), cancelledById: target, cancelReason: 'target cancel reason' },
+      });
+
+      // Edit requests: the fixture's (requested by a storekeeper) decided by the target; one requested by the target, decided by the other.
+      await ctx.owner.editRequest.update({
+        where: { id: a.ids.editRequest },
+        data: { status: 'REJECTED', decidedById: target, decidedAt: new Date(), decisionNote: 'target decision', proposed: { reason: 'other proposed reason', qty: '2', customFields: { note_txt: 'other proposed cf' } } },
+      });
+      const request_ = await ctx.owner.editRequest.create({
+        data: {
+          companyId,
+          projectId: a.ids.projectP2!,
+          movementId: mine,
+          kind: 'CORRECT',
+          status: 'REJECTED',
+          reason: 'target request reason',
+          requestedById: target,
+          decidedById: other,
+          decidedAt: new Date(),
+          decisionNote: 'other decision',
+          // `returnNote` and the text-kind custom fields of a proposed body are the person's text too (O4).
+          proposed: { reason: 'target proposed reason', notes: 'target proposed notes', returnNote: 'target proposed note', qty: '1', direction: 'OUT', customFields: { note_txt: 'target proposed cf', qty_num: '3' } },
+        },
+      });
+
+      // Asset assignments: the fixture's (issued by the target) returned by the other; one issued by the other, returned by the target.
+      await ctx.owner.assetAssignment.update({
+        where: { id: a.ids.assetAssignment },
+        data: { notes: 'target issue notes', returnedById: other, returnedAt: new Date(), condition: 'GOOD', returnNotes: 'other return notes', personName: 'Someone Else' },
+      });
+      const otherAssignment = await ctx.owner.assetAssignment.create({
+        data: { companyId, assetId: a.ids.asset!, qty: 1, personName: targetName.toLowerCase(), issuedAt: new Date(anHourAgo), issuedById: other, notes: 'other issue notes', returnedById: target, returnedAt: new Date(), condition: 'GOOD', returnNotes: 'target return notes' },
+      });
+
+      const report = async (id: string) => {
+        const res = await http().get(`/reports/${id}`).set('Authorization', `Bearer ${a.tokens.management}`);
+        expect({ status: res.status, body: res.status === 200 ? null : res.body }).toEqual({ status: 200, body: null });
+        const { generatedAt: _at, ...rest } = res.body as { generatedAt?: string };
+        return rest;
+      };
+      const stockBefore = await report('STOCK_ON_HAND');
+      const valuationBefore = await report('STOCK_VALUATION');
+      const bBefore = await snapshotTenant(ctx, companyId);
+
+      // The dry run: counts only, never the text; nothing written.
+      const dry = runCli('privacy-anonymise-user', [target]);
+      expect({ status: dry.status, stderr: dry.status === 0 ? '' : dry.stderr }).toEqual({ status: 0, stderr: '' });
+      const counts =
+        'movements.reason 1, movements.returnNote 1, movements.customFields 1, transfers.note 1, transfers.cancelReason 1, ' +
+        'edit_requests.reason 1, edit_requests.proposed 1, edit_requests.decisionNote 1, asset_assignments.notes 1, asset_assignments.returnNotes 1';
+      expect(dry.stdout).toContain(`text they wrote -> ${P} or NULL (would change): ${counts}`);
+      expect(dry.stdout).toContain(`import jobs they created (kept: the company's spreadsheet): 1 (${a.ids.importJob})`);
+      expect(dry.stdout).toContain('their former name in others\' text (counted, not changed): movements.supervisor 1, asset_assignments.personName 1');
+      for (const text of ['target adjustment reason', 'target note', 'target cf', 'target proposed', 'other cancel reason', targetName, targetName.toUpperCase()]) {
+        expect({ text, found: dry.stdout.includes(text) }).toEqual({ text, found: false });
+      }
+      expect(await snapshotTenant(ctx, companyId)).toEqual(bBefore);
+
+      const run = runCli('privacy-anonymise-user', [target, '--execute']);
+      expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(run.stdout).toContain(`text they wrote -> ${P} or NULL (changed): ${counts}`);
+
+      const movement = (id: string) => ctx.owner.movement.findUniqueOrThrow({ where: { id }, select: { type: true, reason: true, returnNote: true, supervisor: true, customFields: true } });
+      expect(await movement(mine)).toEqual({ type: 'ADJUSTMENT', reason: P, returnNote: null, supervisor: 'Someone Else', customFields: { note_txt: P, old_txt: P, qty_num: '5', pick: 'A', item_txt: 'kept' } });
+      expect(await movement(theirs)).toEqual({ type: 'ADJUSTMENT', reason: 'other adjustment reason', returnNote: 'other return note', supervisor: targetName.toUpperCase(), customFields: { note_txt: 'other cf', qty_num: '7' } });
+      const transfer = (id: string) => ctx.owner.transfer.findUniqueOrThrow({ where: { id }, select: { note: true, cancelReason: true } });
+      expect(await transfer(a.ids.transfer!)).toEqual({ note: null, cancelReason: 'other cancel reason' });
+      expect(await transfer(reverse.id)).toEqual({ note: 'other note', cancelReason: null });
+      const editRequest = (id: string) => ctx.owner.editRequest.findUniqueOrThrow({ where: { id }, select: { reason: true, decisionNote: true, proposed: true } });
+      expect(await editRequest(a.ids.editRequest!)).toEqual({ reason: 'Entered twice', decisionNote: null, proposed: { reason: 'other proposed reason', qty: '2', customFields: { note_txt: 'other proposed cf' } } });
+      expect(await editRequest(request_.id)).toEqual({ reason: P, decisionNote: 'other decision', proposed: { reason: P, notes: P, returnNote: P, qty: '1', direction: 'OUT', customFields: { note_txt: P, qty_num: '3' } } });
+      const assignment = (id: string) => ctx.owner.assetAssignment.findUniqueOrThrow({ where: { id }, select: { notes: true, returnNotes: true, personName: true } });
+      expect(await assignment(a.ids.assetAssignment!)).toEqual({ notes: null, returnNotes: 'other return notes', personName: 'Someone Else' });
+      expect(await assignment(otherAssignment.id)).toEqual({ notes: 'other issue notes', returnNotes: null, personName: targetName.toLowerCase() });
+      // The import job is counted, never cleared.
+      expect(await ctx.owner.importJob.findUniqueOrThrow({ where: { id: a.ids.importJob! }, select: { fileName: true } })).toEqual({ fileName: 'opening-dt-a.xlsx' });
+
+      // The CHECK holds: no ADJUSTMENT or VOID without a reason.
+      expect(await ctx.owner.movement.count({ where: { companyId, type: { in: ['ADJUSTMENT', 'VOID'] }, reason: null } })).toBe(0);
+      // The ledger's numbers are untouched.
+      expect(await report('STOCK_ON_HAND')).toEqual(stockBefore);
+      expect(await report('STOCK_VALUATION')).toEqual(valuationBefore);
+
+      const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { action: 'USER_ANONYMISED', entityId: target } });
+      expect(audit.after).toEqual({
+        name: 'Former user #1',
+        via: 'cli',
+        cleared: {
+          'movements.reason': 1,
+          'movements.returnNote': 1,
+          'movements.customFields': 1,
+          'transfers.note': 1,
+          'transfers.cancelReason': 1,
+          'edit_requests.reason': 1,
+          'edit_requests.proposed': 1,
+          'edit_requests.decisionNote': 1,
+          'asset_assignments.notes': 1,
+          'asset_assignments.returnNotes': 1,
+        },
+        importJobs: 1,
+        nameMatches: { 'movements.supervisor': 1, 'asset_assignments.personName': 1 },
+      });
+      expect(JSON.stringify(audit.after)).not.toContain(targetName);
+    }, 300_000);
+
     it('a CANCELLED company\'s last manager may go; an unknown or malformed id exits 1', async () => {
       const a = await buildTenantFixture(ctx.app, ctx, 'ac-a');
       const second = await ctx.owner.user.create({
@@ -348,6 +509,17 @@ describe('privacy CLIs (M16 Task 4)', () => {
       await ctx.owner.user.update({ where: { id: a.ids.founder! }, data: { active: false } });
       await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'CANCELLED', cancelledAt: ago(1) } });
       expect((await anonymiseUser(owner, a.companyId, second.id, { execute: true, companyDeletedNext: false }, 'x', new Date())).placeholder).toBe('Former user #1');
+
+      // Carry D4: the dry run with --company-deleted-next prints the reminder too, before anything is done ("will remain");
+      // without the flag it does not.
+      const founderDry = runCli('privacy-anonymise-user', [a.ids.founder!, '--company-deleted-next']);
+      expect({ status: founderDry.status, stderr: founderDry.status === 0 ? '' : founderDry.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(founderDry.stdout).toContain('DRY RUN: nothing was changed.');
+      expect(founderDry.stdout).toContain(`REMINDER: --company-deleted-next: company ${a.companyId} and its companies.signupEmailKey`);
+      expect(founderDry.stdout).toContain('will remain until tenant:delete runs');
+      const secondDry = runCli('privacy-anonymise-user', [a.ids.storekeeperP1User!]);
+      expect(secondDry.status).toBe(0);
+      expect(secondDry.stdout).not.toContain('REMINDER');
 
       // The signup owner with --company-deleted-next: done, with a reminder that the company and its key remain.
       const founderRun = runCli('privacy-anonymise-user', [a.ids.founder!, '--execute', '--company-deleted-next']);

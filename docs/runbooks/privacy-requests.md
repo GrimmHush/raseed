@@ -113,14 +113,31 @@ railway ssh --service api -- node dist/scripts/privacy-anonymise-user.js <userId
 railway ssh --service api -- node dist/scripts/privacy-anonymise-user.js <userId> --execute  # does it
 ```
 
-Find the user id with an export by email (`tenantUser.user.id`); the managers confirm it is the right person.
+Find the user id with an export by email (`tenantUser.user.id`); the managers confirm it is the right person. The
+lookup opens one tenant transaction per company until it finds the user (carry D5, accepted): RLS keeps a transaction to
+one company, and at today's size that is seconds. Revisit it if the company count reaches the thousands.
+
+The dry run prints counts, never text: the rows of text the person wrote that `--execute` would change (per column), the
+import jobs they created, and how many rows of other people's text hold their name (below). Give the counts to the
+managers with the plan.
 
 What `--execute` does, in one transaction (`scripts/privacy-anonymise-user.ts`):
 - the name becomes `Former user #<n>` (n counts the company's earlier de-identifications: #1, #2, …); email, phone, the
   last sign-in details, the active device and the email-verified date are cleared; the user is deactivated (the seat
   is freed); two-step sign-in is removed; the password is replaced by one nobody knows; every session ends;
 - the user's authenticator row, password-reset links and email-verification links are deleted;
-- a `USER_ANONYMISED` row goes into the company's audit log (no actor, no old value).
+- **the free text the person wrote** (owner ruling O4, D-147; M17) is cleared, found by who wrote each column (one row
+  can hold two people's text):
+  - set to empty (NULL): a movement's return note, a transfer's note (the dispatcher's) and cancel reason (the
+    canceller's), an edit request's decision note (the decider's), an asset assignment's issue notes (the issuer's) and
+    return notes (the returner's);
+  - replaced by `[removed: de-identified]`, where the record needs some text: a movement's reason (an adjustment or a
+    void must have one), an edit request's reason, the `reason`, `notes` and `returnNote` of a proposed correction,
+    and the values of the company's **text** custom fields on the person's movements and proposed corrections
+    (number, date and pick-list values stay);
+- a `USER_ANONYMISED` row goes into the company's audit log (no actor, no old value; the counts above, never text).
+
+Stock on hand, valuation and every report total are unchanged: none of these columns feeds a cost or a value.
 
 The company's reports, item cards and audit log keep working and show `Former user #<n>` where the name was.
 
@@ -136,12 +153,23 @@ It refuses, changing nothing:
   record it in the request log.
 
 What it does not erase (tell the requester):
-- **Free-text notes the person wrote are not yet cleared** (M17, D-147). Attachments such as receipt photos with
-  signatures, and application logs, are not cleared either; backups clear as they rotate.
-- **Earlier audit rows keep the old values they recorded** (for example "user created: <name>"). Rewriting the audit
-  trail is not done pending counsel (audit-15 owner question 6: legal-obligation or legitimate-interest grounds).
-- Free text other users typed (a supervisor's name on a movement, an asset handed to a named person, an import file's
-  rows) is the company's data; the managers edit it where the product allows.
+- Attachments such as receipt photos with signatures, and application logs, are not cleared; backups clear as they
+  rotate.
+- **Earlier audit rows keep the old values they recorded** (for example "user created: <name>", and the copies of a
+  reason in "movement created", "movement voided", "edit request created" and "transfer cancelled"). The audit trail
+  is append-only (D-136) and is not rewritten pending counsel (audit-15 owner question 6: legal-obligation or
+  legitimate-interest grounds).
+- **The person's import files are kept** (`import_jobs.rows`: the company's spreadsheet, not the person's own text). The
+  dry run lists the person's import jobs by id. The customer may ask for those jobs' rows to be cleared; that is a
+  separate request, decided by the managers.
+- **Text with no author on record** (item and asset notes, item custom fields, project pick lists) cannot be attributed
+  and is not touched.
+- **A movement written when a request is approved names the approver,** not the requester: the void row an approved
+  request writes carries the request's reason under the approver's id. That copy is cleared with the approver, not with
+  the requester (the request's own reason is cleared with the requester).
+- Free text other users typed (a supervisor's name on a movement, an asset handed to a named person) is the company's
+  data. The dry run counts the rows whose supervisor or custodian equals the person's former name (ignoring case); it
+  never changes them. Give the counts to the managers, who edit them where the product allows.
 - Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs (7 days) and Sentry (30 days)
   (see `docs/privacy/data-inventory.md`), Resend (30 days) and Paystack (by its policy), and the app on the person's own phone (at the next sign-out).
 - A signup owner de-identified with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
