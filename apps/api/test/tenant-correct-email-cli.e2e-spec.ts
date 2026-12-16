@@ -63,7 +63,7 @@ describe('tenant:correct-email (M17-g)', () => {
     const run = cli(f, founder, ['--email', NEW], true);
     expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
     expect(run.stdout).toContain('corrected');
-    expect(run.stdout).toContain('verification link went to the new address');
+    expect(run.stdout).toContain('given to the email provider');
 
     const now = await userRow(founder);
     expect(now).toMatchObject({ email: NEW, emailVerifiedAt: null, sessionVersion: old.sessionVersion + 1 });
@@ -94,6 +94,19 @@ describe('tenant:correct-email (M17-g)', () => {
     const toOld = sink.sent.find((m) => m.to === email)!;
     expect(JSON.stringify(toNew)).toContain('/verify-email?token=');
     expect(JSON.stringify(toOld)).not.toContain(NEW); // the notice never names the new address
+  });
+
+  it('a fault building the mails after the commit is logged by class; the saved change answers as done, mailed=false, mailFailed=true', async () => {
+    const { f, founder } = await soleManager('ce-fault');
+    const prisma = ctx.app.get(PrismaService);
+    const auth = {
+      prepareEmailChangeMail: async () => () => {
+        throw new TypeError(`template broke for ${NEW}`);
+      },
+    };
+    const done = await correctTenantContact({ company: f.companyId, user: founder, email: NEW, execute: true }, { prisma, audit: new AuditService(prisma), auth });
+    expect(done).toMatchObject({ executed: true, mailed: false, mailFailed: true });
+    expect((await userRow(founder)).email).toBe(NEW);
   });
 
   it('--phone changes the phone only: no mail, no session change', async () => {

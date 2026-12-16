@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { emailField, phoneField, Role } from '@raseed/shared';
 import { z } from 'zod';
@@ -37,7 +38,7 @@ import { isDeIdentified } from '../src/users/de-identified';
  * as in UsersService.apply), the user's open reset links spent and a fresh verification link bound to the new address
  * (AuthService.prepareEmailChangeMail, the in-app change's own mail builder), `USER_UPDATED { contactChanged:
  * ['email'], via: 'cli' }` with a null actor (no company user acted). Only after the commit are the verification link
- * (to the new address) and the notice (to the old one, never naming the new) handed to the provider. A phone change
+ * (to the new address) and the notice (to the old one, never naming the new) given to the provider (not awaited; a fault building them is logged by class and the change stands, exit 0). A phone change
  * sets `phone` and audits `contactChanged: ['phone']`: no email, no session change (as in the app).
  * `companies.signupEmailKey` is never touched (D-095): a later export goes to the signup owner's current address once it
  * is verified again.
@@ -63,8 +64,10 @@ export interface CorrectEmailResult {
   companyId: string;
   field: 'email' | 'phone';
   executed: boolean;
-  /** True when the verification link and the old-address notice were handed to the provider. */
+  /** True when the verification link and the old-address notice were built and given to the provider (delivery is not awaited). */
   mailed: boolean;
+  /** True when building or handing over the mails threw after the commit: the change is saved, the mails are not sent. */
+  mailFailed: boolean;
 }
 
 /** Thrown inside the transaction on a dry run, so everything the checks and the update did is rolled back. */
@@ -139,16 +142,23 @@ export async function correctTenantContact(args: CorrectEmailArgs, deps: Correct
       if (!args.execute) throw new DryRunRollback();
     });
   } catch (error) {
-    if (error instanceof DryRunRollback) return { userId: userId.data, companyId: company, field, executed: false, mailed: false };
+    if (error instanceof DryRunRollback) return { userId: userId.data, companyId: company, field, executed: false, mailed: false, mailFailed: false };
     throw error;
   }
   // Committed: only now do the mails go out. A fault here is the app's own (logged by class); the change stands.
   let mailed = false;
+  let mailFailed = false;
   if (out.mail) {
-    out.mail({});
-    mailed = true;
+    try {
+      out.mail({});
+      mailed = true;
+    } catch (error) {
+      // As UsersService.update: by error class only (a message may quote an address); the saved change stands.
+      mailFailed = true;
+      new Logger('tenant-correct-email').error(`the email-change emails for user ${userId.data} were not sent`, error instanceof Error ? error.name : 'error');
+    }
   }
-  return { userId: userId.data, companyId: company, field, executed: true, mailed };
+  return { userId: userId.data, companyId: company, field, executed: true, mailed, mailFailed };
 }
 
 /** `--company x --user y --email z | --phone z [--execute]` (or the `--flag=value` form). */
@@ -186,8 +196,10 @@ async function main(): Promise<void> {
       console.log(
         `${done.field} corrected for user ${done.userId} of company ${done.companyId}; audit USER_UPDATED (contactChanged: ${done.field}, via: cli).` +
           (done.field === 'email'
-            ? done.mailed
-              ? ' The verification link went to the new address and a notice to the old one. Their sessions ended; they sign in again.'
+            ? done.mailFailed
+              ? ' The change is saved but the emails were NOT sent (a fault building them; see the log): tell the person yourself. Their sessions ended; they sign in again.'
+              : done.mailed
+              ? ' The verification link and a notice to the old address were given to the email provider (delivery is not confirmed). Their sessions ended; they sign in again.'
               : ' No email was sent (EMAIL_PROVIDER unset): tell the person yourself. Their sessions ended; they sign in again.'
             : ''),
       );
