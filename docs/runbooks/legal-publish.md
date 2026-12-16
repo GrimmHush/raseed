@@ -20,7 +20,11 @@ English and Arabic summaries and bodies (Markdown). A published version is never
    - **Material** (`--material`): it must be at least **30 days** after publishing. Customers are told by email, and
      can cancel before it. A bare date is 00:00 Africa/Nairobi.
    - **Minor** (no `--material`): `--effective-at now`, or a later date. While a material version is still pending, a
-     minor one is refused: publish it as material, or wait.
+     minor one is refused: publish it as material, or wait. Managers are emailed either way: the emails run for at
+     least 14 days from publishing, past the effective date if it is sooner (D-161). With `now`, acceptance by
+     continued use is recorded from each user's next request, before most managers have read the email.
+   - **The first version ever published** reaches every existing customer, none of whom ticked anything at signup.
+     Publish it as material (30 days' notice), unless the owner rules otherwise.
 5. Know what follows (below), especially that **the emails go out on the next cron run**.
 
 ## Steps
@@ -59,17 +63,19 @@ needs the owner's explicit go; do it only for a version nobody has been told abo
   acceptance (version, user, company, time, IP).
 - **Emails.** The `terms-notice` job runs on the ops cron (`docker/ops/backup.sh`, every run, about every 6 hours), so
   the first emails go out **on the next run after publishing**, not at once. It emails every active MANAGEMENT user of
-  every ACTIVE, TRIALING or GRACE company, in the user's language (ar or en), from `publishedAt` until `effectiveAt`:
+  every ACTIVE, TRIALING or GRACE company, in the user's language (ar or en), from `publishedAt` until `effectiveAt`,
+  or until 14 days after `publishedAt` if that is later. So a version published with `--effective-at now` is emailed
+  too, for 14 days; its email still says "take effect on {date}", with that day already come:
   - what changes (the summary), a link to `/terms/<version>`, and, for a material change, "If you don't agree, you can
     cancel before {date}" with the refund rule, and that continued use means acceptance;
   - a company that signed up on this version gets no notice (its owner ticked it);
-  - a manager added before `effectiveAt` is emailed on the next run;
+  - a manager added before the window ends is emailed on the next run;
   - each send is logged in `terms_email_sends` (company, user, version, locale, provider message id, send result).
     A FAILED send, or a PENDING one an hour old with no message id, is retried at most 3 times, at least an hour
     apart. **A retried PENDING email may duplicate an email** (the first may have gone with its answer lost): one
     duplicate at worst; do not chase it.
   - **Without an email provider** (`EMAIL_PROVIDER` unset) nothing is claimed or sent; it sends once email works, as
-    long as `effectiveAt` has not passed.
+    long as the window has not ended.
 - **The banner.** Managers see a dismissible banner from `publishedAt` until `effectiveAt` + 14 days: before the date,
   "Our terms are changing on {date}. See what's changed. If you don't agree, you can cancel before {date}." (the cancel
   line is left out while a cancel is scheduled); from the date, "Our terms changed on {date}. See what's changed."

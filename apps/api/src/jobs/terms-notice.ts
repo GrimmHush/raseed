@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { resolveSubscription } from '@raseed/shared';
+import { DAY_MS, resolveSubscription } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { BillingNoticesService } from '../billing/billing-notices.service';
 import { Clock } from '../common/clock';
@@ -11,12 +11,25 @@ import type { JobCallState, JobCompanyResult, JobRunner } from './job-runner';
 const TOLD = new Set(['ACTIVE', 'TRIALING', 'GRACE']);
 
 /**
+ * Controller ruling (final review I2): the send window lasts at least this many days from `publishedAt`, so a version in
+ * effect at once (`legal:publish --effective-at now`) or within days is still emailed. T3 promises an email on publish,
+ * material or minor, and acceptance by continued use is recorded from `effectiveAt`.
+ */
+export const TERMS_NOTICE_MIN_SEND_DAYS = 14;
+
+/** The end of `version`'s send window, exclusive: `max(effectiveAt, publishedAt + TERMS_NOTICE_MIN_SEND_DAYS days)`. */
+export function termsNoticeUntil(version: { publishedAt: Date; effectiveAt: Date }): number {
+  return Math.max(version.effectiveAt.getTime(), version.publishedAt.getTime() + TERMS_NOTICE_MIN_SEND_DAYS * DAY_MS);
+}
+
+/**
  * `POST /jobs/terms-notice` (M17 O2; M17c T3, C4; controller ruling c1, review M5): the email that announces a new Terms
  * of Service version, per manager.
  *
  * Dormant while no version is published (no `terms_versions` row, C3), while no email provider is configured, and
- * outside `[publishedAt, effectiveAt)` of the latest version: `prepare` then hands every company nothing to do, and no
- * row is read or written. Inside it, each run, per company inside its tenant transaction (`JobsController`, system
+ * outside the latest version's send window, `[publishedAt, max(effectiveAt, publishedAt + 14 days))` (controller ruling,
+ * final review I2: a version in effect at once is still emailed, for 14 days): `prepare` then hands every company
+ * nothing to do, and no row is read or written. Inside it, each run, per company inside its tenant transaction (`JobsController`, system
  * context, RLS; JOBS_SKIP_COMPANY_IDS passed over by the controller), when the company:
  * - is ACTIVE, TRIALING or GRACE (effective status; a scheduled cancel not yet in effect is still ACTIVE, still told);
  *   READ_ONLY, CANCELLED and a company with no subscription row are not;
@@ -39,12 +52,12 @@ export class TermsNoticeJob implements JobRunner {
     private readonly notices: BillingNoticesService,
   ) {}
 
-  /** The Terms version to announce on this call, or null: nothing published, no provider, or outside [publishedAt, effectiveAt). */
+  /** The Terms version to announce on this call, or null: nothing published, no provider, or outside its send window (`termsNoticeUntil`). */
   async prepare(): Promise<JobCallState> {
     if (!this.notices.canSend()) return { terms: null };
     const latest = await this.legal.latestMeta();
     const now = this.clock.now().getTime();
-    const open = latest !== null && latest.publishedAt.getTime() <= now && now < latest.effectiveAt.getTime();
+    const open = latest !== null && latest.publishedAt.getTime() <= now && now < termsNoticeUntil(latest);
     return { terms: open ? latest.version : null };
   }
 

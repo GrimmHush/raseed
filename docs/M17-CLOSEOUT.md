@@ -423,6 +423,7 @@ D-151, D-152 and D-160; amends D-134) and **D-162** (refunds as payment rows; am
 | 4 fix | `--end-access month-end`; unused-month refunds (TERMS_CHANGE, the default of the period in progress) take only month-end or now; the prepaid payment first; unapplied payments get no period; add-ons listed; strict flags; the payment's own period must be annual for TERMS_CHANGE; migration `20261217120000_m17c_refund_month_end` | `7b8da01` |
 | 4 fix 2 | the two-run T8 flow with no cancel scheduled (step 1 `period-end` records it; `now`/`month-end` refused on a prepaid run in full while a year is in progress); an overpaid prepaid period dropped at the default; two payments of one invoice that both look applied refused | `9aee84a` |
 | 5 | Docs (D-161, D-162, runbooks, privacy inventory, API changelog, this addendum); `privacy:anonymise-user` clears the acceptance IP and `privacy:user-export` carries the acceptance, banner and send rows; `docs/ERROR-CODES.md` regenerated (it was stale after `TERMS_NOT_PUBLISHED` was removed) | see `git log` |
+| final fix | The submit button's disabled colour holds 4.5:1 through its transition (CI a11y signup); `GET /legal/status` and the banner POSTs read the version on the request's own connection, signup reads no bodies (I1); the terms-email window is at least 14 days from `publishedAt` (I2); runbook fixes (I3, I4, minors) | see `git log` |
 
 Task 4's review led to two fix rounds (the "4 fix" and "4 fix 2" rows).
 
@@ -454,7 +455,7 @@ short:
 | Version label `YYYY-MM-DD[.N]` | none |
 | No version before the latest pending one; no minor while a material one is pending | a typo fix during a pending material change waits or is published as material |
 | The owner role bypasses the publish triggers; the meta read is cached 60 s | an owner-role mistake is unchecked; a new version shows on signup up to a minute late (the 422 re-asks) |
-| Terms emails per manager until `effectiveAt`; a FAILED one retried at most 3 times an hour apart; a retried PENDING email may duplicate | up to 3 extra emails to a flaky address; one duplicate at worst |
+| Terms emails per manager until `effectiveAt`, or 14 days after `publishedAt` if later (final review I2: a version in effect at once is still emailed); a FAILED one retried at most 3 times an hour apart; a retried PENDING email may duplicate | up to 3 extra emails to a flaky address; one duplicate at worst; a manager reached after `effectiveAt` reads "take effect on {date}" with the day past (copy owed to owner and counsel) |
 | Companies that signed up on the version get no notice | none |
 | Extra email copy (the refund rule, the continued-use sentence) | a copy change; owed to owner and counsel |
 | Signup still writes the old `users.terms*` and the `TERMS_ACCEPTED` audit row | none |

@@ -130,8 +130,9 @@ version, one date, and continued use is acceptance.
   stamps `publishedAt`. **No row means dormant:** no checkbox, no banner, no emails. The `LEGAL_VERSIONS` constant is
   gone.
 - **Publishing a material change (T3).** The `terms-notice` job emails every active MANAGEMENT user of every ACTIVE,
-  TRIALING or GRACE company, in the user's language, from `publishedAt` until `effectiveAt`, and logs each send and
-  its delivery status in `terms_email_sends`. A manager sees a dismissible in-app banner from `publishedAt` until 14
+  TRIALING or GRACE company, in the user's language, from `publishedAt` until `effectiveAt`, or until 14 days after
+  `publishedAt` if that is later (final review I2), and logs each send and its delivery status in
+  `terms_email_sends`. A manager sees a dismissible in-app banner from `publishedAt` until 14
   days after `effectiveAt`; the first impression, the count and the dismissal are logged per user and version in
   `terms_banner_states`.
 - **When a change applies (T4).** A non-price change applies to every company on `effectiveAt`. A price change keeps
@@ -187,8 +188,15 @@ run by the owner.
   mistaken manual insert as the owner is not checked.
 - **The meta read is cached 60 s** (`GET /legal/terms/current/meta`). Cost: a new version shows on signup up to a
   minute late; the server's 422 `TERMS_NOT_ACCEPTED` covers it and the form re-asks.
-- **Terms emails: send window `[publishedAt, effectiveAt)`, per manager** (Task 2 c1, c3). A manager added before
-  `effectiveAt` is emailed; a FAILED send is retried up to 3 times, at least an hour apart; a PENDING send with no
+- **Terms emails: send window `[publishedAt, max(effectiveAt, publishedAt + 14 days))`, per manager** (Task 2 c1, c3;
+  widened by the controller at the final review, I2: with `[publishedAt, effectiveAt)` a version published with
+  `--effective-at now` has an empty window, because the insert raises `effectiveAt` to `now()`, so nobody would be
+  emailed while acceptance by continued use is recorded at once; T3 promises an email on publish, material or minor).
+  A version in effect at once, or within days, is therefore still emailed for 14 days from `publishedAt`, and the
+  email names the day it took effect (`TERMS_NOTICE_MIN_SEND_DAYS`, `apps/api/src/jobs/terms-notice.ts`). Cost: a
+  manager reached after `effectiveAt` reads "take effect on {date}" with that day already past (the copy is the
+  owner's and counsel's, below), and has already been recorded as accepting by continued use. A manager added before
+  the window ends is emailed; a FAILED send is retried up to 3 times, at least an hour apart; a PENDING send with no
   message id an hour old counts as failed. Cost: up to 3 extra emails to a flaky address. **A retried PENDING terms
   email may duplicate an email** (the first may have gone with the answer lost). Cost: one duplicate at worst.
 - **A company that signed up on the version gets no notice for it** (Task 2 fix round), nor do managers added later:

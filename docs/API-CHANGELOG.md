@@ -158,8 +158,9 @@ released alone first, bump `CLIENT_LEVEL` or loosen `legalStatusSchema` first.
 - `privacy:anonymise-user` also clears `terms_acceptances.ip`; `privacy:user-export` also carries `termsAcceptances`,
   `termsBannerStates` and `termsEmailSends`.
 
-**Job route:** `POST /jobs/terms-notice` now sends per manager from `publishedAt` until `effectiveAt` and logs each
-send; it is idle while no version is published.
+**Job route:** `POST /jobs/terms-notice` now sends per manager from `publishedAt` until `effectiveAt`, or until 14 days
+after `publishedAt` if that is later (a version in effect at once is still emailed; D-161), and logs each send; it is
+idle while no version is published.
 
 **Config:** `RESEND_WEBHOOK_SECRET` (optional).
 
