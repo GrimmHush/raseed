@@ -6,7 +6,13 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-16, M13 released; M14, M15 and M16 merged, not released)
+## 1. Where the build stands (updated 2026-12-16, M13 released; M14, M15 and M16 merged, not released; M17 in progress)
+
+> **Update 2026-12-16 (M17 started):** M17 is in progress on branch `m17-carryover`; plan
+> `docs/superpowers/plans/2026-12-16-m17-carryover.md`. The owner's answers O1–O4: cancellation at the end of the paid
+> period; a terms-change flow built dormant; the VAT line on pricing, Billing, the invoice PDF and the receipt; and
+> de-identification that clears only text the person wrote. The `plans` DROP COLUMN is not on this branch (M17-b).
+> M17 lands as an open PR; it is not merged or released without the owner's word.
 
 > **Update 2026-12-16 (supersedes everything below where they differ):** M16 is merged to master (PR #33, `fe85c27`)
 > and, like M14 and M15, **not released** (`release` = `cd8a4fe`, M13). Its record is `docs/M16-CLOSEOUT.md`
