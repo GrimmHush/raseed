@@ -312,6 +312,7 @@ export const NO_BODY_IDS = new Set([
   'PUT /billing/extra-projects',
   'POST /billing/plan',
   'POST /billing/cancel',
+  'POST /billing/cancel/undo', // M17-e: empty body
   'POST /billing/export-request',
   'POST /auth/change-password',
   'POST /auth/logout',

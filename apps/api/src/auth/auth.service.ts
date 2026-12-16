@@ -1109,7 +1109,7 @@ export class AuthService {
       });
       if (!sub || sub.periodEndsAt !== null || (sub.status !== 'TRIALING' && sub.status !== 'READ_ONLY')) return null;
       const trialEndsAt = sub.trialEndsAt && sub.trialEndsAt.getTime() > restored.getTime() ? sub.trialEndsAt : restored;
-      const resolved = resolveSubscription({ status: 'TRIALING', trialEndsAt, periodEndsAt: null, graceEndsAt: null }, now);
+      const resolved = resolveSubscription({ status: 'TRIALING', trialEndsAt, periodEndsAt: null, graceEndsAt: null, cancelsAt: null }, now);
 
       const { count } = await db.subscription.updateMany({
         where: { id: sub.id, status: sub.status, periodEndsAt: null },

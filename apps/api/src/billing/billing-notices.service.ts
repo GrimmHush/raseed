@@ -228,7 +228,7 @@ export class BillingNoticesService {
     if (rows.length === 0) return { notices: [], recipients: [] };
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
     const sub = await db.subscription.findFirst({
-      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
+      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
     const users = await db.user.findMany({
       where: { role: 'MANAGEMENT', active: true, email: { not: null } },
@@ -250,6 +250,11 @@ export class BillingNoticesService {
           break;
         case 'RENEWAL_DUE_7':
         case 'RENEWAL_DUE_1': {
+          // M17-q: reserved before a cancel was scheduled (or before it took effect): no renewal reminder once it is.
+          if (effective?.cancelsAt) {
+            this.unbuildable(row, 'cancel scheduled');
+            break;
+          }
           const days = row.kind === 'RENEWAL_DUE_7' ? 7 : 1;
           notices.push({ id: row.id, kind: row.kind, content: (l) => renewalDueEmail(l, days, { endsOn: day(at) }) });
           break;

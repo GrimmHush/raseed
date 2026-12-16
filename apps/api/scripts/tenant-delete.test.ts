@@ -9,6 +9,7 @@ const sub = (over: Partial<RetentionSubscription>): RetentionSubscription => ({
   periodEndsAt: null,
   graceEndsAt: null,
   cancelledAt: null,
+  cancelsAt: null,
   ...over,
 });
 const MS = 1;
@@ -45,6 +46,19 @@ describe('retentionVerdict (O1)', () => {
     expect(retentionVerdict(s, at('2026-01-10T00:00:00.000Z'))).toMatchObject({ eligible: false });
     expect(retentionVerdict(s, at('2027-12-31T23:59:59.999Z'))).toMatchObject({ eligible: false });
     expect(retentionVerdict(s, at('2028-01-01T00:00:00.000Z'))).toMatchObject({ eligible: true, since: s.periodEndsAt });
+  });
+
+  it('M17 (O1): a scheduled cancel that lapsed, still stored ACTIVE, is CANCELLED and counts from cancelsAt', () => {
+    // Cancelled on day 1 of a paid month: cancelledAt is the click, cancelsAt (= periodEndsAt) the end of paid access.
+    const cancelsAt = at('2026-02-01T00:00:00.000Z');
+    const s = sub({ status: 'ACTIVE', cancelledAt: at('2026-01-02T00:00:00.000Z'), periodEndsAt: cancelsAt, cancelsAt });
+    const from = at('2027-02-01T00:00:00.000Z');
+    // Not GRACE or the 90-day formerly-paying rule: the cancelled rule, from cancelsAt.
+    expect(retentionVerdict(s, at('2026-02-03T00:00:00.000Z'))).toMatchObject({ eligible: false, rule: 'cancelled', since: cancelsAt });
+    expect(retentionVerdict(s, new Date(from.getTime() - MS))).toMatchObject({ eligible: false, rule: 'cancelled' });
+    expect(retentionVerdict(s, from)).toEqual({ eligible: true, rule: 'cancelled', since: cancelsAt, eligibleFrom: from });
+    // Before cancelsAt the company is still ACTIVE: refused.
+    expect(retentionVerdict(s, at('2026-01-31T23:59:59.999Z'))).toMatchObject({ eligible: false, reason: expect.stringMatching(/ACTIVE/) });
   });
 
   it('CANCELLED without cancelledAt fails closed', () => {

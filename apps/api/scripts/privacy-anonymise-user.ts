@@ -126,7 +126,7 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
   const company = await tx.company.findFirstOrThrow({ where: { id: companyId }, select: { signupEmailKey: true } });
   const subscription = await tx.subscription.findFirst({
     where: { companyId },
-    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
+    select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
   });
   const companyStatus = subscription ? resolveSubscription(subscription, now).status : null;
 

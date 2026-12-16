@@ -675,6 +675,7 @@ function companyRow(c: DirectoryCompany, openInvoiceTotalKes: number, now: Date)
     graceEndsAt: iso(resolved?.graceEndsAt),
     daysLeft: resolved?.daysLeft ?? null,
     cancelledAt: iso(s?.cancelledAt),
+    cancelsAt: iso(s?.cancelsAt),
     openInvoiceTotalKes,
     exportRequestedAt: iso(s?.exportRequestedAt),
     exportUsed: s?.exportUsed ?? false,

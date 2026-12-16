@@ -153,6 +153,8 @@ export const billingSummarySchema = z
     subscription: meSubscriptionSchema
       .extend({
         cancelledAt: z.string().datetime().nullable(),
+        /** M17 (O1): when a scheduled cancel takes effect (full access until then); null when none is scheduled. */
+        cancelsAt: z.string().datetime().nullable(),
         exportRequestedAt: z.string().datetime().nullable(),
         exportUsed: z.boolean(),
         /** Projects bought beyond the plan's limit (M8). */

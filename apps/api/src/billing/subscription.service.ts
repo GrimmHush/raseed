@@ -19,6 +19,8 @@ export interface SubscriptionRow {
   earlierPeriodStarts: Date[];
   graceEndsAt: Date | null;
   cancelledAt: Date | null;
+  /** M17 (O1, M17-d): when a scheduled cancel takes effect; from then `current()` resolves (and writes) CANCELLED. */
+  cancelsAt: Date | null;
   exportUsed: boolean;
   exportRequestedAt: Date | null;
   extraProjects: number;
@@ -38,6 +40,7 @@ const SELECT = {
   earlierPeriodStarts: true,
   graceEndsAt: true,
   cancelledAt: true,
+  cancelsAt: true,
   exportUsed: true,
   exportRequestedAt: true,
   extraProjects: true,
@@ -58,7 +61,7 @@ export class SubscriptionService {
    * tenant transaction. When the effective status or grace end differs from the stored row, the
    * row is written through and `SUBSCRIPTION_STATUS_CHANGED` is audited with a system actor.
    *
-   * No company lock. The write is compare-and-set on the status and period end that were read
+   * No company lock. The write is compare-and-set on the status, period end and `cancelsAt` that were read
    * (A2): if a concurrent payment changed the row first, zero rows match, nothing is audited for
    * the lost write, and the row is re-read and resolved once more. Two requests may both write
    * the same derived value and audit it twice; that is accepted.
@@ -74,7 +77,8 @@ export class SubscriptionService {
       if (row.status === resolved.status && sameInstant(row.graceEndsAt, resolved.graceEndsAt)) return view;
 
       const { count } = await this.prisma.db.subscription.updateMany({
-        where: { id: row.id, status: row.status, periodEndsAt: row.periodEndsAt },
+        // M17: and on `cancelsAt`, so a concurrent undo or renewal is never overwritten with a stale CANCELLED.
+        where: { id: row.id, status: row.status, periodEndsAt: row.periodEndsAt, cancelsAt: row.cancelsAt },
         data: { status: resolved.status, graceEndsAt: resolved.graceEndsAt },
       });
       if (count === 1) {
