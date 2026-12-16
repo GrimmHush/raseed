@@ -579,8 +579,10 @@ describe('/users', () => {
         expect(template).toHaveBeenCalledTimes(1);
         expect((await row()).email).toBe(NEW);
         const lines = logged.mock.calls.map((args) => args.map(String).join(' '));
-        // Final review M2: the new-address send fails on its own; the anti-takeover notice to the old address still goes.
+        // Final review M2: the new-address send fails on its own (logged by kind), the failure still reaches this
+        // caller's own line, and the anti-takeover notice to the old address still goes.
         expect(lines.find((l) => l.includes(`email verification email for user ${targetId} was not sent`))).toContain('TemplateFault');
+        expect(lines.find((l) => l.includes(`email-change emails for user ${targetId} were not sent`))).toContain('TemplateFault');
         expect(lines.join('\n')).not.toContain('keeper.new');
         expect(fake.sent.map((m) => m.to)).toEqual([OLD]);
       } finally {
