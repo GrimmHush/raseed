@@ -485,6 +485,7 @@ export function CompanyDetail() {
               {data.company.trialEndsAt && <div><dt className="inline font-semibold">{t('platform:detail.trialEnds')}: </dt><dd className="inline tabular-nums">{day(data.company.trialEndsAt)}</dd></div>}
               {data.company.periodEndsAt && <div><dt className="inline font-semibold">{t('platform:detail.periodEnds')}: </dt><dd className="inline tabular-nums">{day(data.company.periodEndsAt)}</dd></div>}
               {data.company.graceEndsAt && <div><dt className="inline font-semibold">{t('platform:detail.graceEnds')}: </dt><dd className="inline tabular-nums">{day(data.company.graceEndsAt)}</dd></div>}
+              {data.company.status === 'ACTIVE' && data.company.cancelsAt && <div data-testid="cancels-on"><dt className="inline font-semibold">{t('platform:detail.cancelsOn')}: </dt><dd className="inline tabular-nums">{day(data.company.cancelsAt)}</dd></div>}
               {data.company.cancelledAt && <div><dt className="inline font-semibold">{t('platform:detail.cancelledAt')}: </dt><dd className="inline tabular-nums">{day(data.company.cancelledAt)}</dd></div>}
               <div><dt className="inline font-semibold">{t('platform:companies.col.open')}: </dt><dd className="inline tabular-nums">{kes(data.company.openInvoiceTotalKes)}</dd></div>
             </dl>

@@ -54,6 +54,12 @@ export const ATTEMPT_CHECK_EVERY_TICKS = 5;
 /** What the pay form offers when the summary does not say (an API from before M15): both, as before. */
 const ALL_METHODS: readonly PayMethod[] = ['MPESA', 'CARD'];
 
+/**
+ * M17 (M17-e, M17-q): the BILLING_ACTION_UNAVAILABLE reasons with their own copy (`billing:unavailable.<reason>`);
+ * any other reason reads the generic error.
+ */
+const UNAVAILABLE_REASONS = new Set(['CANCEL_SCHEDULED', 'CANCEL_NOT_SCHEDULED']);
+
 /** A quote the user has seen and not yet confirmed: confirming creates the invoice. */
 interface PendingQuote {
   title: string;
@@ -205,7 +211,8 @@ export function Billing() {
       if (error instanceof ApiError && error.code === ERROR_CODES.PLAN_DOWNGRADE_BLOCKED) {
         setBlocked((error.details ?? {}) as DowngradeBlock);
       }
-      setActionError(forError(error));
+      const reason = error instanceof ApiError && error.code === ERROR_CODES.BILLING_ACTION_UNAVAILABLE ? error.details?.reason : undefined;
+      setActionError(typeof reason === 'string' && UNAVAILABLE_REASONS.has(reason) ? t(`billing:unavailable.${reason}`) : forError(error));
     } finally {
       setBusy(false);
     }
@@ -299,6 +306,12 @@ export function Billing() {
       await refetchSubscription();
     });
 
+  const undoCancel = () =>
+    act(async () => {
+      setSummary(await api.billingUndoCancel());
+      await refetchSubscription();
+    });
+
   const requestExport = () =>
     act(async () => {
       setSummary(await api.billingRequestExport());
@@ -325,6 +338,8 @@ export function Billing() {
     : status === SubscriptionStatus.GRACE ? { label: t('billing:summary.graceEnds'), value: sub.graceEndsAt }
     : { label: t('billing:summary.periodEnd'), value: sub.periodEndsAt };
   const cancelled = status === SubscriptionStatus.CANCELLED;
+  // O1 (M17-d): a cancel on ACTIVE is scheduled for the period end; full access until then. Absent on an older API.
+  const cancelsAt = status === SubscriptionStatus.ACTIVE ? (sub.cancelsAt ?? null) : null;
   const trialing = status === SubscriptionStatus.TRIALING;
   const active = status === SubscriptionStatus.ACTIVE;
   // D-051: checkout is allowed in every status; from CANCELLED it restores ACTIVE.
@@ -626,9 +641,23 @@ export function Billing() {
         )}
       </Card>
 
-      {!cancelled && (
+      {cancelsAt && (
         <Card title={t('billing:cancel.title')} className="space-y-3">
-          <p className="text-sm text-ink-muted">{t('billing:cancel.warning')}</p>
+          <p data-testid="cancel-scheduled" className="text-sm text-ink">
+            {isolateValues(t, 'billing:cancel.scheduled', { date: <bdi className="tabular-nums">{day(cancelsAt)}</bdi> })}
+          </p>
+          <Button loading={busy} onClick={() => void undoCancel()}>{t('billing:cancel.undo')}</Button>
+        </Card>
+      )}
+
+      {!cancelled && !cancelsAt && (
+        <Card title={t('billing:cancel.title')} className="space-y-3">
+          <p className="text-sm text-ink-muted">
+            {/* O1: only ACTIVE with a period end keeps access to a date; the trial, grace and read-only end at once. */}
+            {active && sub.periodEndsAt
+              ? isolateValues(t, 'billing:cancel.warning', { date: <bdi className="tabular-nums">{day(sub.periodEndsAt)}</bdi> })
+              : t('billing:cancel.warningNow')}
+          </p>
           <Field id="cancel-confirm" label={t('billing:cancel.confirmLabel', { name: session.company.name })}>
             <Input value={typedName} onChange={(e) => setTypedName(e.target.value)} autoComplete="off" />
           </Field>
