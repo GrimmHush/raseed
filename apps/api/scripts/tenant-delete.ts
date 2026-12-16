@@ -50,7 +50,7 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  * `skip: monitoring tenant`, and `--execute` refuses them.
  *
  * M16-c: production CLIs run in the api container, whose disk is lost at the next deploy, so nothing here writes a
- * file: `billing-export` streams the company's invoices and payments as JSON to stdout for the operator to keep, and
+ * file: `billing-export` streams the company's invoices, payments and refunds as JSON to stdout for the operator to keep, and
  * `--execute` requires `--billing-saved`. NO PRODUCTION --execute until counsel answers whether Raseed must keep its
  * own billing records. M16-d: no tombstone of the signup email is kept.
  */
@@ -63,7 +63,7 @@ const COUNSEL =
 
 export const USAGE = [
   'usage: tenant:delete list',
-  '       tenant:delete billing-export <companyId>      the invoices and payments as JSON on stdout; redirect it to a file you keep',
+  '       tenant:delete billing-export <companyId>      the invoices, payments and refunds as JSON on stdout; redirect it to a file you keep',
   '       tenant:delete <companyId>                     dry run: eligibility and row counts per tenant table, writes nothing',
   '       tenant:delete <companyId> --execute --billing-saved [--export-offered]',
   '       tenant:delete <companyId> --execute --reapply-register <deletedAt>   after a restore: re-apply a register line',
@@ -422,14 +422,18 @@ export function reapplyCommand(companyId: string, deletedAt: Date): string {
   return `node dist/scripts/tenant-delete.js ${companyId} --execute --reapply-register ${deletedAt.toISOString()}`;
 }
 
-/** The company's invoices and payments, every column, for the operator to keep (M16-c). Throws for an unknown company. */
+/**
+ * The company's invoices, payments and the refunds recorded against them (M17c, C8), every column, for the operator to
+ * keep (M16-c). Throws for an unknown company.
+ */
 export async function billingExport(owner: PrismaClient, companyId: string, now: Date): Promise<object> {
   return inCompany(owner, companyId, true, async (tx) => {
     const company = await tx.company.findFirst({ where: { id: companyId }, select: { id: true, name: true, country: true, currency: true, createdAt: true } });
     if (!company) throw new Error(`refusing: no company ${companyId}`);
     const invoices = await tx.invoice.findMany({ where: { companyId }, orderBy: { number: 'asc' } });
     const payments = await tx.payment.findMany({ where: { companyId }, orderBy: [{ paidAt: 'asc' }, { id: 'asc' }] });
-    return { format: 'raseed-billing-export/1', exportedAt: now.toISOString(), company, invoices, payments };
+    const refunds = await tx.paymentRefund.findMany({ where: { companyId }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
+    return { format: 'raseed-billing-export/1', exportedAt: now.toISOString(), company, invoices, payments, refunds };
   });
 }
 

@@ -538,6 +538,7 @@ export function CompanyDetail() {
                     <th scope="col" className={thMoney}>{t('platform:detail.col.amount')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.method')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.reference')}</th>
+                    <th scope="col" className={thMoney}>{t('platform:detail.col.refunded')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.applied')}</th>
                   </tr></thead>
                   <tbody>
@@ -547,6 +548,7 @@ export function CompanyDetail() {
                         <td className={tdMoney}>{kes(p.amountKes)}</td>
                         <td className={td}>{t(`platform:method.${p.method}`)}</td>
                         <td className={td} dir="ltr">{p.providerRef ?? t('platform:none')}</td>{/* logical-css-ignore: provider references are direction-fixed */}
+                        <td className={tdMoney}>{p.refundedKes > 0 ? kes(p.refundedKes) : t('platform:none')}</td>
                         <td className={td}>{p.applied ? t('platform:detail.applied') : <UnappliedCell payment={p} onDone={reload} />}</td>
                       </tr>
                     ))}

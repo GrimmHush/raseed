@@ -252,7 +252,10 @@ describe('PlatformApp', () => {
       stubApi({
         [`/platform/companies/${COMPANY}`]: reply(200, {
           ...detail(),
-          payments: [{ id: 'p1', paidAt: '2026-12-02T08:00:00.000Z', amountKes: 12000, method: 'BANK_TRANSFER', providerRef: 'BANK-1', applied: true, unappliedReason: null }],
+          payments: [
+            { id: 'p1', paidAt: '2026-12-02T08:00:00.000Z', amountKes: 12000, method: 'BANK_TRANSFER', providerRef: 'BANK-1', applied: true, unappliedReason: null, refundedKes: 2500 },
+            { id: 'p2', paidAt: '2026-12-01T08:00:00.000Z', amountKes: 9000, method: 'BANK_TRANSFER', providerRef: 'BANK-2', applied: true, unappliedReason: null, refundedKes: 0 },
+          ],
         }),
       });
       renderAt(`/platform/companies/${COMPANY}`);
@@ -262,6 +265,11 @@ describe('PlatformApp', () => {
       const payments = screen.getByRole('region', { name: 'Payments' });
       expect(within(payments).getByText('KES 12,000').closest('td')).toHaveClass('text-end');
       expect(within(payments).getByRole('columnheader', { name: 'Amount' })).toHaveClass('text-end');
+      // M17c (C8): the refunded total of a payment, aligned as money; "None" when nothing is refunded.
+      expect(within(payments).getByRole('columnheader', { name: 'Refunded' })).toHaveClass('text-end');
+      expect(within(payments).getByText('KES 2,500').closest('td')).toHaveClass('text-end');
+      const second = within(payments).getByText('BANK-2').closest('tr')!;
+      expect(within(second as HTMLElement).getByText('None')).toBeInTheDocument();
     });
 
     it('validates the payment form before sending anything', async () => {
@@ -397,7 +405,7 @@ describe('PlatformApp', () => {
       const payment = (id: string, over: Record<string, unknown>) => ({
         id, invoiceId: INVOICE, amountKes: 14000, method: 'BANK_TRANSFER', provider: null, providerRef: `REF-${id.slice(0, 4)}`,
         paidAt: '2026-12-02T08:00:00.000Z', recordedById: null, platformAdminId: 'a', note: null,
-        applied: false, unappliedReason: 'SHORT_PAYMENT', resolvedAt: null, resolvedNote: null, ...over,
+        applied: false, unappliedReason: 'SHORT_PAYMENT', resolvedAt: null, resolvedNote: null, refundedKes: 0, ...over,
       });
       const withPayments = (extra: NonNullable<Parameters<typeof stubApi>[0]> = {}) =>
         stubApi({

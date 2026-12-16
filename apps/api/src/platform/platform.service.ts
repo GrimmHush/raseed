@@ -321,6 +321,9 @@ export class PlatformService {
           })
         : [];
       const reasons = new Map(unapplied.map((a) => [a.entityId, String((a.after as { reason?: unknown } | null)?.reason ?? 'UNKNOWN')]));
+      // M17c (C8): the refunds recorded against each payment (billing:refund), summed.
+      const refunds = payments.length ? await db.paymentRefund.groupBy({ by: ['paymentId'], _sum: { amountKes: true } }) : [];
+      const refunded = new Map(refunds.map((r) => [r.paymentId, r._sum.amountKes ?? 0]));
       const attempts = await db.paymentAttempt.findMany({ select: { providerRef: true } });
       const projects = await db.project.findMany({ select: { status: true, extraSeats: true } });
       const users = await db.user.findMany({ select: { active: true } });
@@ -341,6 +344,7 @@ export class PlatformService {
           note: p.note,
           applied: !reasons.has(p.id),
           unappliedReason: reasons.get(p.id) ?? null,
+          refundedKes: refunded.get(p.id) ?? 0,
         })),
         refs: attempts.map((a) => a.providerRef),
         counts: {
