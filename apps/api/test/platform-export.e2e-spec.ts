@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { ERROR_CODES } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
 import { FULL_EXPORT_SHEETS, FullExportService } from '../src/platform/full-export.service';
+import { PlatformService } from '../src/platform/platform.service';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { insertLedgerFixture, insertM3aFixture, insertTransferFixture } from './helpers/ledger-fixture';
 import { platformLogin } from './helpers/platform';
@@ -223,6 +224,27 @@ describe('platform full export (D-053)', () => {
     // Nothing was spent: the export still works.
     await exportCall().expect(200);
     expect((await sub()).exportUsed).toBe(true);
+  });
+
+  it('a renewal committed between the status read and the compare-and-set: EXPORT_NOT_REQUESTED, exportUsed stays false (final review M4)', async () => {
+    await cancelAndRequest();
+    const platform = ctx.app.get(PlatformService) as unknown as { currentOrFail: () => Promise<unknown> };
+    const original = platform.currentOrFail.bind(platform);
+    // The serve reads the still-cancelled row; then a renewal commits on another connection (as billing.service
+    // does: ACTIVE, exportRequestedAt and exportUsed cleared) before the serve's UPDATE runs.
+    const spy = jest.spyOn(platform, 'currentOrFail').mockImplementationOnce(async () => {
+      const stale = await original();
+      await ctx.owner.subscription.updateMany({ where: { companyId }, data: { status: 'ACTIVE', cancelsAt: null, exportRequestedAt: null, exportUsed: false } });
+      return stale;
+    });
+    try {
+      const res = await exportCall().expect(409);
+      expect(JSON.parse(res.body.toString())).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EXPORT_NOT_REQUESTED });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await sub()).toMatchObject({ status: 'ACTIVE', exportUsed: false, exportRequestedAt: null });
+    expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'EXPORT_FULFILLED' } })).toBe(0);
   });
 
   it('a sheet over the row limit is refused EXPORT_TOO_LARGE, and exportUsed stays false', async () => {
