@@ -38,13 +38,15 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  *     `movements_reason_required`; `edit_requests.reason`) becomes `[removed: de-identified]`, and so do the string
  *     values of `edit_requests.proposed` keys `reason`, `notes` and `returnNote` and of the text-kind custom fields
  *     (`field_definitions` MOVEMENT/TEXT, deactivated ones included) in `movements.customFields` and in a proposed body's
- *     `customFields`. Number, date and select values stay. See AUTHORED_TEXT. Not changed, only counted: the user's
- *     import jobs (`import_jobs.rows` is the company's spreadsheet; the customer may ask for them to be cleared), and
+ *     `customFields`. Number, date and select values stay. A movement an approved request wrote is the requester's
+ *     text, not the approver's (movementWrittenBy). See AUTHORED_TEXT. Not changed, only counted: the user's import
+ *     jobs (`import_jobs.rows` is the company's spreadsheet; the customer may ask for them to be cleared), the
+ *     movements imports wrote of jobs they uploaded or committed (the same spreadsheet), and
  *     `movements.supervisor` / `asset_assignments.personName` equal to the former name, case-insensitive (others' text,
  *     which names third parties more often than the user). No column here feeds `unitCost` or `totalValue`, and the
  *     `movements_value_rules` trigger fires only on the value columns, so the ledger's numbers do not move;
  *   - a USER_ANONYMISED tenant audit row: no actor, `after: { name: <placeholder>, via: 'cli', cleared, importJobs,
- *     nameMatches }` (counts only, never text; as USER_MFA_RESET from reset-tenant-mfa.ts), no old value. The database
+ *     importMovements, nameMatches }` (counts only, never text; as USER_MFA_RESET from reset-tenant-mfa.ts), no old value. The database
  *     role that ran it is printed, not stored: managers read this row.
  *   No CHECK constraint on `users` needs an email or a phone (the only constraints are the primary key and two foreign
  *   keys: 20261107054027_m0_core_tenancy, 20261108130000_m1_tenant_composite_fks), so NULL is used, not a placeholder
@@ -75,7 +77,8 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  * `user_mfa` before `users` (src/auth/tenant-mfa.ts LOCK ORDER).
  *
  * The audit trail is not rewritten: rows before this one keep their `before`/`after` (names, emails, and the copies of a
- * reason: MOVEMENT_CREATED, MOVEMENT_VOIDED, EDIT_REQUEST_CREATED, TRANSFER_CANCELLED), as audit-15 L25 recommends
+ * reason or note: MOVEMENT_CREATED, MOVEMENT_VOIDED, MOVEMENT_CORRECTED, EDIT_REQUEST_CREATED, EDIT_REQUEST_APPROVED and
+ * EDIT_REQUEST_REJECTED (the decision note), TRANSFER_CANCELLED, IMPORT_REVERSED (the undo reason)), as audit-15 L25 recommends
  * pending counsel (question 6; D-136: append-only, no UPDATE policy). Copies outside the database age out on their own
  * schedule (the runbook).
  */
@@ -129,30 +132,51 @@ const hasText = (obj: Prisma.Sql, keys: Prisma.Sql) =>
 const withText = (obj: Prisma.Sql, keys: Prisma.Sql) =>
   Prisma.sql`(${obj} || COALESCE((SELECT jsonb_object_agg(e.k, to_jsonb(${DE_IDENTIFIED_TEXT}::text)) FROM jsonb_each(${obj}) AS e(k, v) WHERE e.k = ANY(${keys}) AND jsonb_typeof(e.v) = 'string'), '{}'::jsonb))`;
 
+const col = (name: string) => Prisma.raw(`"${name}"`);
+
+/** Who wrote a row's text: a predicate on the row, given the company and the user. */
+type WrittenBy = (companyId: string, userId: string) => Prisma.Sql;
+
+/** The row's own author column. */
+const byColumn =
+  (author: string): WrittenBy =>
+  (_companyId, userId) =>
+    Prisma.sql`${col(author)} = ${userId}::uuid`;
+
 /**
- * The free-text columns, each with the column naming who wrote it (audit build 7). `match` picks the rows with text to
- * change and `set` changes it; the count (dry run) and the UPDATE share both, so they agree. `textKeys` is the company's
- * text-kind MOVEMENT custom-field keys, as a `text[]` parameter. `updatedAt` is moved where the table has one.
+ * Who wrote a movement's text (controller rulings A and B on Task 10):
+ * - a row an approved edit request wrote (`editRequestId` set: the VOID, the CORRECT replacement, the approved ISSUE)
+ *   holds the REQUESTER's text, passed through verbatim from the request, though `createdById` is the approver's;
+ * - any other row is its `createdById`'s (direct entries and corrections, transfer-cancel and import-undo voids);
+ * - a row an import wrote (`importJobId` set) is never cleared: it is the company's spreadsheet, as `import_jobs.rows`
+ *   is. Those rows are counted instead (importMovements).
+ */
+const movementWrittenBy: WrittenBy = (companyId, userId) =>
+  Prisma.sql`"importJobId" IS NULL AND (("editRequestId" IS NULL AND "createdById" = ${userId}::uuid) OR "editRequestId" IN (SELECT er."id" FROM "edit_requests" er WHERE er."companyId" = ${companyId}::uuid AND er."requestedById" = ${userId}::uuid))`;
+
+/**
+ * The free-text columns, each with who wrote it (audit build 7). `match` picks the rows with text to change and `set`
+ * changes it; the count (dry run) and the UPDATE share both, so they agree. `textKeys` is the company's text-kind
+ * MOVEMENT custom-field keys, as a `text[]` parameter. `updatedAt` is moved where the table has one.
  */
 interface AuthoredText {
   label: string;
   table: string;
-  author: string;
+  writtenBy: WrittenBy;
   match: (textKeys: Prisma.Sql) => Prisma.Sql;
   set: (textKeys: Prisma.Sql) => Prisma.Sql;
 }
-const col = (name: string) => Prisma.raw(`"${name}"`);
-const toNull = (table: string, column: string, author: string, touch = false): AuthoredText => ({
+const toNull = (table: string, column: string, writtenBy: WrittenBy, touch = false): AuthoredText => ({
   label: `${table}.${column}`,
   table,
-  author,
+  writtenBy,
   match: () => Prisma.sql`${col(column)} IS NOT NULL`,
   set: () => (touch ? Prisma.sql`${col(column)} = NULL, "updatedAt" = now()` : Prisma.sql`${col(column)} = NULL`),
 });
-const toPlaceholder = (table: string, column: string, author: string, touch = false): AuthoredText => ({
+const toPlaceholder = (table: string, column: string, writtenBy: WrittenBy, touch = false): AuthoredText => ({
   label: `${table}.${column}`,
   table,
-  author,
+  writtenBy,
   match: () => Prisma.sql`${col(column)} IS NOT NULL`,
   set: () => (touch ? Prisma.sql`${col(column)} = ${DE_IDENTIFIED_TEXT}, "updatedAt" = now()` : Prisma.sql`${col(column)} = ${DE_IDENTIFIED_TEXT}`),
 });
@@ -161,29 +185,29 @@ const proposedFields = Prisma.sql`("proposed" -> 'customFields')`;
 const proposedTop = Prisma.sql`(CASE WHEN ${hasText(Prisma.sql`"proposed"`, proposedKeys)} THEN ${withText(Prisma.sql`"proposed"`, proposedKeys)} ELSE "proposed" END)`;
 
 const AUTHORED_TEXT: readonly AuthoredText[] = [
-  toPlaceholder('movements', 'reason', 'createdById'),
-  toNull('movements', 'returnNote', 'createdById'),
+  toPlaceholder('movements', 'reason', movementWrittenBy),
+  toNull('movements', 'returnNote', movementWrittenBy),
   {
     label: 'movements.customFields',
     table: 'movements',
-    author: 'createdById',
+    writtenBy: movementWrittenBy,
     match: (keys) => hasText(Prisma.sql`"customFields"`, keys),
     set: (keys) => Prisma.sql`"customFields" = ${withText(Prisma.sql`"customFields"`, keys)}`,
   },
-  toNull('transfers', 'note', 'dispatchedById', true),
-  toNull('transfers', 'cancelReason', 'cancelledById', true),
-  toPlaceholder('edit_requests', 'reason', 'requestedById', true),
+  toNull('transfers', 'note', byColumn('dispatchedById'), true),
+  toNull('transfers', 'cancelReason', byColumn('cancelledById'), true),
+  toPlaceholder('edit_requests', 'reason', byColumn('requestedById'), true),
   {
     label: 'edit_requests.proposed',
     table: 'edit_requests',
-    author: 'requestedById',
+    writtenBy: byColumn('requestedById'),
     match: (keys) => Prisma.sql`(${hasText(Prisma.sql`"proposed"`, proposedKeys)} OR ${hasText(proposedFields, keys)})`,
     set: (keys) =>
       Prisma.sql`"proposed" = (CASE WHEN ${hasText(proposedFields, keys)} THEN jsonb_set(${proposedTop}, '{customFields}', ${withText(proposedFields, keys)}) ELSE ${proposedTop} END), "updatedAt" = now()`,
   },
-  toNull('edit_requests', 'decisionNote', 'decidedById', true),
-  toNull('asset_assignments', 'notes', 'issuedById'),
-  toNull('asset_assignments', 'returnNotes', 'returnedById'),
+  toNull('edit_requests', 'decisionNote', byColumn('decidedById'), true),
+  toNull('asset_assignments', 'notes', byColumn('issuedById')),
+  toNull('asset_assignments', 'returnNotes', byColumn('returnedById')),
 ];
 
 /** Others' text that may name the user: counted against the former name (case-insensitive), never changed. */
@@ -193,7 +217,15 @@ const NAME_COLUMNS = [
 ] as const;
 
 const authorOf = (spec: AuthoredText, companyId: string, userId: string, keys: Prisma.Sql) =>
-  Prisma.sql`"companyId" = ${companyId}::uuid AND ${col(spec.author)} = ${userId}::uuid AND ${spec.match(keys)}`;
+  Prisma.sql`"companyId" = ${companyId}::uuid AND ${spec.writtenBy(companyId, userId)} AND ${spec.match(keys)}`;
+
+/** Ruling B: movements imports wrote, of the jobs the user uploaded or committed. Counted, never changed. */
+async function countImportMovements(tx: Tx, companyId: string, userId: string): Promise<number> {
+  const [row] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM "movements" WHERE "companyId" = ${companyId}::uuid AND "importJobId" IN (
+      SELECT j."id" FROM "import_jobs" j WHERE j."companyId" = ${companyId}::uuid AND (j."createdById" = ${userId}::uuid OR j."committedById" = ${userId}::uuid))`;
+  return row!.n;
+}
 
 async function textKeysOf(tx: Tx, companyId: string): Promise<Prisma.Sql> {
   const fields = await tx.fieldDefinition.findMany({ where: { companyId, entity: 'MOVEMENT', type: 'TEXT' }, select: { key: true } });
@@ -244,6 +276,8 @@ export interface AnonymisePlan {
   authoredText: Record<string, number>;
   /** The user's import jobs: counted, not cleared (the company's spreadsheet). Ids only. */
   importJobIds: string[];
+  /** Movements written by imports the user uploaded or committed: counted, not cleared (ruling B). */
+  importMovements: number;
   /** Rows of others' text equal to the former name, case-insensitive: counted, never changed. */
   nameMatches: Record<string, number>;
 }
@@ -295,6 +329,7 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
     },
     authoredText: await countAuthoredText(tx, companyId, userId),
     importJobIds: (await tx.importJob.findMany({ where: { companyId, createdById: userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } })).map((j) => j.id),
+    importMovements: await countImportMovements(tx, companyId, userId),
     nameMatches: await countNameMatches(tx, companyId, user.name),
   };
 }
@@ -368,7 +403,7 @@ export async function anonymiseUser(
         action: USER_ANONYMISED,
         entity: 'User',
         entityId: userId,
-        after: { name: plan.placeholder, via: 'cli', cleared: authoredText, importJobs: plan.importJobIds.length, nameMatches: plan.nameMatches },
+        after: { name: plan.placeholder, via: 'cli', cleared: authoredText, importJobs: plan.importJobIds.length, importMovements: plan.importMovements, nameMatches: plan.nameMatches },
       },
       select: { id: true },
     });
@@ -390,6 +425,7 @@ function formatPlan(plan: AnonymisePlan, done: boolean): string {
     `  rows ${done ? 'deleted' : 'to delete'}: user_mfa ${plan.rows.userMfa}, password_reset_tokens ${plan.rows.passwordResetTokens}, email_verification_tokens ${plan.rows.emailVerificationTokens}`,
     `  text they wrote -> ${DE_IDENTIFIED_TEXT} or NULL (${done ? 'changed' : 'would change'}): ${counts(plan.authoredText)}`,
     `  import jobs they created (kept: the company's spreadsheet): ${plan.importJobIds.length}${plan.importJobIds.length > 0 ? ` (${plan.importJobIds.join(', ')})` : ''}`,
+    `  movements written by imports they uploaded or committed (kept: the company's spreadsheet): ${plan.importMovements}`,
     `  their former name in others' text (counted, not changed): ${counts(plan.nameMatches)}`,
   ].join('\n');
 }

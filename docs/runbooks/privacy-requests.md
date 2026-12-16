@@ -118,7 +118,8 @@ lookup opens one tenant transaction per company until it finds the user (carry D
 one company, and at today's size that is seconds. Revisit it if the company count reaches the thousands.
 
 The dry run prints counts, never text: the rows of text the person wrote that `--execute` would change (per column), the
-import jobs they created, and how many rows of other people's text hold their name (below). Give the counts to the
+import jobs they created, the movements written by imports they uploaded or committed, and how many rows of other
+people's text hold their name (below). Give the counts to the
 managers with the plan.
 
 What `--execute` does, in one transaction (`scripts/privacy-anonymise-user.ts`):
@@ -135,9 +136,18 @@ What `--execute` does, in one transaction (`scripts/privacy-anonymise-user.ts`):
     void must have one), an edit request's reason, the `reason`, `notes` and `returnNote` of a proposed correction,
     and the values of the company's **text** custom fields on the person's movements and proposed corrections
     (number, date and pick-list values stay);
+  - a movement written when a request was approved (the void, the replacement or the approved issue) holds the
+    **requester's** text, though it carries the approver's id: it is cleared with the requester, never with the
+    approver. Direct corrections, transfer-cancel voids and import-undo voids are their recorder's;
 - a `USER_ANONYMISED` row goes into the company's audit log (no actor, no old value; the counts above, never text).
 
 Stock on hand, valuation and every report total are unchanged: none of these columns feeds a cost or a value.
+
+A movement's document number, supplier, block, floor, apartment and element are kept on purpose: they are the
+company's record of the stock (where it went, where it came from), not the person's notes.
+
+Users de-identified before M17 (staging only; no production erasure ran) cannot be re-run to clear their text: the CLI
+refuses a user who is already de-identified. Their notes stay until the company is deleted.
 
 The company's reports, item cards and audit log keep working and show `Former user #<n>` where the name was.
 
@@ -155,8 +165,9 @@ It refuses, changing nothing:
 What it does not erase (tell the requester):
 - Attachments such as receipt photos with signatures, and application logs, are not cleared; backups clear as they
   rotate.
-- **Earlier audit rows keep the old values they recorded** (for example "user created: <name>", and the copies of a
-  reason in "movement created", "movement voided", "edit request created" and "transfer cancelled"). The audit trail
+- **Earlier audit rows keep the old values they recorded** (for example "user created: <name>", the copies of a reason
+  in "movement created", "movement voided", "movement corrected", "edit request created", "transfer cancelled" and
+  "import undone", and the decision note in "edit request approved" and "edit request rejected"). The audit trail
   is append-only (D-136) and is not rewritten pending counsel (audit-15 owner question 6: legal-obligation or
   legitimate-interest grounds).
 - **The person's import files are kept** (`import_jobs.rows`: the company's spreadsheet, not the person's own text). The
@@ -164,11 +175,8 @@ What it does not erase (tell the requester):
   separate request, decided by the managers.
 - **Text with no author on record** (item and asset notes, item custom fields, project pick lists) cannot be attributed
   and is not touched.
-- **A movement written when a request is approved names the approver,** not the requester: the void row carries the
-  request's reason, and the replacement or issue row carries the proposed return note and custom-field values, under
-  the approver's id. Those copies are cleared with the approver, not with the requester (the request itself, its reason
-  and its proposed text, is cleared with the requester). Likewise, movements an import wrote name the user who committed
-  it.
+- **Movements an import wrote are kept** (their reason, return note and custom fields come from the company's
+  spreadsheet, like the import file). The dry run counts those of the imports the person uploaded or committed.
 - Free text other users typed (a supervisor's name on a movement, an asset handed to a named person) is the company's
   data. The dry run counts the rows whose supervisor or custodian equals the person's former name (ignoring case); it
   never changes them. Give the counts to the managers, who edit them where the product allows.

@@ -260,6 +260,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
           'asset_assignments.returnNotes': 0,
         },
         importJobs: 0,
+        importMovements: 0,
         nameMatches: { 'movements.supervisor': 0, 'asset_assignments.personName': 0 },
       });
       expect(await ctx.owner.editRequest.findUniqueOrThrow({ where: { id: a.ids.editRequest! }, select: { reason: true } })).toEqual({ reason: '[removed: de-identified]' });
@@ -382,6 +383,15 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const mine = (res.body.id ?? res.body.movement?.id) as string;
       const { id: _id, createdAt: _created, customFields: _cf, ...copy } = await ctx.owner.movement.findUniqueOrThrow({ where: { id: mine } });
       const theirs = (await ctx.owner.movement.create({ data: { ...copy, createdById: other, reason: 'other adjustment reason' } })).id;
+      // Ruling B: movements an import wrote are the company's spreadsheet, never cleared, counted per uploader or
+      // committer. One under the fixture's job (uploaded by the target), one under a job another user uploaded and the
+      // target committed (written as the committer, as an import commit writes them).
+      const committed = await ctx.owner.importJob.create({
+        data: { companyId, kind: 'MOVEMENTS', projectId: a.ids.projectP2!, status: 'COMMITTED', fileName: 'm.xlsx', fileSha256: '1'.repeat(64), rowsSha256: '1'.repeat(64), date1904: false, rowCount: 0, rows: [], issues: [], createdById: other, committedById: target, committedAt: new Date() },
+      });
+      const imported = async (importJobId: string, tag: string) =>
+        (await ctx.owner.movement.create({ data: { ...copy, createdById: target, importJobId, reason: `import reason ${tag}`, returnNote: `import note ${tag}`, customFields: { note_txt: `import cf ${tag}` } } })).id;
+      const importedRows = [await imported(a.ids.importJob!, 'uploaded'), await imported(committed.id, 'committed')];
       const targetName = (await ctx.owner.user.findUniqueOrThrow({ where: { id: target } })).name; // 'Manager dt-a'
       // Owner-side writes (the app role cannot UPDATE these columns): the text, as the person's own rows would hold it.
       await ctx.owner.movement.update({
@@ -448,6 +458,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
         'edit_requests.reason 1, edit_requests.proposed 1, edit_requests.decisionNote 1, asset_assignments.notes 1, asset_assignments.returnNotes 1';
       expect(dry.stdout).toContain(`text they wrote -> ${P} or NULL (would change): ${counts}`);
       expect(dry.stdout).toContain(`import jobs they created (kept: the company's spreadsheet): 1 (${a.ids.importJob})`);
+      expect(dry.stdout).toContain('movements written by imports they uploaded or committed (kept: the company\'s spreadsheet): 2');
       expect(dry.stdout).toContain('their former name in others\' text (counted, not changed): movements.supervisor 1, asset_assignments.personName 1');
       for (const text of ['target adjustment reason', 'target note', 'target cf', 'target proposed', 'other cancel reason', targetName, targetName.toUpperCase()]) {
         expect({ text, found: dry.stdout.includes(text) }).toEqual({ text, found: false });
@@ -470,6 +481,10 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const assignment = (id: string) => ctx.owner.assetAssignment.findUniqueOrThrow({ where: { id }, select: { notes: true, returnNotes: true, personName: true } });
       expect(await assignment(a.ids.assetAssignment!)).toEqual({ notes: null, returnNotes: 'other return notes', personName: 'Someone Else' });
       expect(await assignment(otherAssignment.id)).toEqual({ notes: 'other issue notes', returnNotes: null, personName: targetName.toLowerCase() });
+      // Import-written rows keep their text (ruling B).
+      for (const [id, tag] of [[importedRows[0]!, 'uploaded'], [importedRows[1]!, 'committed']] as const) {
+        expect(await movement(id)).toMatchObject({ reason: `import reason ${tag}`, returnNote: `import note ${tag}`, customFields: { note_txt: `import cf ${tag}` } });
+      }
       // The import job is counted, never cleared.
       expect(await ctx.owner.importJob.findUniqueOrThrow({ where: { id: a.ids.importJob! }, select: { fileName: true } })).toEqual({ fileName: 'opening-dt-a.xlsx' });
 
@@ -496,9 +511,70 @@ describe('privacy CLIs (M16 Task 4)', () => {
           'asset_assignments.returnNotes': 1,
         },
         importJobs: 1,
+        importMovements: 2,
         nameMatches: { 'movements.supervisor': 1, 'asset_assignments.personName': 1 },
       });
       expect(JSON.stringify(audit.after)).not.toContain(targetName);
+    }, 300_000);
+
+    it('ruling A: a requester\'s text on the movements an approval wrote is cleared with the requester, not with the approver', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'ra-a');
+      const requester = a.ids.storekeeperP1User!;
+      const approver = a.ids.storesManagerUser!;
+      const P = '[removed: de-identified]';
+      const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
+      await ctx.owner.fieldDefinition.create({ data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'note_txt', labelEn: 'Note', type: 'TEXT' } });
+      const call = async (token: string, path: string, body: object) => {
+        const res = await http().post(path).set('Authorization', `Bearer ${token}`).send(body);
+        expect({ path, ok: res.status < 300, body: res.status < 300 ? null : res.body }).toEqual({ path, ok: true, body: null });
+        return res.body as { id: string };
+      };
+      const ask = (body: object) => call(a.tokens.storekeeperP1, '/edit-requests', body);
+      // A VOID, a CORRECT of a receipt (a text custom field) and a CORRECT of a return (a return note), all approved.
+      const requests = [
+        await ask({ kind: 'VOID', movementId: a.ids.returnP1b, reason: 'requester void reason' }),
+        await ask({
+          kind: 'CORRECT',
+          movementId: a.ids.movementP1b,
+          reason: 'requester correct reason',
+          replacement: { projectId: a.ids.projectP1, itemId: a.ids.item, qty: '4', occurredAt: anHourAgo, customFields: { note_txt: 'requester cf' } },
+        }),
+        await ask({
+          kind: 'CORRECT',
+          movementId: a.ids.returnP1a,
+          reason: 'requester return reason',
+          replacement: { projectId: a.ids.projectP1, itemId: a.ids.item, qty: '1', occurredAt: anHourAgo, returnReason: 'OTHER', returnNote: 'requester return note', sourceMovementId: a.ids.issueP1 },
+        }),
+      ];
+      for (const r of requests) await call(a.tokens.storesManager, `/edit-requests/${r.id}/approve`, {});
+      const ids = requests.map((r) => r.id);
+      const written = () =>
+        ctx.owner.movement.findMany({
+          where: { companyId: a.companyId, editRequestId: { in: ids } },
+          orderBy: [{ editRequestId: 'asc' }, { type: 'asc' }],
+          select: { id: true, type: true, createdById: true, reason: true, returnNote: true, customFields: true, editRequestId: true },
+        });
+      const before = await written();
+      // Positive control: the approval wrote 3 VOIDs and 2 replacements, under the approver's id, holding the requester's text.
+      expect(before.map((m) => m.type).sort()).toEqual(['RECEIPT', 'RETURN_FROM_SITE', 'VOID', 'VOID', 'VOID']);
+      expect(new Set(before.map((m) => m.createdById))).toEqual(new Set([approver]));
+      expect(before.filter((m) => m.type === 'VOID').map((m) => m.reason).sort()).toEqual(['requester correct reason', 'requester return reason', 'requester void reason']);
+      expect(before.find((m) => m.type === 'RECEIPT')).toMatchObject({ customFields: { note_txt: 'requester cf' } });
+      expect(before.find((m) => m.type === 'RETURN_FROM_SITE')).toMatchObject({ returnNote: 'requester return note' });
+
+      // The approver's erasure leaves them alone (they are not the approver's text).
+      const byApprover = await anonymiseUser(owner, a.companyId, approver, { execute: true, companyDeletedNext: false }, 'x', new Date());
+      expect(await written()).toEqual(before);
+      expect(byApprover.authoredText).toMatchObject({ 'movements.reason': 0, 'movements.returnNote': 0, 'movements.customFields': 0 });
+
+      // The requester's erasure clears them.
+      const byRequester = await anonymiseUser(owner, a.companyId, requester, { execute: true, companyDeletedNext: false }, 'x', new Date());
+      expect(byRequester.authoredText).toMatchObject({ 'movements.reason': 3, 'movements.returnNote': 1, 'movements.customFields': 1, 'edit_requests.reason': 3 });
+      const after = await written();
+      expect(after.filter((m) => m.type === 'VOID').map((m) => m.reason)).toEqual([P, P, P]);
+      expect(after.find((m) => m.type === 'RECEIPT')).toMatchObject({ customFields: { note_txt: P } });
+      expect(after.find((m) => m.type === 'RETURN_FROM_SITE')).toMatchObject({ returnNote: null });
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId, type: { in: ['ADJUSTMENT', 'VOID'] }, reason: null } })).toBe(0);
     }, 300_000);
 
     it('a CANCELLED company\'s last manager may go; an unknown or malformed id exits 1', async () => {
