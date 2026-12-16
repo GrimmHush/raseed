@@ -148,7 +148,7 @@ describe('mass assignment', () => {
     expect(await ctx.owner.item.count({ where: { companyId: b.companyId } })).toBe(0);
   });
 
-  it('version is not a free write: a forged one is refused STALE_WRITE, the current one is bumped by one (D-128)', async () => {
+  it('version is not a free write: a forged one is refused STALE_WRITE, the current one is bumped (D-128)', async () => {
     // Each route with its row read and a change to make. The forged version is a decoy far from the real one.
     const projectId = a.projectId;
     const routes = [
@@ -156,7 +156,7 @@ describe('mass assignment', () => {
       { method: 'patch' as const, path: `/catalog/categories/${categoryId}`, body: { nameAr: 'إسمنت' }, token: sm.token, read: async () => (await ctx.owner.category.findUniqueOrThrow({ where: { id: categoryId } })).version },
       { method: 'patch' as const, path: '/company', body: { expiryAlertDays: 12 }, token: a.token, read: async () => (await ctx.owner.company.findUniqueOrThrow({ where: { id: a.companyId } })).version },
       { method: 'patch' as const, path: `/projects/${projectId}`, body: { requireApprovalOverPlan: true }, token: a.token, read: async () => (await ctx.owner.project.findUniqueOrThrow({ where: { id: projectId } })).version },
-      { method: 'put' as const, path: `/items/${itemId}/project-settings`, body: { projectId, minQty: '4' }, token: sm.token, read: async () => (await ctx.owner.projectItemSetting.findUnique({ where: { projectId_itemId: { projectId, itemId } } }))?.version ?? 0 },
+      { method: 'put' as const, path: `/items/${itemId}/project-settings`, body: { projectId, minQty: '4' }, token: sm.token, read: async () => (await ctx.owner.projectItemSetting.findUnique({ where: { projectId_itemId: { projectId, itemId } } }))?.version ?? 0, sequence: true },
     ];
     for (const route of routes) {
       const at = await route.read();
@@ -165,8 +165,11 @@ describe('mass assignment', () => {
       expect({ path: route.path, status: forgedRes.status, code: forgedRes.body.code }).toEqual({ path: route.path, status: 409, code: ERROR_CODES.STALE_WRITE });
       expect(await route.read()).toBe(at);
       const ok = await call(at);
-      expect({ path: route.path, status: ok.status, version: ok.body.version }).toEqual({ path: route.path, status: 200, version: at + 1 });
-      expect(await route.read()).toBe(at + 1);
+      // M17-m: the item minimum's version comes from a global sequence, so it moves up by a step, not always by one.
+      const next = 'sequence' in route ? ok.body.version : at + 1;
+      expect(next).toBeGreaterThan(at);
+      expect({ path: route.path, status: ok.status, version: ok.body.version }).toEqual({ path: route.path, status: 200, version: next });
+      expect(await route.read()).toBe(next);
     }
   });
 

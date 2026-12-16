@@ -737,7 +737,8 @@ model ProjectItemSetting {
   itemId    String   @db.Uuid
   minQty    Decimal? @db.Decimal(18, 3)
   /// M15 (O8, D-128): the edit version PUT /items/:itemId/project-settings names (409 STALE_WRITE otherwise). An
-  /// absent row is version 0; the insert writes 1 and each update bumps it.
+  /// absent row is version 0; M17-m: the insert and each update write project_item_settings_version_seq's next value
+  /// (an update at least version + 1), so a cleared and re-set override never reuses a version.
   version   Int      @default(0)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
