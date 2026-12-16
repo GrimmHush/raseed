@@ -168,7 +168,7 @@
   "cancel": {
     "title": "Cancel subscription",
     "warning": "Your plan ends on {{date}}. You keep full access until then; after that the app becomes read-only. Unused time is not refunded. You can pay again at any time to reactivate.",
-    "warningNow": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it.",
+    "warningNow": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it. You can pay again at any time to reactivate.",
     "confirmLabel": "Type “{{name}}” to confirm",
     "button": "Cancel subscription",
     "scheduled": "Cancels on {{date}}; full access until then",
@@ -181,7 +181,7 @@
   },
   "export": {
     "title": "Data export",
-    "intro": "A cancelled company can ask for one export of its data.",
+    "intro": "You can ask for one export of your company's data. You can pay again at any time to reactivate.",
     "introReadOnly": "Your company is read-only. You can ask for one export of your data without cancelling.",
     "request": "Request data export",
     "requested": "Your data export has been requested. We will contact you when it is ready.",

@@ -401,6 +401,8 @@ describe('Billing', () => {
       open(PRO_TRIAL);
       await screen.findByRole('button', { name: 'Cancel subscription' });
       expect(screen.getByText(/Cancelling takes effect at once/)).toBeInTheDocument();
+      // Final review M7: the immediate cancel says, as the scheduled one does, that paying again reactivates.
+      expect(screen.getByText(/Cancelling takes effect at once.*You can pay again at any time to reactivate\./)).toBeInTheDocument();
       expect(screen.queryByText(/Your plan ends on/)).not.toBeInTheDocument();
     });
 
@@ -460,9 +462,9 @@ describe('Billing', () => {
     expect(await screen.findByText(/Your data export has been requested/)).toBeInTheDocument();
   });
 
-  it('CANCELLED keeps the cancelled-company intro; READ_ONLY already requested or used offers no button', async () => {
+  it('CANCELLED keeps the general intro, which says paying again reactivates; READ_ONLY already requested or used offers no button', async () => {
     open(CANCELLED);
-    expect(await screen.findByText('A cancelled company can ask for one export of its data.')).toBeInTheDocument();
+    expect(await screen.findByText("You can ask for one export of your company's data. You can pay again at any time to reactivate.")).toBeInTheDocument();
     expect(screen.queryByText(/Your company is read-only\. You can ask/)).not.toBeInTheDocument();
   });
 
