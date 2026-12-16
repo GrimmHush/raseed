@@ -31,6 +31,14 @@ export class LegalVersionsProvider {
     return this.prisma.raw.termsVersion.findFirst({ select: COLUMNS, orderBy: { version: 'desc' } });
   }
 
+  /** The latest published version's label and dates, without its texts (fix round 1, M8), or null while none is. */
+  latestMeta(): Promise<Pick<TermsVersionDraft, 'version' | 'publishedAt' | 'effectiveAt' | 'isMaterial'> | null> {
+    return this.prisma.raw.termsVersion.findFirst({
+      select: { version: true, publishedAt: true, effectiveAt: true, isMaterial: true },
+      orderBy: { version: 'desc' },
+    });
+  }
+
   /** One version by its exact label, or null. */
   find(version: string): Promise<TermsVersionDraft | null> {
     return this.prisma.raw.termsVersion.findUnique({ where: { version }, select: COLUMNS });

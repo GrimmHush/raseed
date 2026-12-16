@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { ERROR_CODES, termsCurrentSchema, termsVersionSchema } from '@raseed/shared';
+import { ERROR_CODES, termsCurrentMetaSchema, termsCurrentSchema, termsVersionSchema } from '@raseed/shared';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 
 /**
@@ -55,5 +55,23 @@ describe('GET /legal/terms (M17c T2, C3)', () => {
     await publish('2027-01-01', at('2027-01-01T09:00:00.000Z'), at('2027-01-01T09:00:00.000Z'));
     const res = await request(ctx.app.getHttpServer()).get(`/legal/terms/${version}`).expect(404);
     expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+  });
+
+  // Fix round 1 (M8): what the signup form needs, without the bodies (tens of kilobytes each), cacheable for a minute
+  // by the browser and any shared cache: it is the same for everyone and holds no session data.
+  it('current/meta answers the latest version and its dates only, public and cacheable for 60 s; null while dormant', async () => {
+    const dormant = await request(ctx.app.getHttpServer()).get('/legal/terms/current/meta').expect(200);
+    expect(termsCurrentMetaSchema.parse(dormant.body)).toEqual({ current: null });
+    expect(dormant.headers['cache-control']).toBe('public, max-age=60');
+    await publish('2027-01-01', at('2027-01-01T09:00:00.000Z'), at('2027-01-01T09:00:00.000Z'));
+    await publish('2027-01-01.1', at('2027-01-01T10:00:00.000Z'), at('2027-02-01T10:00:00.000Z'), true);
+    const res = await request(ctx.app.getHttpServer()).get('/legal/terms/current/meta').expect(200);
+    expect(res.body).toEqual({
+      current: { version: '2027-01-01.1', publishedAt: '2027-01-01T10:00:00.000Z', effectiveAt: '2027-02-01T10:00:00.000Z', isMaterial: true },
+    });
+    expect(res.headers['cache-control']).toBe('public, max-age=60');
+    // The full routes stay as they were: never cached (M13).
+    const full = await request(ctx.app.getHttpServer()).get('/legal/terms/current').expect(200);
+    expect(full.headers['cache-control']).toBe('no-store');
   });
 });

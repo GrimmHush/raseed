@@ -655,6 +655,8 @@ describe('Postgres Row Level Security', () => {
 
   describe('M17c tables (C3, C5, C8)', () => {
     const version = '2031-01-01';
+    /** A version no row names yet, so a forged acceptance of it could only be refused by the policy (M2). */
+    const forgedVersion = '2030-12-31';
     const userA = randomUUID();
     const userB = randomUUID();
     const paymentA = randomUUID();
@@ -669,6 +671,8 @@ describe('Postgres Row Level Security', () => {
     beforeAll(async () => {
       await admin.$executeRaw`INSERT INTO terms_versions (version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy")
                               VALUES (${version}, now(), false, 's', 'م', 'b', 'ب', 'test')`;
+      await admin.$executeRaw`INSERT INTO terms_versions (version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy")
+                              VALUES (${forgedVersion}, now(), false, 's', 'م', 'b', 'ب', 'test')`;
       for (const [companyId, userId, paymentId] of [[companyA, userA, paymentA], [companyB, userB, paymentB]] as const) {
         const invoiceId = randomUUID();
         await admin.$executeRaw`INSERT INTO users (id, "companyId", role, name, "passwordHash", "updatedAt")
@@ -687,7 +691,7 @@ describe('Postgres Row Level Security', () => {
       await admin.$executeRaw`DELETE FROM payments WHERE "companyId" IN (${companyA}::uuid, ${companyB}::uuid)`;
       await admin.$executeRaw`DELETE FROM invoices WHERE "companyId" IN (${companyA}::uuid, ${companyB}::uuid)`;
       await admin.$executeRaw`DELETE FROM users WHERE id IN (${userA}::uuid, ${userB}::uuid)`;
-      await admin.$executeRaw`DELETE FROM terms_versions WHERE version = ${version}`;
+      await admin.$executeRaw`DELETE FROM terms_versions WHERE version IN (${version}, ${forgedVersion})`;
     });
 
     it('terms_versions has no RLS; the app role reads it and cannot write it', async () => {
@@ -728,6 +732,14 @@ describe('Postgres Row Level Security', () => {
                                VALUES (gen_random_uuid(), ${companyB}::uuid, ${userB}::uuid, ${version}, 'SIGNUP', '10.0.0.2')`;
         const refusal = await pgRejection(auth.$queryRaw`SELECT ip FROM terms_acceptances`);
         expect(refusal.code).toBe('42501');
+        // Fix round 1 (M2): the pre-authentication role writes the SIGNUP row only; a CONTINUED_USE row is T6's, written
+        // as the app role after authentication, and a forged one would pre-empt it for good (one row per user and version).
+        const forged = await pgRejection(
+          auth.$executeRaw`INSERT INTO terms_acceptances (id, "companyId", "userId", version, method, ip)
+                           VALUES (gen_random_uuid(), ${companyA}::uuid, ${userA}::uuid, ${forgedVersion}, 'CONTINUED_USE', '10.0.0.9')`,
+        );
+        expect(forged.code).toBe('42501');
+        expect(forged.message).toMatch(/row-level security/i);
         await expect(auth.$executeRaw`UPDATE terms_acceptances SET ip = NULL`).rejects.toThrow(/permission denied/i);
         const [row] = await admin.$queryRaw<{ method: string; ip: string }[]>`SELECT method, ip FROM terms_acceptances WHERE "userId" = ${userB}::uuid`;
         expect(row).toEqual({ method: 'SIGNUP', ip: '10.0.0.2' });
@@ -773,6 +785,47 @@ describe('Postgres Row Level Security', () => {
         await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);
       }
       expect(await asApp(companyB, (tx) => tx.$queryRaw<unknown[]>`SELECT id FROM payment_refunds`)).toHaveLength(0);
+    });
+
+    // Fix round 1 (M1): the cap holds when two refunds of one payment run at once. The first holds its transaction open
+    // after its insert; the second must wait for it (the trigger's advisory lock on the payment) and then see its 600.
+    it('payment_refunds (M1): two concurrent refunds of one payment cannot together pass what was paid', async () => {
+      const insert600 = (tx: Prisma.TransactionClient) =>
+        tx.$executeRaw`INSERT INTO payment_refunds (id, "companyId", "paymentId", "amountKes", reason, "endAccess", "recordedBy")
+                       VALUES (gen_random_uuid(), ${companyB}::uuid, ${paymentB}::uuid, 600, 'WRONG_PLAN', 'NONE', 'cli:race')`;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let firstInserted!: () => void;
+      const inserted = new Promise<void>((resolve) => (firstInserted = resolve));
+      const first = app.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyB}, true)`;
+          await insert600(tx);
+          firstInserted();
+          await gate;
+        },
+        { timeout: 20_000 },
+      );
+      await inserted;
+      let secondSettled = false;
+      const second = app
+        .$transaction(
+          async (tx) => {
+            await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyB}, true)`;
+            await insert600(tx);
+          },
+          { timeout: 20_000 },
+        )
+        .finally(() => (secondSettled = true));
+      const refusal = pgRejection(second);
+      // Forced contention: the second insert is still waiting on the first's lock after a pause.
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      expect(secondSettled).toBe(false);
+      release();
+      await first;
+      expect((await refusal).message).toMatch(/past its 1000 KES/);
+      const [total] = await admin.$queryRaw<{ n: number }[]>`SELECT COALESCE(sum("amountKes"), 0)::int AS n FROM payment_refunds WHERE "paymentId" = ${paymentB}::uuid`;
+      expect(total!.n).toBe(600);
     });
   });
 

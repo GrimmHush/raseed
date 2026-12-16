@@ -5,6 +5,7 @@ import {
   TERMS_MATERIAL_NOTICE_DAYS,
   bannerWindow,
   compareTermsVersions,
+  termsCurrentMetaSchema,
   termsVersionProblems,
   termsVersionSchema,
   type TermsVersionDraft,
@@ -54,6 +55,42 @@ describe('termsVersionProblems (M17c T2, C3)', () => {
     expect(termsVersionProblems(draft({ version }), null)).toContain('version: must be YYYY-MM-DD, or YYYY-MM-DD.N (N from 1 to 9) for a second one that day');
   });
 
+  // Fix round 1 (I3): the label is the publication day, or an earlier one; never a later day (Africa/Nairobi).
+  it('refuses a version dated after the day it is published in Africa/Nairobi, at the day boundary', () => {
+    const LABEL = 'version: must not be dated after the day it is published (Africa/Nairobi), 2027-01-01';
+    // 2027-01-01T20:59:59.999Z is 23:59:59.999 on 1 January in Nairobi (UTC+3); one ms later it is 2 January.
+    const lastMs = new Date('2027-01-01T20:59:59.999Z');
+    const minor = { isMaterial: false };
+    expect(termsVersionProblems(draft({ ...minor, version: '2027-01-02', publishedAt: lastMs, effectiveAt: lastMs }), null)).toEqual([LABEL]);
+    expect(termsVersionProblems(draft({ ...minor, version: '2027-01-02.1', publishedAt: lastMs, effectiveAt: lastMs }), null)).toEqual([LABEL]);
+    const nextDay = new Date(lastMs.getTime() + 1);
+    expect(termsVersionProblems(draft({ ...minor, version: '2027-01-02', publishedAt: nextDay, effectiveAt: nextDay }), null)).toEqual([]);
+    // 2026-12-31T21:00:00Z is already 1 January in Nairobi, though 31 December in UTC.
+    const utcEve = new Date('2026-12-31T21:00:00.000Z');
+    expect(termsVersionProblems(draft({ ...minor, publishedAt: utcEve, effectiveAt: utcEve }), null)).toEqual([]);
+    // An earlier day is allowed (a version drafted, then published late), and a far-future one is refused.
+    expect(termsVersionProblems(draft({ version: '2026-06-01' }), null)).toEqual([]);
+    expect(termsVersionProblems(draft({ version: '2072-01-01' }), null)).toEqual([
+      'version: must not be dated after the day it is published (Africa/Nairobi), 2027-01-01',
+    ]);
+  });
+
+  // Fix round 1 (Task 2 review M8): a minor version published while a material one waits for its date would replace it as
+  // the latest, and its banner and notice with it, before the material change ever took effect.
+  it('refuses a minor version while a material version is published and not yet in effect; a material one may follow', () => {
+    const pending = { version: '2026-12-20', effectiveAt: new Date('2027-01-20T00:00:00.000Z'), isMaterial: true };
+    const PENDING = 'isMaterial: the material version 2026-12-20 takes effect at 2027-01-20T00:00:00.000Z; until then only a material version can follow it';
+    // Effective on or after the pending one's date, so only the new rule can refuse it.
+    const after = new Date('2027-01-20T00:00:00.000Z');
+    expect(termsVersionProblems(draft({ isMaterial: false, effectiveAt: after }), pending)).toEqual([PENDING]);
+    expect(termsVersionProblems(draft({ isMaterial: true, effectiveAt: new Date(PUBLISHED.getTime() + 30 * DAY_MS) }), pending)).toEqual([]);
+    // Once the material version is in effect (published at or after its effectiveAt), a minor one may follow.
+    const inEffect = { ...pending, effectiveAt: PUBLISHED };
+    expect(termsVersionProblems(draft({ isMaterial: false, effectiveAt: PUBLISHED }), inEffect)).toEqual([]);
+    // A pending minor version does not hold anything back.
+    expect(termsVersionProblems(draft({ isMaterial: false, effectiveAt: after }), { ...pending, isMaterial: false })).toEqual([]);
+  });
+
   it('accepts a same-day suffix', () => {
     expect(termsVersionProblems(draft({ version: '2027-01-01.2' }), null)).toEqual([]);
   });
@@ -63,12 +100,12 @@ describe('termsVersionProblems (M17c T2, C3)', () => {
   });
 
   it('versions only increase, and a new version never takes effect before the latest one', () => {
-    const latest = { version: '2027-01-01', effectiveAt: new Date('2027-02-01T00:00:00.000Z') };
+    const latest = { version: '2027-01-01', effectiveAt: new Date('2027-02-01T00:00:00.000Z'), isMaterial: false };
     expect(termsVersionProblems(draft({ version: '2027-01-01' }), latest)).toContain('version: must be later than the latest published version, 2027-01-01');
     expect(termsVersionProblems(draft({ version: '2026-12-31' }), latest)).toContain('version: must be later than the latest published version, 2027-01-01');
     expect(termsVersionProblems(draft({ version: '2027-01-01.1', effectiveAt: new Date('2027-02-01T00:00:00.000Z') }), latest)).toEqual([]);
     expect(
-      termsVersionProblems(draft({ version: '2027-01-02', isMaterial: false, effectiveAt: new Date('2027-01-31T23:59:59.999Z') }), latest),
+      termsVersionProblems(draft({ version: '2027-01-01.2', isMaterial: false, effectiveAt: new Date('2027-01-31T23:59:59.999Z') }), latest),
     ).toEqual(['effectiveAt: is before the latest published version takes effect (2027-02-01T00:00:00.000Z)']);
   });
 });
@@ -110,5 +147,14 @@ describe('termsVersionSchema (the public routes)', () => {
     };
     expect(termsVersionSchema.parse(wire)).toEqual(wire);
     expect(termsVersionSchema.safeParse({ ...wire, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe('termsCurrentMetaSchema (fix round 1, M8)', () => {
+  it('holds the version and its dates, and refuses the bodies', () => {
+    const meta = { version: '2027-01-01', publishedAt: '2027-01-01T09:00:00.000Z', effectiveAt: '2027-01-01T09:00:00.000Z', isMaterial: false };
+    expect(termsCurrentMetaSchema.parse({ current: meta })).toEqual({ current: meta });
+    expect(termsCurrentMetaSchema.parse({ current: null })).toEqual({ current: null });
+    expect(termsCurrentMetaSchema.safeParse({ current: { ...meta, bodyEn: '# x' } }).success).toBe(false);
   });
 });
