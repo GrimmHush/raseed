@@ -468,8 +468,9 @@ export class PlatformService {
    *
    * In ONE tenant transaction (system context, 120 s): resolve the subscription; refuse unless `exportAllowed` (READ_ONLY or CANCELLED)
    * (`BILLING_ACTION_UNAVAILABLE NOT_CANCELLED`), not yet used (`EXPORT_ALREADY_USED`) and requested
-   * (`EXPORT_NOT_REQUESTED`); set `exportUsed` by compare-and-set (a concurrent export waits on the row lock and
-   * then finds it set); audit `EXPORT_FULFILLED`; build the workbook. A failed build rolls the flag back. The
+   * (`EXPORT_NOT_REQUESTED`); set `exportUsed` by compare-and-set on "not used and still requested" (a concurrent
+   * export waits on the row lock and then finds it set: EXPORT_ALREADY_USED; a renewal committed since the read has
+   * cleared the request: EXPORT_NOT_REQUESTED, final review M4); audit `EXPORT_FULFILLED`; build the workbook. A failed build rolls the flag back. The
    * bytes are sent after the commit, so a served workbook always has its flag; a download lost on the admin's
    * side is what the reset is for.
    */
