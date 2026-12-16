@@ -168,7 +168,7 @@ describe('Signup', () => {
   });
 
   describe('Terms and Privacy acceptance (O2, Ruling M16-g)', () => {
-    const versions = { terms: '2027-01-01', privacy: '2027-01-02' };
+    const versions = { terms: '2027-01-01', privacy: '2027-01-02', termsNoticeFrom: '2027-01-01', termsEffectiveFrom: '2027-01-31', material: true };
 
     it('renders no checkbox while LEGAL_VERSIONS is null (as shipped), and sends no acceptance fields', async () => {
       const api = stubApi({ '/auth/signup': created });

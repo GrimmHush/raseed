@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, termsEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
+import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { getErrorReporter } from '../common/errors/error-reporter';
 import { safeTrace } from '../common/errors/safe-error';
@@ -13,6 +14,7 @@ import {
   priceChangeEmail,
   readOnlyEmail,
   renewalDueEmail,
+  termsChangeEmail,
   trialEndingEmail,
 } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,8 +29,11 @@ import { companyEffectiveFrom, resolvePriceDetailed, sortPriceRows } from './pri
  */
 export const CAPPED_KINDS = ['READ_ONLY', 'GRACE_DAY', 'RENEWAL_DUE_1', 'TRIAL_ENDING', 'RENEWAL_DUE_7'] as const;
 export type CappedKind = (typeof CAPPED_KINDS)[number];
-/** The kinds exempt from the cap (O4, P-a): `capDay` null. A failed send of one of these is retried. */
-export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED'] as const;
+/**
+ * The kinds exempt from the cap (O4, P-a; M17-l: TERMS_CHANGE): `capDay` null. A failed send of one of these is retried:
+ * PRICE_CHANGE and PAYMENT_RECEIVED by the billing sweep, TERMS_CHANGE by the `terms-notice` job.
+ */
+export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE'] as const;
 export type BillingNoticeKind = CappedKind | (typeof EXEMPT_KINDS)[number];
 
 const isExemptKind = (kind: string): boolean => (EXEMPT_KINDS as readonly string[]).includes(kind);
@@ -84,6 +89,7 @@ export class BillingNoticesService {
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
     private readonly email: EmailRegistry,
+    private readonly legal: LegalVersionsProvider,
   ) {}
 
   /**
@@ -289,6 +295,17 @@ export class BillingNoticesService {
           }
           const facts = { invoiceNumber: formatInvoiceNumber(payment.invoice.number), amountKes: payment.amountKes, paidAt: day(payment.paidAt) };
           notices.push({ id: row.id, kind: row.kind, content: (l) => paymentReceivedEmail(l, facts) });
+          break;
+        }
+        case 'TERMS_CHANGE': {
+          // M17-l: keyed by the Terms version; built only while that version is still the published one.
+          const current = this.legal.current();
+          if (!current || current.terms !== row.key) {
+            this.unbuildable(row, 'terms version no longer published');
+            break;
+          }
+          const facts = { effectiveOn: day(termsEffectiveAt(current, sub)), material: current.material };
+          notices.push({ id: row.id, kind: row.kind, content: (l) => termsChangeEmail(l, facts) });
           break;
         }
       }

@@ -165,7 +165,7 @@ describe('auth', () => {
       });
 
       describe('switched on through the provider', () => {
-        const versions = { terms: '2027-01-01', privacy: '2027-01-02' };
+        const versions = { terms: '2027-01-01', privacy: '2027-01-02', termsNoticeFrom: '2027-01-01', termsEffectiveFrom: '2027-01-31', material: true };
         beforeEach(() => jest.spyOn(app.get(LegalVersionsProvider), 'current').mockReturnValue(versions));
 
         it('refuses a signup without acceptance or with an old version: 422 TERMS_NOT_ACCEPTED, nothing written', async () => {

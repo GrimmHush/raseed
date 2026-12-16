@@ -15,7 +15,7 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-111 codes.
+112 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `BILLING_EMAIL_REQUIRED` | 422 | Enter an email address for the payment receipt. | أدخل بريداً إلكترونياً لإيصال الدفع. | `routes/Billing.tsx` |
 | `WEBHOOK_SIGNATURE_INVALID` | 401 | The payment notification could not be verified. | تعذّر التحقق من إشعار الدفع. | (text only) |
 | `INVOICE_NOT_PAYABLE` | 409 | This invoice can no longer be paid. Refresh the billing page. | لم يعد بالإمكان دفع هذه الفاتورة. حدّث صفحة الفوترة. | (text only) |
-| `BILLING_ACTION_UNAVAILABLE` | 409 | This billing action is not available for your subscription right now. Refresh the billing page. | هذا الإجراء غير متاح لاشتراكك حالياً. حدّث صفحة الفوترة. | (text only) |
+| `BILLING_ACTION_UNAVAILABLE` | 409 | This billing action is not available for your subscription right now. Refresh the billing page. | هذا الإجراء غير متاح لاشتراكك حالياً. حدّث صفحة الفوترة. | `routes/Billing.tsx` |
 | `PAYMENT_REQUEST_DECLINED` | 422 | The payment could not be started. Check the phone number, or try another payment method. | تعذّر بدء الدفع. تحقق من رقم الهاتف أو جرّب طريقة دفع أخرى. | (text only) |
 | `SETUP_FEE_ALREADY_RECORDED` | 409 | A setup fee with this reference is already recorded for this company. | رسوم إعداد بهذا المرجع مسجّلة بالفعل لهذه الشركة. | (text only) |
 | `MFA_INVALID_CODE` | 401 | The code is not correct, or it has already been used. Try the current code. | الرمز غير صحيح أو سبق استخدامه. جرّب الرمز الحالي. | `components/MfaParts.tsx` |
@@ -130,6 +130,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `STALE_WRITE` | 409 | Someone changed this since you opened it. Reload to see their changes, then save again. | غيّر شخص آخر هذا منذ أن فتحته. أعد التحميل لرؤية التغييرات، ثم احفظ مجددًا. | `components/StaleWriteAlert.tsx` |
 | `PAYMENT_ALREADY_RESOLVED` | 409 | This payment is already marked resolved. Reload the company page to see it. | تمت تسوية هذه الدفعة بالفعل. أعد تحميل صفحة الشركة لرؤيتها. | (text only) |
 | `TERMS_NOT_ACCEPTED` | 422 | Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first. | ضع علامة في المربع لقبول شروط الخدمة وسياسة الخصوصية. إذا تم تحديثهما أثناء فتح الصفحة، فأعد تحميلها أولًا. | `routes/Signup.tsx` |
+| `TERMS_NOT_PUBLISHED` | 409 | No updated terms are published, so there is nothing to accept. Reload the page. | لا توجد شروط محدّثة منشورة، فلا يوجد ما يجب قبوله. أعد تحميل الصفحة. | (text only) |
 
 ## Client-side keys
 
