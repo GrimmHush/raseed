@@ -369,6 +369,18 @@ Each is also in the repository at the path shown.
    not apply to you."): «ينتهي اشتراكك في {{date}}. لا تنطبق الشروط الجديدة عليك.»
 8. `apps/web/src/locales/ar/legal.json` `banner.billing` (en: "Go to billing"): «الانتقال إلى الفوترة»
 
+### M17b gates
+
+- **CI on PR #36:** run 49825782475 at `76f72f2` passed all five jobs (lint, typecheck and unit; API e2e against
+  Postgres; browser e2e; production build; production images), and gitleaks passed at the same commit.
+- **The first run (49823250135, at `c50ee26`) failed one API e2e test.** In `test/legal.e2e-spec.ts:194`, an exact
+  equality on `GET /legal/status` did not include the `cancelsAt` field that Task 3 added. Task 3 edited that file
+  but did not run it locally.
+  - `76f72f2` adds the field to the assertion. The file then passes 17 of 17 locally.
+  - That one test is red at commits `76b3919` to `c50ee26`. The history was pushed and was not rewritten.
+- **`tsc -p tsconfig.scripts.json --noEmit`** passed at the final review. It is the image build's scripts program,
+  which includes `billing:refund-unused`.
+
 ### Still owed
 
 - **Paystack's facts.** Read its Kenya merchant privacy policy, terms and BCRs in a browser (they refused automated
