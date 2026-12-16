@@ -77,6 +77,9 @@ Additive only; `CLIENT_LEVEL` stays 2.
 
 **New error codes**: `TERMS_NOT_PUBLISHED` (409), `USER_DE_IDENTIFIED` (409).
 
+**Job route:** `POST /jobs/:job` accepts the new job name `terms-notice` (`JOB_NAMES`; called by the cron after
+`billing-sweep`; sends nothing while `LEGAL_VERSIONS` is null).
+
 **Audit actions** (read in the audit log, not a route contract): `SUBSCRIPTION_CANCEL_UNDONE`.
 
 ### M16 (merged as PR #33, not released)

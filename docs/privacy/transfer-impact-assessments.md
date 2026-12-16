@@ -167,7 +167,7 @@ against the Kenyan clauses; date checked.
   webhook route, and the crons' heartbeats are plain pings (`docs/runbooks/monitoring.md`).
 - **Residual risk.** Negligible for customers.
 - **Check against the Kenyan clauses.** Not a transfer of customer data. For the owner's own address, a DPA with SCCs
-  exists; no further check needed unless that changes.
+  exists; whether that needs any further check is **[counsel]**.
 - **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
 
 ## ImprovMX
@@ -222,20 +222,41 @@ against the Kenyan clauses; date checked.
   the WhatsApp Business Platform. Owner action, not done yet (D-147).
 - **Date checked.** 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
 
-## Have I Been Pwned, Hostinger, GitHub
+## Have I Been Pwned, Hostinger
 
 - **Have I Been Pwned** receives the first 5 characters of a new password's SHA-1 hash (k-anonymity, D-089): not
   personal data, so no transfer of personal data.
 - **Hostinger** holds DNS records only: no transfer of personal data.
-- **GitHub** holds the code, and CI runs on synthetic data only: no transfer of personal data. (The pilot workbook's
-  people's names are pseudonymised in the repository, D-135.)
+
+## GitHub
+
+- **Purpose.** The code repository (private) and CI.
+- **Data and data subjects.** CI runs on synthetic data only. But the git history holds personal data: the pilot
+  workbook (`docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx`) had the pilot customer's real first names in its
+  Supervisor column, and D-135 pseudonymised them in HEAD only. The history was not rewritten, so the real names are
+  still in earlier commits on GitHub. Data subjects: the pilot customer's supervisors.
+- **Recipient and country.** GitHub, a US company; the repository's storage location is not recorded. Counted as a
+  transfer to the **United States** *(general knowledge, not checked)*.
+- **The provider's safeguard.** **Gap:** which GitHub terms cover this account (a data protection agreement, the
+  mechanism it states) is not recorded (**[owner]**).
+- **The recipient country's law and government access.** United States, as for Railway *(general knowledge, not
+  checked)*. **[counsel]**.
+- **Extra measures in place.** The repository is private; access is limited to its collaborators; the current file
+  holds fake names (D-135).
+- **Residual risk.** Low in volume (first names in one column), but it is customer personal data at a US provider with
+  no recorded agreement, for as long as the history keeps it.
+- **Check against the Kenyan clauses.** **Gap** until the terms are recorded; then **[counsel]**.
+- **Conclusion.** **[owner]**: either rewrite the history to drop the real names (a forced push to the private repo,
+  and every clone re-made), or record GitHub's data protection terms and keep the history. **[counsel]**: whether the
+  pilot customer must be told.
+- **Date checked.** Repository facts 2026-12-16 (D-135).
 
 ---
 
 ## What is owed
 
 - **[owner]:** record Cloudflare's and Sentry's data processing terms and transfer mechanisms in
-  `subprocessors.md`, with the date; ask Paystack and Better Stack for their retention periods (M17-p); move the
+  `subprocessors.md`, with the date; for GitHub, rewrite the history to drop the pilot names or record its terms; ask Paystack and Better Stack for their retention periods (M17-p); move the
   inbound mailbox; keep customer data out of the personal WhatsApp.
 - **[counsel]:** the processor-to-processor point; each verdict marked **[counsel]** above; whether s48's "proof to the
   Data Commissioner" means lodging proof before a transfer; the government-access statements marked *(general
