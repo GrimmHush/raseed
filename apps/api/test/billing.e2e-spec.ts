@@ -907,6 +907,60 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       await auth(http().get('/billing/quote?kind=EXTRA_PROJECT&qty=1')).expect(200);
     });
 
+    it('M17-j: while a paid early renewal has not started, upgrade, extra-seat and extra-project quotes and purchases are RENEWAL_PENDING; they price again once it starts', async () => {
+      const project = await makeProject('Site A');
+      const end = new Date(T0.getTime() + 15 * DAY_MS);
+      await setActive('BASIC', end, 'MONTHLY', new Date(T0.getTime() - 15 * DAY_MS));
+      // Positive control: with no renewal paid, the quotes price.
+      await auth(http().get('/billing/quote?kind=UPGRADE&planId=PROFESSIONAL')).expect(200);
+      // Monthly Basic renews early to annual Basic (an ACTIVE checkout may change the interval, not the plan).
+      const renewal = await checkout('BASIC', 'ANNUAL');
+      expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+      expect(await sub()).toMatchObject({ periodStartsAt: end, interval: 'ANNUAL' });
+      const calls = (): [string, request.Test][] => [
+        ['quote UPGRADE', auth(http().get('/billing/quote?kind=UPGRADE&planId=PROFESSIONAL'))],
+        ['quote EXTRA_SEAT', auth(http().get(`/billing/quote?kind=EXTRA_SEAT&projectId=${project.id}&qty=1`))],
+        ['quote EXTRA_PROJECT', auth(http().get('/billing/quote?kind=EXTRA_PROJECT&qty=1'))],
+        ['POST upgrade', auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' })],
+        ['POST extra-seats', auth(http().post('/billing/extra-seats')).send({ projectId: project.id, qty: 1 })],
+        ['POST extra-projects', auth(http().post('/billing/extra-projects')).send({ qty: 1 })],
+      ];
+      for (const [label, call] of calls()) {
+        const res = await call;
+        expect({ label, status: res.status, code: res.body.code, reason: res.body.details?.reason }).toEqual({
+          label,
+          status: 409,
+          code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE,
+          reason: 'RENEWAL_PENDING',
+        });
+      }
+      expect(await ctx.owner.invoice.count({ where: { companyId, status: 'OPEN' } })).toBe(0);
+      // Just before the start it is still pending; at the start the quotes price.
+      ctx.clock.set(new Date(end.getTime() - 1));
+      expect((await auth(http().get('/billing/quote?kind=UPGRADE&planId=PROFESSIONAL')).expect(409)).body.details.reason).toBe('RENEWAL_PENDING');
+      ctx.clock.set(end);
+      await auth(http().get('/billing/quote?kind=UPGRADE&planId=PROFESSIONAL')).expect(200);
+      await auth(http().get(`/billing/quote?kind=EXTRA_SEAT&projectId=${project.id}&qty=1`)).expect(200);
+      await auth(http().get('/billing/quote?kind=EXTRA_PROJECT&qty=1')).expect(200);
+    });
+
+    it('M17-j: a same-plan, same-interval early renewal blocks the add-on quotes too', async () => {
+      await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 15 * DAY_MS));
+      const renewal = await checkout('BASIC');
+      expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+      const res = await auth(http().get('/billing/quote?kind=EXTRA_PROJECT&qty=1')).expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'RENEWAL_PENDING' } });
+    });
+
+    it('M17-j: CANCEL_SCHEDULED is checked before RENEWAL_PENDING', async () => {
+      await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 15 * DAY_MS));
+      const renewal = await checkout('BASIC');
+      await pay(renewal.id, renewal.amountKes);
+      await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+      const res = await auth(http().get('/billing/quote?kind=EXTRA_PROJECT&qty=1')).expect(409);
+      expect(res.body.details.reason).toBe('CANCEL_SCHEDULED');
+    });
+
     it('M1: resubscribing from CANCELLED clears the export request and the used flag, audited; a later cancellation may ask again', async () => {
       const periodEndsAt = new Date(T0.getTime() + 15 * DAY_MS);
       await setActive('BASIC', periodEndsAt);
@@ -1164,7 +1218,7 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect((await invoice(seat.id)).status).toBe('VOID');
     });
 
-    it('after an early renewal, a seat bought before the new period starts uses the running period\'s price', async () => {
+    it('after an early renewal, a seat is refused until the new period starts (M17-j), then uses that period\'s price', async () => {
       // The running period started 10 days ago at the old seat price; the seat price rises 5 days from now.
       const start = new Date(T0.getTime() - 10 * DAY_MS);
       const end = new Date(T0.getTime() + 20 * DAY_MS);
@@ -1177,11 +1231,13 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const newEnd = addInterval(end, 'MONTHLY');
       expect(await sub()).toMatchObject({ periodStartsAt: end, earlierPeriodStarts: [start], periodEndsAt: newEnd });
       ctx.clock.set(new Date(T0.getTime() + 6 * DAY_MS));
+      const early = await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(409);
+      expect(early.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'RENEWAL_PENDING' } });
+      // From the new period's start it is the running period: its seat price (3,000) x 15 days left / 30 = 1,500.
+      ctx.clock.set(new Date(newEnd.getTime() - 15 * DAY_MS));
       const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
-      // 2,000 (the running period's seat price) x 45 days left / 30 = 3,000; the coming period's 3,000 would give 4,500.
-      expect(newEnd.getTime() - ctx.clock.now().getTime()).toBe(45 * DAY_MS);
-      expect(seat.amountKes).toBe(3_000);
-      expect(await pay(seat.id, 3_000)).toMatchObject({ outcome: 'APPLIED' });
+      expect(seat.amountKes).toBe(1_500);
+      expect(await pay(seat.id, 1_500)).toMatchObject({ outcome: 'APPLIED' });
     });
 
     it('two early renewals in a row: prorations follow the period actually in progress (fix round 2)', async () => {
@@ -1196,23 +1252,29 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const r2 = await addPrice('BASIC', new Date(T0.getTime() + 40 * DAY_MS), 10_000, 4_000);
       await sendNotice(r1.id, new Date(T0.getTime() - 40 * DAY_MS));
       await sendNotice(r2.id, new Date(T0.getTime() - 40 * DAY_MS));
-      for (const _ of [1, 2]) {
+      const payRenewal = async () => {
         const renewal = await checkout('BASIC');
         expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'APPLIED' });
-      }
+      };
       const seatQuote = async () =>
         invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body).amountKes;
-      const prorated = (price: number) => Math.ceil((price * (E3.getTime() - ctx.clock.now().getTime())) / (30 * DAY_MS));
-      // Before E1 the S0 period is in progress: 2,000.
+      const prorated = (price: number, end: Date) => Math.ceil((price * (end.getTime() - ctx.clock.now().getTime())) / (30 * DAY_MS));
+      // M17-j: with a renewal paid and not started, a seat is refused (RENEWAL_PENDING), so the in-progress price is
+      // quoted only once no paid period lies ahead. Before E1, with none paid, the S0 period is in progress: 2,000.
       ctx.clock.set(new Date(T0.getTime() + DAY_MS));
-      expect(await seatQuote()).toBe(prorated(2_000));
-      // Between E1 and E2 (today's price is already 4,000): the E1 period's 3,000.
-      ctx.clock.set(new Date(T0.getTime() + 45 * DAY_MS));
-      expect(await seatQuote()).toBe(prorated(3_000));
+      expect(await seatQuote()).toBe(prorated(2_000, E1));
+      await payRenewal();
+      await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(409);
+      // Between E1 and E2, with the second renewal not yet paid (today's price is already 4,000): the E1 period's 3,000.
+      ctx.clock.set(new Date(T0.getTime() + 25 * DAY_MS));
+      expect(await seatQuote()).toBe(prorated(3_000, E2));
+      await payRenewal();
+      const pending = await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(409);
+      expect(pending.body.details.reason).toBe('RENEWAL_PENDING');
       // From E2: 4,000.
       ctx.clock.set(new Date(E2.getTime() + 4 * DAY_MS));
-      expect(await seatQuote()).toBe(prorated(4_000));
-      expect(await sub()).toMatchObject({ periodStartsAt: E2, earlierPeriodStarts: [S0, E1], periodEndsAt: E3 });
+      expect(await seatQuote()).toBe(prorated(4_000, E3));
+      expect(await sub()).toMatchObject({ periodStartsAt: E2, earlierPeriodStarts: [E1], periodEndsAt: E3 });
     });
 
     describe('a spared renewal and a seat or project quote: whichever is paid first voids the other (fix round 2)', () => {
