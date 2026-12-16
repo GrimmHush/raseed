@@ -35,7 +35,7 @@ if (!logFile || !portFile) {
   process.exit(2);
 }
 const { STUB_TOKEN, STUB_IDENTIFIER, STUB_PASSWORD, STUB_JOBS_TOKEN } = process.env;
-const JOB_NAMES = ['ledger-reconcile', 'paystack-reconcile', 'billing-sweep'];
+const JOB_NAMES = ['ledger-reconcile', 'paystack-reconcile', 'billing-sweep', 'terms-notice'];
 
 /** POST /jobs/:job as the API answers it (src/jobs/jobs.controller.ts), restated for the stub. */
 function job(res, mode, name, req, raw) {

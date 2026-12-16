@@ -60,6 +60,9 @@ export class TermsNoticeJob implements JobRunner {
       where: { kind: 'TERMS_CHANGE', key: terms, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
       select: { id: true },
     });
+    // Two overlapping runs can both pick up the same stale row and send it twice: raseed_app may update only `sentAt`
+    // and `recipients`, so a retry cannot be claimed. The billing sweep's accepted pattern (D-125, THREAT-MODEL §9);
+    // fresh reservations are exactly-once.
     ids.push(...stale.map((n) => n.id));
     const { requestId } = currentTenant();
     return {

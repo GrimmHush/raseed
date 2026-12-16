@@ -67,7 +67,15 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
   const company = async (
     slug: string,
     people: Person[],
-    sub: { status?: SubscriptionStatus; interval?: 'MONTHLY' | 'ANNUAL'; periodEndsAt?: Date; trialEndsAt?: Date; cancelsAt?: Date } = {},
+    sub: {
+      status?: SubscriptionStatus;
+      interval?: 'MONTHLY' | 'ANNUAL';
+      periodStartsAt?: Date;
+      earlierPeriodStarts?: Date[];
+      periodEndsAt?: Date;
+      trialEndsAt?: Date;
+      cancelsAt?: Date;
+    } = {},
   ) => {
     const c = await ctx.owner.company.create({ data: { name: `Company ${slug}`, defaultLocale: 'en', createdAt: at(-120 * DAY_MS) } });
     await ctx.owner.subscription.create({
@@ -76,6 +84,8 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
         planId: 'BASIC',
         interval: sub.interval ?? 'MONTHLY',
         status: sub.status ?? 'ACTIVE',
+        periodStartsAt: sub.periodStartsAt ?? null,
+        earlierPeriodStarts: sub.earlierPeriodStarts ?? [],
         periodEndsAt: sub.periodEndsAt ?? at(20 * DAY_MS),
         trialEndsAt: sub.trialEndsAt ?? null,
         cancelsAt: sub.cancelsAt ?? null,
@@ -207,12 +217,21 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
     for (const companyId of [skipped, accepted, cancelled]) expect(await notices(companyId)).toEqual([]);
     expect(await notices(scheduled)).toHaveLength(1);
     expect(sent().map((m) => m.to).sort()).toEqual(['ar@scheduled.test', 'en@scheduled.test']);
+    // Banner only, never the dialog (M17-r): its email does not ask a manager to accept.
+    const effectiveOn = dayInZone(versions.termsEffectiveFrom, NAIROBI);
+    expect(fake.sent.find((m) => m.to === 'en@scheduled.test')!.text).toBe(termsChangeEmail('en', { effectiveOn, material: true, cancelScheduled: true }).text);
   });
 
   it('an ANNUAL company is told the day its period renews, when that is later than effectiveFrom (M17-r)', async () => {
     stub();
     const renews = at(200 * DAY_MS);
-    await company('annual', managers('annual'), { interval: 'ANNUAL', periodEndsAt: renews });
+    // Renewed early already: the renewal's start is kept, so the date is `renews`, not a year after it.
+    await company('annual', managers('annual'), {
+      interval: 'ANNUAL',
+      earlierPeriodStarts: [at(200 * DAY_MS - 365 * DAY_MS)],
+      periodStartsAt: renews,
+      periodEndsAt: at(200 * DAY_MS + 365 * DAY_MS),
+    });
     await run();
     expect(fake.sent.find((m) => m.to === 'en@annual.test')!.text).toContain(`take effect for your company on ${dayInZone(renews, NAIROBI)}`);
   });

@@ -39,7 +39,14 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
     });
     return { id: user.id, token: forgeAccess(a.token, { sub: user.id, role, hpid: user.homeProjectId, sv: 1, did: 'device-x' }) };
   }
-  const setSubscription = (data: { interval?: 'MONTHLY' | 'ANNUAL'; periodEndsAt?: Date; cancelsAt?: Date | null; cancelledAt?: Date | null }) =>
+  const setSubscription = (data: {
+    interval?: 'MONTHLY' | 'ANNUAL';
+    periodStartsAt?: Date | null;
+    earlierPeriodStarts?: Date[];
+    periodEndsAt?: Date;
+    cancelsAt?: Date | null;
+    cancelledAt?: Date | null;
+  }) =>
     ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'ACTIVE', interval: 'MONTHLY', periodEndsAt: new Date(base + 100 * DAY_MS), ...data } });
 
   beforeAll(async () => {
@@ -189,9 +196,9 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
       expect((await status(a.token).expect(200)).body).toMatchObject({ accepted: false, mustAccept: false, material: false });
     });
 
-    it('an ANNUAL company: mustAccept flips at periodEndsAt when that is later than effectiveFrom (M17-r)', async () => {
+    it('an ANNUAL company: mustAccept flips at its renewal (the first period boundary after effectiveFrom), not 1 ms before (M17-r)', async () => {
       const periodEndsAt = new Date(base + 60 * DAY_MS);
-      await setSubscription({ interval: 'ANNUAL', periodEndsAt });
+      await setSubscription({ interval: 'ANNUAL', periodStartsAt: new Date(periodEndsAt.getTime() - 365 * DAY_MS), periodEndsAt });
       ctx.clock.set(new Date(Date.parse(versions.termsEffectiveFrom)));
       expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: false, effectiveFrom: periodEndsAt.toISOString() });
       ctx.clock.set(new Date(periodEndsAt.getTime() - 1));
@@ -199,6 +206,29 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
       ctx.clock.set(periodEndsAt);
       // At periodEndsAt the period has ended: the company is in grace, and the terms now bind it.
       expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: true, effectiveFrom: periodEndsAt.toISOString() });
+    });
+
+    it('an ANNUAL company that renews early after the notice is still bound at that renewal, not a year later (fix round 1)', async () => {
+      const renewal = new Date(base + 60 * DAY_MS);
+      // As a paid early renewal stores it: the new period starts at the old end; the period in progress is kept.
+      await setSubscription({
+        interval: 'ANNUAL',
+        earlierPeriodStarts: [new Date(renewal.getTime() - 365 * DAY_MS)],
+        periodStartsAt: renewal,
+        periodEndsAt: new Date(renewal.getTime() + 365 * DAY_MS),
+      });
+      ctx.clock.set(new Date(renewal.getTime() - 1));
+      expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: false, effectiveFrom: renewal.toISOString() });
+      ctx.clock.set(renewal);
+      expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: true, effectiveFrom: renewal.toISOString() });
+    });
+
+    it('a CANCELLED company is never asked; a READ_ONLY one still is (fix round 1)', async () => {
+      ctx.clock.set(new Date(Date.parse(versions.termsEffectiveFrom)));
+      await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'CANCELLED', cancelledAt: new Date(base), periodEndsAt: null } });
+      expect((await status(a.token).expect(200)).body).toMatchObject({ accepted: false, mustAccept: false });
+      await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'READ_ONLY', cancelledAt: null } });
+      expect((await status(a.token).expect(200)).body).toMatchObject({ accepted: false, mustAccept: true });
     });
 
     it('a company with a scheduled cancel never gets mustAccept (the banner only, M17-r)', async () => {
