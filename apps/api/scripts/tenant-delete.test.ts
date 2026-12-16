@@ -112,6 +112,31 @@ describe('retentionVerdict (O1)', () => {
   });
 });
 
+describe('M17-f (Review Focus 5): a read-only export does not move the retention clock', () => {
+  const asked = at('2026-09-01T00:00:00.000Z');
+  const rows: [string, RetentionSubscription][] = [
+    ['a lapsed paid company', sub({ status: 'ACTIVE', periodEndsAt: at('2026-06-01T00:00:00.000Z') })],
+    ['a lapsed never-paid trial', sub({ status: 'TRIALING', trialEndsAt: at('2026-06-01T00:00:00.000Z') })],
+  ];
+  const now = at('2026-10-01T00:00:00.000Z');
+
+  it.each(rows)('%s: the verdict is the same before and after the export is requested and served', (_label, s) => {
+    const before = retentionVerdict(s, now);
+    // Positive control: the company is READ_ONLY on these dates, so the READ_ONLY rules are what is being pinned.
+    expect(before).toMatchObject({ eligible: false });
+    expect(before).toHaveProperty('since');
+    for (const state of [
+      { exportRequestedAt: asked, exportUsed: false },
+      { exportRequestedAt: asked, exportUsed: true },
+    ]) {
+      expect(retentionVerdict({ ...s, ...state } as RetentionSubscription, now)).toEqual(before);
+      // And at the day it becomes eligible.
+      const from = (before as { eligibleFrom: Date }).eligibleFrom;
+      expect(retentionVerdict({ ...s, ...state } as RetentionSubscription, from)).toEqual(retentionVerdict(s, from));
+    }
+  });
+});
+
 describe('exportState', () => {
   it('a request not yet served is its own state', () => {
     expect(exportState({ exportUsed: true, exportRequestedAt: at('2026-01-01T00:00:00.000Z') })).toBe('used');

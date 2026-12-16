@@ -88,11 +88,12 @@ notes are an M17 build.
 
 No signup-email tombstone is kept after a deletion: the same mailbox can start a new trial (Ruling M16-d).
 
-**Open [owner] gap.** The export is served only to a CANCELLED company (`apps/api/src/platform/platform.service.ts`,
-`NOT_CANCELLED`; D-051, D-053). A READ_ONLY company (a lapsed trial, or a formerly paying one) can be offered the
-export only by cancelling first (`POST /billing/cancel` is allowed while read-only, D-049, D-051), and a cancellation
-starts the `cancelled` rule's 12 months from that date (`retentionVerdict`). Whether to accept that, or to let the
-platform serve a READ_ONLY company's export, is the owner's call.
+**Answered (D-146 item 3, M17-f).** The export is served to a READ_ONLY company (a lapsed trial, or a formerly paying
+one) as well as a CANCELLED one, without cancelling: `exportAllowed` in `apps/api/src/billing/export-eligibility.ts` is
+the one predicate for the request, the platform serve and the platform reset (TRIALING, ACTIVE and GRACE still answer
+`BILLING_ACTION_UNAVAILABLE`, reason `NOT_CANCELLED`). One export per lapse; a payment from READ_ONLY or CANCELLED
+resets it. Requesting or serving it writes no date `retentionVerdict` reads, so the retention clock is unchanged
+(pinned in `apps/api/scripts/tenant-delete.test.ts`).
 
 ## Tables
 

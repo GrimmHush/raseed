@@ -336,8 +336,17 @@ describe('PlatformApp', () => {
       expect((callsTo(api, '/export')[0]![1] as RequestInit).method).toBe('POST');
     });
 
+    it('M17-f: a READ_ONLY company that asked for its export is offered the download', async () => {
+      signedIn();
+      stubDetail(row({ status: 'READ_ONLY', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByRole('button', { name: 'Download export' })).toBeInTheDocument();
+    });
+
     it.each([
       ['not requested', row({ status: 'CANCELLED', exportRequestedAt: null, exportUsed: false })],
+      ['READ_ONLY and not requested', row({ status: 'READ_ONLY', exportRequestedAt: null, exportUsed: false })],
+      ['GRACE and requested', row({ status: 'GRACE', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false })],
       ['already used', row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true })],
       // M1 (final review): the API refuses an export unless CANCELLED, so a requested export of a company that
       // has since resubscribed is not offered.
@@ -454,7 +463,14 @@ describe('PlatformApp', () => {
       expect(await screen.findByText('The export can be provided again.')).toBeInTheDocument();
     });
 
-    it('offers no reset for an unused export or a company that is not cancelled', async () => {
+    it('M17-f: a READ_ONLY company with a used export can be reset', async () => {
+      signedIn();
+      stubDetail(row({ status: 'READ_ONLY', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByRole('button', { name: 'Allow another export' })).toBeInTheDocument();
+    });
+
+    it('offers no reset for an unused export or a company that is not lapsed', async () => {
       signedIn();
       stubDetail(row({ status: 'ACTIVE', exportUsed: true }));
       renderAt(`/platform/companies/${COMPANY}`);

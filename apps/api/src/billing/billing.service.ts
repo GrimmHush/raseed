@@ -37,6 +37,7 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
+import { exportAllowed } from './export-eligibility';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
 import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
@@ -551,10 +552,10 @@ export class BillingService {
     return this.summary();
   }
 
-  /** `POST /billing/export-request` (D-051): CANCELLED only, once. */
+  /** `POST /billing/export-request` (D-051, M17-f): READ_ONLY or CANCELLED (`exportAllowed`), once per lapse. */
   async requestExport() {
     const sub = await this.locked();
-    if (sub.status !== 'CANCELLED') throw unavailable(sub.status, 'NOT_CANCELLED');
+    if (!exportAllowed(sub.status)) throw unavailable(sub.status, 'NOT_CANCELLED');
     if (sub.exportUsed) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
     if (sub.exportRequestedAt) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_REQUESTED);
     const now = this.clock.now();
@@ -853,6 +854,9 @@ export class BillingService {
         // M1 (final review): a company resubscribing from CANCELLED starts afresh, so a later cancellation
         // gets its one export again. Only then are the export columns written and audited.
         const fromCancelled = sub.status === 'CANCELLED';
+        // M17-f: each lapse gets one export, so a payment from READ_ONLY resets the flags too. A separate condition
+        // from `fromCancelled` (which is the resolved status, so a lapsed scheduled cancel counts).
+        const resetsExport = fromCancelled || sub.status === 'READ_ONLY';
         return {
           run: async (actorId, by) => {
             await db.subscription.updateMany({
@@ -868,7 +872,7 @@ export class BillingService {
                 // M17-e/M17-q: a paid renewal ends any cancel, scheduled or already taken effect (else a lapsed
                 // schedule would resolve CANCELLED again after paying).
                 cancelsAt: null,
-                ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
+                ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
               },
             });
             await this.audit.record({
@@ -882,7 +886,7 @@ export class BillingService {
                 interval: sub.interval,
                 periodEndsAt: sub.periodEndsAt?.toISOString() ?? null,
                 ...(sub.cancelsAt ? { cancelsAt: sub.cancelsAt.toISOString() } : {}),
-                ...(fromCancelled ? { exportRequestedAt: sub.exportRequestedAt?.toISOString() ?? null, exportUsed: sub.exportUsed } : {}),
+                ...(resetsExport ? { exportRequestedAt: sub.exportRequestedAt?.toISOString() ?? null, exportUsed: sub.exportUsed } : {}),
               },
               after: {
                 status: 'ACTIVE',
@@ -892,7 +896,7 @@ export class BillingService {
                 periodEndsAt: period.end.toISOString(),
                 invoiceId: invoice.id,
                 ...(sub.cancelsAt ? { cancelsAt: null } : {}),
-                ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
+                ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
                 ...by,
               },
             });
