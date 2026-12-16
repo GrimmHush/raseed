@@ -410,7 +410,7 @@ export class BillingNoticesService {
           }
           const facts = await this.priceChangeFacts(db, row.planPriceId, effective, company, sentAt);
           if (!facts) this.unbuildable(row, 'price row deleted');
-          else notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, reachesYouOn: day(facts.reaches) }) });
+          else notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, priceDate: day(facts.from), reachesYouOn: day(facts.reaches) }) });
           break;
         }
         case 'PAYMENT_RECEIVED': {
@@ -445,7 +445,7 @@ export class BillingNoticesService {
     sub: { planId: string; interval: BillingIntervalValue; status: string; trialEndsAt: Date | null; periodEndsAt: Date | null },
     company: { createdAt: Date },
     sentAt: Date,
-  ): Promise<(Omit<PriceChangeFacts, 'reachesYouOn'> & { reaches: Date }) | null> {
+  ): Promise<(Omit<PriceChangeFacts, 'priceDate' | 'reachesYouOn'> & { from: Date; reaches: Date }) | null> {
     const target = await db.planPrice.findFirst({ where: { id: planPriceId } });
     if (!target) return null;
     const rows = sortPriceRows<PlanPrice>(await db.planPrice.findMany({ where: { planId: target.planId } }));
@@ -463,6 +463,7 @@ export class BillingNoticesService {
       annual: { old: before.annualPriceKes, new: target.annualPriceKes },
       seat: { old: before.extraSeatPriceKes, new: target.extraSeatPriceKes },
       project: { old: before.extraProjectPriceKes, new: target.extraProjectPriceKes },
+      from,
       reaches: nextPeriodStartFrom(sub, from),
     };
   }

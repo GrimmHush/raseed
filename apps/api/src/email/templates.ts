@@ -418,7 +418,12 @@ export interface PriceChangeFacts {
   annual: KesChange;
   seat: KesChange;
   project: KesChange;
-  /** The company-zone day of the first period the new prices apply to. */
+  /** M17c (P2, C2): the company-zone day the new prices take effect for this company (the price row's date for it). */
+  priceDate: string;
+  /**
+   * The company-zone day of the first period the new prices apply to: its first renewal on or after `priceDate`,
+   * projected from `periodEndsAt` by the interval. Stated as expected, not promised (the app shows the exact date).
+   */
   reachesYouOn: string;
 }
 
@@ -443,7 +448,7 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
       ...(changed(other) ? [`The plan with ${billing(!annual)} billing: ${from(other)} a ${per(!annual)}.`] : []),
       ...(changed(facts.seat) ? [`An extra seat: ${from(facts.seat)} a month.`] : []),
       ...(changed(facts.project) ? [`An extra project: ${from(facts.project)} a month.`] : []),
-      `Your company first pays the new prices for the period starting on ${facts.reachesYouOn}. Until then you keep paying the current prices, including for any period you renew before that day.`,
+      `The new price applies from your first renewal on or after ${facts.priceDate}. For you, that's expected to be ${facts.reachesYouOn}. The app will always show your exact date.`,
       'There is nothing you need to do now.',
     ]);
   }
@@ -460,7 +465,13 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
       ...(changed(other) ? [[`سعر الخطة مع ${billing(!annual)}: `, ...from(other), ` ${per(!annual)}.`]] : []),
       ...(changed(facts.seat) ? [['المقعد الإضافي: ', ...from(facts.seat), ' شهريًا.']] : []),
       ...(changed(facts.project) ? [['المشروع الإضافي: ', ...from(facts.project), ' شهريًا.']] : []),
-      ['تدفع شركتك الأسعار الجديدة أول مرة عن الفترة التي تبدأ في ', { ltr: facts.reachesYouOn }, '. حتى ذلك اليوم تواصل دفع الأسعار الحالية، بما في ذلك أي فترة تجددها قبله.'],
+      [
+        'يسري السعر الجديد من أول تجديد لاشتراكك في ',
+        { ltr: facts.priceDate },
+        ' أو بعده. ومن المتوقع أن يكون ذلك بالنسبة لك في ',
+        { ltr: facts.reachesYouOn },
+        '. يعرض التطبيق دائمًا تاريخك الدقيق.',
+      ],
       ['لا يلزمك فعل أي شيء الآن.'],
     ]),
   };

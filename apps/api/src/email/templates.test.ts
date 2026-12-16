@@ -107,6 +107,7 @@ const priceFacts = (over: Partial<PriceChangeFacts> = {}): PriceChangeFacts => (
   annual: { old: 100_000, new: 100_000 },
   seat: { old: 2_000, new: 2_000 },
   project: { old: 5_000, new: 5_000 },
+  priceDate: '2027-03-15',
   reachesYouOn: '2027-04-01',
   ...over,
 });
@@ -175,6 +176,19 @@ describe('billing emails (D-125)', () => {
     expect(ar.html).toContain('<span dir="ltr">300,000 شلن كيني</span>');
     // Only what changes: no seat, project or monthly line.
     for (const mail of [en, ar]) expect(mail.text).not.toMatch(/seat|project|monthly billing|المقعد|المشروع|الشهرية/);
+  });
+
+  it('states the price date and the expected renewal, not a promised one (M17c, owner P2, C2)', () => {
+    const facts = priceFacts({ monthly: { old: 10_000, new: 12_000 }, priceDate: '2027-03-15', reachesYouOn: '2027-04-01' });
+    const en = priceChangeEmail('en', facts);
+    expect(en.text).toContain(
+      "The new price applies from your first renewal on or after 2027-03-15. For you, that's expected to be 2027-04-01. The app will always show your exact date.",
+    );
+    expect(en.text).not.toContain('first pays the new prices');
+    const ar = priceChangeEmail('ar', facts);
+    expect(ar.text).toContain('يسري السعر الجديد من أول تجديد لاشتراكك في 2027-03-15 أو بعده. ومن المتوقع أن يكون ذلك بالنسبة لك في 2027-04-01. يعرض التطبيق دائمًا تاريخك الدقيق.');
+    expect(ar.html).toContain('<span dir="ltr">2027-03-15</span>');
+    expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
   });
 
   it('a seat-only rise lists the seat price and says the plan price stays (fix round 1)', () => {
