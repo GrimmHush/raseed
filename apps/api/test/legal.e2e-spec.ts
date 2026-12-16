@@ -198,6 +198,7 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
         effectiveFrom: versions.termsEffectiveFrom,
         mustAccept: true,
         material: true,
+        cancelsAt: null,
       });
       expect((await status(keeper.token).expect(200)).body).toMatchObject({ mustAccept: true });
 
