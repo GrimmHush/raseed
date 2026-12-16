@@ -66,6 +66,16 @@ describe('privacy CLIs (M16 Task 4)', () => {
     return decoys;
   }
 
+  /** M17c (C5): a published terms version, and the user's acceptance rows with an IP, banner state and a send. */
+  async function seedTermsRows(f: TenantFixture, userId: string, ip: string) {
+    await ctx.owner.termsVersion.create({
+      data: { version: '2027-01-01', publishedAt: ago(40), effectiveAt: ago(1), isMaterial: false, summaryEn: 'en', summaryAr: 'ar', bodyEn: '# en', bodyAr: '# ar', createdBy: 'test' },
+    });
+    await ctx.owner.termsAcceptance.create({ data: { companyId: f.companyId, userId, version: '2027-01-01', method: 'CONTINUED_USE', acceptedAt: new Date('2027-01-15T09:30:00.123Z'), ip } });
+    await ctx.owner.termsBannerState.create({ data: { companyId: f.companyId, userId, version: '2027-01-01', seenCount: 3, dismissedAt: ago(2) } });
+    await ctx.owner.termsEmailSend.create({ data: { companyId: f.companyId, userId, version: '2027-01-01', locale: 'en', providerMessageId: `msg-${userId}`, sendStatus: 'SENT', deliveryStatus: 'delivered' } });
+  }
+
   describe('privacy:user-export', () => {
     it('streams only that user\'s rows as JSON on stdout: no hash, no secret, no digest, nothing of a colleague or another company', async () => {
       const a = await buildTenantFixture(ctx.app, ctx, 'px-a');
@@ -182,6 +192,21 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect({ status: bad.status, stdout: bad.stdout }).toEqual({ status: 1, stdout: '' });
       expect(bad.stderr).toContain('invalid input');
     }, 120_000);
+    it('M17c: the export carries the user\'s terms acceptances (with the IP kept as proof), banner state and sends, and nothing of a colleague', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'pt-a');
+      const target = a.ids.storesManagerUser!;
+      await seedTermsRows(a, target, '203.0.113.99');
+      // A decoy: the colleague's acceptance of the same version, with another IP.
+      await ctx.owner.termsAcceptance.create({ data: { companyId: a.companyId, userId: a.ids.user!, version: '2027-01-01', method: 'CONTINUED_USE', ip: '198.51.100.5' } });
+      const run = runCli('privacy-user-export', [target]);
+      expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+      const out = (JSON.parse(run.stdout) as { tenantUser: Record<string, unknown> }).tenantUser;
+      expect(out.termsAcceptances).toEqual([{ version: '2027-01-01', method: 'CONTINUED_USE', acceptedAt: '2027-01-15T09:30:00.123Z', ip: '203.0.113.99' }]);
+      expect(out.termsBannerStates).toEqual([{ version: '2027-01-01', firstSeenAt: expect.any(String), lastSeenAt: expect.any(String), seenCount: 3, dismissedAt: expect.any(String) }]);
+      expect(out.termsEmailSends).toEqual([{ version: '2027-01-01', locale: 'en', sendStatus: 'SENT', deliveryStatus: 'delivered', deliveryAt: null, createdAt: expect.any(String) }]);
+      expect(run.stdout).not.toContain('198.51.100.5');
+      expect(run.stdout).not.toContain(`msg-${target}`); // the provider message id is not the person's data
+    }, 240_000);
   });
 
   describe('privacy:anonymise-user', () => {
@@ -294,6 +319,28 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect(again.stderr).toContain('already anonymised');
       const next = await anonymiseUser(owner, a.companyId, a.ids.storekeeperP1User!, { execute: true, companyDeletedNext: false }, 'x', new Date());
       expect(next.placeholder).toBe('Former user #2');
+    }, 300_000);
+
+    it('M17c (C5): the IP on the user\'s terms acceptances is cleared and the rows stay; a colleague\'s IP, banner state and sends are untouched; the dry run counts', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'pa-a');
+      const target = a.ids.user!;
+      await seedTermsRows(a, target, '203.0.113.99');
+      await ctx.owner.termsAcceptance.create({ data: { companyId: a.companyId, userId: a.ids.storekeeperP1User!, version: '2027-01-01', method: 'CONTINUED_USE', ip: '198.51.100.5' } });
+      const before = await ctx.owner.termsAcceptance.findMany({ where: { userId: target } });
+
+      const dry = runCli('privacy-anonymise-user', [target]);
+      expect(dry.status).toBe(0);
+      expect(dry.stdout).toContain('would clear): 1');
+      expect(await ctx.owner.termsAcceptance.findMany({ where: { userId: target } })).toEqual(before);
+
+      const run = runCli('privacy-anonymise-user', [target, '--execute']);
+      expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(run.stdout).toContain('cleared): 1');
+      const after = await ctx.owner.termsAcceptance.findMany({ where: { userId: target } });
+      expect(after).toEqual([{ ...before[0], ip: null }]); // the proof stays: version, method, time
+      expect((await ctx.owner.termsAcceptance.findFirstOrThrow({ where: { userId: a.ids.storekeeperP1User! } })).ip).toBe('198.51.100.5');
+      expect(await ctx.owner.termsBannerState.count({ where: { userId: target } })).toBe(1);
+      expect(await ctx.owner.termsEmailSend.count({ where: { userId: target } })).toBe(1);
     }, 300_000);
 
     it('refuses the signup owner without --company-deleted-next and the last active MANAGEMENT of a company in use; a refusal writes nothing', async () => {
