@@ -87,7 +87,16 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
   open password-reset link; the audit row `USER_UPDATED` names the field (`contactChanged`), never the value.
   `companies.signupEmailKey` never changes (D-095). A manager cannot change their OWN email or phone there (403
   SELF_CHANGE: the route asks for no password): another manager of the company does it, or, for a company with one
-  manager, the owner in SQL after the identity check, recorded in the log.
+  manager, the operator runs `tenant:correct-email` after the identity check (M17-g), recorded in the log:
+  `pnpm --filter @raseed/api tenant:correct-email --company <uuid> --user <uuid> (--email <new> | --phone <+E.164>)`
+  (production: `node dist/scripts/tenant-correct-email.js` with the same flags). It is a dry run until `--execute`, and
+  the dry run runs every check and the update itself, then rolls back. It refuses when the company has another active
+  MANAGEMENT user (they correct it in Users), the user is unknown, inactive or de-identified, the new email is a
+  disposable domain or the same as now, or any user of any company holds the contact. `--execute` does what the in-app
+  change does (clears the verification, ends the user's sessions, spends the open reset links, mails the verification
+  link to the new address and a notice to the old one) and audits `USER_UPDATED { contactChanged, via: 'cli' }` with no
+  actor. `signupEmailKey` never changes (D-095), so a later data export goes to the signup owner's current address
+  once it is verified again: have the person open the verification link first.
 - A platform admin's own details: `docs/runbooks/platform-mfa.md` and the admin CLIs.
 
 ## Erasure: de-identify one user

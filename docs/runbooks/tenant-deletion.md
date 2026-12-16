@@ -73,6 +73,10 @@ its one data export first (the platform console serves it, D-053) and
 give it reasonable time to answer. Record the date of the offer. Pass `--export-offered` only after you have offered
 it. A company that already used its export needs no flag.
 
+Send the offer to the signup owner's CURRENT address, not the one in `companies.signupEmailKey` (D-095, never updated).
+If the owner's address was corrected, or the owner no longer reads the old one, `tenant:correct-email` (privacy-requests.md
+"Correction") changes it after the identity check; the export is served once the new address is verified again.
+
 The export is available to a READ_ONLY company as well as a CANCELLED one (M17-f, D-146 item 3): a lapsed trial or a
 formerly paying company need not cancel first, and the platform console can serve and reset it in either status. One
 export per lapse: a payment from READ_ONLY or CANCELLED gives the next lapse a fresh one. A READ_ONLY company that

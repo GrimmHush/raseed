@@ -9,6 +9,7 @@
 #   node dist/scripts/create-platform-admin.js ...  the first platform admin (PLATFORM_ADMIN_PASSWORD in env)
 #   node dist/scripts/reset-platform-mfa.js --email ...  a platform admin's lost authenticator (docs/runbooks/platform-mfa.md)
 #   node dist/scripts/reset-tenant-mfa.js --company ... --email|--phone ...  a tenant user's lost authenticator (same runbook, M14)
+#   node dist/scripts/tenant-correct-email.js --company ... --user ... --email|--phone ... [--execute]  a sole manager's sign-in contact (docs/runbooks/privacy-requests.md)
 #   node dist/scripts/platform-admin.js list|deactivate|reactivate [--email ...]  platform admin maintenance (same runbook)
 #   node dist/scripts/tenant-delete.js --help      tenant deletion under the retention rules (docs/runbooks/tenant-deletion.md)
 #   node dist/scripts/privacy-user-export.js <email|userId> > export.json   one person's data (docs/runbooks/privacy-requests.md)
@@ -56,6 +57,7 @@ RUN rm -rf dist && cp -r /repo/apps/api/dist dist \
  && test -f dist/scripts/create-platform-admin.js \
  && test -f dist/scripts/reset-platform-mfa.js \
  && test -f dist/scripts/reset-tenant-mfa.js \
+ && test -f dist/scripts/tenant-correct-email.js \
  && test -f dist/scripts/platform-admin.js \
  && test -f dist/scripts/tenant-delete.js \
  && test -f dist/scripts/privacy-user-export.js \
