@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { bannerWindow, cancelScheduled, legalStatus, type LegalStatus } from '@raseed/shared';
-import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant, requireUserId } from '../tenancy/tenant-context';
@@ -15,8 +14,22 @@ export class LegalService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
-    private readonly legal: LegalVersionsProvider,
   ) {}
+
+  /**
+   * The latest published version's label and dates (no texts), or null while none is (dormant). Read on the request's
+   * own client (`prisma.db`, the transaction the interceptor holds), as `billing.service.ts` reads `db.plan`: a read
+   * through `LegalVersionsProvider` (`prisma.raw`) would take a second pool connection while this one is held, and with
+   * every in-flight request doing that the pool drains (final review I1). `terms_versions` is platform-global (no RLS,
+   * a GLOBAL_MODELS model, so the tenant extension adds no filter) and the app role holds SELECT on it
+   * (20261216120000_m17c_terms_refunds). The same rule as the provider's `latestMeta()`: the highest version.
+   */
+  private latestMeta() {
+    return this.prisma.db.termsVersion.findFirst({
+      select: { version: true, publishedAt: true, effectiveAt: true, isMaterial: true },
+      orderBy: { version: 'desc' },
+    });
+  }
 
   /**
    * `GET /legal/status`: the latest published version, its banner window, whether the caller dismissed that version's
@@ -25,7 +38,7 @@ export class LegalService {
   async status(): Promise<LegalStatus> {
     const db = this.prisma.db;
     const now = this.clock.now();
-    const latest = await this.legal.latest();
+    const latest = await this.latestMeta();
     const sub = await db.subscription.findFirst({ select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true } });
     const cancelsAt = sub && sub.cancelsAt && cancelScheduled(sub, now) ? sub.cancelsAt : null;
     if (latest === null) return legalStatus(null, false, cancelsAt);
@@ -45,7 +58,7 @@ export class LegalService {
    * first `dismissedAt` and leaves the count alone (a dismissal with no impression before it writes the row as seen once).
    */
   async recordBanner(kind: 'seen' | 'dismiss'): Promise<void> {
-    const latest = await this.legal.latestMeta();
+    const latest = await this.latestMeta();
     if (latest === null) return;
     const now = this.clock.now();
     if (!bannerWindow(latest, now).open) return;
