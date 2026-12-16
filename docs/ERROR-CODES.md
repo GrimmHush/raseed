@@ -131,7 +131,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `PAYMENT_ALREADY_RESOLVED` | 409 | This payment is already marked resolved. Reload the company page to see it. | تمت تسوية هذه الدفعة بالفعل. أعد تحميل صفحة الشركة لرؤيتها. | (text only) |
 | `TERMS_NOT_ACCEPTED` | 422 | Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first. | ضع علامة في المربع لقبول شروط الخدمة وسياسة الخصوصية. إذا تم تحديثهما أثناء فتح الصفحة، فأعد تحميلها أولًا. | `routes/Signup.tsx` |
 | `TERMS_NOT_PUBLISHED` | 409 | No updated terms are published, so there is nothing to accept. Reload the page. | لا توجد شروط محدّثة منشورة، فلا يوجد ما يجب قبوله. أعد تحميل الصفحة. | `components/TermsNotice.tsx` |
-| `USER_DE_IDENTIFIED` | 409 | This person's details were erased at their request, so their contact, name and access cannot be restored. To give them access again, add them as a new user. | تم محو بيانات هذا الشخص بناءً على طلبه، لذا لا يمكن استعادة بيانات التواصل أو الاسم أو صلاحية الدخول. لمنحه صلاحية الدخول مجددًا، أضفه كمستخدم جديد. | (text only) |
+| `USER_DE_IDENTIFIED` | 409 | This person's details were erased, so their contact, name and access cannot be restored. To give them access again, add them as a new user. | تم محو بيانات هذا الشخص، لذا لا يمكن استعادة بيانات التواصل أو الاسم أو صلاحية الدخول. لمنحه صلاحية الدخول مجددًا، أضفه كمستخدم جديد. | (text only) |
 
 ## Client-side keys
 
