@@ -22,6 +22,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant, requireUserId, type TenantContext } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-session-check';
+import { deIdentifiedAmong, isDeIdentified } from './de-identified';
 
 /** Never selects passwordHash, sessionVersion or activeDeviceId: nothing here may reach a response. */
 const USER_SELECT = {
@@ -113,18 +114,27 @@ export class UsersService {
   async list(projectId?: string) {
     const where = projectId ? { homeProjectId: projectId } : {};
     const orderBy = { createdAt: 'asc' as const };
-    const users =
+    const rows =
       currentTenant().role === Role.MANAGEMENT
         ? (await this.prisma.db.user.findMany({ where, select: LAST_SIGN_IN_SELECT, orderBy })).map(({ mfaEnabled, ...user }) => ({
             ...user,
             mfaEnrolled: mfaEnabled,
           }))
         : await this.prisma.db.user.findMany({ where, select: USER_SELECT, orderBy });
+    // M17 (M17-i): `deIdentified`, so the Users screen hides what the API refuses on such a row. One query for the page.
+    const erased = await deIdentifiedAmong(this.prisma.db, currentTenant().companyId, rows.map((u) => u.id));
+    const users = rows.map((u) => ({ ...u, deIdentified: erased.has(u.id) }));
     const seatProject = projectId ?? currentTenant().homeProjectId;
     return { users, seats: seatProject ? await this.entitlements.seatUsage(seatProject) : null };
   }
 
-  /** Returns the temporary password once. It is never stored in clear, logged or audited. */
+  /**
+   * Returns the temporary password once. It is never stored in clear, logged or audited.
+   *
+   * M17 (M17-h, D-146 item 5): the new user starts in the creating manager's stored language (`users.locale`, which the
+   * language toggle writes), read in this tenant transaction, unless the request names one. The column default `'ar'`
+   * stays for signup, seeds and imports. It also decides the language of the user's first emails.
+   */
   async create(input: CreateUserInput) {
     // Hash BEFORE taking the lock: argon2 is ~25 ms and depends on nothing the lock protects,
     // so doing it inside would serialise every concurrent creation in the company behind it.
@@ -139,6 +149,9 @@ export class UsersService {
     // statement aborts the transaction so nothing can be probed afterwards. So the field is
     // pinned by the statement itself: insert with one contact, then attach the other.
     const first = input.email ? 'email' : 'phone';
+    const locale =
+      input.locale ??
+      (await this.prisma.db.user.findFirst({ where: { id: requireUserId() }, select: { locale: true } }))?.locale;
     let user;
     try {
       user = await this.prisma.db.user.create({
@@ -150,7 +163,7 @@ export class UsersService {
           passwordHash,
           // M8 Task 9: a temporary password, changed at first sign-in before anything else.
           mustChangePassword: true,
-          ...(input.locale ? { locale: input.locale } : {}),
+          ...(locale ? { locale } : {}),
         }),
         select: USER_SELECT,
       });
@@ -183,13 +196,24 @@ export class UsersService {
    * PATCH /users/:id, a @ManualTenantTransaction route since M16 Task 5: the change commits in this transaction, and
    * only then do the emails of an email change go out (a change that rolls back must mail nothing), as reset-password
    * and the MFA reset send after theirs.
+   *
+   * M17 (M17-k, carry E3): the change has committed by then, so a fault building or handing over the mails (a template
+   * that throws) is logged, by its error class only (M16-i: a message may quote an address), and the saved change is
+   * still answered 200.
    */
   async update(id: string, input: UpdateUserInput, session: ResetPasswordSession): Promise<UserChangeResult> {
     const { result, mail } = await this.prisma.runInTenant(session.partial, async (db) => {
       await TenantSessionCheck.verify(db, session.auth, session.gate);
       return this.apply(id, input, db);
     });
-    mail?.({ requestId: session.partial.requestId, ip: session.partial.ip });
+    try {
+      mail?.({ requestId: session.partial.requestId, ip: session.partial.ip });
+    } catch (error) {
+      this.logger.error(
+        `[${session.partial.requestId ?? 'no-request-id'}] the email-change emails for user ${result.user.id} were not sent`,
+        error instanceof Error ? error.name : 'error',
+      );
+    }
     return result;
   }
 
@@ -197,7 +221,12 @@ export class UsersService {
    * The change itself, in the transaction that is open (the request's, for deactivate and reactivate; update's own
    * for PATCH). `reauthRequired` is true when the role or home project changed: the interceptor
    * revalidates both claims against the row on every request, so the user's next call is
-   * UNAUTHENTICATED until they refresh (which re-reads the row) or log in again.
+   * UNAUTHENTICATED until they refresh (which re-reads the row) or log in again. M17 (M17-k, carry E2): an email
+   * change too, which moves `sessionVersion`: the user is signed out everywhere and signs in again.
+   *
+   * M17 (M17-i): on a de-identified user (`isDeIdentified`), an email, phone, name or `active: true` in the request is
+   * USER_DE_IDENTIFIED (409) before anything is decided or written; a role, home project or language change, and a
+   * deactivation, stay allowed.
    *
    * M16 Task 5 (audit-15 L25, Ruling M16-h): `email` and `phone` correct ANOTHER user's contact. Unique across every
    * company, so a collision is the same plain EMAIL_TAKEN / PHONE_TAKEN as create's, pinned by one contact per
@@ -217,6 +246,9 @@ export class UsersService {
     await this.entitlements.lockCompany();
     const actorId = requireUserId();
     const before = await this.find(id);
+    // Before the seat and project checks, so a full project does not answer SEAT_LIMIT instead. On the row id.
+    const revives = input.email !== undefined || input.phone !== undefined || input.name !== undefined || input.active === true;
+    if (revives) await this.assertNotDeIdentified(before.id);
     const emailChanged = input.email !== undefined && input.email !== before.email;
     const phoneChanged = input.phone !== undefined && input.phone !== before.phone;
 
@@ -292,7 +324,8 @@ export class UsersService {
       try {
         user = await this.prisma.db.user.update({
           where: { id: before.id },
-          data: { email: input.email, emailVerifiedAt: null },
+          // M17 (carry E2): the old address's sessions end with it.
+          data: { email: input.email, emailVerifiedAt: null, sessionVersion: { increment: 1 } },
           select: USER_SELECT,
         });
       } catch (error) {
@@ -340,7 +373,7 @@ export class UsersService {
           oldEmail: before.email,
         })
       : null;
-    return { result: { user, reauthRequired: roleChanged || homeChanged }, mail };
+    return { result: { user, reauthRequired: roleChanged || homeChanged || emailChanged }, mail };
   }
 
   /**
@@ -364,6 +397,8 @@ export class UsersService {
       // Postgres still matches (Task 9 review, r1). A foreign or unknown id is NOT_FOUND before anything else.
       const target = await this.find(id);
       if (target.id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_PASSWORD);
+      // M17 (M17-i): a temporary password would bring a de-identified account back.
+      await this.assertNotDeIdentified(target.id);
       await db.user.update({
         where: { id: target.id },
         data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
@@ -395,6 +430,13 @@ export class UsersService {
   /** Takes a seat again, so it is refused when the project is full. In the request's transaction. */
   async reactivate(id: string): Promise<UserChangeResult> {
     return (await this.apply(id, { active: true }, currentTenant().db)).result;
+  }
+
+  /** M17 (M17-i): USER_DE_IDENTIFIED (409) when `userId` (the row's id) was de-identified. */
+  private async assertNotDeIdentified(userId: string): Promise<void> {
+    if (await isDeIdentified(this.prisma.db, currentTenant().companyId, userId)) {
+      throw DomainException.conflict(ERROR_CODES.USER_DE_IDENTIFIED);
+    }
   }
 
   /** Spends every unused reset link of the user (raseed_app holds UPDATE on "usedAt" only). */

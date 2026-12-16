@@ -259,7 +259,8 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const card = (await mgmt(`/items/${a.ids.item}/card?projectId=${a.ids.projectP2}`).expect(200)).body.rows as { id: string; createdById: string }[];
       expect(card.find((r) => r.id === a.ids.movement)).toMatchObject({ createdById: target });
       const users = (await mgmt('/users').expect(200)).body.users as { id: string; name: string; email: string | null; active: boolean }[];
-      expect(users.find((u) => u.id === target)).toMatchObject({ name: 'Former user #1', email: null, active: false });
+      // M17 (M17-i): the row the CLI wrote is what the API reads as de-identified.
+      expect(users.find((u) => u.id === target)).toMatchObject({ name: 'Former user #1', email: null, active: false, deIdentified: true });
       const day = (offset: number) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
       const res = await mgmt(`/reports/AUDIT_LOG?from=${day(-1)}&to=${day(1)}`);
       expect({ status: res.status, body: res.status === 200 ? null : res.body }).toEqual({ status: 200, body: null });

@@ -84,6 +84,9 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
   // user's current project listed so the select shows what is true.
   const moveTargets = projects.filter((p) => p.status === ProjectStatus.ACTIVE || p.id === draft?.homeProjectId);
   const contact = user.email ?? user.phone;
+  // M17 (M17-i): the API refuses a contact, a name or access for a de-identified user (USER_DE_IDENTIFIED), so neither
+  // the contact fields nor Reactivate are offered. A role or project change stays.
+  const deIdentified = user.deIdentified === true;
 
   return (
     <li className="space-y-3 p-4">
@@ -124,7 +127,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
               >
                 {t('settings:users.deactivate')}
               </Button>
-            ) : (
+            ) : !deIdentified && (
               <Button
                 variant="ghost"
                 writes
@@ -182,18 +185,22 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             {moveTargets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
           {/* An email address and a phone number read LTR whatever the page language, as in AddUserForm. */}
-          <Field id={`email-${user.id}`} label={t('settings:users.editEmail', { name: user.name })} hint={t('settings:users.editContactHint')} error={fieldErrors['email']}>
-            <Input
-              name="email" type="email" ltr value={draft.email} autoComplete="off" autoCapitalize="none"
-              onChange={(event) => setDraft({ ...draft, email: event.target.value })}
-            />
-          </Field>
-          <Field id={`phone-${user.id}`} label={t('settings:users.editPhone', { name: user.name })} error={fieldErrors['phone']}>
-            <Input
-              name="phone" type="tel" ltr value={draft.phone} autoComplete="off"
-              onChange={(event) => setDraft({ ...draft, phone: event.target.value })}
-            />
-          </Field>
+          {!deIdentified && (
+            <>
+              <Field id={`email-${user.id}`} label={t('settings:users.editEmail', { name: user.name })} hint={t('settings:users.editContactHint')} error={fieldErrors['email']}>
+                <Input
+                  name="email" type="email" ltr value={draft.email} autoComplete="off" autoCapitalize="none"
+                  onChange={(event) => setDraft({ ...draft, email: event.target.value })}
+                />
+              </Field>
+              <Field id={`phone-${user.id}`} label={t('settings:users.editPhone', { name: user.name })} error={fieldErrors['phone']}>
+                <Input
+                  name="phone" type="tel" ltr value={draft.phone} autoComplete="off"
+                  onChange={(event) => setDraft({ ...draft, phone: event.target.value })}
+                />
+              </Field>
+            </>
+          )}
           <div className="flex gap-2">
             <Button writes className="min-h-11" loading={busy} onClick={() => void save()}>
               {t('common:actions.save')}

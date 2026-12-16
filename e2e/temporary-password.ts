@@ -31,13 +31,16 @@ export async function settleTemporaryPassword(
   return newPassword;
 }
 
-/** The forced change screen, as a user signed in with a temporary password sees it (Arabic, as the specs run). */
-export async function completeForcedChange(page: Page, temporaryPassword: string): Promise<string> {
-  await expect(page.getByRole('heading', { name: arAuth.changePassword.titleForced, level: 1 })).toBeVisible();
+/**
+ * The forced change screen, as a user signed in with a temporary password sees it, in the user's own language: Arabic
+ * unless `auth` is the catalogue of another (M17-h: a new user starts in the creating manager's language).
+ */
+export async function completeForcedChange(page: Page, temporaryPassword: string, auth: Pick<typeof arAuth, 'changePassword'> = arAuth): Promise<string> {
+  await expect(page.getByRole('heading', { name: auth.changePassword.titleForced, level: 1 })).toBeVisible();
   const newPassword = settledPasswordFor(temporaryPassword);
-  await page.getByLabel(arAuth.changePassword.currentForced, { exact: true }).fill(temporaryPassword);
-  await page.getByLabel(arAuth.changePassword.new, { exact: true }).fill(newPassword);
-  await page.getByLabel(arAuth.changePassword.confirm, { exact: true }).fill(newPassword);
-  await page.getByRole('button', { name: arAuth.changePassword.submit, exact: true }).click();
+  await page.getByLabel(auth.changePassword.currentForced, { exact: true }).fill(temporaryPassword);
+  await page.getByLabel(auth.changePassword.new, { exact: true }).fill(newPassword);
+  await page.getByLabel(auth.changePassword.confirm, { exact: true }).fill(newPassword);
+  await page.getByRole('button', { name: auth.changePassword.submit, exact: true }).click();
   return newPassword;
 }

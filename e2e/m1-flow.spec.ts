@@ -184,21 +184,12 @@ for (const lang of ['en', 'ar'] as const) {
         // M8 (R8, superseding D-011's "no forced change"): a temporary password lands the new user on the
         // change screen, with no navigation, whatever they open; choosing their own password goes home.
         await expect(page.getByRole('navigation')).toHaveCount(0);
-        // A user the users screen creates is stored in Arabic (users.locale defaults to ar, and the form sends no
-        // locale), and a sign-in applies the user's own language: the change screen is Arabic in both runs.
-        await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
-        await completeForcedChange(page, temporaryPassword);
-        await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
-        if (lang === 'en') {
-          // So the English run switches back the way a person would, with the header's toggle, which also stores the
-          // choice on the user (PATCH /me/locale).
-          const stored = page.waitForResponse((r) => r.url().endsWith('/api/me/locale') && r.request().method() === 'PATCH');
-          await page
-            .getByRole('button', { name: interpolate(arCommon.language.switchTo, { language: arCommon.language.en }), exact: true })
-            .click();
-          expect((await stored).status()).toBe(200);
-          await expect(page.getByRole('heading', { name: common.dashboard.title })).toBeVisible();
-        }
+        // M17 (M17-h): a user the users screen creates starts in the creating manager's stored language (the founder
+        // signed up in this run's language, and the form sends no locale), and a sign-in applies the user's own
+        // language: the change screen is already in the run's language.
+        await expect(page.locator('html')).toHaveAttribute('lang', lang);
+        await completeForcedChange(page, temporaryPassword, auth);
+        await expect(page.getByRole('heading', { name: common.dashboard.title })).toBeVisible();
         await expect(page.locator('html')).toHaveAttribute('lang', lang);
       });
 

@@ -812,11 +812,16 @@ manager, or a stolen manager session, points a colleague's sign-in at a mailbox 
 - the old address is told (`email/templates.ts:emailChangedNoticeEmail`, naming the company, never the new address), the
   new one gets a fresh verification link (`AuthService.prepareEmailChangeMail`), both sent only after the commit;
 - `emailVerifiedAt` clears, and every open reset and verification link of the user is spent;
+- M17 (M17-k, carry E2): the user's `sessionVersion` moves, so every session of theirs ends (their old token is
+  `SESSION_REPLACED`) and the manager is told they must sign in again (`reauthRequired`);
+- M17 (M17-k, carry E3): the change has committed before the emails are built, so a fault building or sending them is
+  logged by its error class only (never the message, which may quote an address) and the saved change still answers 200;
 - throwaway domains are refused (`DISPOSABLE_EMAIL`), collisions are the plain `EMAIL_TAKEN` / `PHONE_TAKEN` whichever
   company holds the contact, and `USER_UPDATED` names the field (`contactChanged`), never the value;
 - `companies.signupEmailKey` never changes (D-095).
 Tests: `apps/api/test/users.e2e-spec.ts` "contact correction (M16 Task 5)". Residual: the notice is the only signal to
-the old mailbox's owner, and the sends are not rate-limited (MANAGEMENT only, each change audited).
+the old mailbox's owner, and the sends are not rate-limited (deliberate, ruling M17-k carry E1: MANAGEMENT only, each
+change audited).
 
 **Residual risk.**
 - Earlier audit rows keep the names and addresses they recorded (`before`/`after`); rewriting them waits for counsel
@@ -828,10 +833,14 @@ the old mailbox's owner, and the sends are not rate-limited (MANAGEMENT only, ea
 - Whoever holds the owner URL can change a user by hand without the CLI's checks or its audit row (as in section 10).
 - Finding the company asks every company in turn: one short transaction per company, acceptable for an operator CLI at
   today's size.
-- **A de-identified row can be reused (accepted, M16 final review M1).** A manager can PATCH a new email or phone onto
-  `Former user #<n>` (`UsersService.update`; no mail goes out, the user is inactive and has no old address), reactivate
-  it (taking a seat) and issue a temporary password, giving a new person a live account that carries the erased
-  person's movements and audit history. Accepted: it is the company's own data, every step is audited
-  (`USER_UPDATED`, the reactivation, the reset), and a manager can create a new user anyway. A guard is possible in M17:
-  refuse `apply()`, `resetPassword` and `reactivate` with 409 when a `USER_ANONYMISED` audit row names the user (the
-  test the CLI uses).
+- **A de-identified row is not brought back (M16 final review M1, refused since M17, ruling M17-i).** A manager's
+  PATCH with an email, phone, name or `active: true`, `POST /users/:id/reactivate` and `POST /users/:id/reset-password`
+  on `Former user #<n>` are refused with 409 `USER_DE_IDENTIFIED` before anything is written, so the row cannot become a
+  new person's live account carrying the erased person's history. The test is the CLI's own: a `USER_ANONYMISED` audit
+  row names the user (`apps/api/src/users/de-identified.ts` `isDeIdentified`, one indexed lookup; no column). A role,
+  home project or language change and a deactivation stay allowed (harmless). `GET /users` marks the row
+  `deIdentified`, and the Users screen offers neither the contact fields nor Reactivate on it; the server decides
+  (`apps/api/test/users.e2e-spec.ts` "a de-identified user", red with each refused field's check removed). To give the
+  person access again, a manager creates a new user. Residual: a row reused before M17 is refused the same way (it is
+  still named by its audit row), so its new person can no longer be given a temporary password or a corrected contact
+  there; the manager creates a new user for them.

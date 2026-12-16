@@ -502,6 +502,43 @@ describe('Users', () => {
     });
   });
 
+  /**
+   * M17 (M17-i): a de-identified user (`deIdentified`, from GET /users) cannot be given a contact, a name or access again
+   * (409 USER_DE_IDENTIFIED), so the row offers neither the contact fields nor Reactivate. The server decides.
+   */
+  describe('a de-identified user', () => {
+    const ERASED = user('u4', 'Former user #1', { email: null, active: false, deIdentified: true });
+
+    it('offers no Reactivate and no contact fields, but still a role or project change', async () => {
+      const mock = manage([ME, { ...OTIENO, deIdentified: false }, ERASED], { used: 1, total: 3 }, {
+        '/users/u4': reply(200, { user: { ...ERASED, role: 'ACCOUNTANT' }, reauthRequired: true }),
+      });
+      renderScreen();
+      const u = userEvent.setup();
+      const row = (await screen.findByText('Former user #1')).closest('li')!;
+      expect(within(row).getByText('Inactive')).toBeInTheDocument();
+      expect(within(row).queryByRole('button', { name: /^Reactivate/ })).not.toBeInTheDocument();
+      // Control: another inactive user, not de-identified, keeps Reactivate.
+      expect(within(screen.getByText('Otieno Odhiambo').closest('li')!).getByRole('button', { name: /^Reactivate/ })).toBeInTheDocument();
+
+      await u.click(within(row).getByRole('button', { name: /^Edit/ }));
+      expect(screen.queryByLabelText('Email of Former user #1')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Phone of Former user #1')).not.toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Role of Former user #1'), 'ACCOUNTANT');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(writes(mock, '/users/u4')).toHaveLength(1));
+      expect(bodyOf(writes(mock, '/users/u4')[0])).toEqual({ role: 'ACCOUNTANT' });
+    });
+
+    it('control: a user not de-identified keeps the contact fields', async () => {
+      manage([ME, { ...AMINA, deIdentified: false }], { used: 2, total: 3 });
+      renderScreen();
+      await userEvent.setup().click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Edit/ }));
+      expect(screen.getByLabelText('Email of Amina Wanjiru')).toBeInTheDocument();
+      expect(screen.getByLabelText('Phone of Amina Wanjiru')).toBeInTheDocument();
+    });
+  });
+
   describe('adding a user and the temporary password', () => {
     function creating(extra: Parameters<typeof stubApi>[0] = {}) {
       return manage([ME], { used: 1, total: 3 }, {

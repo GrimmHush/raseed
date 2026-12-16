@@ -138,11 +138,10 @@ What it does not erase (tell the requester):
 - A signup owner de-identified with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
   until `tenant:delete` runs.
 
-**A de-identified user can be reused by the company (accepted, M16 final review M1).** Nothing stops a manager putting
-a new email or phone on `Former user #<n>`, reactivating it and issuing a temporary password; the new person's account then
-carries the erased person's history. Accepted: it is the company's data, every step is audited, and a manager can create
-a new user anyway (`docs/THREAT-MODEL.md` section 11, residual risk). A guard that refuses these on a de-identified user is
-possible in M17. If the requester asks, tell the managers not to reuse the row.
+**A de-identified user cannot be reused by the company (M16 final review M1, refused since M17).** The app refuses a new
+email, phone or name on `Former user #<n>`, reactivating it and issuing it a temporary password (`USER_DE_IDENTIFIED`), so
+the erased person's history never becomes a new person's account (`docs/THREAT-MODEL.md` section 11). A manager may still
+change its role or project. If the same person, or anyone else, needs access again, a manager adds them as a new user.
 
 **A restore undoes an erasure.** A full restore (`docs/runbooks/restore.md` A or B) from a backup taken before the
 de-identification brings the person's details back. The restore runbook re-runs every erasure the request log records after
