@@ -107,8 +107,11 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   is removed. A `terms_acceptances` row (SIGNUP at signup, CONTINUED_USE at a user's first request on or after a
   version's `effectiveAt`) is written by the server from the caller's own authenticated session (`requireUserId()`,
   never an id from the body), by `ContinuedUseService` after the session check. `raseed_auth` may insert only
-  `method = 'SIGNUP'` rows and cannot read; the app role may insert and update only `ip` (de-identification); the
-  rows carry an IP, which is personal data, kept as the legal proof and cleared when the user is de-identified
+  `method = 'SIGNUP'` rows and cannot read; the app role may read and insert, and holds an UPDATE grant on `ip`
+  alone that no app path uses: de-identification clears the IP as the schema owner (`privacy:anonymise-user`, in the
+  company's RLS scope), not as the app role. The grant is left in place (final review Minor 1); at worst an app-path
+  bug could rewrite the IP on a proof row, never the version, method or time, and revoking it is a later expand-only
+  migration. The rows carry an IP, which is personal data, kept as the legal proof and cleared when the user is de-identified
   (`docs/privacy/data-inventory.md`). A version is published only by the platform role (INSERT, no UPDATE or DELETE),
   and database triggers hold the version order and the 30-day notice. `POST /webhooks/resend` is public and answers
   404 until `RESEND_WEBHOOK_SECRET` is set; it verifies a Svix signature (timing-safe, 5-minute tolerance) before it

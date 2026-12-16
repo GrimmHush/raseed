@@ -78,7 +78,9 @@ Always record the real reason.
     when the payment was larger) stops counting as paid: the paid time is pulled back to its start. If another prepaid period follows it, refund that later one first.
   - When access changes, any open invoice is voided (`INVOICE_VOIDED`, reason `REFUNDED`).
   - A manager can undo a scheduled cancel in the app. Undoing does not bring back time a refund removed: the paid time
-    still ends at the cut. A renewal after it starts at the cut, so the refunded months are paid for again.
+    still ends at the cut, except the standard 5 grace days if they undo and do not renew (D-162 N6): after a
+    `month-end` refund and an undo, the company is in GRACE for up to 5 days from the cut, then read-only. A renewal
+    after it starts at the cut, so the refunded months are paid for again.
 - **A year prepaid after the year in progress: refund the prepaid year first.** `month-end` and `now` on the year in
   progress are refused while a later prepaid period is paid and not refunded in full (the message names its payment).
   The order:
@@ -87,7 +89,10 @@ Always record the real reason.
      objected by email and has none in the app);
   2. the year in progress, `--payment <its id>`, with `--end-access month-end` (or `now`).
 - **Two payments of one invoice that both look applied** (neither has a `PAYMENT_UNAPPLIED` row) are refused: only
-  one bought the period. Look at both in the platform console and Paystack, and resolve it by hand.
+  one bought the period. Look at both in the platform console and Paystack, then **escalate to the owner**. The CLI
+  goes on only once the payment that did not buy the period has a `PAYMENT_UNAPPLIED` audit row (entity `Payment`,
+  that payment's id, in its company, as `BillingService.applyPayment` writes one): a schema-owner insert into an
+  append-only table (the audit log), done only with the owner's go. Then run the refund again.
 
 ## Steps
 

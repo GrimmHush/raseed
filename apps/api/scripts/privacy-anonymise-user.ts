@@ -222,13 +222,14 @@ const NAME_COLUMNS = [
 const authorOf = (spec: AuthoredText, companyId: string, userId: string, keys: Prisma.Sql) =>
   Prisma.sql`"companyId" = ${companyId}::uuid AND ${spec.writtenBy(companyId, userId)} AND ${spec.match(keys)}`;
 
-/** Ruling B: movements imports wrote, of the jobs the user uploaded or committed. Counted, never changed. */
+/** M17c: the user's acceptance rows that still hold an IP (`--execute` clears it; the rows stay). */
 async function countTermsAcceptanceIps(tx: Tx, companyId: string, userId: string): Promise<number> {
   const [row] = await tx.$queryRaw<{ n: number }[]>`
     SELECT count(*)::int AS n FROM terms_acceptances WHERE "companyId" = ${companyId}::uuid AND "userId" = ${userId}::uuid AND "ip" IS NOT NULL`;
   return row!.n;
 }
 
+/** Ruling B: movements imports wrote, of the jobs the user uploaded or committed. Counted, never changed. */
 async function countImportMovements(tx: Tx, companyId: string, userId: string): Promise<number> {
   const [row] = await tx.$queryRaw<{ n: number }[]>`
     SELECT count(*)::int AS n FROM "movements" WHERE "companyId" = ${companyId}::uuid AND "importJobId" IN (
