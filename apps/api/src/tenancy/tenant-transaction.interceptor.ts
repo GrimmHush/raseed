@@ -5,6 +5,7 @@ import { firstValueFrom, from, type Observable } from 'rxjs';
 import { ALLOW_WHEN_PASSWORD_CHANGE_REQUIRED_KEY } from '../auth/decorators/allow-when-password-change-required.decorator';
 import { accessFor } from '../billing/subscription-access.decorators';
 import { SubscriptionService } from '../billing/subscription.service';
+import { ContinuedUseService } from '../legal/continued-use.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantSessionCheck } from './tenant-session-check';
 import { MANUAL_TENANT_TX_KEY, TENANT_TX_TIMEOUT_KEY } from './transaction-timeout.decorator';
@@ -15,6 +16,7 @@ export class TenantTransactionInterceptor implements NestInterceptor {
     private readonly prisma: PrismaService,
     private readonly reflector: Reflector,
     private readonly subscriptions: SubscriptionService,
+    private readonly continuedUse: ContinuedUseService,
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
@@ -51,6 +53,8 @@ export class TenantTransactionInterceptor implements NestInterceptor {
           const refusal = await this.prisma.runInTenant(partial, (db) =>
             TenantSessionCheck.verifyCommitting(db, auth, gate, options),
           );
+          // M17c (T6): the session check passed (a read-only refusal is still a valid session).
+          await this.continuedUse.record(partial);
           if (refusal) throw refusal;
           return firstValueFrom(next.handle(), { defaultValue: undefined });
         })(),
@@ -60,21 +64,29 @@ export class TenantTransactionInterceptor implements NestInterceptor {
 
     return from(
       (async () => {
-        const outcome = await this.prisma.runInTenant(
-          partial,
-          async (db) => {
-            // A refusal is returned, not thrown, so the transaction commits the subscription's
-            // write-through (an expired trial's first request records READ_ONLY), then refuses.
-            const refusal = await TenantSessionCheck.verifyCommitting(db, auth, gate, options);
-            if (refusal) return { refusal };
-            // Held open across the handler; responses are buffered, not streamed.
-            // defaultValue: a 204 handler emits a value, but be safe on empty streams.
-            return { value: await firstValueFrom(next.handle(), { defaultValue: undefined }) };
-          },
-          timeoutMs === undefined ? undefined : { timeoutMs },
-        );
-        if ('refusal' in outcome) throw outcome.refusal;
-        return outcome.value;
+        // M17c (T6, C5): set once the session check passed, so continued use is recorded for this request whatever
+        // the handler then does, after the request's transaction settled (ContinuedUseService explains why).
+        let sessionValid = false;
+        try {
+          const outcome = await this.prisma.runInTenant(
+            partial,
+            async (db) => {
+              // A refusal is returned, not thrown, so the transaction commits the subscription's
+              // write-through (an expired trial's first request records READ_ONLY), then refuses.
+              const refusal = await TenantSessionCheck.verifyCommitting(db, auth, gate, options);
+              sessionValid = true;
+              if (refusal) return { refusal };
+              // Held open across the handler; responses are buffered, not streamed.
+              // defaultValue: a 204 handler emits a value, but be safe on empty streams.
+              return { value: await firstValueFrom(next.handle(), { defaultValue: undefined }) };
+            },
+            timeoutMs === undefined ? undefined : { timeoutMs },
+          );
+          if ('refusal' in outcome) throw outcome.refusal;
+          return outcome.value;
+        } finally {
+          if (sessionValid) await this.continuedUse.record(partial);
+        }
       })(),
     );
   }

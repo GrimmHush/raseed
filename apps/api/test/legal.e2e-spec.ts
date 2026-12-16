@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { DAY_MS, legalStatusSchema, type RoleValue } from '@raseed/shared';
+import { ContinuedUseService } from '../src/legal/continued-use.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
 
@@ -113,5 +114,68 @@ describe('terms status: GET /legal/status (M17c)', () => {
       .set('authorization', `Bearer ${a.token}`)
       .send({ termsVersion: '2027-01-02', privacyVersion: '2027-01-02', capacity: 'Director', authority: true })
       .expect(404);
+  });
+
+  describe('continued use = acceptance (T6, C5)', () => {
+    const VERSION = '2027-01-02';
+    let effectiveAt: Date;
+    const rows = () => ctx.owner.termsAcceptance.findMany({ where: { method: 'CONTINUED_USE' }, orderBy: { acceptedAt: 'asc' } });
+    const get = (token: string, ip = '203.0.113.7') => http().get('/company').set('authorization', `Bearer ${token}`).set('x-forwarded-for', ip);
+
+    beforeEach(async () => {
+      effectiveAt = new Date(base + 29 * DAY_MS);
+      await publish(VERSION, new Date(base - DAY_MS), effectiveAt);
+      // makeTenant's own requests cached the (then empty) version list.
+      ctx.app.get(ContinuedUseService).reset();
+    });
+
+    it('before effectiveAt: no row; the first request at it: one row with the IP; a second: still one; a second user: their own', async () => {
+      ctx.clock.set(new Date(effectiveAt.getTime() - 1));
+      await get(a.token).expect(200);
+      expect(await rows()).toEqual([]);
+
+      ctx.clock.set(effectiveAt);
+      await get(a.token).expect(200);
+      const [first, ...none] = await rows();
+      expect(none).toEqual([]);
+      expect(first).toMatchObject({ companyId: a.companyId, userId: a.userId, version: VERSION, method: 'CONTINUED_USE', acceptedAt: effectiveAt });
+      expect(first!.ip).toEqual(expect.any(String));
+      expect(first!.ip).not.toBe('');
+
+      ctx.clock.set(new Date(effectiveAt.getTime() + DAY_MS));
+      await get(a.token).expect(200);
+      expect(await rows()).toHaveLength(1);
+      // Even with the memo gone (another process, a restart): ON CONFLICT keeps the one row.
+      ctx.app.get(ContinuedUseService).reset();
+      await get(a.token).expect(200);
+      expect(await rows()).toHaveLength(1);
+
+      const other = await userOf('STOREKEEPER');
+      await get(other.token).expect(200);
+      expect((await rows()).map((r) => r.userId).sort()).toEqual([a.userId, other.id].sort());
+    });
+
+    it('two first requests at once leave one row, and both answer 200', async () => {
+      ctx.clock.set(effectiveAt);
+      const answers = await Promise.all(Array.from({ length: 5 }, () => get(a.token)));
+      expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+      expect(await rows()).toHaveLength(1);
+    });
+
+    it('a request refused by the session check writes nothing; one refused by the handler still counts as use', async () => {
+      await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { periodEndsAt: new Date(base + 60 * DAY_MS) } });
+      ctx.clock.set(effectiveAt);
+      const stale = forgeAccess(a.token, { sv: 999 });
+      await get(stale).expect(401);
+      expect(await rows()).toEqual([]);
+      await http().patch('/company').set('authorization', `Bearer ${a.token}`).send({ timezone: 'Not/AZone' }).expect(422);
+      expect(await rows()).toHaveLength(1);
+    });
+
+    it('an unauthenticated request writes nothing', async () => {
+      ctx.clock.set(effectiveAt);
+      await http().get('/legal/terms/current').expect(200);
+      expect(await rows()).toEqual([]);
+    });
   });
 });
