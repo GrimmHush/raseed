@@ -653,6 +653,11 @@ run_size_backup size-badlimit -e DB_SIZE_ALERT_MB=80% -e DB_SIZE_HEARTBEAT_URL="
 grep -q 'DB_SIZE_ALERT_MB is not a whole number' "$WORK/size-badlimit.out" || fail "size-badlimit: the bad limit is not named"
 pass "a DB_SIZE_ALERT_MB that is not a whole number: size /fail, backup OK, exit 0"
 
+run_size_backup size-hugelimit -e DB_SIZE_ALERT_MB=99999999999999999999 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-hugelimit-size"
+[ "$(size_pings size-hugelimit)" = "POST /hb/size-hugelimit-size/fail" ] || fail "size-hugelimit: the size heartbeat got '$(size_pings size-hugelimit | tr '\n' ',')', not one POST /fail"
+grep -q 'DB_SIZE_ALERT_MB is not a whole number' "$WORK/size-hugelimit.out" || fail "size-hugelimit: the 20-digit limit is not refused"
+pass "a 20-digit DB_SIZE_ALERT_MB (integer overflow): size /fail, never the success ping"
+
 run_size_backup size-nourl -e DB_SIZE_ALERT_MB=1
 ! grep -q 'database size' "$WORK/size-nourl.out" || fail "size-nourl: the size was checked without DB_SIZE_HEARTBEAT_URL"
 run_size_backup size-nolimit -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-nolimit-size"

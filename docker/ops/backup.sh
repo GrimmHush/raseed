@@ -218,7 +218,8 @@ size_ping() {
 check_db_size() {
   local limit=${DB_SIZE_ALERT_MB:-} bytes="" mb=0 msg=""
   [ -n "$limit" ] && [ -n "${DB_SIZE_HEARTBEAT_URL:-}" ] || return 0
-  if ! [[ "$limit" =~ ^[0-9]+$ ]] || [ "$limit" -eq 0 ]; then
+  # More than 9 digits is refused too: a 20-digit value overflows bash's integer compare and would fall to the success ping.
+  if ! [[ "$limit" =~ ^[0-9]+$ ]] || [ "${#limit}" -gt 9 ] || [ "$limit" -eq 0 ]; then
     msg="DB_SIZE_ALERT_MB is not a whole number of MB above 0; the database size was not checked"
     printf 'backup: %s\n' "$msg" >&2
     size_ping /fail "$msg"

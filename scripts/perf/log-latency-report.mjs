@@ -134,8 +134,14 @@ async function main(argv) {
       console.log(HELP);
       return;
     }
-    if (argv[i] === '--min-count') minCount = Number(argv[(i += 1)]);
-    else files.push(argv[i]);
+    if (argv[i] === '--min-count') {
+      minCount = Number(argv[(i += 1)]);
+      if (!Number.isInteger(minCount) || minCount < 1) {
+        console.error(`--min-count needs a whole number of at least 1\n\n${HELP}`);
+        process.exitCode = 2;
+        return;
+      }
+    } else files.push(argv[i]);
   }
   console.log(formatReport(buildReport(await readRequests(files)), { minCount }));
 }

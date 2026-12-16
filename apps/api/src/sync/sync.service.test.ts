@@ -192,3 +192,28 @@ describe('SyncService.run: one "sync batch" info line per batch (M16, audit-16 L
     }
   });
 });
+
+describe('SyncService.run: an auth-aborted batch is still logged (M17 T10a)', () => {
+  it('logs "sync batch" with aborted: true and no counts when the pre-loop session check throws, and rethrows', async () => {
+    const failure = new Error('session replaced');
+    const runInTenant = jest.fn().mockRejectedValueOnce(failure);
+    const service = new SyncService(
+      { runInTenant } as unknown as PrismaService,
+      {} as SyncCommandLedger,
+      {} as MovementsService,
+      {} as TransfersService,
+      new Reflector(),
+      {} as SubscriptionService,
+    );
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      const auth = { sub: '10000000-0000-4000-8000-000000000001', cid: '20000000-0000-4000-8000-000000000001', role: 'STOREKEEPER', did: 'device-a' } as unknown as AccessPayload;
+      const commands = [{ id: 'a0000000-0000-4000-8000-000000000001', type: 'RECEIPT', payload: {} }] as unknown as SyncCommand[];
+      await expect(service.run(commands, { requestId: 'req-1' } as unknown as Request, auth)).rejects.toBe(failure);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0]![0]).toEqual({ msg: 'sync batch', applied: 0, rejected: 0, duplicate: 0, companyId: auth.cid, userId: auth.sub, aborted: true });
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
