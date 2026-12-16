@@ -52,7 +52,8 @@ import { logToStderr } from './privacy-user-export';
  *   progress has no default while a prepaid period follows it (the dispute is the renewal: refund that payment);
  *   otherwise its unused whole months;
  * - NOT_AS_PROMISED, a payment of another invoice kind, or a period that has ended: no default.
- * The default is capped at what is left. `--amount-kes` replaces it (capped, with `--note`, P5).
+ * Refunds already recorded against the payment are taken off the default (an override run never offers the same months
+ * twice), and it is capped at what is left. `--amount-kes` replaces it (capped, with `--note`, P5).
  *
  * `--execute` needs `--end-access` and `--expect-kes` equal to the amount, and runs in ONE transaction under the company
  * lock (FOR NO KEY UPDATE, as BillingService; the `payment_refunds` trigger holds the cap again under its own lock):
@@ -219,7 +220,7 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
       ? await db.payment.findFirst({ where: { id: args.payment, companyId: company } })
       : await db.payment.findFirst({ where: { companyId: company, invoice: { kind: 'SUBSCRIPTION' } }, orderBy: [{ paidAt: 'desc' }, { id: 'desc' }] });
     if (!payment) throw new Error(args.payment ? `refusing: no payment ${args.payment} of company ${company}` : `refusing: company ${company} has no subscription payment; name one with --payment`);
-    const invoice = await db.invoice.findFirstOrThrow({ where: { id: payment.invoiceId, companyId: company }, select: { number: true, kind: true, status: true, amountKes: true } });
+    const invoice = await db.invoice.findFirstOrThrow({ where: { id: payment.invoiceId, companyId: company }, select: { number: true, kind: true, amountKes: true } });
     const earlierRows = await db.paymentRefund.findMany({ where: { paymentId: payment.id }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { amountKes: true, reason: true, at: true } });
     const refundedKes = earlierRows.reduce((n, r) => n + r.amountKes, 0);
     const remainingKes = payment.amountKes - refundedKes;
@@ -297,7 +298,10 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
         ruleKes = unusedKes;
       }
     }
-    const defaultKes = ruleKes > 0 ? Math.min(ruleKes, remainingKes) : null;
+    // Refunds already recorded against the payment count against the rule's amount (an override run offers only the
+    // rest of what the rule gives, never the same months twice), and the result is capped at what is left.
+    const netKes = Math.min(ruleKes - refundedKes, remainingKes);
+    const defaultKes = netKes > 0 ? netKes : null;
     const amountKes = args.amountKes ?? defaultKes;
 
     // 4. TERMS_CHANGE (T8): annual, a material version, and a cancel before its effectiveAt.

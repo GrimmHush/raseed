@@ -146,6 +146,11 @@ describe('billing:refund (M17c)', () => {
       refused(cli('TERMS_CHANGE', '--end-access', 'none', '--execute', '--expect-kes', '100000'), '--override-note');
       expect(await snapshotTenant(ctx, companyId)).toEqual(before);
 
+      // The override with no amount: the 10 unused months were refunded already, so the rule offers nothing more.
+      const again = cli('TERMS_CHANGE', '--override-note', 'second look', '--end-access', 'none');
+      ok(again);
+      expect(again.stdout).toContain('Default: no amount');
+      expect(again.stdout).toContain('Left: KES 20000.');
       // The override: the cap still holds (20,000 left), then a second refund within it goes through.
       refused(
         cli('WRONG_PLAN', '--payment', p.paymentId, '--amount-kes', '20001', '--note', 'goodwill', '--override-note', 'second refund agreed', '--end-access', 'none'),
@@ -157,6 +162,28 @@ describe('billing:refund (M17c)', () => {
         [20_000, 'goodwill', 'second refund agreed'],
       ]);
       refused(cli('WRONG_PLAN', '--payment', p.paymentId, '--amount-kes', '1', '--note', 'x', '--override-note', 'third', '--end-access', 'none'), 'refunded in full');
+    });
+
+    it('TERMS_CHANGE reads the latest MATERIAL version: a newer minor version still ahead does not reopen the window', async () => {
+      const version = (v: string, publishedDaysAgo: number, effectiveInDays: number, isMaterial: boolean) =>
+        ctx.owner.termsVersion.create({
+          data: {
+            version: v,
+            publishedAt: new Date(Date.now() - publishedDaysAgo * DAY_MS),
+            effectiveAt: new Date(Date.now() + effectiveInDays * DAY_MS),
+            isMaterial,
+            summaryEn: 'en',
+            summaryAr: 'ar',
+            bodyEn: '# en',
+            bodyAr: '# ar',
+            createdBy: 'test',
+          },
+        });
+      await version('2026-10-01', 60, -20, true); // material, in effect 20 days ago
+      await version('2026-12-01', 1, 10, false); // minor, still ahead
+      const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+      await activeOn([p], 'ANNUAL', new Date(Date.now() - DAY_MS)); // cancelled yesterday: after the material change
+      refused(cli('TERMS_CHANGE', '--end-access', 'none'), 'version 2026-10-01');
     });
 
     it('a custom amount without --note is refused; --execute needs --end-access and --expect-kes; nothing changes', async () => {
