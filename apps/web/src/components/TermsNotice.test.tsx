@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Link, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MeSubscription } from '@raseed/shared';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { LegalStatusProvider } from './shell/LegalStatus';
@@ -113,8 +114,14 @@ describe('TermsNotice (M17 O2, M17-r)', () => {
     expect(screen.queryByTestId('terms-dialog')).toBeNull();
   });
 
-  it('a scheduled cancel (not blocking) still shows the informational banner', async () => {
-    open('MANAGEMENT', status({ mustAccept: false }), {}, '/', sub({ cancelAtPeriodEnd: true }));
+  it('a scheduled cancel (ACTIVE until cancelsAt, full access) still shows the informational banner', async () => {
+    // GET /me carries no `cancelsAt` (it is on the billing summary): to /me a scheduled cancel is an ACTIVE company
+    // whose period end is the cancel date. Typed as MeSubscription so an invented field fails typecheck.
+    const scheduled: MeSubscription = {
+      status: 'ACTIVE', planId: 'PROFESSIONAL', interval: 'MONTHLY', trialEndsAt: null, periodEndsAt: '2027-01-15T00:00:00.000Z',
+      graceEndsAt: null, daysLeft: 30, writable: true,
+    };
+    open('MANAGEMENT', status({ mustAccept: false }), {}, '/', scheduled);
     expect(await screen.findByTestId('terms-banner')).toBeInTheDocument();
     expect(screen.getByTestId('terms-dialog')).toHaveAttribute('data-blocking', 'false');
   });
