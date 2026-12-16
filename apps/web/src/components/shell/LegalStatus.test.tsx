@@ -11,8 +11,8 @@ const statusFor = (terms: string): LegalStatus => ({
   accepted: false, noticeFrom: '2026-12-01T00:00:00.000Z', effectiveFrom: '2027-02-01T00:00:00.000Z', mustAccept: false, material: true, cancelsAt: null,
 });
 
-function setUser(id: string, fetchImpl: () => Promise<unknown>) {
-  auth.value = { session: { user: { id, role: 'MANAGEMENT' } }, offline: false, authedFetch: fetchImpl };
+function setUser(id: string, fetchImpl: () => Promise<unknown>, over: { role?: string; offline?: boolean } = {}) {
+  auth.value = { session: { user: { id, role: over.role ?? 'MANAGEMENT' } }, offline: over.offline ?? false, authedFetch: fetchImpl };
 }
 
 function Probe() {
@@ -45,5 +45,21 @@ describe('LegalStatusProvider (T7a)', () => {
     await waitFor(() => expect(screen.getByTestId('terms')).toHaveTextContent('B'));
     await act(async () => { resolveA(statusFor('A')); });
     expect(screen.getByTestId('terms')).toHaveTextContent('B');
+  });
+
+  it.each([
+    ['going offline and back online', { offline: true }],
+    ['a role change away from MANAGEMENT and back', { role: 'STOREKEEPER' }],
+  ])('a read that resolves after %s does not overwrite the newer read (Minor 1)', async (_name, away) => {
+    let resolveOld!: (v: unknown) => void;
+    setUser('a', () => new Promise((r) => { resolveOld = r; }));
+    const { rerender } = render(<LegalStatusProvider><Probe /></LegalStatusProvider>);
+    setUser('a', async () => statusFor('X'), away);
+    rerender(<LegalStatusProvider><Probe /></LegalStatusProvider>);
+    setUser('a', async () => statusFor('NEW'));
+    rerender(<LegalStatusProvider><Probe /></LegalStatusProvider>);
+    await waitFor(() => expect(screen.getByTestId('terms')).toHaveTextContent('NEW'));
+    await act(async () => { resolveOld(statusFor('OLD')); });
+    expect(screen.getByTestId('terms')).toHaveTextContent('NEW');
   });
 });
