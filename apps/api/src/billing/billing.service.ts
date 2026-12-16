@@ -1193,7 +1193,6 @@ export class BillingService {
     return this.prices.priceAt(effect.planId, effect.interval, invoice.createdAt);
   }
 
-  /** UPGRADE, EXTRA_SEAT and EXTRA_PROJECT are ACTIVE only: the trial changes freely, the other states renew first. */
   /**
    * M17-q: while a cancel is scheduled, an upgrade, extra seat or extra project is refused `CANCEL_SCHEDULED` (undo
    * first). A renewal checkout stays allowed and clears the schedule when paid. Checked before any other add-on refusal.
@@ -1202,6 +1201,7 @@ export class BillingService {
     if (cancelScheduled(sub, now)) throw unavailable(sub.status, 'CANCEL_SCHEDULED');
   }
 
+  /** UPGRADE, EXTRA_SEAT and EXTRA_PROJECT are ACTIVE only: the trial changes freely, the other states renew first. */
   private activePeriod(sub: CurrentSubscription, trialReason: string): Date {
     if (sub.status === 'TRIALING') throw unavailable(sub.status, trialReason);
     if (sub.status !== 'ACTIVE' || !sub.periodEndsAt) throw renewalDue(sub.status);
