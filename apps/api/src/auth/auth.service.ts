@@ -1323,7 +1323,7 @@ export class AuthService {
    * Also used by MfaService for the MFA-reset notice (M14).
    */
   deliver(provider: EmailProvider, msg: EmailMessage, kind: string, userId: string, meta: AuthRequestMeta): void {
-    let pending: Promise<void>;
+    let pending: Promise<unknown>;
     try {
       pending = provider.send(msg);
     } catch (error) {
