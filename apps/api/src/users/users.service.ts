@@ -202,10 +202,16 @@ export class UsersService {
    * still answered 200.
    */
   async update(id: string, input: UpdateUserInput, session: ResetPasswordSession): Promise<UserChangeResult> {
-    const { result, mail } = await this.prisma.runInTenant(session.partial, async (db) => {
-      await TenantSessionCheck.verify(db, session.auth, session.gate);
-      return this.apply(id, input, db);
-    });
+    // M17-n: one retry on a deadlock (the company lock, then the user row). The transaction has no outside effect: the
+    // emails are a closure the committed run returns, sent below, once.
+    const { result, mail } = await this.prisma.runInTenant(
+      session.partial,
+      async (db) => {
+        await TenantSessionCheck.verify(db, session.auth, session.gate);
+        return this.apply(id, input, db);
+      },
+      { retryOnDeadlock: 1 },
+    );
     try {
       mail?.({ requestId: session.partial.requestId, ip: session.partial.ip });
     } catch (error) {

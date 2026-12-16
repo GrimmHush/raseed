@@ -137,6 +137,7 @@ export class PaymentsService {
     const provider = this.providers.active();
     if (!provider) throw providerUnavailable();
 
+    // M17-n: one retry on a deadlock. The transaction has no outside effect: the provider is called after it commits.
     const request = await this.prisma.runInTenant(session.partial, async (db): Promise<InitiateRequest> => {
       await TenantSessionCheck.verify(db, session.auth, session.gate); // a stale token is 401 first
       if (input.method === 'MPESA' && provider.requiresMpesaPhone && !input.phone) throw mpesaPhoneRequired();
@@ -195,7 +196,7 @@ export class PaymentsService {
         email,
         callbackUrl: `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/settings/billing?ref=${encodeURIComponent(reference)}`,
       };
-    });
+    }, { retryOnDeadlock: 1 });
 
     // Committed: the provider call holds no transaction.
     try {

@@ -4,12 +4,16 @@ import { PlanId } from '@raseed/shared';
 import { getEnv } from '../config/env';
 import { currentTenant, tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { applyTenantExtension, type TenantDb } from '../tenancy/tenant.extension';
+import { isDeadlock } from './deadlock';
 import { withUtcSession } from './utc-session';
 
 export { withUtcSession };
 
 /** The request transaction's timeout unless a route sets its own (D-039, @TenantTransactionTimeout). */
 export const DEFAULT_TX_TIMEOUT_MS = 15_000;
+
+/** `runInTenant`'s `retryOnDeadlock` ceiling (M17-n): one re-run, never a loop. */
+const MAX_DEADLOCK_RETRIES = 1;
 
 /**
  * The Postgres `statement_timeout` value for a transaction of `timeoutMs` (M13-a), for example `'15000ms'`.
@@ -23,6 +27,8 @@ export function statementTimeoutFor(timeoutMs: number): string {
 
 @Injectable()
 export class PrismaService implements OnModuleInit {
+  private readonly logger = new Logger(PrismaService.name);
+
   /** Unscoped app-role client. RLS still applies, so it sees nothing tenant-scoped outside a context. */
   readonly raw: PrismaClient;
 
@@ -297,16 +303,36 @@ export class PrismaService implements OnModuleInit {
    *
    * `opts.timeoutMs` replaces the 15 s default for one transaction (D-039): the import upload
    * (60 s) and commit (120 s). Each such transaction holds its connection that long.
+   *
+   * `opts.retryOnDeadlock` (M17-n; at most 1, a larger value counts as 1): a transaction that dies of a deadlock
+   * (`isDeadlock`: 40P01 / P2034) is rolled back and `fn` runs again from the start, in a new transaction. Any other
+   * error is thrown at once. Pass it only where `fn` has NO effect outside its transaction (no email, no provider or
+   * other HTTP call, no write on another connection, no outer state a second run would double): everything such a
+   * caller does outside is done after this returns, so it happens once, for the run that committed. The routes held
+   * by TenantTransactionInterceptor do not use it: retrying there would re-run the handler.
    */
   async runInTenant<T>(
     partial: Omit<TenantContext, 'db'>,
     fn: (db: TenantDb) => Promise<T>,
-    opts?: { timeoutMs?: number },
+    opts?: { timeoutMs?: number; retryOnDeadlock?: number },
   ): Promise<T> {
+    const retries = Math.min(Math.max(opts?.retryOnDeadlock ?? 0, 0), MAX_DEADLOCK_RETRIES);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.transactionOnce(partial, fn, opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS);
+      } catch (error) {
+        if (attempt >= retries || !isDeadlock(error)) throw error;
+        // Ids only; the error itself surfaces if the second run fails too.
+        this.logger.warn(`tenant transaction deadlock, retrying once company=${partial.companyId} requestId=${partial.requestId ?? 'none'}`);
+      }
+    }
+  }
+
+  /** One tenant transaction: `runInTenant` without the retry. */
+  private transactionOnce<T>(partial: Omit<TenantContext, 'db'>, fn: (db: TenantDb) => Promise<T>, timeoutMs: number): Promise<T> {
     // Extend first, then open the transaction on the extended client, so every
     // model call made through `tx` carries the tenancy rewrite.
     const scoped = applyTenantExtension(this.raw, partial.companyId);
-    const timeoutMs = opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS;
     return scoped.$transaction(
       async (tx) => {
         // One round trip. All three are transaction-local (is_local = true): they end with the transaction and never
