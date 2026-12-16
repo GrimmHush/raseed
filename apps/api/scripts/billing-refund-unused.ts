@@ -2,15 +2,19 @@ import type { Prisma } from '@prisma/client';
 import {
   addCalendarMonths,
   formatInvoiceNumber,
+  LEGAL_VERSIONS,
   REFUND_REASONS,
   refundForPeriod,
   resolveSubscription,
+  termsEffectiveAt,
   unusedWholeMonths,
+  type LegalVersions,
   type RefundReason,
 } from '@raseed/shared';
 import { z } from 'zod';
 import { AuditService } from '../src/audit/audit.service';
 import { safeTrace } from '../src/common/errors/safe-error';
+import { coveredBeforeNotice } from '../src/legal/covered-before-notice';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { AuditActionCode } from '../src/reports/report-labels';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
@@ -21,9 +25,19 @@ import { logToStderr } from './privacy-user-export';
  * The money itself is refunded BY HAND in the Paystack dashboard (R2): nothing here calls a payment provider. Runbook:
  * docs/runbooks/refunds.md. Run with production database access:
  *
- *   pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason TERMS_OBJECTION|FORGOT_TO_CANCEL            dry run
- *   pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason TERMS_OBJECTION|FORGOT_TO_CANCEL --execute
+ *   pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason>                                   dry run
+ *   pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason> --execute --expect-kes <n> [--paystack-ref <ref>]
  *   (in the image: node dist/scripts/billing-refund-unused.js ...)
+ *   <reason>: TERMS_OBJECTION | FORGOT_TO_CANCEL | WRONG_PLAN | NOT_AS_PROMISED (the last two: the same computation, the
+ *   amount a suggestion the owner decides on; fix round 1, M5)
+ *
+ * The dry run prints the company's name, each period's payment (method, provider, reference: where to refund it), the
+ * add-on payments (UPGRADE, EXTRA_SEAT, EXTRA_PROJECT) paid since the period in progress began, which are NOT included
+ * (R3), and the published terms' effective date for this company (information only: under O1 an annual objector is
+ * refunded even while O3 keeps its current period on the old terms; fix round 1, I2).
+ * `--execute` needs `--expect-kes`, the KES refunded in Paystack; it refuses unless that equals the total computed now
+ * (fix round 1, I1: a month that started between the dry run and the execute would otherwise record less than was paid
+ * out). `--paystack-ref` is stored in the audit row.
  *
  * The periods considered are the company's paid periods not yet ended now: the one in progress and any prepaid later
  * ones, each from the SUBSCRIPTION_RENEWED audit row its payment wrote (`after.periodStartsAt`, `periodEndsAt`,
@@ -37,8 +51,8 @@ import { logToStderr } from './privacy-user-export';
  * period not yet started refunds in full. The cutoff is the end of the last started month of the period in progress.
  *
  * Refused, with nothing written: the company or its subscription is unknown; it is not ACTIVE (no paid period in
- * progress: a trial, grace, read-only or cancelled company); `TERMS_OBJECTION` on a MONTHLY plan (O1: the plan just ends
- * at the end of the paid month); the record does not match (above); an invoice is not a PAID SUBSCRIPTION invoice; or
+ * progress: a trial, grace, read-only or cancelled company); `TERMS_OBJECTION` when the period in progress is MONTHLY (O1:
+ * the plan just ends at the end of the paid month; the interval is the period in progress's, fix round 1 M1); the record does not match (above); an invoice is not a PAID SUBSCRIPTION invoice; or
  * nothing is unused (a second run, or a monthly plan with no prepaid period).
  *
  * `--execute`, in ONE transaction under the company lock (FOR NO KEY UPDATE, as BillingService takes it): the
@@ -46,18 +60,41 @@ import { logToStderr } from './privacy-user-export';
  * the refunded time cannot come back), `cancelledAt` is kept or set to now, `periodStartsAt` becomes the start of the
  * period in progress and `earlierPeriodStarts` empty (the unstarted starts are dropped); every OPEN invoice is voided
  * (`INVOICE_VOIDED`, reason REFUNDED), as a cancel voids them; and `SUBSCRIPTION_REFUND_RECORDED` is audited with a null
- * actor (no company user acted), the reason, the cutoff, the months and KES per period and in total.
+ * actor (no company user acted), the reason, the cutoff, the months and KES per period and in total, and the Paystack
+ * refund reference when given.
  */
 
 export interface RefundDeps {
   prisma: PrismaService;
   audit: AuditService;
+  /** The published versions; `LEGAL_VERSIONS` when omitted (a test passes its own). */
+  legal?: LegalVersions | null;
 }
 
 export interface RefundArgs {
   company: string;
   reason: RefundReason;
   execute: boolean;
+  /** Required with `execute`: the KES refunded by hand, which must equal the computed total. */
+  expectKes?: number;
+  /** The Paystack refund reference, stored in the audit row. */
+  paystackRef?: string;
+}
+
+/** How a period was paid: where to refund it (fix round 1, M8). */
+export interface PaymentLine {
+  method: string;
+  provider: string | null;
+  providerRef: string | null;
+  amountKes: number;
+}
+
+/** A paid add-on in the period in progress, not included in the refund (R3; fix round 1, M9). */
+export interface ExcludedLine {
+  invoiceNumber: number;
+  kind: string;
+  amountKes: number;
+  paidAt: Date | null;
 }
 
 export interface RefundPeriodLine {
@@ -70,10 +107,12 @@ export interface RefundPeriodLine {
   unusedMonths: number;
   amountKes: number;
   refundKes: number;
+  payments: PaymentLine[];
 }
 
 export interface RefundResult {
   companyId: string;
+  companyName: string;
   subscriptionId: string;
   reason: RefundReason;
   /** The end of the last started month of the period in progress: the new `periodEndsAt` and `cancelsAt`. */
@@ -84,6 +123,9 @@ export interface RefundResult {
   refundKes: number;
   executed: boolean;
   voidedInvoices: number;
+  notIncluded: ExcludedLine[];
+  /** The published version and when it takes effect for this company; null while none is published. */
+  terms: { version: string; material: boolean; effectiveAt: Date } | null;
 }
 
 const REFUND_ACTION: AuditActionCode = 'SUBSCRIPTION_REFUND_RECORDED';
@@ -104,18 +146,21 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
   const companyId = z.string().uuid().safeParse(args.company);
   if (!companyId.success) throw new Error('invalid input: company must be a uuid');
   if (!REFUND_REASONS.includes(args.reason)) throw new Error(`invalid input: reason must be one of ${REFUND_REASONS.join(', ')}`);
+  if (args.execute && (args.expectKes === undefined || !Number.isSafeInteger(args.expectKes) || args.expectKes < 0)) {
+    throw new Error('invalid input: --execute needs --expect-kes <whole KES refunded in Paystack>');
+  }
+  if (args.paystackRef !== undefined && !/^[\w.:-]{1,100}$/.test(args.paystackRef)) throw new Error('invalid input: --paystack-ref (letters, digits, . _ : -; at most 100)');
   const company = companyId.data;
+  const legal = deps.legal === undefined ? LEGAL_VERSIONS : deps.legal;
 
   return deps.prisma.runInTenant(systemTenantContext(company), async (db) => {
-    const locked = await db.$queryRaw<{ id: string }[]>`SELECT id FROM companies WHERE id = ${company}::uuid FOR NO KEY UPDATE`;
+    const locked = await db.$queryRaw<{ id: string; name: string }[]>`SELECT id, name FROM companies WHERE id = ${company}::uuid FOR NO KEY UPDATE`;
     if (locked.length !== 1) throw new Error(`refusing: no company ${company}`);
+    const companyName = locked[0]!.name;
     const sub = await db.subscription.findFirst({ where: { companyId: company } });
     if (!sub) throw new Error(`refusing: company ${company} has no subscription`);
     const status = resolveSubscription(sub, now).status;
     if (status !== 'ACTIVE' || !sub.periodEndsAt) throw new Error(`refusing: no paid period in progress (the subscription is ${status}); nothing to refund`);
-    if (args.reason === 'TERMS_OBJECTION' && sub.interval === 'MONTHLY') {
-      throw new Error('refusing: TERMS_OBJECTION on a MONTHLY plan is not refunded (O1); the plan ends at the end of the paid month when the customer cancels');
-    }
 
     // Earlier refunds cap the periods paid before them (their renewal rows still name the full period).
     const refunds = await db.auditLog.findMany({
@@ -157,6 +202,11 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       if (periods[i]!.start.getTime() !== periods[i - 1]!.end.getTime()) throw new Error(`refusing: ${BY_HAND}`);
     }
     if (periods[periods.length - 1]!.end.getTime() !== sub.periodEndsAt.getTime()) throw new Error(`refusing: ${BY_HAND}`);
+    // O1 (fix round 1, M1): the interval of the period in progress decides.
+    const interval = first.interval ?? sub.interval;
+    if (args.reason === 'TERMS_OBJECTION' && interval === 'MONTHLY') {
+      throw new Error('refusing: TERMS_OBJECTION on a MONTHLY plan is not refunded (O1); the plan ends at the end of the paid month when the customer cancels');
+    }
 
     const lines: RefundPeriodLine[] = [];
     let cutoff: Date | null = null;
@@ -172,7 +222,13 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
         cutoff = end.getTime() < p.end.getTime() ? end : p.end;
       }
       if (months.unused === 0) continue;
+      const payments = await db.payment.findMany({
+        where: { companyId: company, invoiceId: p.invoiceId },
+        orderBy: { paidAt: 'asc' },
+        select: { method: true, provider: true, providerRef: true, amountKes: true },
+      });
       lines.push({
+        payments,
         invoiceId: p.invoiceId,
         invoiceNumber: invoice.number,
         periodStartsAt: p.start,
@@ -187,11 +243,43 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
     const refundKes = lines.reduce((n, l) => n + l.refundKes, 0);
     if (unusedMonths === 0 || !cutoff) throw new Error('refusing: nothing unused to refund (every paid month has started)');
 
-    const result: RefundResult = { companyId: company, subscriptionId: sub.id, reason: args.reason, cutoff, periods: lines, unusedMonths, refundKes, executed: false, voidedInvoices: 0 };
+    const notIncluded = (
+      await db.invoice.findMany({
+        where: { companyId: company, status: 'PAID', kind: { in: ['UPGRADE', 'EXTRA_SEAT', 'EXTRA_PROJECT'] }, paidAt: { gte: first.start } },
+        orderBy: { number: 'asc' },
+        select: { number: true, kind: true, amountKes: true, paidAt: true },
+      })
+    ).map((i) => ({ invoiceNumber: i.number, kind: i.kind, amountKes: i.amountKes, paidAt: i.paidAt }));
+    const terms = legal
+      ? {
+          version: legal.terms,
+          material: legal.material,
+          effectiveAt: termsEffectiveAt(legal, sub, await coveredBeforeNotice(db, sub.id, new Date(Date.parse(legal.termsNoticeFrom)))),
+        }
+      : null;
+
+    const result: RefundResult = {
+      companyId: company,
+      companyName,
+      subscriptionId: sub.id,
+      reason: args.reason,
+      cutoff,
+      periods: lines,
+      unusedMonths,
+      refundKes,
+      executed: false,
+      voidedInvoices: 0,
+      notIncluded,
+      terms,
+    };
     if (!args.execute) return result;
+    if (args.expectKes !== refundKes) {
+      throw new Error(
+        `refusing: --expect-kes ${args.expectKes} does not match the computed refund KES ${refundKes}; nothing was changed. Run the dry run again (a month may have started) and settle the difference by hand (docs/runbooks/refunds.md).`,
+      );
+    }
     // The interval of the period that is left: a dropped prepaid period may have changed it, and the interval prices
     // upgrades and extra seats for the rest of the period in progress.
-    const interval = first.interval ?? sub.interval;
 
     const { count } = await db.subscription.updateMany({
       where: { id: sub.id, periodEndsAt: sub.periodEndsAt },
@@ -231,6 +319,7 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       after: {
         reason: args.reason,
         via: 'cli',
+        ...(args.paystackRef !== undefined ? { paystackRef: args.paystackRef } : {}),
         cutoff: cutoff.toISOString(),
         interval,
         periodStartsAt: first.start.toISOString(),
@@ -257,26 +346,36 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** The plan as the operator reads it: one line per period with unused months, then the total and the cutoff. */
 export function formatRefund(r: RefundResult): string {
+  const paid = (p: PaymentLine) => `${p.method} ${p.provider ?? 'no provider'} ${p.providerRef ?? 'no reference'} (KES ${p.amountKes})`;
   return [
-    `Company ${r.companyId}, reason ${r.reason}:`,
-    ...r.periods.map(
-      (l) =>
-        `  ${formatInvoiceNumber(l.invoiceNumber)} (KES ${l.amountKes}), ${day(l.periodStartsAt)} to ${day(l.periodEndsAt)}: ${l.unusedMonths} of ${l.monthsInPeriod} months unused, refund KES ${l.refundKes}`,
-    ),
+    `Company ${r.companyName} (${r.companyId}), reason ${r.reason}:`,
+    ...r.periods.flatMap((l) => [
+      `  ${formatInvoiceNumber(l.invoiceNumber)} (KES ${l.amountKes}), ${day(l.periodStartsAt)} to ${day(l.periodEndsAt)}: ${l.unusedMonths} of ${l.monthsInPeriod} months unused, refund KES ${l.refundKes}`,
+      `    paid by: ${l.payments.length ? l.payments.map(paid).join('; ') : 'no payment row on record'}`,
+    ]),
     `Total: ${r.unusedMonths} months, KES ${r.refundKes}. Access ends ${r.cutoff.toISOString()} (the end of the last started month).`,
+    r.notIncluded.length
+      ? `Not included (add-ons paid in the period in progress; the owner decides): ${r.notIncluded
+          .map((i) => `${formatInvoiceNumber(i.invoiceNumber)} ${i.kind} KES ${i.amountKes}${i.paidAt ? ` paid ${day(i.paidAt)}` : ''}`)
+          .join('; ')}`
+      : 'Not included: no add-on payments in the period in progress.',
+    r.terms
+      ? `Terms: version ${r.terms.version} (${r.terms.material ? 'material' : 'minor'}) takes effect for this company on ${r.terms.effectiveAt.toISOString()} (information only).`
+      : 'Terms: not published (LEGAL_VERSIONS is null).',
   ].join('\n');
 }
 
 /** `--company x --reason y [--execute]` (or the `--flag=value` form). */
-export function parseArgs(argv: string[]): { company?: string; reason?: string; execute: boolean } {
-  const out: { company?: string; reason?: string; execute: boolean } = { execute: false };
+export function parseArgs(argv: string[]): { company?: string; reason?: string; expectKes?: string; paystackRef?: string; execute: boolean } {
+  const out: { company?: string; reason?: string; expectKes?: string; paystackRef?: string; execute: boolean } = { execute: false };
+  const keys: Record<string, 'company' | 'reason' | 'expectKes' | 'paystackRef'> = { company: 'company', reason: 'reason', 'expect-kes': 'expectKes', 'paystack-ref': 'paystackRef' };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--execute') {
       out.execute = true;
       continue;
     }
-    const m = /^--(company|reason)(?:=(.*))?$/.exec(argv[i]!);
-    if (m) out[m[1] as 'company' | 'reason'] = m[2] ?? argv[++i];
+    const m = /^--(company|reason|expect-kes|paystack-ref)(?:=(.*))?$/.exec(argv[i]!);
+    if (m) out[keys[m[1]!]!] = m[2] ?? argv[++i];
   }
   return out;
 }
@@ -284,15 +383,28 @@ export function parseArgs(argv: string[]): { company?: string; reason?: string; 
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv.slice(2));
   if (!parsed.company || !parsed.reason) {
-    throw new Error(`usage: billing:refund-unused --company <uuid> --reason ${REFUND_REASONS.join('|')} [--execute]`);
+    throw new Error(`usage: billing:refund-unused --company <uuid> --reason ${REFUND_REASONS.join('|')} [--execute --expect-kes <n> [--paystack-ref <ref>]]`);
+  }
+  if (parsed.execute && (parsed.expectKes === undefined || !/^\d+$/.test(parsed.expectKes))) {
+    throw new Error('invalid input: --execute needs --expect-kes <whole KES refunded in Paystack> (from the dry run)');
   }
   logToStderr();
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard; its log line goes to stderr
-    const done = await refundUnused({ company: parsed.company, reason: parsed.reason as RefundReason, execute: parsed.execute }, { prisma, audit: new AuditService(prisma) }, new Date());
+    const done = await refundUnused(
+      {
+        company: parsed.company,
+        reason: parsed.reason as RefundReason,
+        execute: parsed.execute,
+        ...(parsed.expectKes !== undefined ? { expectKes: Number(parsed.expectKes) } : {}),
+        ...(parsed.paystackRef !== undefined ? { paystackRef: parsed.paystackRef } : {}),
+      },
+      { prisma, audit: new AuditService(prisma) },
+      new Date(),
+    );
     if (!done.executed) {
-      console.log(`${formatRefund(done)}\nDRY RUN: nothing was changed. Refund KES ${done.refundKes} in the Paystack dashboard first, then add --execute.`);
+      console.log(`${formatRefund(done)}\nDRY RUN: nothing was changed. Refund KES ${done.refundKes} by the payment's channel first, then add --execute --expect-kes ${done.refundKes} [--paystack-ref <ref>].`);
     } else {
       console.log(
         `${formatRefund(done)}\nRecorded: audit SUBSCRIPTION_REFUND_RECORDED; the paid time now ends ${done.cutoff.toISOString()}; ${done.voidedInvoices} open invoice(s) voided. ` +

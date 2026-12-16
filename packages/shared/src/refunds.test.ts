@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addCalendarMonths, refundForPeriod, unusedWholeMonths } from './refunds';
+import { addCalendarMonths, REFUND_REASONS, refundForPeriod, unusedWholeMonths } from './refunds';
+import { addInterval } from './subscription';
 
 const d = (iso: string) => new Date(iso);
 const NOV1 = d('2026-11-01T00:00:00.000Z');
@@ -65,5 +66,20 @@ describe('refundForPeriod (M17b R3)', () => {
     expect(refundForPeriod(100_000, 10, 12)).toBe(83_333); // 83,333.33 rounds down
     expect(refundForPeriod(100_000, 12, 12)).toBe(100_000);
     expect(refundForPeriod(100_000, 0, 12)).toBe(0);
+  });
+});
+
+describe('one month arithmetic (M17b fix round 1, M6)', () => {
+  it('addInterval is addCalendarMonths by 1 or 12, so periods and refunds count the same months', () => {
+    for (const iso of ['2027-01-31T08:00:00.000Z', '2028-02-29T00:00:00.000Z', '2026-11-01T00:00:00.000Z']) {
+      expect(addInterval(d(iso), 'MONTHLY')).toEqual(addCalendarMonths(d(iso), 1));
+      expect(addInterval(d(iso), 'ANNUAL')).toEqual(addCalendarMonths(d(iso), 12));
+    }
+  });
+});
+
+describe('REFUND_REASONS (R4, fix round 1 M5)', () => {
+  it('records the two R4 reasons and the two dispute reasons', () => {
+    expect([...REFUND_REASONS]).toEqual(['TERMS_OBJECTION', 'FORGOT_TO_CANCEL', 'WRONG_PLAN', 'NOT_AS_PROMISED']);
   });
 });

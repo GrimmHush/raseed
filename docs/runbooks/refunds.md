@@ -1,17 +1,26 @@
 # Runbook: refunds (billing:refund-unused)
 
 Owner: the platform operator, with the owner's go for every refund. The rules are the owner's answer M17b O1 and the
-controller rulings R2 to R4 (`.superpowers/sdd/2026-12-16-m17b-owner-rulings/global-constraints.md`).
+controller rulings R2 to R4 and fix round 1 (`.superpowers/sdd/2026-12-16-m17b-owner-rulings/`).
 
-The app pays nothing back. A refund is made **by hand in the Paystack dashboard** (R2). The app records it and ends the
-paid time it covers through the CLI `billing:refund-unused`:
+The app pays nothing back. A refund is made **by hand**: in the Paystack dashboard for a Paystack payment, or by the
+channel the payment came in on otherwise (R2). The app records it and ends the paid time it covers through the CLI
+`billing:refund-unused`:
 
 ```
-pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason TERMS_OBJECTION|FORGOT_TO_CANCEL            dry run
-pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason TERMS_OBJECTION|FORGOT_TO_CANCEL --execute
+pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason>                                        dry run
+pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason> --execute --expect-kes <n> [--paystack-ref <ref>]
 # in the production image:
-node dist/scripts/billing-refund-unused.js --company <uuid> --reason ... [--execute]
+node dist/scripts/billing-refund-unused.js --company <uuid> --reason <reason> [--execute --expect-kes <n> [--paystack-ref <ref>]]
 ```
+
+`<reason>` is one of:
+- `TERMS_OBJECTION`: rejected a change to the terms;
+- `FORGOT_TO_CANCEL`: forgot to cancel before a renewal;
+- `WRONG_PLAN`: chose the wrong plan;
+- `NOT_AS_PROMISED`: the app did not work as promised.
+
+Always record the real reason.
 
 ## The rule
 
@@ -19,18 +28,25 @@ node dist/scripts/billing-refund-unused.js --company <uuid> --reason ... [--exec
   - **a dispute**: the customer forgot to cancel before a renewal, chose the wrong plan, or the app did not work as
     promised;
   - **a rejected terms change** (`TERMS_OBJECTION`): on an **annual** plan the unused whole months are refunded. A
-    **monthly** plan gets no refund; it just ends at the end of the paid month when the customer cancels. The CLI
-    refuses `TERMS_OBJECTION` for a MONTHLY plan.
+    **monthly** plan gets no refund; it just ends at the end of the paid month when the customer cancels.
+    - The CLI refuses `TERMS_OBJECTION` when the period in progress is monthly.
+    - Under O3 a company stays on the old terms until its next paid period. An annual company objecting to a published
+      material change is still refunded its unused whole months, even while its current year is on the old terms (O1,
+      taken literally; fix round 1, I2).
 - **Counting (R3).** Months count from each paid period's start, in calendar months. A month counts as used once it
   has started. Example: an annual plan used for 1.5 months has 2 months used and 10 refunded.
   - A prepaid period that has not started refunds in full.
   - Each period refunds `floor(invoice amount × unused months / months in the period)` KES, from the invoice its
     payment paid.
+  - Add-on payments (upgrade, extra seats, extra projects) are not included. The dry run lists those paid in the
+    period in progress, and the owner decides whether to refund them by hand.
   - The setup fee is never refunded once setup is done.
+  - For `WRONG_PLAN` and `NOT_AS_PROMISED` the computed amount is only a suggestion. The owner decides (step 6).
 - **Access.** Access ends at the end of the last started month of the period in progress. The CLI sets the
-  subscription's `periodEndsAt` and `cancelsAt` there and drops the prepaid periods it refunds. A manager can still undo
-  the cancel in the app, but undoing does not bring back refunded time: the company becomes read-only at that date
-  unless it pays again.
+  subscription's `periodEndsAt` and `cancelsAt` there and drops the prepaid periods it refunds.
+  - While the cancel stays scheduled, the company turns CANCELLED (read-only) at that date.
+  - A manager can still undo the cancel in the app. Undoing does not bring back refunded time: the paid time still ends
+    at that date. The company then gets the usual 5 days of grace, then becomes read-only unless it pays again.
 
 ## Steps
 
@@ -38,55 +54,74 @@ node dist/scripts/billing-refund-unused.js --company <uuid> --reason ... [--exec
    - Find the company id (the platform console's company page).
    - Confirm who is asking: a MANAGEMENT user of that company, by email from their sign-in address.
    - Decide which case applies:
-     - *Rejected a terms change.* A manager declined the new terms (the `TERMS_ACCEPTED` audit rows show no
-       acceptance of the version). Use `TERMS_OBJECTION` for an annual plan. For a monthly plan, there is no refund:
-       tell them to cancel in Billing.
-     - *Forgot to cancel before a renewal.* The renewal was paid recently, and the company has not used the new period
-       (check the audit log for movements since). Use `FORGOT_TO_CANCEL`.
+     - *Rejected a terms change.* A published material version exists, and a manager declined it (the `TERMS_ACCEPTED`
+       audit rows show no acceptance of the version). Use `TERMS_OBJECTION` for an annual plan. For a monthly plan,
+       there is no refund: tell them to cancel in Billing.
+       - The dry run prints the company's own effective date for the version (O3), or "Terms: not published".
+       - That date is for information. If it falls after the year being refunded, the company is still refunded (O1).
+     - *Forgot to cancel before a renewal.* A renewal was paid that the customer meant to stop. Use `FORGOT_TO_CANCEL`.
        - A prepaid period that has not started is refunded in full.
        - In a period that has started, the month in progress counts as used. A monthly plan whose new month has
          started therefore gets nothing back from the CLI. If the owner wants to refund that month anyway, handle it as
          in step 6.
      - *Wrong plan or not as promised.* Go to step 6.
-2. **Do a dry run.** Run the command without `--execute`. It prints, for each period with unused months:
+2. **Do a dry run.** Run the command without `--execute`, and check that the company name it prints is the right
+   company. For each period with unused months, it prints:
    - the invoice and its amount;
    - the period's dates;
    - the unused months;
-   - the KES to refund.
+   - the KES to refund;
+   - how it was paid: the method, the provider and its reference.
 
-   It also prints the total and the date access will end. It writes nothing. It refuses, with a message and nothing
-   written, when:
+   It also prints:
+   - the total and the date access will end;
+   - the add-on payments not included;
+   - the terms date.
+
+   It writes nothing. It refuses, with a message and nothing written, when:
    - there is no paid period in progress (a trial, grace, read-only or cancelled company);
-   - `TERMS_OBJECTION` is used on a monthly plan;
+   - `TERMS_OBJECTION` is used while the period in progress is monthly;
    - nothing is unused (for example, a refund already recorded);
    - the payment records do not match the subscription ("handle this refund by hand"). Ask the developer before going
      on.
-3. **Refund in Paystack.**
-   - In the Paystack dashboard, open each transaction the dry run names (match the invoice number or the reference on
-     the Billing page).
-   - Refund exactly the KES the dry run printed for it. A period's refund may be partial.
-   - Keep the Paystack refund reference.
-4. **Run `--execute`.** Use the same command with `--execute`. In one transaction it:
-   - ends the paid time at the printed date (`periodEndsAt` and `cancelsAt`);
-   - voids any open invoice (`INVOICE_VOIDED`, reason `REFUNDED`);
-   - writes `SUBSCRIPTION_REFUND_RECORDED` to the company's audit log, with the reason, months and KES per period.
-
-   Run it after the Paystack refund succeeds, on the same day. If another month starts in between, `--execute` records
-   one month less than was refunded (and ends access a month later). Note the difference, with the Paystack reference,
-   in the owner's refunds record. A second `--execute` is refused (nothing unused).
+3. **Refund the money.**
+   - **Paystack payment** (provider `paystack`):
+     - In the Paystack dashboard, open each transaction by the reference the dry run printed.
+     - Refund exactly the KES the dry run printed for it. A period's refund may be partial.
+     - Keep the Paystack refund reference.
+   - **Any other payment** (recorded by a platform admin: M-Pesa, bank transfer, other): refund it by the same
+     channel, to the account it came from. Keep that transaction's reference.
+4. **Run `--execute`.**
+   - Use the same command with `--execute --expect-kes <the total you refunded>`, and `--paystack-ref <refund
+     reference>` (or the other channel's reference).
+   - It refuses, changing nothing, unless the amount equals the total it computes now. If a month started since the
+     dry run, it refuses. Run the dry run again and settle the difference by hand: the customer was refunded a month
+     too many. Agree with the owner whether to recover it or record it, then run `--execute` with the new amount.
+   - In one transaction it:
+     - ends the paid time at the printed date (`periodEndsAt` and `cancelsAt`);
+     - voids any open invoice (`INVOICE_VOIDED`, reason `REFUNDED`);
+     - writes `SUBSCRIPTION_REFUND_RECORDED` to the company's audit log, with the reason, the reference, and the months
+       and KES per period.
+   - A second `--execute` is refused (nothing unused).
+   - **Afterwards, check for a late payment.** A customer may complete a Paystack checkout they had open for one of
+     the voided invoices. Its payment is then recorded but not applied. Look in the company's audit log (Settings →
+     Audit, or the platform console) for `PAYMENT_UNAPPLIED` after the refund, and refund any you find by hand.
 5. **Tell the customer.** Email the manager:
-   - the amount refunded and the Paystack reference;
+   - the amount refunded and the refund reference;
    - that the bank may take several working days;
-   - the date their access ends (read-only after it, data kept, one export available, D-149);
+   - the date their access ends. After it the company is read-only, its data is kept, and one export is available
+     (D-149). If they undo the cancel, there are 5 days of grace first.
    - that they can pay again at any time to come back.
-6. **Wrong plan and not-as-promised cases.** These are handled case by case (R4). The amount is the owner's call.
-   - **Wrong plan.** Prefer a plan change to a refund: a downgrade in Billing takes effect at once. If the owner agrees
-     to refund the difference, refund it by hand in Paystack. Record it in the owner's refunds record (outside the
-     app; the app has no company notes) with the company id and the Paystack reference. Do not run the CLI; the subscription stays as it is.
+6. **Wrong plan and not-as-promised cases.** These are handled case by case (R4). The owner decides the amount. The
+   CLI's figure for `WRONG_PLAN` or `NOT_AS_PROMISED` is a suggestion.
+   - **Wrong plan.** Prefer a plan change to a refund: a downgrade in Billing takes effect at once.
+     - If the customer is leaving and the owner grants the unused whole months, run the CLI with `WRONG_PLAN`.
+     - If the owner agrees a different amount (for example the price difference), refund it by hand. Do not run the
+       CLI; the subscription stays as it is. Record it in the owner's refunds record (outside the app; the app has no
+       company notes), with the company id and the reference.
    - **Not as promised.**
      - Record the fault (incident or support ticket).
      - The owner decides the amount.
-     - If the customer is leaving and the owner grants the unused whole months, `FORGOT_TO_CANCEL` gives the same
-       arithmetic and end of access. Say so in the refunds record, since the audit reason will not match.
-     - For any other amount, refund by hand and add it to the refunds record; the subscription is unchanged, and the customer
-       cancels in Billing.
+     - If the customer is leaving and the owner grants the unused whole months, run the CLI with `NOT_AS_PROMISED`.
+     - For any other amount, refund by hand and add it to the refunds record. The subscription is unchanged, and the
+       customer cancels in Billing.

@@ -6,7 +6,8 @@
 
 /**
  * `from` plus `months` calendar months, in UTC, counted from `from` itself (not month by month), with the day clamped to
- * the target month's length: 31 Jan + 1 = 28 Feb, 31 Jan + 2 = 31 Mar. Time of day is kept. As `addInterval`.
+ * the target month's length: 31 Jan + 1 = 28 Feb, 31 Jan + 2 = 31 Mar. Time of day is kept. `addInterval` is this by 1
+ * or 12, so a paid period and its refund count the same months (fix round 1, M6).
  */
 export function addCalendarMonths(from: Date, months: number): Date {
   const day = from.getUTCDate();
@@ -41,6 +42,10 @@ export function refundForPeriod(amountKes: number, unusedMonths: number, monthsI
   return Math.floor((amountKes * unusedMonths) / monthsInPeriod);
 }
 
-/** R4: the reasons `billing:refund-unused` records. TERMS_OBJECTION is refused for a MONTHLY plan (O1). */
-export const REFUND_REASONS = ['TERMS_OBJECTION', 'FORGOT_TO_CANCEL'] as const;
+/**
+ * R4: the reasons `billing:refund-unused` records. TERMS_OBJECTION is refused for a MONTHLY plan (O1). WRONG_PLAN and
+ * NOT_AS_PROMISED (fix round 1, M5) are the other O1 disputes: the same computation, the amount a suggestion the owner
+ * decides on (docs/runbooks/refunds.md), and the audit row records the real reason.
+ */
+export const REFUND_REASONS = ['TERMS_OBJECTION', 'FORGOT_TO_CANCEL', 'WRONG_PLAN', 'NOT_AS_PROMISED'] as const;
 export type RefundReason = (typeof REFUND_REASONS)[number];

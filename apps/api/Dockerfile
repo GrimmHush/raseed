@@ -10,7 +10,7 @@
 #   node dist/scripts/reset-platform-mfa.js --email ...  a platform admin's lost authenticator (docs/runbooks/platform-mfa.md)
 #   node dist/scripts/reset-tenant-mfa.js --company ... --email|--phone ...  a tenant user's lost authenticator (same runbook, M14)
 #   node dist/scripts/tenant-correct-email.js --company ... --user ... --email|--phone ... [--execute]  a sole manager's sign-in contact (docs/runbooks/privacy-requests.md)
-#   node dist/scripts/billing-refund-unused.js --company ... --reason TERMS_OBJECTION|FORGOT_TO_CANCEL [--execute]  record a refund of unused whole months (docs/runbooks/refunds.md)
+#   node dist/scripts/billing-refund-unused.js --company ... --reason <reason> [--execute --expect-kes <n>]  record a refund of unused whole months (docs/runbooks/refunds.md)
 #   node dist/scripts/platform-admin.js list|deactivate|reactivate [--email ...]  platform admin maintenance (same runbook)
 #   node dist/scripts/tenant-delete.js --help      tenant deletion under the retention rules (docs/runbooks/tenant-deletion.md)
 #   node dist/scripts/privacy-user-export.js <email|userId> > export.json   one person's data (docs/runbooks/privacy-requests.md)

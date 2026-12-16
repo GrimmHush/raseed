@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import request from 'supertest';
-import { addCalendarMonths, DAY_MS, Role } from '@raseed/shared';
+import { addCalendarMonths, DAY_MS, Role, type LegalVersions, type RefundReason } from '@raseed/shared';
 import { AuditService } from '../src/audit/audit.service';
 import { BillingService } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -43,7 +43,8 @@ describe('billing:refund-unused (M17b)', () => {
 
   const sub = () => ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
   const refundRows = () => ctx.owner.auditLog.findMany({ where: { companyId, action: 'SUBSCRIPTION_REFUND_RECORDED' }, orderBy: { at: 'asc' } });
-  const cli = (reason: string, execute = false) => runCli(['--company', companyId, '--reason', reason, ...(execute ? ['--execute'] : [])]);
+  const cli = (reason: string, ...extra: string[]) => runCli(['--company', companyId, '--reason', reason, ...extra]);
+  const execute = (kes: number, ...extra: string[]) => ['--execute', '--expect-kes', String(kes), ...extra];
   const ok = (run: ReturnType<typeof runCli>) => expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
 
   /** A paid period as a payment leaves it: a PAID SUBSCRIPTION invoice and the SUBSCRIPTION_RENEWED row naming it. */
@@ -99,12 +100,14 @@ describe('billing:refund-unused (M17b)', () => {
     const p = await paidPeriod(new Date(Date.now() - 10 * DAY_MS), 'MONTHLY', 10_000);
     await activeOn([p], 'MONTHLY');
     const before = await snapshotTenant(ctx, companyId);
-    const run = cli('TERMS_OBJECTION', true);
+    const run = cli('TERMS_OBJECTION', ...execute(0));
     expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 1, stderr: expect.stringContaining('MONTHLY') });
     expect(await snapshotTenant(ctx, companyId)).toEqual(before);
-    // Control: the same company with an ANNUAL plan passes the reason check.
-    await ctx.owner.subscription.update({ where: { companyId }, data: { interval: 'ANNUAL' } });
-    expect(cli('TERMS_OBJECTION').stderr).not.toContain('MONTHLY');
+    // Control: another reason on the same company passes the reason check (and stops at "nothing unused": the month
+    // in progress has started).
+    const other = cli('FORGOT_TO_CANCEL');
+    expect(other.stderr).not.toContain('MONTHLY');
+    expect(other.stderr).toContain('nothing unused');
   });
 
   it('--execute ends the paid time at the end of the last started month, writes the audit row, voids open invoices, and an undo cannot bring the time back', async () => {
@@ -112,7 +115,7 @@ describe('billing:refund-unused (M17b)', () => {
     await activeOn([p], 'ANNUAL');
     const open = await ctx.owner.invoice.create({ data: { companyId, number: nextNumber++, kind: 'EXTRA_SEAT', status: 'OPEN', amountKes: 500, effect: {}, description: 'seat' } });
     const cutoff = addCalendarMonths(p.start, 2);
-    const run = cli('TERMS_OBJECTION', true);
+    const run = cli('TERMS_OBJECTION', ...execute(100_000, '--paystack-ref', 'rf_test_123'));
     ok(run);
     expect(run.stdout).toContain('KES 100000');
     const s = await sub();
@@ -128,6 +131,7 @@ describe('billing:refund-unused (M17b)', () => {
       after: {
         reason: 'TERMS_OBJECTION',
         via: 'cli',
+        paystackRef: 'rf_test_123',
         cutoff: cutoff.toISOString(),
         periodEndsAt: cutoff.toISOString(),
         cancelsAt: cutoff.toISOString(),
@@ -148,7 +152,7 @@ describe('billing:refund-unused (M17b)', () => {
     const month = await paidPeriod(new Date(Date.now() - 10 * DAY_MS), 'MONTHLY', 10_000);
     const year = await paidPeriod(month.end, 'ANNUAL', 120_000);
     await activeOn([month, year], 'ANNUAL');
-    const run = cli('FORGOT_TO_CANCEL', true);
+    const run = cli('FORGOT_TO_CANCEL', ...execute(120_000));
     ok(run);
     expect(run.stdout).toContain('12 of 12 months unused');
     expect(run.stdout).toContain('KES 120000');
@@ -164,24 +168,64 @@ describe('billing:refund-unused (M17b)', () => {
   it('a second --execute is refused: nothing is unused', async () => {
     const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
     await activeOn([p], 'ANNUAL');
-    ok(cli('TERMS_OBJECTION', true));
+    ok(cli('TERMS_OBJECTION', ...execute(100_000)));
     const before = await snapshotTenant(ctx, companyId);
-    const run = cli('TERMS_OBJECTION', true);
+    const run = cli('TERMS_OBJECTION', ...execute(100_000));
     expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 1, stderr: expect.stringContaining('nothing unused') });
     expect(await snapshotTenant(ctx, companyId)).toEqual(before);
     expect(await refundRows()).toHaveLength(1);
   });
 
+  it('--execute needs --expect-kes equal to the computed refund; a mismatch or a missing value changes nothing', async () => {
+    const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+    await activeOn([p], 'ANNUAL');
+    const before = await snapshotTenant(ctx, companyId);
+    const wrong = cli('TERMS_OBJECTION', ...execute(110_000));
+    expect({ status: wrong.status, stderr: wrong.stderr }).toEqual({ status: 1, stderr: expect.stringContaining('does not match the computed refund KES 100000') });
+    const missing = cli('TERMS_OBJECTION', '--execute');
+    expect({ status: missing.status, stderr: missing.stderr }).toEqual({ status: 1, stderr: expect.stringContaining('--expect-kes') });
+    expect(await snapshotTenant(ctx, companyId)).toEqual(before);
+    ok(cli('TERMS_OBJECTION', ...execute(100_000))); // control: the computed amount passes
+  });
+
+  it('the dry run names the company, each payment\'s method and reference, the add-ons not included, and the terms date', async () => {
+    const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+    await activeOn([p], 'ANNUAL');
+    await ctx.owner.payment.create({ data: { companyId, invoiceId: p.invoiceId, amountKes: 120_000, method: 'CARD', provider: 'paystack', providerRef: 'ref_abc_42', paidAt: p.start } });
+    const seat = await ctx.owner.invoice.create({
+      data: { companyId, number: nextNumber++, kind: 'EXTRA_SEAT', status: 'PAID', amountKes: 700, paidAt: new Date(Date.now() - 5 * DAY_MS), effect: {}, description: 'seat' },
+    });
+    const run = cli('TERMS_OBJECTION');
+    ok(run);
+    expect(run.stdout).toContain('Refund Co');
+    expect(run.stdout).toContain('CARD paystack ref_abc_42');
+    expect(run.stdout).toMatch(/not included/i);
+    expect(run.stdout).toContain(`INV-${String(seat.number).padStart(6, '0')}`);
+    expect(run.stdout).toContain('Terms: not published');
+  });
+
+  it('WRONG_PLAN and NOT_AS_PROMISED compute the same and are recorded as given', async () => {
+    const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+    await activeOn([p], 'ANNUAL');
+    ok(cli('NOT_AS_PROMISED', ...execute(100_000)));
+    expect((await refundRows())[0]!.after).toMatchObject({ reason: 'NOT_AS_PROMISED', refundKes: 100_000 });
+  });
+
   describe('in-process (the same function the CLI runs)', () => {
-    const run = (reason: 'TERMS_OBJECTION' | 'FORGOT_TO_CANCEL', execute: boolean, now = new Date()) => {
+    /** `expectKes` false: a dry run; a number: `--execute --expect-kes <n>`. */
+    const run = (reason: RefundReason, expectKes: false | number, now = new Date(), legal: LegalVersions | null = null) => {
       const prisma = ctx.app.get(PrismaService);
-      return refundUnused({ company: companyId, reason, execute }, { prisma, audit: new AuditService(prisma) }, now);
+      return refundUnused(
+        { company: companyId, reason, execute: expectKes !== false, ...(expectKes !== false ? { expectKes } : {}) },
+        { prisma, audit: new AuditService(prisma), legal },
+        now,
+      );
     };
 
     it('after a refund, an undo and a renewal, only the new period counts: the refunded year is never paid twice', async () => {
       const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
       await activeOn([p], 'ANNUAL');
-      const first = await run('TERMS_OBJECTION', true);
+      const first = await run('TERMS_OBJECTION', 100_000);
       expect(first.refundKes).toBe(100_000);
       // Undo, then an early renewal for the next year from the cutoff (as applyPayment writes it).
       const cutoff = first.cutoff;
@@ -215,7 +259,7 @@ describe('billing:refund-unused (M17b)', () => {
       ctx.clock.set(new Date(start.getTime() + 40 * DAY_MS));
       await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
       expect((await sub()).cancelsAt).not.toBeNull();
-      const refunded = await run('TERMS_OBJECTION', true, ctx.clock.now());
+      const refunded = await run('TERMS_OBJECTION', Math.floor((first.amountKes * 10) / 12), ctx.clock.now());
       const cutoff = addCalendarMonths(start, 2);
       expect(refunded).toMatchObject({ executed: true, unusedMonths: 10, refundKes: Math.floor((first.amountKes * 10) / 12), cutoff });
       expect(await sub()).toMatchObject({ status: 'ACTIVE', interval: 'ANNUAL', periodEndsAt: cutoff, cancelsAt: cutoff });
@@ -227,6 +271,38 @@ describe('billing:refund-unused (M17b)', () => {
       const again = await run('FORGOT_TO_CANCEL', false, ctx.clock.now());
       expect(again.periods.map((p) => p.invoiceId)).toEqual([second.id]);
       expect(again).toMatchObject({ unusedMonths: 12, refundKes: second.amountKes, cutoff });
+    });
+
+    it('TERMS_OBJECTION reads the interval of the period in progress: an annual year with a monthly period prepaid after it is refunded', async () => {
+      const year = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+      const month = await paidPeriod(year.end, 'MONTHLY', 10_000);
+      await activeOn([year, month], 'MONTHLY');
+      const done = await run('TERMS_OBJECTION', false);
+      expect(done).toMatchObject({ unusedMonths: 11, refundKes: 110_000 });
+    });
+
+    it('a month in progress with a year prepaid after it: TERMS_OBJECTION is refused (O1, monthly)', async () => {
+      const month = await paidPeriod(new Date(Date.now() - 10 * DAY_MS), 'MONTHLY', 10_000);
+      const year = await paidPeriod(month.end, 'ANNUAL', 120_000);
+      await activeOn([month, year], 'ANNUAL');
+      await expect(run('TERMS_OBJECTION', false)).rejects.toThrow('MONTHLY');
+    });
+
+    it('prints the terms date: published material terms give the company\'s own effective date (information only)', async () => {
+      const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+      await activeOn([p], 'ANNUAL');
+      const noticeFrom = new Date(Date.now() + DAY_MS);
+      const legal: LegalVersions = {
+        terms: '2027-01',
+        privacy: '2027-01',
+        termsNoticeFrom: noticeFrom.toISOString(),
+        termsEffectiveFrom: new Date(noticeFrom.getTime() + 30 * DAY_MS).toISOString(),
+        material: true,
+      };
+      const done = await run('TERMS_OBJECTION', false, new Date(), legal);
+      // Paid before the notice: the year runs on the old terms; the new ones apply from its end (O3). Still refunded (O1).
+      expect(done.terms).toEqual({ version: '2027-01', material: true, effectiveAt: p.end });
+      expect(done.refundKes).toBe(100_000);
     });
 
     it('no paid period in progress (a trial) is refused', async () => {
