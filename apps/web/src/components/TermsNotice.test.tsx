@@ -1,13 +1,15 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Link, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
+import { SubscriptionProvider } from '../auth/SubscriptionProvider';
+import { LegalStatusProvider } from './shell/LegalStatus';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { referenceData } from '../test/offlineFixtures';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
-import { meReply, sessionAs } from '../test/subscriptionFixtures';
+import { CANCELLED, meReply, sessionAs, sub } from '../test/subscriptionFixtures';
 import { TermsNotice } from './TermsNotice';
 
 const CURRENT = { terms: '2027-02', privacy: '2027-02', termsNoticeFrom: '2026-12-01', termsEffectiveFrom: '2027-02-01', material: true };
@@ -16,17 +18,17 @@ const status = (over: Record<string, unknown> = {}) => ({
 });
 const DORMANT = { current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false };
 
-function open(role: string, body: unknown, extra: Record<string, unknown> = {}, path = '/') {
+function open(role: string, body: unknown, extra: Record<string, unknown> = {}, path = '/', subscription: unknown = sub()) {
   const api = stubApi({
-    '/auth/refresh': sessionAs(role), '/me': meReply(),
+    '/auth/refresh': sessionAs(role), '/me': meReply(subscription),
     '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
     '/legal/status': reply(200, body),
     ...extra,
   });
   render(
-    <AuthProvider><OfflineProvider>
+    <AuthProvider><OfflineProvider><SubscriptionProvider><LegalStatusProvider>
       <MemoryRouter initialEntries={[path]}><TermsNotice /></MemoryRouter>
-    </OfflineProvider></AuthProvider>,
+    </LegalStatusProvider></SubscriptionProvider></OfflineProvider></AuthProvider>,
   );
   return api;
 }
@@ -49,12 +51,15 @@ describe('TermsNotice (M17 O2, M17-r)', () => {
     expect(screen.queryByTestId('terms-dialog')).toBeNull();
   });
 
-  it('renders nothing when the status read fails', async () => {
-    const api = open('MANAGEMENT', {}, { '/legal/status': reply(500, { code: 'INTERNAL' }) });
-    await waitFor(() => expect(callsTo(api, '/legal/status').length).toBeGreaterThan(0));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByTestId('terms-banner')).toBeNull();
-  });
+  it.each([['a 403', () => reply(403, { code: 'FORBIDDEN' })], ['a network error', () => { throw new TypeError('Failed to fetch'); }]])(
+    'renders nothing when the status read fails with %s',
+    async (_name, fail) => {
+      const api = open('MANAGEMENT', {}, { '/legal/status': fail as never });
+      await waitFor(() => expect(callsTo(api, '/legal/status').length).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.queryByTestId('terms-banner')).toBeNull();
+    },
+  );
 
   it('shows the banner to MANAGEMENT inside the notice window, and the dialog opens from it', async () => {
     open('MANAGEMENT', status());
@@ -70,9 +75,58 @@ describe('TermsNotice (M17 O2, M17-r)', () => {
 
   it('shows nothing to a STOREKEEPER and never asks for the status', async () => {
     const api = open('STOREKEEPER', status({ mustAccept: true }));
+    // Positive control: the session has loaded (the offline layer read its reference data) before we assert silence.
+    await waitFor(() => expect(callsTo(api, '/sync/reference').length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId('terms-banner')).toBeNull();
     expect(callsTo(api, '/legal/status')).toHaveLength(0);
+  });
+
+  it('reads the status once across route changes, with no pop-in', async () => {
+    const api = stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'), '/me': meReply(sub()),
+      '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
+      '/legal/status': reply(200, status()),
+    });
+    render(
+      <AuthProvider><OfflineProvider><SubscriptionProvider><LegalStatusProvider>
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<><TermsNotice /><Link to="/b">to b</Link></>} />
+            <Route path="/b" element={<><TermsNotice /><p>page b</p></>} />
+          </Routes>
+        </MemoryRouter>
+      </LegalStatusProvider></SubscriptionProvider></OfflineProvider></AuthProvider>,
+    );
+    await screen.findByTestId('terms-banner');
+    await userEvent.click(screen.getByRole('link', { name: 'to b' }));
+    expect(await screen.findByText('page b')).toBeInTheDocument();
+    expect(screen.getByTestId('terms-banner')).toBeInTheDocument();
+    expect(callsTo(api, '/legal/status')).toHaveLength(1);
+  });
+
+  it('shows nothing for a CANCELLED company, but a scheduled cancel keeps the banner', async () => {
+    const api = open('MANAGEMENT', status({ mustAccept: true }), {}, '/', CANCELLED);
+    await waitFor(() => expect(callsTo(api, '/legal/status').length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-banner')).toBeNull();
+    expect(screen.queryByTestId('terms-dialog')).toBeNull();
+  });
+
+  it('a scheduled cancel (not blocking) still shows the informational banner', async () => {
+    open('MANAGEMENT', status({ mustAccept: false }), {}, '/', sub({ cancelAtPeriodEnd: true }));
+    expect(await screen.findByTestId('terms-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('terms-dialog')).toHaveAttribute('data-blocking', 'false');
+  });
+
+  it('says it changed (not is changing) once the effective date has passed', async () => {
+    open('MANAGEMENT', status({ effectiveFrom: '2026-12-10T00:00:00.000Z' }));
+    expect(await screen.findByTestId('terms-banner')).toHaveTextContent('changed');
+  });
+
+  it('the server verdict wins: mustAccept shows the dialog even with a noticeFrom in the future', async () => {
+    open('MANAGEMENT', status({ mustAccept: true, noticeFrom: '2027-06-01T00:00:00.000Z' }));
+    expect(await screen.findByTestId('terms-dialog')).toHaveAttribute('data-blocking', 'true');
   });
 
   it('shows nothing before the notice window opens, and nothing once accepted', async () => {
