@@ -234,6 +234,19 @@ describe('PlatformApp', () => {
       expect(await screen.findByTestId('cancels-on')).toHaveTextContent('Cancels on: 2026-12-20');
     });
 
+    it('M17: an ACTIVE company with a stale cancelledAt and no cancelsAt shows no Cancelled row; a CANCELLED one does', async () => {
+      signedIn();
+      stubDetail(row({ cancelledAt: '2026-12-02T08:00:00.000Z' }));
+      const view = renderAt(`/platform/companies/${COMPANY}`);
+      await screen.findByRole('heading', { name: 'Acme Builders' });
+      expect(screen.queryByTestId('cancelled-at')).toBeNull();
+      expect(screen.queryByTestId('cancels-on')).toBeNull();
+      view.unmount();
+      stubDetail(row({ status: 'CANCELLED', daysLeft: null, cancelledAt: '2026-12-02T08:00:00.000Z' }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByTestId('cancelled-at')).toHaveTextContent('Cancelled: 2026-12-02');
+    });
+
     it('aligns invoice and payment amounts to the end (checklist 06)', async () => {
       signedIn();
       stubApi({
