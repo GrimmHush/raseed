@@ -103,14 +103,16 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
 - **Operator CLIs on the app role (M16).** `privacy:user-export` (section 11) and `valuation:recompute`
   (`apps/api/scripts/valuation-recompute.ts`, D-141) run tenant work like the system work above:
   `runInTenant(systemTenantContext(companyId))` as `raseed_app` under RLS, so each transaction sees one company.
-- **Terms acceptance (M17, O2, M17-l).** `POST /company/terms-acceptance` (`company/company.controller.ts:acceptTerms`,
-  `legal/legal.service.ts:LegalService.accept`) is MANAGEMENT only (role matrix) and writes only the caller's own
-  `users` row (`termsVersion`, `privacyVersion`, `termsAcceptedAt`, `termsAcceptedCapacity`, by `requireUserId()`, never
-  an id from the body) plus a `TERMS_ACCEPTED` audit row recording the capacity and the authority tick, under the
-  company lock. Only the current published versions are accepted (422 `TERMS_NOT_ACCEPTED` otherwise), and nothing at
-  all while none are (409 `TERMS_NOT_PUBLISHED`, the shipped state); the user update schema cannot set these columns
-  (`apps/api/test/mass-assignment.e2e-spec.ts`, `apps/api/test/legal.e2e-spec.ts`). `GET /legal/status` reads the
-  company's own subscription and whether any of its users holds the version, under RLS.
+- **Terms acceptance (M17c, D-161; replaces M17's click-through).** There is no accept route: `POST /company/terms-acceptance`
+  is removed. A `terms_acceptances` row (SIGNUP at signup, CONTINUED_USE at a user's first request on or after a
+  version's `effectiveAt`) is written by the server from the caller's own authenticated session (`requireUserId()`,
+  never an id from the body), by `ContinuedUseService` after the session check. `raseed_auth` may insert only
+  `method = 'SIGNUP'` rows and cannot read; the app role may insert and update only `ip` (de-identification); the
+  rows carry an IP, which is personal data, kept as the legal proof and cleared when the user is de-identified
+  (`docs/privacy/data-inventory.md`). A version is published only by the platform role (INSERT, no UPDATE or DELETE),
+  and database triggers hold the version order and the 30-day notice. `POST /webhooks/resend` is public and answers
+  404 until `RESEND_WEBHOOK_SECRET` is set; it verifies a Svix signature (timing-safe, 5-minute tolerance) before it
+  touches anything, and updates only `deliveryStatus` and `deliveryAt` of the matching `terms_email_sends` row.
 - **Undo a scheduled cancel (M17, M17-e, D-148).** `POST /billing/cancel/undo` (`billing/billing.controller.ts:undoCancel`,
   `billing/billing.service.ts:BillingService.undoCancel`) is MANAGEMENT only (role matrix), takes an empty strict body,
   runs under the company lock, and changes only the caller's own company's subscription (RLS): it clears `cancelsAt`

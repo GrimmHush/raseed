@@ -8,8 +8,8 @@ owner adopted from legal research that is not a lawyer's opinion (D-146, D-147; 
 `docs/legal/legal-answers-2026-12-15.md`); no lawyer has reviewed them, and each is marked "counsel to refine".
 Legal bases and the full list of statutory rights are still **[counsel]**; business facts not in the repository are
 **[owner]**.
-Nothing here is served by the app. Once approved, the text is served at `/legal/privacy/<version>` and the version goes
-into `LEGAL_VERSIONS.privacy` (`packages/shared/src/legal.ts`; Ruling M16-g). No Arabic version until the English text
+Nothing here is served by the app. Once approved, the text is published with `legal:publish`
+(`docs/runbooks/legal-publish.md`) and is covered by the same version as the Terms (D-161; one document set). No Arabic version until the English text
 is approved (M16 O2).
 
 The detailed facts live in `docs/privacy/` (the inventory, the subprocessors, storage and cookies). This draft points
