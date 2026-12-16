@@ -170,7 +170,9 @@ export function termsNoticeEffectiveAt(
  * - `noticeFrom`: when the notice window opened; `effectiveFrom`: when the version takes effect for THIS company
  *   (`termsEffectiveAt`, with its `coveredBeforeNotice`);
  * - `mustAccept`: the blocking dialog is due for its managers (`legalStatus`);
- * - `material`: whether this version needs a click-through.
+ * - `material`: whether this version needs a click-through;
+ * - `cancelsAt` (M17b O2): the scheduled cancel's date while one is scheduled and has not taken effect, else null. The
+ *   objector banner (a manager who declined) states it, and the web's /me does not carry it.
  */
 export const legalStatusSchema = z
   .object({
@@ -183,6 +185,7 @@ export const legalStatusSchema = z
     effectiveFrom: z.string().datetime().nullable(),
     mustAccept: z.boolean(),
     material: z.boolean(),
+    cancelsAt: z.string().datetime().nullable(),
   })
   .strict();
 export type LegalStatus = z.infer<typeof legalStatusSchema>;
@@ -201,7 +204,7 @@ export function legalStatus(
   now: Date,
   coveredBeforeNotice: Date | null,
 ): LegalStatus {
-  if (versions === null) return { current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false };
+  if (versions === null) return { current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false, cancelsAt: null };
   const effective = termsEffectiveAt(versions, sub, coveredBeforeNotice);
   const scheduled = sub !== null && cancelScheduled(sub, now);
   const cancelled = sub !== null && resolveSubscription(sub, now).status === 'CANCELLED';
@@ -212,5 +215,6 @@ export function legalStatus(
     effectiveFrom: effective.toISOString(),
     mustAccept: versions.material && !accepted && !scheduled && !cancelled && now.getTime() >= effective.getTime(),
     material: versions.material,
+    cancelsAt: scheduled && sub.cancelsAt ? sub.cancelsAt.toISOString() : null,
   };
 }
