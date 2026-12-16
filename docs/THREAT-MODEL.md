@@ -85,7 +85,8 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   the throttle store) and `unsafeCrossTenantPlatform` (the platform directory) cross tenants; the root `.eslintrc.cjs`
   `crossTenantSelectors` bans them outside their files. Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`,
   `Prisma.raw`) is banned under `apps/api/src` by `apps/api/.eslintrc.cjs`.
-- **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` CLI run tenant work through
+- **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` and `billing:refund-unused` CLIs run
+  tenant work through
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
   app role under RLS. There are no in-process background jobs; a future one must do the same
   (`docs/AGENT-HANDOVER.md` §4).

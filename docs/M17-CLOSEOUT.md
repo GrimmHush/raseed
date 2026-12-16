@@ -257,3 +257,98 @@ The fix wave is `2c82da7..81405e1`, 10 commits, and its scoped re-review was cle
 **The merge**
 
 - The M17 PR is open. Merge only on your word. Merging does not release anything.
+
+---
+
+## Owner answers (2026-12-16)
+
+An addendum written in M17b (branch `m17b-owner-rulings`, on top of the M17 branch). It answers the "Owed to you" list
+above and supersedes the lines there about refunds, the banner, annual years, the GitHub history, the TIA gaps and
+`pilot:reconcile`. Decisions: **D-159** (refunds) and **D-160** (the terms rule). The process was the same as M17: a
+fresh implementer per task, a reviewer, and scoped re-reviews of fix rounds.
+
+### Each answer and what was built
+
+- **O1, cancels and refunds** (D-159; commits `047b433`, `3157ecc`, `8aef651`).
+  - A cancel always runs to the end of the paid period (already built in M17). Subscribe 1 Nov, cancel 13 Nov: the
+    plan still ends a month after 1 Nov.
+  - Refunds are only for disputes (forgot to cancel before a renewal, wrong plan, the app not as promised) and for a
+    customer who rejects new terms. Monthly: no refund, the plan ends at the end of the paid month. Annual: the
+    unused whole months back (used 1.5 months, 10 months back).
+  - Built: `billing:refund-unused` (`pnpm --filter @raseed/api billing:refund-unused`), the shared month counting
+    (`packages/shared/src/refunds.ts`), the audit action `SUBSCRIPTION_REFUND_RECORDED`, the runbook
+    `docs/runbooks/refunds.md`, and the copy in `billing:refundRule`, `billing:cancel.warning`, `legal:dialog.decline`,
+    the Terms-change email and the draft Terms. The refund itself is paid by hand in the Paystack dashboard (R2).
+- **O2, the banner after a manager declines and schedules a cancel.** It drops "please accept" and shows "ends on
+  {date}; the new terms don't apply to you" with a link to Billing. Built in Task 3 of M17b (web). Strings: see the
+  placeholder in the Arabic list below.
+- **O3, a subscription runs on the old terms** (D-160; `18df308`, `2e5aea0`, `f8def0b`). The new terms apply from the
+  first paid-period boundary at or after the later of `termsEffectiveFrom` and the end of what was paid before the
+  notice, for both intervals. The notice email names that date. D-151's ruling 9 is superseded.
+- **O4, GitHub history.** Recorded, not rewritten. GitHub is in the data inventory (`docs/privacy/data-inventory.md`),
+  and the TIA's GitHub conclusion is "record".
+- **O5, the transfer impact assessments.** The Cloudflare, Sentry and Better Stack facts are filled in from their public
+  pages, with URLs and the read date 2026-12-16 (`docs/privacy/transfer-impact-assessments.md`,
+  `docs/privacy/subprocessors.md`). They were read through an automated fetch, which returns an extraction and not a
+  verbatim copy, so each is marked "re-check before relying". **Paystack's facts are not confirmed**: its pages
+  refused automated fetches.
+- **O6, `pilot:reconcile`.** Run on 2026-12-16, local only, against the workbooks in `docs/source` loaded into a
+  local-only company in `raseed_dev`: **178 items compared, 0 differences, exit 0** ("RECONCILED: no differences").
+  - 88 template rows were excluded by the loader's judgement (they are not in the workbook totals because they are not
+    loaded).
+  - Transfers (the inter-site register) are out of scope: the pilot load never imports them.
+  - Output kept in `out/pilot-reconcile-2026-12-16.txt` (git-ignored).
+  - The run applied three pending migrations to the local `raseed_dev` (no reset); nothing production.
+- **O7, the Arabic text.** Listed below for your native read.
+- **R5 (controller ruling).** The two Terms publish blockers from M17 (Task 7 minors a and b, the stale status after a
+  user switch and the CANCELLED banner flash) are fixed in M17b with tests.
+
+### Controller rulings and their cost if wrong
+
+- **R1.** O3 applies to material changes for both intervals; a monthly company's date moves up to a month later; a
+  renewal paid before the notice keeps the old terms to its end.
+- **R2.** Refunds are paid by hand; a manual step for you.
+- **R3.** Whole calendar months from each period's start, floor of the amount; costs the customer under 1 KES per period.
+- **R4.** Reasons and `--execute` as in D-159; a dispute needing a partial refund is handled by hand.
+- **I2 (surface to you).** Any annual objector gets the unused whole months back even while still on the old terms.
+  Cost: refunds to a customer who is not yet bound by the new terms.
+- **I1.** The notice email projects the date (the first boundary at or after the threshold); a company that lapses gets
+  a later real date than the email said, and the status shows the true one.
+- **c1.** A refund amount you set yourself has no in-app record (the CLI records computed amounts only); carried to M18.
+- **c2, c3, c4, c5, c8, c3 (fix 1).** By-hand cases the runbook covers: a monthly forgot-to-cancel usually refunds
+  nothing, mid-period upgrades and seats are not counted, a legacy period with no renewal row is refused "by hand",
+  and a seat bought on a previous period's last day is not listed as "not included".
+- The audit `at` is the database clock; the minor decoy and wording items are accepted at no cost. The full list is
+  in D-159 and D-160.
+
+### Arabic strings for your native read (O7)
+
+Each is also in the repository at the path shown.
+
+1. `apps/web/src/locales/ar/billing.json` `refundRule`:
+   «لا تُسترد المدفوعات عن المدة غير المستخدمة، إلا في حالة نزاع (نسيت الإلغاء قبل التجديد، أو اخترت الخطة الخطأ، أو لم يعمل التطبيق على النحو الموعود) أو إذا رفضت تغييرًا في شروطنا وأنت على خطة سنوية. ورسوم الإعداد غير قابلة للاسترداد متى اكتمل الإعداد.»
+2. `apps/web/src/locales/ar/billing.json` `cancel.warning`:
+   «تنتهي خطتك في {{date}}. يبقى لك الوصول الكامل حتى ذلك الحين، وبعدها يصبح التطبيق للقراءة فقط. لا يُسترد مقابل المدة غير المستخدمة، إلا في حالة نزاع أو، في الخطة السنوية، إذا رفضت تغييرًا في شروطنا. يمكنك الدفع مجددًا في أي وقت لإعادة التفعيل.»
+3. `apps/web/src/locales/ar/legal.json` `dialog.decline`:
+   «إذا لم توافق، يمكنك الإلغاء. في الخطة الشهرية ينتهي اشتراكك بنهاية الشهر الذي دفعت مقابله، دون استرداد. وفي الخطة السنوية نردّ لك مقابل الأشهر الكاملة التي لم تبدأ؛ تواصل مع الدعم.»
+4. `apps/api/src/email/templates.ts` `termsChangeEmail`, the material sentence:
+   «إذا لم تقبلها، يمكنك إلغاء الاشتراك. في الخطة الشهرية ينتهي اشتراكك بنهاية الشهر الذي دفعت مقابله، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تبدأ؛ تواصل مع الدعم.»
+5. `termsChangeEmail`, the period-start sentence (the {D} date is wrapped left-to-right):
+   «ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في {D} أو بعده ولم يُدفع مقابلها قبل هذا الإشعار.»
+6. The audit label `SUBSCRIPTION_REFUND_RECORDED` (`apps/api/src/reports/report-labels.ts` and
+   `apps/web/src/locales/ar/settings.json`): «تسجيل استرداد مبلغ»
+7. Task 3 banner strings: see task 3.
+
+### Still owed
+
+- **Paystack's facts.** Read its Kenya merchant privacy policy, terms and BCRs in a browser (they refused automated
+  fetches), and record the date, the retention figures and the transfer mechanism in the TIA and `subprocessors.md`.
+  If Paystack states no retention period, ask it in writing.
+- **Sentry's DPA.** It is not automatic; accept it in the account's Legal & Compliance settings and record the date.
+- **Better Stack.** Monitor and heartbeat retention is not public; ask support if it matters. Re-check the recorded
+  Cloudflare, Sentry and Better Stack facts against the live pages before relying on them.
+- **GitHub's data protection terms** for the account (the history is kept, O4).
+- **Counsel's Terms text** (Terms, Privacy Policy, DPA), the `/legal` routes and links, and then **setting
+  `LEGAL_VERSIONS`** (still `null`; terms stay dormant). `docs/runbooks/release-qa.md` item 14 lists what is left.
+- **Your Arabic read** of the strings above, and the decision on I2.
+- **The merge.** The M17b branch is not merged and nothing is released until you say so.
