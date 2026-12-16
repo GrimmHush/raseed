@@ -761,7 +761,7 @@ describe('Postgres Row Level Security', () => {
     it('terms_email_sends: the app role logs a send and its delivery, and can change nothing else', async () => {
       await asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO terms_email_sends (id, "companyId", "userId", version, locale) VALUES (gen_random_uuid(), ${companyA}::uuid, ${userA}::uuid, ${version}, 'ar')`);
       expect(
-        await asApp(companyA, (tx) => tx.$executeRaw`UPDATE terms_email_sends SET "providerMessageId" = 'msg-1', "sendStatus" = 'SENT', "deliveryStatus" = 'delivered', "deliveryAt" = now() WHERE "userId" = ${userA}::uuid`),
+        await asApp(companyA, (tx) => tx.$executeRaw`UPDATE terms_email_sends SET "providerMessageId" = 'msg-1', "sendStatus" = 'SENT', "deliveryStatus" = 'delivered', "deliveryAt" = now(), "attempts" = 2, "lastAttemptAt" = now() WHERE "userId" = ${userA}::uuid`),
       ).toBe(1);
       for (const sql of [`UPDATE terms_email_sends SET locale = 'en'`, `UPDATE terms_email_sends SET "userId" = "userId"`, `DELETE FROM terms_email_sends`]) {
         await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);

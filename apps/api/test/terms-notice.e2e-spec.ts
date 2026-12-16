@@ -26,10 +26,12 @@ interface Person {
 }
 
 /**
- * M17 (O2) and M17c (T3, C4): `POST /jobs/terms-notice`. Inside the latest version's banner window it reserves one
- * `billing_notices` row per ACTIVE, TRIALING or GRACE company (kind TERMS_CHANGE, key = the version, exempt from the
- * daily cap), emails the company's active MANAGEMENT users in their own language (effectiveAt, the summary, the link to
- * `/terms/{version}`), and logs each send in `terms_email_sends`. While no version is published it sends nothing.
+ * M17 (O2) and M17c (T3, C4; controller ruling c1, review M5): `POST /jobs/terms-notice`. From the latest version's
+ * publishedAt until its effectiveAt it reserves one `billing_notices` row per ACTIVE, TRIALING or GRACE company (kind
+ * TERMS_CHANGE, key = the version, exempt from the daily cap) and, each run, emails every active MANAGEMENT user with no
+ * SENT `terms_email_sends` row for the version, in their own language (effectiveAt, the summary, the link to
+ * `/terms/{version}`); a FAILED (or lost PENDING) send is retried at most 3 times, at least an hour apart. While no
+ * version is published it sends nothing.
  */
 describe('terms notice: POST /jobs/terms-notice (M17c T3, C4)', () => {
   let ctx: TestApp;
@@ -264,35 +266,101 @@ describe('terms notice: POST /jobs/terms-notice (M17c T3, C4)', () => {
     expect((await notices(id)).map((n) => n.kind).sort()).toEqual(['TERMS_CHANGE', 'TRIAL_ENDING']);
   });
 
-  it('a failed send is logged FAILED; the retry an hour on sends only to the manager not yet reached, then SENT', async () => {
+  it('a FAILED send is retried at most 3 times, at least an hour apart, to that manager only; a success on a retry is SENT', async () => {
     await publish();
     const { id, users } = await company('retry', managers('retry'));
     const send = fake.send.bind(fake);
     const refuse = jest.spyOn(fake, 'send').mockImplementation((msg) => (msg.to === 'en@retry.test' ? Promise.reject(new Error('transport')) : send(msg)));
+    const tries = () => refuse.mock.calls.filter(([m]) => m.to === 'en@retry.test').length;
     await run();
+    // sendWithRetry tries a refused send twice inside one attempt; count attempts by the row instead.
+    const perAttempt = tries();
+    expect(perAttempt).toBeGreaterThan(0);
     expect(sent().map((m) => m.to)).toEqual(['ar@retry.test']);
     let rows = await sends(id);
-    expect(rows.find((r) => r.userId === users[0])).toMatchObject({ sendStatus: 'SENT', providerMessageId: fake.ids.get('ar@retry.test') });
-    expect(rows.find((r) => r.userId === users[1])).toMatchObject({ sendStatus: 'FAILED', providerMessageId: null });
-    // One manager was reached, so the notice is sent (recipients 1): the job does not retry it by itself.
+    expect(rows.find((r) => r.userId === users[0])).toMatchObject({ sendStatus: 'SENT', attempts: 1, providerMessageId: fake.ids.get('ar@retry.test') });
+    expect(rows.find((r) => r.userId === users[1])).toMatchObject({ sendStatus: 'FAILED', attempts: 1, lastAttemptAt: T0, providerMessageId: null });
     expect(await notices(id)).toEqual([expect.objectContaining({ sentAt: T0, recipients: 1 })]);
+
+    // Less than an hour after the last attempt: no retry.
+    ctx.clock.set(at(HOUR_MS - 1));
+    await run();
+    expect(tries()).toBe(perAttempt);
+    // Each hour on: one more attempt, three retries in all.
+    for (const k of [1, 2, 3]) {
+      ctx.clock.set(at(k * HOUR_MS));
+      await run();
+      expect(tries()).toBe(perAttempt * (k + 1));
+      expect((await sends(id)).find((r) => r.userId === users[1])).toMatchObject({ sendStatus: 'FAILED', attempts: k + 1, lastAttemptAt: at(k * HOUR_MS) });
+    }
+    // The fourth retry never comes, however long after.
+    ctx.clock.set(at(10 * HOUR_MS));
+    await run();
+    expect(tries()).toBe(perAttempt * 4);
+    // The manager reached first was never sent again.
+    expect(sent().map((m) => m.to)).toEqual(['ar@retry.test']);
     refuse.mockRestore();
 
-    // An unsent notice (every send failed, or no provider) is retried after an hour, to the managers not yet SENT.
-    await ctx.owner.billingNotice.updateMany({ where: { companyId: id }, data: { sentAt: null, recipients: null } });
+    // A second company: one failure, then the retry an hour on succeeds and is SENT.
+    const { id: id2, users: users2 } = await company('second', managers('second'));
     fake.sent.length = 0;
-    ctx.clock.set(at(2 * HOUR_MS));
-    await run('billing-sweep');
-    expect(sent()).toEqual([]);
+    const once = jest.spyOn(fake, 'send').mockImplementation((msg) => (msg.to === 'en@second.test' ? Promise.reject(new Error('transport')) : send(msg)));
     await run();
-    expect(sent().map((m) => m.to)).toEqual(['en@retry.test']);
-    rows = await sends(id);
-    expect(rows.find((r) => r.userId === users[1])).toMatchObject({ sendStatus: 'SENT', providerMessageId: fake.ids.get('en@retry.test') });
+    once.mockRestore();
+    ctx.clock.set(at(11 * HOUR_MS));
+    await run();
+    expect(fake.sent.filter((m) => m.to.endsWith('@second.test')).map((m) => m.to).sort()).toEqual(['ar@second.test', 'en@second.test']);
+    rows = await sends(id2);
+    expect(rows.find((r) => r.userId === users2[1])).toMatchObject({ sendStatus: 'SENT', attempts: 2, providerMessageId: fake.ids.get('en@second.test') });
     expect(rows).toHaveLength(2);
-    expect(await notices(id)).toEqual([expect.objectContaining({ sentAt: at(2 * HOUR_MS), recipients: 2 })]);
   });
 
-  it('an unsent notice of a version no longer the latest is left unsent', async () => {
+  it('a manager added after the first send is emailed on the next run; the others are not emailed again', async () => {
+    await publish();
+    const { id } = await company('later', managers('later'));
+    await run();
+    expect(sent()).toHaveLength(2);
+    fake.sent.length = 0;
+    ctx.clock.set(at(3 * DAY_MS));
+    const added = await ctx.owner.user.create({
+      data: { companyId: id, role: 'MANAGEMENT', name: 'later 2', email: 'new@later.test', locale: 'en', active: true, passwordHash: 'not-a-real-hash' },
+    });
+    await run();
+    expect(sent()).toEqual([{ to: 'new@later.test', subject: termsChangeEmail('en', facts('en')).subject }]);
+    const rows = await sends(id);
+    expect(rows).toHaveLength(3);
+    const [notice] = await notices(id);
+    expect(rows.find((r) => r.userId === added.id)).toMatchObject({ sendStatus: 'SENT', attempts: 1, noticeId: notice!.id });
+    // The notice keeps its first delivery stamp.
+    expect(await notices(id)).toEqual([expect.objectContaining({ sentAt: T0, recipients: 2 })]);
+  });
+
+  it('a PENDING row with no message id counts as failed once an hour old; one with a message id, or younger, is left alone', async () => {
+    await publish();
+    const { id, users } = await company('pending', [...managers('pending'), { locale: 'en', email: 'third@pending.test' }]);
+    const noticeId = (await ctx.owner.billingNotice.create({ data: { companyId: id, kind: 'TERMS_CHANGE', key: VERSION, capDay: null, reservedAt: T0 } })).id;
+    const row = (userId: string, lastAttemptAt: Date, providerMessageId: string | null) =>
+      ctx.owner.termsEmailSend.create({ data: { companyId: id, noticeId, userId, version: VERSION, locale: 'en', sendStatus: 'PENDING', providerMessageId, attempts: 1, lastAttemptAt } });
+    await row(users[0]!, at(-HOUR_MS), null); // lost: an hour old, no message id
+    await row(users[1]!, at(-HOUR_MS + 1), null); // not yet an hour old
+    await row(users[2]!, at(-2 * HOUR_MS), 'msg-pending'); // the provider took it; the webhook has not answered
+    await run();
+    expect(sent().map((m) => m.to)).toEqual(['ar@pending.test']);
+    const rows = await sends(id);
+    expect(rows.find((r) => r.userId === users[0])).toMatchObject({ sendStatus: 'SENT', attempts: 2, lastAttemptAt: T0 });
+    expect(rows.find((r) => r.userId === users[1])).toMatchObject({ sendStatus: 'PENDING', attempts: 1 });
+    expect(rows.find((r) => r.userId === users[2])).toMatchObject({ sendStatus: 'PENDING', attempts: 1, providerMessageId: 'msg-pending' });
+  });
+
+  it('two overlapping runs email each manager once', async () => {
+    await publish();
+    const { id } = await company('overlap', managers('overlap'));
+    await Promise.all([run(), run()]);
+    expect(sent().map((m) => m.to).sort()).toEqual(['ar@overlap.test', 'en@overlap.test']);
+    expect(await sends(id)).toHaveLength(2);
+  });
+
+  it('an old version is not announced once a newer one is the latest', async () => {
     await publish();
     await publish('2027-03-01.1', { publishedAt: T0, effectiveAt: EFFECTIVE });
     const { id } = await company('stale', managers('stale'));
@@ -306,15 +374,24 @@ describe('terms notice: POST /jobs/terms-notice (M17c T3, C4)', () => {
     expect((await sends(id)).map((r) => r.version)).toEqual(['2027-03-01.1', '2027-03-01.1']);
   });
 
-  it('sends nothing once the banner window has closed (effectiveAt + 14 days)', async () => {
+  it('sends nothing from effectiveAt on', async () => {
     await publish();
     const { id } = await company('late', managers('late'), { periodEndsAt: at(60 * DAY_MS) });
-    ctx.clock.set(new Date(EFFECTIVE.getTime() + 14 * DAY_MS));
+    ctx.clock.set(EFFECTIVE);
     await run();
     expect(sent()).toEqual([]);
     expect(await notices(id)).toEqual([]);
-    ctx.clock.set(new Date(EFFECTIVE.getTime() + 14 * DAY_MS - 1));
+    ctx.clock.set(new Date(EFFECTIVE.getTime() - 1));
     await run();
     expect(sent()).toHaveLength(2);
+  });
+
+  it('sends nothing and claims nothing while no email provider is configured', async () => {
+    await publish();
+    const { id } = await company('noprovider', managers('noprovider'));
+    jest.spyOn(ctx.app.get(EmailRegistry), 'provider').mockReturnValue(null);
+    await run();
+    expect(await sends(id)).toEqual([]);
+    expect(await notices(id)).toEqual([]);
   });
 });
