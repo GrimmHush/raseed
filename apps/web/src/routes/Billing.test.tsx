@@ -13,6 +13,9 @@ import { Billing } from './Billing';
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
 const INV = '33333333-3333-4333-8333-333333333333';
+// O3 (VAT) and O1 (refund rule): the exact copy.
+const VAT_NOTE = 'Prices exclude VAT. Raseed Stock is not registered for VAT.';
+const REFUND_RULE = 'Payments are not refunded for unused time. The setup fee is not refundable once setup is done.';
 
 const plans = {
   plans: [
@@ -145,6 +148,10 @@ describe('Billing', () => {
     const u = userEvent.setup();
     await u.click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Enterprise/))).getByRole('button', { name: 'Upgrade' }));
     expect(await screen.findByText(/KES 6,500/)).toBeInTheDocument();
+    // O3, O1: the quote panel states the VAT position and the refund rule before the user confirms.
+    // The plan prices carry the VAT line too, so it appears twice; the refund rule only in the quote.
+    expect(screen.getAllByText(VAT_NOTE)).toHaveLength(2);
+    expect(screen.getByText(REFUND_RULE)).toBeInTheDocument();
     expect(posts(mock, '/billing/upgrade')).toHaveLength(0);
     await u.click(screen.getByRole('button', { name: 'Confirm and create invoice' }));
     await waitFor(() => expect(posts(mock, '/billing/upgrade')).toHaveLength(1));
@@ -217,6 +224,24 @@ describe('Billing', () => {
     expect(polls).toBe(60);
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(polls).toBe(60);
+  });
+
+  it('O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay', async () => {
+    open(PRO_ACTIVE, {}, {}, [invoice()]);
+    await screen.findByRole('table', { name: 'Plans' });
+    expect(screen.getAllByText(VAT_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(REFUND_RULE)).not.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    const rule = screen.getByText(REFUND_RULE);
+    const send = screen.getByRole('button', { name: 'Send payment request' });
+    expect(rule.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('O3, O1 (Arabic): the same two lines', async () => {
+    await setLocale('ar');
+    open(PRO_ACTIVE, {}, {}, [invoice()]);
+    await screen.findByRole('table', { name: 'الباقات' });
+    expect(screen.getByText('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.')).toBeInTheDocument();
   });
 
   it('hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen', async () => {

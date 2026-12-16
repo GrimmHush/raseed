@@ -71,7 +71,7 @@ describe('report samples (checklist 06)', () => {
   it('the invoice sample prints in both languages (C20, D-131)', () => {
     expect(invoices.map((s) => s.locale).sort()).toEqual(['ar', 'en']);
     const en = readPdfText(invoices.find((s) => s.locale === 'en')!.pdf).text;
-    for (const word of ['Invoice', 'INV-', 'Paid', 'QK7SAMPLE01', 'KES ']) expect(en).toContain(word);
+    for (const word of ['Invoice', 'INV-', 'Paid', 'QK7SAMPLE01', 'KES ', 'not registered for VAT']) expect(en).toContain(word);
     expect(readPdfText(invoices.find((s) => s.locale === 'ar')!.pdf).rtlRuns).toContain('مدفوعة');
   });
 
