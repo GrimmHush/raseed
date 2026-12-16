@@ -104,15 +104,31 @@ result, but not its delivery.
    print it. Redeploy `api`. While it is unset the route answers 404.
 4. **Check with one real event.** The code looks the email up by `data.email_id` in the event and expects it to equal
    the `id` Resend returned when the email was sent (the docs' clear intent, not their word for word). After the
-   first terms email goes out (or send yourself a test through the same provider and key and publish a minor version
-   to a test company on staging):
-   - in the database, `SELECT "providerMessageId", "sendStatus", "deliveryStatus", "deliveryAt" FROM terms_email_sends
-     ORDER BY "createdAt" DESC LIMIT 5;` as the schema owner or the platform role (the platform role may read only
-     `id`, `companyId` and `providerMessageId`);
+   first terms email goes out (or, on staging, publish a version to a test company: even with `--effective-at now`
+   its managers are emailed on the next cron run):
+   - find the company's id: the platform console, or, as the platform role (it may read only `id`, `companyId` and
+     `providerMessageId` of this table, and finds the row only if the ids match):
+
+     ```sql
+     SELECT "companyId" FROM terms_email_sends WHERE "providerMessageId" = '<email_id from Resend>';
+     ```
+
+   - read that company's latest sends **as the schema owner** (`raseed_owner`). `terms_email_sends` has FORCE row-level
+     security and the owner is not exempt (NOBYPASSRLS), so a bare `SELECT` returns **zero rows**, which is not a
+     wrong key. Name the company first, in the same transaction, as `tenant:delete` does:
+
+     ```sql
+     BEGIN;
+     SELECT set_config('app.current_company_id', '<companyId>', true);
+     SELECT "providerMessageId", "sendStatus", "deliveryStatus", "deliveryAt" FROM terms_email_sends ORDER BY "createdAt" DESC LIMIT 5;
+     COMMIT;
+     ```
+
    - in Resend, open the event for that email and compare its `email_id` with `providerMessageId`;
    - within a minute or two `deliveryStatus` becomes `delivered`.
-   If `deliveryStatus` stays empty and `email_id` differs from the stored id, stop and tell the owner: the lookup key
-   is wrong (D-161, ruling c6) and delivery status does not work until it is fixed.
+   If the owner's query returns the send, `deliveryStatus` stays empty and `email_id` differs from the stored id, stop
+   and tell the owner: the lookup key is wrong (D-161, ruling c6) and delivery status does not work until it is fixed.
+   (No rows at all means the company id or the `set_config` line is wrong, not the key.)
 5. A bad signature is 401 `WEBHOOK_SIGNATURE_INVALID` and writes nothing; the timestamp tolerance is 5 minutes. Rotate
    the secret like the others (`docs/runbooks/credential-rotation.md`): create a new secret in Resend, set the variable,
    redeploy.
