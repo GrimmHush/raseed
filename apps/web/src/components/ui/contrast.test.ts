@@ -95,6 +95,7 @@ const PAIRS: Pair[] = [
   { fg: 'white', bg: 'brand-800', kind: 'text', where: 'primary Button on hover' },
   { fg: 'white', bg: 'danger-600', kind: 'text', where: 'danger Button, AlertBanner (danger) on hover' },
   { fg: 'white', bg: 'danger-700', kind: 'text', where: 'SubscriptionBanner (grace, read-only), AlertBanner (danger), danger Button on hover' },
+  { fg: 'white', bg: 'slate-500', kind: 'text', where: 'primary and danger Button, disabled (signup submit while the Terms read)' },
   // The sidebar and drawer: white and white/90 on each gradient stop.
   { fg: 'white', bg: 'brand-700', kind: 'text', where: 'Sidebar and MobileDrawer, gradient start' },
   { fg: 'white', bg: 'navy', kind: 'text', where: 'Sidebar and MobileDrawer, gradient end' },
@@ -159,6 +160,32 @@ describe('token contrast (WCAG 2.x)', () => {
       readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
     const offenders = walk(src).filter((file) => readFileSync(file, 'utf8').includes(needle)).map((file) => file.slice(src.length).replace(/\\/g, '/'));
     expect(offenders).toEqual([]);
+  });
+
+  // M17c final fix 0: `transition` animates a filled Button's background between its disabled, resting and hover
+  // colours, and the white label is read (and axe may scan it) on every colour on the way. CI caught signup's submit
+  // mid-way from a pale disabled grey to brand-700, below 4.5:1. The colours are read from Button.tsx's own classes, so a
+  // new disabled or hover colour is judged here without editing this test.
+  it('a filled Button keeps 4.5:1 with white on every colour of its transitions', () => {
+    const source = readFileSync(fileURLToPath(new URL('./Button.tsx', import.meta.url)), 'utf8');
+    const filled = [...source.matchAll(/'bg-([a-z]+-\d+) text-white hover:bg-([a-z]+-\d+) disabled:bg-([a-z]+-\d+)'/g)].map((m) => ({
+      rest: m[1]!,
+      hover: m[2]!,
+      disabled: m[3]!,
+    }));
+    expect(filled.length).toBe(2); // primary and danger
+    const below: string[] = [];
+    for (const { rest, hover, disabled } of filled) {
+      for (const [from, to] of [[disabled, rest], [rest, hover], [disabled, hover]] as const) {
+        for (let step = 0; step <= 20; step += 1) {
+          // sRGB interpolation, as a browser transitions a legacy colour.
+          const mid = over(token(to), step / 20, token(from));
+          const ratio = contrast(token('white'), mid);
+          if (ratio < TEXT) below.push(`white on ${from} -> ${to} at ${step * 5}%: ${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+    expect(below).toEqual([]);
   });
 
   it('matches the recorded table', async () => {
