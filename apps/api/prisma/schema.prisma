@@ -334,7 +334,8 @@ model User {
   /// secret's table). Set and cleared in the same transaction as the user_mfa row it mirrors.
   mfaEnabled            Boolean   @default(false)
   /// M16 (O2, Ruling M16-g): the Terms of Service and Privacy Policy versions the signup owner accepted, and when
-  /// (the company's createdAt). Written by signup only while LEGAL_VERSIONS (packages/shared/src/legal.ts) is set;
+  /// (the company's createdAt). Written by signup only while a Terms version is published (`terms_versions`, M17c C3;
+  /// the `terms_acceptances` SIGNUP row is the record since M17c, and these columns are legacy, C7);
   /// NULL for every other user: users a manager creates are covered by the company's acceptance, and companies
   /// created before the switch have no record.
   termsVersion          String?   @db.VarChar(40)
@@ -1318,8 +1319,10 @@ model TermsBannerState {
 /// M17c (T3, C4): one terms-change email to one manager. `noticeId` is the company's TERMS_CHANGE `billing_notices`
 /// row. sendStatus: PENDING | SENT | FAILED (CHECK); `providerMessageId` is the email provider's id, which the Resend
 /// webhook (`POST /webhooks/resend`) looks up to set deliveryStatus and deliveryAt. At most one row per (user,
-/// version). raseed_app: SELECT, INSERT, UPDATE of the four send/delivery columns. raseed_platform: SELECT (policy
-/// platform_directory), the webhook's cross-tenant lookup by message id.
+/// version). `attempts` and `lastAttemptAt` (fix round 1, c1): the terms-notice job retries a FAILED send (or a PENDING
+/// one an hour old with no message id) at most 3 times, at least an hour apart. raseed_app: SELECT, INSERT, UPDATE of
+/// the four send/delivery columns and the two attempt columns. raseed_platform: SELECT of id, companyId and
+/// providerMessageId (policy platform_directory), the webhook's cross-tenant lookup by message id.
 model TermsEmailSend {
   id                String    @id @default(uuid()) @db.Uuid
   companyId         String    @db.Uuid
@@ -1331,6 +1334,8 @@ model TermsEmailSend {
   sendStatus        String    @default("PENDING") @db.VarChar(10)
   deliveryStatus    String?   @db.VarChar(40)
   deliveryAt        DateTime? @db.Timestamptz(3)
+  attempts          Int       @default(1)
+  lastAttemptAt     DateTime  @default(now()) @db.Timestamptz(3)
   createdAt         DateTime  @default(now()) @db.Timestamptz(3)
 
   company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
