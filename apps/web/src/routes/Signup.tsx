@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { ERROR_CODES, LEGAL_VERSIONS, signupSchema, type LegalVersions } from '@raseed/shared';
+import { ERROR_CODES, signupSchema } from '@raseed/shared';
 import { ApiError } from '../api/client';
+import { fetchCurrentTerms } from '../api/legalTerms';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AuthScreen } from '../components/AuthScreen';
@@ -11,22 +12,35 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
-interface SignupProps {
-  /**
-   * M16-g (O2): the Terms and Privacy versions to accept. Defaults to the shared LEGAL_VERSIONS, which is null until
-   * counsel-reviewed text is published: no checkbox is rendered and nothing is sent. A prop only so a test can switch
-   * it on.
-   */
-  legalVersions?: LegalVersions | null;
+/** The Terms version the checkbox names: one version covers the Terms of Service and the Privacy Policy (M17c). */
+interface ShownVersions {
+  terms: string;
+  privacy: string;
 }
 
-export function Signup({ legalVersions = LEGAL_VERSIONS }: SignupProps = {}) {
+export function Signup() {
   const { t, i18n } = useTranslation(['auth', 'common']);
   const { signup, loading } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // M16-g (O2), M17c (T1, C3): the latest published Terms version (`GET /legal/terms/current`). Null while none is
+  // published, or while it cannot be read: no checkbox is rendered and nothing is sent (the server then refuses a
+  // signup it needs acceptance for with TERMS_NOT_ACCEPTED, shown on the form).
+  const [legalVersions, setLegalVersions] = useState<ShownVersions | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchCurrentTerms().then(
+      (current) => {
+        if (live) setLegalVersions(current ? { terms: current.version, privacy: current.version } : null);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -67,7 +81,7 @@ export function Signup({ legalVersions = LEGAL_VERSIONS }: SignupProps = {}) {
         return;
       }
       // M16-g: a version published while the form was open. Its text (reload first) sits under the checkbox.
-      if (error instanceof ApiError && error.code === ERROR_CODES.TERMS_NOT_ACCEPTED) {
+      if (error instanceof ApiError && error.code === ERROR_CODES.TERMS_NOT_ACCEPTED && legalVersions) {
         setFieldErrors({ acceptTerms: forError(error) });
         return;
       }

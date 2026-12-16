@@ -302,7 +302,7 @@ export class BillingNoticesService {
         }
         case 'TERMS_CHANGE': {
           // M17-l: keyed by the Terms version; built only while that version is still the published one.
-          const current = this.legal.current();
+          const current = await this.legal.current();
           if (!current || current.terms !== row.key) {
             this.unbuildable(row, 'terms version no longer published');
             break;

@@ -1,21 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   LEGAL_VERSION_MAX,
-  LEGAL_VERSIONS,
-  TERMS_NOTICE_DAYS,
   legalStatus,
   legalStatusSchema,
-  legalVersionProblems,
   termsAcceptanceSchema,
   termsEffectiveAt,
   termsNoticeEffectiveAt,
   type LegalSubscription,
   type LegalVersions,
 } from './legal';
-import { signupSchema } from './schemas/auth';
 import { DAY_MS } from './subscription';
 
-/** A valid sample: material, effective exactly 30 days after the notice. */
+/** A material sample, effective 30 days after the notice. */
 const sample = (over: Partial<LegalVersions> = {}): LegalVersions => ({
   terms: '2027-01-01',
   privacy: '2027-01-02',
@@ -23,59 +19,6 @@ const sample = (over: Partial<LegalVersions> = {}): LegalVersions => ({
   termsEffectiveFrom: '2027-01-31T00:00:00.000Z',
   material: true,
   ...over,
-});
-
-describe('LEGAL_VERSIONS (M16 final review M3)', () => {
-  it('is null, or both versions are trimmed, non-empty and at most LEGAL_VERSION_MAX characters', () => {
-    expect(legalVersionProblems(LEGAL_VERSIONS)).toEqual([]);
-  });
-
-  it('survives the signup schema unchanged, so the API compares equal strings', () => {
-    if (LEGAL_VERSIONS === null) return;
-    const parsed = signupSchema.shape.termsVersion.parse(LEGAL_VERSIONS.terms);
-    expect(parsed).toBe(LEGAL_VERSIONS.terms);
-    expect(signupSchema.shape.privacyVersion.parse(LEGAL_VERSIONS.privacy)).toBe(LEGAL_VERSIONS.privacy);
-  });
-
-  describe('the check itself, on sample values', () => {
-    it('accepts trimmed versions of 1 to LEGAL_VERSION_MAX characters', () => {
-      expect(legalVersionProblems(sample({ privacy: 'p'.repeat(LEGAL_VERSION_MAX) }))).toEqual([]);
-      expect(legalVersionProblems(null)).toEqual([]);
-    });
-
-    it.each([
-      ['a leading space', sample({ terms: ' 2027-01-01' }), 'terms: has surrounding whitespace'],
-      ['a trailing newline', sample({ privacy: '2027-01-01\n' }), 'privacy: has surrounding whitespace'],
-      ['an empty value', sample({ terms: '' }), 'terms: is empty'],
-      ['one character over the cap', sample({ privacy: 'p'.repeat(LEGAL_VERSION_MAX + 1) }), `privacy: is longer than ${LEGAL_VERSION_MAX} characters`],
-      ['a notice date that is not ISO 8601', sample({ termsNoticeFrom: '01/01/2027' }), 'termsNoticeFrom: is not an ISO 8601 date or instant'],
-      ['an effective date that does not parse', sample({ termsEffectiveFrom: '2027-02-30T00:00:00Z-nope' }), 'termsEffectiveFrom: is not an ISO 8601 date or instant'],
-      ['an effective date before the notice', sample({ material: false, termsEffectiveFrom: '2026-12-31T23:59:59.999Z' }), 'termsEffectiveFrom: is before termsNoticeFrom'],
-    ])('refuses %s', (_name, versions, problem) => {
-      expect(legalVersionProblems(versions)).toContain(problem);
-    });
-  });
-
-  describe(`a material change gives ${TERMS_NOTICE_DAYS} days' notice (O2, D-147)`, () => {
-    const notice = Date.parse('2027-01-01T00:00:00.000Z');
-    const effective = (ms: number) => new Date(ms).toISOString();
-
-    it('accepts an effective date exactly 30 days after the notice, and refuses one 1 ms earlier', () => {
-      expect(legalVersionProblems(sample({ termsEffectiveFrom: effective(notice + 30 * DAY_MS) }))).toEqual([]);
-      expect(legalVersionProblems(sample({ termsEffectiveFrom: effective(notice + 30 * DAY_MS - 1) }))).toEqual([
-        `termsEffectiveFrom: is less than ${TERMS_NOTICE_DAYS} days after termsNoticeFrom for a material change`,
-      ]);
-    });
-
-    it('does not hold a minor change to it (notice plus continued use)', () => {
-      expect(legalVersionProblems(sample({ material: false, termsEffectiveFrom: effective(notice + DAY_MS) }))).toEqual([]);
-    });
-
-    it('reads a bare date as UTC midnight', () => {
-      expect(legalVersionProblems(sample({ termsNoticeFrom: '2027-01-01', termsEffectiveFrom: '2027-01-31' }))).toEqual([]);
-      expect(legalVersionProblems(sample({ termsNoticeFrom: '2027-01-01', termsEffectiveFrom: '2027-01-30' }))).toHaveLength(1);
-    });
-  });
 });
 
 describe('termsAcceptanceSchema (O2)', () => {

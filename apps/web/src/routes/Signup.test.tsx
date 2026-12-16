@@ -1,17 +1,19 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import type { LegalVersions } from '@raseed/shared';
+import type { TermsVersion } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Signup } from './Signup';
 
-function renderSignup(legalVersions?: LegalVersions | null) {
+function renderSignup() {
   return render(
     <MemoryRouter>
-      <AuthProvider>{legalVersions === undefined ? <Signup /> : <Signup legalVersions={legalVersions} />}</AuthProvider>
+      <AuthProvider>
+        <Signup />
+      </AuthProvider>
     </MemoryRouter>,
   );
 }
@@ -167,14 +169,26 @@ describe('Signup', () => {
     expect(await screen.findByLabelText('البريد الإلكتروني')).toHaveAttribute('dir', 'ltr');
   });
 
-  describe('Terms and Privacy acceptance (O2, Ruling M16-g)', () => {
-    const versions = { terms: '2027-01-01', privacy: '2027-01-02', termsNoticeFrom: '2027-01-01', termsEffectiveFrom: '2027-01-31', material: true };
+  describe('Terms acceptance (O2, Ruling M16-g; M17c T1, C3)', () => {
+    const version: TermsVersion = {
+      version: '2027-01-01',
+      publishedAt: '2027-01-01T09:00:00.000Z',
+      effectiveAt: '2027-01-01T09:00:00.000Z',
+      isMaterial: false,
+      summaryEn: 's',
+      summaryAr: 'م',
+      bodyEn: 'b',
+      bodyAr: 'ب',
+    };
+    /** `GET /legal/terms/current` with a published version. */
+    const published = { '/legal/terms/current': reply(200, { current: version }) };
 
-    it('renders no checkbox while LEGAL_VERSIONS is null (as shipped), and sends no acceptance fields', async () => {
-      const api = stubApi({ '/auth/signup': created });
+    it('renders no checkbox while no version is published (as shipped), and sends no acceptance fields', async () => {
+      const api = stubApi({ '/auth/signup': created, '/legal/terms/current': reply(200, { current: null }) });
       await setLocale('en');
       renderSignup();
       await fillValid();
+      await waitFor(() => expect(callsTo(api, '/legal/terms/current')).toHaveLength(1));
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
       await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(1));
@@ -184,12 +198,20 @@ describe('Signup', () => {
       expect(body).not.toHaveProperty('privacyVersion');
     });
 
-    it('when set, renders a required, unticked checkbox naming both versions, and refuses to submit until it is ticked', async () => {
-      const api = stubApi({ '/auth/signup': created });
+    it('renders no checkbox when the version cannot be read (the server then answers for itself)', async () => {
+      stubApi({ '/legal/terms/current': reply(500, { code: 'INTERNAL' }) });
       await setLocale('en');
-      renderSignup(versions);
+      renderSignup();
       await fillValid();
-      const box = screen.getByRole('checkbox', { name: /Terms of Service \(2027-01-01\).*Privacy Policy \(2027-01-02\)/ });
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    });
+
+    it('with a published version, renders a required, unticked checkbox naming it, and refuses to submit until it is ticked', async () => {
+      const api = stubApi({ '/auth/signup': created, ...published });
+      await setLocale('en');
+      renderSignup();
+      await fillValid();
+      const box = await screen.findByRole('checkbox', { name: /Terms of Service \(2027-01-01\).*Privacy Policy \(2027-01-01\)/ });
       expect(box).not.toBeChecked();
       expect(box).toBeRequired();
 
@@ -201,21 +223,21 @@ describe('Signup', () => {
       await userEvent.click(box);
       await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
       await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(1));
-      expect(bodyOf(callsTo(api, '/auth/signup')[0])).toMatchObject({ acceptTerms: true, termsVersion: '2027-01-01', privacyVersion: '2027-01-02' });
+      expect(bodyOf(callsTo(api, '/auth/signup')[0])).toMatchObject({ acceptTerms: true, termsVersion: '2027-01-01', privacyVersion: '2027-01-01' });
     });
 
-    it('when set, names the box in Arabic too', async () => {
-      stubApi();
-      renderSignup(versions);
-      expect(await screen.findByRole('checkbox', { name: /شروط الخدمة.*2027-01-01.*سياسة الخصوصية.*2027-01-02/ })).toBeRequired();
+    it('with a published version, names the box in Arabic too', async () => {
+      stubApi(published);
+      renderSignup();
+      expect(await screen.findByRole('checkbox', { name: /شروط الخدمة.*2027-01-01.*سياسة الخصوصية.*2027-01-01/ })).toBeRequired();
     });
 
     it('shows a server TERMS_NOT_ACCEPTED (a version changed while the page was open) under the checkbox', async () => {
-      stubApi({ '/auth/signup': reply(422, { code: 'TERMS_NOT_ACCEPTED' }) });
+      stubApi({ '/auth/signup': reply(422, { code: 'TERMS_NOT_ACCEPTED' }), ...published });
       await setLocale('en');
-      renderSignup(versions);
+      renderSignup();
       await fillValid();
-      await userEvent.click(screen.getByRole('checkbox'));
+      await userEvent.click(await screen.findByRole('checkbox'));
       await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
       await waitFor(() => expect(screen.getByRole('checkbox')).toHaveAttribute('aria-invalid', 'true'));
       expect(screen.getByRole('checkbox')).toHaveAccessibleDescription(/reload it first/);

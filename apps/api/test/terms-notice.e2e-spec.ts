@@ -35,7 +35,7 @@ interface Person {
 /**
  * M17 (O2, M17-l, Review Focus 4): `POST /jobs/terms-notice`. At or after `termsNoticeFrom` it reserves one
  * `billing_notices` row per company (kind TERMS_CHANGE, key = the Terms version, exempt from the daily cap) and emails
- * the company's active MANAGEMENT users in their own language. While `LEGAL_VERSIONS` is null it sends nothing.
+ * the company's active MANAGEMENT users in their own language. While no version is published it sends nothing.
  */
 describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
   let ctx: TestApp;
@@ -60,7 +60,7 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
       calls += 1;
     } while (cursor !== null && calls < 10);
   };
-  const stub = (v: LegalVersions | null = versions) => jest.spyOn(ctx.app.get(LegalVersionsProvider), 'current').mockReturnValue(v);
+  const stub = (v: LegalVersions | null = versions) => jest.spyOn(ctx.app.get(LegalVersionsProvider), 'current').mockResolvedValue(v);
   const sent = () => fake.sent.map((m) => ({ to: m.to, subject: m.subject }));
   const notices = (companyId: string) => ctx.owner.billingNotice.findMany({ where: { companyId }, orderBy: { reservedAt: 'asc' } });
 
@@ -152,8 +152,8 @@ describe('terms notice: POST /jobs/terms-notice (O2, M17-l)', () => {
     fake.sent.length = 0;
   });
 
-  it('dormant (LEGAL_VERSIONS null, as shipped): sends nothing and reserves nothing (Review Focus 4)', async () => {
-    expect(ctx.app.get(LegalVersionsProvider).current()).toBeNull();
+  it('dormant (no version published, as shipped): sends nothing and reserves nothing (Review Focus 4)', async () => {
+    expect(await ctx.app.get(LegalVersionsProvider).current()).toBeNull();
     const id = await company('dormant', managers('dormant'));
     ctx.clock.set(at(365 * DAY_MS));
     await run();

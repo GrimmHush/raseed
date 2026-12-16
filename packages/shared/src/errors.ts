@@ -320,15 +320,16 @@ export const ERROR_CODES = {
    */
   PAYMENT_ALREADY_RESOLVED: 'PAYMENT_ALREADY_RESOLVED',
   /**
-   * M16 (O2, Ruling M16-g): POST /auth/signup while `LEGAL_VERSIONS` is set, without `acceptTerms: true` or with a
-   * `termsVersion` or `privacyVersion` that is not the current one (the form was loaded before a new version).
-   * HTTP 422; nothing is written. Never answered while `LEGAL_VERSIONS` is null. Reload the form and tick the box.
+   * M16 (O2, Ruling M16-g): POST /auth/signup while a Terms version is published (`terms_versions`, M17c), without
+   * `acceptTerms: true` or with a `termsVersion` or `privacyVersion` that is not the current one (the form was loaded
+   * before a new version).
+   * HTTP 422; nothing is written. Never answered while none is. Reload the form and tick the box.
    * M17 (O2): also POST /company/terms-acceptance with a `termsVersion` or `privacyVersion` that is not the current one
    * (the dialog was opened before a newer version). HTTP 422; nothing is written. Reload and accept again.
    */
   TERMS_NOT_ACCEPTED: 'TERMS_NOT_ACCEPTED',
   /**
-   * M17 (O2, M17-l): POST /company/terms-acceptance while no Terms version is published (`LEGAL_VERSIONS` is null, as
+   * M17 (O2, M17-l): POST /company/terms-acceptance while no Terms version is published (no `terms_versions` row, as
    * shipped). HTTP 409; nothing is written. There is nothing to accept.
    */
   TERMS_NOT_PUBLISHED: 'TERMS_NOT_PUBLISHED',

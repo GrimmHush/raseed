@@ -54,6 +54,10 @@ export const termsVersionSchema = z
   .strict();
 export type TermsVersion = z.infer<typeof termsVersionSchema>;
 
+/** `GET /legal/terms/current`: the latest published version, null while none is (dormant, C3). */
+export const termsCurrentSchema = z.object({ current: termsVersionSchema.nullable() }).strict();
+export type TermsCurrent = z.infer<typeof termsCurrentSchema>;
+
 /** A version's wire form. */
 export function toTermsVersion(row: TermsVersionDraft): TermsVersion {
   return {

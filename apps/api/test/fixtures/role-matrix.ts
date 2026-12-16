@@ -107,7 +107,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
 
   'GET /company': tenant('ANY'),
   'PATCH /company': tenant([M]),
-  // M17 (O2): a manager accepts the current Terms for the company (dormant while LEGAL_VERSIONS is null).
+  // M17 (O2): a manager accepts the current Terms for the company (dormant while no Terms version is published).
   'POST /company/terms-acceptance': tenant([M]),
 
   'GET /custom-fields': tenant('ANY'),
@@ -204,6 +204,9 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'DELETE /projects/:projectId/lists/:id': tenant([SM]),
 
   'GET /public/plans': PUBLIC,
+  // M17c (T2, C3): the published Terms versions, for the signup form and the public /terms/{version} page.
+  'GET /legal/terms/current': PUBLIC,
+  'GET /legal/terms/:version': PUBLIC,
 
   // Reports: the guard admits every role; REPORT_ROLES (D-031) refuses per report in the service.
   'GET /reports/:id': tenant('ANY'),

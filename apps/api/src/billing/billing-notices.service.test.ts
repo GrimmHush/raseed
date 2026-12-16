@@ -1,10 +1,12 @@
 import { Logger } from '@nestjs/common';
-import { LegalVersionsProvider } from '../auth/legal-versions';
+import type { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import type { EmailRegistry } from '../email/email.registry';
 import type { PrismaService } from '../prisma/prisma.service';
 import { BillingNoticesService } from './billing-notices.service';
 
+/** M17c (C3): no Terms version published. */
+const legalOff = { current: async () => null } as unknown as LegalVersionsProvider;
 const report = jest.fn();
 jest.mock('../common/errors/error-reporter', () => ({ getErrorReporter: () => ({ report: (...args: unknown[]) => report(...args) }) }));
 
@@ -19,7 +21,7 @@ describe('BillingNoticesService: a failed send logs the error class only (M16 L2
     const read = { notices: [{ id: 'n-1', kind: 'PRICE_CHANGE', content: () => ({ subject: 's', html: 'h', text: 't' }) }], recipients: [{ email: 'jane@example.co.ke', locale: 'en' }] };
     const prisma = { runInTenant: jest.fn().mockResolvedValueOnce(read).mockResolvedValue(undefined) } as unknown as PrismaService;
     const registry = { provider: () => ({ send: () => Promise.reject(new Error('rejected recipient jane@example.co.ke')) }) } as unknown as EmailRegistry;
-    const service = new BillingNoticesService(prisma, new Clock(), registry, new LegalVersionsProvider());
+    const service = new BillingNoticesService(prisma, new Clock(), registry, legalOff);
 
     await service.deliver('c-1', ['n-1'], 'req-1');
 
@@ -43,7 +45,7 @@ describe('BillingNoticesService: a failed send logs the error class only (M16 L2
       const read = { notices: [{ id: 'n-1', kind: 'PRICE_CHANGE', content: () => ({ subject: 's', html: 'h', text: 't' }) }], recipients: [{ email: 'jane@example.co.ke', locale: 'en' }] };
       const prisma = { runInTenant: jest.fn().mockResolvedValueOnce(read).mockResolvedValue(undefined) } as unknown as PrismaService;
       const registry = { provider: () => ({ send: () => Promise.reject(rejection) }) } as unknown as EmailRegistry;
-      const service = new BillingNoticesService(prisma, new Clock(), registry, new LegalVersionsProvider());
+      const service = new BillingNoticesService(prisma, new Clock(), registry, legalOff);
 
       await service.deliver('c-1', ['n-1'], 'req-1');
 
