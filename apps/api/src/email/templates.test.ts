@@ -280,4 +280,18 @@ describe('billing emails (D-125)', () => {
       expect(html).toContain('href="https://a.example/terms/2027-03-01?a=1&amp;b=2"');
     }
   });
+
+  it('the terms notice has exactly one anchor, in the read-the-terms paragraph, whatever the summary holds (review M7)', () => {
+    const LINK = 'https://a.example/terms/2027-03-01';
+    // A summary that quotes the link, and a material notice (one paragraph more): the anchor is placed by structure.
+    const facts: TermsChangeFacts = { effectiveOn: '2027-04-01', material: true, summary: `See ${LINK}`, link: LINK };
+    const en = termsChangeEmail('en', facts).html;
+    const ar = termsChangeEmail('ar', facts).html;
+    expect(en.match(/<a /g)).toHaveLength(1);
+    expect(ar.match(/<a /g)).toHaveLength(1);
+    expect(en).toContain(`<p>Read the updated terms: <a href="${LINK}">${LINK}</a></p>`);
+    expect(ar).toContain(`<p>اقرأ الشروط المحدّثة: <a href="${LINK}" dir="ltr">${LINK}</a></p>`);
+    expect(en).toContain(`<p>What&#39;s changing: See ${LINK}</p>`);
+    expect(ar).toContain(`<p>ما الذي يتغير: See ${LINK}</p>`);
+  });
 });

@@ -291,14 +291,31 @@ const kesDigits = (amount: number): string => String(Math.round(amount)).replace
 const kes = (lang: Lang, amount: number): string => (lang === 'en' ? `KES ${kesDigits(amount)}` : `${kesDigits(amount)} شلن كيني`);
 
 /**
- * Arabic text and HTML from one list of lines: `{ ltr }` marks a token (date, number, amount) the HTML isolates in
- * `<span dir="ltr">`; plain text has no isolation (the existing templates' convention).
+ * One piece of a line: plain text; `{ ltr }`, a token (date, number, amount) the Arabic HTML isolates in
+ * `<span dir="ltr">`; or `{ href }`, a link the HTML makes an anchor (left-to-right in Arabic). Plain text carries each
+ * as its bare value, with no isolation (the existing templates' convention).
  */
+type Part = string | { ltr: string } | { href: string };
 type ArPart = string | { ltr: string };
+
+/** Text and HTML in `lang` from one list of lines of parts; every value is escaped once, in the HTML only. */
+function partsBody(lang: Lang, lines: Part[][]): { text: string; html: string } {
+  const plain = (p: Part): string => (typeof p === 'string' ? p : 'ltr' in p ? p.ltr : p.href);
+  const marked = (p: Part): string => {
+    if (typeof p === 'string') return escapeHtml(p);
+    if ('ltr' in p) return lang === 'ar' ? `<span dir="ltr">${escapeHtml(p.ltr)}</span>` : escapeHtml(p.ltr);
+    const href = escapeHtml(p.href);
+    return lang === 'ar' ? `<a href="${href}" dir="ltr">${href}</a>` : `<a href="${href}">${href}</a>`;
+  };
+  return {
+    text: lines.map((parts) => parts.map(plain).join('')).join('\n\n'),
+    html: html(lang, lines.map((parts) => parts.map(marked).join(''))),
+  };
+}
+
+/** Arabic text and HTML from one list of lines (`partsBody`), for the billing notices. */
 function arBody(lines: ArPart[][]): { text: string; html: string } {
-  const text = lines.map((parts) => parts.map((p) => (typeof p === 'string' ? p : p.ltr)).join('')).join('\n\n');
-  const htmlLines = lines.map((parts) => parts.map((p) => (typeof p === 'string' ? escapeHtml(p) : `<span dir="ltr">${escapeHtml(p.ltr)}</span>`)).join(''));
-  return { text, html: html('ar', htmlLines) };
+  return partsBody('ar', lines);
 }
 
 const enBody = (subject: string, lines: string[]): EmailContent => ({ subject, text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) });
@@ -495,38 +512,41 @@ export interface TermsChangeFacts {
  * one has its unused whole months refunded, T8).
  */
 export function termsChangeEmail(locale: string, facts: TermsChangeFacts): EmailContent {
-  const href = escapeHtml(facts.link);
+  const link = { href: facts.link };
   if (langOf(locale) === 'en') {
-    const lines = [
-      `We are updating Raseed's Terms of Service. The updated terms take effect on ${facts.effectiveOn}.`,
-      `What's changing: ${facts.summary}`,
-      `Read the updated terms: ${facts.link}`,
+    return {
+      subject: 'Raseed is updating its Terms of Service',
+      ...partsBody('en', [
+        [`We are updating Raseed's Terms of Service. The updated terms take effect on ${facts.effectiveOn}.`],
+        [`What's changing: ${facts.summary}`],
+        ['Read the updated terms: ', link],
+        ...(facts.material
+          ? [
+              [
+                `If you don't agree, you can cancel before ${facts.effectiveOn}. On a monthly plan your subscription ends at the end of the period you have paid for, with no refund. On an annual plan we refund the whole months you have not used; contact support.`,
+              ],
+            ]
+          : []),
+        ['If you keep using Raseed after that day, you accept the updated terms.'],
+      ]),
+    };
+  }
+  return {
+    subject: 'رصيد يحدّث شروط الخدمة',
+    ...partsBody('ar', [
+      ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
+      ['ما الذي يتغير: ', facts.summary],
+      ['اقرأ الشروط المحدّثة: ', link],
       ...(facts.material
         ? [
-            `If you don't agree, you can cancel before ${facts.effectiveOn}. On a monthly plan your subscription ends at the end of the period you have paid for, with no refund. On an annual plan we refund the whole months you have not used; contact support.`,
+            [
+              'إذا لم توافق، يمكنك إلغاء اشتراكك قبل ',
+              { ltr: facts.effectiveOn },
+              '. في الخطة الشهرية ينتهي اشتراكك بنهاية الفترة التي دفعت مقابلها، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تستخدمها؛ تواصل مع الدعم.',
+            ],
           ]
         : []),
-      'If you keep using Raseed after that day, you accept the updated terms.',
-    ];
-    const htmlLines = lines.map((line, k) => (k === 2 ? `${escapeHtml('Read the updated terms: ')}<a href="${href}">${href}</a>` : escapeHtml(line)));
-    return { subject: 'Raseed is updating its Terms of Service', text: lines.join('\n\n'), html: html('en', htmlLines) };
-  }
-  const body = arBody([
-    ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
-    ['ما الذي يتغير: ', facts.summary],
-    ['اقرأ الشروط المحدّثة: ', { ltr: facts.link }],
-    ...(facts.material
-      ? [
-          [
-            'إذا لم توافق، يمكنك إلغاء اشتراكك قبل ',
-            { ltr: facts.effectiveOn },
-            '. في الخطة الشهرية ينتهي اشتراكك بنهاية الفترة التي دفعت مقابلها، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تستخدمها؛ تواصل مع الدعم.',
-          ],
-        ]
-      : []),
-    ['استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.'],
-  ]);
-  // The link line's `<span dir="ltr">` becomes an anchor (the URL is the only escaped copy of the link in the HTML).
-  const linked = body.html.replace(`<span dir="ltr">${href}</span>`, `<a href="${href}" dir="ltr">${href}</a>`);
-  return { subject: 'رصيد يحدّث شروط الخدمة', text: body.text, html: linked };
+      ['استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.'],
+    ]),
+  };
 }
