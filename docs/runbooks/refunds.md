@@ -70,19 +70,24 @@ Always record the real reason.
   - **A refund of unused months must end them.** For `TERMS_CHANGE`, and for the default unused-months amount of the
     period in progress (`FORGOT_TO_CANCEL` or `WRONG_PLAN` with nothing prepaid), only `month-end` or `now` is
     accepted; `period-end` and `none` are refused. To refund and let the customer keep access, record a custom
-    goodwill amount under another reason. A prepaid period refunded in full is dropped (below), so `TERMS_CHANGE` on
-    that payment takes any mode.
-  - In every mode, a prepaid period not yet started whose payment is now refunded in full stops counting as paid: the
-    paid time is pulled back to its start. If another prepaid period follows it, refund that later one first.
+    goodwill amount under another reason. The guarantee covers the default amount only: a smaller custom amount, under
+    any reason, is a goodwill refund and takes any mode. A prepaid period refunded in full is dropped (below); on that
+    run `TERMS_CHANGE` takes `period-end` (which records the cancel) or `none` (when a cancel is scheduled already),
+    and refuses `now` and `month-end` while a year is in progress.
+  - In every mode, a prepaid period not yet started whose refunds now reach its price (the payment, or the invoice
+    when the payment was larger) stops counting as paid: the paid time is pulled back to its start. If another prepaid period follows it, refund that later one first.
   - When access changes, any open invoice is voided (`INVOICE_VOIDED`, reason `REFUNDED`).
   - A manager can undo a scheduled cancel in the app. Undoing does not bring back time a refund removed: the paid time
     still ends at the cut. A renewal after it starts at the cut, so the refunded months are paid for again.
 - **A year prepaid after the year in progress: refund the prepaid year first.** `month-end` and `now` on the year in
   progress are refused while a later prepaid period is paid and not refunded in full (the message names its payment).
   The order:
-  1. the prepaid year's payment (the default payment), in full, with `--end-access none`: it is dropped, and the paid
-     time ends where the year in progress ends;
+  1. the prepaid year's payment (the default payment), in full, with `--end-access period-end`: it is dropped, the
+     paid time ends where the year in progress ends, and a cancel is scheduled there (recorded now when the customer
+     objected by email and has none in the app);
   2. the year in progress, `--payment <its id>`, with `--end-access month-end` (or `now`).
+- **Two payments of one invoice that both look applied** (neither has a `PAYMENT_UNAPPLIED` row) are refused: only
+  one bought the period. Look at both in the platform console and Paystack, and resolve it by hand.
 
 ## Steps
 

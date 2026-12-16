@@ -48,7 +48,11 @@ import { logToStderr } from './privacy-user-export';
  *   the period in progress and the refunded payment's own period are ANNUAL (fix round 1, M6), and the company's cancel
  *   was made before that version's `effectiveAt`. The cancel is the scheduled one (`subscriptions.cancelledAt`, written
  *   by `POST /billing/cancel` with its SUBSCRIPTION_CANCELLED audit row, cleared by undo); with none scheduled, a cancel
- *   this command records now (`--end-access now` or `month-end`) counts while `effectiveAt` is still ahead;
+ *   this command records now (`--end-access now` or `month-end`, or `period-end` on a run that pays a prepaid period
+ *   back in full: fix round 2, N1) counts while `effectiveAt` is still ahead;
+ * - a TERMS_CHANGE run that pays a prepaid period back in full with `now` or `month-end` while a year is in progress
+ *   (fix round 2, N1): that year is refunded by its own run, cut at its own month end;
+ * - a payment whose invoice has another payment that also looks applied (fix round 2, N3): resolved by hand;
  * - a refund of unused months whose access mode leaves them usable (fix round 1, ruling C1): TERMS_CHANGE (unless it
  *   pays back a prepaid period in full, which is dropped), or the default UNUSED_MONTHS amount of the period in
  *   progress, accepts only `month-end` or `now`;
@@ -343,6 +347,24 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
     const netKes = Math.min(ruleKes - refundedKes, remainingKes);
     const defaultKes = netKes > 0 ? netKes : null;
     const amountKes = args.amountKes ?? defaultKes;
+    // A prepaid period is paid back in full once its refunds reach its price: the payment, or the invoice when the
+    // payment was larger (fix round 2, N2: an overpaid period refunded at the PREPAID_FULL default is dropped too).
+    const paysPrepaidInFull =
+      period?.state === 'PREPAID' && amountKes !== null && refundedKes + amountKes >= Math.min(payment.amountKes, invoice.amountKes);
+
+    // N3: two payments of one invoice that both look applied (no PAYMENT_UNAPPLIED row on either) cannot be told
+    // apart; the period is attributed to neither by guesswork.
+    if (paid) {
+      const siblings = await db.payment.findMany({ where: { companyId: company, invoiceId: payment.invoiceId }, select: { id: true } });
+      const skip = await unappliedOf(siblings.map((x) => x.id));
+      const applied = siblings.filter((x) => !skip.has(x.id)).map((x) => x.id);
+      if (applied.length > 1) {
+        throw new Error(
+          `refusing: invoice ${formatInvoiceNumber(invoice.number)} has ${applied.length} payments that all look applied (${applied.join(', ')}); ` +
+            'only one can have bought its period. Resolve it by hand (docs/runbooks/refunds.md).',
+        );
+      }
+    }
 
     // 4. TERMS_CHANGE (T8): annual, a material version, and a cancel before its effectiveAt.
     let terms: RefundResult['terms'] = null;
@@ -361,12 +383,13 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
         );
       }
       const scheduled = sub.cancelsAt !== null && sub.cancelsAt.getTime() > now.getTime() ? sub.cancelledAt : null;
-      const recordsCancel = args.endAccess === 'NOW' || args.endAccess === 'MONTH_END';
+      // N1: period-end records the cancel too on a run that drops a prepaid period in full (step 1 of the two-run flow).
+      const recordsCancel = args.endAccess === 'NOW' || args.endAccess === 'MONTH_END' || (args.endAccess === 'PERIOD_END' && paysPrepaidInFull);
       const cancelledAt = scheduled ?? (recordsCancel ? now : null);
       if (!cancelledAt) {
         throw new Error(
           `refusing: TERMS_CHANGE needs a cancel made before version ${material.version} takes effect (${material.effectiveAt.toISOString()}); none is scheduled. ` +
-            'While that date is ahead, --end-access now or month-end records the cancel now.',
+            'While that date is ahead, --end-access now or month-end records the cancel now (period-end on a prepaid period refunded in full).',
         );
       }
       if (cancelledAt.getTime() >= material.effectiveAt.getTime()) {
@@ -376,10 +399,17 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
         );
       }
       terms = { version: material.version, effectiveAt: material.effectiveAt, cancelledAt };
+      // N1: the prepaid period paid back in full must not cut the year in progress: that year is refunded by its own
+      // run, which cuts at the month its refund is counted from.
+      if (paysPrepaidInFull && inProgress && (args.endAccess === 'NOW' || args.endAccess === 'MONTH_END')) {
+        throw new Error(
+          `refusing: this run pays prepaid period ${period!.start.toISOString()} back in full; --end-access ${args.endAccess === 'NOW' ? 'now' : 'month-end'} would also cut the year in progress without its refund. ` +
+            'Use --end-access period-end here (it schedules the cancel), then refund the year in progress with --payment <its id> --end-access month-end (docs/runbooks/refunds.md).',
+        );
+      }
     }
 
     // C1: a refund of unused months must stop them: only month-end (the cut the months are counted from) or now.
-    const paysPrepaidInFull = period?.state === 'PREPAID' && amountKes !== null && refundedKes + amountKes === payment.amountKes;
     const refundsUnused =
       args.reason === 'TERMS_CHANGE'
         ? !paysPrepaidInFull
