@@ -15,18 +15,6 @@ import { PaymentProviderRegistry } from './providers/provider.registry';
 export type WebhookOutcome = 'APPLIED' | 'UNAPPLIED' | 'DUPLICATE' | 'UNMATCHED' | 'IGNORED';
 
 /**
- * Postgres 40P01, as Prisma reports it from an interactive transaction. P2034 ("write conflict or a
- * deadlock") is accepted too, though it also covers serialization failures: harmless here, because the
- * caller retries only once and the apply is idempotent by the payment row (A1).
- */
-export function isDeadlock(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  if (code === 'P2034' || code === '40P01') return true;
-  const message = error instanceof Error ? error.message : '';
-  return /40P01|deadlock detected/i.test(message);
-}
-
-/**
  * D-052 with A1: the provider-neutral webhook flow, shared by `POST /billing/webhooks/:provider` and
  * the fake provider's `POST /billing/fake/complete` (which calls `handle`, never an HTTP self-call).
  *
@@ -135,13 +123,15 @@ export class PaymentWebhookService {
   }
 
   /**
-   * One retry on 40P01. `applyPayment` resolves the subscription before the company lock, the order
-   * the read-only gate uses, so a boundary-crossing write cannot deadlock with it; the retry covers
-   * anything that still does (a whole-transaction retry is safe: A1 makes the apply idempotent).
+   * One retry on a deadlock (`runInTenant`'s `retryOnDeadlock`, M17-n). `applyPayment` resolves the subscription
+   * before the company lock, the order the read-only gate uses, so a boundary-crossing write cannot deadlock with it;
+   * the retry covers anything that still does. A whole-transaction retry is safe: the transaction has no outside effect
+   * (the receipt is sent after it commits, by `handle`) and A1 makes the apply idempotent.
    */
   private async apply(provider: PaymentProvider, event: ParsedWebhook, owner: AttemptOwner, requestId: string | undefined): Promise<PaymentOutcome> {
-    const run = () =>
-      this.prisma.runInTenant(systemTenantContext(owner.companyId, requestId), () =>
+    return this.prisma.runInTenant(
+      systemTenantContext(owner.companyId, requestId),
+      () =>
         this.billing.applyPayment(owner.invoiceId, {
           amountKes: event.amountKes,
           method: event.method,
@@ -151,13 +141,7 @@ export class PaymentWebhookService {
           paidAt: event.paidAt,
           recordedById: null,
         }),
-      );
-    try {
-      return await run();
-    } catch (error) {
-      if (!isDeadlock(error)) throw error;
-      this.logger.warn(`webhook deadlock, retrying once provider=${provider.id} eventId=${event.eventId} reference=${event.reference}`);
-      return run();
-    }
+      { retryOnDeadlock: 1 },
+    );
   }
 }

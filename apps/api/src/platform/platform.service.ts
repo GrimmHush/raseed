@@ -387,17 +387,21 @@ export class PlatformService {
   async recordPayment(companyId: string, input: PlatformManualPaymentInput, actor: PlatformActor) {
     const paidAt = this.paidAtOrRefuse(input.paidAt);
     await this.companyOr404(companyId);
-    const result = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
-      // applyPayment takes its own locks (subscription row, then company); nothing here takes one first.
-      this.billing.applyPayment(input.invoiceId, {
-        amountKes: input.amountKes,
-        method: input.method,
-        providerRef: input.reference,
-        paidAt,
-        recordedById: null,
-        platformAdminId: actor.admin.id,
-        note: input.note ?? null,
-      }),
+    // M17-n: one retry on a deadlock. The transaction has no outside effect; the trail and the receipt come after it.
+    const result = await this.prisma.runInTenant(
+      systemTenantContext(companyId, actor.requestId),
+      () =>
+        // applyPayment takes its own locks (subscription row, then company); nothing here takes one first.
+        this.billing.applyPayment(input.invoiceId, {
+          amountKes: input.amountKes,
+          method: input.method,
+          providerRef: input.reference,
+          paidAt,
+          recordedById: null,
+          platformAdminId: actor.admin.id,
+          note: input.note ?? null,
+        }),
+      { retryOnDeadlock: 1 },
     );
     if (result.outcome === 'DUPLICATE') {
       // Only a provider event can be a duplicate; a manual payment carries none.
@@ -436,15 +440,19 @@ export class PlatformService {
     // M2 (final review): the same typo guard as a manual payment.
     const paidAt = this.paidAtOrRefuse(input.paidAt);
     await this.companyOr404(companyId);
-    const invoice = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
-      this.billing.recordSetupFee({
-        amountKes: input.amountKes,
-        withMigration: input.withMigration,
-        method: input.method ?? PaymentMethod.BANK_TRANSFER,
-        reference: input.reference,
-        paidAt,
-        platformAdminId: actor.admin.id,
-      }),
+    // M17-n: one retry on a deadlock. The transaction has no outside effect; the trail and the receipt come after it.
+    const invoice = await this.prisma.runInTenant(
+      systemTenantContext(companyId, actor.requestId),
+      () =>
+        this.billing.recordSetupFee({
+          amountKes: input.amountKes,
+          withMigration: input.withMigration,
+          method: input.method ?? PaymentMethod.BANK_TRANSFER,
+          reference: input.reference,
+          paidAt,
+          platformAdminId: actor.admin.id,
+        }),
+      { retryOnDeadlock: 1 },
     );
     await this.trail('SETUP_FEE_RECORDED', {
       ...byActor(actor, companyId),
