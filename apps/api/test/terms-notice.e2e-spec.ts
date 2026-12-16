@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { DAY_MS, dayInZone, jobRunResultSchema } from '@raseed/shared';
 import type { SubscriptionStatus } from '@prisma/client';
@@ -427,6 +430,51 @@ describe('terms notice: POST /jobs/terms-notice (M17c T3, C4)', () => {
     await run();
     expect(sent()).toEqual([]);
     expect(await notices(closed.id)).toEqual([]);
+  });
+
+  // Final review I3: the runbook's delivery check (legal-publish.md, "Delivery status" step 4), run as written. The
+  // owner client is the NON-superuser schema owner (MIGRATION_DATABASE_URL = raseed_owner, NOBYPASSRLS, as in
+  // production), not ctx.owner (a superuser): only it shows that FORCE RLS needs the set_config line.
+  it('legal-publish.md delivery check: its queries find the sends as the platform role and as raseed_owner under FORCE RLS', async () => {
+    await publish();
+    const { id } = await company('runbook', managers('runbook'));
+    await run();
+    const messageId = fake.ids.get('en@runbook.test')!;
+    expect(messageId).toEqual(expect.any(String));
+
+    const runbook = readFileSync(join(__dirname, '../../../docs/runbooks/legal-publish.md'), 'utf8');
+    expect(runbook).not.toContain('as the schema owner or the platform role');
+    const blocks = [...runbook.matchAll(/```sql\r?\n([\s\S]*?)```/g)].map((m) =>
+      m[1]!.split(/\r?\n/).map((line) => line.trim().replace(/;$/, '')).filter(Boolean),
+    );
+    const lookup = blocks.find((b) => b.length === 1 && b[0]!.includes('"providerMessageId" ='))!;
+    const scoped = blocks.find((b) => b.some((line) => line.includes("set_config('app.current_company_id'")))!;
+    expect(lookup).toBeDefined();
+    expect(scoped).toBeDefined();
+    expect(scoped[0]).toBe('BEGIN');
+    expect(scoped.at(-1)).toBe('COMMIT');
+
+    const platform = new PrismaClient({ datasourceUrl: process.env.PLATFORM_DATABASE_URL });
+    const owner = new PrismaClient({ datasourceUrl: process.env.MIGRATION_DATABASE_URL });
+    try {
+      // As the platform role: the company, by the id Resend shows.
+      expect(await platform.$queryRawUnsafe(lookup[0]!.replace("'<email_id from Resend>'", `'${messageId}'`))).toEqual([{ companyId: id }]);
+      // As the owner, the statements between BEGIN and COMMIT in one transaction.
+      const select = scoped.at(-2)!;
+      const rows = await owner.$transaction(async (tx) => {
+        let last: unknown = null;
+        for (const line of scoped.slice(1, -1)) last = await tx.$queryRawUnsafe(line.replace("'<companyId>'", `'${id}'`));
+        return last as { providerMessageId: string | null; sendStatus: string; deliveryStatus: string | null }[];
+      });
+      expect(rows.map((r) => [r.providerMessageId, r.sendStatus, r.deliveryStatus]).sort()).toEqual(
+        [[fake.ids.get('ar@runbook.test'), 'SENT', null], [messageId, 'SENT', null]].sort(),
+      );
+      // Control: the same SELECT without the set_config line is the zero rows the old page led to.
+      expect(await owner.$queryRawUnsafe(select)).toEqual([]);
+    } finally {
+      await platform.$disconnect();
+      await owner.$disconnect();
+    }
   });
 
   it('sends nothing and claims nothing while no email provider is configured', async () => {
