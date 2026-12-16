@@ -167,7 +167,7 @@
   },
   "cancel": {
     "title": "Cancel subscription",
-    "warning": "Your plan ends on {{date}}. You keep full access until then; after that the app becomes read-only. Unused time is not refunded. You can pay again at any time to reactivate.",
+    "warning": "Your plan ends on {{date}}. You keep full access until then; after that the app becomes read-only. Unused time is not refunded, except in a dispute or, on an annual plan, if you reject a change to our terms. You can pay again at any time to reactivate.",
     "warningNow": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it. You can pay again at any time to reactivate.",
     "confirmLabel": "Type “{{name}}” to confirm",
     "button": "Cancel subscription",

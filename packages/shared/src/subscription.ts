@@ -1,4 +1,5 @@
 import type { BillingIntervalValue, SubscriptionStatusValue } from './enums';
+import { addCalendarMonths } from './refunds';
 
 /** Trial length in days (HANDOVER section 6). Exact milliseconds: 7 x 24 h (D-048). */
 export const TRIAL_DAYS = 7;
@@ -111,14 +112,7 @@ export function canUndoCancel(row: SubscriptionTimes, now: Date): boolean {
  * length (31 Jan + 1 month = 28 or 29 Feb; 29 Feb + 1 year = 28 Feb). Time of day is kept.
  */
 export function addInterval(from: Date, interval: BillingIntervalValue): Date {
-  const months = interval === 'ANNUAL' ? 12 : 1;
-  const day = from.getUTCDate();
-  const out = new Date(from.getTime());
-  out.setUTCDate(1);
-  out.setUTCMonth(out.getUTCMonth() + months);
-  const lastDay = new Date(Date.UTC(out.getUTCFullYear(), out.getUTCMonth() + 1, 0)).getUTCDate();
-  out.setUTCDate(Math.min(day, lastDay));
-  return out;
+  return addCalendarMonths(from, interval === 'ANNUAL' ? 12 : 1);
 }
 
 /**

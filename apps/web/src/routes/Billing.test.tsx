@@ -371,7 +371,7 @@ describe('Billing', () => {
       const button = await screen.findByRole('button', { name: 'Cancel subscription' });
       expect(
         screen.getByText(/Your plan ends on/).textContent,
-      ).toBe('Your plan ends on 2026-12-30. You keep full access until then; after that the app becomes read-only. Unused time is not refunded. You can pay again at any time to reactivate.');
+      ).toBe('Your plan ends on 2026-12-30. You keep full access until then; after that the app becomes read-only. Unused time is not refunded, except in a dispute or, on an annual plan, if you reject a change to our terms. You can pay again at any time to reactivate.');
       expect(button).toBeDisabled();
       await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
       expect(button).toBeEnabled();
