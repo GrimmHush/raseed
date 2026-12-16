@@ -26,8 +26,10 @@ export async function checkDir(dir) {
     let sql;
     try {
       sql = await readFile(join(dir, e.name, 'migration.sql'), 'utf8');
-    } catch {
-      continue;
+    } catch (err) {
+      // A folder without migration.sql is not a migration; any other failure (permissions, a directory) is real.
+      if (err?.code === 'ENOENT') continue;
+      throw err;
     }
     const p = checkMigration(e.name, sql);
     if (p) problems.push(p);

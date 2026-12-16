@@ -49,6 +49,19 @@ test('checkDir reports only the offending new migration', async () => {
   }
 });
 
+test('a folder without migration.sql is skipped, any other read error is thrown', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'mig-'));
+  try {
+    await mkdir(join(dir, '20270101000000_empty'));
+    assert.deepEqual(await checkDir(dir), []);
+    // migration.sql that is a directory: readFile fails with EISDIR, which must not be swallowed.
+    await mkdir(join(dir, '20270102000000_broken', 'migration.sql'), { recursive: true });
+    await assert.rejects(checkDir(dir), (e) => e.code === 'EISDIR');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('the repository migrations all pass', async () => {
   assert.deepEqual(await checkDir('apps/api/prisma/migrations'), []);
 });
