@@ -55,6 +55,7 @@ Spec targets: movement save under 500ms p95 online; item card for 10k movements 
   - Evidence: `valuation.service.ts` (locks in sorted order), `entitlements.service.ts`, `projects.service.ts`. No `lock_timeout` on purpose (D-101).
 - [ ] Deadlock and serialization failures retried with backoff
   - **Deferred (M13 close-out).** Only the payment webhook retries (`isDeadlock`). A generic retry would repeat side effects outside the transaction (email, after-commit files).
+  - M17 status (M17-n, D-157, `257790c`): the first sentence is out of date. `runInTenant(..., { retryOnDeadlock: 1 })` (`apps/api/src/prisma/prisma.service.ts`) re-runs a deadlocked transaction once, whole, on the payment webhook, `POST /billing/invoices/:id/pay`, the platform manual payment and setup fee, and `PATCH /users/:id`, whose outside effects all happen after the commit. Test: `test/deadlock-retry.e2e-spec.ts`. One immediate retry, no backoff; the routes whose company lock is taken in the interceptor's transaction are not retried (ruling, M18), so the line stays open.
 
 ## Background jobs
 - [ ] Long work (exports, PDF generation, imports, replays, subscription clock) bounded by timeouts and safe to retry; move to a queue (pg-boss on Postgres, or BullMQ once Redis exists) when a second API instance or heavier load arrives

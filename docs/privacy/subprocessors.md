@@ -53,6 +53,8 @@ There is no analytics provider: the app loads no third-party script (`script-src
 - **Owner action (D-147, answer 5):** keep customer data out of the personal WhatsApp, or move support to the WhatsApp
   Business Platform. Never send a data export over WhatsApp.
 - **Owner action (D-147):** incorporate, then register with the ODPC voluntarily.
-- **Planned (M17, D-147):** a transfer impact assessment per provider, and each provider's DPA checked against the
-  ODPC's Kenyan Standard Clauses; Railway is counted as a United States transfer.
+- **Written (M17, D-147):** a transfer impact assessment per provider, `transfer-impact-assessments.md`, Railway
+  counted as a United States transfer. Each provider's comparison with the ODPC's Kenyan Standard Clauses is
+  **[counsel]**. Still to record here: Cloudflare's and Sentry's data processing terms and transfer mechanisms, with
+  the date (**[owner]**).
 - Check each provider's data processing terms and keep a copy with the date (**[counsel]** says which are needed).

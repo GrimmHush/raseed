@@ -35,6 +35,15 @@ strike its section in the next close-out.
 10. **`EMAIL_PROVIDER=resend` stays set** on `api`, with `RESEND_API_KEY`. If it is unset, no price notice or receipt
     is ever sent (`docs/DEPLOY-RAILWAY.md`).
 
+**The M15 backfill's month approximation (audit 11c, M17 Task 18).** `20261215100000_m15_plan_prices` backfills
+`subscriptions."periodStartsAt"` as `periodEndsAt` minus one interval, and `20261215110000_m15_previous_period_start`
+and `20261215120000_m15_earlier_period_starts` follow the same rule. The date only picks a price row, so it is wrong
+only if `plan_prices` holds a non-baseline row dated between the real and the approximate period start. Before a
+release that carries M15 there is nothing to run: production is on M13, `plan_prices` does not exist yet, the same
+migration creates it with one baseline row per plan (in effect since the epoch), and `billing:set-price` ships in the
+same image. So every backfilled date picks the baseline by construction. Item 19 confirms it after the deploy. Do not
+run `billing:set-price` between a partial deploy and that check.
+
 ### M16 prerequisites (`docs/DEPLOY-RAILWAY.md`, D-138, D-140)
 11. **`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api`** (`docs/DEPLOY-RAILWAY.md` §3, "Draining window"). Without
     it the graceful shutdown does nothing in production.
@@ -86,7 +95,10 @@ strike its section in the next close-out.
     and the Paystack webhook monitor are up; the `synthetic` and `backup` heartbeats are up.
     - The synthetic tenant's trial lapses about 2026-12-18; check its heartbeat after that date (checklist 16).
 19. **Prices.** `railway ssh --service api -- node dist/scripts/set-plan-price.js list` shows the baseline prices
-    (`docs/runbooks/plan-prices.md`; `docs/M15-CLOSEOUT.md` item 9).
+    (`docs/runbooks/plan-prices.md`; `docs/M15-CLOSEOUT.md` item 9), and **only** the baseline rows: one per plan, in
+    effect since the epoch. That is the check that the M15 backfill's month approximation was harmless (the note under
+    "M15 prerequisites"; audit 11c). Any other row is a finding: stop and compare each company's `periodStartsAt`
+    with its real period start before setting new prices.
 20. **Time zone.** Production `SHOW TimeZone` through psql. It is not blocking since `db:release` pins UTC
     (`docs/M15-CLOSEOUT.md` item 10).
 21. **Jobs.** After the next cron run (or a manual job call), the `RECONCILE_HEARTBEAT_URL` heartbeat is green and the

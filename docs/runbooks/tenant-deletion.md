@@ -17,7 +17,7 @@ runs:
 
 | Rule (as the CLI prints it) | Eligible from |
 |---|---|
-| `cancelled` | 12 months after the later of `cancelledAt` and the end of the period it paid for (cancelling takes effect at once, and a prepaid period runs on) |
+| `cancelled` | 12 months after the later of `cancelledAt` and the end of the period it paid for (since M17 an ACTIVE company's cancel runs to the end of its paid period, `cancelsAt`, so that end is the later date; a trial, grace or read-only cancel takes effect at once, D-148) |
 | `formerly-paying-read-only` | 90 days + 12 months after the read-only start: the end of the last paid period plus the 5 grace days |
 | `never-paid-trial` | 6 months after the trial ended (`trialEndsAt`) |
 
@@ -32,6 +32,11 @@ also refuses:
 - any `--execute` without `--billing-saved` (you ran `billing-export` and kept the file, step 3).
 
 No signup-email tombstone is kept (M16-d): once deleted, the same mailbox can start a new trial.
+
+Paying again reactivates a company at any time before it is deleted (D-150, audit 11a): any MANAGEMENT user checks out
+from READ_ONLY or CANCELLED on the Billing page, at the prices in effect when the new period starts (D-050, D-117).
+The company is ACTIVE again with all its data, and the clock above starts again from its next lapse. Tell a company
+that asks how to come back exactly that; there is nothing for the operator to do.
 
 ## How to run it
 

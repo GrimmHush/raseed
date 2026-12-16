@@ -5,10 +5,12 @@
 ## Import templates
 - [x] Templates for items, opening balances, historical movements, assets, plan lines
   - M15 evidence (audit-14, D-040, D-041): `IMPORT_TEMPLATES` in `packages/shared/src/imports/templates.ts` (ITEMS, OPENING_BALANCES, MOVEMENTS, ASSETS, PLAN_LINES), served by `GET /imports/templates/:kind.xlsx` (`writeTemplate`). Test: `src/imports/workbook/write-template.test.ts`.
-- [ ] Each template: bilingual headers, example row, "how to fill" sheet, data validation dropdowns for enums and units
+- [x] Each template: bilingual headers, example row, "how to fill" sheet, data validation dropdowns for enums and units
   - Bilingual headers, the example row and the "how to fill" sheet are built (audit-14, `src/imports/workbook/write-template.ts`). Deferred (M15 close-out): dropdowns; enums and units are typed by hand and checked by the reader.
-- [ ] Template version embedded; old template versions rejected with a clear message
+  - M17 evidence (audit 11j, D-158, `76cacc1`, `6b93ffd`): list validations on the enum columns (movement `type`, `returnReason`) and, for ITEMS, on `unit` (the tenant's active units) and `category` (its categories, en and ar), as warnings so a new value can still be typed; the lists are on a very hidden `_lists` sheet. Tests: `src/imports/workbook/write-template.test.ts` "M17 (audit 11j): data-validation lists".
+- [x] Template version embedded; old template versions rejected with a clear message
   - Deferred (M15 close-out, D-132): header matching (`matchHeader`, D-040) is the version check today. A file whose required columns changed is `IMPORT_TEMPLATE_MISMATCH { missing }`. No version number is written into the template.
+  - M17 evidence (audit 11k, D-158, `76cacc1`): a very hidden `_raseed` sheet carries `_raseed_template_version = 1` (`IMPORT_TEMPLATE_VERSION`); any other version is refused `IMPORT_TEMPLATE_MISMATCH { version, expected }` before the columns, and the upload form names the version. A file with no version cell (a pre-M17 template) is still accepted. Tests: `src/imports/workbook/read-workbook.test.ts` "M17 (audit 11k): the template version cell"; `src/imports/workbook/write-template.test.ts` "writes _raseed_template_version = 1 on a hidden sheet".
 
 ## Import processing [v1 for pilot]
 - [x] Upload size and row limits (checklist 10)
@@ -23,8 +25,9 @@
   - **Amended (D-040, C25, D-132): day first, with a warning; the user does not choose.** A Date-typed cell whose day is 12 or less gets `DATE_MAY_BE_SWAPPED` (both readings shown, `row-schema.ts` `swappedDateIssues`); an ambiguous text date is refused.
 - [x] Unknown item codes, duplicates, missing quantities, and resulting negative balances reported
   - M15 evidence (audit-14, D-042, D-043): `UNKNOWN_ITEM`, `DUPLICATE_IN_FILE`, `ALREADY_EXISTS`, `REQUIRED`, the `NEGATIVE_BALANCE` warning from the replay, `ALREADY_IMPORTED`. Tests: `src/imports/pipeline/ledger-preview.test.ts`, `test/imports-ledger.e2e-spec.ts`.
-- [ ] Preview before commit, with counts of rows to create
+- [x] Preview before commit, with counts of rows to create
   - The preview shows row, error and warning counts (`ImportPreview.tsx`). Deferred (M15 close-out): what will be created (items, categories, movements) shows only after the commit.
+  - M17 evidence (audit 11k, D-158, `76cacc1`, `6b93ffd`): the job carries `planned { create, update, skip }` (`apps/api/src/imports/imports.service.ts` `plannedCounts`), and the preview shows them while the job is not committed; while the file has errors the counts are skip-all and hidden, since nothing can be confirmed. Tests: `apps/web/src/components/imports/ImportPreview.test.tsx` "M17 (audit 11k): shows the planned create, update and skip counts of a job ready to confirm", "shows no planned counts while the file has errors: nothing can be confirmed".
 - [x] Commit in one transaction (all or nothing)
   - M15 evidence (audit-14, D-039, D-043): `ImportsService.commit` runs in the request transaction (job `FOR UPDATE`, advisory lock, `lockLedgers`, re-validation, write); any throw rolls back.
 - [x] Import report saved and downloadable
@@ -41,6 +44,7 @@
   - M15 evidence (audit-14, D-056): `data-quality-report.xlsx`, nine sheets (`apps/api/scripts/pilot/report.ts`).
 - [ ] Post-migration reconciliation: totals per project match the source workbooks (or differences explained)
   - Deferred (M15 close-out, audit-14 T-14c): a `pilot:reconcile` script comparing per-project totals with the source files.
+  - M17 status (audit 11l, D-158, `656525c`, `b583196`): `pnpm --filter @raseed/api pilot:reconcile` (`apps/api/scripts/pilot/reconcile.ts`) values the original workbook through the loader's own pipeline, replayed per project and item ledger, and compares quantity and value per item code with the loaded `item_balances`, exactly. Tests: `apps/api/scripts/pilot/reconcile.test.ts`. Not run yet against the real workbooks (it needs the operator's `out/pilot-original/`, D-135), so the line stays open.
 
 ## Exports
 - [x] Every report exportable to PDF and Excel (blocked in READ_ONLY)
@@ -77,16 +81,19 @@
   - M15 evidence (`5d11ba8`, D-131): `test/reports.e2e-spec.ts` "stock on hand, valuation, movers and consumption equal the item card for two items in two projects, one with a transfer and a void" (the consolidated view included).
 - [x] Reports respect role scope (storekeeper only sees own project)
   - M15 evidence (audit-14, D-031, D-038): `REPORT_ROLES` and `ProjectAccessService.resolveReadScope`. Test: `test/reports.e2e-spec.ts` "refuses the consolidated view and other projects to scoped roles, and the financial reports to a storekeeper".
-- [ ] Large reports paginated in UI and computed with SQL aggregates
+- [x] Large reports paginated in UI and computed with SQL aggregates
   - The heavy reports use SQL (raw stock lines, `GROUP BY` consumption), and `transfers()` and `returns()` count before reading (D-130). Deferred (M15 close-out): windowing the web report table, and timing a 5,000-row PDF against the 20 s budget.
+  - M17 evidence (audit 11m, 11n, M17-o, D-158, `27fc036`): **Amended: windowed, not paginated.** A report over 200 rows renders only the rows in view (`apps/web/src/components/useWindowedRows.ts`, our own code, no dependency); the item cells link to the item card (audit 11e). Tests: `apps/web/src/routes/Reports.test.tsx` "with 5,000 rows fewer than 100 are in the DOM, and scrolling renders later rows", "an item cell is a link to the item card, a subtotal row has none". The 5,000-row PDF: `apps/api/test/perf/report-pdf.e2e-spec.ts` "renders a 5,000-row stock-on-hand PDF inside the 20 s budget", 2,375 ms on the local stack (CI has no perf job).
 - [x] Report filters reflected in the URL so a report can be shared within the company
   - M15 evidence (audit-14): `apps/web/src/routes/Reports.tsx` `useSearchParams` (`?report=&projectId=&from=&to=`); a scoped role's `projectId` is never read from the address.
 
 ## Verify before done
 - [ ] Pilot workbooks imported through the templates into staging; import report and reconciliation attached
   - Imported in M7 (D-056; `test/imports-pilot.e2e-spec.ts`). Deferred (M15 close-out): the reconciliation, with the `pilot:reconcile` script above.
+  - M17 status: the script exists (above); its run against the real workbooks is owed (operator, close-out).
 - [ ] Import with deliberately broken rows; screenshot of row-level errors in Arabic and English
   - Deferred (M15 close-out): the en and ar captures of an import preview with errors.
+  - M17 status: deferred again to M18 (ruling M17-c): the captures come from a CI Playwright artifact run.
 - [x] Every report exported to PDF and Excel in both languages; attached
   - M15 evidence (M13 Task 10, `5d11ba8`): `pnpm --filter @raseed/api reports:samples` writes every report in PDF and Excel in en and ar under `out/reports-samples/` (`test/report-samples.e2e-spec.ts`); attached in the M13 and M15 close-outs. **[owner]**: a native Arabic speaker's read of the Arabic files.
 - [x] Spot check: three report numbers traced to item card values
