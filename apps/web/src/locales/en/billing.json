@@ -1,6 +1,6 @@
 {
   "vatNote": "Prices exclude VAT. Raseed Stock is not registered for VAT.",
-  "refundRule": "Payments are not refunded for unused time. The setup fee is not refundable once setup is done.",
+  "refundRule": "Payments are not refunded for unused time, except in a dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done.",
   "readOnly": {
     "reason": "Your subscription is read-only, so changes are turned off.",
     "download": "Your subscription is read-only, so downloads are turned off."

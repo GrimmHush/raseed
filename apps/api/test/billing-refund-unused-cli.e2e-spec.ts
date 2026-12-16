@@ -1,0 +1,212 @@
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import request from 'supertest';
+import { addCalendarMonths, DAY_MS } from '@raseed/shared';
+import { AuditService } from '../src/audit/audit.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { refundUnused } from '../scripts/billing-refund-unused';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { snapshotTenant } from './helpers/tenancy-fixtures';
+
+/**
+ * M17b (O1, R2 to R4): `billing:refund-unused`. The CLI is spawned as the operator runs it (tsx, the test database's
+ * URLs), so it reads the wall clock: every period is placed relative to the real now. A start 40 days back has always
+ * begun two calendar months (31 < 40 < 59). `ctx.owner` (the superuser) only arranges and checks, outside RLS.
+ */
+describe('billing:refund-unused (M17b)', () => {
+  let ctx: TestApp;
+  const apiRoot = join(__dirname, '..');
+  const runCli = (args: string[]) =>
+    spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/billing-refund-unused.ts', ...args], { cwd: apiRoot, env: process.env, encoding: 'utf8', timeout: 120_000 });
+  const PASSWORD = 'correct horse battery';
+  let companyId: string;
+  let token: string;
+  let nextNumber = 900;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+  });
+  afterAll(async () => {
+    await ctx.close();
+  });
+  beforeEach(async () => {
+    await resetDb(ctx);
+    const email = 'founder@refund.test';
+    const http = () => request(ctx.app.getHttpServer());
+    const signup = await http().post('/auth/signup').send({ companyName: 'Refund Co', name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
+    companyId = signup.body.company.id;
+    token = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-refund' }).expect(200)).body.accessToken;
+  });
+
+  const sub = () => ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
+  const refundRows = () => ctx.owner.auditLog.findMany({ where: { companyId, action: 'SUBSCRIPTION_REFUND_RECORDED' }, orderBy: { at: 'asc' } });
+  const cli = (reason: string, execute = false) => runCli(['--company', companyId, '--reason', reason, ...(execute ? ['--execute'] : [])]);
+  const ok = (run: ReturnType<typeof runCli>) => expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+
+  /** A paid period as a payment leaves it: a PAID SUBSCRIPTION invoice and the SUBSCRIPTION_RENEWED row naming it. */
+  async function paidPeriod(start: Date, interval: 'MONTHLY' | 'ANNUAL', amountKes: number): Promise<{ start: Date; end: Date; invoiceId: string }> {
+    const end = addCalendarMonths(start, interval === 'ANNUAL' ? 12 : 1);
+    const s = await sub();
+    const invoice = await ctx.owner.invoice.create({
+      data: { companyId, number: nextNumber++, kind: 'SUBSCRIPTION', status: 'PAID', amountKes, paidAt: start, effect: { planId: 'BASIC', interval }, description: 'test period' },
+    });
+    await ctx.owner.auditLog.create({
+      data: {
+        companyId,
+        action: 'SUBSCRIPTION_RENEWED',
+        entity: 'Subscription',
+        entityId: s.id,
+        // A past period: written when it started. A prepaid one: now, by the database's clock as AuditService writes it
+        // (a JS timestamp could fall before a refund row the database stamped a moment earlier).
+        ...(start.getTime() <= Date.now() ? { at: start } : {}),
+        after: { status: 'ACTIVE', planId: 'BASIC', interval, periodStartsAt: start.toISOString(), periodEndsAt: end.toISOString(), invoiceId: invoice.id },
+      },
+    });
+    return { start, end, invoiceId: invoice.id };
+  }
+  /** The subscription row after these periods were paid, in order. */
+  const activeOn = (periods: { start: Date; end: Date }[], interval: 'MONTHLY' | 'ANNUAL') =>
+    ctx.owner.subscription.update({
+      where: { companyId },
+      data: {
+        status: 'ACTIVE',
+        planId: 'BASIC',
+        interval,
+        trialEndsAt: null,
+        periodStartsAt: periods[periods.length - 1]!.start,
+        earlierPeriodStarts: periods.slice(0, -1).map((p) => p.start),
+        periodEndsAt: periods[periods.length - 1]!.end,
+      },
+    });
+  const fortyDaysAgo = () => new Date(Date.now() - 40 * DAY_MS);
+
+  it('a dry run prints the unused months and KES and changes nothing', async () => {
+    const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+    await activeOn([p], 'ANNUAL');
+    const before = await snapshotTenant(ctx, companyId);
+    const run = cli('TERMS_OBJECTION');
+    ok(run);
+    expect(run.stdout).toContain('10 of 12 months unused');
+    expect(run.stdout).toContain('KES 100000');
+    expect(run.stdout).toContain('DRY RUN');
+    expect(await snapshotTenant(ctx, companyId)).toEqual(before);
+  });
+
+  it('TERMS_OBJECTION is refused for a MONTHLY plan (O1); nothing changes', async () => {
+    const p = await paidPeriod(new Date(Date.now() - 10 * DAY_MS), 'MONTHLY', 10_000);
+    await activeOn([p], 'MONTHLY');
+    const before = await snapshotTenant(ctx, companyId);
+    const run = cli('TERMS_OBJECTION', true);
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 1, stderr: expect.stringContaining('MONTHLY') });
+    expect(await snapshotTenant(ctx, companyId)).toEqual(before);
+    // Control: the same company with an ANNUAL plan passes the reason check.
+    await ctx.owner.subscription.update({ where: { companyId }, data: { interval: 'ANNUAL' } });
+    expect(cli('TERMS_OBJECTION').stderr).not.toContain('MONTHLY');
+  });
+
+  it('--execute ends the paid time at the end of the last started month, writes the audit row, voids open invoices, and an undo cannot bring the time back', async () => {
+    const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+    await activeOn([p], 'ANNUAL');
+    const open = await ctx.owner.invoice.create({ data: { companyId, number: nextNumber++, kind: 'EXTRA_SEAT', status: 'OPEN', amountKes: 500, effect: {}, description: 'seat' } });
+    const cutoff = addCalendarMonths(p.start, 2);
+    const run = cli('TERMS_OBJECTION', true);
+    ok(run);
+    expect(run.stdout).toContain('KES 100000');
+    const s = await sub();
+    expect(s).toMatchObject({ status: 'ACTIVE', periodEndsAt: cutoff, cancelsAt: cutoff, periodStartsAt: p.start, earlierPeriodStarts: [] });
+    expect(s.cancelledAt).not.toBeNull();
+    const [row, ...more] = await refundRows();
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({
+      actorId: null,
+      entity: 'Subscription',
+      entityId: s.id,
+      before: { periodEndsAt: p.end.toISOString(), cancelsAt: null },
+      after: {
+        reason: 'TERMS_OBJECTION',
+        via: 'cli',
+        cutoff: cutoff.toISOString(),
+        periodEndsAt: cutoff.toISOString(),
+        cancelsAt: cutoff.toISOString(),
+        unusedMonths: 10,
+        refundKes: 100_000,
+        periods: [{ invoiceId: p.invoiceId, periodStartsAt: p.start.toISOString(), periodEndsAt: p.end.toISOString(), monthsInPeriod: 12, unusedMonths: 10, refundKes: 100_000 }],
+      },
+    });
+    expect(await ctx.owner.invoice.findUniqueOrThrow({ where: { id: open.id } })).toMatchObject({ status: 'VOID' });
+    expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'INVOICE_VOIDED', entityId: open.id, after: { path: ['reason'], equals: 'REFUNDED' } } })).toBe(1);
+
+    // The manager undoes the cancel: access still ends at the cutoff, the refunded months stay gone.
+    await request(ctx.app.getHttpServer()).post('/billing/cancel/undo').set('Authorization', `Bearer ${token}`).expect(200);
+    expect(await sub()).toMatchObject({ periodEndsAt: cutoff, cancelsAt: null });
+  });
+
+  it('a prepaid period that has not started is refunded in full; the month in progress is used', async () => {
+    const month = await paidPeriod(new Date(Date.now() - 10 * DAY_MS), 'MONTHLY', 10_000);
+    const year = await paidPeriod(month.end, 'ANNUAL', 120_000);
+    await activeOn([month, year], 'ANNUAL');
+    const run = cli('FORGOT_TO_CANCEL', true);
+    ok(run);
+    expect(run.stdout).toContain('12 of 12 months unused');
+    expect(run.stdout).toContain('KES 120000');
+    expect(await sub()).toMatchObject({ periodStartsAt: month.start, earlierPeriodStarts: [], periodEndsAt: month.end, cancelsAt: month.end });
+    expect((await refundRows())[0]!.after).toMatchObject({
+      reason: 'FORGOT_TO_CANCEL',
+      unusedMonths: 12,
+      refundKes: 120_000,
+      periods: [{ invoiceId: year.invoiceId, monthsInPeriod: 12, unusedMonths: 12, refundKes: 120_000 }],
+    });
+  });
+
+  it('a second --execute is refused: nothing is unused', async () => {
+    const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+    await activeOn([p], 'ANNUAL');
+    ok(cli('TERMS_OBJECTION', true));
+    const before = await snapshotTenant(ctx, companyId);
+    const run = cli('TERMS_OBJECTION', true);
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 1, stderr: expect.stringContaining('nothing unused') });
+    expect(await snapshotTenant(ctx, companyId)).toEqual(before);
+    expect(await refundRows()).toHaveLength(1);
+  });
+
+  describe('in-process (the same function the CLI runs)', () => {
+    const run = (reason: 'TERMS_OBJECTION' | 'FORGOT_TO_CANCEL', execute: boolean, now = new Date()) => {
+      const prisma = ctx.app.get(PrismaService);
+      return refundUnused({ company: companyId, reason, execute }, { prisma, audit: new AuditService(prisma) }, now);
+    };
+
+    it('after a refund, an undo and a renewal, only the new period counts: the refunded year is never paid twice', async () => {
+      const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+      await activeOn([p], 'ANNUAL');
+      const first = await run('TERMS_OBJECTION', true);
+      expect(first.refundKes).toBe(100_000);
+      // Undo, then an early renewal for the next year from the cutoff (as applyPayment writes it).
+      const cutoff = first.cutoff;
+      await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt: null, cancelledAt: null } });
+      const next = await paidPeriod(cutoff, 'ANNUAL', 120_000);
+      await ctx.owner.subscription.update({ where: { companyId }, data: { periodStartsAt: next.start, earlierPeriodStarts: [p.start], periodEndsAt: next.end } });
+      const second = await run('TERMS_OBJECTION', false);
+      expect(second.periods.map((x) => x.invoiceId)).toEqual([next.invoiceId]);
+      expect(second.refundKes).toBe(120_000);
+      expect(second.cutoff).toEqual(cutoff);
+    });
+
+    it('no paid period in progress (a trial) is refused', async () => {
+      await expect(run('FORGOT_TO_CANCEL', false)).rejects.toThrow('no paid period in progress');
+    });
+
+    it('a period with no payment record (or records that do not reach the period end) is refused: handle by hand', async () => {
+      const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+      await activeOn([p], 'ANNUAL');
+      await ctx.owner.subscription.update({ where: { companyId }, data: { periodEndsAt: addCalendarMonths(p.end, 1) } });
+      await expect(run('TERMS_OBJECTION', false)).rejects.toThrow('by hand');
+    });
+
+    it('an invoice that is not a PAID SUBSCRIPTION invoice is refused', async () => {
+      const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+      await activeOn([p], 'ANNUAL');
+      await ctx.owner.invoice.update({ where: { id: p.invoiceId }, data: { status: 'VOID' } });
+      await expect(run('TERMS_OBJECTION', false)).rejects.toThrow('not a PAID SUBSCRIPTION invoice');
+    });
+  });
+});

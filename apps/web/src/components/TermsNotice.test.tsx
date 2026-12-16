@@ -155,7 +155,7 @@ describe('TermsNotice (M17 O2, M17-r)', () => {
     const form = await screen.findByTestId('terms-dialog');
     expect(form).toHaveAttribute('data-blocking', 'true');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(form).toHaveTextContent('If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.');
+    expect(form).toHaveTextContent('If you do not accept, you can cancel. On a monthly plan your subscription ends at the end of the month you have paid for, with no refund. On an annual plan we refund the whole months you have not started; contact support.');
     expect(screen.getByRole('link', { name: 'Go to billing' })).toHaveAttribute('href', '/settings/billing');
     expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
     // Escape cannot dismiss it.
