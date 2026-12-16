@@ -516,3 +516,44 @@ describe('M16 L26 (M16-i): a failed email send logs the error class only', () =>
     expect(await callOf(() => 'bad address jane@example.co.ke')).not.toContain('@');
   });
 });
+
+describe('M17 final review M2: an email change sends the old-address notice first, each send on its own', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const db = {
+    emailVerificationToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), create: jest.fn().mockResolvedValue({}) },
+    company: { findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Acme Ltd' }) },
+  };
+  const target = { id: 'u-1', companyId: 'c-1', locale: 'en', active: true, email: 'new@example.co.ke', oldEmail: 'old@example.co.ke' };
+
+  const prepared = async () => {
+    const sent: string[] = [];
+    const provider = { send: jest.fn((msg: { to: string }) => (sent.push(msg.to), Promise.resolve())) };
+    const email = { provider: () => provider } as unknown as EmailRegistry;
+    const service = new AuthService({} as PrismaService, {} as PasswordService, {} as TokenService, {} as AuditService, new Clock(), email, noLock, noBreach, {} as PgThrottlerStorage, legalOff);
+    return { service, sent };
+  };
+
+  it('a throw building the new-address link still sends the anti-takeover notice, and logs no address', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, sent } = await prepared();
+    jest.spyOn(service as unknown as { verifyLink: (t: string) => string }, 'verifyLink').mockImplementation(() => {
+      throw new TypeError('bad url for new@example.co.ke');
+    });
+    const send = await service.prepareEmailChangeMail(db as never, target);
+    expect(() => send!({ requestId: 'req-1' })).not.toThrow();
+    expect(sent).toEqual(['old@example.co.ke']);
+    expect(error).toHaveBeenCalledTimes(1);
+    const logged = error.mock.calls[0]!.map(String).join(' ');
+    expect(logged).not.toContain('@');
+    expect(logged).toContain('TypeError');
+  });
+
+  it('control: both sends, the old-address notice first', async () => {
+    const { service, sent } = await prepared();
+    jest.spyOn(service as unknown as { verifyLink: (t: string) => string }, 'verifyLink').mockReturnValue('https://x.test/verify-email?token=t');
+    const send = await service.prepareEmailChangeMail(db as never, target);
+    send!({ requestId: 'req-1' });
+    expect(sent).toEqual(['old@example.co.ke', 'new@example.co.ke']);
+  });
+});
