@@ -87,7 +87,15 @@ describe('legal:publish (M17c C3)', () => {
     await expect(publish(args(day(0), day(29), ['--material', '--execute']))).rejects.toThrow(/at least 30 days after it is published/);
     expect(await ctx.owner.termsVersion.count()).toBe(0);
     await publish(args(day(0), day(31), ['--material', '--execute']));
-    expect(await ctx.owner.termsVersion.findFirst()).toMatchObject({ isMaterial: true });
+    // The stored instant is the one the CLI parsed (00:00 Africa/Nairobi), through the raw insert's cast.
+    expect(await ctx.owner.termsVersion.findFirst()).toMatchObject({ isMaterial: true, effectiveAt: parseEffectiveAt(day(31), new Date()) });
+  });
+
+  it('stores an instant with a zone exactly', async () => {
+    const instant = `${day(40)}T09:30:00+03:00`;
+    await publish(args(day(0), instant, ['--material', '--execute']));
+    const row = await ctx.owner.termsVersion.findFirst();
+    expect(row!.effectiveAt.toISOString()).toBe(new Date(Date.parse(instant)).toISOString());
   });
 
   it('versions only increase, and a new one never takes effect before the latest', async () => {
