@@ -952,6 +952,17 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect(res.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'RENEWAL_PENDING' } });
     });
 
+    it('M17-j: a trial paid before it ends is a conversion, not a pending renewal: upgrade, seat and project still price', async () => {
+      const project = await makeProject('Site A');
+      const inv = await checkout('BASIC');
+      expect(await pay(inv.id, inv.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+      expect(await sub()).toMatchObject({ status: 'ACTIVE', periodStartsAt: trialEndsAt, earlierPeriodStarts: [] });
+      expect(ctx.clock.now().getTime()).toBeLessThan(trialEndsAt.getTime());
+      await auth(http().get('/billing/quote?kind=UPGRADE&planId=PROFESSIONAL')).expect(200);
+      await auth(http().get(`/billing/quote?kind=EXTRA_SEAT&projectId=${project.id}&qty=1`)).expect(200);
+      await auth(http().get('/billing/quote?kind=EXTRA_PROJECT&qty=1')).expect(200);
+    });
+
     it('M17-j: CANCEL_SCHEDULED is checked before RENEWAL_PENDING', async () => {
       await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 15 * DAY_MS));
       const renewal = await checkout('BASIC');
@@ -1226,6 +1237,9 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const p = await makeProject('Site A');
       const rise = await addPrice('BASIC', new Date(T0.getTime() + 5 * DAY_MS), 10_000, 3_000);
       await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+      // A second rise, after the new period starts: today's seat price then differs from the running period's 3,000.
+      const rise2 = await addPrice('BASIC', new Date(end.getTime() + 5 * DAY_MS), 10_000, 4_000);
+      await sendNotice(rise2.id, new Date(T0.getTime() - 40 * DAY_MS));
       const renewal = await checkout('BASIC');
       expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'APPLIED' });
       const newEnd = addInterval(end, 'MONTHLY');
@@ -1233,14 +1247,14 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       ctx.clock.set(new Date(T0.getTime() + 6 * DAY_MS));
       const early = await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(409);
       expect(early.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'RENEWAL_PENDING' } });
-      // From the new period's start it is the running period: its seat price (3,000) x 15 days left / 30 = 1,500.
+      // From the new period's start it is the running period: its seat price (3,000, not today's 4,000) x 15 days left / 30 = 1,500.
       ctx.clock.set(new Date(newEnd.getTime() - 15 * DAY_MS));
       const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
       expect(seat.amountKes).toBe(1_500);
       expect(await pay(seat.id, 1_500)).toMatchObject({ outcome: 'APPLIED' });
     });
 
-    it('two early renewals in a row: prorations follow the period actually in progress (fix round 2)', async () => {
+    it('two early renewals in a row: a seat is refused while one is pending; with one paid, prorations follow the period in progress (fix round 2, M17-j)', async () => {
       // S0..E1 is running. Seat prices: 2,000 now; 3,000 from T0+15d (so for E1..E2); 4,000 from T0+40d (for E2..).
       const S0 = new Date(T0.getTime() - 10 * DAY_MS);
       const E1 = new Date(T0.getTime() + 20 * DAY_MS);
@@ -1265,8 +1279,9 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect(await seatQuote()).toBe(prorated(2_000, E1));
       await payRenewal();
       await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(409);
-      // Between E1 and E2, with the second renewal not yet paid (today's price is already 4,000): the E1 period's 3,000.
-      ctx.clock.set(new Date(T0.getTime() + 25 * DAY_MS));
+      // Between E1 and E2, with the second renewal not yet paid. Today's price is already 4,000 (from T0+40d), but the
+      // E1 period is in progress: its 3,000 (this step discriminates in-progress-start pricing from today's).
+      ctx.clock.set(new Date(T0.getTime() + 45 * DAY_MS));
       expect(await seatQuote()).toBe(prorated(3_000, E2));
       await payRenewal();
       const pending = await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(409);
