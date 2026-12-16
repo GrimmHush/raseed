@@ -46,7 +46,8 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   email and an in-app banner from the notice date; a manager accepts with an authority tick and their typed capacity
   ("Director"), recorded on their account and in the audit log. For a material change, after the effective date (for
   an annual plan, its next renewal on or after that date) managers see a blocking accept-or-cancel dialog (not while a cancellation
-  is scheduled); other users keep working. A minor change asks nothing. The owner marks each version material or not.
+  is scheduled); other users keep working. A minor change needs no action: managers see the same notice and may accept it, and continued use after the
+  effective date counts as acceptance. The owner marks each version material or not.
 - Changes to the terms (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): material changes need
   at least 30 days' notice by email and in the app, with click-through acceptance by an account admin, who confirms
   authority to accept for the company; Raseed records who accepted and in what capacity. A customer that objects can

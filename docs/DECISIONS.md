@@ -64,9 +64,11 @@ transaction's body has no effect outside it before it commits.
 - **Opted in** (each checked: mail, provider calls and the platform trail happen after `runInTenant` returns): the
   payment webhook (its hand-made retry removed), `POST /billing/invoices/:id/pay`,
   `POST /platform/companies/:id/payments`, `POST /platform/companies/:id/setup-fee` and `PATCH /users/:id`.
-- **Not retried, by ruling:** the routes whose company lock is taken inside the transaction the
-  `TenantTransactionInterceptor` holds (project create and archive, extra seats, company update, custom-field create,
-  terms acceptance, checkout, plan change, cancel, user create). A retry there re-runs the handler, which is unsafe
+- **Not retried, by ruling:** every route whose company lock is taken inside the transaction the
+  `TenantTransactionInterceptor` holds, for example: project create and archive; user create and reactivation (the
+  seat checks in `EntitlementsService`); company update; custom-field create; terms acceptance; and every
+  `BillingService.locked()` caller (checkout, upgrade, plan change, extra seats, extra projects bought or set, cancel,
+  undo, the export request). A retry there re-runs the handler, which is unsafe
   without idempotency work. They still answer 500 on a deadlock; carried to M18.
 - **Proof:** `apps/api/test/deadlock-retry.e2e-spec.ts` forces a real deadlock per opted-in route and shows each
   answer, with each opt-in removed, turn into a 500.
