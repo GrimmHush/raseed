@@ -57,6 +57,12 @@ notifies the ODPC itself of a breach (`docs/runbooks/data-breach.md`). Retention
 - **When signing in:** the time, the IP address, a coarse device label ("Browser · OS") and a device id (D-109).
 - **Two-step sign-in, if turned on:** an encrypted authenticator secret and hashed recovery codes (D-110).
 - **When using the app:** what the customer's users record, and an audit trail of who did what (D-009, D-109).
+- **When you accept the Terms** (at signup, or by continuing to use the service after a change takes effect): the
+  version, the time and the IP address (`terms_acceptances`; M17c, D-161). Kept as the record of acceptance; the IP is
+  cleared if the user is de-identified.
+- **Terms change notices:** for each email telling a manager of a new Terms version, the version, the language, the
+  send result and the delivery status the email provider reports (`terms_email_sends`; the address is not stored
+  there); and when a manager saw or dismissed the in-app notice (`terms_banner_states`).
 - **Billing:** invoices and payments. The payer's email and, for M-Pesa, the phone number are sent to Paystack and not
   stored by Raseed (`apps/api/src/billing/providers/paystack.provider.ts`).
 - **Logs and error reports:** request logs (route, status, time, the browser's user-agent, company and user ids;
