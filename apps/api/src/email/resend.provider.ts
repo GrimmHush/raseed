@@ -1,4 +1,4 @@
-import { EmailSendError, type EmailMessage, type EmailProvider } from './email-provider';
+import { EmailSendError, type EmailMessage, type EmailProvider, type EmailSent } from './email-provider';
 
 /*
  * M8 Task 11: Resend's send-email endpoint, `POST https://api.resend.com/emails` with
@@ -30,10 +30,11 @@ export class ResendEmailProvider implements EmailProvider {
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
-  async send(msg: EmailMessage): Promise<void> {
+  async send(msg: EmailMessage): Promise<EmailSent> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let res: Response;
+    let body: string | undefined;
     try {
       res = await this.fetchFn(ENDPOINT, {
         method: 'POST',
@@ -46,8 +47,9 @@ export class ResendEmailProvider implements EmailProvider {
         body: JSON.stringify({ from: this.from, to: msg.to, subject: msg.subject, html: msg.html, text: msg.text }),
         signal: controller.signal,
       });
-      // Drain the body so the connection is released; its content is not needed (and not logged).
-      await res.text().catch(() => undefined);
+      // Drain the body so the connection is released. On a 2xx it is `{ "id": "<uuid>" }` (M17c C4: the message id the
+      // delivery webhook names); nothing else in it is read, and it is never logged.
+      body = await res.text().catch(() => undefined);
     } catch (error) {
       const reason = controller.signal.aborted ? `timeout after ${this.timeoutMs} ms` : `transport ${error instanceof Error ? error.name : 'error'}`;
       throw new Error(`resend: send failed (${reason})`);
@@ -57,6 +59,19 @@ export class ResendEmailProvider implements EmailProvider {
     if (res.status < 200 || res.status >= 300) {
       throw new EmailSendError(`resend: send refused (http ${res.status})`, res.status, retryAfterMs(res.headers.get('retry-after')));
     }
+    return { id: messageId(body) };
+  }
+}
+
+/** The `id` of an accepted send's JSON body, or null when it is missing, not a string, or over 100 characters (the column). */
+function messageId(body: string | undefined): string | null {
+  if (body === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const id = parsed !== null && typeof parsed === 'object' ? (parsed as { id?: unknown }).id : undefined;
+    return typeof id === 'string' && id.length > 0 && id.length <= 100 ? id : null;
+  } catch {
+    return null;
   }
 }
 

@@ -34,6 +34,15 @@ describe('ResendEmailProvider (M8 Task 11)', () => {
     });
   });
 
+  it('answers the message id Resend returns (M17c C4), and null for a 2xx body without one', async () => {
+    const ok = (body: unknown) => new ResendEmailProvider('re_key_123', 'no-reply@raseed.example', { fetch: jest.fn().mockResolvedValue(answer(200, body)) });
+    await expect(ok({ id: '49a3999c-0ce1-4ea6-ab68-afcd6dc2e794' }).send(msg)).resolves.toEqual({ id: '49a3999c-0ce1-4ea6-ab68-afcd6dc2e794' });
+    await expect(ok({}).send(msg)).resolves.toEqual({ id: null });
+    await expect(ok({ id: 'x'.repeat(101) }).send(msg)).resolves.toEqual({ id: null });
+    const notJson = new ResendEmailProvider('re_key_123', 'no-reply@raseed.example', { fetch: jest.fn().mockResolvedValue(new Response('ok', { status: 200 })) });
+    await expect(notJson.send(msg)).resolves.toEqual({ id: null });
+  });
+
   it('sends Idempotency-Key when the message carries one, and no such header otherwise (re-review N3)', async () => {
     const fetch = jest.fn<ReturnType<ResendFetch>, Parameters<ResendFetch>>().mockResolvedValue(answer(200));
     const provider = new ResendEmailProvider('re_key_123', 'no-reply@raseed.example', { fetch });

@@ -1,4 +1,5 @@
-import type { EmailMessage, EmailProvider } from './email-provider';
+import { randomUUID } from 'node:crypto';
+import type { EmailMessage, EmailProvider, EmailSent } from './email-provider';
 
 /**
  * M8 Task 11: `EMAIL_PROVIDER=fake`, for development and tests; refused at boot unless NODE_ENV is
@@ -10,9 +11,13 @@ import type { EmailMessage, EmailProvider } from './email-provider';
  */
 export class FakeEmailProvider implements EmailProvider {
   readonly sent: EmailMessage[] = [];
+  /** M17c (C4): the message id each send answered, by recipient address (the latest per address). */
+  readonly ids = new Map<string, string>();
 
-  send(msg: EmailMessage): Promise<void> {
+  send(msg: EmailMessage): Promise<EmailSent> {
     this.sent.push({ ...msg });
-    return Promise.resolve();
+    const id = `fake_${randomUUID()}`;
+    this.ids.set(msg.to, id);
+    return Promise.resolve({ id });
   }
 }
