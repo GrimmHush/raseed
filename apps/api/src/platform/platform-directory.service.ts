@@ -154,7 +154,7 @@ export interface DirectoryAuditRow {
  * or PlatformService inside runInTenant, as the app role in a system context. What it writes is
  * platform-global: payment_events, platform_admins and (insert-only) platform_audit_logs.
  *
- * prisma.unsafeCrossTenantPlatform has TWENTY-NINE call sites in this file, each marked
+ * prisma.unsafeCrossTenantPlatform has THIRTY call sites in this file, each marked
  * "cross-tenant call N of 30": findAttemptByRef (1), recordEvent (2), updateEventOutcome (3),
  * listCompanies (4), openInvoiceTotals (5), listEvents (6), findAdmin (7), createAdmin (8), findAdminSession (9),
  * recordPlatformAudit (10), listPlatformAudit (11), and the MFA state of M10 Task 7: findAdminMfa (12),
@@ -165,10 +165,12 @@ export interface DirectoryAuditRow {
  * recordUnappliedResolution (27), and the terms CLI of M17c (C3): latestTermsVersion (28), insertTermsVersion (29), and the Resend
  * webhook of M17c (C4): findTermsEmailSendCompany (30).
  * Adding one costs nothing but a reviewer's attention -- keep this count honest. A new method
- * that reads a tenant table must say why it cannot run inside runInTenant instead. (Only 4, 5, 23, 24 and 25
- * read tenant tables: 4, 5, 23 and 24 span every company, which no tenant context can do, and 25 finds which company a
- * payment id belongs to, which the resolve route is given without one. The console's
- * per-company detail reads through runInTenant, D-053.)
+ * that reads a tenant table must say why it cannot run inside runInTenant instead. (Only 1, 4, 5, 23, 24, 25 and 30
+ * read tenant tables: 4, 5, 23 and 24 span every company, which no tenant context can do; 1, 25 and 30 find which
+ * company a key belongs to, before any tenant context exists: 1 a payment reference (the Paystack webhook), 25 a payment
+ * id (the resolve route is given no company), 30 a Resend message id (the Resend webhook; the platform role may read
+ * only id, companyId and providerMessageId of terms_email_sends). The console's per-company detail reads through
+ * runInTenant, D-053.)
  */
 @Injectable()
 export class PlatformDirectoryService {

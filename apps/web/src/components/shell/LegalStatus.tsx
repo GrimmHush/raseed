@@ -7,11 +7,9 @@ interface LegalStatusValue {
   status: LegalStatus | null;
   /** Reads `GET /legal/status` again (after a cancel or an undo on Billing). */
   reload: () => Promise<void>;
-  /** Takes a fresh status a call answered. */
-  setStatus: (status: LegalStatus | null) => void;
 }
 
-const LegalStatusContext = createContext<LegalStatusValue>({ status: null, reload: async () => undefined, setStatus: () => undefined });
+const LegalStatusContext = createContext<LegalStatusValue>({ status: null, reload: async () => undefined });
 
 /**
  * M17 (O2): the company's terms status, read once per signed-in manager here in TenantApp, not in AppShell: the shell
@@ -53,9 +51,8 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, isManager, offline]);
 
-  const setStatus = useCallback((status: LegalStatus | null) => { if (userId) setHeld({ userId, status }); }, [userId]);
   const status = held && held.userId === userId && isManager && !offline ? held.status : null;
-  const value = useMemo(() => ({ status, reload, setStatus }), [status, reload, setStatus]);
+  const value = useMemo(() => ({ status, reload }), [status, reload]);
   return <LegalStatusContext.Provider value={value}>{children}</LegalStatusContext.Provider>;
 }
 

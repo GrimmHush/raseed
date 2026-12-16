@@ -20,7 +20,7 @@ const COLUMNS = {
  *
  * "Current" is the latest version published (`ORDER BY version DESC`: plain string order is version order,
  * `TERMS_VERSION_PATTERN`). Every reader uses that one rule: signup's checkbox and its check, `GET /legal/terms/current`,
- * the M17 status and notice flow. A test controls it by publishing a row, or by `jest.spyOn(provider, 'current')`.
+ * `GET /legal/status` and the terms-notice job. (Continued use reads the version in effect instead, `ContinuedUseService`.) A test controls it by publishing a row, or by `jest.spyOn(provider, 'current')`.
  */
 @Injectable()
 export class LegalVersionsProvider {
@@ -50,9 +50,9 @@ export class LegalVersionsProvider {
   }
 
   /**
-   * The latest version in the M16/M17 shape (`LegalVersions`), which the accept-or-cancel flow still reads until M17c
-   * Task 2 removes it: `terms` and `privacy` are the version (one version covers both documents), `termsNoticeFrom` is
-   * `publishedAt` and `termsEffectiveFrom` is `effectiveAt`.
+   * The latest version in the M16 shape (`LegalVersions`), for the readers that still take it: signup's clickwrap check
+   * (AuthService) and the `billing:refund-unused` CLI. `terms` and `privacy` are the version (one version covers both
+   * documents), `termsNoticeFrom` is `publishedAt` and `termsEffectiveFrom` is `effectiveAt`.
    */
   async current(): Promise<LegalVersions | null> {
     const row = await this.latest();
