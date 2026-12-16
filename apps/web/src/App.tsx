@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useRoutes, type RouteObject } f
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
+import { LegalStatusProvider } from './components/shell/LegalStatus';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
@@ -210,9 +211,11 @@ function TenantApp() {
         <OfflineProvider>
           <SubscriptionProvider>
             {/* The shell's project chip, read once per session here for the same reason (no pop-in per route). */}
-            <HomeProjectProvider>
-              <AppRoutes />
-            </HomeProjectProvider>
+            <LegalStatusProvider>
+              <HomeProjectProvider>
+                <AppRoutes />
+              </HomeProjectProvider>
+            </LegalStatusProvider>
           </SubscriptionProvider>
         </OfflineProvider>
       </LiveAnnouncer>
