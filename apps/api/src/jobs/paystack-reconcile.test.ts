@@ -152,6 +152,29 @@ describe('comparePaystack (C14, D-124)', () => {
     expect(findings([], [paid('r1')], unapplied, WINDOW)).toEqual([{ kind: 'RECORDED_NOT_PAID', reference: 'r1' }]);
   });
 
+  describe('refunds recorded with billing:refund (M17c, C8)', () => {
+    const reversed = tx('r1', { status: 'REVERSED' });
+    it('a reversed transaction whose payment has its full amount refunded on record is matched', () => {
+      expect(comparePaystack([reversed], [paid('r1', { refundedKes: 4500 })], [], WINDOW)).toEqual({ findings: [], olderUnapplied: [], refunded: [] });
+      // Two payments under one reference: their refunds together must cover both.
+      expect(findings([reversed], [paid('r1', { paymentId: 'a', amountKes: 2000, refundedKes: 2000 }), paid('r1', { paymentId: 'b', amountKes: 2500, refundedKes: 2500 })], [], WINDOW)).toEqual([]);
+    });
+    it('a reversed transaction without a full refund on record is still RECORDED_NOT_PAID (a person looks at it)', () => {
+      for (const refundedKes of [0, 1, 4499]) {
+        expect(findings([reversed], [paid('r1', { refundedKes })], [], WINDOW)).toEqual([{ kind: 'RECORDED_NOT_PAID', reference: 'r1' }]);
+      }
+      expect(findings([reversed], [paid('r1', { paymentId: 'a', amountKes: 2000, refundedKes: 2000 }), paid('r1', { paymentId: 'b', amountKes: 2500, refundedKes: 0 })], [], WINDOW)).toEqual([
+        { kind: 'RECORDED_NOT_PAID', reference: 'r1' },
+      ]);
+    });
+    it('a partial refund Paystack still reports as a success at the amount paid is matched', () => {
+      expect(findings([tx('r1')], [paid('r1', { refundedKes: 1000 })], [], WINDOW)).toEqual([]);
+    });
+    it('a full refund on record does not hide a transaction that is not reversed: missing from the list is still RECORDED_NOT_PAID', () => {
+      expect(findings([], [paid('r1', { refundedKes: 4500 })], [], WINDOW)).toEqual([{ kind: 'RECORDED_NOT_PAID', reference: 'r1' }]);
+    });
+  });
+
   it('a resolved unapplied payment (M16, ruling 36) is neither a finding, nor older, nor refunded, at any age', () => {
     const u = (id: string, ms: number, resolved: boolean) => ({ paymentId: id, invoiceId: `inv-${id}`, recordedAt: at(ms), resolved });
     const result = comparePaystack([], [], [u('new-open', HOUR, false), u('new-done', HOUR, true), u('old-open', 72 * HOUR, false), u('old-done', 72 * HOUR, true)], WINDOW);

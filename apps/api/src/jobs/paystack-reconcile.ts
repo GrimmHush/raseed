@@ -59,6 +59,8 @@ export interface ReconcilePayment {
   webhook: boolean;
   /** When the company's attempt with this reference was created; null when there is none. */
   attemptCreatedAt: Date | null;
+  /** M17c (C8): the KES refunded against this payment on record (`payment_refunds`); 0 when omitted. */
+  refundedKes?: number;
 }
 
 /** A payment of the company that did not apply, and when its `PAYMENT_UNAPPLIED` row (the payment's own transaction) was written. */
@@ -98,7 +100,10 @@ export interface PaystackComparison {
  *   unapplied there: a reversed resolved payment (a refund is often why it was resolved) is never RECORDED_NOT_PAID.
  * - RECORDED_NOT_PAID: a webhook payment whose reference is not a success in the list, judged only well inside the
  *   window (`judged`, PAYSTACK_EDGE_MS and PAYSTACK_SETTLE_MS). A payment that never applied whose transaction is
- *   REVERSED is a refund instead (`refunded`).
+ *   REVERSED is a refund instead (`refunded`). M17c (C8): a REVERSED transaction whose payments have refunds on record
+ *   (`billing:refund`) totalling their full amount is matched; one refunded only in part, or not at all, is still
+ *   RECORDED_NOT_PAID, for a person to look at. A partial refund leaves the transaction a SUCCESS at the amount paid
+ *   (Paystack does not lower it), so it is matched by the amount rule above with no netting.
  *
  * `txs` are the company's own transactions (the caller keeps those whose reference is one of its attempts).
  */
@@ -146,9 +151,18 @@ export function comparePaystack(
     judgedRefs.add(p.providerRef);
     if (reversed.has(p.providerRef) && unappliedIds.has(p.paymentId)) {
       if (!resolvedIds.has(p.paymentId)) refunded.push({ reference: p.providerRef, paymentId: p.paymentId });
-    } else findings.push({ kind: 'RECORDED_NOT_PAID', reference: p.providerRef });
+    } else if (!(reversed.has(p.providerRef) && refundedInFull(byRef.get(p.providerRef) ?? []))) {
+      findings.push({ kind: 'RECORDED_NOT_PAID', reference: p.providerRef });
+    }
   }
   return { findings, olderUnapplied, refunded };
+}
+
+/** M17c (C8): the payments under one reference have refunds on record totalling everything they paid. */
+function refundedInFull(recorded: readonly ReconcilePayment[]): boolean {
+  const paid = recorded.reduce((sum, p) => sum + p.amountKes, 0);
+  const back = recorded.reduce((sum, p) => sum + (p.refundedKes ?? 0), 0);
+  return paid > 0 && back >= paid;
 }
 
 /** Whether a payment is one RECORDED_NOT_PAID may judge: a webhook one, paid and started well inside the window. */
@@ -324,9 +338,13 @@ export class PaystackReconcileJob implements JobRunner {
               })
             ).map((a) => [a.providerRef, a.createdAt]),
       );
+      // M17c (C8): the refunds on record of these payments (RLS: the company's own).
+      const refundRows = rows.length === 0 ? [] : await db.paymentRefund.groupBy({ by: ['paymentId'], where: { paymentId: { in: rows.map((p) => p.id) } }, _sum: { amountKes: true } });
+      const refundedOf = new Map(refundRows.map((r) => [r.paymentId, r._sum.amountKes ?? 0]));
       for (const p of rows) {
         if (p.providerRef === null) continue;
         payments.push({
+          refundedKes: refundedOf.get(p.id) ?? 0,
           paymentId: p.id,
           providerRef: p.providerRef,
           amountKes: p.amountKes,
