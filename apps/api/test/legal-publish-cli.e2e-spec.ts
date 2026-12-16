@@ -81,6 +81,37 @@ describe('legal:publish (M17c C3)', () => {
     const audit = await ctx.owner.platformAuditLog.findMany({ where: { action: 'TERMS_VERSION_PUBLISHED' } });
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ platformAdminId: null, companyId: null, details: { via: 'cli', version, isMaterial: false } });
+    // Fix round 1 (M5): the audit row and the printout carry what the database stored. With `now` the stored
+    // effectiveAt is the database's clock (raised to its publishedAt), never the CLI's earlier one.
+    const stored = { publishedAt: row!.publishedAt.toISOString(), effectiveAt: row!.effectiveAt.toISOString() };
+    expect(row!.effectiveAt.getTime()).toBeGreaterThanOrEqual(row!.publishedAt.getTime());
+    expect(audit[0]!.details).toMatchObject(stored);
+    expect(result.stored).toEqual({ publishedAt: row!.publishedAt, effectiveAt: row!.effectiveAt });
+    const printed = formatPublishPlan(result);
+    expect(printed).toContain(`effective ${stored.effectiveAt}`);
+    expect(printed).toContain(`published ${stored.publishedAt}`);
+  });
+
+  // Fix round 1 (M6, M7): a version published by another run between this run's check and its insert is refused by the
+  // database (trigger terms_versions_rules, under its lock), and the operator reads why, not a driver trace.
+  it('a stale check loses to the database: a readable refusal naming the rule, and nothing written', async () => {
+    await publish(args(`${day(0)}.2`, day(5), ['--execute']));
+    // A directory that still sees no published version, as a run that read the latest before the other one published.
+    const stale = Object.create(directory) as PlatformDirectoryService;
+    stale.latestTermsVersion = async () => null;
+    for (const [argv, rule] of [
+      [args(`${day(0)}.1`, day(6), ['--execute']), /terms_versions_increasing.*must be later than the latest published version/s],
+      [args(`${day(0)}.3`, day(4), ['--execute']), /terms_versions_not_before_latest.*before the latest published version takes effect/s],
+    ] as const) {
+      const error = await publishTerms(parsePublishArgs(argv), { directory: stale, operator: 'ops' }, new Date()).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      // A plain Error, so main() prints its message rather than safeTrace's frames.
+      expect((error as Error).constructor).toBe(Error);
+      expect((error as Error).message).toMatch(/^refusing /);
+      expect((error as Error).message).toMatch(rule);
+    }
+    expect(await ctx.owner.termsVersion.count()).toBe(1);
+    expect(await ctx.owner.platformAuditLog.count()).toBe(1);
   });
 
   it('a material version needs 30 days: an effective date 29 days ahead is refused, 31 days ahead is published', async () => {
@@ -103,6 +134,23 @@ describe('legal:publish (M17c C3)', () => {
     await expect(publish(args(`${day(0)}.1`, 'now', ['--execute']))).rejects.toThrow(/must be later than the latest published version/);
     await expect(publish(args(`${day(0)}.2`, 'now', ['--execute']))).rejects.toThrow(/must be later than the latest published version/);
     expect(await ctx.owner.termsVersion.count()).toBe(1);
+  });
+
+  // Fix round 1 (Task 2 review M8): the check, then the database under a stale check, each a readable refusal.
+  it('refuses a minor version while a material one is published and not yet in effect', async () => {
+    await publish(args(`${day(0)}.1`, day(31), ['--material', '--execute']));
+    await expect(publish(args(`${day(0)}.2`, day(32), ['--execute']))).rejects.toThrow(
+      /the material version .* takes effect at .*; until then only a material version can follow it/,
+    );
+    const stale = Object.create(directory) as PlatformDirectoryService;
+    stale.latestTermsVersion = async () => null;
+    const error = (await publishTerms(parsePublishArgs(args(`${day(0)}.2`, day(32), ['--execute'])), { directory: stale, operator: 'ops' }, new Date()).catch(
+      (e: unknown) => e,
+    )) as Error;
+    expect(error.constructor).toBe(Error);
+    expect(error.message).toMatch(/^refusing .*terms_versions_material_pending.*only a material version can follow/s);
+    await publish(args(`${day(0)}.2`, day(32), ['--material', '--execute']));
+    expect(await ctx.owner.termsVersion.count()).toBe(2);
   });
 
   it('refuses bad input and writes nothing', async () => {

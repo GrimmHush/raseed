@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { DEFAULT_TIMEZONE } from './enums';
 import { DAY_MS } from './subscription';
+import { dayInZone } from './time';
 
 /**
  * M17c (owner answers T1 to T8; controller rulings C3, C6): Terms of Service versions held in the database
@@ -58,6 +60,14 @@ export type TermsVersion = z.infer<typeof termsVersionSchema>;
 export const termsCurrentSchema = z.object({ current: termsVersionSchema.nullable() }).strict();
 export type TermsCurrent = z.infer<typeof termsCurrentSchema>;
 
+/** Fix round 1 (M8): a version without its summaries and bodies, all the signup form needs. */
+export const termsVersionMetaSchema = termsVersionSchema.pick({ version: true, publishedAt: true, effectiveAt: true, isMaterial: true }).strict();
+export type TermsVersionMeta = z.infer<typeof termsVersionMetaSchema>;
+
+/** `GET /legal/terms/current/meta`: the latest version's label and dates, null while none is; cacheable for 60 s. */
+export const termsCurrentMetaSchema = z.object({ current: termsVersionMetaSchema.nullable() }).strict();
+export type TermsCurrentMeta = z.infer<typeof termsCurrentMetaSchema>;
+
 /** A version's wire form. */
 export function toTermsVersion(row: TermsVersionDraft): TermsVersion {
   return {
@@ -87,16 +97,29 @@ export function compareTermsVersions(a: string, b: string): number {
 
 /**
  * C3: what a version must be to be published. Returns the problems found, none when it is fine.
- * - `version` well formed (`isTermsVersion`) and later than `latest`'s ("versions only increase");
+ * - `version` well formed (`isTermsVersion`), not dated after its publication day in Africa/Nairobi, and later than
+ *   `latest`'s ("versions only increase");
  * - `effectiveAt` not before `publishedAt`, and for a material change at least TERMS_MATERIAL_NOTICE_DAYS after it;
  * - `effectiveAt` not before `latest`'s (one date for everyone, T4: an older version can never take effect last);
+ * - not minor while `latest` is material and not yet in effect (only a material version can follow it until then);
  * - both summaries and both bodies non-empty.
  */
-export function termsVersionProblems(v: TermsVersionDraft, latest: { version: string; effectiveAt: Date } | null): string[] {
+export function termsVersionProblems(
+  v: TermsVersionDraft,
+  latest: { version: string; effectiveAt: Date; isMaterial: boolean } | null,
+): string[] {
   const problems: string[] = [];
   if (!isTermsVersion(v.version)) problems.push('version: must be YYYY-MM-DD, or YYYY-MM-DD.N (N from 1 to 9) for a second one that day');
-  else if (latest && compareTermsVersions(v.version, latest.version) <= 0) {
-    problems.push(`version: must be later than the latest published version, ${latest.version}`);
+  else {
+    // I3: the label names its publication day, or an earlier one (drafted, then published late); never a later day,
+    // which would let a version claim a place in the order it has not reached. The day is Nairobi's, as the CLI's dates.
+    const publishedDay = Number.isFinite(v.publishedAt.getTime()) ? dayInZone(v.publishedAt, DEFAULT_TIMEZONE) : null;
+    if (publishedDay && v.version.slice(0, 10) > publishedDay) {
+      problems.push(`version: must not be dated after the day it is published (${DEFAULT_TIMEZONE}), ${publishedDay}`);
+    }
+    if (latest && compareTermsVersions(v.version, latest.version) <= 0) {
+      problems.push(`version: must be later than the latest published version, ${latest.version}`);
+    }
   }
   const published = v.publishedAt.getTime();
   const effective = v.effectiveAt.getTime();
@@ -107,6 +130,13 @@ export function termsVersionProblems(v: TermsVersionDraft, latest: { version: st
   }
   if (latest && Number.isFinite(effective) && effective < latest.effectiveAt.getTime()) {
     problems.push(`effectiveAt: is before the latest published version takes effect (${latest.effectiveAt.toISOString()})`);
+  }
+  // Task 2 review M8: a material version waiting for its date stays the latest until then; a minor one published over it
+  // would take its place (and its banner and notice) before the material change took effect.
+  if (latest?.isMaterial && !v.isMaterial && v.publishedAt.getTime() < latest.effectiveAt.getTime()) {
+    problems.push(
+      `isMaterial: the material version ${latest.version} takes effect at ${latest.effectiveAt.toISOString()}; until then only a material version can follow it`,
+    );
   }
   for (const key of ['summaryEn', 'summaryAr', 'bodyEn', 'bodyAr'] as const) {
     if (v[key].trim().length === 0) problems.push(`${key}: is empty`);

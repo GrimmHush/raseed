@@ -1,6 +1,6 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Param, UseGuards } from '@nestjs/common';
 import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
-import { isTermsVersion, toTermsVersion, type LegalStatus, type TermsCurrent, type TermsVersion } from '@raseed/shared';
+import { isTermsVersion, toTermsVersion, type LegalStatus, type TermsCurrent, type TermsCurrentMeta, type TermsVersion } from '@raseed/shared';
 import { PUBLIC_THROTTLER, skipAllBut } from '../auth/auth.throttle';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
@@ -37,6 +37,24 @@ export class LegalController {
   async currentTerms(): Promise<TermsCurrent> {
     const row = await this.versions.latest();
     return { current: row === null ? null : toTermsVersion(row) };
+  }
+
+  /**
+   * Fix round 1 (M8): the latest version's label and dates, no texts: what the signup form reads on every visit. The
+   * same for everyone and no session data, so cacheable for a minute (M13's no-store default is for per-user data); a
+   * version the CLI publishes shows within that minute. Two path segments, so `terms/:version` never matches it.
+   */
+  @Public()
+  @Get('terms/current/meta')
+  @Header('Cache-Control', 'public, max-age=60')
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle(skipAllBut(PUBLIC_THROTTLER))
+  async currentTermsMeta(): Promise<TermsCurrentMeta> {
+    const row = await this.versions.latestMeta();
+    return {
+      current:
+        row === null ? null : { version: row.version, publishedAt: row.publishedAt.toISOString(), effectiveAt: row.effectiveAt.toISOString(), isMaterial: row.isMaterial },
+    };
   }
 
   /** One version by its label (old versions stay readable, T2). 404 NOT_FOUND for any other value. */

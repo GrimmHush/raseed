@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import type { TermsVersion } from '@raseed/shared';
+import type { TermsVersionMeta } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -170,25 +170,30 @@ describe('Signup', () => {
   });
 
   describe('Terms acceptance (O2, Ruling M16-g; M17c T1, C3)', () => {
-    const version: TermsVersion = {
+    const version: TermsVersionMeta = {
       version: '2027-01-01',
       publishedAt: '2027-01-01T09:00:00.000Z',
       effectiveAt: '2027-01-01T09:00:00.000Z',
       isMaterial: false,
-      summaryEn: 's',
-      summaryAr: 'م',
-      bodyEn: 'b',
-      bodyAr: 'ب',
     };
-    /** `GET /legal/terms/current` with a published version. */
-    const published = { '/legal/terms/current': reply(200, { current: version }) };
+    /** `GET /legal/terms/current/meta` with a published version (fix round 1, M8: no bodies). */
+    const published = { '/legal/terms/current/meta': reply(200, { current: version }) };
+
+    it('reads the light, cacheable meta route, never the full version with its bodies (M8)', async () => {
+      const api = stubApi({ ...published });
+      await setLocale('en');
+      renderSignup();
+      await screen.findByRole('checkbox', { name: /Terms of Service \(2027-01-01\)/ });
+      expect(callsTo(api, '/legal/terms/current/meta')).toHaveLength(1);
+      expect(callsTo(api, '/legal/terms/current')).toHaveLength(0);
+    });
 
     it('renders no checkbox while no version is published (as shipped), and sends no acceptance fields', async () => {
-      const api = stubApi({ '/auth/signup': created, '/legal/terms/current': reply(200, { current: null }) });
+      const api = stubApi({ '/auth/signup': created, '/legal/terms/current/meta': reply(200, { current: null }) });
       await setLocale('en');
       renderSignup();
       await fillValid();
-      await waitFor(() => expect(callsTo(api, '/legal/terms/current')).toHaveLength(1));
+      await waitFor(() => expect(callsTo(api, '/legal/terms/current/meta')).toHaveLength(1));
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
       await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(1));
@@ -199,7 +204,7 @@ describe('Signup', () => {
     });
 
     it('renders no checkbox when the version cannot be read (the server then answers for itself)', async () => {
-      stubApi({ '/legal/terms/current': reply(500, { code: 'INTERNAL' }) });
+      stubApi({ '/legal/terms/current/meta': reply(500, { code: 'INTERNAL' }) });
       await setLocale('en');
       renderSignup();
       await fillValid();

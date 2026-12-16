@@ -566,7 +566,9 @@ export class PlatformDirectoryService {
    * terms_versions_published_now) and the CHECKs hold T3's 30 days. The role can insert, never update or delete.
    * `effectiveAt` is raised to the database's now() when it is earlier: `--effective-at now` is the CLI's clock, a few
    * milliseconds before the stamp, and would otherwise fail effectiveAt >= publishedAt. The CLI has already refused any
-   * date before its own now, so nothing else is moved.
+   * date before its own now, so nothing else is moved. A created row comes back with the `publishedAt` and `effectiveAt`
+   * the database stored (RETURNING), which the CLI audits and prints (fix round 1, M5). The database refuses, 23514, a
+   * version that breaks the publishing rules under its lock (trigger terms_versions_rules, M6).
    */
   async insertTermsVersion(row: {
     version: string;
@@ -577,14 +579,16 @@ export class PlatformDirectoryService {
     bodyEn: string;
     bodyAr: string;
     createdBy: string;
-  }): Promise<{ created: boolean }> {
-    // cross-tenant call 29 of 30 (terms_versions, platform-global; INSERT ... ON CONFLICT DO NOTHING).
-    const count = await this.prisma.unsafeCrossTenantPlatform.$executeRaw`
+  }): Promise<{ created: false } | { created: true; publishedAt: Date; effectiveAt: Date }> {
+    // cross-tenant call 29 of 30 (terms_versions, platform-global; INSERT ... ON CONFLICT DO NOTHING RETURNING).
+    const rows = await this.prisma.unsafeCrossTenantPlatform.$queryRaw<{ publishedAt: Date; effectiveAt: Date }[]>`
       INSERT INTO terms_versions (version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy")
       VALUES (${row.version}, GREATEST(${row.effectiveAt}::timestamptz, now()), ${row.isMaterial}, ${row.summaryEn}, ${row.summaryAr},
               ${row.bodyEn}, ${row.bodyAr}, ${row.createdBy})
-      ON CONFLICT (version) DO NOTHING`;
-    return { created: count === 1 };
+      ON CONFLICT (version) DO NOTHING
+      RETURNING "publishedAt", "effectiveAt"`;
+    const stored = rows[0];
+    return stored ? { created: true, publishedAt: stored.publishedAt, effectiveAt: stored.effectiveAt } : { created: false };
   }
 
   /**

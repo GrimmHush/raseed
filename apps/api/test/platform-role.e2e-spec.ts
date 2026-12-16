@@ -156,45 +156,96 @@ describe('raseed_platform (D-055)', () => {
 
     const TERMS_COLUMNS = `version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy"`;
     const TERMS_TEXTS = `'s', 'م', 'b', 'ب', 'cli:ops'`;
+    /** Today in Africa/Nairobi (UTC+3, no DST): a version label may not be dated after its publication day (I3). */
+    const today = () => new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const insertVersion = (version: string, effective = 'now()', material = false) =>
+      platform.$executeRawUnsafe(`INSERT INTO terms_versions (${TERMS_COLUMNS}) VALUES ('${version}', ${effective}, ${material}, ${TERMS_TEXTS})`);
 
     it('M17c (C3): reads and inserts terms_versions (the legal:publish CLI), but never updates or deletes', async () => {
-      try {
-        await platform.$executeRawUnsafe(`INSERT INTO terms_versions (${TERMS_COLUMNS}) VALUES ('2031-06-01', now(), false, ${TERMS_TEXTS})`);
-        expect(await platform.$queryRaw<{ version: string }[]>`SELECT version FROM terms_versions`).toEqual([{ version: '2031-06-01' }]);
-        for (const sql of [`UPDATE terms_versions SET "isMaterial" = true`, `DELETE FROM terms_versions`]) {
-          const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
-          expect(refusal.code).toBe('42501');
-        }
-      } finally {
-        await ctx.owner.$executeRawUnsafe(`DELETE FROM terms_versions WHERE version = '2031-06-01'`);
+      const v = today();
+      await insertVersion(v);
+      expect(await platform.$queryRaw<{ version: string }[]>`SELECT version FROM terms_versions`).toEqual([{ version: v }]);
+      for (const sql of [`UPDATE terms_versions SET "isMaterial" = true`, `DELETE FROM terms_versions`]) {
+        const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
+        expect(refusal.code).toBe('42501');
       }
     });
 
     it('M17c (C3): cannot back-date publishedAt, so a material version cannot skip its 30 days (trigger terms_versions_published_now)', async () => {
-      try {
-        // Back-dated 40 days with an effective date 10 days ahead: the server's publishedAt (now) makes it 10 days' notice.
-        const refusal = await pgRejection(
-          platform.$executeRawUnsafe(
-            `INSERT INTO terms_versions (${TERMS_COLUMNS}, "publishedAt") VALUES ('2031-07-01', now() + interval '10 days', true, ${TERMS_TEXTS}, now() - interval '40 days')`,
-          ),
-        );
-        expect(refusal.code).toBe('23514');
-        await platform.$executeRawUnsafe(
-          `INSERT INTO terms_versions (${TERMS_COLUMNS}, "publishedAt") VALUES ('2031-07-01', now() + interval '31 days', true, ${TERMS_TEXTS}, '2020-01-01T00:00:00Z')`,
-        );
-        const rows = await ctx.owner.$queryRaw<{ publishedAt: Date }[]>`SELECT "publishedAt" FROM terms_versions WHERE version = '2031-07-01'`;
-        expect(Math.abs(rows[0]!.publishedAt.getTime() - Date.now())).toBeLessThan(5_000);
-      } finally {
-        await ctx.owner.$executeRawUnsafe(`DELETE FROM terms_versions WHERE version = '2031-07-01'`);
-      }
+      const v = today();
+      // Back-dated 40 days with an effective date 10 days ahead: the server's publishedAt (now) makes it 10 days' notice.
+      const refusal = await pgRejection(
+        platform.$executeRawUnsafe(
+          `INSERT INTO terms_versions (${TERMS_COLUMNS}, "publishedAt") VALUES ('${v}', now() + interval '10 days', true, ${TERMS_TEXTS}, now() - interval '40 days')`,
+        ),
+      );
+      expect(refusal.code).toBe('23514');
+      await platform.$executeRawUnsafe(
+        `INSERT INTO terms_versions (${TERMS_COLUMNS}, "publishedAt") VALUES ('${v}', now() + interval '31 days', true, ${TERMS_TEXTS}, '2020-01-01T00:00:00Z')`,
+      );
+      const rows = await ctx.owner.$queryRaw<{ publishedAt: Date }[]>`SELECT "publishedAt" FROM terms_versions WHERE version = ${v}`;
+      expect(Math.abs(rows[0]!.publishedAt.getTime() - Date.now())).toBeLessThan(5_000);
     });
 
-    it('M17c (C4): reads terms_email_sends across tenants, and cannot write it (42501)', async () => {
-      await platform.$queryRawUnsafe(`SELECT "companyId" FROM terms_email_sends LIMIT 1`);
-      for (const sql of [`UPDATE terms_email_sends SET "deliveryStatus" = 'x'`, `DELETE FROM terms_email_sends`]) {
-        const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
-        expect(refusal.code).toBe('42501');
+    // Fix round 1 (M6, I3): the database holds the publishing rules for the platform role, under a lock.
+    it('M17c (M6): versions only increase, and a new one never takes effect before the latest (trigger terms_versions_rules)', async () => {
+      const v = today();
+      await insertVersion(`${v}.2`, `now() + interval '5 days'`);
+      for (const [version, effective] of [[`${v}.1`, `now() + interval '6 days'`], [`${v}.2`, `now() + interval '6 days'`], [`${v}.3`, `now() + interval '4 days'`]] as const) {
+        const refusal = await pgRejection(insertVersion(version, effective));
+        expect({ version, code: refusal.code }).toEqual({ version, code: '23514' });
+        expect(refusal.message).toMatch(/terms_versions_(increasing|not_before_latest)/);
       }
+      await insertVersion(`${v}.3`, `now() + interval '5 days'`);
+      expect(await ctx.owner.termsVersion.count()).toBe(2);
+    });
+
+    it('M17c (Task 2 review M8): a minor version cannot follow a material one that is not yet in effect (trigger terms_versions_rules)', async () => {
+      const v = today();
+      await insertVersion(`${v}.1`, `now() + interval '31 days'`, true);
+      const refusal = await pgRejection(insertVersion(`${v}.2`, `now() + interval '32 days'`));
+      expect(refusal.code).toBe('23514');
+      expect(refusal.message).toMatch(/terms_versions_material_pending/);
+      await insertVersion(`${v}.2`, `now() + interval '32 days'`, true);
+      expect(await ctx.owner.termsVersion.count()).toBe(2);
+    });
+
+    it('M17c (I3): refuses a label dated after the publication day (Africa/Nairobi), or an impossible date', async () => {
+      const tomorrow = new Date(Date.now() + 27 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      for (const version of [tomorrow, '2072-01-01', '2027-02-30']) {
+        const refusal = await pgRejection(insertVersion(version));
+        expect({ version, code: refusal.code }).toEqual({ version, code: '23514' });
+        expect(refusal.message).toMatch(/terms_versions_label_date/);
+      }
+      // An earlier day is allowed (published late), and the owner (fixtures, runbook SQL) is not held to the rules.
+      await insertVersion('2026-01-01');
+      await ctx.owner.$executeRawUnsafe(`INSERT INTO terms_versions (${TERMS_COLUMNS}) VALUES ('2025-01-01', now(), false, ${TERMS_TEXTS})`);
+      expect(await ctx.owner.termsVersion.count()).toBe(2);
+    });
+
+    it('M17c (C4, M3, M4): reads id, companyId and providerMessageId of terms_email_sends in every company, nothing else, and writes nothing', async () => {
+      const v = today();
+      await ctx.owner.$executeRawUnsafe(`INSERT INTO terms_versions (${TERMS_COLUMNS}) VALUES ('${v}', now(), false, ${TERMS_TEXTS})`);
+      for (const key of ['a', 'b'] as const) {
+        const user = await ctx.owner.user.create({ data: { companyId: ids[key], role: 'MANAGEMENT', name: `M ${key}`, passwordHash: 'x' } });
+        await ctx.owner.termsEmailSend.create({ data: { companyId: ids[key], userId: user.id, version: v, locale: 'en', providerMessageId: `msg-${key}` } });
+      }
+      const rows = await platform.$queryRaw<{ companyId: string; providerMessageId: string }[]>`
+        SELECT id, "companyId"::text AS "companyId", "providerMessageId" FROM terms_email_sends ORDER BY "providerMessageId"`;
+      expect(rows.map((r) => [r.companyId, r.providerMessageId])).toEqual([[ids.a, 'msg-a'], [ids.b, 'msg-b']]);
+      for (const sql of [
+        `SELECT "userId" FROM terms_email_sends`,
+        `SELECT locale FROM terms_email_sends`,
+        `SELECT * FROM terms_email_sends`,
+        `UPDATE terms_email_sends SET "deliveryStatus" = 'x'`,
+        `DELETE FROM terms_email_sends`,
+      ]) {
+        const refusal = await pgRejection(platform.$queryRawUnsafe(sql));
+        expect({ sql, code: refusal.code }).toEqual({ sql, code: '42501' });
+      }
+      // The Resend webhook's lookup (cross-tenant call 30) reads only those columns.
+      const directory = ctx.app.get(PlatformDirectoryService);
+      expect(await directory.findTermsEmailSendCompany('msg-b')).toBe(ids.b);
     });
 
     it.each(['terms_acceptances', 'terms_banner_states', 'payment_refunds'])('M17c: holds nothing on %s (42501)', async (table) => {
@@ -220,7 +271,7 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
-    it('holds no privilege outside its twelve tables (catalog)', async () => {
+    it('holds no table-wide privilege outside its eleven tables (catalog; terms_email_sends is three columns)', async () => {
       const rows = await ctx.owner.$queryRaw<{ relname: string }[]>`
         SELECT c.relname::text AS relname
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -232,7 +283,7 @@ describe('raseed_platform (D-055)', () => {
             OR has_table_privilege('raseed_platform', c.oid, 'TRUNCATE'))
         ORDER BY 1`;
       expect(rows.map((r) => r.relname)).toEqual(
-        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plan_prices', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions', 'terms_email_sends', 'terms_versions'],
+        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plan_prices', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions', 'terms_versions'],
       );
     });
 

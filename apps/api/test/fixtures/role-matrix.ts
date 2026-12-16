@@ -204,6 +204,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /public/plans': PUBLIC,
   // M17c (T2, C3): the published Terms versions, for the signup form and the public /terms/{version} page.
   'GET /legal/terms/current': PUBLIC,
+  'GET /legal/terms/current/meta': PUBLIC,
   'GET /legal/terms/:version': PUBLIC,
   // M17c (C4): Resend's delivery events, Svix-signed; 404 while RESEND_WEBHOOK_SECRET is unset.
   'POST /webhooks/resend': PUBLIC,

@@ -56,6 +56,35 @@ export interface PublishResult {
   draft: TermsVersionDraft;
   latest: string | null;
   published: boolean;
+  /** What the database stored, when published: its own `publishedAt`, and `effectiveAt` (raised to it for `now`). */
+  stored?: { publishedAt: Date; effectiveAt: Date };
+}
+
+/**
+ * Fix round 1 (M7): the publishing rules the database holds (CHECKs, and trigger terms_versions_rules under its lock),
+ * each with what it means for the operator. A run whose checks passed is refused by one of them only when the database
+ * saw something the run did not: another version published since the run read the latest, or its own clock.
+ */
+const DATABASE_RULES: Record<string, string> = {
+  terms_versions_increasing: 'version: must be later than the latest published version (another version was published after this run read the latest; run it again)',
+  terms_versions_not_before_latest: 'effectiveAt: is before the latest published version takes effect (another version was published after this run read the latest; run it again)',
+  terms_versions_label_date: 'version: must be a real date, not after the day it is published (Africa/Nairobi, by the database clock)',
+  terms_versions_version_format: 'version: must be YYYY-MM-DD, or YYYY-MM-DD.N (N from 1 to 9) for a second one that day',
+  terms_versions_effective_after_published: 'effectiveAt: is before the database stamped publishedAt',
+  terms_versions_material_notice: 'effectiveAt: a material change takes effect at least 30 days after the database stamped publishedAt',
+  terms_versions_texts_not_empty: 'a summary or a body is empty',
+  terms_versions_material_pending: 'isMaterial: a material version is published and not yet in effect; until then only a material version can follow it (add --material)',
+};
+
+/** A plain Error naming the rule, for a 23514 on a `terms_versions_*` constraint; `null` for anything else. */
+export function explainDatabaseRefusal(error: unknown, version: string): Error | null {
+  const meta = (error as { meta?: { code?: unknown; message?: unknown } } | null)?.meta;
+  const text = `${typeof meta?.message === 'string' ? meta.message : ''}\n${error instanceof Error ? error.message : ''}`;
+  const sqlState = typeof meta?.code === 'string' ? meta.code : /code: "([0-9A-Z]{5})"/.exec(text)?.[1];
+  if (sqlState !== '23514') return null;
+  const rule = /check constraint \\?"(terms_versions_[a-z_]+)\\?"/.exec(text)?.[1];
+  if (!rule) return null;
+  return new Error(`refusing ${version}: the database refused it (${rule}):\n  - ${DATABASE_RULES[rule] ?? 'a publishing rule'}`);
 }
 
 const VALUE_FLAGS = {
@@ -136,14 +165,21 @@ export async function publishTerms(args: PublishArgs, deps: PublishDeps, now: Da
 
   const createdBy = `cli:${deps.operator}`.slice(0, 100);
   const { version, effectiveAt, isMaterial, summaryEn, summaryAr, bodyEn, bodyAr } = draft;
-  const { created } = await deps.directory.insertTermsVersion({ version, effectiveAt, isMaterial, summaryEn, summaryAr, bodyEn, bodyAr, createdBy });
-  if (!created) throw new Error(`refusing ${version}: that version is already published`);
+  let inserted: Awaited<ReturnType<PlatformDirectoryService['insertTermsVersion']>>;
+  try {
+    inserted = await deps.directory.insertTermsVersion({ version, effectiveAt, isMaterial, summaryEn, summaryAr, bodyEn, bodyAr, createdBy });
+  } catch (error) {
+    throw explainDatabaseRefusal(error, version) ?? error;
+  }
+  if (!inserted.created) throw new Error(`refusing ${version}: that version is already published`);
+  // M5: what the database stored, not the draft: publishedAt is its stamp, and effectiveAt may have been raised to it.
+  const stored = { publishedAt: inserted.publishedAt, effectiveAt: inserted.effectiveAt };
   await deps.directory.recordPlatformAudit({
     platformAdminId: null,
     action: TERMS_VERSION_PUBLISHED,
-    details: { via: 'cli', version, effectiveAt: effectiveAt.toISOString(), isMaterial, createdBy },
+    details: { via: 'cli', version, publishedAt: stored.publishedAt.toISOString(), effectiveAt: stored.effectiveAt.toISOString(), isMaterial, createdBy },
   });
-  return { draft, latest: latest?.version ?? null, published: true };
+  return { draft, latest: latest?.version ?? null, published: true, stored };
 }
 
 /** What a run did or would do: the version, its dates, the summaries and the bodies' size. */
@@ -153,7 +189,9 @@ export function formatPublishPlan(r: PublishResult): string {
   return [
     r.published ? `published Terms version ${d.version}` : `DRY RUN: would publish Terms version ${d.version} (add --execute to publish)`,
     `  latest published before: ${r.latest ?? 'none'}`,
-    `  ${d.isMaterial ? 'material' : 'minor'}; effective ${d.effectiveAt.toISOString()} (published at the database's now)`,
+    r.stored
+      ? `  ${d.isMaterial ? 'material' : 'minor'}; effective ${r.stored.effectiveAt.toISOString()}; published ${r.stored.publishedAt.toISOString()}`
+      : `  ${d.isMaterial ? 'material' : 'minor'}; effective ${d.effectiveAt.toISOString()} (published at the database's now)`,
     `  summary en: ${d.summaryEn}`,
     `  summary ar: ${d.summaryAr}`,
     `  body en: ${d.bodyEn.length} characters, starting "${firstLine(d.bodyEn)}"`,

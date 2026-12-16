@@ -25,7 +25,7 @@ export function Signup() {
   const navigate = useNavigate();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  // M16-g (O2), M17c (T1, C3): the latest published Terms version (`GET /legal/terms/current`). Null while none is
+  // M16-g (O2), M17c (T1, C3): the latest published Terms version (`GET /legal/terms/current/meta`). Null while none is
   // published, or while it cannot be read: no checkbox is rendered and nothing is sent (the server then refuses a
   // signup it needs acceptance for with TERMS_NOT_ACCEPTED, shown on the form).
   const [legalVersions, setLegalVersions] = useState<ShownVersions | null>(null);
