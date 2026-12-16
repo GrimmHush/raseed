@@ -38,7 +38,7 @@ apply to the new period.
   now at or after the company's date.
 
 **Consequences.** A monthly company's date can move up to a month later than D-151's; a renewal paid before the
-notice keeps the old terms to its end. Tests: `packages/shared/src/legal.test.ts` (41), `test/legal.e2e-spec.ts` and
+notice keeps the old terms to its end. Tests: `packages/shared/src/legal.test.ts`, `test/legal.e2e-spec.ts` and
 `test/terms-notice.e2e-spec.ts`.
 
 **Rulings and their cost if wrong.**
@@ -51,6 +51,14 @@ notice keeps the old terms to its end. Tests: `packages/shared/src/legal.test.ts
   round 2 (cost: none).
 - **Minors accepted:** no cross-company refund-row decoy in the e2e (the tenant database and RLS separate them); the
   RLS decoys are not proven by breaking RLS.
+- **Task 3 (the web side, `76b3919`, `41010e9`).** `GET /legal/status` gains a required `cancelsAt` (ISO string while a
+  cancel is scheduled and not yet effective, else null). Ruling: a required field is fine because the web and the API
+  deploy together from `release` and the flow is dormant. Cost: a web/API version skew briefly hides the banner.
+  The `legal.e2e` edit for it was not run locally; its first run is in CI. Review round: Billing did not re-read the
+  terms status after cancel or undo, so the banner could be stale; the fix round makes Billing re-read it after
+  either, with a generation counter so a late read for an earlier state cannot overwrite a newer one. Minors
+  accepted: a `/me` failure hides the banner, and the held date stays after `cancelsAt` passes until `/me` flips (cost:
+  a banner missing or stale until reload; the server still decides `mustAccept`).
 - **Controller diff check stands in for a scoped re-review of the 3-line copy change in `f8def0b`** (cost: none).
 
 ## D-159 — Refunds: disputes only, whole unused months for an annual objector, recorded by `billing:refund-unused` (M17b)
@@ -78,7 +86,7 @@ ruled which is true.
   owner's call.
 - **The CLI (R4).** `pnpm --filter @raseed/api billing:refund-unused --company <uuid> --reason <reason>
   [--execute --expect-kes <n> [--paystack-ref <ref>]]` (`apps/api/scripts/billing-refund-unused.ts`). Reasons:
-  `TERMS_OBJECTION`, `FORGOT_TO_CANCEL`, `WRONG_PLAN`, `NOT_AS_PROMISED`; `TERMS_OBJECTION` is refused for a MONTHLY
+  `TERMS_OBJECTION`, `FORGOT_TO_CANCEL`, `WRONG_PLAN`, `NOT_AS_PROMISED` (the last two were added in Task 2's fix round, `8aef651`; R4 named the first two); `TERMS_OBJECTION` is refused for a MONTHLY
   period in progress. Without `--execute` it prints (company name, one line per period, how each was paid, the total,
   the cutoff, add-ons not included, and the company's terms date). `--execute` needs `--expect-kes` equal to the
   computed refund, then sets `periodEndsAt` and `cancelsAt` to the end of the last started month, drops the unstarted
@@ -105,7 +113,7 @@ call; when the owner decides a different amount the refund is made by hand and t
   with no renewal row is refused "by hand").
 - **c1: an owner-set dispute amount has no in-app record** (the CLI records only computed amounts). Carried to M18.
   Cost: such refunds are tracked outside the app.
-- **c3 (fix 1): add-ons are listed by payment date** (on or after the start of the period in progress). Cost: a seat
+- **c3b (fix 1): add-ons are listed by payment date** (on or after the start of the period in progress). Cost: a seat
   bought on the previous period's last day is not listed.
 - **Minors accepted:** a stranded comment; `--paystack-ref` takes no spaces (cost: none).
 
