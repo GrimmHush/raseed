@@ -22,7 +22,7 @@ and the commit messages. The task reports and the final review's full text were 
   - three Important (I1 to I3);
   - five Minor (M1 to M5).
 
-  One fix wave (`953b8ae..5dd6d10`) addressed them. Its scoped re-review found all 7 addressed and left two nits, N1 and
+  One fix wave (`6ffb6ec..5dd6d10`, 12 commits) addressed them. Its scoped re-review found all 7 addressed and left two nits, N1 and
   N2 ("Owed to you").
 - **CI is green on the PR head** (see "Gates"). Then the owner answered the close-out questions (D-146) and the
   counsel-brief questions (D-147), and the merge followed.
@@ -236,7 +236,14 @@ reverts files outside its own list.
 - The two checklist ticks held for the fix wave were reverted (`5dd6d10`) and ticked again only after CI passed
   (`17ab553`).
 
-**Deferred minors** (reviewers' Minor items not fixed; none is a data-loss path):
+**Deferred minors.** These are the reviewers' Minor items that were not fixed. None is a data-loss path.
+
+The ledger tagged two kinds:
+- "deferred": listed first below;
+- "deferred → final fix wave": none of the 12 fix-wave commits names one. A spot check on 2026-12-16 found three still
+  open: no `NEW_USER_FIRST_LOCALE`, no `Promise.allSettled` in the shutdown, and `--min-count` still parses to `NaN`
+  on a bad value. One was done: the `BACKUP_HOUR` row is in `DEPLOY-RAILWAY.md`. The rest are listed as the ledger
+  states them, unverified one by one; treat them as open (M17).
 - **Deletion and anonymise CLIs:**
   - skip-list case normalisation inside dry-run and execute;
   - the defensive "rows survived" checks are untested;
@@ -248,8 +255,30 @@ reverts files outside its own list.
 - **Acceptance:** EXPLAIN of the partial index under Prisma's generic plans.
 - **Others:**
   - the `ci.yml` package filter is a hard-coded negation pair;
-  - a benign `@babel/types` lockfile dedupe;
-  - the `_prisma_migrations`-empty branch of the drill is untested.
+  - a benign `@babel/types` lockfile dedupe.
+- **Tagged "→ final fix wave", carried to M17:**
+  - **T7:** a comment that `sentry-scrub.test.ts` is the test that discriminates the user-agent assertion; the
+    billing-notices `failed()` path sends the raw (scrubbed) error to Sentry; the non-Error branch is untested.
+  - **T8:** the IndexedDB session row (`deviceId`, `storagePersisted`) stays after sign-out in
+    `storage-and-cookies.md`; terms §6 on what read-only still allows; `incident.md` §4 attributes the 72 h to
+    checklist 15; the DPA Annex 3 "(M16)" wording.
+  - **T9:** the shutdown e2e `afterAll` should release the latch on early failure; the `main.ts` signal wiring is
+    untested; `Promise.allSettled` in the shutdown; the budget note (PDF 20 s + drain 3 s + Sentry 2 s exceeds 25 s,
+    so the deadline exits 1, by design).
+  - **T10:** the `sync batch` line is not emitted on an auth-aborted batch; a "never in CI" header comment;
+    `--min-count NaN`.
+  - **T11:** a limit over 19 digits falls to a success ping.
+  - **T12:** the report understates what `--execute` rewrites; a mid-run failure prints nothing; the refusal test only
+    uses the nil uuid; re-indent the wrapped callback.
+  - **T13:** M1 to M5 of its review (the owner is not stopped by grants, wording; global uniques; the replay-failure
+    grant list; the side database uses `migrate deploy`, not `db:release`; `check-migration-headers` catches only
+    `ENOENT`).
+  - **T14:** function-body escaping and the known-limits list in `restore.md`; the `_prisma_migrations`-empty branch;
+    a `TRUNCATE` without `CASCADE`; the drill seeds its own two companies.
+  - **T15:** `try/finally` and a race in the transfers concurrency test; the generators never omit a key.
+  - **T16:** `NEW_USER_FIRST_LOCALE`; the checkbox-absence check waits for render; the accountant spec reloads.
+  - **T18:** the seed guard lower-cases the hostname, runs before `loadDeps()`, and documents that `seed:demo` cannot
+    confirm the API's database host.
 
 ## Owner questions this milestone raised
 
@@ -305,11 +334,22 @@ checks). The M16 items in it:
 8. **N2:** the billing export is one JSON stream, and its rows are never listed one by one to the operator. Check it
    with `jq` before `--billing-saved`, as the runbook says.
 9. **A read-only R2 token** for the drill and restores (T13 review, Minor M6), instead of the read-write one.
-10. **The [owner] lines in checklists 15 to 18** (`00-AUDIT.md` "[owner] items in checklists 15 to 18"). D-147 settled
-    the legal entity name, billing retention, the backup person and 2FA. Still open:
+10. **The [owner] lines in checklists 15 to 18.** Checklists 15 and 16 and `00-AUDIT.md` were ticked in Task 19,
+    before D-146 and D-147. They still mark as **[owner]** several items those entries answered:
+    - the provider (the owner, trading as Raseed Stock, until a company is incorporated);
+    - ODPC registration (not required today);
+    - the roles split;
+    - the statutory timelines (2 working days to forward a request, 48 h to tell a customer of a breach);
+    - VAT wording (an M17 build);
+    - 99.5% as an internal target;
+    - the fallback without a breaker.
+
+    Re-ticking those lines is doc work owed at the start of M17. Still open after D-146 and D-147:
+    - incorporation, then voluntary ODPC registration;
+    - `info@` and `security@` moved to a business mailbox with a DPA;
     - Railway disk encryption;
-    - backup and log retention;
-    - the subprocessor regions;
+    - the backup and log retention stated in the policy (R2 keeps 35 and 400 days, Railway logs 7 days, Sentry 30);
+    - the Paystack retention and the Gmail location (`docs/privacy/subprocessors.md`);
     - the DPIA figures;
     - the access-review calendar;
     - a production log sample;
@@ -349,6 +389,7 @@ checks). The M16 items in it:
     free" from prices, template dropdowns and version, planned counts, pilot reconciliation script, report windowing,
     5,000-row PDF timing, screenshots).
 - **The deferred minors above.**
+- **Docs first:** re-tick checklists 15 and 16 and `00-AUDIT.md` for what D-146 and D-147 answered ("Owed to you" item 10).
 
 ## Evidence the checklists promise to this file
 
