@@ -7,6 +7,7 @@ import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
+import { isolateValues } from './isolateName';
 import { useLegalStatus } from './shell/LegalStatus';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -33,17 +34,31 @@ export function TermsNotice() {
   const [error, setError] = useState<string | null>(null);
   const isManager = session?.user.role === Role.MANAGEMENT;
   const { subscription } = useSubscription();
-  if (!session || !isManager || offline || !status?.current) return null;
+  // T7b: nothing until the subscription is known (null while /me loads), so a CANCELLED company never sees a flash.
+  if (!session || !isManager || offline || !status?.current || !subscription) return null;
   const current = status.current;
   const now = Date.now();
   const inWindow = !status.accepted && status.noticeFrom !== null && now >= Date.parse(status.noticeFrom);
   // The server's verdict wins; a cancelled company has left, so is not asked (a scheduled cancel keeps the notice, M17-r).
-  if (subscription?.status === SubscriptionStatus.CANCELLED) return null;
+  if (subscription.status === SubscriptionStatus.CANCELLED) return null;
   if (!status.mustAccept && !inWindow) return null;
   const due = status.mustAccept || (status.effectiveFrom !== null && now >= Date.parse(status.effectiveFrom));
 
-  const blocking = status.mustAccept && !pathname.startsWith('/settings/billing');
   const zone = session.company.timezone ?? DEFAULT_TIMEZONE;
+  // O2: a manager who has scheduled a cancel is not asked to accept a material change (it does not apply to them).
+  if (status.material && !status.accepted && status.cancelsAt) {
+    return (
+      <div
+        data-testid="terms-banner"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-brand-50 px-4 py-2 text-sm text-brand-700"
+      >
+        <span>{isolateValues(t, 'banner.leaving', { date: <bdi className="tabular-nums">{dayInZone(new Date(status.cancelsAt), zone)}</bdi> })}</span>
+        <Link to="/settings/billing" className="inline-flex min-h-11 items-center px-2 font-semibold underline">{t('banner.billing')}</Link>
+      </div>
+    );
+  }
+
+  const blocking = status.mustAccept && !pathname.startsWith('/settings/billing');
   const effective = status.effectiveFrom ? dayInZone(new Date(status.effectiveFrom), zone) : null;
   const canSubmit = capacity.trim().length >= 2 && authority && !busy;
 

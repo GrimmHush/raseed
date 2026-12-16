@@ -106,7 +106,7 @@ describe('legalStatus (O2, M17-l, M17-r)', () => {
   const monthly: LegalSubscription = { status: 'ACTIVE', interval: 'MONTHLY', trialEndsAt: null, periodEndsAt: at(30 * DAY_MS), graceEndsAt: null, cancelsAt: null, periodStartsAt: at(0), earlierPeriodStarts: [] };
 
   it('while nothing is published: nothing to accept, nothing due', () => {
-    expect(legalStatus(null, false, monthly, at(DAY_MS), null)).toEqual({ current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false });
+    expect(legalStatus(null, false, monthly, at(DAY_MS), null)).toEqual({ current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false, cancelsAt: null });
   });
 
   it('an unaccepted material version: mustAccept flips at effectiveFrom, not 1 ms before', () => {
@@ -118,6 +118,7 @@ describe('legalStatus (O2, M17-l, M17-r)', () => {
       effectiveFrom: '2027-01-31T00:00:00.000Z',
       mustAccept: true,
       material: true,
+      cancelsAt: null,
     });
   });
 
@@ -125,6 +126,12 @@ describe('legalStatus (O2, M17-l, M17-r)', () => {
     expect(legalStatus(v, true, monthly, at(0), null).mustAccept).toBe(false);
     expect(legalStatus({ ...v, material: false }, false, monthly, at(0), null).mustAccept).toBe(false);
     expect(legalStatus(v, false, { ...monthly, cancelsAt: monthly.periodEndsAt }, at(0), null).mustAccept).toBe(false);
+  });
+
+  it('cancelsAt is the scheduled cancel date while one is scheduled, and null once it took effect or none is set (O2)', () => {
+    expect(legalStatus(v, false, { ...monthly, cancelsAt: monthly.periodEndsAt }, at(0), null).cancelsAt).toBe(monthly.periodEndsAt!.toISOString());
+    expect(legalStatus(v, false, { ...monthly, cancelsAt: at(-DAY_MS) }, at(0), null).cancelsAt).toBeNull();
+    expect(legalStatus(v, false, monthly, at(0), null).cancelsAt).toBeNull();
   });
 
   it('a CANCELLED company is never asked, a scheduled cancel that took effect included; READ_ONLY still is (fix round 1)', () => {

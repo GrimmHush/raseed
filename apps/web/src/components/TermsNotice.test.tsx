@@ -9,15 +9,15 @@ import { LegalStatusProvider } from './shell/LegalStatus';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { referenceData } from '../test/offlineFixtures';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { CANCELLED, meReply, sessionAs, sub } from '../test/subscriptionFixtures';
 import { TermsNotice } from './TermsNotice';
 
 const CURRENT = { terms: '2027-02', privacy: '2027-02', termsNoticeFrom: '2026-12-01', termsEffectiveFrom: '2027-02-01', material: true };
 const status = (over: Record<string, unknown> = {}) => ({
-  current: CURRENT, accepted: false, noticeFrom: '2026-12-01T00:00:00.000Z', effectiveFrom: '2027-02-01T00:00:00.000Z', mustAccept: false, material: true, ...over,
+  current: CURRENT, accepted: false, noticeFrom: '2026-12-01T00:00:00.000Z', effectiveFrom: '2027-02-01T00:00:00.000Z', mustAccept: false, material: true, cancelsAt: null, ...over,
 });
-const DORMANT = { current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false };
+const DORMANT = { current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false, cancelsAt: null };
 
 function open(role: string, body: unknown, extra: Record<string, unknown> = {}, path = '/', subscription: unknown = sub()) {
   const api = stubApi({
@@ -112,6 +112,43 @@ describe('TermsNotice (M17 O2, M17-r)', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId('terms-banner')).toBeNull();
     expect(screen.queryByTestId('terms-dialog')).toBeNull();
+  });
+
+  it('a CANCELLED company shows no banner on its first render, while the subscription is still loading (T7b)', async () => {
+    const me = deferred<Reply>();
+    const api = open('MANAGEMENT', status({ mustAccept: true }), { '/me': () => me.promise }, '/', CANCELLED);
+    await waitFor(() => expect(callsTo(api, '/legal/status').length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-banner')).toBeNull();
+    expect(screen.queryByTestId('terms-dialog')).toBeNull();
+    me.resolve(meReply(CANCELLED));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-banner')).toBeNull();
+  });
+
+  it('a manager with a scheduled cancel sees when the subscription ends and a Billing link, not "please accept" (O2)', async () => {
+    open('MANAGEMENT', status({ cancelsAt: '2027-01-15T00:00:00.000Z' }));
+    const banner = await screen.findByTestId('terms-banner');
+    expect(banner).toHaveTextContent('Your subscription ends on 2027-01-15. The new terms do not apply to you.');
+    expect(banner).not.toHaveTextContent(/accept|changing|Terms 2027-02/i);
+    expect(screen.getByRole('link', { name: 'Go to billing' })).toHaveAttribute('href', '/settings/billing');
+    expect(screen.queryByRole('button', { name: 'Review and accept' })).toBeNull();
+    expect(screen.queryByTestId('terms-dialog')).toBeNull();
+  });
+
+  it('the scheduled-cancel banner also reads in Arabic with Western digits (O2)', async () => {
+    await setLocale('ar');
+    open('MANAGEMENT', status({ cancelsAt: '2027-01-15T00:00:00.000Z' }));
+    const banner = await screen.findByTestId('terms-banner');
+    expect(banner).toHaveTextContent('2027-01-15');
+    expect(banner.textContent).not.toMatch(/[٠-٩]/);
+    expect(banner).not.toHaveTextContent('Your subscription');
+    await setLocale('en');
+  });
+
+  it('a scheduled cancel with a minor change keeps the ordinary banner (the minor terms apply to everyone)', async () => {
+    open('MANAGEMENT', status({ cancelsAt: '2027-01-15T00:00:00.000Z', material: false }));
+    expect(await screen.findByTestId('terms-banner')).toHaveTextContent('Terms 2027-02');
   });
 
   it('a scheduled cancel (ACTIVE until cancelsAt, full access) still shows the informational banner', async () => {

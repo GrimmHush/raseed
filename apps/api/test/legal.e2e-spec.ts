@@ -103,7 +103,7 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
       expect(ctx.app.get(LegalVersionsProvider).current()).toBeNull();
       ctx.clock.set(new Date(base + 365 * DAY_MS));
       const res = await status(a.token).expect(200);
-      expect(legalStatusSchema.parse(res.body)).toEqual({ current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false });
+      expect(legalStatusSchema.parse(res.body)).toEqual({ current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false, cancelsAt: null });
 
       const refused = await post(a.token, accept({ termsVersion: 'anything', privacyVersion: 'anything' })).expect(409);
       expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.TERMS_NOT_PUBLISHED });
@@ -310,7 +310,7 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
       const periodEndsAt = new Date(base + 100 * DAY_MS);
       await setSubscription({ periodEndsAt, cancelsAt: periodEndsAt, cancelledAt: new Date(base) });
       ctx.clock.set(new Date(Date.parse(versions.termsEffectiveFrom)));
-      expect((await status(a.token).expect(200)).body).toMatchObject({ accepted: false, mustAccept: false });
+      expect((await status(a.token).expect(200)).body).toMatchObject({ accepted: false, mustAccept: false, cancelsAt: periodEndsAt.toISOString() });
       ctx.clock.set(new Date(periodEndsAt.getTime() - 1));
       expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: false });
     });

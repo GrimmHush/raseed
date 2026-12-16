@@ -2,7 +2,9 @@
   "banner": {
     "message": "Our Terms of Service and Privacy Policy are changing (Terms {{terms}}, Privacy {{privacy}}). Please review and accept.",
     "messageDue": "Our Terms of Service and Privacy Policy changed (Terms {{terms}}, Privacy {{privacy}}). Please review and accept to keep using Raseed.",
-    "review": "Review and accept"
+    "review": "Review and accept",
+    "leaving": "Your subscription ends on {{date}}. The new terms do not apply to you.",
+    "billing": "Go to billing"
   },
   "dialog": {
     "title": "Updated Terms of Service and Privacy Policy",

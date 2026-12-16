@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Role, type LegalStatus } from '@raseed/shared';
 import { legalStatusQuery } from '../../api/legal';
 import { useAuth } from '../../auth/AuthProvider';
@@ -25,6 +25,10 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
   const isManager = session?.user.role === Role.MANAGEMENT;
   const [held, setHeld] = useState<{ userId: string; status: LegalStatus | null } | null>(null);
 
+  // T7a: a read that resolves after the session became another user must not be stored (it would clobber that user's own).
+  const currentUser = useRef(userId);
+  currentUser.current = userId;
+
   const reload = useCallback(async () => {
     if (!userId) return;
     let status: LegalStatus | null = null;
@@ -33,6 +37,7 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
     } catch {
       // The banner is a courtesy; the server still decides.
     }
+    if (currentUser.current !== userId) return;
     setHeld({ userId, status });
   }, [userId, authedFetch]);
 
