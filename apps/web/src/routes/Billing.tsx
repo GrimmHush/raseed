@@ -338,6 +338,7 @@ export function Billing() {
     : status === SubscriptionStatus.GRACE ? { label: t('billing:summary.graceEnds'), value: sub.graceEndsAt }
     : { label: t('billing:summary.periodEnd'), value: sub.periodEndsAt };
   const cancelled = status === SubscriptionStatus.CANCELLED;
+  const readOnly = status === SubscriptionStatus.READ_ONLY;
   // O1 (M17-d): a cancel on ACTIVE is scheduled for the period end; full access until then. Absent on an older API.
   const cancelsAt = status === SubscriptionStatus.ACTIVE ? (sub.cancelsAt ?? null) : null;
   const trialing = status === SubscriptionStatus.TRIALING;
@@ -674,7 +675,7 @@ export function Billing() {
         </Card>
       )}
 
-      {cancelled && (
+      {(cancelled || readOnly) && (
         <Card title={t('billing:export.title')} className="space-y-3">
           {sub.exportUsed ? (
             <p className="text-sm text-ink">{t('billing:export.used')}</p>
@@ -682,7 +683,7 @@ export function Billing() {
             <p className="text-sm text-ink">{t('billing:export.requested')}</p>
           ) : (
             <>
-              <p className="text-sm text-ink-muted">{t('billing:export.intro')}</p>
+              <p className="text-sm text-ink-muted">{t(readOnly ? 'billing:export.introReadOnly' : 'billing:export.intro')}</p>
               <Button loading={busy} onClick={() => void requestExport()}>{t('billing:export.request')}</Button>
             </>
           )}

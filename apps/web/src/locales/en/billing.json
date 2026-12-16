@@ -181,6 +181,7 @@
   "export": {
     "title": "Data export",
     "intro": "A cancelled company can ask for one export of its data.",
+    "introReadOnly": "Your company is read-only. You can ask for one export of your data without cancelling.",
     "request": "Request data export",
     "requested": "Your data export has been requested. We will contact you when it is ready.",
     "used": "Your one data export has already been provided."

@@ -254,10 +254,10 @@ function ExportBox({ company, onDone }: { company: PlatformCompanyRow; onDone: (
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const cancelled = company.status === SubscriptionStatus.CANCELLED;
-  // The API exports only a CANCELLED company (D-051); a resubscribed one keeps no stale offer (M1).
-  const canExport = cancelled && company.exportRequestedAt !== null && !company.exportUsed;
-  const canReset = company.exportUsed && cancelled;
+  // The API exports only a READ_ONLY or CANCELLED company (D-051, M17-f); a resubscribed one keeps no stale offer (M1).
+  const lapsed = company.status === SubscriptionStatus.CANCELLED || company.status === SubscriptionStatus.READ_ONLY;
+  const canExport = lapsed && company.exportRequestedAt !== null && !company.exportUsed;
+  const canReset = company.exportUsed && lapsed;
 
   async function fulfil() {
     setBusy(true);

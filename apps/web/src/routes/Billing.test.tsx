@@ -443,6 +443,30 @@ describe('Billing', () => {
     expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
   });
 
+  // M17-f: a read-only company takes one export without cancelling.
+  it('READ_ONLY: the export card says so, and requesting posts once', async () => {
+    const mock = open(READ_ONLY, { '/billing/export-request': reply(200, summaryOf(READ_ONLY, { exportRequestedAt: '2026-12-04T08:00:00.000Z' })) });
+    expect(await screen.findByText('Your company is read-only. You can ask for one export of your data without cancelling.')).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Request data export' }));
+    await waitFor(() => expect(posts(mock, '/billing/export-request')).toHaveLength(1));
+    expect(await screen.findByText(/Your data export has been requested/)).toBeInTheDocument();
+  });
+
+  it('CANCELLED keeps the cancelled-company intro; READ_ONLY already requested or used offers no button', async () => {
+    open(CANCELLED);
+    expect(await screen.findByText('A cancelled company can ask for one export of its data.')).toBeInTheDocument();
+    expect(screen.queryByText(/Your company is read-only\. You can ask/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['already requested', { exportRequestedAt: '2026-12-04T08:00:00.000Z' }],
+    ['already used', { exportUsed: true }],
+  ])('READ_ONLY %s: no export button', async (_name, over) => {
+    open(READ_ONLY, {}, over);
+    await screen.findByTestId('billing-status');
+    expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
+  });
+
   it.each([
     ['ACTIVE', PRO_ACTIVE, {}],
     ['already requested', CANCELLED, { exportRequestedAt: '2026-12-04T08:00:00.000Z' }],

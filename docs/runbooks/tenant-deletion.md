@@ -73,6 +73,16 @@ its one data export first (the platform console serves it, D-053) and
 give it reasonable time to answer. Record the date of the offer. Pass `--export-offered` only after you have offered
 it. A company that already used its export needs no flag.
 
+The export is available to a READ_ONLY company as well as a CANCELLED one (M17-f, D-146 item 3): a lapsed trial or a
+formerly paying company need not cancel first, and the platform console can serve and reset it in either status. One
+export per lapse: a payment from READ_ONLY or CANCELLED gives the next lapse a fresh one. A READ_ONLY company that
+took its export and then cancels has used it; a lost download is what the platform reset is for. Neither requesting
+nor serving the export moves the retention clock (`retentionVerdict` reads dates only).
+
+Send the file, or tell the company it is ready, to the signup owner's current verified address. If the owner's address
+has changed, use `tenant:correct-email` (M17-g) first, after the identity check in that runbook; the export then goes
+to the address once it is verified again.
+
 ## 3. Save the billing records
 
 ```bash

@@ -930,15 +930,93 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       await auth(http().post('/billing/export-request')).send({}).expect(200);
     });
 
-    it('M1: a renewal that is not from CANCELLED leaves the export columns out of the audit', async () => {
+    it('M1: a renewal that is not from CANCELLED or READ_ONLY (here GRACE) leaves the export columns out of the audit', async () => {
       const missed = new Date(T0.getTime() + 2 * DAY_MS);
       await setActive('BASIC', missed);
-      ctx.clock.set(new Date(missed.getTime() + 6 * DAY_MS));
+      ctx.clock.set(new Date(missed.getTime() + 1 * DAY_MS));
+      expect((await auth(http().get('/billing/summary')).expect(200)).body.subscription.status).toBe('GRACE');
       const inv = await checkout('BASIC');
       await pay(inv.id, 10_000);
       const [renewed] = await audits('SUBSCRIPTION_RENEWED');
       expect(renewed!.after).not.toHaveProperty('exportUsed');
       expect(renewed!.after).not.toHaveProperty('exportRequestedAt');
+    });
+
+    describe('M17-f: one export for a READ_ONLY company, without cancelling', () => {
+      const lapsedPaid = () => setActive('BASIC', new Date(T0.getTime() - 10 * DAY_MS));
+      const lapsedTrial = () => ctx.owner.subscription.update({ where: { companyId }, data: { trialEndsAt: new Date(T0.getTime() - 10 * DAY_MS) } });
+      const statusNow = async () => (await auth(http().get('/billing/summary')).expect(200)).body.subscription.status as string;
+
+      it.each([
+        ['a lapsed paid company', lapsedPaid],
+        ['a lapsed never-paid trial', lapsedTrial],
+      ])('%s can request once, and the retention clock inputs are untouched', async (_label, lapse) => {
+        await lapse();
+        expect(await statusNow()).toBe('READ_ONLY');
+        const before = await sub();
+        const res = await auth(http().post('/billing/export-request')).send({}).expect(200);
+        expect(billingSummarySchema.parse(res.body).subscription).toMatchObject({ status: 'READ_ONLY', exportRequestedAt: ctx.clock.now().toISOString() });
+        const after = await sub();
+        expect({ cancelledAt: after.cancelledAt, cancelsAt: after.cancelsAt, periodEndsAt: after.periodEndsAt, trialEndsAt: after.trialEndsAt }).toEqual({
+          cancelledAt: before.cancelledAt,
+          cancelsAt: before.cancelsAt,
+          periodEndsAt: before.periodEndsAt,
+          trialEndsAt: before.trialEndsAt,
+        });
+        const twice = await auth(http().post('/billing/export-request')).send({}).expect(409);
+        expect(twice.body.code).toBe(ERROR_CODES.EXPORT_ALREADY_REQUESTED);
+      });
+
+      it('TRIALING, ACTIVE (also with a scheduled cancel) and GRACE still answer BILLING_ACTION_UNAVAILABLE NOT_CANCELLED', async () => {
+        const refused = async (status: string) => {
+          const res = await auth(http().post('/billing/export-request')).send({}).expect(409);
+          expect({ status, code: res.body.code, reason: res.body.details?.reason }).toEqual({
+            status,
+            code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE,
+            reason: 'NOT_CANCELLED',
+          });
+        };
+        await refused('TRIALING');
+        await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS));
+        await refused('ACTIVE');
+        await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        expect(await statusNow()).toBe('ACTIVE');
+        await refused('ACTIVE scheduled cancel');
+        await setActive('BASIC', new Date(T0.getTime() - 1 * DAY_MS));
+        await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt: null, cancelledAt: null } });
+        expect(await statusNow()).toBe('GRACE');
+        await refused('GRACE');
+        expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'EXPORT_REQUESTED' } })).toBe(0);
+      });
+
+      it('a payment from READ_ONLY resets the export flags (audited); the next lapse gets one again', async () => {
+        await lapsedPaid();
+        await auth(http().post('/billing/export-request')).send({}).expect(200);
+        await ctx.owner.subscription.update({ where: { companyId }, data: { exportUsed: true } });
+        const requestedAt = ctx.clock.now();
+
+        const inv = await checkout('BASIC');
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+        expect(await sub()).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });
+        const [renewed] = await audits('SUBSCRIPTION_RENEWED');
+        expect(renewed!.before).toMatchObject({ status: 'READ_ONLY', exportRequestedAt: requestedAt.toISOString(), exportUsed: true });
+        expect(renewed!.after).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });
+
+        ctx.clock.advance(60 * DAY_MS);
+        expect(await statusNow()).toBe('READ_ONLY');
+        await auth(http().post('/billing/export-request')).send({}).expect(200);
+      });
+
+      it('a READ_ONLY company that exported and then cancels has used its export (EXPORT_ALREADY_USED)', async () => {
+        await lapsedPaid();
+        await auth(http().post('/billing/export-request')).send({}).expect(200);
+        await ctx.owner.subscription.update({ where: { companyId }, data: { exportUsed: true } });
+        const cancel = await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        expect(billingSummarySchema.parse(cancel.body).subscription.status).toBe('CANCELLED');
+        expect(await sub()).toMatchObject({ exportUsed: true });
+        const again = await auth(http().post('/billing/export-request')).send({}).expect(409);
+        expect(again.body.code).toBe(ERROR_CODES.EXPORT_ALREADY_USED);
+      });
     });
 
     it('export request: CANCELLED only, once; refused once the export was used', async () => {
