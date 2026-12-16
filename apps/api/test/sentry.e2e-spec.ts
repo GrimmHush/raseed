@@ -60,6 +60,8 @@ describe('Sentry error reporting (M9)', () => {
     expect(events()).toHaveLength(1);
     expect(wire).toContain(res.headers['x-request-id'] as string);
     expect(wire).toContain('probe: deliberate 500');
+    // The `ua-secret` assertion below cannot discriminate on its own: this e2e's transport may drop the user-agent
+    // header whether or not the scrub works. The test that does is src/common/errors/sentry-scrub.test.ts (l.43).
     for (const secret of ['hunter2hunter2', 'secret-token', 'cookie-secret', 'device-secret', 'ua-secret', 'query-secret', 'nobody@example.com']) {
       expect(wire).not.toContain(secret);
     }

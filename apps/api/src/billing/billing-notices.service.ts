@@ -362,7 +362,10 @@ export class BillingNoticesService {
 
   private failed(companyId: string, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
     this.logger.error(`billing notice not sent company=${companyId} ${what}`, trace);
-    getErrorReporter().report(err ?? new Error('billing notice not sent'), { companyId, ...(requestId ? { requestId } : {}) });
+    // M17 T7b: Sentry gets a fresh Error with the class name, not the provider's error: its message may quote the
+    // recipient, and `beforeSend` scrubbing is the second line of defence, not the first (the log line's M16-i rule).
+    const className = err instanceof Error ? err.name : 'error';
+    getErrorReporter().report(new Error(`billing notice not sent: ${className}`), { companyId, ...(requestId ? { requestId } : {}) });
   }
 }
 
