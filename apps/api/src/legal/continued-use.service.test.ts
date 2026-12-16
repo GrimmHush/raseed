@@ -1,7 +1,7 @@
 import type { Clock } from '../common/clock';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { TenantContext } from '../tenancy/tenant-context';
-import { CONTINUED_USE_CACHE_MS, ContinuedUseService } from './continued-use.service';
+import { CONTINUED_USE_CACHE_MS, CONTINUED_USE_IP_MAX, CONTINUED_USE_MEMO_MAX, ContinuedUseService } from './continued-use.service';
 
 const EFFECTIVE = new Date('2027-02-01T00:00:00.000Z');
 const ctx = (userId: string): Omit<TenantContext, 'db'> => ({
@@ -17,11 +17,13 @@ function setup(versions: { version: string; effectiveAt: Date }[]) {
   let now = new Date(EFFECTIVE.getTime() + 1);
   const findMany = jest.fn(async () => versions);
   const executeRaw = jest.fn(async (..._args: unknown[]) => 1);
-  const runInTenant = jest.fn(async (_partial: unknown, fn: (db: unknown) => Promise<unknown>) => fn({ $executeRaw: executeRaw }));
+  let sub: Record<string, unknown> | null = { status: 'ACTIVE', trialEndsAt: null, periodEndsAt: new Date('2027-06-01T00:00:00.000Z'), graceEndsAt: null, cancelsAt: null };
+  const findFirst = jest.fn(async () => sub);
+  const runInTenant = jest.fn(async (_partial: unknown, fn: (db: unknown) => Promise<unknown>) => fn({ $executeRaw: executeRaw, subscription: { findFirst } }));
   const prisma = { raw: { termsVersion: { findMany } }, runInTenant } as unknown as PrismaService;
   const clock = { now: () => now } as unknown as Clock;
   const service = new ContinuedUseService(prisma, clock);
-  return { service, findMany, runInTenant, executeRaw, setNow: (d: Date) => (now = d) };
+  return { service, findMany, runInTenant, executeRaw, setNow: (d: Date) => (now = d), setSub: (next: Record<string, unknown> | null) => (sub = next) };
 }
 
 describe('ContinuedUseService (M17c T6, C5)', () => {
@@ -98,5 +100,45 @@ describe('ContinuedUseService (M17c T6, C5)', () => {
     const t = setup([{ version: '2027-01-02', effectiveAt: EFFECTIVE }]);
     await t.service.record({ ...ctx('u1'), userId: null });
     expect(t.runInTenant).not.toHaveBeenCalled();
+  });
+
+  it('the IP is cut to CONTINUED_USE_IP_MAX (64) characters, the column width', async () => {
+    const t = setup([{ version: '2027-01-02', effectiveAt: EFFECTIVE }]);
+    const long = `2001:db8:${'a'.repeat(70)}`;
+    await t.service.record({ ...ctx('u1'), ip: long });
+    expect(CONTINUED_USE_IP_MAX).toBe(64);
+    expect(t.executeRaw.mock.calls[0]![5]).toBe(long.slice(0, 64));
+  });
+
+  it('the memo is cleared once it holds CONTINUED_USE_MEMO_MAX keys (review M6): a cleared user costs one more write', async () => {
+    const t = setup([{ version: '2027-01-02', effectiveAt: EFFECTIVE }]);
+    for (let i = 0; i < CONTINUED_USE_MEMO_MAX; i++) await t.service.record(ctx(`u${i}`));
+    expect(t.executeRaw).toHaveBeenCalledTimes(CONTINUED_USE_MEMO_MAX);
+    // Still within the bound: u0 is memoised.
+    await t.service.record(ctx('u0'));
+    expect(t.executeRaw).toHaveBeenCalledTimes(CONTINUED_USE_MEMO_MAX);
+    // One more key clears the memo first, so u0 is written (ON CONFLICT makes it a no-op) once more, then memoised again.
+    await t.service.record(ctx('new'));
+    await t.service.record(ctx('u0'));
+    expect(t.executeRaw).toHaveBeenCalledTimes(CONTINUED_USE_MEMO_MAX + 2);
+    await t.service.record(ctx('u0'));
+    expect(t.executeRaw).toHaveBeenCalledTimes(CONTINUED_USE_MEMO_MAX + 2);
+  });
+
+  it('writes nothing while a cancel is scheduled or the company is CANCELLED, and does not memoise the skip (ruling Q1)', async () => {
+    const t = setup([{ version: '2027-01-02', effectiveAt: EFFECTIVE }]);
+    const active = { status: 'ACTIVE', trialEndsAt: null, periodEndsAt: new Date('2027-06-01T00:00:00.000Z'), graceEndsAt: null };
+    t.setSub({ ...active, cancelsAt: new Date('2027-03-01T00:00:00.000Z') });
+    await t.service.record(ctx('u1'));
+    t.setSub({ ...active, status: 'CANCELLED', cancelsAt: null });
+    await t.service.record(ctx('u1'));
+    // A cancelsAt that has passed resolves CANCELLED.
+    t.setSub({ ...active, cancelsAt: new Date(EFFECTIVE.getTime() - 1) });
+    await t.service.record(ctx('u1'));
+    expect(t.executeRaw).not.toHaveBeenCalled();
+    // READ_ONLY still counts as use.
+    t.setSub({ ...active, status: 'READ_ONLY', periodEndsAt: new Date('2026-01-01T00:00:00.000Z'), cancelsAt: null });
+    await t.service.record(ctx('u1'));
+    expect(t.executeRaw).toHaveBeenCalledTimes(1);
   });
 });

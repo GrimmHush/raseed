@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { DAY_MS, legalStatusSchema, type RoleValue } from '@raseed/shared';
 import { ContinuedUseService } from '../src/legal/continued-use.service';
@@ -120,7 +121,7 @@ describe('terms status: GET /legal/status (M17c)', () => {
     const VERSION = '2027-01-02';
     let effectiveAt: Date;
     const rows = () => ctx.owner.termsAcceptance.findMany({ where: { method: 'CONTINUED_USE' }, orderBy: { acceptedAt: 'asc' } });
-    const get = (token: string, ip = '203.0.113.7') => http().get('/company').set('authorization', `Bearer ${token}`).set('x-forwarded-for', ip);
+    const get = (token: string) => http().get('/company').set('authorization', `Bearer ${token}`);
 
     beforeEach(async () => {
       effectiveAt = new Date(base + 29 * DAY_MS);
@@ -139,8 +140,8 @@ describe('terms status: GET /legal/status (M17c)', () => {
       const [first, ...none] = await rows();
       expect(none).toEqual([]);
       expect(first).toMatchObject({ companyId: a.companyId, userId: a.userId, version: VERSION, method: 'CONTINUED_USE', acceptedAt: effectiveAt });
-      expect(first!.ip).toEqual(expect.any(String));
-      expect(first!.ip).not.toBe('');
+      // The socket address (the test app trusts no proxy): the loopback the test client connects from.
+      expect(first!.ip).toMatch(/^(::ffff:)?127\.0\.0\.1$|^::1$/);
 
       ctx.clock.set(new Date(effectiveAt.getTime() + DAY_MS));
       await get(a.token).expect(200);
@@ -155,11 +156,63 @@ describe('terms status: GET /legal/status (M17c)', () => {
       expect((await rows()).map((r) => r.userId).sort()).toEqual([a.userId, other.id].sort());
     });
 
-    it('two first requests at once leave one row, and both answer 200', async () => {
+    it('five first requests at once leave one row, all answer 200, and nothing is logged as a warning or an error', async () => {
       ctx.clock.set(effectiveAt);
-      const answers = await Promise.all(Array.from({ length: 5 }, () => get(a.token)));
-      expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
-      expect(await rows()).toHaveLength(1);
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const error = jest.spyOn(Logger.prototype, 'error');
+      // Forced contention: hold every request at the version lookup until all five are there, so all five pass the
+      // memo check before any of them writes, and the five inserts race (ON CONFLICT keeps that quiet).
+      const service = ctx.app.get(ContinuedUseService) as unknown as { inEffect: (now: number) => Promise<string | null> };
+      const inEffect = service.inEffect.bind(service);
+      let arrived = 0;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const held = jest.spyOn(service, 'inEffect').mockImplementation(async (now) => {
+        arrived += 1;
+        if (arrived === 5) release();
+        await gate;
+        return inEffect(now);
+      });
+      try {
+        const answers = await Promise.all(Array.from({ length: 5 }, () => get(a.token)));
+        expect(answers.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+        expect(await rows()).toHaveLength(1);
+        expect(warn).not.toHaveBeenCalled();
+        expect(error).not.toHaveBeenCalled();
+        expect(arrived).toBe(5);
+      } finally {
+        held.mockRestore();
+        warn.mockRestore();
+        error.mockRestore();
+      }
+    });
+
+    it('a scheduled cancel writes no row (ruling Q1); once resumed, the next request does (the skip was not memoised)', async () => {
+      await ctx.owner.subscription.update({
+        where: { companyId: a.companyId },
+        data: { status: 'ACTIVE', periodEndsAt: new Date(base + 60 * DAY_MS), cancelsAt: new Date(base + 60 * DAY_MS), cancelledAt: new Date(base) },
+      });
+      ctx.clock.set(effectiveAt);
+      await get(a.token).expect(200);
+      await get(a.token).expect(200);
+      expect(await rows()).toEqual([]);
+      await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { cancelsAt: null, cancelledAt: null } });
+      await get(a.token).expect(200);
+      expect(await rows()).toEqual([expect.objectContaining({ userId: a.userId, version: VERSION })]);
+    });
+
+    it('a CANCELLED company writes no row; a READ_ONLY one does', async () => {
+      ctx.clock.set(effectiveAt);
+      await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'CANCELLED', cancelledAt: new Date(base), cancelsAt: null } });
+      // A cancelled company still signs in and reads (its export); that is not use of the service.
+      await get(a.token).expect(200);
+      expect(await rows()).toEqual([]);
+      await ctx.owner.subscription.update({
+        where: { companyId: a.companyId },
+        data: { status: 'READ_ONLY', periodEndsAt: new Date(base - 30 * DAY_MS), graceEndsAt: null, cancelledAt: null },
+      });
+      await get(a.token).expect(200);
+      expect(await rows()).toEqual([expect.objectContaining({ userId: a.userId, version: VERSION })]);
     });
 
     it('a request refused by the session check writes nothing; one refused by the handler still counts as use', async () => {
