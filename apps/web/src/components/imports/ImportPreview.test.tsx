@@ -92,6 +92,30 @@ describe('ImportPreview', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
+  it('M17 (audit 11k): shows the planned create, update and skip counts of a job not yet committed', async () => {
+    open(job({ rowCount: 12, status: 'INVALID', planned: { create: 10, update: 0, skip: 2 }, issues: [{ row: 3, column: 'unit', code: 'REQUIRED', severity: 'ERROR' }] }));
+    await screen.findByRole('table');
+    expect(screen.getByTestId('planned-create')).toHaveTextContent('10');
+    expect(screen.getByTestId('planned-update')).toHaveTextContent('0');
+    expect(screen.getByTestId('planned-skip')).toHaveTextContent('2');
+    expect(screen.getByText('Will be added')).toBeInTheDocument();
+    expect(screen.getByText('Will be updated')).toBeInTheDocument();
+    expect(screen.getByText('Will be skipped')).toBeInTheDocument();
+  });
+
+  it('shows the planned counts in Arabic with Western digits', async () => {
+    await setLocale('ar');
+    open(job({ rowCount: 12, planned: { create: 12, update: 0, skip: 0 } }));
+    expect(await screen.findByTestId('planned-create')).toHaveTextContent('12');
+    expect(screen.getByText('سيُضاف')).toBeInTheDocument();
+  });
+
+  it('shows no planned counts once committed (the summary says what was written), or when the API sent none', async () => {
+    open(job({ status: 'COMMITTED', summary: { items: 2 }, planned: { create: 2, update: 0, skip: 0 } }));
+    await screen.findByText('Imported.');
+    expect(screen.queryByTestId('planned-create')).not.toBeInTheDocument();
+  });
+
   it('shows column labels and issue words in Arabic for an Arabic reader', async () => {
     await setLocale('ar');
     open(job({ status: 'INVALID', issues: [{ row: 4, column: 'unit', code: 'REQUIRED', severity: 'ERROR' }] }));

@@ -6,7 +6,7 @@ import type { CustomFieldsService } from '../custom-fields/custom-fields.service
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
 import type { ImportUndoService } from './import-undo.service';
-import { decodeFileName, ImportsService, negativeKeyOf } from './imports.service';
+import { decodeFileName, ImportsService, negativeKeyOf, plannedCounts } from './imports.service';
 import type { ImportPipelineRegistry } from './pipeline/registry';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 
@@ -27,6 +27,21 @@ describe('decodeFileName', () => {
     expect(decodeFileName('a\u0007b\u007f.xlsx')).toBe('ab.xlsx');
     expect(decodeFileName('x'.repeat(300))).toHaveLength(255);
     expect(decodeFileName('\u0001')).toBe('import.xlsx');
+  });
+});
+
+describe('plannedCounts (audit 11k): the preview\'s create, update and skip counts', () => {
+  const err = (row: number, column: string | null = 'unit'): ImportIssue => ({ row, column, code: 'REQUIRED', severity: 'ERROR' });
+  const warn = (row: number): ImportIssue => ({ row, column: 'category', code: 'NEW_CATEGORY', severity: 'WARNING' });
+
+  it('a clean file creates every row; no import kind updates an existing record', () => {
+    expect(plannedCounts(12, [])).toEqual({ create: 12, update: 0, skip: 0 });
+    expect(plannedCounts(12, [warn(3), warn(4)])).toEqual({ create: 12, update: 0, skip: 0 });
+  });
+
+  it('a row with any error is skipped, once however many errors it has; file-level findings (row 0) skip nothing', () => {
+    const issues = [err(2), err(2, 'qty'), err(5), warn(5), { ...err(0, null), code: 'ALREADY_IMPORTED' as const }];
+    expect(plannedCounts(10, issues)).toEqual({ create: 8, update: 0, skip: 2 });
   });
 });
 

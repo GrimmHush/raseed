@@ -219,6 +219,23 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       await request(server()).get('/imports/templates/TRANSFERS.xlsx').set(auth(smA)).expect(422);
     });
 
+    it('M17 (audit 11j): the ITEMS template lists this company\'s units and category names, never another\'s', async () => {
+      const cement = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'Cement', nameAr: 'أسمنت' } });
+      await ctx.owner.item.create({ data: { companyId: a.companyId, code: 'LST-1', nameEn: 'Bag', categoryId: cement.id, unit: 'bag' } });
+      const other = await ctx.owner.category.create({ data: { companyId: b.companyId, nameEn: 'Other company paint' } });
+      await ctx.owner.item.create({ data: { companyId: b.companyId, code: 'LST-2', nameEn: 'Drum', categoryId: other.id, unit: 'drum' } });
+      const res = await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(res.body as unknown as ArrayBuffer);
+      const lists = wb.getWorksheet('_lists')!;
+      const values: string[] = [];
+      lists.eachRow((row) => row.eachCell((cell) => values.push(String(cell.value))));
+      expect(values.sort()).toEqual(['Cement', 'bag', 'أسمنت'].sort());
+      const unit = ITEMS.columns.findIndex((c) => c.key === 'unit') + 1;
+      expect(wb.worksheets[0]!.getCell(3, unit).dataValidation?.type).toBe('list');
+      expect(wb.getWorksheet('_raseed')!.getCell('B1').value).toBe(1);
+    });
+
     it('names the project kinds by kind', async () => {
       const res = await request(server()).get('/imports/templates/OPENING_BALANCES.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
       expect(res.headers['content-disposition']).toBe('attachment; filename="import-opening-balances.xlsx"');
@@ -231,7 +248,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const res = await upload(smA, file, { kind: 'ITEMS' }).expect(201);
       const job = importJobDtoSchema.parse(res.body);
       expect(res.body).not.toHaveProperty('rows');
-      expect(job).toMatchObject({ kind: 'ITEMS', projectId: null, status: 'VALIDATED', fileName: 'items.xlsx', rowCount: 2, summary: null, committedAt: null });
+      expect(job).toMatchObject({ kind: 'ITEMS', projectId: null, status: 'VALIDATED', fileName: 'items.xlsx', rowCount: 2, summary: null, committedAt: null, planned: { create: 2, update: 0, skip: 0 } });
       expect(job.issues).toEqual([
         { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING', value: 'Colour', detail: { column: 'L' } },
       ]);
@@ -354,6 +371,27 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       wb.addWorksheet('data').addRow(['code', 'nameEn']);
       const res = await upload(smA, Buffer.from(await wb.xlsx.writeBuffer()), { kind: 'ITEMS' }).expect(422);
       expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { missing: ['category', 'unit'] } });
+    });
+
+    it('M17 (audit 11k): a template-version cell other than 1 gives 422 IMPORT_TEMPLATE_MISMATCH { version, expected }; none, or 1, is accepted', async () => {
+      const withVersion = async (version: number | null) => {
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet('data');
+        ws.addRow(ITEMS.columns.map((c) => bilingualHeader(c)));
+        ws.addRow(['VER-1', 'One', '', 'Cat', 'pcs']);
+        if (version !== null) {
+          const hidden = wb.addWorksheet('_raseed', { state: 'veryHidden' });
+          hidden.getCell('A1').value = '_raseed_template_version';
+          hidden.getCell('B1').value = version;
+        }
+        return Buffer.from(await wb.xlsx.writeBuffer());
+      };
+      const before = await ctx.owner.importJob.count();
+      const refused = await upload(smA, await withVersion(2), { kind: 'ITEMS' }).expect(422);
+      expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { version: '2', expected: 1 } });
+      expect(await ctx.owner.importJob.count()).toBe(before);
+      await upload(smA, await withVersion(1), { kind: 'ITEMS' }).expect(201);
+      await upload(smA, await withVersion(null), { kind: 'ITEMS' }).expect(201);
     });
 
     it('no file or an unknown kind gives 422 VALIDATION_FAILED', async () => {

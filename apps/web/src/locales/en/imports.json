@@ -22,12 +22,17 @@
     "duplicate": "These columns appear more than once: {{columns}}.",
     "tooManyRows": "This file has {{rows}} rows. One upload takes at most {{max}}. Split it and upload the parts.",
     "tooManyColumns": "A sheet in this file has {{columns}} columns. A sheet can have at most {{max}}. Delete the extra columns, empty formatted ones included, and upload it again.",
+    "version": "This file is from template version {{version}}, but this app reads version {{expected}}. Download the template again and copy your rows into it.",
     "tooMuchData": "This file holds more data than one upload can take once it is unpacked. Split it and upload the parts."
   },
   "preview": {
     "title": "Preview: {{file}}",
     "rows": "Rows",
     "errors": "Errors",
+    "planned": "What confirming will do",
+    "plannedCreate": "Will be added",
+    "plannedUpdate": "Will be updated",
+    "plannedSkip": "Will be skipped",
     "warnings": "Warnings",
     "severity": "Type",
     "row": "Row",

@@ -53,6 +53,15 @@ export const ISSUES_HEADER = 'Issues / المشاكل';
 
 export const EXAMPLE_MARKER = 'EXAMPLE / مثال';
 
+/**
+ * M17 (audit 11k): the template's version. The writer puts it in a hidden sheet (`TEMPLATE_VERSION_SHEET`,
+ * `TEMPLATE_VERSION_KEY` in A1, the number in B1); the reader refuses a different one and accepts none
+ * (a template written before M17, or a file made by hand). Raise it only when a column changes meaning.
+ */
+export const IMPORT_TEMPLATE_VERSION = 1;
+export const TEMPLATE_VERSION_SHEET = '_raseed';
+export const TEMPLATE_VERSION_KEY = '_raseed_template_version';
+
 const QTY_DP = 3;
 const COST_DP = 4;
 
