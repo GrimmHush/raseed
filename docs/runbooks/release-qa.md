@@ -84,6 +84,9 @@ run `billing:set-price` between a partial deploy and that check.
       send result, no delivery status. Then check one real event's `email_id` against the stored send id
       (`legal-publish.md`, "Delivery status").
     - **`EMAIL_PROVIDER=resend`** is set (item 10): with no provider, nothing is claimed or sent.
+    - **Every version is emailed, minor ones too** (D-161, final review I2): the emails run from publishing until the
+      effective date, or for 14 days if that is later, so `--effective-at now` still emails every manager. Publish the
+      **first** version as material (30 days' notice): existing customers ticked nothing at signup.
     - **What still blocks publishing (all owner or counsel):**
       - counsel's approved Terms, Privacy Policy and DPA text (the drafts are in `docs/legal/drafts/`);
       - the owner's Arabic text of the Terms and the owner's native read of the new Arabic copy (see the "M17c

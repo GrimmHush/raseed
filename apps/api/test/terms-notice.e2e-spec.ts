@@ -27,7 +27,7 @@ interface Person {
 
 /**
  * M17 (O2) and M17c (T3, C4; controller ruling c1, review M5): `POST /jobs/terms-notice`. From the latest version's
- * publishedAt until its effectiveAt it reserves one `billing_notices` row per ACTIVE, TRIALING or GRACE company (kind
+ * publishedAt until max(effectiveAt, publishedAt + 14 days) (final review I2) it reserves one `billing_notices` row per ACTIVE, TRIALING or GRACE company (kind
  * TERMS_CHANGE, key = the version, exempt from the daily cap) and, each run, emails every active MANAGEMENT user with no
  * SENT `terms_email_sends` row for the version, in their own language (effectiveAt, the summary, the link to
  * `/terms/{version}`); a FAILED (or lost PENDING) send is retried at most 3 times, at least an hour apart. While no
@@ -384,6 +384,49 @@ describe('terms notice: POST /jobs/terms-notice (M17c T3, C4)', () => {
     ctx.clock.set(new Date(EFFECTIVE.getTime() - 1));
     await run();
     expect(sent()).toHaveLength(2);
+  });
+
+  // Controller ruling (final review I2): the send window is [publishedAt, max(effectiveAt, publishedAt + 14 days)), so a
+  // version in effect at once (legal:publish --effective-at now: effectiveAt = publishedAt) or within days is still emailed.
+  it('a version in effect at once (--effective-at now) is still emailed, from publishedAt until publishedAt + 14 days', async () => {
+    await publish(VERSION, { effectiveAt: T0, isMaterial: false });
+    const first = await company('now1', managers('now1'), { periodEndsAt: at(60 * DAY_MS) });
+    await run();
+    expect(sent().map((m) => m.to).sort()).toEqual(['ar@now1.test', 'en@now1.test']);
+    expect((await sends(first.id)).map((r) => r.sendStatus)).toEqual(['SENT', 'SENT']);
+    // The email names the day it took effect; minor, so no cancel line.
+    const en = fake.sent.find((m) => m.to === 'en@now1.test')!.text;
+    expect(en).toContain(`take effect on ${dayInZone(T0, NAIROBI)}`);
+    expect(en).not.toContain("If you don't agree");
+
+    // A company whose managers the cron reaches on the last moment of the window is told; one a moment later is not.
+    const last = await company('now2', managers('now2'), { periodEndsAt: at(60 * DAY_MS) });
+    ctx.clock.set(at(14 * DAY_MS - 1));
+    await run();
+    expect(sent().map((m) => m.to)).toEqual(expect.arrayContaining(['ar@now2.test', 'en@now2.test']));
+    expect(await sends(last.id)).toHaveLength(2);
+    fake.sent.length = 0;
+    const after = await company('now3', managers('now3'), { periodEndsAt: at(60 * DAY_MS) });
+    ctx.clock.set(at(14 * DAY_MS));
+    await run();
+    expect(sent()).toEqual([]);
+    expect(await notices(after.id)).toEqual([]);
+    expect(await sends(after.id)).toEqual([]);
+  });
+
+  it('a minor version effective in 2 days is emailed until publishedAt + 14 days, past its effectiveAt', async () => {
+    await publish(VERSION, { effectiveAt: at(2 * DAY_MS), isMaterial: false });
+    const late = await company('near1', managers('near1'), { periodEndsAt: at(60 * DAY_MS) });
+    ctx.clock.set(at(10 * DAY_MS));
+    await run();
+    expect(sent().map((m) => m.to).sort()).toEqual(['ar@near1.test', 'en@near1.test']);
+    expect(await sends(late.id)).toHaveLength(2);
+    fake.sent.length = 0;
+    const closed = await company('near2', managers('near2'), { periodEndsAt: at(60 * DAY_MS) });
+    ctx.clock.set(at(14 * DAY_MS));
+    await run();
+    expect(sent()).toEqual([]);
+    expect(await notices(closed.id)).toEqual([]);
   });
 
   it('sends nothing and claims nothing while no email provider is configured', async () => {
