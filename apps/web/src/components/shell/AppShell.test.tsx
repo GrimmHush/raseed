@@ -170,6 +170,17 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: 'Password and sign-in' })).toHaveAttribute('href', '/account/password');
   });
 
+  // M17c Task 3 fix round 1 (c7): every role can reach the published Terms, outside the role-filtered nav.
+  it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a Terms link under the navigation, in the sidebar and the drawer', (role) => {
+    renderShell(role);
+    const sidebar = screen.getByRole('complementary');
+    expect(within(sidebar).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+    // Not one of the role-filtered entries (AppNav's lists stay as they are).
+    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).queryByRole('link', { name: 'Terms' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    expect(within(screen.getByRole('dialog')).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+  });
+
   it('hides settings from a storekeeper', () => {
     renderShell('STOREKEEPER');
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });

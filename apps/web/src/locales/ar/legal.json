@@ -5,6 +5,8 @@
   },
   "termsBanner": {
     "message": "ستتغير شروطنا في {{date}}. {{link}}. إذا لم توافق، يمكنك إلغاء اشتراكك قبل {{date}}.",
+    "messageNoCancel": "ستتغير شروطنا في {{date}}. {{link}}.",
+    "changed": "تغيّرت شروطنا في {{date}}. {{link}}.",
     "seeChanges": "اطّلع على ما تغيّر",
     "dismiss": "إخفاء"
   },

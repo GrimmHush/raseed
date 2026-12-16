@@ -51,6 +51,10 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
   const generation = useRef(0);
   if (keyRef.current !== sessionKey) { keyRef.current = sessionKey; generation.current += 1; }
 
+  // Fix round 1 (M4): the banners this provider dismissed (`user|version`). A re-read that lands before the dismissal's
+  // POST did (a cancel on Billing reloads the status) keeps the banner hidden.
+  const dismissedHere = useRef(new Set<string>());
+
   const reload = useCallback(async () => {
     if (!userId) return;
     const started = generation.current;
@@ -60,6 +64,7 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
     } catch {
       // The banner is a courtesy; the server still decides.
     }
+    if (status?.current && dismissedHere.current.has(`${userId}|${status.current}`)) status = { ...status, dismissed: true };
     if (generation.current !== started) return;
     setHeld({ userId, status });
   }, [userId, authedFetch]);
@@ -85,6 +90,7 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
 
   const dismissBanner = useCallback(() => {
     if (!userId || current === null) return;
+    dismissedHere.current.add(`${userId}|${current}`);
     // Hidden at once, for this user and version only (T7a: a held status of another user or version is left alone).
     setHeld((prev) =>
       prev && prev.userId === userId && prev.status?.current === current ? { userId, status: { ...prev.status, dismissed: true } } : prev,

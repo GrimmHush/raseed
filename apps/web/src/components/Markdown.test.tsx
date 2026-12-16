@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { Markdown } from './Markdown';
+import { Markdown, safeHref } from './Markdown';
 
 /** M17c Task 3: the Terms bodies are Markdown held in the database (C3), rendered without a dependency and without raw HTML. */
 describe('Markdown (M17c Task 3)', () => {
@@ -87,5 +87,32 @@ describe('Markdown (M17c Task 3)', () => {
     const { container } = render(<Markdown source={'The rule was adopted in\n2026. It applies to every plan.'} />);
     expect(container.querySelector('ol')).toBeNull();
     expect(container.querySelector('p')!.textContent).toBe('The rule was adopted in 2026. It applies to every plan.');
+  });
+});
+
+/** Fix round 1 (M1): a same-site path must stay on this site. */
+describe('safeHref (M1)', () => {
+  it.each(['/terms', '/terms/2027-01-01', '/settings/billing#x', 'https://raseedstock.com/a', 'mailto:info@raseedstock.com'])('allows %s', (href) => {
+    expect(safeHref(href)).toBe(href);
+  });
+
+  it.each([
+    ['a protocol-relative URL', '//evil.example'],
+    ['a backslash after the slash (browsers read it as //)', '/\\evil.example'],
+    ['two backslashes', '\\\\evil.example'],
+    ['a tab inside', '/te\trms'],
+    ['a newline inside', 'https://raseedstock.com/\nx'],
+    ['a NUL inside', '/terms\u0000'],
+    ['a DEL inside', 'mailto:a@b.c\u007f'],
+    ['javascript:', 'javascript:alert(1)'],
+    ['data:', 'data:text/html,x'],
+    ['a relative path', 'terms'],
+  ])('refuses %s', (_name, href) => {
+    expect(safeHref(href)).toBeNull();
+  });
+
+  it('a refused link stays literal text', () => {
+    render(<Markdown source={'[home](/\\evil.example)'} />);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

@@ -19,6 +19,17 @@ const BANNER = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-b
  *   dismissed it, the owner's copy with a link to `/terms/{version}` and a dismiss button.
  * T7b for both: nothing until the subscription is known (null while /me loads), nothing for a CANCELLED company.
  */
+/**
+ * Which T3 sentence the terms-change banner says (fix round 1):
+ * - before `effectiveAt`, the owner's copy verbatim, with "If you don't agree, you can cancel before {date}." (`message`);
+ * - the same without that line while a cancel is already scheduled (c6: `messageNoCancel`);
+ * - from `effectiveAt` to the end of the window, the past tense with no cancel line (c1: `changed`).
+ */
+function changeKey(effectiveAt: string, cancelsAt: string | null, now: number): string {
+  if (now >= Date.parse(effectiveAt)) return 'termsBanner.changed';
+  return cancelsAt ? 'termsBanner.messageNoCancel' : 'termsBanner.message';
+}
+
 export function TermsNotice() {
   const { t } = useTranslation('legal');
   const { session, offline } = useAuth();
@@ -57,10 +68,10 @@ export function TermsNotice() {
       {showChange && status.current && status.effectiveAt && (
         <div data-testid="terms-change-banner" className={BANNER}>
           <span>
-            {isolateValues(t, 'termsBanner.message', {
+            {isolateValues(t, changeKey(status.effectiveAt, status.cancelsAt, now), {
               date: day(status.effectiveAt),
               link: (
-                <Link to={`/terms/${status.current}`} className="font-semibold underline">
+                <Link to={`/terms/${status.current}`} className="inline-flex min-h-11 items-center font-semibold underline">
                   {t('termsBanner.seeChanges')}
                 </Link>
               ),

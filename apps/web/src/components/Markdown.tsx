@@ -170,8 +170,12 @@ export function parseMarkdown(source: string): Block[] {
 
 /** A link target this renderer will follow; anything else is shown as text. */
 export function safeHref(href: string): string | null {
+  // Fix round 1 (M1): no control characters anywhere (a browser strips tabs and newlines, which can rebuild a scheme).
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(href)) return null;
   if (/^(https?:|mailto:)/i.test(href)) return href;
-  if (href.startsWith('/') && !href.startsWith('//')) return href;
+  // A same-site path only: `//host` and `/\host` (browsers read a backslash as a slash) both leave the site.
+  if (/^\/(?![\\/])/.test(href)) return href;
   return null;
 }
 
