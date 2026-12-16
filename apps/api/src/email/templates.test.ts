@@ -218,6 +218,13 @@ describe('billing emails (D-125)', () => {
       expect(mail.text).toContain('12,000');
       expect(mail.text).toContain('2027-03-04');
     }
+    // O3: the VAT position, in text and HTML.
+    const en = paymentReceivedEmail('en', facts);
+    expect(en.text).toContain('Prices exclude VAT. Raseed Stock is not registered for VAT.');
+    expect(en.html).toContain('Prices exclude VAT. Raseed Stock is not registered for VAT.');
+    const ar = paymentReceivedEmail('ar', facts);
+    expect(ar.text).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.');
+    expect(ar.html).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.');
     expect(paymentReceivedEmail('en', { ...facts, invoiceNumber: '<b>x</b>' }).html).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 });

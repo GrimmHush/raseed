@@ -463,6 +463,7 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
     return enBody(`Payment received for ${facts.invoiceNumber}`, [
       `We received your company's payment of ${kes('en', facts.amountKes)} for invoice ${facts.invoiceNumber}, paid on ${facts.paidAt}. Thank you.`,
       'The invoice and its receipt are on the Billing page in Raseed.',
+      'Prices exclude VAT. Raseed Stock is not registered for VAT.',
     ]);
   }
   return {
@@ -470,6 +471,7 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
     ...arBody([
       ['استلمنا دفعة شركتك بمبلغ ', { ltr: kes('ar', facts.amountKes) }, ' للفاتورة ', { ltr: facts.invoiceNumber }, '، المدفوعة في ', { ltr: facts.paidAt }, '. شكرًا لك.'],
       ['الفاتورة وإيصالها في صفحة الفوترة في رصيد.'],
+      ['الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.'],
     ]),
   };
 }

@@ -1,4 +1,6 @@
 {
+  "vatNote": "Prices exclude VAT. Raseed Stock is not registered for VAT.",
+  "refundRule": "Payments are not refunded for unused time. The setup fee is not refundable once setup is done.",
   "readOnly": {
     "reason": "Your subscription is read-only, so changes are turned off.",
     "download": "Your subscription is read-only, so downloads are turned off."

@@ -425,6 +425,8 @@ export function Billing() {
       {pending && (
         <Card title={pending.title} className="space-y-3 !border-brand-300">
           <p className="text-ink">{pending.amountText}</p>
+          <p className="text-sm text-ink-muted">{t('billing:vatNote')}</p>
+          <p className="text-sm text-ink-muted">{t('billing:refundRule')}</p>
           <div className="flex flex-wrap gap-2">
             <Button writes loading={busy} onClick={() => void confirmPending()}>{t('billing:quote.confirm')}</Button>
             <Button variant="ghost" onClick={() => setPending(null)}>{t('billing:quote.dismiss')}</Button>
@@ -486,6 +488,7 @@ export function Billing() {
             </tbody>
           </table>
         </TableWrap>
+        <p className="text-sm text-ink-muted">{t('billing:vatNote')}</p>
       </Card>
 
       {(trialing || active) && (
@@ -883,6 +886,7 @@ function PayPanel({ invoice, kes, methods, returning = false, onClose, onPaid }:
       <p className="text-ink">{t('billing:pay.amount', { amount: kes(invoice.amountKes) })}</p>
       {phase === 'form' && (
         <form onSubmit={(e) => void submit(e)} className="space-y-3" noValidate>
+          <p className="text-sm text-ink-muted">{t('billing:refundRule')}</p>
           <fieldset className="flex flex-wrap gap-4">
             <legend className="mb-1 text-sm font-semibold text-ink">{t('billing:pay.method')}</legend>
             {methods.map((m) => (
