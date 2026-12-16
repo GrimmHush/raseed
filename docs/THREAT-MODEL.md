@@ -819,6 +819,10 @@ manager, or a stolen manager session, points a colleague's sign-in at a mailbox 
 - throwaway domains are refused (`DISPOSABLE_EMAIL`), collisions are the plain `EMAIL_TAKEN` / `PHONE_TAKEN` whichever
   company holds the contact, and `USER_UPDATED` names the field (`contactChanged`), never the value;
 - `companies.signupEmailKey` never changes (D-095).
+Tests: `apps/api/test/users.e2e-spec.ts` "contact correction (M16 Task 5)". Residual: the notice is the only signal to
+the old mailbox's owner, and the sends are not rate-limited (deliberate, ruling M17-k carry E1: MANAGEMENT only, each
+change audited).
+
 **Operator correction (M17-g, `scripts/tenant-correct-email.ts`).** For the company whose only active MANAGEMENT user
 cannot correct their own contact (SELF_CHANGE). Threat: an operator, or someone who talks the operator round, redirects
 an owner's sign-in. Controls: the operator's identity check is the runbook's (privacy-requests.md), the tool trusts its
@@ -830,10 +834,6 @@ verification link to the new address and notice to the old one after the commit)
 `via: 'cli'`, and never the address; `signupEmailKey` is untouched (D-095). Tests:
 `apps/api/test/tenant-correct-email-cli.e2e-spec.ts`. Residual: the audit row cannot say which operator ran it (the
 request log does), and an operator with database access can do the same in SQL.
-
-Tests: `apps/api/test/users.e2e-spec.ts` "contact correction (M16 Task 5)". Residual: the notice is the only signal to
-the old mailbox's owner, and the sends are not rate-limited (deliberate, ruling M17-k carry E1: MANAGEMENT only, each
-change audited).
 
 **Residual risk.**
 - Earlier audit rows keep the names and addresses they recorded (`before`/`after`); rewriting them waits for counsel
