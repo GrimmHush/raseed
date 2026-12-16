@@ -541,7 +541,8 @@ describe('M17 final review M2: an email change sends the old-address notice firs
       throw new TypeError('bad url for new@example.co.ke');
     });
     const send = await service.prepareEmailChangeMail(db as never, target);
-    expect(() => send!({ requestId: 'req-1' })).not.toThrow();
+    // Rethrown after both sends were tried, so the callers still see the failure (the CLI's mailFailed).
+    expect(() => send!({ requestId: 'req-1' })).toThrow(TypeError);
     expect(sent).toEqual(['old@example.co.ke']);
     expect(error).toHaveBeenCalledTimes(1);
     const logged = error.mock.calls[0]!.map(String).join(' ');

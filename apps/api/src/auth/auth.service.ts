@@ -1247,31 +1247,36 @@ export class AuthService {
     if (token === null && target.oldEmail === null) return null;
     const { name: companyName } = await db.company.findUniqueOrThrow({ where: { id: target.companyId }, select: { name: true } });
     // Final review M2: the old-address notice (anti-takeover) goes first, and each send is on its own, so a throw
-    // building one message never drops the other. Logged like `deliver`: the error class only, never an address.
-    const sendOne = (kind: string, meta: AuthRequestMeta, send: () => void): void => {
-      try {
-        send();
-      } catch (error) {
-        this.logger.error(
-          `[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${target.id} was not sent`,
-          error instanceof Error ? error.name : 'error',
-        );
-      }
-    };
+    // building one message never drops the other. Each failure is logged like `deliver` (its kind and error class,
+    // never an address); the first is then rethrown, so the callers' own handling still sees that mail failed (the
+    // CLI reports `mailFailed`).
     return (meta) => {
+      const failures: unknown[] = [];
+      const sendOne = (kind: string, send: () => void): void => {
+        try {
+          send();
+        } catch (error) {
+          this.logger.error(
+            `[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${target.id} was not sent`,
+            error instanceof Error ? error.name : 'error',
+          );
+          failures.push(error);
+        }
+      };
       const oldEmail = target.oldEmail;
       if (oldEmail !== null) {
-        sendOne('email changed notice', meta, () => {
+        sendOne('email changed notice', () => {
           const notice = emailChangedNoticeEmail(target.locale, companyName);
           this.deliver(provider, { to: oldEmail, ...notice }, 'email changed notice', target.id, meta);
         });
       }
       if (token !== null) {
-        sendOne('email verification', meta, () => {
+        sendOne('email verification', () => {
           const content = verifyEmailEmail(target.locale, this.verifyLink(token), { companyName });
           this.deliver(provider, { to: target.email, ...content }, 'email verification', target.id, meta);
         });
       }
+      if (failures.length > 0) throw failures[0];
     };
   }
 
