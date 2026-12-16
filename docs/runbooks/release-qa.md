@@ -44,7 +44,8 @@ strike its section in the next close-out.
     - leave `BACKUP_DATE` and `BACKUP_HOUR` unset (`docs/runbooks/monitoring.md`, "Database size").
 13. **Release order (M16-a, D-144).**
     - M16 makes the `plans` price columns nullable and stops reading them. The migration that drops them (M17) ships
-      only in a later release, once an M16 container is live. Never in the same release.
+      only in a later release, once an M16 container is live. Never in the same release. **It is not on the M17
+      branch (ruling M17-b):** it is its own PR, opened only after the owner confirms an M16+ container is live.
     - Until then `prisma migrate diff` shows eight `DROP COLUMN`s on `plans`. That is expected.
     - **The `platform_audit_logs` index (M16 final review M4).** `20261215190000_m16_legal_acceptance` builds a
       partial index with a plain `CREATE INDEX`, which blocks platform audit inserts while it builds (they are
@@ -77,6 +78,7 @@ strike its section in the next close-out.
     the plan seed. `/health` must pass before traffic moves.
     - M15: nine migrations, `20261215100000` to `20261215170000`.
     - M16: `20261215180000_m16_carryover` and `20261215190000_m16_legal_acceptance`.
+    - M17 (if released with these): `20261216100000_m17_carryover` (expand-only).
 
 ## C. After the deploy
 
