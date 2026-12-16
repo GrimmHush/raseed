@@ -35,6 +35,7 @@ import { SyncModule } from './sync/sync.module';
 import { PublicModule } from './public/public.module';
 import { JobsModule } from './jobs/jobs.module';
 import { LegalModule } from './legal/legal.module';
+import { ResendWebhookModule } from './email/resend-webhook.module';
 import { PlatformModule } from './platform/platform.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { AppShutdown } from './app-shutdown';
@@ -43,7 +44,7 @@ import { PdfModule } from './reports/pdf/pdf.module';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
-  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv()) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule],
+  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv()) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule, ResendWebhookModule],
   providers: [
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.
