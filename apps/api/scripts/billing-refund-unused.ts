@@ -42,7 +42,7 @@ import { logToStderr } from './privacy-user-export';
  * nothing is unused (a second run, or a monthly plan with no prepaid period).
  *
  * `--execute`, in ONE transaction under the company lock (FOR NO KEY UPDATE, as BillingService takes it): the
- * subscription's `periodEndsAt` and `cancelsAt` become the cutoff (a scheduled cancel the manager can still undo, but
+ * subscription's `periodEndsAt` and `cancelsAt` become the cutoff and `interval` that of the period in progress (a scheduled cancel the manager can still undo, but
  * the refunded time cannot come back), `cancelledAt` is kept or set to now, `periodStartsAt` becomes the start of the
  * period in progress and `earlierPeriodStarts` empty (the unstarted starts are dropped); every OPEN invoice is voided
  * (`INVOICE_VOIDED`, reason REFUNDED), as a cancel voids them; and `SUBSCRIPTION_REFUND_RECORDED` is audited with a null
@@ -128,13 +128,14 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       orderBy: { at: 'asc' },
       select: { at: true, after: true },
     });
-    type Period = { start: Date; paidEnd: Date; end: Date; invoiceId: string };
+    type Period = { start: Date; paidEnd: Date; end: Date; invoiceId: string; interval: 'MONTHLY' | 'ANNUAL' | null };
     const periods: Period[] = [];
     for (const row of renewals) {
       const after = obj(row.after);
       const start = date(after.periodStartsAt);
       const paidEnd = date(after.periodEndsAt);
       const invoiceId = typeof after.invoiceId === 'string' ? after.invoiceId : null;
+      const interval = after.interval === 'MONTHLY' || after.interval === 'ANNUAL' ? after.interval : null;
       if (!start || !paidEnd || !invoiceId) continue;
       let end: Date | null = paidEnd;
       for (const refund of refunds) {
@@ -145,7 +146,7 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
         else if (end && cut.getTime() < end.getTime()) end = cut;
         if (!end) break;
       }
-      if (end && end.getTime() > now.getTime()) periods.push({ start, paidEnd, end, invoiceId });
+      if (end && end.getTime() > now.getTime()) periods.push({ start, paidEnd, end, invoiceId, interval });
     }
     periods.sort((a, b) => a.start.getTime() - b.start.getTime());
 
@@ -188,10 +189,13 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
 
     const result: RefundResult = { companyId: company, subscriptionId: sub.id, reason: args.reason, cutoff, periods: lines, unusedMonths, refundKes, executed: false, voidedInvoices: 0 };
     if (!args.execute) return result;
+    // The interval of the period that is left: a dropped prepaid period may have changed it, and the interval prices
+    // upgrades and extra seats for the rest of the period in progress.
+    const interval = first.interval ?? sub.interval;
 
     const { count } = await db.subscription.updateMany({
       where: { id: sub.id, periodEndsAt: sub.periodEndsAt },
-      data: { periodEndsAt: cutoff, cancelsAt: cutoff, cancelledAt: sub.cancelledAt ?? now, periodStartsAt: first.start, earlierPeriodStarts: [] },
+      data: { periodEndsAt: cutoff, cancelsAt: cutoff, cancelledAt: sub.cancelledAt ?? now, periodStartsAt: first.start, earlierPeriodStarts: [], interval },
     });
     if (count !== 1) throw new Error('refusing: the subscription changed while this ran; run it again');
 
@@ -218,6 +222,7 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
       entityId: sub.id,
       actorId: null,
       before: {
+        interval: sub.interval,
         periodStartsAt: sub.periodStartsAt?.toISOString() ?? null,
         earlierPeriodStarts: sub.earlierPeriodStarts.map((d) => d.toISOString()),
         periodEndsAt: sub.periodEndsAt.toISOString(),
@@ -227,6 +232,7 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
         reason: args.reason,
         via: 'cli',
         cutoff: cutoff.toISOString(),
+        interval,
         periodStartsAt: first.start.toISOString(),
         earlierPeriodStarts: [],
         periodEndsAt: cutoff.toISOString(),

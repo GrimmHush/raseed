@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import request from 'supertest';
-import { addCalendarMonths, DAY_MS } from '@raseed/shared';
+import { addCalendarMonths, DAY_MS, Role } from '@raseed/shared';
 import { AuditService } from '../src/audit/audit.service';
+import { BillingService } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { refundUnused } from '../scripts/billing-refund-unused';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -21,6 +22,7 @@ describe('billing:refund-unused (M17b)', () => {
   const PASSWORD = 'correct horse battery';
   let companyId: string;
   let token: string;
+  let founderId: string;
   let nextNumber = 900;
 
   beforeAll(async () => {
@@ -35,6 +37,7 @@ describe('billing:refund-unused (M17b)', () => {
     const http = () => request(ctx.app.getHttpServer());
     const signup = await http().post('/auth/signup').send({ companyName: 'Refund Co', name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
     companyId = signup.body.company.id;
+    founderId = signup.body.user.id;
     token = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-refund' }).expect(200)).body.accessToken;
   });
 
@@ -149,7 +152,7 @@ describe('billing:refund-unused (M17b)', () => {
     ok(run);
     expect(run.stdout).toContain('12 of 12 months unused');
     expect(run.stdout).toContain('KES 120000');
-    expect(await sub()).toMatchObject({ periodStartsAt: month.start, earlierPeriodStarts: [], periodEndsAt: month.end, cancelsAt: month.end });
+    expect(await sub()).toMatchObject({ interval: 'MONTHLY', periodStartsAt: month.start, earlierPeriodStarts: [], periodEndsAt: month.end, cancelsAt: month.end });
     expect((await refundRows())[0]!.after).toMatchObject({
       reason: 'FORGOT_TO_CANCEL',
       unusedMonths: 12,
@@ -189,6 +192,41 @@ describe('billing:refund-unused (M17b)', () => {
       expect(second.periods.map((x) => x.invoiceId)).toEqual([next.invoiceId]);
       expect(second.refundKes).toBe(120_000);
       expect(second.cutoff).toEqual(cutoff);
+    });
+
+    it('on rows the payment path wrote: pay, cancel, refund, undo, renew; only the new period counts afterwards', async () => {
+      const http = () => request(ctx.app.getHttpServer());
+      const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
+      const billing = ctx.app.get(BillingService);
+      const prisma = ctx.app.get(PrismaService);
+      const checkoutAndPay = async () => {
+        const inv = (await auth(http().post('/billing/checkout')).send({ planId: 'BASIC', interval: 'ANNUAL' }).expect(201)).body as { id: string; amountKes: number };
+        const done = await prisma.runInTenant({ companyId, userId: founderId, role: Role.MANAGEMENT, homeProjectId: null }, () =>
+          billing.applyPayment(inv.id, { amountKes: inv.amountKes, method: 'MPESA', paidAt: ctx.clock.now() }),
+        );
+        expect(done).toMatchObject({ outcome: 'APPLIED' });
+        return inv;
+      };
+      // After the trial: the paid year starts at payment.
+      ctx.clock.set(new Date(Date.now() + 10 * DAY_MS));
+      const first = await checkoutAndPay();
+      const start = (await sub()).periodStartsAt!;
+      // 40 days in, a manager declines the new terms and cancels (the cancel runs to the end of the paid year).
+      ctx.clock.set(new Date(start.getTime() + 40 * DAY_MS));
+      await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+      expect((await sub()).cancelsAt).not.toBeNull();
+      const refunded = await run('TERMS_OBJECTION', true, ctx.clock.now());
+      const cutoff = addCalendarMonths(start, 2);
+      expect(refunded).toMatchObject({ executed: true, unusedMonths: 10, refundKes: Math.floor((first.amountKes * 10) / 12), cutoff });
+      expect(await sub()).toMatchObject({ status: 'ACTIVE', interval: 'ANNUAL', periodEndsAt: cutoff, cancelsAt: cutoff });
+
+      // Undo and pay for a new year: it starts at the cutoff; only it can be refunded, in full.
+      await auth(http().post('/billing/cancel/undo')).expect(200);
+      const second = await checkoutAndPay();
+      expect(await sub()).toMatchObject({ periodStartsAt: cutoff, periodEndsAt: addCalendarMonths(cutoff, 12), cancelsAt: null });
+      const again = await run('FORGOT_TO_CANCEL', false, ctx.clock.now());
+      expect(again.periods.map((p) => p.invoiceId)).toEqual([second.id]);
+      expect(again).toMatchObject({ unusedMonths: 12, refundKes: second.amountKes, cutoff });
     });
 
     it('no paid period in progress (a trial) is refused', async () => {

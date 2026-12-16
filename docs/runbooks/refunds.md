@@ -71,9 +71,9 @@ node dist/scripts/billing-refund-unused.js --company <uuid> --reason ... [--exec
    - voids any open invoice (`INVOICE_VOIDED`, reason `REFUNDED`);
    - writes `SUBSCRIPTION_REFUND_RECORDED` to the company's audit log, with the reason, months and KES per period.
 
-   Run it after the Paystack refund succeeds, on the same day: if more time passes, another month may start and the
-   amount changes. If it does, run the dry run again and refund the difference by hand. A second `--execute` is refused
-   (nothing unused).
+   Run it after the Paystack refund succeeds, on the same day. If another month starts in between, `--execute` records
+   one month less than was refunded (and ends access a month later). Note the difference, with the Paystack reference,
+   in the owner's refunds record. A second `--execute` is refused (nothing unused).
 5. **Tell the customer.** Email the manager:
    - the amount refunded and the Paystack reference;
    - that the bank may take several working days;
