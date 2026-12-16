@@ -87,6 +87,8 @@ run `billing:set-price` between a partial deploy and that check.
     - **Stale status after a user switch** (Task 7 minor a). Resolved (R5), with a test.
     - **CANCELLED banner flash** (Task 7 minor b). Resolved (R5), with a test.
     - Also settled: a year prepaid before the notice keeps the old terms to its end (O3, D-160).
+    - **Owner decision pending (Ruling I2, D-159):** an annual objector is refunded the unused whole months even while
+      still on the old terms (O1 read literally). Not a technical blocker; confirm it before publishing.
 
     **What still blocks `LEGAL_VERSIONS` (all owner or counsel):**
     - counsel's approved Terms, Privacy Policy and DPA text (the drafts are in `docs/legal/drafts/`);
