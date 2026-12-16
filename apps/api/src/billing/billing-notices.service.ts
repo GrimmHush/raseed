@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, cancelScheduled, dayInZone, formatInvoiceNumber, resolveSubscription, termsEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, cancelScheduled, dayInZone, formatInvoiceNumber, resolveSubscription, termsNoticeEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { getErrorReporter } from '../common/errors/error-reporter';
@@ -237,7 +237,7 @@ export class BillingNoticesService {
     if (rows.length === 0) return { notices: [], recipients: [] };
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
     const sub = await db.subscription.findFirst({
-      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
+      select: { id: true, planId: true, interval: true, status: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
     const users = await db.user.findMany({
       where: { role: 'MANAGEMENT', active: true, email: { not: null } },
@@ -308,9 +308,17 @@ export class BillingNoticesService {
             break;
           }
           // A company with a scheduled cancel gets the banner only, never the dialog (M17-r): its email does not ask.
-          // The same date `GET /legal/status` answers (M17b, O3, R1): the renewals paid before the notice run on the old terms.
-          const covered = await coveredBeforeNotice(db, new Date(Date.parse(current.termsNoticeFrom)));
-          const facts = { effectiveOn: day(termsEffectiveAt(current, sub, covered)), material: current.material, cancelScheduled: sub !== null && cancelScheduled(sub, sentAt) };
+          // M17b (O3, R1; fix round 1, I1): the renewals paid before the notice run on the old terms, and the date is
+          // projected as on-time renewals would reach it (`termsNoticeEffectiveAt`, from the status at the send);
+          // `GET /legal/status` answers the real date, which agrees once the company has renewed up to it.
+          const covered = sub ? await coveredBeforeNotice(db, sub.id, new Date(Date.parse(current.termsNoticeFrom))) : null;
+          const projected = termsNoticeEffectiveAt(current, effective, covered);
+          const facts = {
+            effectiveOn: day(projected.at),
+            material: current.material,
+            cancelScheduled: sub !== null && cancelScheduled(sub, sentAt),
+            ...(projected.periodStart ? { firstPeriodOnOrAfter: day(new Date(Date.parse(current.termsEffectiveFrom))) } : {}),
+          };
           notices.push({ id: row.id, kind: row.kind, content: (l) => termsChangeEmail(l, facts) });
           break;
         }

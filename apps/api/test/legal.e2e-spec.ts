@@ -49,17 +49,30 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
   }) =>
     ctx.owner.subscription.update({
       where: { companyId: a.companyId },
-      // By default a MONTHLY period that starts exactly at termsEffectiveFrom (base + 29 days), so the version takes
-      // effect at termsEffectiveFrom (O3, R1: the first paid-period boundary at or after it) while the company is ACTIVE.
-      data: { status: 'ACTIVE', interval: 'MONTHLY', periodStartsAt: new Date(base + 29 * DAY_MS), periodEndsAt: new Date(base + 59 * DAY_MS), ...data },
+      // By default a MONTHLY month paid early: the one in progress (from base - 1 day) and the next, which starts exactly
+      // at termsEffectiveFrom (base + 29 days), so the version takes effect at termsEffectiveFrom (O3, R1: the first
+      // paid-period boundary at or after it) while the company is ACTIVE.
+      data: {
+        status: 'ACTIVE',
+        interval: 'MONTHLY',
+        earlierPeriodStarts: [new Date(base - DAY_MS)],
+        periodStartsAt: new Date(base + 29 * DAY_MS),
+        periodEndsAt: new Date(base + 59 * DAY_MS),
+        ...data,
+      },
     });
-  /** A SUBSCRIPTION_RENEWED audit row written at `at` (the column is the database's clock, not ctx.clock), as a paid renewal writes it. */
-  const renewedRow = (companyId: string, at: Date, periodStartsAt: Date, periodEndsAt: Date) =>
+  const subscriptionId = async () => (await ctx.owner.subscription.findUniqueOrThrow({ where: { companyId: a.companyId }, select: { id: true } })).id;
+  /**
+   * A SUBSCRIPTION_RENEWED audit row written at `at` (the column is the database's clock, not ctx.clock), as a paid
+   * renewal writes it, about company a's subscription (`entityId`), written into `companyId`'s audit log.
+   */
+  const renewedRow = async (companyId: string, at: Date, periodStartsAt: Date, periodEndsAt: Date) =>
     ctx.owner.auditLog.create({
       data: {
         companyId,
         action: 'SUBSCRIPTION_RENEWED',
         entity: 'Subscription',
+        entityId: await subscriptionId(),
         at,
         after: { status: 'ACTIVE', planId: 'BASIC', interval: 'ANNUAL', periodStartsAt: periodStartsAt.toISOString(), periodEndsAt: periodEndsAt.toISOString(), invoiceId: 'not-an-invoice' },
       },
@@ -246,7 +259,8 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
       // Renewed early, before the notice: the year from `renewal` to `yearEnd` was paid for on the old terms.
       await setSubscription({ interval: 'ANNUAL', earlierPeriodStarts: [new Date(renewal.getTime() - 365 * DAY_MS)], periodStartsAt: renewal, periodEndsAt: yearEnd });
       await renewedRow(a.companyId, new Date(notice - DAY_MS), renewal, yearEnd);
-      // Ignored: a row written at the notice instant (only rows before it count), and another company's row (RLS).
+      // Ignored: a row written at the notice instant (only rows before it count), and another company's row naming the
+      // same subscription id (only RLS keeps it out).
       await renewedRow(a.companyId, new Date(notice), yearEnd, new Date(yearEnd.getTime() + 365 * DAY_MS));
       const b = await ctx.owner.company.create({ data: { name: 'Company legal-b', defaultLocale: 'en' } });
       await renewedRow(b.id, new Date(notice - DAY_MS), yearEnd, new Date(yearEnd.getTime() + 730 * DAY_MS));
@@ -257,6 +271,31 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
       expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: false, effectiveFrom: yearEnd.toISOString() });
       ctx.clock.set(yearEnd);
       expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: true, effectiveFrom: yearEnd.toISOString() });
+    });
+
+    it('time refunded by billing:refund-unused is not covered: an objector refunded and paying again is on the new terms from that new period (R1, R4)', async () => {
+      const notice = Date.parse(versions.termsNoticeFrom);
+      // Before the notice: the year in progress (to base + 60 days) and the next one, prepaid (to base + 425 days).
+      await renewedRow(a.companyId, new Date(notice - 300 * DAY_MS), new Date(base - 305 * DAY_MS), new Date(base + 60 * DAY_MS));
+      await renewedRow(a.companyId, new Date(notice - DAY_MS), new Date(base + 60 * DAY_MS), new Date(base + 425 * DAY_MS));
+      // After the notice the manager objects: refunded, cut off at base + 30 days (the prepaid year, unstarted, is gone).
+      const cutoff = new Date(base + 30 * DAY_MS);
+      await ctx.owner.auditLog.create({
+        data: {
+          companyId: a.companyId,
+          action: 'SUBSCRIPTION_REFUND_RECORDED',
+          entity: 'Subscription',
+          entityId: await subscriptionId(),
+          at: new Date(notice + DAY_MS),
+          after: { reason: 'TERMS_OBJECTION', via: 'cli', cutoff: cutoff.toISOString(), periodEndsAt: cutoff.toISOString(), cancelsAt: cutoff.toISOString() },
+        },
+      });
+      // Then pays again at base + 40 days: a new year from then. Covered is the cutoff, so the date is that new start
+      // (without the cap it would be the refunded year's end, base + 425 days).
+      const paidAgain = new Date(base + 40 * DAY_MS);
+      await setSubscription({ interval: 'ANNUAL', earlierPeriodStarts: [], periodStartsAt: paidAgain, periodEndsAt: new Date(paidAgain.getTime() + 365 * DAY_MS) });
+      ctx.clock.set(paidAgain);
+      expect((await status(a.token).expect(200)).body).toMatchObject({ mustAccept: true, effectiveFrom: paidAgain.toISOString() });
     });
 
     it('a CANCELLED company is never asked; a READ_ONLY one still is (fix round 1)', async () => {

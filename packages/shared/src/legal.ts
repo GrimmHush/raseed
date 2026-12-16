@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { BillingIntervalValue } from './enums';
-import { DAY_MS, cancelScheduled, resolveSubscription, type SubscriptionTimes } from './subscription';
+import { DAY_MS, addInterval, cancelScheduled, resolveSubscription, type SubscriptionTimes } from './subscription';
 
 /**
  * M16 (O2, Ruling M16-g, audit-15 L17): the published Terms of Service and Privacy Policy versions a new company
@@ -13,9 +13,9 @@ import { DAY_MS, cancelScheduled, resolveSubscription, type SubscriptionTimes } 
  * M17 (O2, M17-l, M17-r, D-147): a new version is also a terms change for the companies already signed up.
  * - `termsNoticeFrom`: from this instant the `terms-notice` job emails each company's managers, and the web shows
  *   managers a banner (`GET /legal/status`).
- * - `termsEffectiveFrom`: from this instant (for a material change, only from the company's next paid period not paid
- *   for before the notice, `termsEffectiveAt`) an unaccepted material version blocks managers with an accept-or-cancel
- *   dialog.
+ * - `termsEffectiveFrom`: from this instant an unaccepted material version blocks managers with an accept-or-cancel
+ *   dialog; for one company, a material change only from its first paid-period boundary at or after
+ *   max(termsEffectiveFrom, the end of what it paid for before `termsNoticeFrom`) (`termsEffectiveAt`, M17b O3).
  * - `material`: the owner's call per version. A material change needs a manager's click-through
  *   (`POST /company/terms-acceptance`) and at least TERMS_NOTICE_DAYS of notice; a minor one is notice plus continued
  *   use.
@@ -89,8 +89,8 @@ export const termsAcceptanceSchema = z.object({
 export type TermsAcceptanceInput = z.infer<typeof termsAcceptanceSchema>;
 
 /**
- * The subscription columns the terms rules read (M17-r: the interval and the stored paid-period boundaries; the
- * scheduled cancel).
+ * The subscription columns the terms rules read: the stored paid-period boundaries (`termsEffectiveAt`), the status and
+ * the scheduled cancel (`legalStatus`), and the interval (only `termsNoticeEffectiveAt`, to project a renewal).
  */
 export type LegalSubscription = SubscriptionTimes & {
   interval: BillingIntervalValue;
@@ -117,14 +117,50 @@ export function termsEffectiveAt(
 ): Date {
   const effective = Date.parse(versions.termsEffectiveFrom);
   if (!versions.material) return new Date(effective);
-  const threshold = Math.max(effective, coveredBeforeNotice?.getTime() ?? -Infinity);
-  const boundaries = sub
-    ? [...sub.earlierPeriodStarts, ...(sub.periodStartsAt ? [sub.periodStartsAt] : []), ...(sub.periodEndsAt ? [sub.periodEndsAt] : [])]
-        .map((d) => d.getTime())
-        .filter((t) => t >= threshold)
-        .sort((a, b) => a - b)
-    : [];
-  return new Date(boundaries[0] ?? threshold);
+  const threshold = termsThreshold(versions, coveredBeforeNotice);
+  return new Date(firstBoundaryFrom(sub, threshold) ?? threshold);
+}
+
+/** R1's threshold for a material change: max(termsEffectiveFrom, coveredBeforeNotice). */
+function termsThreshold(versions: LegalVersions, coveredBeforeNotice: Date | null): number {
+  return Math.max(Date.parse(versions.termsEffectiveFrom), coveredBeforeNotice?.getTime() ?? -Infinity);
+}
+
+/** The first stored paid-period boundary (`earlierPeriodStarts`, `periodStartsAt`, `periodEndsAt`) at or after `threshold`. */
+function firstBoundaryFrom(sub: Pick<LegalSubscription, 'periodStartsAt' | 'earlierPeriodStarts' | 'periodEndsAt'> | null, threshold: number): number | null {
+  if (!sub) return null;
+  const boundaries = [...sub.earlierPeriodStarts, ...(sub.periodStartsAt ? [sub.periodStartsAt] : []), ...(sub.periodEndsAt ? [sub.periodEndsAt] : [])]
+    .map((d) => d.getTime())
+    .filter((t) => t >= threshold)
+    .sort((a, b) => a - b);
+  return boundaries[0] ?? null;
+}
+
+/**
+ * M17b fix round 1 (I1, controller ruling): the date the terms-notice email states. At notice time a company's current
+ * period usually ends before `termsEffectiveFrom`, so `termsEffectiveAt` would answer the threshold, and then, once the
+ * company renews, the next period's start. The email states that projected date instead:
+ * - a stored boundary at or after the threshold, as `termsEffectiveAt` finds it, is that date;
+ * - otherwise, for an ACTIVE or GRACE company with a paid period and no scheduled cancel, `periodEndsAt` rolled forward
+ *   by its interval (`addInterval`, as an on-time renewal does) until it reaches the threshold.
+ * `periodStart` says the date is the start of a billing period (the email then says so). Otherwise (a minor change, a
+ * scheduled cancel, a trial, a lapsed company, no subscription row) it is `termsEffectiveAt`'s date, not a period start.
+ * `GET /legal/status` keeps `termsEffectiveAt`, the real rule.
+ */
+export function termsNoticeEffectiveAt(
+  versions: LegalVersions,
+  sub: Pick<LegalSubscription, 'status' | 'interval' | 'periodStartsAt' | 'earlierPeriodStarts' | 'periodEndsAt' | 'cancelsAt'> | null,
+  coveredBeforeNotice: Date | null,
+): { at: Date; periodStart: boolean } {
+  const real = termsEffectiveAt(versions, sub, coveredBeforeNotice);
+  if (!versions.material) return { at: real, periodStart: false };
+  const threshold = termsThreshold(versions, coveredBeforeNotice);
+  const stored = firstBoundaryFrom(sub, threshold);
+  if (stored !== null) return { at: new Date(stored), periodStart: true };
+  if (!sub?.periodEndsAt || sub.cancelsAt !== null || (sub.status !== 'ACTIVE' && sub.status !== 'GRACE')) return { at: real, periodStart: false };
+  let next = sub.periodEndsAt;
+  while (next.getTime() < threshold) next = addInterval(next, sub.interval);
+  return { at: next, periodStart: true };
 }
 
 /**

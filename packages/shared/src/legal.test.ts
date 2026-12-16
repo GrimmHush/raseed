@@ -8,6 +8,7 @@ import {
   legalVersionProblems,
   termsAcceptanceSchema,
   termsEffectiveAt,
+  termsNoticeEffectiveAt,
   type LegalSubscription,
   type LegalVersions,
 } from './legal';
@@ -206,5 +207,45 @@ describe('termsEffectiveAt (O3, R1)', () => {
 
   it('a covered end before termsEffectiveFrom does not pull the date earlier', () => {
     expect(iso(termsEffectiveAt(v, { ...base, periodStartsAt: d('2026-11-20'), periodEndsAt: d('2026-12-20') }, d('2026-11-01')))).toBe(iso(d('2026-12-20')));
+  });
+});
+
+/**
+ * M17b fix round 1 (I1, controller ruling): the date the notice email states is PROJECTED. With no stored boundary at
+ * or after the threshold, `periodEndsAt` is rolled forward by the company's interval, as an on-time renewal would. The
+ * status (`termsEffectiveAt`) keeps the real rule. Notice 2026-11-10, effective 2026-12-10.
+ */
+describe('termsNoticeEffectiveAt (O3, R1, I1)', () => {
+  const d = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
+  const v = sample({ termsNoticeFrom: '2026-11-10T00:00:00.000Z', termsEffectiveFrom: '2026-12-10T00:00:00.000Z' });
+  const base: LegalSubscription = { status: 'ACTIVE', interval: 'MONTHLY', trialEndsAt: null, periodEndsAt: null, graceEndsAt: null, cancelsAt: null, periodStartsAt: null, earlierPeriodStarts: [] };
+  const paidNov: LegalSubscription = { ...base, periodStartsAt: d('2026-11-01'), periodEndsAt: d('2026-12-01') };
+  const iso = (x: { at: Date; periodStart: boolean }) => ({ at: x.at.toISOString(), periodStart: x.periodStart });
+
+  it('MONTHLY paid Nov 1 to Dec 1, notice Nov 10, effective Dec 10: the email says Jan 1; the status says Dec 10 until it renews', () => {
+    expect(iso(termsNoticeEffectiveAt(v, paidNov, d('2026-12-01')))).toEqual({ at: d('2027-01-01').toISOString(), periodStart: true });
+    expect(termsEffectiveAt(v, paidNov, d('2026-12-01')).toISOString()).toBe(d('2026-12-10').toISOString());
+  });
+
+  it('rolls forward as many periods as needed, by the interval (addInterval)', () => {
+    expect(iso(termsNoticeEffectiveAt(v, { ...paidNov, periodStartsAt: d('2026-09-01'), periodEndsAt: d('2026-10-01') }, null))).toEqual({ at: d('2027-01-01').toISOString(), periodStart: true });
+    const annual: LegalSubscription = { ...base, interval: 'ANNUAL', periodStartsAt: d('2025-11-20'), periodEndsAt: d('2026-11-20') };
+    expect(iso(termsNoticeEffectiveAt(v, annual, null))).toEqual({ at: d('2027-11-20').toISOString(), periodStart: true });
+  });
+
+  it('a stored boundary at or after the threshold: the same date as the status', () => {
+    const prepaid: LegalSubscription = { ...base, interval: 'ANNUAL', earlierPeriodStarts: [d('2026-01-01')], periodStartsAt: d('2027-01-01'), periodEndsAt: d('2028-01-01') };
+    expect(iso(termsNoticeEffectiveAt(v, prepaid, d('2028-01-01')))).toEqual({ at: d('2028-01-01').toISOString(), periodStart: true });
+    expect(iso(termsNoticeEffectiveAt(v, prepaid, null))).toEqual({ at: d('2027-01-01').toISOString(), periodStart: true });
+  });
+
+  it('no projection (the real date, not a period start): a scheduled cancel, a trial with no period, no subscription row, a minor change', () => {
+    expect(iso(termsNoticeEffectiveAt(v, { ...paidNov, cancelsAt: d('2026-12-01') }, null))).toEqual({ at: v.termsEffectiveFrom, periodStart: false });
+    const trial: LegalSubscription = { ...base, status: 'TRIALING', trialEndsAt: d('2026-11-20') };
+    expect(iso(termsNoticeEffectiveAt(v, trial, null))).toEqual({ at: v.termsEffectiveFrom, periodStart: false });
+    // A lapsed company (READ_ONLY) is not projected: a payment then starts a new period from the day it pays.
+    expect(iso(termsNoticeEffectiveAt(v, { ...paidNov, status: 'READ_ONLY' }, null))).toEqual({ at: v.termsEffectiveFrom, periodStart: false });
+    expect(iso(termsNoticeEffectiveAt(v, null, d('2027-02-01')))).toEqual({ at: d('2027-02-01').toISOString(), periodStart: false });
+    expect(iso(termsNoticeEffectiveAt({ ...v, material: false }, paidNov, d('2026-12-01')))).toEqual({ at: v.termsEffectiveFrom, periodStart: false });
   });
 });
