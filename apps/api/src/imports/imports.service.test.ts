@@ -30,18 +30,18 @@ describe('decodeFileName', () => {
   });
 });
 
-describe('plannedCounts (audit 11k): the preview\'s create, update and skip counts', () => {
+describe('plannedCounts (audit 11k): the create, update and skip counts of the preview', () => {
   const err = (row: number, column: string | null = 'unit'): ImportIssue => ({ row, column, code: 'REQUIRED', severity: 'ERROR' });
   const warn = (row: number): ImportIssue => ({ row, column: 'category', code: 'NEW_CATEGORY', severity: 'WARNING' });
 
-  it('a clean file creates every row; no import kind updates an existing record', () => {
+  it('a file with no error creates every row; no import kind updates an existing record', () => {
     expect(plannedCounts(12, [])).toEqual({ create: 12, update: 0, skip: 0 });
     expect(plannedCounts(12, [warn(3), warn(4)])).toEqual({ create: 12, update: 0, skip: 0 });
   });
 
-  it('a row with any error is skipped, once however many errors it has; file-level findings (row 0) skip nothing', () => {
-    const issues = [err(2), err(2, 'qty'), err(5), warn(5), { ...err(0, null), code: 'ALREADY_IMPORTED' as const }];
-    expect(plannedCounts(10, issues)).toEqual({ create: 8, update: 0, skip: 2 });
+  it('any error, a row\'s or the file\'s, means the all-or-nothing commit writes nothing: every row is skipped', () => {
+    expect(plannedCounts(10, [err(2), err(2, 'qty'), warn(5)])).toEqual({ create: 0, update: 0, skip: 10 });
+    expect(plannedCounts(10, [{ ...err(0, null), code: 'ALREADY_IMPORTED' as const }])).toEqual({ create: 0, update: 0, skip: 10 });
   });
 });
 

@@ -183,7 +183,7 @@ function addLists(wb: ExcelJS.Workbook, ws: ExcelJS.Worksheet, kind: ImportKindV
     values.forEach((v, r) => {
       sheet.getCell(r + 1, n + 1).value = v;
     });
-    const range = `${LISTS_SHEET}!$${col}$1:$${col}$${values.length}`;
+    const range = `'${LISTS_SHEET}'!$${col}$1:$${col}$${values.length}`;
     const target = letter(index);
     (ws as unknown as RangeValidations).dataValidations.add(`${target}2:${target}${IMPORT_MAX_ROWS + 1}`, {
       type: 'list',

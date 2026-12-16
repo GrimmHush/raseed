@@ -84,8 +84,8 @@ describe('writeTemplate (D-040, A6)', () => {
     const listAt = (ws: ExcelJS.Worksheet, kind: ImportKindValue, key: string, row = 3) => ws.getCell(row, colOf(kind, key)).dataValidation;
     /** The values a list validation points at, read from the hidden sheet it references. */
     const valuesOf = (wb: ExcelJS.Workbook, formula: string): string[] => {
-      const m = /^'?([^'!]+)'?!\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)$/.exec(formula);
-      if (!m) return formula.replace(/^"|"$/g, '').split(',');
+      const m = /^'([^']+)'!\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)$/.exec(formula);
+      if (!m) throw new Error(`not a quoted sheet range: ${formula}`);
       const ws = wb.getWorksheet(m[1]!)!;
       const out: string[] = [];
       for (let r = Number(m[3]); r <= Number(m[5]); r++) out.push(String(ws.getCell(`${m[2]}${r}`).value));
