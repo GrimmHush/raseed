@@ -520,6 +520,9 @@ describe('Users', () => {
       expect(within(row).queryByRole('button', { name: /^Reactivate/ })).not.toBeInTheDocument();
       // Control: another inactive user, not de-identified, keeps Reactivate.
       expect(within(screen.getByText('Otieno Odhiambo').closest('li')!).getByRole('button', { name: /^Reactivate/ })).toBeInTheDocument();
+      // No Reset password either (the API answers 409 USER_DE_IDENTIFIED); the control row keeps it.
+      expect(within(row).queryByRole('button', { name: /^Reset password/ })).not.toBeInTheDocument();
+      expect(within(screen.getByText('Otieno Odhiambo').closest('li')!).getByRole('button', { name: /^Reset password/ })).toBeInTheDocument();
 
       await u.click(within(row).getByRole('button', { name: /^Edit/ }));
       expect(screen.queryByLabelText('Email of Former user #1')).not.toBeInTheDocument();

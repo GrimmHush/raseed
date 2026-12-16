@@ -139,16 +139,19 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
                 {t('settings:users.reactivate')}
               </Button>
             )}
-            <Button
-              variant="ghost"
-              writes
-              className="min-h-11"
-              disabled={busy}
-              aria-label={t('settings:users.resetPasswordFor', { name: user.name })}
-              onClick={() => onResetPassword(user)}
-            >
-              {t('settings:users.reset.action')}
-            </Button>
+            {/* A de-identified user has no password to reset (409 USER_DE_IDENTIFIED). */}
+            {!deIdentified && (
+              <Button
+                variant="ghost"
+                writes
+                className="min-h-11"
+                disabled={busy}
+                aria-label={t('settings:users.resetPasswordFor', { name: user.name })}
+                onClick={() => onResetPassword(user)}
+              >
+                {t('settings:users.reset.action')}
+              </Button>
+            )}
             {onResetMfa && user.mfaEnrolled === true && (
               <Button
                 variant="ghost"
