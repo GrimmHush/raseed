@@ -153,6 +153,12 @@ export function exportState(sub: { exportUsed: boolean; exportRequestedAt: Date 
 
 // ---------------------------------------------------------------------------------------------------- list
 
+/** The skip list, lowercased (carry D1): every check compares lowercased ids, whatever case a caller passes. */
+function skipSet(skipIds: readonly string[]): Set<string> {
+  return new Set(skipIds.map((id) => id.toLowerCase()));
+}
+const skipped = (skipIds: readonly string[], companyId: string) => skipSet(skipIds).has(companyId.toLowerCase());
+
 export interface ListedCompany {
   id: string;
   name: string;
@@ -164,7 +170,7 @@ export interface ListedCompany {
 
 /** Every company eligible at `now`, newest first, with the skip-list ones marked. Pages the directory 500 at a time. */
 export async function listEligible(directory: PlatformDirectoryService, now: Date, skipIds: readonly string[]): Promise<ListedCompany[]> {
-  const skip = new Set(skipIds.map((id) => id.toLowerCase()));
+  const skip = skipSet(skipIds);
   const out: ListedCompany[] = [];
   let after: { at: Date; id: string } | null = null;
   for (;;) {
@@ -277,7 +283,7 @@ export async function dryRun(owner: PrismaClient, companyId: string, now: Date, 
     return {
       companyId,
       verdict: retentionVerdict(company.subscription, now),
-      skip: skipIds.includes(companyId),
+      skip: skipped(skipIds, companyId),
       export: exportState(company.subscription),
       counts: await countRows(tx, companyId),
     };
@@ -354,7 +360,7 @@ export async function executeDeletion(owner: PrismaClient, companyId: string, fl
   if (!flags.billingSaved) {
     throw new Error('refusing: --execute needs --billing-saved (run `tenant:delete billing-export <companyId>` first and keep its output)');
   }
-  if (skipIds.includes(companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
+  if (skipped(skipIds, companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
   return inCompany(owner, companyId, false, async (tx) => {
     const company = await readCompany(tx, companyId, true);
     if (!company) throw new Error(`refusing: no company ${companyId}`);
@@ -393,7 +399,7 @@ export interface ReapplyResult {
  * database (the backup predates it, or it was already re-applied): nothing to do.
  */
 export async function reapplyDeletion(owner: PrismaClient, companyId: string, originalDeletedAt: Date, now: Date, skipIds: readonly string[]): Promise<ReapplyResult | null> {
-  if (skipIds.includes(companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
+  if (skipped(skipIds, companyId)) throw new Error(`refusing: ${companyId} is in JOBS_SKIP_COMPANY_IDS (skip: monitoring tenant)`);
   if (originalDeletedAt.getTime() > now.getTime()) throw new Error(`refusing: --reapply-register ${originalDeletedAt.toISOString()} is in the future`);
   return inCompany(owner, companyId, false, async (tx) => {
     if (!(await readCompany(tx, companyId, true))) return null;
@@ -439,10 +445,18 @@ export type Command =
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
-/** A register line's `deletedAt`: an ISO instant in UTC, as the CLI prints it. */
+/**
+ * A register line's `deletedAt`: an ISO instant in UTC, as the CLI prints it. The parsed instant must print back as the
+ * input (its fraction padded to 3 digits), so an impossible day such as 2027-02-30, which `Date` rolls over into
+ * March, is refused (carry D3).
+ */
 export function parseRegisterDate(raw: string): Date {
   const at = new Date(raw);
-  if (!ISO_INSTANT.test(raw) || Number.isNaN(at.getTime())) throw new Error('invalid input: --reapply-register needs the ISO instant from the register line, e.g. 2027-06-01T10:00:00.000Z');
+  const match = ISO_INSTANT.exec(raw);
+  const canonical = match ? `${raw.slice(0, 19)}.${(match[1] ?? '.').slice(1).padEnd(3, '0')}Z` : null;
+  if (canonical === null || Number.isNaN(at.getTime()) || at.toISOString() !== canonical) {
+    throw new Error('invalid input: --reapply-register needs the ISO instant from the register line, e.g. 2027-06-01T10:00:00.000Z');
+  }
   return at;
 }
 
