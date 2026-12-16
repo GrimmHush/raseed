@@ -264,12 +264,15 @@ describe('billing emails (D-125)', () => {
 
   it('a material notice whose date is a billing-period start says so, in en and ar; never for a minor change or a scheduled cancel (M17b I1)', () => {
     const facts = { effectiveOn: '2027-05-01', material: true, firstPeriodOnOrAfter: '2027-04-01' };
-    const EN = "That is the start of your company's first billing period on or after 2027-04-01. Any period you paid for before this notice stays on the current terms.";
-    const AR = 'ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في 2027-04-01 أو بعده. وتبقى أي فترة دفعت مقابلها قبل هذا الإشعار على الشروط الحالية.';
+    const EN = "That is the start of your company's first billing period that begins on or after 2027-04-01 and was not paid for before this notice.";
+    const AR = 'ذلك التاريخ هو بداية أول فترة فوترة لشركتك تبدأ في 2027-04-01 أو بعده ولم يُدفع مقابلها قبل هذا الإشعار.';
     expect(termsChangeEmail('en', facts).text).toContain(EN);
     const ar = termsChangeEmail('ar', facts);
     expect(ar.text).toContain(AR);
     expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
+    // One sentence: the earlier second clause ("Any period you paid for…") is merged into it.
+    expect(termsChangeEmail('en', facts).text).not.toContain('Any period you paid for');
+    expect(ar.text).not.toContain('على الشروط الحالية');
     for (const over of [{ material: false }, { cancelScheduled: true }, { firstPeriodOnOrAfter: undefined }]) {
       expect(termsChangeEmail('en', { ...facts, ...over }).text).not.toContain('first billing period');
       expect(termsChangeEmail('ar', { ...facts, ...over }).text).not.toContain('أول فترة فوترة');

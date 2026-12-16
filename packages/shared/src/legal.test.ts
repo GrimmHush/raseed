@@ -239,6 +239,16 @@ describe('termsNoticeEffectiveAt (O3, R1, I1)', () => {
     expect(iso(termsNoticeEffectiveAt(v, prepaid, null))).toEqual({ at: d('2027-01-01').toISOString(), periodStart: true });
   });
 
+  it('ANNUAL prepaid before the notice, covered past the first boundary after termsEffectiveFrom: the email states the end of the prepaid year (fix round 2)', () => {
+    // The year Jan 1 2027 to Jan 1 2028 was paid on Oct 1, before the notice: Jan 1 2027 is the first period start on or
+    // after Dec 10 but was paid before the notice, so the email names Jan 1 2028, a period start (as the copy says).
+    const prepaid: LegalSubscription = { ...base, interval: 'ANNUAL', earlierPeriodStarts: [d('2026-01-01')], periodStartsAt: d('2027-01-01'), periodEndsAt: d('2028-01-01') };
+    expect(iso(termsNoticeEffectiveAt(v, prepaid, d('2028-01-01')))).toEqual({ at: d('2028-01-01').toISOString(), periodStart: true });
+    // Covered past every stored boundary (the subscription row shorter than the paid record): projected past the covered end.
+    const shorter: LegalSubscription = { ...prepaid, earlierPeriodStarts: [], periodStartsAt: d('2026-01-01'), periodEndsAt: d('2027-01-01') };
+    expect(iso(termsNoticeEffectiveAt(v, shorter, d('2028-01-01')))).toEqual({ at: d('2028-01-01').toISOString(), periodStart: true });
+  });
+
   it('no projection (the real date, not a period start): a scheduled cancel, a trial with no period, no subscription row, a minor change', () => {
     expect(iso(termsNoticeEffectiveAt(v, { ...paidNov, cancelsAt: d('2026-12-01') }, null))).toEqual({ at: v.termsEffectiveFrom, periodStart: false });
     const trial: LegalSubscription = { ...base, status: 'TRIALING', trialEndsAt: d('2026-11-20') };
