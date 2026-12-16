@@ -5,13 +5,21 @@ and no OpenAPI document (D-127, ruling C8). Its contract is the route inventory,
 schemas in `packages/shared/src/schemas/`, and the shared error schema (`packages/shared/src/errors.ts`). This file
 records what changed in that contract, release by release, so an older client's behaviour can be worked out.
 
-**How clients are kept compatible (D-103).** The web sends nothing about its version; the API answers every request
-with `X-Raseed-Min-Client: <MIN_CLIENT_LEVEL>` (`packages/shared/src/client-level.ts`). A client whose
-`CLIENT_LEVEL` is lower asks the user to update. No request is ever refused for its level. A **breaking** change (one
-an installed PWA would misread) bumps `CLIENT_LEVEL`, and `MIN_CLIENT_LEVEL` is raised on the API only after the web
-release is live. An **additive** change (a new route, a new optional field, a new key in an answer, a new error code)
-does not bump it: the web reads error bodies leniently (D-127, FR-M5) and does not parse answers with the strict
-response schemas, so an added key is ignored.
+**How clients are kept compatible (D-103).** The API answers every request with
+`X-Raseed-Min-Client: <MIN_CLIENT_LEVEL>`; the web compares it with its own `CLIENT_LEVEL`
+(`packages/shared/src/client-level.ts`, read in `apps/web/src/api/client.ts`), and a client whose level is lower asks
+the user to update. No request is ever refused for its level. A **breaking** change (one an installed PWA would
+misread) bumps `CLIENT_LEVEL`, and `MIN_CLIENT_LEVEL` is raised on the API only after the web release is live. An
+**additive** change (a new route, a new optional field, a new key in an answer, a new error code) does not bump it:
+the web reads error bodies leniently (D-127, FR-M5) and types most answers without parsing them, so an added key is
+ignored.
+
+**Two answers are parsed strictly by the web**, so a new key in them is a breaking change for an installed client
+(bump `CLIENT_LEVEL`, or loosen the schema in one release and add the key in a later one):
+- `GET /public/plans`: each plan through `billingPlanSchema` (`apps/web/src/api/publicPlans.ts`);
+- `GET /legal/status` and the terms-acceptance answer: `legalStatusSchema` (`apps/web/src/api/legal.ts`).
+
+The sync answer is parsed with `syncResponseSchema`, which is not strict.
 
 **Error codes are append-only** (`docs/AGENT-HANDOVER.md` §4). Each code's statuses are in `ERROR_HTTP_STATUS` and in
 the generated `docs/ERROR-CODES.md`.
@@ -69,11 +77,16 @@ Additive only; `CLIENT_LEVEL` stays 2.
 
 **New error codes**: `TERMS_NOT_PUBLISHED` (409), `USER_DE_IDENTIFIED` (409).
 
+**Audit actions** (read in the audit log, not a route contract): `SUBSCRIPTION_CANCEL_UNDONE`.
+
 ### M16 (merged as PR #33, not released)
 
 Additive only.
 - `POST /platform/payments/:id/resolve` (platform admin, note 1 to 500 characters): marks an old UNAPPLIED payment
   resolved; a second resolve is 409 `PAYMENT_ALREADY_RESOLVED` (D-143).
+- `PATCH /users/:id` takes optional `email` and `phone`: MANAGEMENT corrects another user's contact (D-136). Collisions
+  and throwaway domains are the existing `EMAIL_TAKEN`, `PHONE_TAKEN` and `DISPOSABLE_EMAIL`.
+- Platform payment rows gain `resolvedAt` and `resolvedNote` (both null until resolved).
 - Signup accepts `acceptTerms` and the two legal versions. While `LEGAL_VERSIONS` is null they are ignored; once set,
   a missing or stale acceptance is 422 `TERMS_NOT_ACCEPTED` (D-134).
 - New error codes: `PAYMENT_ALREADY_RESOLVED` (409), `TERMS_NOT_ACCEPTED` (422).
@@ -96,7 +109,8 @@ Additive only.
   - `GET /items/:itemId/card.xlsx` (D-131);
   - `PUT /platform/companies/:id/country` (D-123);
   - `POST /jobs/:job` (bearer `JOBS_TOKEN`, for the cron only; D-122).
-- `POST /transfers` takes an optional `clientCommandId` (D-126). The billing summary gains `paymentMethods` (D-123).
+- `POST /transfers` takes an optional `clientCommandId` (D-126). The billing summary gains `paymentMethods` (D-123),
+  and the platform company row gains `country`.
 - New error codes: `IMPORT_NOT_COMMITTED`, `IMPORT_ALREADY_REVERSED`, `IMPORT_UNDO_EXPIRED`, `IMPORT_UNDO_UNSAFE`,
   `PAYMENT_IN_PROGRESS`, `PAYMENT_METHOD_UNAVAILABLE`, `STALE_WRITE`.
 

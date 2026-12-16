@@ -132,10 +132,10 @@ Branch `m15-checklists-11-14` (not yet merged), record in `docs/M15-CLOSEOUT.md`
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 11 Data integrity and financial correctness | 36 | 4 | Q6 return cost (owner, C6); the deadlock retry outside the webhook and report-to-item-card links (deferred); the reconciliation run on production pilot data (owner) |
-| 12 API design | 21 | 3 | OpenAPI and its coverage test (not built by decision, C8, D-127, gap 23); the API changelog (deferred) |
-| 13 Billing and subscriptions | 36 | 16 | the transition table and its test, "2 months free" derived from prices (deferred); the in-app webhook replay (no ruling; the Paystack dashboard replays); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT, refunds, retention (owner, gaps 16 and 32); reactivation text (not built) |
-| 14 Imports, exports and reports | 31 | 7 | template dropdowns, template version, planned counts in the preview, the pilot reconciliation script, web report windowing and the 5,000-row PDF timing, the error screenshots (deferred) |
+| 11 Data integrity and financial correctness | 36 | 4 | Q6 return cost (owner, C6); the deadlock retry outside the webhook and report-to-item-card links (deferred; built in M17, D-157 and D-158, the retry line still open for the interceptor-held routes); the reconciliation run on production pilot data (owner) |
+| 12 API design | 21 | 3 | OpenAPI and its coverage test (not built by decision, C8, D-127, gap 23); the API changelog (deferred; re-counted in M17, below) |
+| 13 Billing and subscriptions | 36 | 16 | the transition table and its test, "2 months free" derived from prices (deferred); the in-app webhook replay (no ruling; the Paystack dashboard replays); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT, refunds, retention (owner, gaps 16 and 32); reactivation text (not built) (re-counted in M17, below) |
+| 14 Imports, exports and reports | 31 | 7 | template dropdowns, template version, planned counts in the preview, the pilot reconciliation script, web report windowing and the 5,000-row PDF timing, the error screenshots (deferred) (re-counted in M17, below) |
 
 ### Checklists 15 to 18 (M16, 2026-12-15)
 
