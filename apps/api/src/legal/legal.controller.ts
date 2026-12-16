@@ -1,10 +1,20 @@
-import { Controller, Get, Header, Param, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, HttpCode, Param, Post, UseGuards } from '@nestjs/common';
 import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
-import { isTermsVersion, toTermsVersion, type LegalStatus, type TermsCurrent, type TermsCurrentMeta, type TermsVersion } from '@raseed/shared';
+import {
+  Role,
+  isTermsVersion,
+  toTermsVersion,
+  type LegalStatus,
+  type TermsCurrent,
+  type TermsCurrentMeta,
+  type TermsVersion,
+  type TermsVersionList,
+} from '@raseed/shared';
 import { PUBLIC_THROTTLER, skipAllBut } from '../auth/auth.throttle';
-import { AnyTenantRole } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { LegalVersionsProvider } from '../auth/legal-versions';
+import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { DomainException } from '../common/errors/domain.exception';
 import { LegalService } from './legal.service';
 
@@ -27,6 +37,45 @@ export class LegalController {
   @AnyTenantRole()
   status(): Promise<LegalStatus> {
     return this.legal.status();
+  }
+
+  /**
+   * M17c Task 3 (T3, C6): the banner was shown to the caller (the web posts this once per page load at most). MANAGEMENT
+   * only, the banner's audience. `@AllowWhenReadOnly()`: a personal UI record, not company data (D-049, as
+   * `PATCH /me/locale`), so a READ_ONLY company's manager, who still sees the banner, is not refused on every page load.
+   */
+  @Post('banner-seen')
+  @HttpCode(204)
+  @Roles(Role.MANAGEMENT)
+  @AllowWhenReadOnly()
+  async bannerSeen(): Promise<void> {
+    await this.legal.recordBanner('seen');
+  }
+
+  /** M17c Task 3 (T3, C6): the caller dismissed the current version's banner; stored per user and version, so it holds on every device. */
+  @Post('banner-dismiss')
+  @HttpCode(204)
+  @Roles(Role.MANAGEMENT)
+  @AllowWhenReadOnly()
+  async bannerDismiss(): Promise<void> {
+    await this.legal.recordBanner('dismiss');
+  }
+
+  /** M17c Task 3: every published version's label and dates, newest first, no texts: the public `/terms` page's list. */
+  @Public()
+  @Get('terms')
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle(skipAllBut(PUBLIC_THROTTLER))
+  async termsList(): Promise<TermsVersionList> {
+    const rows = await this.versions.listMeta();
+    return {
+      versions: rows.map((row) => ({
+        version: row.version,
+        publishedAt: row.publishedAt.toISOString(),
+        effectiveAt: row.effectiveAt.toISOString(),
+        isMaterial: row.isMaterial,
+      })),
+    };
   }
 
   /** The latest published version, `{ current: null }` while none is. */

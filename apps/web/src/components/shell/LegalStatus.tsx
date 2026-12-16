@@ -1,15 +1,35 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Role, type LegalStatus } from '@raseed/shared';
-import { legalStatusQuery } from '../../api/legal';
+import { legalStatusQuery, postTermsBanner } from '../../api/legal';
 import { useAuth } from '../../auth/AuthProvider';
 
 interface LegalStatusValue {
   status: LegalStatus | null;
   /** Reads `GET /legal/status` again (after a cancel or an undo on Billing). */
   reload: () => Promise<void>;
+  /**
+   * M17c Task 3 (T3, C6): the terms banner of `status.current` is on screen. Posts `POST /legal/banner-seen` at most once
+   * per user and version per page load (the shell remounts on every route; the record is per page load, not per render).
+   */
+  noteBannerSeen: () => void;
+  /** M17c Task 3: hides the terms banner at once and posts `POST /legal/banner-dismiss` (stored per user and version). */
+  dismissBanner: () => void;
 }
 
-const LegalStatusContext = createContext<LegalStatusValue>({ status: null, reload: async () => undefined });
+const LegalStatusContext = createContext<LegalStatusValue>({
+  status: null,
+  reload: async () => undefined,
+  noteBannerSeen: () => undefined,
+  dismissBanner: () => undefined,
+});
+
+/** `user|version` pairs whose banner impression this page load already posted. Module scope: one page load. */
+const seenThisLoad = new Set<string>();
+
+/** For tests: a fresh page load. */
+export function resetBannerSeenForTests(): void {
+  seenThisLoad.clear();
+}
 
 /**
  * M17 (O2): the company's terms status, read once per signed-in manager here in TenantApp, not in AppShell: the shell
@@ -52,7 +72,28 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
   }, [userId, isManager, offline]);
 
   const status = held && held.userId === userId && isManager && !offline ? held.status : null;
-  const value = useMemo(() => ({ status, reload }), [status, reload]);
+  const current = status?.current ?? null;
+
+  const noteBannerSeen = useCallback(() => {
+    if (!userId || current === null) return;
+    const key = `${userId}|${current}`;
+    if (seenThisLoad.has(key)) return;
+    seenThisLoad.add(key);
+    // An impression is a record, not a feature: a failure is not retried and never shown.
+    postTermsBanner(authedFetch, 'seen').catch(() => undefined);
+  }, [userId, current, authedFetch]);
+
+  const dismissBanner = useCallback(() => {
+    if (!userId || current === null) return;
+    // Hidden at once, for this user and version only (T7a: a held status of another user or version is left alone).
+    setHeld((prev) =>
+      prev && prev.userId === userId && prev.status?.current === current ? { userId, status: { ...prev.status, dismissed: true } } : prev,
+    );
+    // A failed post leaves it dismissed for this page load; the next load asks the server again.
+    postTermsBanner(authedFetch, 'dismiss').catch(() => undefined);
+  }, [userId, current, authedFetch]);
+
+  const value = useMemo(() => ({ status, reload, noteBannerSeen, dismissBanner }), [status, reload, noteBannerSeen, dismissBanner]);
   return <LegalStatusContext.Provider value={value}>{children}</LegalStatusContext.Provider>;
 }
 

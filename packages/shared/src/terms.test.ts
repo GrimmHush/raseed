@@ -6,6 +6,7 @@ import {
   bannerWindow,
   compareTermsVersions,
   termsCurrentMetaSchema,
+  termsVersionListSchema,
   termsVersionProblems,
   termsVersionSchema,
   type TermsVersionDraft,
@@ -156,5 +157,16 @@ describe('termsCurrentMetaSchema (fix round 1, M8)', () => {
     expect(termsCurrentMetaSchema.parse({ current: meta })).toEqual({ current: meta });
     expect(termsCurrentMetaSchema.parse({ current: null })).toEqual({ current: null });
     expect(termsCurrentMetaSchema.safeParse({ current: { ...meta, bodyEn: '# x' } }).success).toBe(false);
+  });
+});
+
+describe('termsVersionListSchema (M17c Task 3)', () => {
+  it('holds every version\'s label and dates, newest first as served, and refuses texts', () => {
+    const a = { version: '2027-01-02', publishedAt: '2027-01-02T09:00:00.000Z', effectiveAt: '2027-02-02T09:00:00.000Z', isMaterial: true };
+    const b = { version: '2027-01-01', publishedAt: '2027-01-01T09:00:00.000Z', effectiveAt: '2027-01-01T09:00:00.000Z', isMaterial: false };
+    expect(termsVersionListSchema.parse({ versions: [a, b] })).toEqual({ versions: [a, b] });
+    expect(termsVersionListSchema.parse({ versions: [] })).toEqual({ versions: [] });
+    expect(termsVersionListSchema.safeParse({ versions: [{ ...a, summaryEn: 'x' }] }).success).toBe(false);
+    expect(termsVersionListSchema.safeParse({ versions: [a], extra: 1 }).success).toBe(false);
   });
 });

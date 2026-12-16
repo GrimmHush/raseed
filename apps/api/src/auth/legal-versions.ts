@@ -44,9 +44,12 @@ export class LegalVersionsProvider {
     return this.prisma.raw.termsVersion.findUnique({ where: { version }, select: COLUMNS });
   }
 
-  /** Every version, newest first. */
-  list(): Promise<TermsVersionDraft[]> {
-    return this.prisma.raw.termsVersion.findMany({ select: COLUMNS, orderBy: { version: 'desc' } });
+  /** Every version's label and dates, newest first, without the texts (M17c Task 3: `GET /legal/terms`, the version list). */
+  listMeta(): Promise<Pick<TermsVersionDraft, 'version' | 'publishedAt' | 'effectiveAt' | 'isMaterial'>[]> {
+    return this.prisma.raw.termsVersion.findMany({
+      select: { version: true, publishedAt: true, effectiveAt: true, isMaterial: true },
+      orderBy: { version: 'desc' },
+    });
   }
 
   /**

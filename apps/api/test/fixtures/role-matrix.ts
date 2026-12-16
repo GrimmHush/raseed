@@ -139,6 +139,9 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
 
   // M17c (C7): the terms status; every role reads it, the web shows the banners to managers only.
   'GET /legal/status': tenant('ANY'),
+  // M17c Task 3 (T3, C6): the terms banner's impressions and dismissal; the banner is management's alone.
+  'POST /legal/banner-seen': tenant([M]),
+  'POST /legal/banner-dismiss': tenant([M]),
 
   // Item card: every role, scope and the consolidated view in the service.
   'GET /items/:itemId/card': tenant('ANY'),
@@ -203,6 +206,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
 
   'GET /public/plans': PUBLIC,
   // M17c (T2, C3): the published Terms versions, for the signup form and the public /terms/{version} page.
+  'GET /legal/terms': PUBLIC, // M17c Task 3: the version list (labels and dates)
   'GET /legal/terms/current': PUBLIC,
   'GET /legal/terms/current/meta': PUBLIC,
   'GET /legal/terms/:version': PUBLIC,

@@ -68,6 +68,10 @@ export type TermsVersionMeta = z.infer<typeof termsVersionMetaSchema>;
 export const termsCurrentMetaSchema = z.object({ current: termsVersionMetaSchema.nullable() }).strict();
 export type TermsCurrentMeta = z.infer<typeof termsCurrentMetaSchema>;
 
+/** M17c Task 3: `GET /legal/terms`, every published version's label and dates, newest first, no texts (the version list). */
+export const termsVersionListSchema = z.object({ versions: z.array(termsVersionMetaSchema) }).strict();
+export type TermsVersionList = z.infer<typeof termsVersionListSchema>;
+
 /** A version's wire form. */
 export function toTermsVersion(row: TermsVersionDraft): TermsVersion {
   return {

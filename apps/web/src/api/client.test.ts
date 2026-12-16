@@ -204,6 +204,9 @@ describe('apiFetch and the install prompt (M13-g, T8-b)', () => {
     // M14 (D-110): a sign-in setting, not work saved.
     ['turning on two-step sign-in', '/me/mfa/enroll/confirm', 'POST'],
     ['new recovery codes', '/me/mfa/recovery-codes', 'POST'],
+    // M17c Task 3: a page load showing the terms banner, or dismissing it, is not work saved.
+    ['the terms banner shown', '/legal/banner-seen', 'POST'],
+    ['the terms banner dismissed', '/legal/banner-dismiss', 'POST'],
   ])('%s does not', async (_name, path, method) => {
     expect(await run(path, { method })).toBe(false);
   });
