@@ -304,7 +304,7 @@ export class PrismaService implements OnModuleInit {
    * `opts.timeoutMs` replaces the 15 s default for one transaction (D-039): the import upload
    * (60 s) and commit (120 s). Each such transaction holds its connection that long.
    *
-   * `opts.retryOnDeadlock` (M17-n; at most 1, a larger value counts as 1): a transaction that dies of a deadlock
+   * `opts.retryOnDeadlock` (M17-n; at most 1, a larger value counts as 1, anything else as 0): a transaction that dies of a deadlock
    * (`isDeadlock`: 40P01 / P2034) is rolled back and `fn` runs again from the start, in a new transaction. Any other
    * error is thrown at once. Pass it only where `fn` has NO effect outside its transaction (no email, no provider or
    * other HTTP call, no write on another connection, no outer state a second run would double): everything such a
@@ -316,7 +316,8 @@ export class PrismaService implements OnModuleInit {
     fn: (db: TenantDb) => Promise<T>,
     opts?: { timeoutMs?: number; retryOnDeadlock?: number },
   ): Promise<T> {
-    const retries = Math.min(Math.max(opts?.retryOnDeadlock ?? 0, 0), MAX_DEADLOCK_RETRIES);
+    // Final review M5: a comparison, so NaN (or anything below 1) is no retry rather than a loop that never ends.
+    const retries = (opts?.retryOnDeadlock ?? 0) >= 1 ? MAX_DEADLOCK_RETRIES : 0;
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await this.transactionOnce(partial, fn, opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS);
