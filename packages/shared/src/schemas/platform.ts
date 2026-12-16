@@ -295,6 +295,8 @@ export const PLATFORM_AUDIT_ACTIONS = [
   // M16 Task 3 (O1, M16-e): a company deleted by the tenant:delete CLI; `details: { via, rule, since, exportUsed,
   // exportOffered, billingSaved, counts }` (row counts per tenant table, never a name). Written by the owner role.
   'COMPANY_DELETED',
+  // M17c (C3): a Terms version published by the legal:publish CLI; `details: { via, version, effectiveAt, isMaterial }`.
+  'TERMS_VERSION_PUBLISHED',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

@@ -11,8 +11,8 @@ import type { TenantDb } from '../tenancy/tenant.extension';
 import { coveredBeforeNotice } from './covered-before-notice';
 
 /**
- * M17 (O2, M17-l, M17-r, D-147): the terms-change flow. Dormant while `LegalVersionsProvider.current()` is null (the
- * shipped `LEGAL_VERSIONS`): the status says nothing is due and an acceptance is 409 TERMS_NOT_PUBLISHED.
+ * M17 (O2, M17-l, M17-r, D-147): the terms-change flow. Dormant while `LegalVersionsProvider.current()` is null (no
+ * `terms_versions` row, M17c C3): the status says nothing is due and an acceptance is 409 TERMS_NOT_PUBLISHED.
  *
  * Storage (M17-l): an acceptance is written on the accepting MANAGEMENT user's own row (`termsVersion`,
  * `privacyVersion`, `termsAcceptedAt`, `termsAcceptedCapacity`), and its history in `TERMS_ACCEPTED` audit rows. "The
@@ -31,7 +31,7 @@ export class LegalService {
 
   /** `GET /legal/status`: the caller's company at the app clock (`legalStatus` in shared holds the rules). */
   async status(): Promise<LegalStatus> {
-    const current = this.legal.current();
+    const current = await this.legal.current();
     const now = this.clock.now();
     if (current === null) return legalStatus(null, false, null, now, null);
     const db = this.prisma.db;
@@ -50,7 +50,7 @@ export class LegalService {
    * status.
    */
   async accept(input: TermsAcceptanceInput): Promise<LegalStatus> {
-    const current = this.legal.current();
+    const current = await this.legal.current();
     if (current === null) throw DomainException.conflict(ERROR_CODES.TERMS_NOT_PUBLISHED);
     if (input.termsVersion !== current.terms || input.privacyVersion !== current.privacy) {
       throw new DomainException(ERROR_CODES.TERMS_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY);

@@ -7,7 +7,7 @@ import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
 
 /**
  * M17 (O2, M17-l, M17-r, Review Focus 4): the terms-change flow's API, built dormant. `GET /legal/status` (any tenant
- * user) and `POST /company/terms-acceptance` (MANAGEMENT, allowed while read-only). With `LEGAL_VERSIONS` null, as
+ * user) and `POST /company/terms-acceptance` (MANAGEMENT, allowed while read-only). With no `terms_versions` row (M17c C3), as
  * shipped, nothing is due and nothing can be accepted; every other path is proven by stubbing
  * `LegalVersionsProvider.current()`, as `auth.e2e-spec.ts` does.
  */
@@ -22,7 +22,7 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
   const accept = (over: Record<string, unknown> = {}) => ({ termsVersion: versions.terms, privacyVersion: versions.privacy, capacity: 'Director', authority: true, ...over });
   const status = (token: string) => http().get('/legal/status').set('authorization', `Bearer ${token}`);
   const post = (token: string, body: object) => http().post('/company/terms-acceptance').set('authorization', `Bearer ${token}`).send(body);
-  const stub = (v: LegalVersions | null = versions) => jest.spyOn(ctx.app.get(LegalVersionsProvider), 'current').mockReturnValue(v);
+  const stub = (v: LegalVersions | null = versions) => jest.spyOn(ctx.app.get(LegalVersionsProvider), 'current').mockResolvedValue(v);
 
   async function userOf(role: RoleValue): Promise<{ id: string; token: string }> {
     const user = await ctx.owner.user.create({
@@ -98,9 +98,9 @@ describe('terms change: GET /legal/status and POST /company/terms-acceptance (O2
     await setSubscription({});
   });
 
-  describe('dormant: LEGAL_VERSIONS is null, as shipped (Review Focus 4)', () => {
+  describe('dormant: no Terms version published, as shipped (Review Focus 4)', () => {
     it('status answers nothing due, and accepting is 409 TERMS_NOT_PUBLISHED with nothing written', async () => {
-      expect(ctx.app.get(LegalVersionsProvider).current()).toBeNull();
+      expect(await ctx.app.get(LegalVersionsProvider).current()).toBeNull();
       ctx.clock.set(new Date(base + 365 * DAY_MS));
       const res = await status(a.token).expect(200);
       expect(legalStatusSchema.parse(res.body)).toEqual({ current: null, accepted: false, noticeFrom: null, effectiveFrom: null, mustAccept: false, material: false, cancelsAt: null });

@@ -2,7 +2,6 @@ import type { Prisma } from '@prisma/client';
 import {
   addCalendarMonths,
   formatInvoiceNumber,
-  LEGAL_VERSIONS,
   REFUND_REASONS,
   refundForPeriod,
   resolveSubscription,
@@ -13,6 +12,7 @@ import {
 } from '@raseed/shared';
 import { z } from 'zod';
 import { AuditService } from '../src/audit/audit.service';
+import { LegalVersionsProvider } from '../src/auth/legal-versions';
 import { safeTrace } from '../src/common/errors/safe-error';
 import { coveredBeforeNotice } from '../src/legal/covered-before-notice';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -74,7 +74,7 @@ import { logToStderr } from './privacy-user-export';
 export interface RefundDeps {
   prisma: PrismaService;
   audit: AuditService;
-  /** The published versions; `LEGAL_VERSIONS` when omitted (a test passes its own). */
+  /** The published versions; the latest `terms_versions` row when omitted (a test passes its own). */
   legal?: LegalVersions | null;
 }
 
@@ -165,7 +165,7 @@ export async function refundUnused(args: RefundArgs, deps: RefundDeps, now: Date
   }
   if (args.paystackRef !== undefined && !/^[\w.:-]{1,100}$/.test(args.paystackRef)) throw new Error('invalid input: --paystack-ref (letters, digits, . _ : -; at most 100)');
   const company = companyId.data;
-  const legal = deps.legal === undefined ? LEGAL_VERSIONS : deps.legal;
+  const legal = deps.legal === undefined ? await new LegalVersionsProvider(deps.prisma).current() : deps.legal;
 
   return deps.prisma.runInTenant(systemTenantContext(company), async (db) => {
     const locked = await db.$queryRaw<{ id: string; name: string }[]>`SELECT id, name FROM companies WHERE id = ${company}::uuid FOR NO KEY UPDATE`;
@@ -386,7 +386,7 @@ export function formatRefund(r: RefundResult): string {
       : 'Not included: no add-on payments in the period in progress.',
     r.terms
       ? `Terms: version ${r.terms.version} (${r.terms.material ? 'material' : 'minor'}) takes effect for this company on ${r.terms.effectiveAt.toISOString()} (information only).`
-      : 'Terms: not published (LEGAL_VERSIONS is null).',
+      : 'Terms: not published (no terms_versions row).',
   ].join('\n');
 }
 

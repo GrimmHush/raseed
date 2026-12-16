@@ -11,7 +11,7 @@ import type { JobCallState, JobCompanyResult, JobRunner } from './job-runner';
 /**
  * `POST /jobs/terms-notice` (M17, O2, M17-l, D-147): the email that announces a new Terms of Service version.
  *
- * Dormant while `LegalVersionsProvider.current()` is null (the shipped `LEGAL_VERSIONS`), and before the version's
+ * Dormant while `LegalVersionsProvider.current()` is null (no `terms_versions` row, M17c C3), and before the version's
  * `termsNoticeFrom`: `prepare` then hands every company nothing to do, and no row is read or written. From then on,
  * per company inside its tenant transaction (`JobsController`, system context, RLS; JOBS_SKIP_COMPANY_IDS passed over
  * by the controller), it RESERVES one `billing_notices` row, kind TERMS_CHANGE keyed by the Terms version (`capDay`
@@ -37,7 +37,7 @@ export class TermsNoticeJob implements JobRunner {
 
   /** The Terms version to announce on this call, or null: nothing published, or its notice window not yet open. */
   async prepare(): Promise<JobCallState> {
-    const current = this.legal.current();
+    const current = await this.legal.current();
     const open = current !== null && this.clock.now().getTime() >= Date.parse(current.termsNoticeFrom);
     return { terms: open ? current.terms : null };
   }

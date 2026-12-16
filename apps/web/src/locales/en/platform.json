@@ -202,6 +202,7 @@
       "PLATFORM_COMPANY_COUNTRY_SET": "Company country set",
       "PAYMENT_UNAPPLIED_RESOLVED": "Unapplied payment resolved",
       "COMPANY_DELETED": "Company deleted",
+      "TERMS_VERSION_PUBLISHED": "Terms version published",
       "PLATFORM_MFA_ENROLLED": "Two-step verification set up",
       "PLATFORM_MFA_FAILED": "Two-step verification failed",
       "PLATFORM_RECOVERY_CODE_USED": "Recovery code used",

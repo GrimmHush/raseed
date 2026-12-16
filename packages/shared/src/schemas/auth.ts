@@ -48,10 +48,11 @@ export const signupSchema = z.object({
   password: passwordField,
   locale: localeSchema.default(Locale.AR),
   /**
-   * M16-g (`LEGAL_VERSIONS`, ../legal.ts): the owner ticked the Terms and Privacy checkbox, and the two versions the
-   * form showed. Optional and ignored while `LEGAL_VERSIONS` is null. A boolean, not `literal(true)`, so an unticked
-   * box is the API's 422 TERMS_NOT_ACCEPTED rather than a generic validation failure.
-   * The shape is bounded even while LEGAL_VERSIONS is null, by design: a malformed value (a non-boolean acceptTerms, an
+   * M16-g, M17c (T1, C3): the owner ticked the Terms checkbox, and the version the form showed (the latest
+   * `terms_versions` row, `GET /legal/terms/current`; `privacyVersion` is the same version). Optional and ignored while
+   * no version is published. A boolean, not `literal(true)`, so an unticked box is the API's 422 TERMS_NOT_ACCEPTED
+   * rather than a generic validation failure.
+   * The shape is bounded even while nothing is published, by design: a malformed value (a non-boolean acceptTerms, an
    * empty or over-long version) is refused with 422 VALIDATION_FAILED. Only a well-formed value is ignored while off.
    */
   acceptTerms: z.boolean().optional(),

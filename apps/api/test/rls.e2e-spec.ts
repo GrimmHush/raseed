@@ -172,8 +172,8 @@ describe('Postgres Row Level Security', () => {
   });
 
   it('M16-g: lets raseed_auth insert the signup owner with the terms-acceptance columns (table-level INSERT, m0_rls)', async () => {
-    // Signup writes users."termsVersion", "termsAcceptedAt" and "privacyVersion" as raseed_auth once LEGAL_VERSIONS
-    // is set. Its INSERT on users is table-level (20261107054430_m0_rls), so it covers columns added later; a
+    // Signup writes users."termsVersion", "termsAcceptedAt" and "privacyVersion" as raseed_auth once a Terms version
+    // is published. Its INSERT on users is table-level (20261107054430_m0_rls), so it covers columns added later; a
     // column-level REVOKE would break signup only when the switch is turned on, so both are checked here.
     const privileges = await admin.$queryRaw<{ col: string; ok: boolean }[]>`
       SELECT col, has_column_privilege('raseed_auth', 'public.users', col, 'INSERT') AS ok

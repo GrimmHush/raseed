@@ -26,6 +26,7 @@
     "tenant:correct-email": "dotenv -e ../../.env -- tsx scripts/tenant-correct-email.ts",
     "billing:refund-unused": "dotenv -e ../../.env -- tsx scripts/billing-refund-unused.ts",
     "billing:set-price": "dotenv -e ../../.env -- tsx scripts/set-plan-price.ts",
+    "legal:publish": "dotenv -e ../../.env -- tsx scripts/legal-publish.ts",
     "platform:admin": "dotenv -e ../../.env -- tsx scripts/platform-admin.ts",
     "tenant:delete": "dotenv -e ../../.env -- tsx scripts/tenant-delete.ts",
     "privacy:user-export": "dotenv -e ../../.env -- tsx scripts/privacy-user-export.ts",
