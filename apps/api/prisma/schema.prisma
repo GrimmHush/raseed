@@ -1351,7 +1351,7 @@ model TermsEmailSend {
 
 /// M17c (P5, P9, C8): one refund of one payment. Insert-only (grants SELECT, INSERT). A trigger
 /// (`payment_refunds_within_payment`) refuses a row that would take the payment's refunds past its `amountKes`.
-/// reason: TERMS_CHANGE | FORGOT_TO_CANCEL | WRONG_PLAN | NOT_AS_PROMISED; endAccess: NOW | PERIOD_END | NONE (CHECKs).
+/// reason: TERMS_CHANGE | FORGOT_TO_CANCEL | WRONG_PLAN | NOT_AS_PROMISED; endAccess: NOW | MONTH_END | PERIOD_END | NONE (CHECKs; MONTH_END from 20261217120000).
 /// `note` is the operator's reason for a custom amount; `overrideNote` the reason a second refund on one payment went
 /// ahead. `recordedBy` is the operator's label ('cli:<operator>').
 model PaymentRefund {

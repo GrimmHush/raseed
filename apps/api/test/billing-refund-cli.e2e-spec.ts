@@ -5,7 +5,7 @@ import { addCalendarMonths, DAY_MS, Role, type RefundEndAccess, type RefundReaso
 import { AuditService } from '../src/audit/audit.service';
 import { BillingService } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { formatRefund, recordRefund, type RefundArgs, type RefundDeps } from '../scripts/billing-refund';
+import { formatRefund, parseArgs, recordRefund, type RefundArgs, type RefundDeps } from '../scripts/billing-refund';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { snapshotTenant } from './helpers/tenancy-fixtures';
 
@@ -114,7 +114,7 @@ describe('billing:refund (M17c)', () => {
       const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
       await activeOn([p], 'ANNUAL', new Date(Date.now() - DAY_MS));
       const before = await snapshotTenant(ctx, companyId);
-      const run = cli('TERMS_CHANGE', '--end-access', 'period-end');
+      const run = cli('TERMS_CHANGE', '--end-access', 'month-end');
       ok(run);
       expect(run.stdout).toContain(`Payment ${p.paymentId}`);
       expect(run.stdout).toContain('CARD paystack ref_');
@@ -130,13 +130,17 @@ describe('billing:refund (M17c)', () => {
       const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
       await activeOn([p], 'ANNUAL', new Date(Date.now() - DAY_MS));
       const s0 = await sub();
-      ok(cli('TERMS_CHANGE', '--end-access', 'period-end', '--execute', '--expect-kes', '100000', '--paystack-ref', 'rf_test_123', '--by', 'saif'));
+      // C1: period-end and none are refused for a refund of unused months; month-end ends access where the months start.
+      refused(cli('TERMS_CHANGE', '--end-access', 'period-end', '--execute', '--expect-kes', '100000'), 'use --end-access month-end');
+      refused(cli('TERMS_CHANGE', '--end-access', 'none', '--execute', '--expect-kes', '100000'), 'use --end-access month-end');
+      ok(cli('TERMS_CHANGE', '--end-access', 'month-end', '--execute', '--expect-kes', '100000', '--paystack-ref', 'rf_test_123', '--by', 'saif'));
       const [row, ...more] = await refunds();
       expect(more).toEqual([]);
-      expect(row).toMatchObject({ paymentId: p.paymentId, amountKes: 100_000, reason: 'TERMS_CHANGE', endAccess: 'PERIOD_END', providerRef: 'rf_test_123', recordedBy: 'cli:saif', note: null, overrideNote: null });
-      // The cancel was already scheduled: nothing about the subscription moves.
-      expect(await sub()).toMatchObject({ periodEndsAt: s0.periodEndsAt, cancelsAt: s0.cancelsAt, cancelledAt: s0.cancelledAt });
-      expect((await auditRows())[0]).toMatchObject({ actorId: null, entityId: s0.id, after: { refundId: row!.id, paymentId: p.paymentId, reason: 'TERMS_CHANGE', amountKes: 100_000, endAccess: 'PERIOD_END', termsVersion: '2026-12-01' } });
+      expect(row).toMatchObject({ paymentId: p.paymentId, amountKes: 100_000, reason: 'TERMS_CHANGE', endAccess: 'MONTH_END', providerRef: 'rf_test_123', recordedBy: 'cli:saif', note: null, overrideNote: null });
+      // Two months started: the paid time and the cancel move to the end of the second month; the cancel time is kept.
+      const cut = addCalendarMonths(p.start, 2);
+      expect(await sub()).toMatchObject({ periodEndsAt: cut, cancelsAt: cut, cancelledAt: s0.cancelledAt });
+      expect((await auditRows())[0]).toMatchObject({ actorId: null, entityId: s0.id, after: { refundId: row!.id, paymentId: p.paymentId, reason: 'TERMS_CHANGE', amountKes: 100_000, endAccess: 'MONTH_END', termsVersion: '2026-12-01' } });
 
       // A repeat (any reason) is refused in the dry run and the execute alike.
       const before = await snapshotTenant(ctx, companyId);
@@ -147,7 +151,7 @@ describe('billing:refund (M17c)', () => {
       expect(await snapshotTenant(ctx, companyId)).toEqual(before);
 
       // The override with no amount: the 10 unused months were refunded already, so the rule offers nothing more.
-      const again = cli('TERMS_CHANGE', '--override-note', 'second look', '--end-access', 'none');
+      const again = cli('TERMS_CHANGE', '--override-note', 'second look', '--end-access', 'month-end');
       ok(again);
       expect(again.stdout).toContain('Default: no amount');
       expect(again.stdout).toContain('Left: KES 20000.');
@@ -246,7 +250,7 @@ describe('billing:refund (M17c)', () => {
         expect((await refunds())[0]).toMatchObject({ amountKes: 60_000, endAccess: 'NONE', note: 'half back' });
       });
 
-      it.each<RefundEndAccess>(['NONE', 'PERIOD_END', 'NOW'])('%s: a prepaid period refunded in full stops counting as paid', async (endAccess) => {
+      it.each<RefundEndAccess>(['NONE', 'PERIOD_END', 'NOW', 'MONTH_END'])('%s: a prepaid period refunded in full stops counting as paid', async (endAccess) => {
         const year = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
         const next = await paidPeriod(year.end, 'MONTHLY', 10_000);
         await activeOn([year, next], 'MONTHLY');
@@ -257,6 +261,7 @@ describe('billing:refund (M17c)', () => {
         const s = await sub();
         expect(s).toMatchObject({ interval: 'ANNUAL', periodStartsAt: year.start, earlierPeriodStarts: [] });
         if (endAccess === 'NOW') expect(s).toMatchObject({ periodEndsAt: now, cancelsAt: now });
+        else if (endAccess === 'MONTH_END') expect(s).toMatchObject({ periodEndsAt: addCalendarMonths(year.start, 2), cancelsAt: addCalendarMonths(year.start, 2) });
         else expect(s).toMatchObject({ periodEndsAt: year.end, cancelsAt: endAccess === 'PERIOD_END' ? year.end : null });
       });
 
@@ -299,17 +304,17 @@ describe('billing:refund (M17c)', () => {
         await expect(run({ reason: 'TERMS_CHANGE' }, { material: { version: '2026-12-01', effectiveAt: new Date(cancelledAt.getTime() + 1) } })).resolves.toMatchObject({ defaultKes: 100_000 });
         // A cancel the command would record now, after effectiveAt, is refused too.
         await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt: null, cancelledAt: null } });
-        await expect(run({ reason: 'TERMS_CHANGE', endAccess: 'PERIOD_END' }, { material: material(-1) })).rejects.toThrow('continued on the new terms');
+        await expect(run({ reason: 'TERMS_CHANGE', endAccess: 'MONTH_END' }, { material: material(-1) })).rejects.toThrow('continued on the new terms');
       });
 
-      it('with no cancel scheduled: refused unless this command records it (now or period-end) before effectiveAt', async () => {
+      it('with no cancel scheduled: refused unless this command records it (now or month-end) before effectiveAt', async () => {
         const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
         await activeOn([p], 'ANNUAL');
         await expect(run({ reason: 'TERMS_CHANGE' }, { material: material(20) })).rejects.toThrow('none is scheduled');
         await expect(run({ reason: 'TERMS_CHANGE', endAccess: 'NONE' }, { material: material(20) })).rejects.toThrow('none is scheduled');
         const now = new Date();
-        await exec({ reason: 'TERMS_CHANGE', endAccess: 'PERIOD_END', expectKes: 100_000 }, { now, material: material(20) });
-        expect(await sub()).toMatchObject({ cancelsAt: p.end, cancelledAt: now });
+        await exec({ reason: 'TERMS_CHANGE', endAccess: 'MONTH_END', expectKes: 100_000 }, { now, material: material(20) });
+        expect(await sub()).toMatchObject({ periodEndsAt: addCalendarMonths(p.start, 2), cancelsAt: addCalendarMonths(p.start, 2), cancelledAt: now });
       });
 
       it('refused with no material version published', async () => {
@@ -343,7 +348,8 @@ describe('billing:refund (M17c)', () => {
         await activeOn([p], 'ANNUAL', new Date(Date.now() - DAY_MS));
         const before = await snapshotTenant(ctx, companyId);
         await expect(exec({ reason: 'TERMS_CHANGE', endAccess: 'NOW', expectKes: 110_000 }, { material: material(20) })).rejects.toThrow('does not match the refund KES 100000');
-        for (const endAccess of ['NOW', 'PERIOD_END', 'NONE'] as const) await run({ reason: 'TERMS_CHANGE', endAccess }, { material: material(20) });
+        for (const endAccess of ['NOW', 'MONTH_END'] as const) await run({ reason: 'TERMS_CHANGE', endAccess }, { material: material(20) });
+        for (const endAccess of ['PERIOD_END', 'NONE'] as const) await expect(run({ reason: 'TERMS_CHANGE', endAccess }, { material: material(20) })).rejects.toThrow('must stop');
         expect(await snapshotTenant(ctx, companyId)).toEqual(before);
       });
 
@@ -354,6 +360,131 @@ describe('billing:refund (M17c)', () => {
         await expect(
           ctx.owner.paymentRefund.create({ data: { companyId, paymentId: p.paymentId, amountKes: 1, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'test' } }),
         ).rejects.toThrow(/past its 120000 KES/);
+        // The endAccess CHECK (fix round 1 migration): MONTH_END is a value; anything else is refused.
+        const other = await ctx.owner.payment.create({ data: { companyId, invoiceId: p.invoiceId, amountKes: 500, method: 'MPESA', paidAt: new Date() } });
+        const row = (endAccess: string) => ctx.owner.paymentRefund.create({ data: { companyId, paymentId: other.id, amountKes: 1, reason: 'WRONG_PLAN', endAccess, recordedBy: 'test' } });
+        await expect(row('LATER')).rejects.toThrow(/payment_refunds_end_access_check/);
+        await expect(row('MONTH_END')).resolves.toMatchObject({ endAccess: 'MONTH_END' });
+      });
+    });
+
+    describe('fix round 1', () => {
+      it('C1: the default unused-months amount of the period in progress takes only month-end or now (FORGOT_TO_CANCEL with nothing prepaid)', async () => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL');
+        const dry = await run({ reason: 'FORGOT_TO_CANCEL' });
+        expect(dry).toMatchObject({ rule: 'UNUSED_MONTHS', defaultKes: 100_000, mustEnd: { cut: addCalendarMonths(p.start, 2) } });
+        expect(formatRefund(dry)).toContain('--end-access month-end');
+        for (const endAccess of ['PERIOD_END', 'NONE'] as const) await expect(run({ reason: 'FORGOT_TO_CANCEL', endAccess })).rejects.toThrow('must stop');
+        // A custom goodwill amount under the same reason keeps any mode.
+        await expect(run({ reason: 'FORGOT_TO_CANCEL', amountKes: 50_000, note: 'goodwill', endAccess: 'NONE' })).resolves.toMatchObject({ mustEnd: null });
+        await exec({ reason: 'FORGOT_TO_CANCEL', endAccess: 'MONTH_END', expectKes: 100_000 });
+        expect(await sub()).toMatchObject({ periodEndsAt: addCalendarMonths(p.start, 2), cancelsAt: addCalendarMonths(p.start, 2) });
+      });
+
+      it('C1: after a month-end refund, an undo of the cancel and a renewal checkout cannot bring the refunded months back', async () => {
+        const http = () => request(ctx.app.getHttpServer());
+        const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
+        const billing = ctx.app.get(BillingService);
+        const prisma = ctx.app.get(PrismaService);
+        const checkoutAndPay = async () => {
+          const inv = (await auth(http().post('/billing/checkout')).send({ planId: 'BASIC', interval: 'ANNUAL' }).expect(201)).body as { id: string; amountKes: number };
+          const done = await prisma.runInTenant({ companyId, userId: founderId, role: Role.MANAGEMENT, homeProjectId: null }, () =>
+            billing.applyPayment(inv.id, { amountKes: inv.amountKes, method: 'MPESA', paidAt: ctx.clock.now() }),
+          );
+          expect(done).toMatchObject({ outcome: 'APPLIED' });
+          return inv;
+        };
+        ctx.clock.set(new Date(Date.now() + 10 * DAY_MS));
+        const first = await checkoutAndPay();
+        const start = (await sub()).periodStartsAt!;
+        ctx.clock.set(new Date(start.getTime() + 40 * DAY_MS));
+        await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        const kes = Math.floor((first.amountKes * 10) / 12);
+        const terms = { version: '2026-12-01', effectiveAt: new Date(ctx.clock.now().getTime() + 5 * DAY_MS) };
+        await recordRefund({ company: companyId, reason: 'TERMS_CHANGE', endAccess: 'MONTH_END', execute: true, expectKes: kes, by: 'test' }, deps(terms), ctx.clock.now());
+        const cut = addCalendarMonths(start, 2);
+        expect(await sub()).toMatchObject({ periodEndsAt: cut, cancelsAt: cut });
+
+        // Undo: the cancel goes, the paid time still ends at the cut.
+        await auth(http().post('/billing/cancel/undo')).expect(200);
+        expect(await sub()).toMatchObject({ periodEndsAt: cut, cancelsAt: null });
+        // A renewal is a new paid year that starts at the cut: the refunded months are paid again, never free.
+        const second = await checkoutAndPay();
+        expect(second.amountKes).toBe(first.amountKes);
+        expect(await sub()).toMatchObject({ periodStartsAt: cut, periodEndsAt: addCalendarMonths(cut, 12), cancelsAt: null });
+      });
+
+      it('I1: with a year prepaid after the year in progress, now and month-end on the year in progress wait for the prepaid refund (both orders)', async () => {
+        const a = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        const b = await paidPeriod(a.end, 'ANNUAL', 120_000);
+        await activeOn([a, b], 'ANNUAL', new Date(Date.now() - DAY_MS));
+        const terms = material(20);
+        // Order 1: the year in progress first is refused, naming the prepaid payment; nothing is written.
+        const before = await snapshotTenant(ctx, companyId);
+        for (const endAccess of ['MONTH_END', 'NOW'] as const) {
+          await expect(run({ reason: 'TERMS_CHANGE', payment: a.paymentId, endAccess }, { material: terms })).rejects.toThrow(`by payment ${b.paymentId} and not refunded in full`);
+        }
+        expect(await snapshotTenant(ctx, companyId)).toEqual(before);
+        // Order 2 (the runbook's): the prepaid year in full first (dropped; access unchanged), then the year in progress.
+        await exec({ reason: 'TERMS_CHANGE', payment: b.paymentId, endAccess: 'NONE', expectKes: 120_000 }, { material: terms });
+        expect(await sub()).toMatchObject({ periodEndsAt: a.end, cancelsAt: a.end });
+        await exec({ reason: 'TERMS_CHANGE', payment: a.paymentId, endAccess: 'MONTH_END', expectKes: 100_000 }, { material: terms });
+        expect(await sub()).toMatchObject({ periodEndsAt: addCalendarMonths(a.start, 2), cancelsAt: addCalendarMonths(a.start, 2) });
+        expect((await refunds()).map((r) => [r.paymentId, r.amountKes, r.endAccess])).toEqual([
+          [b.paymentId, 120_000, 'NONE'],
+          [a.paymentId, 100_000, 'MONTH_END'],
+        ]);
+      });
+
+      it('I2: a duplicate (unapplied) payment of the prepaid invoice gets no period, is not the default, and is refunded only with a custom amount', async () => {
+        const a = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        const b = await paidPeriod(a.end, 'ANNUAL', 120_000);
+        await activeOn([a, b], 'ANNUAL');
+        // The second checkout of B's invoice, paid after it: recorded, PAYMENT_UNAPPLIED (INVOICE_NOT_OPEN), as applyPayment writes it.
+        const dup = await ctx.owner.payment.create({
+          data: { companyId, invoiceId: b.invoiceId, amountKes: 120_000, method: 'CARD', provider: 'paystack', providerRef: `ref_${nextRef++}`, paidAt: new Date() },
+        });
+        await ctx.owner.auditLog.create({
+          data: { companyId, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: dup.id, after: { invoiceId: b.invoiceId, invoiceStatus: 'PAID', amountKes: 120_000, reason: 'INVOICE_NOT_OPEN' } },
+        });
+        // The default payment is the applied one, though the duplicate is later.
+        expect(await run({ reason: 'FORGOT_TO_CANCEL' })).toMatchObject({ payment: { id: b.paymentId, applied: true }, rule: 'PREPAID_FULL', defaultKes: 120_000 });
+        const dry = await run({ reason: 'FORGOT_TO_CANCEL', payment: dup.id, endAccess: 'NONE' });
+        expect(dry).toMatchObject({ payment: { id: dup.id, applied: false, unappliedReason: 'INVOICE_NOT_OPEN' }, period: null, rule: 'NONE', defaultKes: null, subscription: { droppedPrepaid: false } });
+        expect(formatRefund(dry)).toContain('unapplied (INVOICE_NOT_OPEN)');
+        await expect(exec({ reason: 'FORGOT_TO_CANCEL', payment: dup.id, endAccess: 'NONE', expectKes: 120_000 })).rejects.toThrow('gives no default amount');
+        const s0 = await sub();
+        await exec({ reason: 'FORGOT_TO_CANCEL', payment: dup.id, amountKes: 120_000, note: 'duplicate checkout', endAccess: 'NONE', expectKes: 120_000 });
+        // The year the real payment bought is untouched.
+        expect(await sub()).toEqual(s0);
+      });
+
+      it('M1: the dry run lists the add-on payments of the same period as not included', async () => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL');
+        const seat = await ctx.owner.invoice.create({
+          data: { companyId, number: nextNumber++, kind: 'EXTRA_SEAT', status: 'PAID', amountKes: 700, paidAt: new Date(Date.now() - 5 * DAY_MS), effect: {}, description: 'seat' },
+        });
+        const seatPayment = await ctx.owner.payment.create({ data: { companyId, invoiceId: seat.id, amountKes: 700, method: 'MPESA', paidAt: new Date(Date.now() - 5 * DAY_MS) } });
+        const dry = await run({ reason: 'FORGOT_TO_CANCEL' });
+        expect(dry.notIncluded).toEqual([expect.objectContaining({ paymentId: seatPayment.id, kind: 'EXTRA_SEAT', amountKes: 700 })]);
+        expect(formatRefund(dry)).toContain(`Not included (add-ons paid in this period; refund each with --payment): ${seatPayment.id}`);
+      });
+
+      it('M2: a flag with no value, or another flag as its value, is refused', () => {
+        expect(() => parseArgs(['--company', 'x', '--override-note', '--end-access', 'none'])).toThrow('--override-note needs a value');
+        expect(() => parseArgs(['--company', 'x', '--payment'])).toThrow('--payment needs a value');
+        expect(parseArgs(['--note=--odd but allowed'])).toMatchObject({ note: '--odd but allowed' });
+      });
+
+      it('M6: TERMS_CHANGE refuses a MONTHLY period prepaid after an annual year (the payment\'s own period decides)', async () => {
+        const year = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        const month = await paidPeriod(year.end, 'MONTHLY', 10_000);
+        await activeOn([year, month], 'MONTHLY', new Date(Date.now() - DAY_MS));
+        await expect(run({ reason: 'TERMS_CHANGE', payment: month.paymentId }, { material: material(20) })).rejects.toThrow('ANNUAL period only');
+        // Control: the annual year's own payment passes the check.
+        await expect(run({ reason: 'TERMS_CHANGE', payment: year.paymentId }, { material: material(20) })).resolves.toMatchObject({ defaultKes: 100_000 });
       });
     });
 

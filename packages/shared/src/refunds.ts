@@ -51,6 +51,6 @@ export function refundForPeriod(amountKes: number, unusedMonths: number, monthsI
 export const REFUND_REASONS = ['TERMS_CHANGE', 'FORGOT_TO_CANCEL', 'WRONG_PLAN', 'NOT_AS_PROMISED'] as const;
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
-/** M17c (P5, C8): what a refund does to access, a separate choice (`payment_refunds.endAccess` CHECK). */
-export const REFUND_END_ACCESS = ['NOW', 'PERIOD_END', 'NONE'] as const;
+/** M17c (P5, C8; Task 4 fix round 1, C1): what a refund does to access (`payment_refunds.endAccess` CHECK). MONTH_END ends it at the end of the last started month of the period in progress. */
+export const REFUND_END_ACCESS = ['NOW', 'MONTH_END', 'PERIOD_END', 'NONE'] as const;
 export type RefundEndAccess = (typeof REFUND_END_ACCESS)[number];
