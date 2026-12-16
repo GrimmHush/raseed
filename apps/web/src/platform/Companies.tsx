@@ -12,6 +12,7 @@ import {
   type PlatformUnmatchedEvents,
 } from '@raseed/shared';
 import { useErrorText } from '../auth/formErrors';
+import { isolateValues } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { TableWrap } from '../components/ui/TableWrap';
@@ -69,7 +70,15 @@ export function Companies() {
                       <td className={td}>
                         <Link to={`/platform/companies/${c.id}`} className="font-semibold text-brand-700 underline"><bdi>{c.name}</bdi></Link>
                       </td>
-                      <td className={td}>{c.status ? t(`platform:status.${c.status}`) : t('platform:status.none')}</td>
+                      <td className={td}>
+                        {c.status ? t(`platform:status.${c.status}`) : t('platform:status.none')}
+                        {/* O1 (M17-q): a scheduled cancel, still ACTIVE until its date. */}
+                        {c.status === 'ACTIVE' && c.cancelsAt && (
+                          <span data-testid="cancels-on" className="block text-xs text-slate-500">
+                            {isolateValues(t, 'platform:companies.cancelsOn', { date: <bdi className="tabular-nums">{day(c.cancelsAt)}</bdi> })}
+                          </span>
+                        )}
+                      </td>
                       <td className={td}>
                         {c.planId ?? t('platform:none')}
                         {c.interval && <span className="text-slate-500"> · {t(`platform:interval.${c.interval}`)}</span>}

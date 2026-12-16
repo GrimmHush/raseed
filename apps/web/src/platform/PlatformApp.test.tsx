@@ -24,6 +24,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   graceEndsAt: null,
   daysLeft: 16,
   cancelledAt: null,
+  cancelsAt: null,
   openInvoiceTotalKes: 15000,
   exportRequestedAt: null,
   exportUsed: false,
@@ -163,6 +164,22 @@ describe('PlatformApp', () => {
       expect(await screen.findByText('ref-zzz')).toBeInTheDocument();
     });
 
+    it('M17-q: a scheduled cancel shows "Cancels on <date>" under the status; none without one', async () => {
+      signedIn();
+      stubApi({
+        '/platform/companies': list(
+          row({ cancelsAt: '2026-12-20T00:00:00.000Z', cancelledAt: '2026-12-02T08:00:00.000Z' }),
+          row({ id: '33333333-3333-4333-8333-333333333333', name: 'Staying Co' }),
+        ),
+        '/platform/payment-events/unmatched': reply(200, unmatched),
+      });
+      renderAt('/platform');
+      const rows = await screen.findAllByRole('row');
+      const rowOf = (name: string) => rows.find((r) => r.textContent?.includes(name))!;
+      expect(within(rowOf('Acme Builders')).getByTestId('cancels-on')).toHaveTextContent('Cancels on 2026-12-20');
+      expect(within(rowOf('Staying Co')).queryByTestId('cancels-on')).toBeNull();
+    });
+
     it('Load more fetches the next page (M15 Task 13, C12, D-129)', async () => {
       signedIn();
       const api = stubApi({
@@ -209,6 +226,13 @@ describe('PlatformApp', () => {
         ...extra,
       });
     }
+
+    it('M17-q: the detail shows "Cancels on" for a scheduled cancel', async () => {
+      signedIn();
+      stubDetail(row({ cancelsAt: '2026-12-20T00:00:00.000Z', cancelledAt: '2026-12-02T08:00:00.000Z' }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByTestId('cancels-on')).toHaveTextContent('Cancels on: 2026-12-20');
+    });
 
     it('aligns invoice and payment amounts to the end (checklist 06)', async () => {
       signedIn();

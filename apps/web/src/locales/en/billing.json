@@ -165,9 +165,16 @@
   },
   "cancel": {
     "title": "Cancel subscription",
-    "warning": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it.",
+    "warning": "Your plan ends on {{date}}. You keep full access until then; after that the app becomes read-only. Unused time is not refunded. You can pay again at any time to reactivate.",
+    "warningNow": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it.",
     "confirmLabel": "Type “{{name}}” to confirm",
-    "button": "Cancel subscription"
+    "button": "Cancel subscription",
+    "scheduled": "Cancels on {{date}}; full access until then.",
+    "undo": "Undo cancellation"
+  },
+  "unavailable": {
+    "CANCEL_SCHEDULED": "Your subscription is set to cancel. Undo the cancellation first, then try again.",
+    "CANCEL_NOT_SCHEDULED": "There is no scheduled cancellation to undo. Refresh the billing page."
   },
   "export": {
     "title": "Data export",
