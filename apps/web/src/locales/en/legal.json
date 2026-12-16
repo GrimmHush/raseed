@@ -5,6 +5,8 @@
   },
   "termsBanner": {
     "message": "Our terms are changing on {{date}}. {{link}}. If you don't agree, you can cancel before {{date}}.",
+    "messageNoCancel": "Our terms are changing on {{date}}. {{link}}.",
+    "changed": "Our terms changed on {{date}}. {{link}}.",
     "seeChanges": "See what's changed",
     "dismiss": "Dismiss"
   },

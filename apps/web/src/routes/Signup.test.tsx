@@ -271,6 +271,49 @@ describe('Signup', () => {
       expect(submit).toBeEnabled();
     });
 
+    // Fix round 1 (M3): the wait is explained, and the note goes once the read settles.
+    it('says it is loading the terms while submit waits on the read', async () => {
+      const meta = deferred<Reply>();
+      stubApi({ '/legal/terms/current/meta': () => meta.promise });
+      await setLocale('en');
+      renderSignup();
+      expect(screen.getByRole('status')).toHaveTextContent('Loading the terms…');
+      expect(screen.getByRole('button', { name: 'Create account' })).toHaveAccessibleDescription('Loading the terms…');
+      meta.resolve(reply(200, { current: version }));
+      await screen.findByRole('checkbox');
+      expect(screen.queryByText('Loading the terms…')).toBeNull();
+    });
+
+    it('says it in Arabic too', async () => {
+      stubApi({ '/legal/terms/current/meta': () => new Promise<Reply>(() => undefined) });
+      renderSignup();
+      expect(screen.getByRole('status')).toHaveTextContent('جارٍ تحميل الشروط…');
+    });
+
+    // Fix round 1 (M2): the re-ask after TERMS_NOT_ACCEPTED is part of the submit: a second click cannot start another.
+    it('a second click while the terms are asked again after TERMS_NOT_ACCEPTED starts no second signup', async () => {
+      const refetch = deferred<Reply>();
+      let metaCalls = 0;
+      const api = stubApi({
+        '/legal/terms/current/meta': () => (++metaCalls === 1 ? reply(200, { current: version }) : refetch.promise),
+        '/auth/signup': reply(422, { code: 'TERMS_NOT_ACCEPTED' }),
+      });
+      await setLocale('en');
+      renderSignup();
+      await fillValid();
+      await userEvent.click(await screen.findByRole('checkbox'));
+      const submit = screen.getByRole('button', { name: 'Create account' });
+      await userEvent.click(submit);
+      await waitFor(() => expect(callsTo(api, '/legal/terms/current/meta')).toHaveLength(2));
+      expect(submit).toBeDisabled();
+      expect(submit).toHaveAttribute('aria-busy', 'true');
+      await userEvent.click(submit);
+      expect(callsTo(api, '/auth/signup')).toHaveLength(1);
+      refetch.resolve(reply(200, { current: version }));
+      await waitFor(() => expect(submit).toBeEnabled());
+      expect(callsTo(api, '/auth/signup')).toHaveLength(1);
+    });
+
     it('a version read that never answers stops holding submit after TERMS_READ_WAIT_MS', async () => {
       await setLocale('en');
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MeSubscription } from '@raseed/shared';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
-import { LegalStatusProvider, resetBannerSeenForTests } from './shell/LegalStatus';
+import { LegalStatusProvider, resetBannerSeenForTests, useLegalStatus } from './shell/LegalStatus';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { referenceData } from '../test/offlineFixtures';
@@ -242,6 +242,50 @@ describe('the terms-change banner (M17c T3, C6)', () => {
     expect(await screen.findByTestId('terms-change-banner')).toBeInTheDocument();
   });
 
+  // Fix round 1 (c1): from effectiveAt the change has happened: past tense, and no cancel line (there is nothing left to
+  // cancel before). Before it, the owner's T3 copy verbatim (above).
+  it('from effectiveAt until bannerUntil it reads in the past tense, with no cancel line', async () => {
+    open('MANAGEMENT', status({ cancelsAt: null, effectiveAt: '2026-12-10T00:00:00.000Z', bannerUntil: '2026-12-24T00:00:00.000Z' }));
+    const banner = await screen.findByTestId('terms-change-banner');
+    expect(banner).toHaveTextContent("Our terms changed on 2026-12-10. See what's changed.");
+    expect(banner).not.toHaveTextContent(/cancel/i);
+    expect(screen.getByRole('link', { name: "See what's changed" })).toHaveAttribute('href', '/terms/2027-02-01');
+  });
+
+  it('exactly at effectiveAt it is already the past tense', async () => {
+    open('MANAGEMENT', status({ cancelsAt: null, effectiveAt: '2026-12-16T09:00:00.000Z' }));
+    expect(await screen.findByTestId('terms-change-banner')).toHaveTextContent("Our terms changed on 2026-12-16. See what's changed.");
+  });
+
+  it('the past tense reads in Arabic too', async () => {
+    await setLocale('ar');
+    open('MANAGEMENT', status({ cancelsAt: null, effectiveAt: '2026-12-10T00:00:00.000Z', bannerUntil: '2026-12-24T00:00:00.000Z' }));
+    const banner = await screen.findByTestId('terms-change-banner');
+    expect(banner).toHaveTextContent('تغيّرت شروطنا في 2026-12-10. اطّلع على ما تغيّر.');
+    expect(banner.textContent).not.toContain('إلغاء');
+    await setLocale('en');
+  });
+
+  // Fix round 1 (c6): a manager whose cancel is already scheduled is not told how to cancel.
+  it('with a cancel scheduled, the terms banner leaves out the cancel line (en and ar)', async () => {
+    open('MANAGEMENT', status());
+    const banner = await screen.findByTestId('terms-change-banner');
+    expect(banner.textContent).toBe("Our terms are changing on 2027-02-01. See what's changed.Dismiss");
+    cleanup();
+    await setLocale('ar');
+    open('MANAGEMENT', status());
+    const ar = await screen.findByTestId('terms-change-banner');
+    expect(ar).toHaveTextContent('ستتغير شروطنا في 2027-02-01. اطّلع على ما تغيّر.');
+    expect(ar.textContent).not.toContain('إلغاء');
+    await setLocale('en');
+  });
+
+  it('"See what\'s changed" has the 44 px minimum target (M7)', async () => {
+    open('MANAGEMENT', status({ cancelsAt: null }));
+    await screen.findByTestId('terms-change-banner');
+    expect(screen.getByRole('link', { name: "See what's changed" })).toHaveClass('min-h-11');
+  });
+
   it('with a scheduled cancel too, both show, the scheduled-cancel banner first', async () => {
     open('MANAGEMENT', status());
     const change = await screen.findByTestId('terms-change-banner');
@@ -272,4 +316,68 @@ describe('the terms-change banner (M17c T3, C6)', () => {
     await waitFor(() => expect(callsTo(api, '/legal/status').length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 50));
   }
+});
+
+/** Fix round 1 (M4): a status re-read that lands while the dismissal is still in flight does not bring the banner back. */
+describe('dismissal survives a status reload (M4)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    resetBannerSeenForTests();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-16T09:00:00Z') });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  function Reload() {
+    const { reload } = useLegalStatus();
+    return <button type="button" onClick={() => void reload()}>reload status</button>;
+  }
+
+  it('dismiss, then a reload answering dismissed: false (the POST not yet landed): the banner stays hidden', async () => {
+    const post = deferred<Reply>();
+    const api = stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'), '/me': meReply(sub()),
+      '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
+      '/legal/status': reply(200, status({ cancelsAt: null })),
+      '/legal/banner-dismiss': () => post.promise,
+    });
+    render(
+      <AuthProvider><OfflineProvider><SubscriptionProvider><LegalStatusProvider>
+        <MemoryRouter><TermsNotice /><Reload /></MemoryRouter>
+      </LegalStatusProvider></SubscriptionProvider></OfflineProvider></AuthProvider>,
+    );
+    await screen.findByTestId('terms-change-banner');
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'reload status' }));
+    await waitFor(() => expect(callsTo(api, '/legal/status')).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+    post.resolve(reply(204));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('terms-change-banner')).toBeNull();
+  });
+
+  it('a newer version after the reload shows its own banner (the local dismissal is per version)', async () => {
+    let version = '2027-02-01';
+    const api = stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'), '/me': meReply(sub()),
+      '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
+      '/legal/status': () => reply(200, status({ cancelsAt: null, current: version })),
+    });
+    render(
+      <AuthProvider><OfflineProvider><SubscriptionProvider><LegalStatusProvider>
+        <MemoryRouter><TermsNotice /><Reload /></MemoryRouter>
+      </LegalStatusProvider></SubscriptionProvider></OfflineProvider></AuthProvider>,
+    );
+    await screen.findByTestId('terms-change-banner');
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    version = '2027-02-02';
+    await userEvent.click(screen.getByRole('button', { name: 'reload status' }));
+    await waitFor(() => expect(callsTo(api, '/legal/status')).toHaveLength(2));
+    expect(await screen.findByTestId('terms-change-banner')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: "See what's changed" })).toHaveAttribute('href', '/terms/2027-02-02');
+  });
 });

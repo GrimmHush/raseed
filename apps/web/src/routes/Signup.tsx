@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { ERROR_CODES, signupSchema } from '@raseed/shared';
@@ -38,6 +38,10 @@ export function Signup() {
   // M17c Task 3: submit waits for that read to settle (answered or failed), so a form is not sent without its box
   // because it was quicker than the read (Task 1 concern 9).
   const [termsSettled, setTermsSettled] = useState(false);
+  // Fix round 1 (M2): one submit at a time, the TERMS_NOT_ACCEPTED re-ask included (`loading` clears when signup()
+  // returns). The ref closes the gap before the state lands; the state drives the button.
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   useEffect(() => {
     let live = true;
     const giveUp = setTimeout(() => {
@@ -61,9 +65,21 @@ export function Signup() {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await submit(event.currentTarget);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function submit(formElement: HTMLFormElement) {
     setFormError(null);
 
-    const form = new FormData(event.currentTarget);
+    const form = new FormData(formElement);
     // The same schema the API enforces, so obvious mistakes cost no round trip
     // and the rules cannot drift between client and server.
     const parsed = signupSchema.safeParse({
@@ -167,7 +183,17 @@ export function Signup() {
           </div>
         )}
 
-        <Button type="submit" loading={loading} disabled={!termsSettled} className="w-full">
+        {/* Fix round 1 (M3): why submit waits (at most TERMS_READ_WAIT_MS). */}
+        {!termsSettled && (
+          <p id="terms-loading" role="status" className="text-sm text-ink-muted">{t('auth:signup.termsLoading')}</p>
+        )}
+        <Button
+          type="submit"
+          loading={loading || submitting}
+          disabled={!termsSettled}
+          aria-describedby={termsSettled ? undefined : 'terms-loading'}
+          className="w-full"
+        >
           {t('auth:signup.submit')}
         </Button>
       </form>

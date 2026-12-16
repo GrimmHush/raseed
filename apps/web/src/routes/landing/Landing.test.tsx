@@ -66,6 +66,14 @@ describe('Landing', () => {
     expect(link).toHaveAttribute('dir', 'ltr');
   });
 
+  // M17c Task 3 fix round 1 (c7): the published Terms are one click from the public page.
+  it.each([['en', 'Terms'], ['ar', 'الشروط']] as const)('links the Terms from the footer (%s)', async (lng, name) => {
+    await setLocale(lng);
+    renderLanding();
+    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name })).toHaveAttribute('href', '/terms');
+    await setLocale('en');
+  });
+
   it('shows six feature cards and the pricing anchor', () => {
     const { container } = renderLanding();
     const features = container.querySelector('#features')!;
