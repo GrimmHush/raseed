@@ -488,7 +488,8 @@ export interface TermsChangeFacts {
  * M17 (O2, M17-l, M17-r, D-147): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the
  * daily cap. `effectiveOn` is the day it takes effect for this company (`termsEffectiveAt`: a material change waits for
  * the company's next paid period not paid for before the notice, O3). A material change asks a manager to accept it in the app and names the way out (legal
- * answer 13: cancel, with the unused paid time refunded outside the app); a minor one is notice plus continued use. A
+ * answer 13; M17b O1: cancel; a monthly plan ends with its paid month, unrefunded, and an annual one has its unstarted whole
+ * months refunded by hand, `billing:refund-unused`); a minor one is notice plus continued use. A
  * company whose cancel is scheduled is not asked to accept (fix round 1, M17-r: banner only).
  */
 export function termsChangeEmail(locale: string, facts: TermsChangeFacts): EmailContent {
@@ -501,7 +502,7 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
         : facts.material
           ? [
               'This is a significant change, so a manager of your company needs to accept them in Raseed. Sign in to read and accept them.',
-              'If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.',
+              'If you do not accept, you can cancel. On a monthly plan your subscription ends at the end of the month you have paid for, with no refund. On an annual plan we refund the whole months you have not started; contact support.',
             ]
           : ['There is nothing you need to do: using Raseed after that day means you accept them. You can read them in Raseed.']),
     ]);
@@ -515,7 +516,7 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
         : facts.material
           ? [
               ['هذا تغيير جوهري، لذا يلزم أن يقبلها أحد مديري شركتك في رصيد. سجّل الدخول لقراءتها وقبولها.'],
-              ['إذا لم تقبلها، يمكنك إلغاء الاشتراك. نردّ إليك الجزء غير المستخدم من فترتك المدفوعة؛ تواصل مع الدعم.'],
+              ['إذا لم تقبلها، يمكنك إلغاء الاشتراك. في الخطة الشهرية ينتهي اشتراكك بنهاية الشهر الذي دفعت مقابله، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تبدأ؛ تواصل مع الدعم.'],
             ]
           : [['لا يلزمك فعل أي شيء: استخدامك رصيد بعد ذلك اليوم يعني قبولك لها. يمكنك قراءتها في رصيد.']]),
     ]),

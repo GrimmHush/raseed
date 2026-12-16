@@ -45,14 +45,17 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   (D-151, D-152). When a version is published with a notice date and an effective date, every active manager gets an
   email and an in-app banner from the notice date; a manager accepts with an authority tick and their typed capacity
   ("Director"), recorded on their account and in the audit log. For a material change, after the effective date (for
-  an annual plan, its next renewal on or after that date) managers see a blocking accept-or-cancel dialog (not while a cancellation
+  the company, the start of its next paid period on or after that date, either interval; M17b O3) managers see a blocking accept-or-cancel dialog (not while a cancellation
   is scheduled); other users keep working. A minor change needs no action: managers see the same notice and may accept it, and continued use after the
   effective date counts as acceptance. The owner marks each version material or not.
 - Changes to the terms (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): material changes need
   at least 30 days' notice by email and in the app, with click-through acceptance by an account admin, who confirms
   authority to accept for the company; Raseed records who accepted and in what capacity. A customer that objects can
-  cancel with a pro-rata refund. Minor changes: notice plus continued use. On annual plans, adverse changes take effect
-  at renewal. The Privacy Policy is a notice: changes are notified, not accepted.
+  cancel (M17b O1): on a monthly plan the subscription ends at the end of the month paid for, with no refund; on an
+  annual plan the whole months not yet started are refunded (a month counts as used once it has started: used for one
+  and a half months, ten months come back), and access ends at the end of the last started month. Minor changes:
+  notice plus continued use. A subscription runs on the terms it was paid under: a material change applies from the
+  company's next paid period (M17b O3). The Privacy Policy is a notice: changes are notified, not accepted.
 
 ## 3. The service
 
@@ -112,13 +115,21 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   active projects and users fit the smaller plan (D-051, Ruling M6-d).
 - Cancellation is by a MANAGEMENT user. For a paid period it takes effect at the end of that period, with full access
   until then, and can be undone until then; after it the company becomes read-only. A trial, or a company already in
-  grace or read-only, is cancelled at once. The rest of a paid period is not refunded (D-148, amending D-051's Ruling
-  M6-e).
-- Refunds (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): cancellation takes effect at the
-  end of the paid period, with access until then; no refund of unused time, except pro-rata where Raseed ends the
-  service for convenience, materially breaches the terms, or the law requires it; the setup fee is non-refundable once
-  setup is done. The product shows the rule at checkout, above Pay: "Payments are not refunded for unused time. The
-  setup fee is not refundable once setup is done." (D-148). The research says no
+  grace or read-only, is cancelled at once. The rest of a paid period is not refunded, except as the next point says
+  (D-148, amending D-051's Ruling M6-e; M17b O1).
+- Refunds (draft from `docs/legal/legal-answers-2026-12-15.md` and the owner's answer M17b O1; counsel to refine):
+  cancellation takes effect at the end of the paid period, with access until then; no refund of unused time, except:
+  - in a dispute: the customer forgot to cancel before a renewal, chose the wrong plan, or the app did not work as
+    promised (each handled case by case, `docs/runbooks/refunds.md`);
+  - when the customer rejects a change to the terms on an annual plan: the whole months not yet started are refunded
+    (a monthly plan just ends at the end of the month paid for, with no refund);
+  - pro-rata where Raseed ends the service for convenience, materially breaches the terms, or the law requires it.
+
+  The setup fee is non-refundable once setup is done. Refunds are paid back through the payment provider by Raseed's
+  operator. The product shows the rule at checkout, above Pay: "Payments are not refunded for unused time, except in a
+  dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you
+  reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done." (D-148, M17b O1).
+  The research says no
   refund of unused time is probably enforceable against businesses if shown clearly before payment and accepted, but
   not completely safe (the Competition Act's "consumer" may include a company buying software for its own use; the
   Consumer Protection Act ss31 to 33 on internet agreements may reach companies). A 14-day refund window on annual

@@ -24,6 +24,7 @@
     "platform:reset-mfa": "dotenv -e ../../.env -- tsx scripts/reset-platform-mfa.ts",
     "tenant:reset-mfa": "dotenv -e ../../.env -- tsx scripts/reset-tenant-mfa.ts",
     "tenant:correct-email": "dotenv -e ../../.env -- tsx scripts/tenant-correct-email.ts",
+    "billing:refund-unused": "dotenv -e ../../.env -- tsx scripts/billing-refund-unused.ts",
     "billing:set-price": "dotenv -e ../../.env -- tsx scripts/set-plan-price.ts",
     "platform:admin": "dotenv -e ../../.env -- tsx scripts/platform-admin.ts",
     "tenant:delete": "dotenv -e ../../.env -- tsx scripts/tenant-delete.ts",

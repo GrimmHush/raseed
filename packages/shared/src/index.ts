@@ -2,6 +2,7 @@ export * from './enums';
 export * from './subscription';
 export * from './errors';
 export * from './legal';
+export * from './refunds';
 export * from './money';
 export * from './schemas/auth';
 export * from './schemas/user';

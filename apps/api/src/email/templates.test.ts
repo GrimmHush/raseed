@@ -236,7 +236,8 @@ describe('billing emails (D-125)', () => {
     expect(en.subject).toBe('Raseed is updating its Terms of Service');
     expect(en.text).toContain('take effect for your company on 2027-04-01');
     expect(en.text).toContain('a manager of your company needs to accept them in Raseed');
-    expect(en.text).toContain('If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.');
+    expect(en.text).toContain('If you do not accept, you can cancel. On a monthly plan your subscription ends at the end of the month you have paid for, with no refund. On an annual plan we refund the whole months you have not started; contact support.');
+    expect(en.html).toContain('On an annual plan we refund the whole months you have not started; contact support.');
     const enMinor = termsChangeEmail('en', minor);
     expect(enMinor.subject).toBe(en.subject);
     expect(enMinor.text).toContain('2027-04-01');
@@ -247,6 +248,7 @@ describe('billing emails (D-125)', () => {
     expect(ar.text).toContain('2027-04-01');
     expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
     expect(ar.text).toContain('يلزم أن يقبلها أحد مديري شركتك في رصيد');
+    expect(ar.text).toContain('إذا لم تقبلها، يمكنك إلغاء الاشتراك. في الخطة الشهرية ينتهي اشتراكك بنهاية الشهر الذي دفعت مقابله، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تبدأ؛ تواصل مع الدعم.');
     // A scheduled cancel: banner only, no click-through asked (M17-r).
     const enScheduled = termsChangeEmail('en', { ...material, cancelScheduled: true });
     expect(enScheduled.text).toContain('2027-04-01');
