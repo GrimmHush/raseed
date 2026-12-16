@@ -131,8 +131,8 @@ where. The suites run in CI, not on a workstation.*
   - M16 evidence (D-142): no threshold anywhere, and UI code (`apps/web`) is never gated.
 
 ## Verify before done
-- [ ] CI run with all suites green; link attached
-  - The M16 PR's green run link goes in `docs/M16-CLOSEOUT.md`; ticked then.
+- [x] CI run with all suites green; link attached
+  - M16 evidence: PR #33 head `17ab553`, https://github.com/GrimmHush/raseed/actions/runs/49576170307 (all 5 jobs green), recorded in `docs/M16-CLOSEOUT.md` "Evidence".
 - [x] Coverage report for domain modules
   - M16 evidence (D-142): the CI `coverage` artifact (API Jest unit `coverage/` and shared Vitest, kept 14 days; `b0470cb`). Summary measured in Task 17: API domain paths 50.4% statements, 47.4% branches; shared 99.7% statements, 97.0% branches. The M16 close-out links the artifact of the PR's run.
 - [ ] Playwright HTML report for the release

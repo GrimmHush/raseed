@@ -6,7 +6,13 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-15, M13 released; M14 and M15 merged, not released; M16 in progress)
+## 1. Where the build stands (updated 2026-12-16, M13 released; M14, M15 and M16 merged, not released)
+
+> **Update 2026-12-16 (supersedes everything below where they differ):** M16 is merged to master (PR #33, `fe85c27`)
+> and, like M14 and M15, **not released** (`release` = `cd8a4fe`, M13). Its record is `docs/M16-CLOSEOUT.md`
+> (D-133 to D-147). The stacked release prerequisites for M14 to M16 are one ordered list in
+> `docs/runbooks/release-qa.md`. **M17** is next: the D-146 and D-147 builds, the `plans` price-column DROP (in a
+> release after an M16 container is live, never with it) and the carried list in the close-out's "M17" section.
 
 > **Update 2026-12-15 (supersedes everything below where they differ):** M15 is merged to master (PR #32, `2013021`)
 > and, like M14, **not released** (`release` = `cd8a4fe`, M13). The release prerequisites for both are in
