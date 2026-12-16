@@ -39,6 +39,8 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /billing/checkout',
   'POST /billing/cancel',
   'POST /billing/export-request',
+  // M17 (O2): accepting the Terms is a statement for the company, not company data; a lapsed manager may still give it.
+  'POST /company/terms-acceptance',
   // D-049 (I2, final review): archiving only reduces usage; a lapsed company must free a slot to renew smaller.
   'POST /projects/:id/archive',
   // D-049 / Ruling T4-a (M8): lowering extra projects only reduces what a renewal bills, like archiving; the

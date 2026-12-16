@@ -23,6 +23,7 @@ function stored(over: Partial<SubscriptionRow>): SubscriptionRow {
     earlierPeriodStarts: [] as Date[],
     graceEndsAt: null,
     cancelledAt: null,
+    cancelsAt: null,
     exportUsed: false,
     exportRequestedAt: null,
     extraProjects: 0,
@@ -42,10 +43,11 @@ function fakeDb(initial: SubscriptionRow | null, beforeWrite?: (table: { row: Su
     beforeWrite = undefined;
     const r = table.row;
     const w = args.where;
-    const periodMatches =
-      (w['periodEndsAt'] === null && r?.periodEndsAt === null) ||
-      (w['periodEndsAt'] instanceof Date && r?.periodEndsAt instanceof Date && w['periodEndsAt'].getTime() === r.periodEndsAt.getTime());
-    if (!r || r.id !== w['id'] || r.status !== w['status'] || !periodMatches) return { count: 0 };
+    const same = (want: unknown, have: Date | null | undefined) =>
+      (want === null && have === null) || (want instanceof Date && have instanceof Date && want.getTime() === have.getTime());
+    const periodMatches = same(w['periodEndsAt'], r?.periodEndsAt);
+    const cancelsMatches = !('cancelsAt' in w) || same(w['cancelsAt'], r?.cancelsAt);
+    if (!r || r.id !== w['id'] || r.status !== w['status'] || !periodMatches || !cancelsMatches) return { count: 0 };
     table.row = { ...r, ...args.data };
     return { count: 1 };
   });
@@ -91,7 +93,7 @@ describe('SubscriptionService.current (D-048, A2)', () => {
     expect(out).toMatchObject({ id: SUB, status: 'READ_ONLY', endsAt: null, daysLeft: null, graceEndsAt: null });
     expect(s.updateMany).toHaveBeenCalledTimes(1);
     expect(s.updateMany).toHaveBeenCalledWith({
-      where: { id: SUB, status: 'TRIALING', periodEndsAt: null },
+      where: { id: SUB, status: 'TRIALING', periodEndsAt: null, cancelsAt: null },
       data: { status: 'READ_ONLY', graceEndsAt: null },
     });
     expect(s.table.row?.status).toBe('READ_ONLY');
@@ -113,7 +115,7 @@ describe('SubscriptionService.current (D-048, A2)', () => {
     const out = await s.run(() => s.service.current());
     expect(out).toMatchObject({ status: 'GRACE', graceEndsAt, endsAt: graceEndsAt, daysLeft: 5 });
     expect(s.updateMany).toHaveBeenCalledWith({
-      where: { id: SUB, status: 'ACTIVE', periodEndsAt },
+      where: { id: SUB, status: 'ACTIVE', periodEndsAt, cancelsAt: null },
       data: { status: 'GRACE', graceEndsAt },
     });
     expect(s.record).toHaveBeenCalledWith(
@@ -122,6 +124,30 @@ describe('SubscriptionService.current (D-048, A2)', () => {
         after: { status: 'GRACE', graceEndsAt: graceEndsAt.toISOString(), source: 'clock' },
       }),
     );
+  });
+
+  it('M17 (O1): a scheduled cancel that reached cancelsAt is written through as CANCELLED, no grace, compare-and-set on cancelsAt', async () => {
+    const cancelsAt = NOW;
+    const s = setup(stored({ status: 'ACTIVE', periodEndsAt: cancelsAt, cancelsAt, cancelledAt: new Date(NOW.getTime() - 9 * DAY_MS) }));
+    const out = await s.run(() => s.service.current());
+    expect(out).toMatchObject({ status: 'CANCELLED', endsAt: null, daysLeft: null, graceEndsAt: null, cancelsAt });
+    expect(s.updateMany).toHaveBeenCalledWith({
+      where: { id: SUB, status: 'ACTIVE', periodEndsAt: cancelsAt, cancelsAt },
+      data: { status: 'CANCELLED', graceEndsAt: null },
+    });
+    expect(s.table.row).toMatchObject({ status: 'CANCELLED', cancelsAt });
+    expect(s.record).toHaveBeenCalledWith(expect.objectContaining({ after: { status: 'CANCELLED', graceEndsAt: null, source: 'clock' } }));
+  });
+
+  it('M17: an undo committing between the read and the write wins; the stale CANCELLED is not written', async () => {
+    const s = setup(stored({ status: 'ACTIVE', periodEndsAt: NOW, cancelsAt: NOW }), (table) => {
+      // The concurrent change clears cancelsAt (as an undo or a renewal would) and moves the period on.
+      table.row = { ...table.row!, cancelsAt: null };
+    });
+    await s.run(() => s.service.current());
+    // The first write missed on cancelsAt; the re-read resolves GRACE (no schedule any more), never CANCELLED.
+    expect(s.table.row?.status).not.toBe('CANCELLED');
+    expect(s.record).not.toHaveBeenCalledWith(expect.objectContaining({ after: expect.objectContaining({ status: 'CANCELLED' }) }));
   });
 
   it('a second call after the write-through writes and audits nothing more (one audit per change)', async () => {

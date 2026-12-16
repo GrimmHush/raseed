@@ -172,6 +172,8 @@ const en = {
   /** The invoice PDF (C20, D-131): one row per fact, the status words as the web's billing page. */
   invoice: {
     title: 'Invoice',
+    /** O3 (D-147): the VAT position, printed as a note under the invoice. */
+    vatNote: 'Prices exclude VAT. Raseed Stock is not registered for VAT.',
     field: 'Detail',
     value: 'Value',
     number: 'Invoice number',
@@ -241,6 +243,7 @@ const en = {
     SUBSCRIPTION_RENEWED: 'Subscription renewed',
     SUBSCRIPTION_PLAN_CHANGED: 'Plan changed',
     SUBSCRIPTION_CANCELLED: 'Subscription cancelled',
+    SUBSCRIPTION_CANCEL_UNDONE: 'Cancellation undone',
     INVOICE_CREATED: 'Invoice created',
     INVOICE_VOIDED: 'Invoice voided',
     INVOICE_PAID: 'Invoice paid',
@@ -432,6 +435,8 @@ const ar: ReportLabels = {
   },
   invoice: {
     title: 'فاتورة',
+    // Arabic for the native read (D-029).
+    vatNote: 'الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.',
     field: 'البيان',
     value: 'القيمة',
     number: 'رقم الفاتورة',
@@ -498,6 +503,7 @@ const ar: ReportLabels = {
     SUBSCRIPTION_RENEWED: 'تجديد الاشتراك',
     SUBSCRIPTION_PLAN_CHANGED: 'تغيير الخطة',
     SUBSCRIPTION_CANCELLED: 'إلغاء الاشتراك',
+    SUBSCRIPTION_CANCEL_UNDONE: 'التراجع عن إلغاء الاشتراك',
     INVOICE_CREATED: 'إنشاء فاتورة',
     INVOICE_VOIDED: 'إلغاء فاتورة',
     INVOICE_PAID: 'دفع فاتورة',

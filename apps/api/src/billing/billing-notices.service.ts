@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, cancelScheduled, dayInZone, formatInvoiceNumber, resolveSubscription, termsEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
+import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { getErrorReporter } from '../common/errors/error-reporter';
 import { safeTrace } from '../common/errors/safe-error';
@@ -13,6 +14,7 @@ import {
   priceChangeEmail,
   readOnlyEmail,
   renewalDueEmail,
+  termsChangeEmail,
   trialEndingEmail,
 } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,9 +29,14 @@ import { companyEffectiveFrom, resolvePriceDetailed, sortPriceRows } from './pri
  */
 export const CAPPED_KINDS = ['READ_ONLY', 'GRACE_DAY', 'RENEWAL_DUE_1', 'TRIAL_ENDING', 'RENEWAL_DUE_7'] as const;
 export type CappedKind = (typeof CAPPED_KINDS)[number];
-/** The kinds exempt from the cap (O4, P-a): `capDay` null. A failed send of one of these is retried. */
-export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED'] as const;
+/**
+ * The kinds exempt from the cap (O4, P-a; M17-l: TERMS_CHANGE): `capDay` null. A failed send of one of these is retried:
+ * PRICE_CHANGE and PAYMENT_RECEIVED by the billing sweep, TERMS_CHANGE by the `terms-notice` job.
+ */
+export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE'] as const;
 export type BillingNoticeKind = CappedKind | (typeof EXEMPT_KINDS)[number];
+/** The exempt kinds the billing sweep retries: every one but TERMS_CHANGE, which the terms-notice job retries. */
+export const SWEEP_RETRIED_KINDS = EXEMPT_KINDS.filter((k): k is Exclude<(typeof EXEMPT_KINDS)[number], 'TERMS_CHANGE'> => k !== 'TERMS_CHANGE');
 
 const isExemptKind = (kind: string): boolean => (EXEMPT_KINDS as readonly string[]).includes(kind);
 
@@ -84,6 +91,7 @@ export class BillingNoticesService {
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
     private readonly email: EmailRegistry,
+    private readonly legal: LegalVersionsProvider,
   ) {}
 
   /**
@@ -228,7 +236,7 @@ export class BillingNoticesService {
     if (rows.length === 0) return { notices: [], recipients: [] };
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
     const sub = await db.subscription.findFirst({
-      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
+      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
     const users = await db.user.findMany({
       where: { role: 'MANAGEMENT', active: true, email: { not: null } },
@@ -250,6 +258,11 @@ export class BillingNoticesService {
           break;
         case 'RENEWAL_DUE_7':
         case 'RENEWAL_DUE_1': {
+          // M17-q: reserved before a cancel was scheduled (or before it took effect): no renewal reminder once it is.
+          if (effective?.cancelsAt) {
+            this.unbuildable(row, 'cancel scheduled');
+            break;
+          }
           const days = row.kind === 'RENEWAL_DUE_7' ? 7 : 1;
           notices.push({ id: row.id, kind: row.kind, content: (l) => renewalDueEmail(l, days, { endsOn: day(at) }) });
           break;
@@ -284,6 +297,18 @@ export class BillingNoticesService {
           }
           const facts = { invoiceNumber: formatInvoiceNumber(payment.invoice.number), amountKes: payment.amountKes, paidAt: day(payment.paidAt) };
           notices.push({ id: row.id, kind: row.kind, content: (l) => paymentReceivedEmail(l, facts) });
+          break;
+        }
+        case 'TERMS_CHANGE': {
+          // M17-l: keyed by the Terms version; built only while that version is still the published one.
+          const current = this.legal.current();
+          if (!current || current.terms !== row.key) {
+            this.unbuildable(row, 'terms version no longer published');
+            break;
+          }
+          // A company with a scheduled cancel gets the banner only, never the dialog (M17-r): its email does not ask.
+          const facts = { effectiveOn: day(termsEffectiveAt(current, sub)), material: current.material, cancelScheduled: sub !== null && cancelScheduled(sub, sentAt) };
+          notices.push({ id: row.id, kind: row.kind, content: (l) => termsChangeEmail(l, facts) });
           break;
         }
       }
@@ -337,7 +362,10 @@ export class BillingNoticesService {
 
   private failed(companyId: string, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
     this.logger.error(`billing notice not sent company=${companyId} ${what}`, trace);
-    getErrorReporter().report(err ?? new Error('billing notice not sent'), { companyId, ...(requestId ? { requestId } : {}) });
+    // M17 T7b: Sentry gets a fresh Error with the class name, not the provider's error: its message may quote the
+    // recipient, and `beforeSend` scrubbing is the second line of defence, not the first (the log line's M16-i rule).
+    const className = err instanceof Error ? err.name : 'error';
+    getErrorReporter().report(new Error(`billing notice not sent: ${className}`), { companyId, ...(requestId ? { requestId } : {}) });
   }
 }
 

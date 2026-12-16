@@ -386,4 +386,52 @@ describe('Reports', () => {
       expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
     });
   });
+  // M17-o (audit 11e, 11m): item cells open the item card; a long report draws only the rows near the viewport.
+  describe('item links and windowing', () => {
+    const manyRows = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        rowKind: 'ITEM', itemId: `id-${i}`, code: `C-${String(i).padStart(5, '0')}`, name: `Item ${i}`, nameEn: `Item ${i}`, nameAr: null,
+        qty: '1', value: '10', share: null, day: null,
+      }));
+
+    it('an item cell is a link to the item card, a subtotal row has none', async () => {
+      open('MANAGEMENT', null, {
+        '/reports/STOCK_ON_HAND': reply(200, result({
+          rows: [
+            { rowKind: 'ITEM', itemId: 'abc-123', code: 'CEM-01', name: 'Cement', nameEn: 'Cement', nameAr: null, qty: '1', value: '10', share: null, day: null },
+            { rowKind: 'SUBTOTAL', itemId: null, code: null, name: 'Subtotal', nameEn: null, nameAr: null, qty: null, value: '10', share: null, day: null },
+          ],
+        })),
+      });
+      expect(await screen.findByRole('link', { name: 'CEM-01' })).toHaveAttribute('href', '/items/abc-123/card');
+      expect(screen.getByRole('link', { name: 'Cement' })).toHaveAttribute('href', '/items/abc-123/card');
+      expect(screen.queryByRole('link', { name: 'Subtotal' })).not.toBeInTheDocument();
+    });
+
+    it('with 5,000 rows fewer than 100 are in the DOM, and scrolling renders later rows', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ rows: manyRows(5000), totals: { value: '50000' } })) });
+      const table = await screen.findByRole('table', { name: /Stock on hand/ });
+      const dataRows = () => table.querySelectorAll('tbody tr[data-row-kind="ITEM"]');
+      expect(dataRows().length).toBeGreaterThan(0);
+      expect(dataRows().length).toBeLessThan(100);
+      expect(screen.getByText('C-00000')).toBeInTheDocument();
+      expect(screen.queryByText('C-04000')).not.toBeInTheDocument();
+      expect(screen.getByTestId('totals-row')).toBeInTheDocument();
+
+      const box = table.closest('[role="region"]') as HTMLElement;
+      box.scrollTop = 4000 * 44;
+      fireEvent.scroll(box);
+      expect(await screen.findByText('C-04000')).toBeInTheDocument();
+      expect(screen.queryByText('C-00000')).not.toBeInTheDocument();
+      expect(dataRows().length).toBeLessThan(100);
+      expect(screen.getByTestId('totals-row')).toBeInTheDocument();
+    });
+
+    it('a report of 200 rows or fewer is not windowed', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ rows: manyRows(200), totals: { value: '2000' } })) });
+      const table = await screen.findByRole('table', { name: /Stock on hand/ });
+      expect(table.querySelectorAll('tbody tr[data-row-kind="ITEM"]')).toHaveLength(200);
+      expect(screen.queryByTestId('window-pad-bottom')).not.toBeInTheDocument();
+    });
+  });
 });

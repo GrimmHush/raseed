@@ -1,6 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Invoice as InvoiceRow, Plan, Prisma } from '@prisma/client';
 import {
+  canUndoCancel,
+  cancelScheduled,
   dayInZone,
   ERROR_CODES,
   EXTRA_PROJECTS_MAX,
@@ -8,6 +10,7 @@ import {
   InvoiceKind,
   pageSize,
   paymentMethodsFor,
+  planCancel,
   ProjectStatus,
   subscriptionWritable,
   type BillingIntervalValue,
@@ -34,6 +37,7 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
+import { exportAllowed } from './export-eligibility';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
 import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
@@ -251,6 +255,7 @@ export class BillingService {
         daysLeft: sub.daysLeft,
         writable: subscriptionWritable(sub.status),
         cancelledAt: sub.cancelledAt,
+        cancelsAt: sub.cancelsAt,
         exportRequestedAt: sub.exportRequestedAt,
         exportUsed: sub.exportUsed,
         extraProjects: sub.extraProjects,
@@ -494,29 +499,63 @@ export class BillingService {
   }
 
   /**
-   * `POST /billing/cancel` (D-051, M6-e): CANCELLED now, every OPEN invoice voided. Data is kept and
-   * read-only; a later checkout restores ACTIVE.
+   * `POST /billing/cancel` (D-051, M6-e; M17 O1, M17-d), every OPEN invoice voided either way. ACTIVE with paid time
+   * left: the end is scheduled (`cancelsAt = periodEndsAt`, `cancelledAt = now`), the status stays ACTIVE with full
+   * access until then, and from `cancelsAt` `SubscriptionService.current()` resolves and writes CANCELLED. TRIALING,
+   * GRACE and READ_ONLY (no paid time left): CANCELLED now, as before. Already CANCELLED or already scheduled:
+   * `ALREADY_CANCELLED`. Data is kept and read-only once CANCELLED; a later checkout restores ACTIVE.
    */
   async cancel() {
     const sub = await this.locked();
-    if (sub.status === 'CANCELLED') throw unavailable(sub.status, 'ALREADY_CANCELLED');
     const now = this.clock.now();
-    await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: now } });
-    await this.audit.record({
-      action: 'SUBSCRIPTION_CANCELLED',
-      entity: 'Subscription',
-      entityId: sub.id,
-      before: { status: sub.status },
-      after: { status: 'CANCELLED', cancelledAt: now.toISOString() },
-    });
+    const plan = planCancel(sub, now);
+    if (plan.kind === 'refuse') throw unavailable(sub.status, plan.reason);
+    if (plan.kind === 'schedule') {
+      await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: plan.cancelsAt, cancelledAt: now } });
+      await this.audit.record({
+        action: 'SUBSCRIPTION_CANCELLED',
+        entity: 'Subscription',
+        entityId: sub.id,
+        before: { status: sub.status },
+        after: { status: sub.status, cancelledAt: now.toISOString(), cancelsAt: plan.cancelsAt.toISOString() },
+      });
+    } else {
+      await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: now } });
+      await this.audit.record({
+        action: 'SUBSCRIPTION_CANCELLED',
+        entity: 'Subscription',
+        entityId: sub.id,
+        before: { status: sub.status },
+        after: { status: 'CANCELLED', cancelledAt: now.toISOString() },
+      });
+    }
     await this.voidOpenInvoices({ kinds: Object.values(InvoiceKind), reason: 'CANCELLED' });
     return this.summary();
   }
 
-  /** `POST /billing/export-request` (D-051): CANCELLED only, once. */
+  /**
+   * `POST /billing/cancel/undo` (M17-e): while a scheduled cancel has not taken effect (`now < cancelsAt`), clears
+   * `cancelsAt` and `cancelledAt` and audits `SUBSCRIPTION_CANCEL_UNDONE`. Otherwise `BILLING_ACTION_UNAVAILABLE
+   * { reason: 'CANCEL_NOT_SCHEDULED' }`. The invoices the cancel voided stay void.
+   */
+  async undoCancel() {
+    const sub = await this.locked();
+    if (!canUndoCancel(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_NOT_SCHEDULED');
+    await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: null, cancelledAt: null } });
+    await this.audit.record({
+      action: 'SUBSCRIPTION_CANCEL_UNDONE',
+      entity: 'Subscription',
+      entityId: sub.id,
+      before: { cancelsAt: sub.cancelsAt?.toISOString() ?? null, cancelledAt: sub.cancelledAt?.toISOString() ?? null },
+      after: { cancelsAt: null, cancelledAt: null },
+    });
+    return this.summary();
+  }
+
+  /** `POST /billing/export-request` (D-051, M17-f): READ_ONLY or CANCELLED (`exportAllowed`), once per lapse. */
   async requestExport() {
     const sub = await this.locked();
-    if (sub.status !== 'CANCELLED') throw unavailable(sub.status, 'NOT_CANCELLED');
+    if (!exportAllowed(sub.status)) throw unavailable(sub.status, 'NOT_CANCELLED');
     if (sub.exportUsed) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
     if (sub.exportRequestedAt) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_REQUESTED);
     const now = this.clock.now();
@@ -815,6 +854,9 @@ export class BillingService {
         // M1 (final review): a company resubscribing from CANCELLED starts afresh, so a later cancellation
         // gets its one export again. Only then are the export columns written and audited.
         const fromCancelled = sub.status === 'CANCELLED';
+        // M17-f: each lapse gets one export, so a payment from READ_ONLY resets the flags too. A separate condition
+        // from `fromCancelled` (which is the resolved status, so a lapsed scheduled cancel counts).
+        const resetsExport = fromCancelled || sub.status === 'READ_ONLY';
         return {
           run: async (actorId, by) => {
             await db.subscription.updateMany({
@@ -827,7 +869,10 @@ export class BillingService {
                 earlierPeriodStarts,
                 periodEndsAt: period.end,
                 graceEndsAt: null,
-                ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
+                // M17-e/M17-q: a paid renewal ends any cancel, scheduled or already taken effect (else a lapsed
+                // schedule would resolve CANCELLED again after paying).
+                cancelsAt: null,
+                ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
               },
             });
             await this.audit.record({
@@ -840,7 +885,8 @@ export class BillingService {
                 planId: sub.planId,
                 interval: sub.interval,
                 periodEndsAt: sub.periodEndsAt?.toISOString() ?? null,
-                ...(fromCancelled ? { exportRequestedAt: sub.exportRequestedAt?.toISOString() ?? null, exportUsed: sub.exportUsed } : {}),
+                ...(sub.cancelsAt ? { cancelsAt: sub.cancelsAt.toISOString() } : {}),
+                ...(resetsExport ? { exportRequestedAt: sub.exportRequestedAt?.toISOString() ?? null, exportUsed: sub.exportUsed } : {}),
               },
               after: {
                 status: 'ACTIVE',
@@ -849,7 +895,8 @@ export class BillingService {
                 periodStartsAt: period.start.toISOString(),
                 periodEndsAt: period.end.toISOString(),
                 invoiceId: invoice.id,
-                ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
+                ...(sub.cancelsAt ? { cancelsAt: null } : {}),
+                ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
                 ...by,
               },
             });
@@ -964,6 +1011,10 @@ export class BillingService {
   /** Prices one quote kind against the resolved subscription, refusing what the state does not allow. */
   private async price(query: BillingQuoteQuery, sub: CurrentSubscription): Promise<Priced> {
     const now = this.clock.now();
+    if (query.kind !== 'SUBSCRIPTION') {
+      this.refuseAddOnWhileCancelScheduled(sub, now);
+      this.refuseAddOnWhileRenewalPending(sub, now);
+    }
     switch (query.kind) {
       case 'SUBSCRIPTION': {
         const planId = query.planId!;
@@ -1147,6 +1198,26 @@ export class BillingService {
       if (row) return row;
     }
     return this.prices.priceAt(effect.planId, effect.interval, invoice.createdAt);
+  }
+
+  /**
+   * M17-q: while a cancel is scheduled, an upgrade, extra seat or extra project is refused `CANCEL_SCHEDULED` (undo
+   * first). A renewal checkout stays allowed and clears the schedule when paid. Checked before any other add-on refusal.
+   */
+  private refuseAddOnWhileCancelScheduled(sub: CurrentSubscription, now: Date): void {
+    if (cancelScheduled(sub, now)) throw unavailable(sub.status, 'CANCEL_SCHEDULED');
+  }
+
+  /**
+   * M17-j: while a paid early renewal has not started (the latest paid start, `periodStartsAt`, is still ahead of now,
+   * D-117), an upgrade, extra seat or extra project is refused `RENEWAL_PENDING`: the in-progress period's plan is not
+   * stored, so a proration could price against the coming period. Checked after `CANCEL_SCHEDULED`.
+   */
+  private refuseAddOnWhileRenewalPending(sub: CurrentSubscription, now: Date): void {
+    // A paid trial conversion also starts later (at the trial end) but records no earlier start: not a renewal.
+    if (sub.periodStartsAt && sub.periodStartsAt.getTime() > now.getTime() && (sub.earlierPeriodStarts ?? []).length > 0) {
+      throw unavailable(sub.status, 'RENEWAL_PENDING');
+    }
   }
 
   /** UPGRADE, EXTRA_SEAT and EXTRA_PROJECT are ACTIVE only: the trial changes freely, the other states renew first. */

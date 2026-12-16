@@ -265,7 +265,8 @@ The ledger tagged two kinds:
   - **T9:** the shutdown e2e `afterAll` should release the latch on early failure; the `main.ts` signal wiring is
     untested; `Promise.allSettled` in the shutdown; the budget note (PDF 20 s + drain 3 s + Sentry 2 s exceeds 25 s,
     so the deadline exits 1, by design).
-  - **T10:** the `sync batch` line is not emitted on an auth-aborted batch; a "never in CI" header comment;
+  - **T10:** the `sync batch` line is not emitted on an auth-aborted batch; (the "never in CI" header comment is done,
+    re-checked 2026-12-16);
     `--min-count NaN`.
   - **T11:** a limit over 19 digits falls to a success ping.
   - **T12:** the report understates what `--execute` rewrites; a mid-run failure prints nothing; the refusal test only

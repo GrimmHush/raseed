@@ -21,7 +21,7 @@ service, or a change of region, updates this file in the same commit.
 | **WhatsApp** (Meta), support line +254 795 029 950 | Support conversations; incident messages to tenants' owners | Messages are end-to-end encrypted; the provider for Kenya is WhatsApp LLC (inferred from the policy's "elsewhere" clause) and uses Meta's global infrastructure "including in the United States". Chat backups are not end-to-end encrypted unless the user turns that on. Owner's position (D-147, answer 5): the personal WhatsApp has no processor contract, so keep it free of customer data, or move to the WhatsApp Business Platform. Never send data exports over WhatsApp. Owner action; not done yet | `docs/runbooks/incident.md` §2. Source: https://www.whatsapp.com/legal/privacy-policy (checked 2026-12-15) |
 | **Have I Been Pwned** (range API) | The first 5 characters of a new password's SHA-1 hash; the password never leaves Raseed (k-anonymity) | Not personal data; location not needed | D-089 |
 | **Hostinger** (DNS only) | DNS records; no customer data | Not applicable | `docs/AGENT-HANDOVER.md` §1 "Email" |
-| **GitHub** (code and CI) | Code; CI runs on synthetic data only | Not applicable | `docs/AGENT-HANDOVER.md` §1 |
+| **GitHub** (code and CI) | Code; CI runs on synthetic data only. The git history still holds the pilot customer's real Supervisor first names (D-135 pseudonymised HEAD only) | A US company; the repository's storage location is not recorded, **[owner]**. Its data protection terms for this account are not recorded, **[owner]** (or rewrite the history) | `docs/AGENT-HANDOVER.md` §1; D-135; `transfer-impact-assessments.md` |
 
 There is no analytics provider: the app loads no third-party script (`script-src 'self'` in
 `apps/web/security-headers.ts`), see `storage-and-cookies.md`.
@@ -53,6 +53,8 @@ There is no analytics provider: the app loads no third-party script (`script-src
 - **Owner action (D-147, answer 5):** keep customer data out of the personal WhatsApp, or move support to the WhatsApp
   Business Platform. Never send a data export over WhatsApp.
 - **Owner action (D-147):** incorporate, then register with the ODPC voluntarily.
-- **Planned (M17, D-147):** a transfer impact assessment per provider, and each provider's DPA checked against the
-  ODPC's Kenyan Standard Clauses; Railway is counted as a United States transfer.
+- **Written (M17, D-147):** a transfer impact assessment per provider, `transfer-impact-assessments.md`, Railway
+  counted as a United States transfer. Each provider's comparison with the ODPC's Kenyan Standard Clauses is
+  **[counsel]**. Still to record here: Cloudflare's and Sentry's data processing terms and transfer mechanisms, with
+  the date (**[owner]**).
 - Check each provider's data processing terms and keep a copy with the date (**[counsel]** says which are needed).

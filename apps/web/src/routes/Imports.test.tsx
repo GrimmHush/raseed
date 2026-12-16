@@ -129,6 +129,14 @@ describe('Imports', () => {
     expect(screen.getByText('These columns appear more than once: Category, grade.')).toBeInTheDocument();
   });
 
+  it('IMPORT_TEMPLATE_MISMATCH with a version names the version found and the one this app reads', async () => {
+    const user = userEvent.setup();
+    open(reply(422, { code: 'IMPORT_TEMPLATE_MISMATCH', details: { version: '2', expected: 1 } }));
+    await user.upload(await screen.findByLabelText('Excel file (.xlsx)'), xlsx());
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(await screen.findByText('This file is from template version 2, but this app reads version 1. Download the template again and copy your rows into it.')).toBeInTheDocument();
+  });
+
   it('IMPORT_TOO_LARGE names the row count and the cap', async () => {
     const user = userEvent.setup();
     open(reply(422, { code: 'IMPORT_TOO_LARGE', details: { rows: 6200, max: 5000 } }));

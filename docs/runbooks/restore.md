@@ -118,6 +118,19 @@ password manager, `docs/AGENT-HANDOVER.md` section 1). **Without that key no off
    Compare the counts with what you expect. `restore.sh` re-runs `docker/provision-backup-role.sql` after
    `pg_restore`, so `raseed_backup` can read every restored table even from a dump taken before that role
    existed; nothing to do by hand.
+
+   **Then the item-minimum version sequence** (M17). `project_item_settings.version` takes its value from the global
+   sequence `project_item_settings_version_seq`, so a version is never reused. A dump carries the sequence, but check
+   that it is not behind the restored rows, so versions never go backwards. As the superuser of the restored database
+   (RLS hides every row from the owner until a company is set, so `max(version)` would read as empty):
+
+   ```sql
+   SELECT setval('project_item_settings_version_seq',
+     GREATEST((SELECT COALESCE(max("version"), 1) FROM "project_item_settings"),
+              (SELECT last_value FROM "project_item_settings_version_seq")));
+   ```
+
+   It only ever raises the sequence, never lowers it. Run it before the API takes traffic (step 7).
 7. Point the API at the restored database, with users kept out ("The rules, always"):
    1. Scale the `web` service to zero (or remove its deployment), and clear the `backup` service's Cron schedule. Also
       pause the synthetic check: clear the `synthetic` service's Cron schedule and pause its Better Stack heartbeat
@@ -158,7 +171,7 @@ person reads the SQL before it runs. Do not improvise it.
 
 | Case | Typical cause | What to do |
 |---|---|---|
-| (a) Rows missing | an app hard delete (plan lines, project list entries, project item settings, an import undo of items, categories or assets), or operator SQL | The merge below. Ids are uuids, so re-inserting a row with its old id cannot collide with a newer row on its key. The per-company uniques can (`items (companyId, code)`, category names, `field_definitions (companyId, entity, key)`): the insert then fails and you rename or skip that row. |
+| (a) Rows missing | an app hard delete (plan lines, project list entries, project item settings, an import undo of items, categories or assets), or operator SQL | The merge below. Ids are uuids, so re-inserting a row with its old id cannot collide with a newer row on its key. The per-company uniques can (`items (companyId, code)`, category names, `field_definitions (companyId, entity, key)`), and so can the uniques that span ALL companies (`users.email`, `users.phone`, `companies."signupEmailKey"`): the insert then fails and you rename or skip that row. |
 | (b) Rows changed | last-write-wins edits (items, users, assets), voids | NOT a merge. An old value over a newer one is a business decision per row; fix it in the app. For the ledger it is impossible by design: an un-void is refused for every role (D-120), and a quantity rewrite is refused by the grants. Enter new movements through the app (`docs/runbooks/mass-void.md`). |
 | (c) The whole company gone | only operator SQL, or `tenant:delete` (`docs/runbooks/tenant-deletion.md`) | Offer a restore only after the deletion rules allow it. Simplest technically (nothing live to conflict with), but check `users.email` and `users.phone`, which are unique across ALL companies (the owner may have signed up again), and invoice numbers. |
 
@@ -173,8 +186,9 @@ recomputed afterwards.
 1. Do B steps 1 to 6 into a SIDE database (never production). Use a new Postgres service or a scratch
    database; never the production host.
 2. **Bring the side database to production's schema.** A dump from before a release has the older schema, and the
-   columns would not line up. Run `prisma migrate deploy` (`db:release`) against the side database at production's
-   current release sha before anything else.
+   columns would not line up. Run `prisma migrate deploy` as `raseed_owner` against the side database at production's
+   current release sha before anything else. Do NOT run `db:release`: it is `migrate-release.js && seed.js`, and the
+   seed would write rows into the side database.
 3. Extract the company (UUID from the platform console, or `SELECT id, name FROM companies` on the side
    database):
 
@@ -340,7 +354,7 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    row of another company is refused: that is the guard. Never use a superuser for this step and never
    `session_replication_role = replica` (it would skip the triggers). Every table on the list is inserted, parents
    first, each on its own key (`conflict`); an empty one inserts nothing. A collision on any OTHER unique (an item code,
-   a user's email, an invoice number) aborts the whole transaction, which is what you want: nothing half-merged. The
+   a user's email or phone, a company's `signupEmailKey`, an invoice number) aborts the whole transaction, which is what you want: nothing half-merged. The
    NOTICE lines give the rows each table inserted.
 
    ```sql
@@ -474,6 +488,13 @@ Columns: date, the backup used, wall-clock duration, the checks that passed, who
    - policy bodies (USING and WITH CHECK, roles, command);
    - triggers and functions (`pg_get_functiondef`);
    - enums.
+
+   **Not compared / known limits.**
+   - Function bodies are flattened before they are compared (`scripts/lib/pg-compare.sh` escapes newlines as `\n`), so a
+     body with a literal `\n` and the same body with a real newline compare equal.
+   - A CHECK constraint is compared as Postgres rewrites it (`pg_get_constraintdef`), not as the migration wrote it.
+   - Database-level grants (`GRANT CONNECT ON DATABASE` and similar) are not compared.
+   - Only the `public` schema is compared; a database with any other schema is refused, naming it.
 
    It also checks FORCE RLS, the app roles and `raseed_backup`. Any difference fails the drill and is printed, with
    `-` for the reference and `+` for the restored copy. It ends with the duration and a ready drill-log row.

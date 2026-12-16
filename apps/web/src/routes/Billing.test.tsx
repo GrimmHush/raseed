@@ -13,6 +13,9 @@ import { Billing } from './Billing';
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
 const INV = '33333333-3333-4333-8333-333333333333';
+// O3 (VAT) and O1 (refund rule): the exact copy.
+const VAT_NOTE = 'Prices exclude VAT. Raseed Stock is not registered for VAT.';
+const REFUND_RULE = 'Payments are not refunded for unused time. The setup fee is not refundable once setup is done.';
 
 const plans = {
   plans: [
@@ -29,7 +32,7 @@ const real = (s: Record<string, unknown>) => ({ ...s, planId: plans.plans.some((
 const summaryOf = (raw: Record<string, unknown>, over: Record<string, unknown> = {}) => {
   const subscription = real(raw);
   return {
-  subscription: { ...subscription, cancelledAt: null, exportRequestedAt: null, exportUsed: false, extraProjects: 0, ...over },
+  subscription: { ...subscription, cancelledAt: null, cancelsAt: null, exportRequestedAt: null, exportUsed: false, extraProjects: 0, ...over },
   plan: planRow(String(subscription.planId)),
   usage: {
     projects: { used: 2, max: 10 },
@@ -145,6 +148,10 @@ describe('Billing', () => {
     const u = userEvent.setup();
     await u.click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Enterprise/))).getByRole('button', { name: 'Upgrade' }));
     expect(await screen.findByText(/KES 6,500/)).toBeInTheDocument();
+    // O3, O1: the quote panel states the VAT position and the refund rule before the user confirms.
+    // The plan prices carry the VAT line too, so it appears twice; the refund rule only in the quote.
+    expect(screen.getAllByText(VAT_NOTE)).toHaveLength(2);
+    expect(screen.getByText(REFUND_RULE)).toBeInTheDocument();
     expect(posts(mock, '/billing/upgrade')).toHaveLength(0);
     await u.click(screen.getByRole('button', { name: 'Confirm and create invoice' }));
     await waitFor(() => expect(posts(mock, '/billing/upgrade')).toHaveLength(1));
@@ -217,6 +224,24 @@ describe('Billing', () => {
     expect(polls).toBe(60);
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(polls).toBe(60);
+  });
+
+  it('O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay', async () => {
+    open(PRO_ACTIVE, {}, {}, [invoice()]);
+    await screen.findByRole('table', { name: 'Plans' });
+    expect(screen.getAllByText(VAT_NOTE)).toHaveLength(1);
+    expect(screen.queryByText(REFUND_RULE)).not.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    const rule = screen.getByText(REFUND_RULE);
+    const send = screen.getByRole('button', { name: 'Send payment request' });
+    expect(rule.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('O3, O1 (Arabic): the same two lines', async () => {
+    await setLocale('ar');
+    open(PRO_ACTIVE, {}, {}, [invoice()]);
+    await screen.findByRole('table', { name: 'الباقات' });
+    expect(screen.getByText('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.')).toBeInTheDocument();
   });
 
   it('hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen', async () => {
@@ -337,16 +362,86 @@ describe('Billing', () => {
     expect(bodyOf(posts(mock, `/billing/invoices/${INV}/pay`)[1])).toEqual({ method: 'CARD', email: 'boss@acme.co.ke' });
   });
 
-  it('cancelling needs the company name typed', async () => {
-    const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(CANCELLED)) });
-    const u = userEvent.setup();
-    const button = await screen.findByRole('button', { name: 'Cancel subscription' });
-    expect(button).toBeDisabled();
-    await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
-    expect(button).toBeEnabled();
-    await u.click(button);
-    await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
-    expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
+  describe('cancellation at the end of the paid period (O1, M17-d, M17-e)', () => {
+    const SCHEDULED = { cancelsAt: '2026-12-30T00:00:00.000Z', cancelledAt: '2026-12-02T08:00:00.000Z' };
+
+    it('ACTIVE: the warning names the period end; cancelling needs the company name typed and shows the scheduled state', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
+      const u = userEvent.setup();
+      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+      expect(
+        screen.getByText(/Your plan ends on/).textContent,
+      ).toBe('Your plan ends on 2026-12-30. You keep full access until then; after that the app becomes read-only. Unused time is not refunded. You can pay again at any time to reactivate.');
+      expect(button).toBeDisabled();
+      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+      expect(button).toBeEnabled();
+      await u.click(button);
+      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30; full access until then');
+      expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Undo cancellation' })).toBeEnabled();
+    });
+
+    it('scheduled: Undo posts /billing/cancel/undo and the cancel card returns', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel/undo': reply(200, summaryOf(PRO_ACTIVE)) }, SCHEDULED);
+      const u = userEvent.setup();
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30');
+      // Full access until then: still ACTIVE, no export offer.
+      expect(screen.getByTestId('billing-status')).toHaveTextContent('Active');
+      expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
+      await u.click(screen.getByRole('button', { name: 'Undo cancellation' }));
+      await waitFor(() => expect(posts(mock, '/billing/cancel/undo')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel/undo')[0])).toEqual({});
+      expect(await screen.findByRole('button', { name: 'Cancel subscription' })).toBeInTheDocument();
+      expect(screen.queryByTestId('cancel-scheduled')).not.toBeInTheDocument();
+    });
+
+    it('TRIALING: the warning says the cancel takes effect at once (no paid time left)', async () => {
+      open(PRO_TRIAL);
+      await screen.findByRole('button', { name: 'Cancel subscription' });
+      expect(screen.getByText(/Cancelling takes effect at once/)).toBeInTheDocument();
+      // Final review M7: the immediate cancel says, as the scheduled one does, that paying again reactivates.
+      expect(screen.getByText(/Cancelling takes effect at once.*You can pay again at any time to reactivate\./)).toBeInTheDocument();
+      expect(screen.queryByText(/Your plan ends on/)).not.toBeInTheDocument();
+    });
+
+    it('a refused undo (CANCEL_NOT_SCHEDULED) reads its own copy', async () => {
+      open(PRO_ACTIVE, { '/billing/cancel/undo': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'CANCEL_NOT_SCHEDULED' } }) }, SCHEDULED);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Undo cancellation' }));
+      expect(await screen.findByText('There is no scheduled cancellation to undo. Refresh the billing page.')).toBeInTheDocument();
+    });
+
+    it('M17-q: an upgrade quote refused CANCEL_SCHEDULED says to undo first', async () => {
+      open(PRO_ACTIVE, {
+        '/billing/quote?kind=UPGRADE&planId=ENTERPRISE': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'CANCEL_SCHEDULED' } }),
+      }, SCHEDULED);
+      await userEvent.setup().click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Enterprise/))).getByRole('button', { name: 'Upgrade' }));
+      expect(await screen.findByText('Your subscription is set to cancel. Undo the cancellation first, then try again.')).toBeInTheDocument();
+    });
+
+    it('M17-j: an upgrade quote refused RENEWAL_PENDING says to wait for the renewal', async () => {
+      open(PRO_ACTIVE, {
+        '/billing/quote?kind=UPGRADE&planId=ENTERPRISE': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'RENEWAL_PENDING' } }),
+      });
+      await userEvent.setup().click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Enterprise/))).getByRole('button', { name: 'Upgrade' }));
+      expect(await screen.findByText('Your renewal has not started yet. You can add seats, projects or a plan change once the new period begins.')).toBeInTheDocument();
+    });
+
+    it('another BILLING_ACTION_UNAVAILABLE reason keeps the generic message', async () => {
+      open(PRO_ACTIVE, {
+        '/billing/quote?kind=UPGRADE&planId=ENTERPRISE': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'NOT_AN_UPGRADE' } }),
+      });
+      await userEvent.setup().click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Enterprise/))).getByRole('button', { name: 'Upgrade' }));
+      expect(await screen.findByText(/This billing action is not available for your subscription right now/)).toBeInTheDocument();
+    });
+
+    it('Arabic: the scheduled line and the Undo button', async () => {
+      await setLocale('ar');
+      open(PRO_ACTIVE, {}, SCHEDULED);
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('يُلغى الاشتراك في 2026-12-30، ويبقى لك الوصول الكامل حتى ذلك الحين');
+      expect(screen.getByRole('button', { name: 'التراجع عن الإلغاء' })).toBeInTheDocument();
+    });
   });
 
   it('the data export is offered only when CANCELLED and not yet requested', async () => {
@@ -355,6 +450,30 @@ describe('Billing', () => {
     await u.click(await screen.findByRole('button', { name: 'Request data export' }));
     await waitFor(() => expect(posts(mock, '/billing/export-request')).toHaveLength(1));
     expect(await screen.findByText(/Your data export has been requested/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
+  });
+
+  // M17-f: a read-only company takes one export without cancelling.
+  it('READ_ONLY: the export card says so, and requesting posts once', async () => {
+    const mock = open(READ_ONLY, { '/billing/export-request': reply(200, summaryOf(READ_ONLY, { exportRequestedAt: '2026-12-04T08:00:00.000Z' })) });
+    expect(await screen.findByText('Your company is read-only. You can ask for one export of your data without cancelling.')).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Request data export' }));
+    await waitFor(() => expect(posts(mock, '/billing/export-request')).toHaveLength(1));
+    expect(await screen.findByText(/Your data export has been requested/)).toBeInTheDocument();
+  });
+
+  it('CANCELLED keeps the general intro, which says paying again reactivates; READ_ONLY already requested or used offers no button', async () => {
+    open(CANCELLED);
+    expect(await screen.findByText("You can ask for one export of your company's data. You can pay again at any time to reactivate.")).toBeInTheDocument();
+    expect(screen.queryByText(/Your company is read-only\. You can ask/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['already requested', { exportRequestedAt: '2026-12-04T08:00:00.000Z' }],
+    ['already used', { exportUsed: true }],
+  ])('READ_ONLY %s: no export button', async (_name, over) => {
+    open(READ_ONLY, {}, over);
+    await screen.findByTestId('billing-status');
     expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
   });
 

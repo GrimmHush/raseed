@@ -41,8 +41,13 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   `termsAcceptedAt`) and in the company's audit log (`TERMS_ACCEPTED`) (Ruling M16-g; `apps/api/src/auth/auth.service.ts`).
   This is switched off until counsel-approved text is published (`LEGAL_VERSIONS` is `null`).
 - Companies that signed up before the switch have no record. **[owner]**: how they are asked to accept.
-- There is no flow yet to ask existing customers to accept a new version: a new version only changes what new signups
-  record (`packages/shared/src/legal.ts`). The terms-change flow is an M17 build (D-147).
+- A flow to ask existing customers to accept a new version is built and switched off while `LEGAL_VERSIONS` is `null`
+  (D-151, D-152). When a version is published with a notice date and an effective date, every active manager gets an
+  email and an in-app banner from the notice date; a manager accepts with an authority tick and their typed capacity
+  ("Director"), recorded on their account and in the audit log. For a material change, after the effective date (for
+  an annual plan, its next renewal on or after that date) managers see a blocking accept-or-cancel dialog (not while a cancellation
+  is scheduled); other users keep working. A minor change needs no action: managers see the same notice and may accept it, and continued use after the
+  effective date counts as acceptance. The owner marks each version material or not.
 - Changes to the terms (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): material changes need
   at least 30 days' notice by email and in the app, with click-through acceptance by an account admin, who confirms
   authority to accept for the company; Raseed records who accepted and in what capacity. A customer that objects can
@@ -82,15 +87,16 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   and other applicable taxes. We are not currently registered for VAT. If we become registered, VAT at the applicable
   rate will be added to invoices from the date of registration, and we will give you notice." Withholding: "If you are
   required by law to withhold tax, you will provide the withholding certificate." The VAT registration threshold is
-  KES 5 million of taxable supplies in 12 months. Showing the VAT line on pricing, Billing and the invoice PDF is an M17
-  build (D-147; it reverses D-145's "No VAT wording"); it is not in the product yet.
+  KES 5 million of taxable supplies in 12 months. The product states "Prices exclude VAT. Raseed Stock is not registered
+  for VAT." under the pricing, on Billing, on the invoice PDF and in the receipt email (D-148).
 
 ## 6. Renewal, grace and read-only
 
 - If a renewal is not paid by the end of the period, the company has 5 days of grace, during which it works
   normally; then it becomes read-only (`GRACE_DAYS`; D-048).
-- Read-only: the company's users can sign in and view their data, but cannot change it or export it (reports, item
-  cards, import templates) until a payment is made (D-049). Paying makes it writable again (D-048).
+- Read-only: the company's users can sign in and view their data, but cannot change it or export reports, item cards
+  or import templates until a payment is made (D-049). A manager may ask once for a full export of the company's data
+  without cancelling (D-149, D-146 item 3). Paying makes it writable again (D-048).
 
 ## 7. Price changes
 
@@ -104,20 +110,22 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
 
 - A move to a smaller plan takes effect at once, with no refund for the rest of the period, and only if the company's
   active projects and users fit the smaller plan (D-051, Ruling M6-d).
-- Cancellation is by a MANAGEMENT user, takes effect at once (the company becomes read-only), and the rest of a paid
-  period is not refunded (D-051, Ruling M6-e). That is how the product behaves today; the draft refund wording below
-  differs in detail (access to the end of the paid period) and the product is not yet changed to match. Whether the
-  product changes is **[owner]**.
+- Cancellation is by a MANAGEMENT user. For a paid period it takes effect at the end of that period, with full access
+  until then, and can be undone until then; after it the company becomes read-only. A trial, or a company already in
+  grace or read-only, is cancelled at once. The rest of a paid period is not refunded (D-148, amending D-051's Ruling
+  M6-e).
 - Refunds (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): cancellation takes effect at the
   end of the paid period, with access until then; no refund of unused time, except pro-rata where Raseed ends the
   service for convenience, materially breaches the terms, or the law requires it; the setup fee is non-refundable once
-  setup is done. The rule is to be shown at checkout, not only in the Terms (an M17 build, D-147). The research says no
+  setup is done. The product shows the rule at checkout, above Pay: "Payments are not refunded for unused time. The
+  setup fee is not refundable once setup is done." (D-148). The research says no
   refund of unused time is probably enforceable against businesses if shown clearly before payment and accepted, but
   not completely safe (the Competition Act's "consumer" may include a company buying software for its own use; the
   Consumer Protection Act ss31 to 33 on internet agreements may reach companies). A 14-day refund window on annual
-  plans is an option the owner has not decided. **[counsel]**: the consumer-law exposure.
-- After cancelling, the company may ask once for a full export of its data (an Excel workbook), which Raseed's
-  operator serves (D-051, D-053). If it later pays again and cancels again, it gets one more export (D-053).
+  plans was declined by the owner for now (O1, 2026-12-16). **[counsel]**: the consumer-law exposure.
+- After cancelling, or while read-only, the company may ask once for a full export of its data (an Excel workbook),
+  which Raseed's operator serves (D-051, D-053, D-149). One export per lapse: if it pays again and lapses or cancels
+  again, it gets one more; a company that took its export while read-only and then cancels has used it.
 
 ## 9. Data after the service ends
 

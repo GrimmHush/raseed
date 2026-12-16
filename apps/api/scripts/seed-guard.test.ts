@@ -12,6 +12,7 @@ describe('seed guard: a seed refuses any database but a local raseed_test or ras
     ['localhost', 'raseed_test'],
     ['127.0.0.1:5432', 'raseed_dev'],
     ['[::1]:5433', 'raseed_test'],
+    ['LOCALHOST:5433', 'raseed_dev'], // WHATWG URL does not lowercase the host of a non-special scheme
   ])('accepts %s/%s', (host, name) => {
     expect(seedDatabaseName('DATABASE_URL', url(host, name))).toBe(name);
   });

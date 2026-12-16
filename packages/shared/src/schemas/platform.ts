@@ -167,6 +167,8 @@ export const platformCompanyRowSchema = z
     graceEndsAt: z.string().datetime().nullable(),
     daysLeft: z.number().int().nonnegative().nullable(),
     cancelledAt: z.string().datetime().nullable(),
+    /** M17 (O1): a scheduled cancel's effective instant ("Cancels on"); kept after it took effect. */
+    cancelsAt: z.string().datetime().nullable(),
     openInvoiceTotalKes: z.number().int().nonnegative(),
     exportRequestedAt: z.string().datetime().nullable(),
     exportUsed: z.boolean(),

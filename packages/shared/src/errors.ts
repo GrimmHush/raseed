@@ -323,8 +323,22 @@ export const ERROR_CODES = {
    * M16 (O2, Ruling M16-g): POST /auth/signup while `LEGAL_VERSIONS` is set, without `acceptTerms: true` or with a
    * `termsVersion` or `privacyVersion` that is not the current one (the form was loaded before a new version).
    * HTTP 422; nothing is written. Never answered while `LEGAL_VERSIONS` is null. Reload the form and tick the box.
+   * M17 (O2): also POST /company/terms-acceptance with a `termsVersion` or `privacyVersion` that is not the current one
+   * (the dialog was opened before a newer version). HTTP 422; nothing is written. Reload and accept again.
    */
   TERMS_NOT_ACCEPTED: 'TERMS_NOT_ACCEPTED',
+  /**
+   * M17 (O2, M17-l): POST /company/terms-acceptance while no Terms version is published (`LEGAL_VERSIONS` is null, as
+   * shipped). HTTP 409; nothing is written. There is nothing to accept.
+   */
+  TERMS_NOT_PUBLISHED: 'TERMS_NOT_PUBLISHED',
+  /**
+   * M17 (M17-i): a change that would bring a de-identified user back (`Former user #<n>`, `privacy:anonymise-user`):
+   * PATCH /users/:id with an email, phone, name or `active: true`, POST /users/:id/reactivate, or POST
+   * /users/:id/reset-password. HTTP 409; nothing is written. A role, home project or language change is allowed. To
+   * give the person access again, create a new user.
+   */
+  USER_DE_IDENTIFIED: 'USER_DE_IDENTIFIED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
@@ -480,5 +494,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
   STALE_WRITE: [409],
   PAYMENT_ALREADY_RESOLVED: [409],
   TERMS_NOT_ACCEPTED: [422],
+  TERMS_NOT_PUBLISHED: [409],
+  USER_DE_IDENTIFIED: [409],
   // A code added to ERROR_CODES is added here too, at the end, in the same order.
 };

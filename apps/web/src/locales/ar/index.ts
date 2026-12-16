@@ -17,5 +17,6 @@ import offline from './offline.json';
 import billing from './billing.json';
 import platform from './platform.json';
 import landing from './landing.json';
+import legal from './legal.json';
 
-export default { common, auth, errors, settings, catalog, movements, transfers, plan, assets, alerts, reports, imports, guide, offline, billing, platform, landing };
+export default { common, auth, errors, settings, catalog, movements, transfers, plan, assets, alerts, reports, imports, guide, offline, billing, platform, landing, legal };

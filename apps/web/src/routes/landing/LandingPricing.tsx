@@ -96,6 +96,7 @@ export function LandingPricing() {
         {extraProject !== null && (
           <p className="mt-1 text-center text-sm text-ink-muted">{t('pricing.extraProject', { price: formatInt(extraProject, locale) })}</p>
         )}
+        <p className="mt-1 text-center text-sm text-ink-muted">{t('pricing.vatNote')}</p>
         {failed && <p className="mt-4 text-center text-sm text-ink-muted">{t('pricing.unavailable')}</p>}
       </div>
     </section>

@@ -163,8 +163,9 @@ run_job() {
   say "job $name: $total findings in $calls calls"
 }
 
-# run_jobs: billing-sweep on every run, then paystack-reconcile once a day (the 00 UTC run), then ledger-reconcile on
-# every run (FR-M6: the customer-facing job first, so a long ledger-reconcile can only use up the deadline after the
+# run_jobs: billing-sweep on every run, then terms-notice on every run (M17, O2: the Terms-change email; it does nothing
+# while no Terms version is published), then paystack-reconcile once a day (the 00 UTC run), then ledger-reconcile on
+# every run (FR-M6: the customer-facing jobs first, so a long ledger-reconcile can only use up the deadline after the
 # reminders and price notices went out; a long sweep can push ledger-reconcile out of a run instead, which /fails the
 # reconcile heartbeat and is retried 6 hours later). Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
 run_jobs() {
@@ -181,7 +182,7 @@ run_jobs() {
   local limit=${JOBS_DEADLINE_SECONDS:-2700}
   [[ "$limit" =~ ^[0-9]+$ ]] || limit=2700
   JOBS_DEADLINE=$((SECONDS + limit))
-  local -a jobs=(billing-sweep)
+  local -a jobs=(billing-sweep terms-notice)
   [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
   jobs+=(ledger-reconcile)
   for name in "${jobs[@]}"; do
@@ -217,7 +218,8 @@ size_ping() {
 check_db_size() {
   local limit=${DB_SIZE_ALERT_MB:-} bytes="" mb=0 msg=""
   [ -n "$limit" ] && [ -n "${DB_SIZE_HEARTBEAT_URL:-}" ] || return 0
-  if ! [[ "$limit" =~ ^[0-9]+$ ]] || [ "$limit" -eq 0 ]; then
+  # More than 9 digits is refused too: a 20-digit value overflows bash's integer compare and would fall to the success ping.
+  if ! [[ "$limit" =~ ^[0-9]+$ ]] || [ "${#limit}" -gt 9 ] || [ "$limit" -eq 0 ]; then
     msg="DB_SIZE_ALERT_MB is not a whole number of MB above 0; the database size was not checked"
     printf 'backup: %s\n' "$msg" >&2
     size_ping /fail "$msg"

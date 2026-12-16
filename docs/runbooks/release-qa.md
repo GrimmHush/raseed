@@ -35,6 +35,15 @@ strike its section in the next close-out.
 10. **`EMAIL_PROVIDER=resend` stays set** on `api`, with `RESEND_API_KEY`. If it is unset, no price notice or receipt
     is ever sent (`docs/DEPLOY-RAILWAY.md`).
 
+**The M15 backfill's month approximation (audit 11c, M17 Task 18).** `20261215100000_m15_plan_prices` backfills
+`subscriptions."periodStartsAt"` as `periodEndsAt` minus one interval, and `20261215110000_m15_previous_period_start`
+and `20261215120000_m15_earlier_period_starts` follow the same rule. The date only picks a price row, so it is wrong
+only if `plan_prices` holds a non-baseline row dated between the real and the approximate period start. Before a
+release that carries M15 there is nothing to run: production is on M13, `plan_prices` does not exist yet, the same
+migration creates it with one baseline row per plan (in effect since the epoch), and `billing:set-price` ships in the
+same image. So every backfilled date picks the baseline by construction. Item 19 confirms it after the deploy. Do not
+run `billing:set-price` between a partial deploy and that check.
+
 ### M16 prerequisites (`docs/DEPLOY-RAILWAY.md`, D-138, D-140)
 11. **`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` on `api`** (`docs/DEPLOY-RAILWAY.md` §3, "Draining window"). Without
     it the graceful shutdown does nothing in production.
@@ -44,7 +53,8 @@ strike its section in the next close-out.
     - leave `BACKUP_DATE` and `BACKUP_HOUR` unset (`docs/runbooks/monitoring.md`, "Database size").
 13. **Release order (M16-a, D-144).**
     - M16 makes the `plans` price columns nullable and stops reading them. The migration that drops them (M17) ships
-      only in a later release, once an M16 container is live. Never in the same release.
+      only in a later release, once an M16 container is live. Never in the same release. **It is not on the M17
+      branch (ruling M17-b):** it is its own PR, opened only after the owner confirms an M16+ container is live.
     - Until then `prisma migrate diff` shows eight `DROP COLUMN`s on `plans`. That is expected.
     - **The `platform_audit_logs` index (M16 final review M4).** `20261215190000_m16_legal_acceptance` builds a
       partial index with a plain `CREATE INDEX`, which blocks platform audit inserts while it builds (they are
@@ -67,6 +77,21 @@ strike its section in the next close-out.
       `20261215180000_m16_carryover` are on small tables and need no hand build.
 14. **Terms acceptance stays off.** `LEGAL_VERSIONS` is `null` (D-134). Setting it is a separate change, and that
     change must add the `/legal` routes and links in the same release, after counsel approves the texts.
+    **Publish blockers (M17 final review).** None of these blocks a release while `LEGAL_VERSIONS` stays `null`. Each
+    blocks the change that sets it:
+    - **[owner] Refund wording, a copy and behaviour ruling.** The decline copy (`legal:dialog.decline`, en and ar) and
+      the Terms-change email (`termsChangeEmail`, `apps/api/src/email/templates.ts`) say "We refund the unused part of
+      your paid period", but `billing:cancel.warning` says unused time is not refunded. The owner rules which is true,
+      and the copy (and, if refunds are owed, the behaviour) follows before `LEGAL_VERSIONS` is set.
+    - **[owner] The banner for an objector.** A manager who declines and schedules a cancel still sees
+      `legal:banner.messageDue` ("Please review and accept to keep using Raseed") until the cancel takes effect. The
+      owner rules the copy or the behaviour for that case first.
+    - **Stale status after a user switch** (Task 7 minor a). In `apps/web/src/components/shell/LegalStatus.tsx` a slow
+      status read for the previous user can land after a switch and hide the new user's status. Guard on the user id
+      before `setHeld`, with a test.
+    - **CANCELLED banner flash** (Task 7 minor b). Before `/me` loads, a CANCELLED company's manager can see the Terms
+      notice for a moment: `apps/web/src/components/TermsNotice.tsx` hides it only once the subscription reads
+      CANCELLED. Wait for the subscription before showing it, with a test.
 15. **Privacy CLIs.** No production `tenant:delete --execute` until counsel answers on billing records
     (`docs/runbooks/tenant-deletion.md`, D-133). The CLIs ship in the image but run only on request.
 
@@ -75,8 +100,12 @@ strike its section in the next close-out.
 16. The owner merges the PR, then `git push origin origin/master:release`.
 17. Watch the `api` deploy. The pre-deploy `npm run db:release` applies the migrations in a UTC session (D-119), then
     the plan seed. `/health` must pass before traffic moves.
+    - **Deploy the API before the ops image** (`backup`, M17). The new cron calls `POST /jobs/terms-notice`, which an
+      older API answers 404 (the jobs run then fails and pings the reconcile heartbeat `/fail`), so `backup` goes live
+      only after this `api` deploy is healthy.
     - M15: nine migrations, `20261215100000` to `20261215170000`.
     - M16: `20261215180000_m16_carryover` and `20261215190000_m16_legal_acceptance`.
+    - M17 (if released with these): `20261216100000_m17_carryover` (expand-only).
 
 ## C. After the deploy
 
@@ -84,7 +113,10 @@ strike its section in the next close-out.
     and the Paystack webhook monitor are up; the `synthetic` and `backup` heartbeats are up.
     - The synthetic tenant's trial lapses about 2026-12-18; check its heartbeat after that date (checklist 16).
 19. **Prices.** `railway ssh --service api -- node dist/scripts/set-plan-price.js list` shows the baseline prices
-    (`docs/runbooks/plan-prices.md`; `docs/M15-CLOSEOUT.md` item 9).
+    (`docs/runbooks/plan-prices.md`; `docs/M15-CLOSEOUT.md` item 9), and **only** the baseline rows: one per plan, in
+    effect since the epoch. That is the check that the M15 backfill's month approximation was harmless (the note under
+    "M15 prerequisites"; audit 11c). Any other row is a finding: stop and compare each company's `periodStartsAt`
+    with its real period start before setting new prices.
 20. **Time zone.** Production `SHOW TimeZone` through psql. It is not blocking since `db:release` pins UTC
     (`docs/M15-CLOSEOUT.md` item 10).
 21. **Jobs.** After the next cron run (or a manual job call), the `RECONCILE_HEARTBEAT_URL` heartbeat is green and the

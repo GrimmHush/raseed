@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BillingModule } from '../billing/billing.module';
+import { LegalModule } from '../legal/legal.module';
 import { PlatformDirectoryModule } from '../platform/platform-directory.module';
 import { ValuationModule } from '../valuation/valuation.module';
 import { BillingSweepJob } from './billing-sweep';
@@ -8,24 +9,32 @@ import { JobsController } from './jobs.controller';
 import { JobsTokenGuard } from './jobs-token.guard';
 import { LedgerReconcileJob } from './ledger-reconcile';
 import { PaystackReconcileJob } from './paystack-reconcile';
+import { TermsNoticeJob } from './terms-notice';
 
 /**
  * The scheduled-job route (M15, C17, D-122). Each job is a `JobRunner` in JOB_RUNNERS; a job named in `JOB_NAMES`
  * but not registered here answers 404. paystack-reconcile (Task 8, D-124) reads the payment provider BillingModule
- * exports; billing-sweep (Task 9, D-125) its subscription resolver and billing-notice sender.
+ * exports; billing-sweep (Task 9, D-125) its subscription resolver and billing-notice sender; terms-notice (M17, O2) the
+ * billing-notice sender and LegalModule's Terms versions.
  */
 @Module({
-  imports: [BillingModule, PlatformDirectoryModule, ValuationModule],
+  imports: [BillingModule, LegalModule, PlatformDirectoryModule, ValuationModule],
   controllers: [JobsController],
   providers: [
     JobsTokenGuard,
     LedgerReconcileJob,
     PaystackReconcileJob,
     BillingSweepJob,
+    TermsNoticeJob,
     {
       provide: JOB_RUNNERS,
-      inject: [LedgerReconcileJob, PaystackReconcileJob, BillingSweepJob],
-      useFactory: (ledger: LedgerReconcileJob, paystack: PaystackReconcileJob, sweep: BillingSweepJob): JobRunner[] => [ledger, paystack, sweep],
+      inject: [LedgerReconcileJob, PaystackReconcileJob, BillingSweepJob, TermsNoticeJob],
+      useFactory: (ledger: LedgerReconcileJob, paystack: PaystackReconcileJob, sweep: BillingSweepJob, terms: TermsNoticeJob): JobRunner[] => [
+        ledger,
+        paystack,
+        sweep,
+        terms,
+      ],
     },
   ],
 })

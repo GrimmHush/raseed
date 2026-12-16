@@ -234,6 +234,9 @@ model Subscription {
   earlierPeriodStarts DateTime[]         @default([])
   graceEndsAt         DateTime?
   cancelledAt         DateTime?
+  /// M17 (M17-d): a scheduled cancel. Access continues to this instant (the end of the paid period); the
+  /// subscription turns CANCELLED then. NULL when none is scheduled.
+  cancelsAt           DateTime?          @db.Timestamptz(3)
   /// A cancelled tenant may request exactly one full export (HANDOVER section 6).
   exportUsed          Boolean            @default(false)
   /// When the one export of a cancelled tenant was requested (M6).
@@ -333,6 +336,8 @@ model User {
   termsVersion       String?   @db.VarChar(40)
   termsAcceptedAt    DateTime? @db.Timestamptz(3)
   privacyVersion     String?   @db.VarChar(40)
+  /// M17 (M17-l, D-147): the capacity in which this manager accepted a terms change. NULL until they do.
+  termsAcceptedCapacity String? @db.VarChar(80)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -732,7 +737,8 @@ model ProjectItemSetting {
   itemId    String   @db.Uuid
   minQty    Decimal? @db.Decimal(18, 3)
   /// M15 (O8, D-128): the edit version PUT /items/:itemId/project-settings names (409 STALE_WRITE otherwise). An
-  /// absent row is version 0; the insert writes 1 and each update bumps it.
+  /// absent row is version 0; M17-m: the insert and each update write project_item_settings_version_seq's next value
+  /// (an update at least version + 1), so a cleared and re-set override never reuses a version.
   version   Int      @default(0)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -903,6 +909,9 @@ model ImportJob {
   @@index([companyId, kind, projectId, status])
   // The NoAction reversedBy foreign key (M16 Task 1, D-132): deleting a user does not scan import_jobs.
   @@index([companyId, reversedById])
+  // The NoAction createdBy and committedBy foreign keys (M17 Task 1, audit build 9).
+  @@index([companyId, createdById])
+  @@index([companyId, committedById])
   @@map("import_jobs")
 }
 

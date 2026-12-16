@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   addDays,
   COMPANY_WIDE_ROLES,
@@ -26,6 +26,7 @@ import { ensureLocale } from '../i18n';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
+import { WINDOW_THRESHOLD, useWindowedRows } from '../components/useWindowedRows';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -36,6 +37,9 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
+
+/** A windowed table's fixed row height in px: every rendered row is pinned to it (M17-o). */
+const ROW_HEIGHT = 44;
 
 /** The default window of a period report: the last 30 company days, today included. */
 const DEFAULT_WINDOW_DAYS = 29;
@@ -271,25 +275,50 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
   const totalLabel = useMemo(() => (hasLocale ? i18n.getFixedT(locale, 'reports')('total') : ''), [i18n, locale, hasLocale]);
   // The label goes in the first text column the totals leave empty, as in the PDF and the workbook.
   const labelAt = totals ? columns.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined) : -1;
+  const windowed = rows.length > WINDOW_THRESHOLD;
+  const win = useWindowedRows(rows.length, ROW_HEIGHT, windowed);
+  const shown = windowed ? rows.slice(win.start, win.end) : rows;
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
-    <TableWrap label={label}>
+    <TableWrap label={label} {...win.scroll}>
       <table className={TABLE}>
         <caption className="sr-only">{label}</caption>
-        <thead className="bg-surface">
+        <thead className={windowed ? 'sticky top-0 z-10 bg-surface' : 'bg-surface'}>
           <tr>{columns.map((c) => <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{c.label}</th>)}</tr>
         </thead>
         <tbody>
-          {rows.map((row, index) => (
-            <tr key={index} data-row-kind={row.rowKind ?? undefined} className={row.rowKind === 'SUBTOTAL' ? 'bg-surface font-bold' : undefined}>
-              {columns.map((c) => (
-                <td key={c.key} className={`${TD} ${align(c)}`}>
-                  {ltr(c) ? <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{cellText(c, row, result.locale)}</bdi> : <bdi>{cellText(c, row, result.locale)}</bdi>}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {windowed && win.padTop > 0 && <tr aria-hidden="true" data-testid="window-pad-top" style={{ height: win.padTop }}><td colSpan={columns.length} className="p-0" /></tr>}
+          {shown.map((row, offset) => {
+            const index = win.start + offset;
+            // The item cells (code and name) open the item's card (M17-o, audit 11e); a subtotal has no itemId.
+            const itemId = row.rowKind !== 'SUBTOTAL' ? row.itemId : null;
+            return (
+              <tr
+                key={index}
+                data-row-kind={row.rowKind ?? undefined}
+                aria-rowindex={windowed ? index + 2 : undefined}
+                style={windowed ? { height: ROW_HEIGHT } : undefined}
+                className={row.rowKind === 'SUBTOTAL' ? 'bg-surface font-bold' : undefined}
+              >
+                {columns.map((c) => {
+                  const text = cellText(c, row, result.locale);
+                  return (
+                    <td key={c.key} className={`${TD} ${align(c)}${windowed ? ' whitespace-nowrap' : ''}`}>
+                      {itemId && text !== '' && (c.key === 'code' || c.key === 'name') ? (
+                        <Link to={`/items/${itemId}/card`} className="font-semibold underline"><bdi>{text}</bdi></Link>
+                      ) : ltr(c) ? (
+                        <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{text}</bdi>
+                      ) : (
+                        <bdi>{text}</bdi>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+          {windowed && win.padBottom > 0 && <tr aria-hidden="true" data-testid="window-pad-bottom" style={{ height: win.padBottom }}><td colSpan={columns.length} className="p-0" /></tr>}
           {rows.length === 0 && (
             <tr><td colSpan={columns.length} className={`${TD} py-4 text-center text-ink-muted`}>{t('empty')}</td></tr>
           )}

@@ -88,6 +88,7 @@ describe('graceful shutdown: in-flight requests finish before the pools close (M
     return new Set(rows.map((r) => r.pid));
   };
 
+  let appClosed = false;
   beforeAll(async () => {
     const admin = new PrismaClient({ datasourceUrl: process.env.ADMIN_DATABASE_URL });
     try {
@@ -98,6 +99,9 @@ describe('graceful shutdown: in-flight requests finish before the pools close (M
     ctx = await createTestApp([LatchedModule]);
   });
   afterAll(async () => {
+    // An early failure must not leave the latch held (a request in flight would hang close()) or the app's pools open.
+    latch.release();
+    if (!appClosed) await ctx.app.close().catch(() => undefined);
     await ctx.owner.$disconnect();
   });
 
@@ -113,6 +117,7 @@ describe('graceful shutdown: in-flight requests finish before the pools close (M
     // Checked after the close, so a failure here cannot leave the latch held and the app's pools open for later suites.
     const own = [...(await appRolePids(owner))].filter((pid) => !earlier.has(pid));
 
+    appClosed = true;
     const closing = app.close();
     // The server stops listening as close() begins. Under the old order it closed the pools first; if that ever waits on
     // the open transaction, the latch is released anyway after the bound, and the assertions below say what went wrong.

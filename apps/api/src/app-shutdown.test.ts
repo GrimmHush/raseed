@@ -1,4 +1,4 @@
-import { AppShutdown, gracefulShutdown, SHUTDOWN_TIMEOUT_MS } from './app-shutdown';
+import { AppShutdown, gracefulShutdown, installShutdownHandlers, SHUTDOWN_TIMEOUT_MS } from './app-shutdown';
 import type { AuthService } from './auth/auth.service';
 import type { PrismaService } from './prisma/prisma.service';
 import type { BrowserPool } from './reports/pdf/browser-pool';
@@ -31,6 +31,42 @@ describe('AppShutdown (M16-j): the closes after the HTTP server has drained', ()
     drain.resolve();
     await done;
     expect(events).toEqual(['chromium closed', 'drained', 'pools closed']);
+  });
+});
+
+describe('AppShutdown (M17 T9c): allSettled', () => {
+  it('a rejecting PDF close does not return before the Prisma close finished, and is then rethrown', async () => {
+    const drain = deferred();
+    const events: string[] = [];
+    const auth = { drain: jest.fn(() => drain.promise) };
+    const prisma = { close: jest.fn(async () => void events.push('pools closed')) };
+    const pdf = { close: jest.fn(async () => Promise.reject(new Error('chromium'))) };
+    const shutdown = new AppShutdown(auth as unknown as AuthService, prisma as unknown as PrismaService, pdf as unknown as BrowserPool);
+
+    let settled = false;
+    const done = shutdown.onApplicationShutdown().then(
+      () => 'resolved',
+      (e: Error) => ((settled = true), e.message),
+    );
+    await new Promise((r) => setImmediate(r));
+    expect(settled).toBe(false); // the pdf rejection alone does not end the hook
+    drain.resolve();
+    expect(await done).toBe('chromium');
+    expect(prisma.close).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['pools closed']);
+  });
+});
+
+describe('installShutdownHandlers (M17 T9b): the signal wiring main.ts uses', () => {
+  it('registers SIGTERM and SIGINT with on (not once) and routes each to the handler', () => {
+    const on = jest.fn();
+    const once = jest.fn();
+    const shutdown = jest.fn(async () => undefined);
+    installShutdownHandlers({ on, once } as never, shutdown);
+    expect(once).not.toHaveBeenCalled();
+    expect(on.mock.calls.map((c) => c[0])).toEqual(['SIGTERM', 'SIGINT']);
+    (on.mock.calls[1]![1] as () => void)();
+    expect(shutdown).toHaveBeenCalledWith('SIGINT');
   });
 });
 

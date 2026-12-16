@@ -44,6 +44,11 @@ describe('invoiceReport (C20, D-131)', () => {
     }
   });
 
+  it('O3: the VAT position is printed as a note, in both languages', () => {
+    expect(invoiceReport(base, NAIROBI, null, 'en').notes).toEqual(['Prices exclude VAT. Raseed Stock is not registered for VAT.']);
+    expect(invoiceReport(base, NAIROBI, null, 'ar').notes).toEqual(['الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.']);
+  });
+
   it('Arabic: the words in Arabic, each day isolated left to right inside the sentence, the amount in the billing:kes wording', () => {
     const r = invoiceReport(base, NAIROBI, null, 'ar');
     expect(r.title).toBe('فاتورة');

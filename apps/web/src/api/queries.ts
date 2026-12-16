@@ -168,7 +168,7 @@ export type UserList = UserListResponse;
 /** The only response that ever carries `temporaryPassword`; it is shown once and never sent again. */
 export type CreatedUser = CreatedUserResponse;
 
-/** `reauthRequired` is the server's decision: the role or home project changed. */
+/** `reauthRequired` is the server's decision: the role, home project or (M17) email changed, so the user is signed out. */
 export type UserChange = UserChangeResponse;
 
 /** Either name may be null: an item or category has at least one, not necessarily both. */
@@ -546,6 +546,8 @@ export function createApi(fetcher: Fetcher) {
     billingSetExtraProjects: (extraProjects: number) => fetcher<{ extraProjects: number }>('/billing/extra-projects', json('PUT', { extraProjects } satisfies ExtraProjectsSetInput)),
     billingChangePlan: (input: PlanChangeInput) => fetcher<BillingSummary>('/billing/plan', json('POST', input)),
     billingCancel: () => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true })),
+    /** M17-e: undo a scheduled cancel while it has not taken effect. */
+    billingUndoCancel: () => fetcher<BillingSummary>('/billing/cancel/undo', json('POST', {})),
     billingRequestExport: () => fetcher<BillingSummary>('/billing/export-request', json('POST', {})),
     billingPayInvoice: (id: string, input: PayInvoiceInput) => fetcher<PayInvoiceResult>(`/billing/invoices/${id}/pay`, json('POST', input)),
     /** M15 (C21, D-123): how the invoice's latest payment attempt stands; the pay panel polls it every 5th tick. */

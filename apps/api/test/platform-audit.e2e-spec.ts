@@ -124,6 +124,8 @@ describe('platform audit (M10 Task 5)', () => {
         .expect(201);
       // EXPORT_SERVED, then EXPORT_RESET
       await bearer(http().post('/billing/cancel'), founder).send({ confirm: true }).expect(200);
+      // M17 (O1): paid, so the cancel is scheduled for the period end; let it take effect before the export request.
+      await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt: new Date(Date.now() - 1000) } });
       await bearer(http().post('/billing/export-request'), founder).send({}).expect(200);
       await act(http().post(`/platform/companies/${companyId}/export`)).send({}).expect(200);
       await act(http().post(`/platform/companies/${companyId}/export/reset`)).send({}).expect(200);

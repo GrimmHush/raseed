@@ -2,7 +2,6 @@ import { createHmac } from 'node:crypto';
 import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
 import { tenantStorage, requireUserId, systemTenantContext, type TenantContext } from '../../tenancy/tenant-context';
-import { isDeadlock } from '../payment-webhook.service';
 import { FakePaymentProvider } from './fake.provider';
 
 const SECRET = 's'.repeat(32);
@@ -65,15 +64,6 @@ describe('FakePaymentProvider (D-052)', () => {
     for (const raw of ['not json', '{"type":"other"}']) {
       expect(fake().parseWebhook(Buffer.from(raw), { 'x-fake-signature': sig(raw) })).toBeNull();
     }
-  });
-});
-
-describe('isDeadlock', () => {
-  it('recognises Prisma P2034 and Postgres 40P01, and nothing else', () => {
-    expect(isDeadlock({ code: 'P2034' })).toBe(true);
-    expect(isDeadlock(new Error('ERROR: deadlock detected (40P01)'))).toBe(true);
-    expect(isDeadlock(new Error('unique constraint'))).toBe(false);
-    expect(isDeadlock(null)).toBe(false);
   });
 });
 

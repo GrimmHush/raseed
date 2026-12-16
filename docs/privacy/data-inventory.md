@@ -81,18 +81,25 @@ After that, copies remain outside the live database until they age out (see "Out
 
 One user's erasure is de-identification, never deletion (M16 O4, D-147; `apps/api/scripts/privacy-anonymise-user.ts`,
 the script keeps its name): the name becomes `Former user #<n>`, email, phone, the last sign-in details and the active
-device are cleared, the user is deactivated, and their two-step sign-in row and link tokens are deleted. Audit rows and
-the records they made keep the user id, so the records stay personal data and the tenant, as controller, decides.
-Free-text notes the person wrote, attachments, application logs and (as they rotate) backups are not yet cleared; the
-notes are an M17 build.
+device are cleared, the user is deactivated, and their two-step sign-in row and link tokens are deleted. Since M17
+(owner ruling O4) the free text the person **wrote** is cleared in the same transaction, by each column's author
+column: movement reasons and return notes, transfer notes and cancel reasons, edit-request reasons, proposed reasons
+and notes and decision notes, asset-assignment notes and return notes, and text-kind custom-field values on their
+movements (NULL, or `[removed: de-identified]` where a rule needs text). Counted, never changed: their import jobs
+(`import_jobs.rows`, the company's spreadsheet; the customer may ask for them to be cleared) and others' text equal to
+their former name (`movements.supervisor`, `asset_assignments.personName`). Audit rows (including copies of a reason,
+D-136) and the records they made keep the user id, so the records stay personal data and the tenant, as controller,
+decides. Attachments, application logs, text with no author column (item and asset notes) and (as they rotate) backups
+are not cleared. Runbook: `docs/runbooks/privacy-requests.md` "Erasure".
 
 No signup-email tombstone is kept after a deletion: the same mailbox can start a new trial (Ruling M16-d).
 
-**Open [owner] gap.** The export is served only to a CANCELLED company (`apps/api/src/platform/platform.service.ts`,
-`NOT_CANCELLED`; D-051, D-053). A READ_ONLY company (a lapsed trial, or a formerly paying one) can be offered the
-export only by cancelling first (`POST /billing/cancel` is allowed while read-only, D-049, D-051), and a cancellation
-starts the `cancelled` rule's 12 months from that date (`retentionVerdict`). Whether to accept that, or to let the
-platform serve a READ_ONLY company's export, is the owner's call.
+**Answered (D-146 item 3, M17-f).** The export is served to a READ_ONLY company (a lapsed trial, or a formerly paying
+one) as well as a CANCELLED one, without cancelling: `exportAllowed` in `apps/api/src/billing/export-eligibility.ts` is
+the one predicate for the request, the platform serve and the platform reset (TRIALING, ACTIVE and GRACE still answer
+`BILLING_ACTION_UNAVAILABLE`, reason `NOT_CANCELLED`). One export per lapse; a payment from READ_ONLY or CANCELLED
+resets it. Requesting or serving it writes no date `retentionVerdict` reads, so the retention clock is unchanged
+(pinned in `apps/api/scripts/tenant-delete.test.ts`).
 
 ## Tables
 
@@ -107,12 +114,12 @@ Role: C = Raseed is controller, P = processor for the tenant. Sources for the co
 | `email_verification_tokens` | `tokenHash`, `email` | Verification links (valid 48 hours, `EMAIL_VERIFICATION_LINK_HOURS` in `packages/shared/src/schemas/auth.ts`) | C | As reset tokens | D-090 |
 | `audit_logs` | `actorId`, `ip`, `deviceId`, `before`/`after` JSON (names, emails, phones on `USER_*` rows; field names only on a manager's email or phone change) | The tenant's audit trail; sign-in security | C (security rows) and P | Company life (O1). Append-only: no UPDATE or DELETE policy. De-identification does not rewrite earlier rows (pending counsel, `docs/runbooks/privacy-requests.md`) | D-009, D-109; Ruling M16-h |
 | `sync_commands` | `userId`, `deviceId` | Offline idempotency | P | Company life (O1); insert-only | D-044 |
-| `movements` | `createdById`; free text `supplier`, `supervisor`, `docNo`, `reason`, `returnNote`; `customFields` | The stock ledger | P | Company life (O1); append-only (a correction is a VOID row, never an edit) | D-020 |
-| `transfers` | dispatched-, received- and cancelled-by ids; `note`, `cancelReason` | Transfers between projects | P | Company life (O1) | `schema.prisma` |
-| `edit_requests` | requested- and decided-by ids; `reason`, `decisionNote`, `proposed` JSON | Approvals | P | Company life (O1) | `schema.prisma` |
-| `asset_assignments` | `personName` (a person who may have no account), issued- and returned-by ids, notes | Equipment custody | P | Company life (O1) | `schema.prisma` |
+| `movements` | `createdById`; free text `supplier`, `supervisor`, `docNo`, `reason`, `returnNote`; `customFields` | The stock ledger | P | Company life (O1); append-only (a correction is a VOID row, never an edit). On a user's de-identification, the `reason`, `returnNote` and text custom-field values they wrote are cleared (O4; a row an approved request wrote is the requester's; rows an import wrote are kept and counted); `supervisor` equal to their name is counted, not changed | D-020 |
+| `transfers` | dispatched-, received- and cancelled-by ids; `note`, `cancelReason` | Transfers between projects | P | Company life (O1). De-identification clears the `note` (dispatcher) or `cancelReason` (canceller) the user wrote (O4) | `schema.prisma` |
+| `edit_requests` | requested- and decided-by ids; `reason`, `decisionNote`, `proposed` JSON | Approvals | P | Company life (O1). De-identification replaces the `reason` and proposed text the requester wrote and clears the decider's `decisionNote` (O4) | `schema.prisma` |
+| `asset_assignments` | `personName` (a person who may have no account), issued- and returned-by ids, notes | Equipment custody | P | Company life (O1). De-identification clears the notes the issuer or returner wrote (O4); `personName` equal to their name is counted, not changed | `schema.prisma` |
 | `assets` | `serialNumbers`, notes | Equipment | P (seldom personal) | Company life (O1) | `schema.prisma` |
-| `import_jobs` | `fileName`; `rows` (the whole parsed upload, which may hold supplier or supervisor names); created-, committed- and reversed-by ids | The saved import report | P | Company life (O1). No DELETE grant: a job is the import report | D-039 |
+| `import_jobs` | `fileName`; `rows` (the whole parsed upload, which may hold supplier or supervisor names); created-, committed- and reversed-by ids | The saved import report | P | Company life (O1). No DELETE grant: a job is the import report. Not cleared on a user's de-identification (the company's spreadsheet): the dry run lists the user's jobs, and the customer may ask for them to be cleared | D-039 |
 | `items`, `categories`, `field_definitions`, `plan_lines`, `project_list_entries` | Free text only (notes, labels, `customFields`) | Catalogue and plans | P | Company life (O1) | `schema.prisma` |
 | `invoices`, `payments`, `payment_attempts`, `payment_attempt_outcomes`, `billing_notices` | `payments.recordedById`, `platformAdminId`, `note`; provider references. The M-Pesa phone and the payer email are sent to Paystack and **not stored** | Billing | C | Company life (O1), exported first with `billing-export`. Kept 7 years after the reporting period, apart from app data (D-147; Ruling M16-r) | `apps/api/src/billing/providers/paystack.provider.ts` (`initiate`); Ruling M16-c |
 | `platform_admins` | `email`, `name`, `passwordHash`, TOTP secret (encrypted, `PLATFORM_MFA_KEY`), recovery-code hashes | Operator accounts | C | Kept; an operator is deactivated, not deleted | D-053, D-088 |

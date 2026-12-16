@@ -7,6 +7,329 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-158 — Imports, reports, the pilot check and the M16 minors: the calls made while building them (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (controller rulings recorded in M17 Tasks 13 to 17; M17-c, M17-o). Built in `76cacc1`, `6b93ffd`
+(Task 13), `27fc036` (Task 14), `656525c`, `b583196` (Task 15), `117142d`..`bb0449e` (Task 16) and
+`39a7b2a`..`3bf4fca` (Task 17). **Amends D-132** ("Header matching is the template version check").
+
+**Context.** Audit items 11e, 11j to 11n and the M16 close-out's deferred minors were built without an owner
+question, but some calls change what a customer or the operator sees.
+
+**Decision.**
+- **Template dropdowns (11j).** No import template has a role column, so the lists go on the enum columns (movement
+  `type`, `returnReason`) and, for ITEMS, on `unit` (active units only) and `category` (at most 500 categories), all
+  as warnings, so a new unit or category can still be typed. The values sit on a very hidden `_lists` sheet after the
+  two visible ones (`apps/api/src/imports/workbook/write-template.ts`).
+- **A template version (11k).** A very hidden `_raseed` sheet holds `_raseed_template_version = 1`
+  (`IMPORT_TEMPLATE_VERSION`, `packages/shared/src/imports/templates.ts`). Any other value is refused
+  `IMPORT_TEMPLATE_MISMATCH { version, expected }` before the column checks; a file with no cell (an older template, a
+  hand-made file) is accepted. Header matching stays the column check. Tests:
+  `src/imports/workbook/read-workbook.test.ts` "M17 (audit 11k): the template version cell".
+- **Planned counts (11k).** Derived from the row count and the issues, not stored (no migration). While the file has
+  any ERROR, the counts are skip-all and the preview hides them, because nothing can be confirmed (Task 13 review
+  ruling). `update` is always 0: no import kind updates an existing record. Test:
+  `apps/web/src/components/imports/ImportPreview.test.tsx` "shows no planned counts while the file has errors: nothing
+  can be confirmed".
+- **Reports (M17-o, 11e, 11m, 11n).** Item cells link to `/items/:id/card`. A report over 200 rows is windowed by our
+  own hook (`useWindowedRows`, no new dependency). The 5,000-row PDF is timed by `apps/api/test/perf/report-pdf.e2e-spec.ts`
+  (2,375 ms locally against the 20 s budget); CI has no perf job, so the timing is recorded locally only.
+- **The pilot reconciliation (11l)** reuses the loader's pipeline (corrections, judging, replay per project and item
+  ledger) and compares exactly; it runs only against a local database (the seed guard) and is not in the image
+  (Task 15 review ruling: a pooled average was wrong).
+- **Deferred to M18:** the `pnpm dedupe` of `@babel/types` (it moves 46 lockfile entries, so it gets its own reviewed
+  PR); a non-partial index if a generic plan is ever seen to miss the partial audit index (pinned by
+  `test/schema-indexes.e2e-spec.ts`; `plan_cache_mode=auto` keeps custom plans); the screenshots (11o) and the D-142
+  deferrals (M17-c).
+
+**Consequences.** A template downloaded before M17 has no version cell and is still read. A later template change
+that breaks old files bumps `IMPORT_TEMPLATE_VERSION`.
+
+## D-157 — A deadlocked tenant transaction is re-run once where nothing leaves it before the commit (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (ruling M17-n; Task 12 controller ruling). Built in `257790c`. **Amends D-132** (its bullet "A
+deadlock (`40P01`) is retried once only on the payment webhook") **and D-052** (the webhook's own retry).
+
+**Context.** Audit 11f: outside the webhook, a deadlock answered 500. A generic retry is safe only where the
+transaction's body has no effect outside it before it commits.
+
+**Decision.**
+- `PrismaService.runInTenant(partial, fn, { retryOnDeadlock })` (`apps/api/src/prisma/prisma.service.ts`): on a
+  deadlock the whole transaction is rolled back and `fn` runs again once in a new one. The count is clamped to 1
+  (`MAX_DEADLOCK_RETRIES`); any other error is thrown at once; each retry logs one warning with ids only.
+  `isDeadlock` (`apps/api/src/prisma/deadlock.ts`) also matches a raw query's P2010 carrying `40P01`, which is how the
+  company lock's `$queryRaw` reports it.
+- **Opted in** (each checked: mail, provider calls and the platform trail happen after `runInTenant` returns): the
+  payment webhook (its hand-made retry removed), `POST /billing/invoices/:id/pay`,
+  `POST /platform/companies/:id/payments`, `POST /platform/companies/:id/setup-fee` and `PATCH /users/:id`.
+- **Not retried, by ruling:** every route whose company lock is taken inside the transaction the
+  `TenantTransactionInterceptor` holds, for example: project create and archive; the project extra-seats edit
+  (`PATCH /projects/:id` with `extraSeats`, `ProjectsService.update`, through `assertExtraSeatsFit`); user create and reactivation (the
+  seat checks in `EntitlementsService`); company update; custom-field create; terms acceptance; and every
+  `BillingService.locked()` caller (checkout, upgrade, plan change, extra seats, extra projects bought or set, cancel,
+  undo, the export request). A retry there re-runs the handler, which is unsafe
+  without idempotency work. They still answer 500 on a deadlock; carried to M18.
+- **Proof:** `apps/api/test/deadlock-retry.e2e-spec.ts` forces a real deadlock per opted-in route and shows each
+  answer, with each opt-in removed, turn into a 500.
+
+**Consequences.** A new caller passes the option only when its body has no outside effect before the commit (the
+JSDoc says so). Checklists 04 and 11 keep their retry lines open for the interceptor-held routes.
+
+## D-156 — Item-minimum versions come from a global sequence (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (rulings M17-m, M17-s; Task 1 review minor 2). Built in `78fef51` (the sequence) and `6bac267`;
+the restore step in `39a7b2a`. **Amends D-128** (versions bumped by one, and its accepted A-B-A on a cleared and
+re-set override).
+
+**Context.** A per-project item minimum that was cleared (row deleted) and set again started again at version 1, so
+a stale copy still holding 1 could save over the new value (D-128's A-B-A).
+
+**Decision.**
+- `project_item_settings.version` takes `nextval('project_item_settings_version_seq')` on insert, and
+  `GREATEST(nextval(...), "version" + 1)` on update, so a version never moves backwards, even past a lagging sequence
+  (`apps/api/src/item-settings/item-settings.service.ts`). An absent row is still version 0, and `STALE_WRITE` is
+  unchanged.
+- The sequence is global (M17-s): versions jump by other companies' edits. That reveals a count, never content, and
+  only to the roles that see a version on a 409.
+- After a restore, the sequence is set above `max(version)` (`docs/runbooks/restore.md` B step 6).
+- Tests: `test/item-settings.e2e-spec.ts` "A-B-A: an override set, cleared and set again does not take back a version
+  a stale copy still holds (M17-m)", "an update never moves a version backwards, even past the sequence (pre-M17 data,
+  a restore) (M17-m)".
+
+**Consequences.** The other four D-128 tables keep `version + 1`.
+
+## D-155 — De-identification clears the text the person wrote (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (owner ruling O4, 2026-12-16; Task 10 controller rulings). Built in `b18b782`, `b9a0b23`,
+`0e62288` and `28115ff`. **Amends D-136** (what `privacy:anonymise-user` changes) and closes D-147's "de-identification
+also clears the person's free-text notes".
+
+**Context.** D-136's de-identification left the notes and reasons the person had typed. O4: clear only the text they
+wrote.
+
+**Decision.**
+- `privacy:anonymise-user --execute` (`apps/api/scripts/privacy-anonymise-user.ts`, `AUTHORED_TEXT`) clears, in the
+  same owner transaction, each text column by its own author column: return notes, transfer notes (the dispatcher's)
+  and cancel reasons (the canceller's), edit-request decision notes, assignment issue and return notes become NULL;
+  movement reasons and edit-request reasons become `[removed: de-identified]` (the movement CHECK needs text); the
+  same placeholder replaces `reason`, `notes`, `returnNote` and text-kind custom-field values in a request's proposed
+  body, and text-kind custom-field values on their movements. Number, date and select values stay.
+- **A movement an approval wrote is the requester's text** (ruling A): matched through `editRequestId` to the
+  requester, not by `createdById` (the approver). Direct entries, transfer-cancel voids and import-undo voids stay
+  with their recorder.
+- **A movement an import wrote is never cleared** (ruling B): it is the company's spreadsheet, as `import_jobs.rows`
+  is. The dry run counts the user's import jobs and the movements those imports wrote.
+- **Counted, never changed:** others' `supervisor` and `personName` equal to the former name (case-insensitive); the
+  managers decide. Audit rows keep their copies (D-136).
+- `termsAcceptedCapacity` is kept (ruling): it is a role title, and the `TERMS_ACCEPTED` audit row is the legal proof.
+- The dry run and the audit row (`USER_ANONYMISED.after`) carry counts only, never text.
+- Per-company user lookups in `privacy:user-export` are accepted as they are (carry D5, O(companies)).
+- `tenant:delete` (carry D1, D3): the skip list compares ids case-insensitively in every mode, and an impossible
+  register date (2027-02-30, `T24:00`) is refused.
+- Tests: `test/privacy-cli.e2e-spec.ts` "O4: the text the person wrote is cleared or replaced, …" and "ruling A: a
+  requester's text on the movements an approval wrote is cleared with the requester, not with the approver".
+
+**Consequences.**
+- A user de-identified before M17 (staging only) cannot be re-run: the CLI refuses an already de-identified user.
+- A person who typed a note into a spreadsheet keeps it, as the runbook says (`docs/runbooks/privacy-requests.md`
+  "Erasure").
+
+## D-154 — `tenant:correct-email`: an operator corrects a sole manager's sign-in contact (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (D-146 item 4; ruling M17-g; Task 9 review). Built in `5bc5d34` and `a278531`.
+
+**Context.** A company with one manager cannot correct that manager's own email in the app (`SELF_CHANGE`).
+
+**Decision.**
+- `tenant:correct-email --company <id> --user <id> (--email <new> | --phone <+E.164>) [--execute]`
+  (`apps/api/scripts/tenant-correct-email.ts`) runs as the app role under RLS in one transaction under the company
+  lock. A dry run performs the whole update and rolls it back, so a collision in another company is found.
+- It refuses when the company has another active MANAGEMENT user (whatever the target's role: the in-app route is the
+  way then), and for an unknown, inactive or de-identified user, a disposable domain, the same contact or a collision.
+- An email change has the in-app change's effects: verification cleared, `sessionVersion` moved, reset links spent,
+  the verification link to the new address and a notice to the old one, sent after the commit. Audited
+  `USER_UPDATED { contactChanged, via: 'cli' }` with a null actor. A phone change touches the phone only.
+  `signupEmailKey` stays (D-095).
+- A fault building or sending the mails after the commit is logged by its error class; the CLI says the change is saved
+  but the emails were not sent, and exits 0 (Task 9 review).
+- The operator does the identity check first (`docs/runbooks/privacy-requests.md` "Correction").
+- Tests: `test/tenant-correct-email-cli.e2e-spec.ts`. Controls: `docs/THREAT-MODEL.md` §11 "Operator correction".
+
+**Consequences.** The audit row cannot name the operator; the request log can.
+
+## D-153 — A new user's language, the de-identified guard, and an email change ending sessions (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (D-146 item 5; rulings M17-h, M17-i, M17-k). Built in `cf3794f` and `a0330e2`. **Amends D-136**
+(the contact correction's effects now include ending the user's sessions).
+
+**Decision.**
+- **Language (M17-h).** `POST /users` without `locale` uses the creating manager's stored `users.locale`; the column
+  default stays `ar`. Test: `test/users.e2e-spec.ts` "a new user's language".
+- **`USER_DE_IDENTIFIED` (409, M17-i).** A user with a `USER_ANONYMISED` audit row
+  (`apps/api/src/users/de-identified.ts` `isDeIdentified`) cannot have an email, phone or name change, `active: true`,
+  `POST /users/:id/reactivate` or `POST /users/:id/reset-password`. The guard fires when the field is in the request.
+  Role, home project, language and deactivation stay allowed. `GET /users` marks such rows `deIdentified`, and the web
+  hides Reactivate and the contact fields on them; Reset password is still shown and refused with the text (hiding it
+  is a deferred minor). A row a manager reused before M17 is refused the same way: the manager creates a new user.
+  Test: `test/users.e2e-spec.ts` "a de-identified user".
+- **Email change (M17-k).** It moves the user's `sessionVersion` (their sessions end) and answers
+  `reauthRequired: true` (carry E2). A fault building or sending the emails after the commit is logged by class and
+  the saved change still answers 200 (carry E3). The change mails stay without a rate limit, deliberately (carry E1:
+  MANAGEMENT only, each change audited).
+
+**Consequences.** A manager who needs a de-identified person back adds them as a new user.
+
+## D-152 — The terms-change flow on the web (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (owner ruling O2; M17-r; Task 7 controller rulings). Built in `05a3eb1`, `b8f870a` and `fe02b10`.
+Dormant while `LEGAL_VERSIONS` is null.
+
+**Decision.**
+- MANAGEMENT only: the status is read once per signed-in manager (`apps/web/src/components/shell/LegalStatus.tsx`),
+  never for other roles and never offline; the server's `mustAccept` wins.
+- Inside the notice window, a banner with an accept dialog (Later or Accept), for a material and for a minor change
+  alike. Accept needs a capacity of 2 or more characters and the authority box.
+- Once `mustAccept` is true, the dialog blocks (no Later, Escape does nothing) and its decline path says "If you do not
+  accept, you can cancel. We refund the unused part of your paid period; contact support." with a link to Billing.
+- **The dialog steps aside on the Billing page** (the banner stays), so a manager can reach the cancel button; a
+  blocked manager can use Billing without accepting (ruling).
+- **Nothing is shown to a CANCELLED company;** a scheduled cancel keeps the banner and never blocks (rulings).
+- The banner names the version strings, not a `/legal` link: those routes come with publishing (D-134's gate).
+- Tests: `apps/web/src/components/TermsNotice.test.tsx` "TermsNotice (M17 O2, M17-r)".
+
+## D-151 — The terms-change flow: acceptance, effective dates and the notice job (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (owner ruling O2, 2026-12-16; rulings M17-l, M17-r; Task 6 controller rulings). Built in
+`78fef51` (columns), `52b4ac2` and `4b48b6e`. Dormant while `LEGAL_VERSIONS` is null. **Amends D-134** ("There is no
+re-acceptance flow yet").
+
+**Decision.**
+- **Storage (M17-l).** On the accepting user's row (`termsVersion`, `privacyVersion`, `termsAcceptedAt`, and the new
+  `termsAcceptedCapacity`, up to 80 characters), history in `TERMS_ACCEPTED` audit rows. "The company accepted X" is
+  any of its users holding `termsVersion = X`, a deactivated one included. No company-level row.
+- **Routes.** `GET /legal/status` (any role) and `POST /company/terms-acceptance` (MANAGEMENT, allowed while read-only,
+  under the company lock): 409 `TERMS_NOT_PUBLISHED` while nothing is published, 422 `TERMS_NOT_ACCEPTED` for a stale
+  version. `LegalVersions` gains `termsNoticeFrom`, `termsEffectiveFrom` and `material`; a material version must give
+  at least 30 days (`legalVersionProblems`). Bare dates are UTC midnight.
+- **The company's effective date** (`termsEffectiveAt`, `packages/shared/src/legal.ts`): for a material change and an
+  ANNUAL company, the first paid-period boundary at or after `termsEffectiveFrom` (from `earlierPeriodStarts`,
+  `periodStartsAt` and `periodEndsAt`); otherwise `termsEffectiveFrom`. Ruling: not `max(termsEffectiveFrom,
+  periodEndsAt)`, which slid a year further at every early renewal. **An annual year prepaid before the notice is
+  still bound at that year's start** (ruling; owed to the owner in the close-out).
+- **`mustAccept`** = published, material, not accepted, no scheduled cancel, not CANCELLED, and now at or after the
+  company's date. READ_ONLY companies are still asked (they can accept while read-only).
+- **The `terms-notice` job** (`apps/api/src/jobs/terms-notice.ts`) reserves one `billing_notices` row per company and
+  version (kind `TERMS_CHANGE`, exempt from the daily cap) from `termsNoticeFrom`, emails every active manager in their
+  language, and retries its own unsent row after an hour. It skips companies that already accepted the version and
+  CANCELLED ones; a company with a scheduled cancel gets a non-blocking sentence. It is on the cron now
+  (`docker/ops/backup.sh` `run_jobs`: billing-sweep, terms-notice, paystack-reconcile, ledger-reconcile), sending
+  nothing while dormant. A duplicate email under two overlapping runs is accepted, as for the sweep (D-125).
+- Tests: `test/legal.e2e-spec.ts`, `test/terms-notice.e2e-spec.ts`, `packages/shared/src/legal.test.ts`.
+
+**Consequences.** Publishing a version means: set `LEGAL_VERSIONS`, add the `/legal` routes in the same change
+(D-134), and let the cron's `terms-notice` send the notice.
+
+## D-150 — No add-on or upgrade quote while a paid early renewal has not started (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (ruling M17-j, which also keeps reactivation as built; Task 5 review ruling). Built in `14d9f27`
+and `25a7824`.
+
+**Context.** After an early renewal the subscription row already names the coming period, and the running period's
+plan is not stored, so a quote in the old period was prorated against the new plan and the wrong remaining time
+(audit 11d).
+
+**Decision.**
+- While a paid early renewal has not started (`periodStartsAt > now` and `earlierPeriodStarts` not empty), upgrade,
+  extra-seat and extra-project quotes and purchases are refused `BILLING_ACTION_UNAVAILABLE { reason:
+  'RENEWAL_PENDING' }` (`billing.service.ts` `refuseAddOnWhileRenewalPending`). They price again once the new period
+  starts. A schedule (`CANCEL_SCHEDULED`) is checked first.
+- **A trial paid before it ends is a conversion, not a pending renewal** (ruling): its upgrades price as before.
+- A legacy ACTIVE row with no `periodStartsAt` that renews early is not covered (no paying tenants in production).
+- **Reactivation** stays as built: any MANAGEMENT user pays from READ_ONLY or CANCELLED at the prices in effect when the
+  new period starts (D-050, D-117); written for customers in `billing:cancel.warning` and in
+  `docs/runbooks/tenant-deletion.md`.
+- Tests: `test/billing.e2e-spec.ts` "M17-j: …" (four cases).
+
+**Consequences.** A customer who wants seats right after an early renewal waits for the new period.
+
+## D-149 — A read-only company takes one export without cancelling (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (D-146 item 3; ruling M17-f). Built in `5a281be`. **Amends D-051** (the export request "CANCELLED
+only") **and D-053** (the platform export and its reset, "refuse unless CANCELLED").
+
+**Decision.**
+- `exportAllowed(status)` (`apps/api/src/billing/export-eligibility.ts`): READ_ONLY or CANCELLED, shared by
+  `POST /billing/export-request`, the platform serve and the platform reset.
+- One export per lapse, a lapsed never-paid trial included. A payment from READ_ONLY or CANCELLED resets the flags; a
+  READ_ONLY company that exported and then cancels has used it (the platform reset covers a lost download).
+- The retention clock does not move (`retentionVerdict` reads dates only).
+- Tests: `test/billing.e2e-spec.ts` "M17-f: one export for a READ_ONLY company, without cancelling";
+  `test/platform-export.e2e-spec.ts` "M17-f: a READ_ONLY company, without cancelling".
+
+**Consequences.** A platform serve racing a renewal can leave an ACTIVE company with `exportUsed` set (a deferred
+minor, the pattern is older).
+
+## D-148 — Cancelling runs to the end of the paid period, with undo; the refund rule at checkout; the VAT line (M17)
+
+**Date:** 2026-12-16
+**Status:** Decided (owner rulings O1 and O3, 2026-12-16; rulings M17-d, M17-e, M17-q; Task 2 controller rulings).
+Built in `78fef51` (`cancelsAt`), `12b7f3c`, `abc1f01`, `c2b94df`, `5175288` (Task 2) and `f622b2f` (Task 3).
+**Amends D-051** (Ruling M6-e: cancellation immediate, the rest of a paid period forfeited) **and D-145** ("No VAT
+wording anywhere yet", M16-q). Neither entry is edited.
+
+**Context.** The legal answers (D-147) give access to the end of the paid period; the product cancelled at once. D-147
+also decided the VAT position and that the refund rule is shown before payment.
+
+**Decision.**
+- **Cancel (O1, M17-d).** On an ACTIVE company with paid time left, `POST /billing/cancel` sets `cancelsAt =
+  periodEndsAt` and `cancelledAt = now`, keeps it ACTIVE with full access, and voids open invoices.
+  `resolveSubscription` answers CANCELLED (no grace) once `now >= cancelsAt`
+  (`packages/shared/src/subscription.ts`). TRIALING, GRACE and READ_ONLY cancel at once, as before, and keep the old
+  warning text (`billing:cancel.warningNow`). `cancelsAt` is the only scheduled-state column.
+- **Undo (M17-e).** `POST /billing/cancel/undo` (MANAGEMENT) clears `cancelsAt` and `cancelledAt` while `now <
+  cancelsAt`, audited `SUBSCRIPTION_CANCEL_UNDONE`; without a schedule, `CANCEL_NOT_SCHEDULED`. After `cancelsAt`
+  the company is CANCELLED and the read-only gate answers 403 `SUBSCRIPTION_READ_ONLY` first (ruling: the truthful
+  answer).
+- **While scheduled (M17-q).** Upgrade and add-on quotes are refused `CANCEL_SCHEDULED` (undo first); a renewal
+  checkout is allowed and clears `cancelsAt` (unconditionally, so a lapsed schedule cannot re-cancel a paid company);
+  no renewal reminder is sent, including one reserved before the cancel; after `cancelsAt` the company gets the
+  CANCELLED treatment, never grace or read-only emails. Price-change notices still go to a scheduled company (a
+  deferred minor).
+- **The copy.** "Your plan ends on <date>. You keep full access until then; after that the app becomes read-only.
+  Unused time is not refunded. You can pay again at any time to reactivate." A scheduled company sees "Cancels on
+  <date>; full access until then" with Undo; the platform console shows "Cancels on", and "Cancelled" only once the
+  status is CANCELLED (ruling).
+- **The transition table (11h)** is `packages/shared/src/subscription-transitions.test.ts`: every from-state × event
+  (time, cancel, undo, pay renewal) through the shared `planCancel`, `canUndoCancel` and `resolveSubscription` the
+  service runs.
+- **The refund rule at checkout (O1).** "Payments are not refunded for unused time. The setup fee is not refundable
+  once setup is done." in the pending-quote card and in the pay panel above Pay (`billing:refundRule`). No 14-day annual window.
+- **The VAT line (O3).** "Prices exclude VAT. Raseed Stock is not registered for VAT." (and Arabic) under the landing
+  pricing (also when the price list fails), on Billing, as a note on the invoice PDF, and in the receipt email. The
+  full clause stays in the Terms draft.
+- Tests: `test/billing.e2e-spec.ts` "O1/M17-d: …", "M17-e: …", "Review Focus 1: at cancelsAt the company is CANCELLED
+  …", "M17-q: …"; `apps/web/src/routes/Billing.test.tsx` "cancellation at the end of the paid period (O1, M17-d,
+  M17-e)", "O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay";
+  `apps/web/src/routes/landing/LandingPricing.test.tsx` "O3: …"; `src/reports/pdf/invoice.view.test.ts` "O3: the VAT
+  position is printed as a note, in both languages"; `src/email/templates.test.ts` (the receipt's VAT sentence).
+
+**Consequences.**
+- A future "pause" must not reuse `cancelsAt`.
+- The retention clock already reads `max(cancelledAt, periodEndsAt)`, which equals `cancelsAt` for a scheduled cancel
+  (`scripts/tenant-delete.ts` `retentionVerdict`, pinned in `scripts/tenant-delete.test.ts`).
+- An M16 container during a rolling deploy treats a scheduled company as ACTIVE until its period end: harmless for
+  minutes.
+
 ## D-147 — The owner's legal position, from the answers to the counsel brief (M16)
 
 **Date:** 2026-12-15

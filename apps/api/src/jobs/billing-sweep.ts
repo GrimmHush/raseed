@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DAY_MS, dayInZone } from '@raseed/shared';
-import { BillingNoticesService, CAPPED_KINDS, EXEMPT_KINDS, NOTICE_RETRY_MS, type CappedKind } from '../billing/billing-notices.service';
+import { BillingNoticesService, CAPPED_KINDS, NOTICE_RETRY_MS, SWEEP_RETRIED_KINDS, type CappedKind } from '../billing/billing-notices.service';
 import { sentPriceNotices } from '../billing/plan-prices.service';
 import { PRICE_NOTICE_MS, exemptFromNotice, raisesPrice, resolvePriceDetailed, sortPriceRows, type PlanPriceRow } from '../billing/pricing';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
@@ -27,12 +27,17 @@ export interface DueReminder {
  * company-zone day, GRACE_DAY's key. The effective status decides, and at most one kind can be due per status:
  * - TRIALING: TRIAL_ENDING while `0 < trialEndsAt − now ≤ 2 d`, keyed by `trialEndsAt`;
  * - ACTIVE: RENEWAL_DUE_7 while `1 d < periodEndsAt − now ≤ 7 d`, RENEWAL_DUE_1 while `0 < … ≤ 1 d`, keyed by `periodEndsAt`;
+ *   none while a cancel is scheduled (`cancelsAt` set, M17-q): the company is leaving, not renewing;
  * - GRACE: GRACE_DAY every company-zone day;
  * - READ_ONLY: once, for 3 days after it was entered, keyed by that instant: `graceEndsAt` after a missed renewal, or
  *   `trialEndsAt` after a trial (whose READ_ONLY has no grace end, D-048);
- * - CANCELLED: nothing.
+ * - CANCELLED: nothing (a scheduled cancel that took effect resolves CANCELLED, so it never gets GRACE_DAY or READ_ONLY).
  */
-export function dueReminders(sub: Pick<CurrentSubscription, 'status' | 'trialEndsAt' | 'periodEndsAt' | 'graceEndsAt'>, now: Date, today: string): DueReminder[] {
+export function dueReminders(
+  sub: Pick<CurrentSubscription, 'status' | 'trialEndsAt' | 'periodEndsAt' | 'graceEndsAt' | 'cancelsAt'>,
+  now: Date,
+  today: string,
+): DueReminder[] {
   const t = now.getTime();
   const due: DueReminder[] = [];
   switch (sub.status) {
@@ -42,6 +47,7 @@ export function dueReminders(sub: Pick<CurrentSubscription, 'status' | 'trialEnd
       break;
     }
     case 'ACTIVE': {
+      if (sub.cancelsAt) break;
       const left = sub.periodEndsAt ? sub.periodEndsAt.getTime() - t : 0;
       if (sub.periodEndsAt && left > 0 && left <= DAY_MS) due.push({ kind: 'RENEWAL_DUE_1', key: sub.periodEndsAt.toISOString() });
       else if (sub.periodEndsAt && left > DAY_MS && left <= 7 * DAY_MS) due.push({ kind: 'RENEWAL_DUE_7', key: sub.periodEndsAt.toISOString() });
@@ -161,7 +167,8 @@ export class BillingSweepJob implements JobRunner {
     // after a plan change, a cancellation, a superseding row, or the row's deletion, which nulls planPriceId); a receipt
     // only while its payment exists. The rest stay unsent and are never selected again.
     const stale = await db.billingNotice.findMany({
-      where: { kind: { in: [...EXEMPT_KINDS] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
+      // TERMS_CHANGE, the third exempt kind, is retried by the terms-notice job, never here.
+      where: { kind: { in: [...SWEEP_RETRIED_KINDS] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
       select: { id: true, kind: true, key: true, planPriceId: true },
       orderBy: { reservedAt: 'asc' },
     });
