@@ -25,19 +25,24 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
   const isManager = session?.user.role === Role.MANAGEMENT;
   const [held, setHeld] = useState<{ userId: string; status: LegalStatus | null } | null>(null);
 
-  // T7a: a read that resolves after the session became another user must not be stored (it would clobber that user's own).
-  const currentUser = useRef(userId);
-  currentUser.current = userId;
+  // T7a: a read that resolves after the session became another user, another role, or went offline must not be stored
+  // (it would clobber that session's own). A generation counts every change of user, role or online state, so a read
+  // that lands after a round trip (offline and back) is still stale; it is compared when the read starts and lands.
+  const sessionKey = `${userId ?? ''}|${isManager}|${offline}`;
+  const keyRef = useRef(sessionKey);
+  const generation = useRef(0);
+  if (keyRef.current !== sessionKey) { keyRef.current = sessionKey; generation.current += 1; }
 
   const reload = useCallback(async () => {
     if (!userId) return;
+    const started = generation.current;
     let status: LegalStatus | null = null;
     try {
       status = await legalStatusQuery(authedFetch);
     } catch {
       // The banner is a courtesy; the server still decides.
     }
-    if (currentUser.current !== userId) return;
+    if (generation.current !== started) return;
     setHeld({ userId, status });
   }, [userId, authedFetch]);
 
