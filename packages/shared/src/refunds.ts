@@ -1,7 +1,7 @@
 /**
  * M17b (owner answer O1, rulings R3 and R4): the refund of unused whole months. Refunds are paid by hand in the
- * Paystack dashboard and recorded with `billing:refund-unused` (apps/api/scripts/billing-refund-unused.ts,
- * docs/runbooks/refunds.md).
+ * Paystack dashboard and recorded with `billing:refund` (apps/api/scripts/billing-refund.ts, docs/runbooks/refunds.md),
+ * one `payment_refunds` row per refund (M17c, C8).
  */
 
 /**
@@ -43,10 +43,14 @@ export function refundForPeriod(amountKes: number, unusedMonths: number, monthsI
 }
 
 /**
- * R4: the reasons `billing:refund-unused` records. TERMS_OBJECTION is refused for a MONTHLY plan (O1). WRONG_PLAN and
- * NOT_AS_PROMISED (fix round 1, M5) are the other O1 disputes: the amount a suggestion the owner decides on
- * (docs/runbooks/refunds.md), and the audit row records the real reason. FORGOT_TO_CANCEL and WRONG_PLAN refund only the
- * prepaid periods not yet started when there are any (final review, I1); the others refund the unused whole months.
+ * R4, M17c (C8): the reasons `billing:refund` records (the `payment_refunds.reason` CHECK). TERMS_CHANGE (T8) is an
+ * annual customer who cancelled before a material terms change took effect: refused for a MONTHLY period in progress,
+ * with no material version published, or for a cancel at or after its `effectiveAt`. FORGOT_TO_CANCEL and WRONG_PLAN
+ * default to the PREPAID_ONLY rule; NOT_AS_PROMISED has no default amount (`--amount-kes` with `--note`).
  */
-export const REFUND_REASONS = ['TERMS_OBJECTION', 'FORGOT_TO_CANCEL', 'WRONG_PLAN', 'NOT_AS_PROMISED'] as const;
+export const REFUND_REASONS = ['TERMS_CHANGE', 'FORGOT_TO_CANCEL', 'WRONG_PLAN', 'NOT_AS_PROMISED'] as const;
 export type RefundReason = (typeof REFUND_REASONS)[number];
+
+/** M17c (P5, C8): what a refund does to access, a separate choice (`payment_refunds.endAccess` CHECK). */
+export const REFUND_END_ACCESS = ['NOW', 'PERIOD_END', 'NONE'] as const;
+export type RefundEndAccess = (typeof REFUND_END_ACCESS)[number];

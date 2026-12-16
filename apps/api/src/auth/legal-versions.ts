@@ -44,6 +44,18 @@ export class LegalVersionsProvider {
     return this.prisma.raw.termsVersion.findUnique({ where: { version }, select: COLUMNS });
   }
 
+  /**
+   * M17c (T8, C8): the latest MATERIAL version's label and dates, or null while none is published. `billing:refund`
+   * checks TERMS_CHANGE against its `effectiveAt` (a later minor version does not reopen or close the window).
+   */
+  latestMaterial(): Promise<Pick<TermsVersionDraft, 'version' | 'publishedAt' | 'effectiveAt' | 'isMaterial'> | null> {
+    return this.prisma.raw.termsVersion.findFirst({
+      select: { version: true, publishedAt: true, effectiveAt: true, isMaterial: true },
+      where: { isMaterial: true },
+      orderBy: { version: 'desc' },
+    });
+  }
+
   /** Every version's label and dates, newest first, without the texts (M17c Task 3: `GET /legal/terms`, the version list). */
   listMeta(): Promise<Pick<TermsVersionDraft, 'version' | 'publishedAt' | 'effectiveAt' | 'isMaterial'>[]> {
     return this.prisma.raw.termsVersion.findMany({
@@ -54,7 +66,7 @@ export class LegalVersionsProvider {
 
   /**
    * The latest version in the M16 shape (`LegalVersions`), for the readers that still take it: signup's clickwrap check
-   * (AuthService) and the `billing:refund-unused` CLI. `terms` and `privacy` are the version (one version covers both
+   * (AuthService). `terms` and `privacy` are the version (one version covers both
    * documents), `termsNoticeFrom` is `publishedAt` and `termsEffectiveFrom` is `effectiveAt`.
    */
   async current(): Promise<LegalVersions | null> {
