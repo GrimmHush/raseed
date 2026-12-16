@@ -329,6 +329,26 @@ fresh implementer per task, a reviewer, and scoped re-reviews of fix rounds.
 - The audit `at` is the database clock; the minor decoy and wording items are accepted at no cost. The full list is
   in D-159 and D-160.
 
+### Final review rulings
+
+- **I1, refunds after an early renewal (built).** `FORGOT_TO_CANCEL` and `WRONG_PLAN` now refund only the prepaid
+  periods not yet started, in full, when there are any; the period in progress keeps its paid time to its end. With
+  nothing prepaid they refund the unused whole months as before. `TERMS_OBJECTION` and `NOT_AS_PROMISED` are unchanged.
+  The dry run says which rule it applied. Before the fix, a "forgot to cancel" after an early annual renewal also
+  refunded the unstarted months of the year in progress and ended access early. Cost if wrong: a by-hand case if you
+  want a different split. D-159 and `docs/runbooks/refunds.md`.
+- **I2, a refunded objector who pays again early (accepted; please confirm).** An objector who is refunded and pays
+  again before `termsEffectiveFrom` buys a period on the OLD terms. This is consistent with O3: a period that starts
+  before the effective date runs on the old terms to its end, even if paid after the notice. Cost: an objector can pay
+  for one more year on the old terms. The alternative binds periods paid after the notice at `termsEffectiveFrom`
+  itself, which is the mid-period binding O3 rejected. D-160.
+- **m3, the objector banner after the effective date (O2 as built; for your information).** A company that is past its
+  effective date and has not accepted can decline and schedule a cancel. The banner then tells it the new terms do not
+  apply, and it keeps using the app until its paid period ends (up to 11 months on an annual plan) without accepting.
+  No code change. D-160.
+- **m1.** A refund within about 48 h of the payment may raise one expected `RECORDED_NOT_PAID` reconcile alert; the
+  refunds runbook says how to check it.
+
 ### Arabic strings for your native read (O7)
 
 Each is also in the repository at the path shown.
@@ -360,5 +380,7 @@ Each is also in the repository at the path shown.
 - **GitHub's data protection terms** for the account (the history is kept, O4).
 - **Counsel's Terms text** (Terms, Privacy Policy, DPA), the `/legal` routes and links, and then **setting
   `LEGAL_VERSIONS`** (still `null`; terms stay dormant). `docs/runbooks/release-qa.md` item 14 lists what is left.
-- **Your Arabic read** of the strings above, and the decision on I2.
+- **Your Arabic read** of the strings above, the decision on I2 under "Controller rulings", and confirming the final
+  review's I2 (a refunded objector who pays again early stays on the old terms) and m3 (the banner after the effective
+  date).
 - **The merge.** The M17b branch is not merged and nothing is released until you say so.

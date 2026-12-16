@@ -82,12 +82,16 @@ Additive only; `CLIENT_LEVEL` stays 2.
 
 **Audit actions** (read in the audit log, not a route contract): `SUBSCRIPTION_CANCEL_UNDONE`.
 
-**M17b (branch `m17b-owner-rulings`, owner answers of 2026-12-16).** Additive; `CLIENT_LEVEL` stays 2.
+**M17b (branch `m17b-owner-rulings`, owner answers of 2026-12-16).** Not additive for `GET /legal/status`: it gains a
+required field under the web's strict parse (below), which by the rule above is breaking for an installed client.
+`CLIENT_LEVEL` stays 2 only because M17 and M17b ship in the same release, with the web and the API deployed together:
+no released web build parses `/legal/status` yet (it arrives with M17). If M17 is released alone first, bump
+`CLIENT_LEVEL` or loosen `legalStatusSchema` before releasing M17b.
 - **`effectiveFrom` in `GET /legal/status` changed meaning (D-160).** For a material change it is now the first paid
   period boundary at or after `max(termsEffectiveFrom, the end of what the company paid for before the notice)`, for
   both intervals (before: monthly companies took `termsEffectiveFrom` itself, annual ones the first boundary at or
-  after it). A minor change still gives `termsEffectiveFrom`. The shape of the answer is unchanged, so no client
-  level bump. A refund recorded by `billing:refund-unused` cuts the covered end.
+  after it). A minor change still gives `termsEffectiveFrom`. This change of meaning alone keeps the shape; the new
+  `cancelsAt` key (last item) does not. A refund recorded by `billing:refund-unused` cuts the covered end.
 - **No new route for refunds.** The refund is a CLI, `billing:refund-unused` (`apps/api/scripts/billing-refund-unused.ts`,
   `pnpm --filter @raseed/api billing:refund-unused`; flags `--company`, `--reason`, `--execute`, `--expect-kes`,
   `--paystack-ref`; D-159). It shows through existing routes: `periodEndsAt` and `cancelsAt` in the billing summary
@@ -96,8 +100,8 @@ Additive only; `CLIENT_LEVEL` stays 2.
 - **Copy only:** `billing.refundRule`, `billing.cancel.warning`, the decline dialog and the Terms-change email state
   the new refund rule (D-159).
 - **`GET /legal/status` gains a required field, `cancelsAt`** (`legalStatusSchema`): an ISO string while a cancel is
-  scheduled and not yet effective, otherwise null. The web parses this answer strictly, so the web and the API deploy
-  together (release the API and the web in the same release).
+  scheduled and not yet effective, otherwise null. The web parses this answer strictly, so this is safe only because
+  M17 and M17b ship in the same release, with the web and the API deployed together (see the condition above).
 
 ### M16 (merged as PR #33, not released)
 
