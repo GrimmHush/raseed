@@ -53,7 +53,7 @@ Paths are under `apps/api/` unless they start with another top folder. The audit
 
 ## SLOs
 - [x] Availability target defined (e.g. 99.5% monthly) **[owner]**
-  - Written as 99.5% per calendar month in `docs/SLO.md`, measured by the Better Stack "API ready" monitor (ruling M16-q, D-139). **[owner]** to confirm the number, then tick.
+  - Written as 99.5% per calendar month in `docs/SLO.md`, measured by the Better Stack "API ready" monitor (ruling M16-q, D-139). M16 left it for the owner to confirm the number; answered below.
   - **Amended (D-146 item 6, D-147), M17:** the owner confirmed 99.5% monthly as an **internal** target (`docs/SLO.md`), not a promise in the Terms; the Terms draft's availability clause states it as a target with no service credits (`docs/legal/drafts/terms.en.md` §3).
 - [x] Latency SLOs from the spec (movement save p95 < 500ms)
   - M16 evidence (D-139): `docs/SLO.md`: `POST /movements` p95 < 500 ms and the item card p95 < 2 s (from `HANDOVER.md` "Performance targets"). It names how each is measured (`scripts/perf/log-latency-report.mjs` over a month of logs) and the M13 lab baseline (p95 62 ms and 1,633 ms).

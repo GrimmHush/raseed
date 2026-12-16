@@ -77,7 +77,7 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
 - Send it encrypted (a password-protected zip with the password sent another way) to the verified address, then
   delete your local copy and record the date sent in the log.
 - A company-wide export (all of a company's data) is a different thing: the one export the platform console serves to
-  a CANCELLED company (D-053).
+  a CANCELLED or READ_ONLY company (D-053, D-149).
 
 ## Correction
 

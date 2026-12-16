@@ -162,7 +162,8 @@ wrote.
 ## D-153 — A new user's language, the de-identified guard, and an email change ending sessions (M17)
 
 **Date:** 2026-12-16
-**Status:** Decided (D-146 item 5; rulings M17-h, M17-i, M17-k). Built in `cf3794f` and `a0330e2`.
+**Status:** Decided (D-146 item 5; rulings M17-h, M17-i, M17-k). Built in `cf3794f` and `a0330e2`. **Amends D-136**
+(the contact correction's effects now include ending the user's sessions).
 
 **Decision.**
 - **Language (M17-h).** `POST /users` without `locale` uses the creating manager's stored `users.locale`; the column
@@ -179,7 +180,7 @@ wrote.
   the saved change still answers 200 (carry E3). The change mails stay without a rate limit, deliberately (carry E1:
   MANAGEMENT only, each change audited).
 
-**Consequences.** Amends D-136's contact correction (its effects now include ending sessions).
+**Consequences.** A manager who needs a de-identified person back adds them as a new user.
 
 ## D-152 — The terms-change flow on the web (M17)
 
@@ -236,7 +237,8 @@ re-acceptance flow yet").
 ## D-150 — No add-on or upgrade quote while a paid early renewal has not started (M17)
 
 **Date:** 2026-12-16
-**Status:** Decided (rulings M17-i, M17-j; Task 5 review ruling). Built in `14d9f27` and `25a7824`.
+**Status:** Decided (ruling M17-j, which also keeps reactivation as built; Task 5 review ruling). Built in `14d9f27`
+and `25a7824`.
 
 **Context.** After an early renewal the subscription row already names the coming period, and the running period's
 plan is not stored, so a quote in the old period was prorated against the new plan and the wrong remaining time
@@ -260,7 +262,7 @@ plan is not stored, so a quote in the old period was prorated against the new pl
 
 **Date:** 2026-12-16
 **Status:** Decided (D-146 item 3; ruling M17-f). Built in `5a281be`. **Amends D-051** (the export request "CANCELLED
-only").
+only") **and D-053** (the platform export and its reset, "refuse unless CANCELLED").
 
 **Decision.**
 - `exportAllowed(status)` (`apps/api/src/billing/export-eligibility.ts`): READ_ONLY or CANCELLED, shared by
