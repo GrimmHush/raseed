@@ -482,8 +482,17 @@ export class PlatformService {
         if (!exportAllowed(sub.status)) throw unavailable(sub.status, 'NOT_CANCELLED');
         if (sub.exportUsed) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
         if (!sub.exportRequestedAt) throw DomainException.conflict(ERROR_CODES.EXPORT_NOT_REQUESTED);
-        const { count } = await db.subscription.updateMany({ where: { id: sub.id, exportUsed: false }, data: { exportUsed: true } });
-        if (count !== 1) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
+        // Final review M4: still requested too. A renewal committed since the read nulls exportRequestedAt (and the
+        // company is ACTIVE again), so it must not be left with exportUsed set.
+        const { count } = await db.subscription.updateMany({
+          where: { id: sub.id, exportUsed: false, exportRequestedAt: { not: null } },
+          data: { exportUsed: true },
+        });
+        if (count !== 1) {
+          // Lost the compare-and-set: a concurrent export spent it (ALREADY_USED), or a renewal withdrew the request.
+          const now = await db.subscription.findUnique({ where: { id: sub.id }, select: { exportUsed: true } });
+          throw DomainException.conflict(now?.exportUsed ? ERROR_CODES.EXPORT_ALREADY_USED : ERROR_CODES.EXPORT_NOT_REQUESTED);
+        }
         await this.audit.record({
           action: 'EXPORT_FULFILLED',
           entity: 'Subscription',
