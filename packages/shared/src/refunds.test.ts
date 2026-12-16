@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addCalendarMonths, REFUND_REASONS, refundForPeriod, unusedWholeMonths } from './refunds';
+import { addCalendarMonths, REFUND_END_ACCESS, REFUND_REASONS, refundForPeriod, unusedWholeMonths } from './refunds';
 import { addInterval } from './subscription';
 
 const d = (iso: string) => new Date(iso);
@@ -78,8 +78,9 @@ describe('one month arithmetic (M17b fix round 1, M6)', () => {
   });
 });
 
-describe('REFUND_REASONS (R4, fix round 1 M5)', () => {
-  it('records the two R4 reasons and the two dispute reasons', () => {
-    expect([...REFUND_REASONS]).toEqual(['TERMS_OBJECTION', 'FORGOT_TO_CANCEL', 'WRONG_PLAN', 'NOT_AS_PROMISED']);
+describe('REFUND_REASONS and REFUND_END_ACCESS (R4, M17c C8)', () => {
+  it('match the payment_refunds CHECKs: TERMS_CHANGE (T8) and the three disputes; NOW, PERIOD_END, NONE', () => {
+    expect([...REFUND_REASONS]).toEqual(['TERMS_CHANGE', 'FORGOT_TO_CANCEL', 'WRONG_PLAN', 'NOT_AS_PROMISED']);
+    expect([...REFUND_END_ACCESS]).toEqual(['NOW', 'PERIOD_END', 'NONE']);
   });
 });

@@ -10,7 +10,7 @@
 #   node dist/scripts/reset-platform-mfa.js --email ...  a platform admin's lost authenticator (docs/runbooks/platform-mfa.md)
 #   node dist/scripts/reset-tenant-mfa.js --company ... --email|--phone ...  a tenant user's lost authenticator (same runbook, M14)
 #   node dist/scripts/tenant-correct-email.js --company ... --user ... --email|--phone ... [--execute]  a sole manager's sign-in contact (docs/runbooks/privacy-requests.md)
-#   node dist/scripts/billing-refund-unused.js --company ... --reason <reason> [--execute --expect-kes <n> [--paystack-ref <ref>]]  record a refund of unused months or prepaid periods (docs/runbooks/refunds.md)
+#   node dist/scripts/billing-refund.js --company ... [--payment <id>] --reason <reason> [--amount-kes <n> --note <why>] [--override-note <why>] --end-access now|period-end|none [--execute --expect-kes <n> [--paystack-ref <ref>]]  record one refund of one payment (docs/runbooks/refunds.md)
 #   node dist/scripts/platform-admin.js list|deactivate|reactivate [--email ...]  platform admin maintenance (same runbook)
 #   node dist/scripts/tenant-delete.js --help      tenant deletion under the retention rules (docs/runbooks/tenant-deletion.md)
 #   node dist/scripts/privacy-user-export.js <email|userId> > export.json   one person's data (docs/runbooks/privacy-requests.md)
@@ -60,7 +60,7 @@ RUN rm -rf dist && cp -r /repo/apps/api/dist dist \
  && test -f dist/scripts/reset-platform-mfa.js \
  && test -f dist/scripts/reset-tenant-mfa.js \
  && test -f dist/scripts/tenant-correct-email.js \
- && test -f dist/scripts/billing-refund-unused.js \
+ && test -f dist/scripts/billing-refund.js \
  && test -f dist/scripts/platform-admin.js \
  && test -f dist/scripts/tenant-delete.js \
  && test -f dist/scripts/privacy-user-export.js \

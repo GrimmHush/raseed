@@ -2,8 +2,7 @@ import { z } from 'zod';
 import { bannerWindow } from './terms';
 
 /**
- * M16 (O2, Ruling M16-g) and M17c (C3): the published Terms version in the shape signup and `billing:refund-unused`
- * read. `LegalVersionsProvider` (apps/api) adapts the latest `terms_versions` row to it:
+ * M16 (O2, Ruling M16-g) and M17c (C3): the published Terms version in the shape signup reads. `LegalVersionsProvider` (apps/api) adapts the latest `terms_versions` row to it:
  * - `terms` and `privacy` are the row's `version` (one version covers both documents);
  * - `termsNoticeFrom` is its `publishedAt`, `termsEffectiveFrom` its `effectiveAt` (ISO instants);
  * - `material` is `isMaterial`.
