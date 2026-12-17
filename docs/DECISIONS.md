@@ -72,14 +72,21 @@ rehearsal runbook replace it. History was rewritten on 2026-12-17, so `master` a
 
 **Decision.**
 - **No `paths-ignore`.** A `changes` job diffs the PR's merge commit against its base SHA (two trees, depth 1,
-  `--no-renames`) and sets `code` (anything outside `docs/**`, `**/*.md`, `out/**`) and `migrations`
-  (`apps/api/prisma/**`, the upgrade fixture, `scripts/ci/**`, `scripts/lib/pg-compare.sh`, `ci.yml`).
+  `--no-renames`) and sets `code` and `migrations` (`scripts/ci/changes.mjs`).
+  - `code` is anything but docs-only paths. Docs-only is `docs/**`, `out/**`, and `*.md` outside `apps/`, `packages/`
+    and `e2e/`. The `docs/` files a test reads (`TEST_READ_DOCS`) count as code, and a guard test in
+    `scripts/ci/ci-scripts.test.mjs` scans the test sources for doc reads and file snapshots, so a new one fails
+    until it is listed.
+  - `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`,
+    `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` and `ci.yml`.
   `workflow_dispatch` sets both. `check`, `e2e`, `browser`, `build` and `images` run on `code`; `upgrade` on
   `migrations`. A docs-only PR costs two short jobs.
 - **`gate`** (`if: always()`, needs every job) passes only if `changes` succeeded with both outputs exactly
   `true`/`false`, and each job succeeded or was skipped with its flag false (`scripts/ci/gate.mjs`). A failed,
-  cancelled or wrongly skipped job fails it. It is the one check to require on `master`; turning branch protection on
-  is an owner item tied to the GitHub plan, not done here.
+  cancelled or wrongly skipped job fails it, and so does any job in `needs` the gate does not know. A test checks
+  that `ci.yml`'s jobs, `gate.needs` and the gate's lists are the same set. `master` should require two checks:
+  `gate` and `gitleaks` (`secrets.yml`). Turning branch protection on is an owner item tied to the GitHub plan, not
+  done here.
 - **`upgrade`** (`scripts/ci/upgrade-from-release.sh`) reads `release`'s `apps/api/prisma` tree only
   (`git fetch --depth=1` and `git archive`; no merge-base) and never runs release's code:
   1. every release migration file is byte-identical at HEAD (git blob ids);

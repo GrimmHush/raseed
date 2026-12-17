@@ -254,13 +254,13 @@ one update per batch. Each update brings one set of migrations and one "new vers
 
   | Job | Runs when | What it proves |
   |---|---|---|
-  | `changes` | always | Classifies the changed paths (`scripts/ci/changes.mjs`): `code` is anything outside `docs/**`, `**/*.md` and `out/**`; `migrations` is `apps/api/prisma/**`, the upgrade fixture, `scripts/ci/**`, `scripts/lib/pg-compare.sh` or `ci.yml` |
+  | `changes` | always | Classifies the changed paths (`scripts/ci/changes.mjs`): `code` is anything but `docs/**`, `out/**` and `*.md` outside `apps/`, `packages/` and `e2e/`; the docs a test reads (`TEST_READ_DOCS`) count as code. `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`, `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` or `ci.yml` |
   | `check`, `e2e`, `browser`, `build`, `images` | `code` | Lint, types, unit tests, the API and browser suites, the build and the images |
   | `upgrade` | `migrations` | Release's migrations, the fixture data, then this branch's migrations, give the same schema as a fresh deploy; the drift is D-144's eight `plans` columns only |
   | `gate` | always | Fails unless each job above passed, or was skipped because its flag was false (`scripts/ci/gate.mjs`) |
 
-  - **`gate` is the one check to look at, and the one to require** on `master` once branch protection is on (an
-    owner item, tied to the GitHub plan). A docs-only pull request shows `changes` and `gate` green and the rest
+  - **`gate` is the one `ci.yml` check to look at.** Once branch protection is on (an owner item, tied to the GitHub
+    plan), `master` requires two checks: `gate` and `gitleaks` (from `secrets.yml`). A docs-only pull request shows `changes` and `gate` green and the rest
     skipped; that is a pass. A skipped job with its flag true is a failure, and `gate` says which.
   - **`upgrade` failed?** Its log names the step.
     - Step 2: a release migration was edited. Never edit a shipped migration: restore it and fix forward (D-141).
