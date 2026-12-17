@@ -60,7 +60,7 @@ const HEADER_ALIASES: Record<string, 'no' | 'date' | 'item' | 'qty' | 'unit' | '
 
 const DATE_TYPES = { d: 'Date cell', s: 'text', n: 'number', f: 'formula' } as const;
 const collapse = (s: string) => s.trim().replace(/\s+/g, ' ');
-/** A site's name: upper case, without spaces, so `MOON VALLEY` and `MOONVALLEY` are one site. */
+/** A site's name: upper case, without spaces, so `ELM GROVE` and `ELMGROVE` are one site. */
 export const siteName = (s: string) => s.toUpperCase().replace(/\s+/g, '');
 
 /** `FROM X TO Y` (any spacing) into its two sites, or null. */

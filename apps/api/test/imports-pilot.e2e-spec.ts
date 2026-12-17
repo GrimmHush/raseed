@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
@@ -6,11 +8,15 @@ import { dayInZone, parseImportDate, type ImportCell, type ImportIssue, type Imp
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
 import { cellsOf, readDirectory, readLog, templateWorkbook, type LogRows } from '../scripts/pilot/convert';
+import { writePilotFixture } from './fixtures/pilot-synthetic/generate';
 
 /**
- * Pilot smoke (HANDOVER section 14, A6): the client's real workbooks, converted to the templates
- * cell for cell by `scripts/pilot/convert.ts`, go through upload, the issue report, a fix pass
- * and commit. Every expected count is measured from the source in this file, never hard-coded.
+ * Pilot smoke (HANDOVER section 14, A6): the pilot workbooks, converted to the templates cell for
+ * cell by `scripts/pilot/convert.ts`, go through upload, the issue report, a fix pass and commit.
+ * Since M18 (D-171) the workbooks are the synthetic fixture (test/fixtures/pilot-synthetic), shaped
+ * like the customer's and written to a temporary folder; the originals are not in the repository.
+ * Every expected count is measured from the source in this file, never hard-coded; the fixture is
+ * checked to reach each issue the counts cover, so no count passes as 0 === 0.
  * A fix pass touches only what the job's issues (the issue report's content) name.
  *
  * The steps share one company: the directory is committed first, so the two logs meet a real
@@ -18,13 +24,11 @@ import { cellsOf, readDirectory, readLog, templateWorkbook, type LogRows } from 
  * consolidated log, where D-042's negative ledgers are.
  */
 
-/** The client's workbooks (HANDOVER section 14). */
-const PILOT_DIR = path.resolve(__dirname, '../../../docs/source');
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 /**
- * Ruling T8-c: the clock is pinned to the day the counts in docs/M4B-CLOSEOUT.md were measured, so the
- * outcome does not move when real time passes a date in the logs (41 SYMPHONY Date cells hold
- * 2026-12-08). Only `Date` is faked, and it starts at this instant then advances with real time
+ * Ruling T8-c: the clock is pinned to the instant the pilot counts are measured at, so the outcome does
+ * not move when real time passes a date in the logs (the fixture's SYMPHONY log holds Date cells on
+ * 2026-12-08 and 2026-12-11, after this instant). Only `Date` is faked, and it starts at this instant then advances with real time
  * (`advanceTimers: true`), so engine and job timestamps keep their order; timers, ticks and the
  * database's own clock run for real. The app runs in this process, so the pipelines' company "today"
  * reads this clock too.
@@ -100,6 +104,8 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
   let a: Tenant;
   let sm: string;
   let today: string;
+  /** The synthetic pilot workbooks, written once for the file. */
+  let pilotDir: string;
   const catalog = new Set<string>();
   /** The measured counts, printed once at the end for the close-out. */
   const pilotLog: Record<string, unknown> = {};
@@ -130,10 +136,13 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
     const { timezone } = await ctx.owner.company.findUniqueOrThrow({ where: { id: a.companyId }, select: { timezone: true } });
     today = dayInZone(new Date(), timezone);
     expect(today).toBe(dayInZone(PINNED_NOW, timezone));
+    pilotDir = await mkdtemp(path.join(os.tmpdir(), 'raseed-imports-pilot-'));
+    await writePilotFixture(pilotDir);
   }, 60_000);
   afterAll(async () => {
     // eslint-disable-next-line no-console
     console.log(`PILOT COUNTS ${JSON.stringify(pilotLog, null, 1)}`);
+    await rm(pilotDir, { recursive: true, force: true });
     await ctx.close();
     jest.useRealTimers();
   });
@@ -159,7 +168,7 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
   const errorRows = (issues: ImportIssue[]) => new Set(errors(issues).map((i) => i.row));
 
   it('ITEMS: the directory reports its blank names, then a fix pass of what the report names commits', async () => {
-    const dir = await readDirectory(PILOT_DIR);
+    const dir = await readDirectory(pilotDir);
     const blankName = dir.rows.filter((r) => isBlank(r['nameEn'])).length;
     const blankUnit = dir.rows.filter((r) => isBlank(r['unit'])).length;
 
@@ -183,6 +192,10 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
       else throw new Error(`no fix for ${key} "${i.value}" on row ${i.row}`);
       handled[key] = (handled[key] ?? 0) + 1;
     }
+    // The fixture reaches each fix: blank names and units, and a '-' in each optional number column.
+    expect(Object.keys(handled).sort()).toEqual([
+      'INVALID_NUMBER m2PerBox', 'INVALID_NUMBER minQty', 'INVALID_NUMBER pcsPerBox', 'REQUIRED nameEn', 'REQUIRED unit',
+    ]);
     const second = await upload('ITEMS', await templateWorkbook('ITEMS', cellsOf(fixed))).expect(201);
     expect(errors(second.body.issues)).toEqual([]);
     expect(second.body.status).toBe('VALIDATED');
@@ -203,7 +216,7 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
     };
   }, 300_000);
 
-  async function importLog(name: string, log: LogRows): Promise<{ negatives: number }> {
+  async function importLog(name: string, log: LogRows): Promise<{ negatives: number; expected: ReturnType<typeof expectedLogIssues> }> {
     const project = await ctx.owner.project.create({ data: { companyId: a.companyId, name } });
     const expected = expectedLogIssues(log, catalog, today);
 
@@ -256,16 +269,23 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
       negativeOnExistingRows: negatives.filter((i) => i.row === 0).length,
       committed: done.body.summary,
     };
-    return { negatives: negatives.length };
+    return { negatives: negatives.length, expected };
   }
 
   it('MOVEMENTS, OSTREA: the site log reports its dates and codes, then the rows without errors commit', async () => {
     // A6: the site log holds no negative ledger.
-    expect(await importLog('OSTREA', await readLog(PILOT_DIR, 'OSTREA_SITE', null))).toEqual({ negatives: 0 });
+    const { negatives, expected } = await importLog('OSTREA', await readLog(pilotDir, 'OSTREA_SITE', null));
+    expect(negatives).toBe(0);
+    // The fixture reaches what the site log's checks cover: an unreadable date, and values its rows' type does not store.
+    expect(expected.AMBIGUOUS_DATE).toBeGreaterThan(0);
+    expect(Object.keys(expected.notForType).sort()).toEqual(['ISSUE docNo', 'RECEIPT block', 'RECEIPT element', 'RECEIPT floor']);
   }, 300_000);
 
   it('MOVEMENTS, SYMPHONY: the consolidated log commits its negative history with the acknowledgement (D-042)', async () => {
-    const { negatives } = await importLog('SYMPHONY', await readLog(PILOT_DIR, 'CONSOLIDATED', 'SYMPHONY'));
+    const { negatives, expected } = await importLog('SYMPHONY', await readLog(pilotDir, 'CONSOLIDATED', 'SYMPHONY'));
     expect(negatives).toBeGreaterThan(0);
+    // The fixture reaches every date and code check the counts above compare.
+    const reached = (['UNKNOWN_ITEM', 'INVALID_DATE', 'AMBIGUOUS_DATE', 'DATE_REQUIRED', 'DATE_IN_FUTURE', 'DATE_MAY_BE_SWAPPED'] as const).filter((k) => expected[k] > 0);
+    expect(reached).toEqual(['UNKNOWN_ITEM', 'INVALID_DATE', 'AMBIGUOUS_DATE', 'DATE_REQUIRED', 'DATE_IN_FUTURE', 'DATE_MAY_BE_SWAPPED']);
   }, 300_000);
 });
