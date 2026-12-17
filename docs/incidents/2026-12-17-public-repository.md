@@ -11,6 +11,10 @@
 
 - 2026-12-17, the same session, on the owner's word: `gh repo edit GrimmHush/raseed --visibility private`. Confirmed
   with `private: true` from `gh api`, and an anonymous request to the repository page returns 404.
+- 2026-12-17, later the same day: GitHub Actions refused to start any job on the private repository ("recent account
+  payments have failed or your spending limit needs to be increased"). The owner was told that a public repository
+  exposes the history (and old pull-request pages) again until the rewrite and GitHub's purge, and chose to make it
+  public again while the work continues; the owner makes it private again when the work is done.
 - Follow-up (owner ruling, same day): `docs/source/` stops being tracked, and git history is rewritten to remove every
   version of it (M18).
 

@@ -288,7 +288,8 @@ against the Kenyan clauses; date checked.
   terms and the date).
 - **The recipient country's law and government access.** United States, as for Railway *(general knowledge, not
   checked)*. **[counsel]**.
-- **Extra measures in place.** The repository is private since 2026-12-17; access is limited to its collaborators;
+- **Extra measures in place.** The repository was private for part of 2026-12-17 and is public again by the owner's
+  choice while CI needs it (D-163); the owner makes it private again when the work is done;
   `docs/source/` is no longer tracked (D-163). The history is to be rewritten after the M18 merge to remove it from
   every commit; until then it is not a measure in place.
 - **Residual risk.** Low in volume (first names in one column), but it is customer personal data at a US provider with
@@ -301,7 +302,7 @@ against the Kenyan clauses; date checked.
   recorded here, in `subprocessors.md` and in `data-inventory.md`. **[owner]**: record GitHub's data protection terms
   with the date. **[counsel]**: whether the pilot customer must be told (the owner's breach assessment: not
   notifiable).
-- **Date checked.** Repository facts 2026-12-17 (D-163; visibility confirmed private with `gh api`).
+- **Date checked.** Repository facts 2026-12-17 (D-163; visibility checked with `gh api`: private, then public again the same day by the owner's choice).
 
 ---
 
