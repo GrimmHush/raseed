@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
+import * as offlineStore from '../offline/OfflineProvider';
 import { apiFetch, resetRecentRequestIdsForTests } from '../api/client';
 import { SupportDialog } from './SupportDialog';
 
@@ -116,6 +117,20 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     expect(block).toContain(`company: ${COMPANY_ID}`);
     expect(block).toContain('role: STORES_MANAGER');
     for (const value of [TOKEN, 'Decoy Person', 'Decoy Builders']) expect(block).not.toContain(value);
+  });
+
+  it('signed in with the offline store running: its online state, queued count and last sync failure reach the block', () => {
+    signIn(true);
+    setOnline(true);
+    vi.spyOn(offlineStore, 'useOffline').mockReturnValue({
+      online: false, pending: 4, lastError: { code: 'SYNC_TIMEOUT', status: 0 },
+    } as unknown as offlineStore.OfflineValue);
+    const dialog = renderDialog();
+    fireEvent.click(dialog.getByRole('button', { name: 'Report a problem' }));
+    const block = screen.getByTestId('support-diagnostic').textContent ?? '';
+    expect(block).toContain('online: no');
+    expect(block).toContain('pending: 4');
+    expect(block).toContain('last sync error: SYNC_TIMEOUT');
   });
 
   it('without a clipboard the block stays on screen to copy by hand', async () => {
