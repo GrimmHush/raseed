@@ -33,7 +33,10 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
  *   - `audit_logs` where the user acted or the row is about the user (entity 'User', entityId = the user), with ip and
  *     deviceId, except on a row another user made (a manager's change to this user: the ip and device are the manager's).
  *     `before` and `after` are included only on the rows ABOUT the user: on a row where the user acted on something
- *     else they describe that thing, which can be another person (USER_CREATED carries the new user's name);
+ *     else they describe that thing, which can be another person (USER_CREATED carries the new user's name). One
+ *     exception (M18, D-168): on a SUBSCRIPTION_CANCELLED row the user made, `cancellation: { reason, note }`, those two
+ *     keys picked from `after` by name, never the rest of it: the note is free text the user wrote, kept for good in
+ *     the append-only trail (owner answer Q1 = A), so it is the one copy that can never be erased and must be exported;
  *   - M17c: `terms_acceptances` (version, method, time and the IP kept as the legal proof, C5), `terms_banner_states`
  *     (first and last impression, count, dismissal) and `terms_email_sends` (version, locale, send and delivery
  *     status; never the provider message id) of the user;
@@ -43,6 +46,13 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
  *   - a platform admin with that email or id: the `platform_admins` row without hash, secret or session version, and
  *     the platform audit rows they made (PlatformDirectoryService.findAdmin, listAdmins, listPlatformAudit).
  */
+
+/** M18 (D-168): `reason` and `note` from a SUBSCRIPTION_CANCELLED row's `after`, each a string or null; nothing else. */
+function cancellationOf(after: unknown): { reason: string | null; note: string | null } {
+  const body = after !== null && typeof after === 'object' && !Array.isArray(after) ? (after as Record<string, unknown>) : {};
+  const text = (v: unknown) => (typeof v === 'string' ? v : null);
+  return { reason: text(body.reason), note: text(body.note) };
+}
 
 export const USAGE = [
   'usage: privacy:user-export <email|userId>   one person\'s data as JSON on stdout; redirect it to a file you send them',
@@ -138,7 +148,15 @@ async function tenantUserData(db: TenantDb, userId: string) {
     // Another user's action on this user (a manager's USER_UPDATED): the ip and device are that user's, not this one's.
     // A row with no actor (a failed sign-in on this account, a system action) keeps them.
     const byOther = row.actorId !== null && row.actorId !== userId;
-    return { ...row, actedByUser: row.actorId === userId, ...(byOther ? {} : { ip, deviceId }), ...(aboutUser ? { before, after } : {}) };
+    // M18 (D-168): the user's own cancellation reason and note, by name; never the rest of `after`.
+    const cancellation = row.actorId === userId && row.action === 'SUBSCRIPTION_CANCELLED' ? cancellationOf(after) : null;
+    return {
+      ...row,
+      actedByUser: row.actorId === userId,
+      ...(byOther ? {} : { ip, deviceId }),
+      ...(aboutUser ? { before, after } : {}),
+      ...(cancellation ? { cancellation } : {}),
+    };
   });
 
   const syncCommands = await db.syncCommand.findMany({

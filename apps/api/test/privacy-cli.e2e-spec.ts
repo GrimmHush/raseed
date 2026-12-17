@@ -192,6 +192,30 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect({ status: bad.status, stdout: bad.stdout }).toEqual({ status: 1, stdout: '' });
       expect(bad.stderr).toContain('invalid input');
     }, 120_000);
+    it('M18 (D-168): the export carries the reason and note of the cancels the user made, picked by name; not a colleague\'s note, not a note key on another action', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'px-cn');
+      const target = a.ids.user!;
+      const row = (actorId: string, action: string, after: Record<string, unknown>) =>
+        ctx.owner.auditLog.create({ data: { companyId: a.companyId, actorId, action, entity: 'Subscription', entityId: 'sub', after: after as object } });
+      const withNote = await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'ACTIVE', cancelsAt: '2027-04-01T00:00:00.000Z', reason: 'TOO_EXPENSIVE', note: 'Mine: too dear for us.' });
+      const noNote = await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', cancelledAt: '2027-03-01T00:00:00.000Z' });
+      // Decoys: a colleague's note (not the user's row at all), and a `note` key on another action of the user.
+      await row(a.ids.founder!, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', reason: 'OTHER', note: 'Colleague note.' });
+      const undone = await row(target, 'SUBSCRIPTION_CANCEL_UNDONE', { cancelsAt: null, note: 'Not a cancel note.' });
+
+      const run = runCli('privacy-user-export', [target]);
+      expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+      const rows = (JSON.parse(run.stdout) as ExportOut).tenantUser.auditLogs;
+      const exported = (id: string) => rows.find((r) => r.id === id);
+      expect(exported(withNote.id)!.cancellation).toEqual({ reason: 'TOO_EXPENSIVE', note: 'Mine: too dear for us.' });
+      expect(exported(noNote.id)!.cancellation).toEqual({ reason: null, note: null });
+      // By name only: no other key of `after` (the dates, the status) and no `after` itself.
+      for (const r of [exported(withNote.id)!, exported(noNote.id)!]) expect(r).not.toHaveProperty('after');
+      expect(run.stdout).not.toContain('2027-04-01T00:00:00.000Z');
+      expect(exported(undone.id)).not.toHaveProperty('cancellation');
+      for (const decoy of ['Colleague note.', 'Not a cancel note.']) expect({ decoy, found: run.stdout.includes(decoy) }).toEqual({ decoy, found: false });
+    }, 240_000);
+
     it('M17c: the export carries the user\'s terms acceptances (with the IP kept as proof), banner state and sends, and nothing of a colleague', async () => {
       const a = await buildTenantFixture(ctx.app, ctx, 'pt-a');
       const target = a.ids.storesManagerUser!;
