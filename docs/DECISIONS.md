@@ -36,8 +36,9 @@ re-run `POST /billing/cancel` after a deadlock, so the email cannot be sent from
   deadlock sends once, and a refused or rolled-back cancel sends nothing. In the transaction,
   `BillingNoticesService.prepareCancellation` reads the recipients (`managerRecipients`: active MANAGEMENT users with an
   email, each in their own `users.locale`; now also the query `prepare` uses) and the company's zone; the effect only
-  calls the provider. One plain attempt per manager, not retried: a failure is logged and reported (Sentry, class only),
-  as the email-change mails are. The provider's idempotency key is per cancel and manager. The response waits for the send.
+  calls the provider. One plain attempt per manager, all in parallel, not retried: a failure is logged and reported
+  (Sentry, class only), as the email-change mails are. The provider's idempotency key is per cancel and manager. The
+  response waits for the send, so at most one provider timeout (10 s for Resend), well inside the web's 60 s.
 - **Copy** (`cancellationEmail`, en and ar): a scheduled cancel names the company-zone end date and says to choose "Undo
   cancellation" in Billing before it; an immediate one says the account is read-only today and how to subscribe again.
   Both say the data is kept, and point to Help & support in the app (no address in the email; M18-e is web-only).

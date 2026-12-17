@@ -455,7 +455,8 @@ export class BillingNoticesService {
    * new one and only the committed attempt's is run. `endsAt` is the scheduled end (`cancelsAt`), or null for a cancel
    * that took effect at once.
    *
-   * The send never throws. One plain attempt per manager, in their own locale; a failed one is logged and reported by
+   * The send never throws. One plain attempt per manager, in their own locale, all at once (the route's answer waits at
+   * most one provider timeout); a failed one is logged and reported by
    * its error class only (as `failed`), not retried, as the email-change mails are (`UsersService.update`): the in-app
    * banner still shows the end. The provider's idempotency key is the cancel's own (subscription, `cancelledAt`,
    * manager), so the same cancel's email to one manager is one message. No provider configured: nothing is sent.
@@ -472,17 +473,21 @@ export class BillingNoticesService {
     const endsOn = cancel.endsAt ? dayInZone(cancel.endsAt, company?.timezone ?? DEFAULT_TIMEZONE) : null;
     return async () => {
       if (recipients.length === 0) this.logger.warn(`cancellation email company=${companyId}: no active manager with an email`);
-      let reached = 0;
-      for (const r of recipients) {
-        try {
-          const content = cancellationEmail(r.locale, { endsOn });
-          const idempotencyKey = `cancellation:${cancel.subscriptionId}:${cancel.cancelledAt.toISOString()}:${r.id}`;
-          await provider.send({ to: r.email, ...content, idempotencyKey });
-          reached += 1;
-        } catch (err) {
-          this.failed(companyId, `CANCELLATION user=${r.id}`, err, requestId, err instanceof Error ? err.name : 'error');
-        }
-      }
+      // In parallel, so the response waits at most one provider timeout (ResendEmailProvider: 10 s), whatever the count.
+      const sent = await Promise.all(
+        recipients.map(async (r) => {
+          try {
+            const content = cancellationEmail(r.locale, { endsOn });
+            const idempotencyKey = `cancellation:${cancel.subscriptionId}:${cancel.cancelledAt.toISOString()}:${r.id}`;
+            await provider.send({ to: r.email, ...content, idempotencyKey });
+            return true;
+          } catch (err) {
+            this.failed(companyId, `CANCELLATION user=${r.id}`, err, requestId, err instanceof Error ? err.name : 'error');
+            return false;
+          }
+        }),
+      );
+      const reached = sent.filter(Boolean).length;
       this.logger.log(`cancellation email company=${companyId} recipients=${reached} of=${recipients.length}`);
     };
   }

@@ -927,12 +927,17 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
         expect(cancellationMails().find((m) => m.to === 'ar.manager@billing.test')!.html).toContain('lang="ar" dir="rtl"');
       });
 
-      it('an immediate cancel stores only the reason given and emails "today"; a second cancel, refused ALREADY_CANCELLED, sends nothing', async () => {
+      it('an immediate cancel stores the reason and note and emails "today"; a second cancel, refused ALREADY_CANCELLED, sends nothing', async () => {
         // TRIALING (the fixture's signup): no paid time left, so CANCELLED at once.
         await addManagers();
         fake().sent.length = 0;
-        await auth(http().post('/billing/cancel')).send({ confirm: true, reason: 'PROJECT_FINISHED' }).expect(200);
-        expect((await audits('SUBSCRIPTION_CANCELLED'))[0]!.after).toEqual({ status: 'CANCELLED', cancelledAt: T0.toISOString(), reason: 'PROJECT_FINISHED' });
+        await auth(http().post('/billing/cancel')).send({ confirm: true, reason: 'PROJECT_FINISHED', note: 'Site handed over.' }).expect(200);
+        expect((await audits('SUBSCRIPTION_CANCELLED'))[0]!.after).toEqual({
+          status: 'CANCELLED',
+          cancelledAt: T0.toISOString(),
+          reason: 'PROJECT_FINISHED',
+          note: 'Site handed over.',
+        });
         expect(cancellationMails().map((m) => m.subject).sort()).toEqual(
           [cancellationEmail('ar', { endsOn: null }).subject, cancellationEmail('en', { endsOn: null }).subject].sort(),
         );
