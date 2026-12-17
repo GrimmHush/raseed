@@ -14,6 +14,7 @@ import {
   Role,
   upgradeSchema,
   type BillingQuoteQuery,
+  type CancelInput,
   type CheckoutInput,
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
@@ -31,7 +32,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
 import { PrismaService } from '../prisma/prisma.service';
 import { callerLocale } from '../reports/caller-locale';
-import type { DeferredFile } from '../reports/pdf/after-commit';
+import { AfterCommitEffect, type DeferredFile } from '../reports/pdf/after-commit';
 import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
@@ -186,11 +187,17 @@ export class BillingController {
     return this.billing.changePlan(body);
   }
 
+  /**
+   * M18 (O7, M18-a, M18-g, D-168): the body may carry a reason code and a short note. The answer is the summary; the
+   * cancellation email goes to each manager once the transaction has committed (`AfterCommitEffect`), so a refused or
+   * rolled-back cancel sends nothing, and the response waits for the send.
+   */
   @Post('cancel')
   @HttpCode(200)
   @AllowWhenReadOnly()
-  cancel(@Body(new ZodValidationPipe(cancelSchema)) _body: unknown) {
-    return this.billing.cancel();
+  async cancel(@Body(new ZodValidationPipe(cancelSchema)) body: CancelInput) {
+    const { summary, notify } = await this.billing.cancel({ reason: body.reason, note: body.note });
+    return new AfterCommitEffect(summary, notify);
   }
 
   /**

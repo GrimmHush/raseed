@@ -17,6 +17,7 @@ import {
   subscriptionWritable,
   type BillingIntervalValue,
   type BillingQuoteQuery,
+  type CancelInput,
   type CheckoutInput,
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
@@ -505,12 +506,21 @@ export class BillingService {
    * access until then, and from `cancelsAt` `SubscriptionService.current()` resolves and writes CANCELLED. TRIALING,
    * GRACE and READ_ONLY (no paid time left): CANCELLED now, as before. Already CANCELLED or already scheduled:
    * `ALREADY_CANCELLED`. Data is kept and read-only once CANCELLED; a later checkout restores ACTIVE.
+   *
+   * M18 (owner answers O7 and Q1 = A, ruling M18-a, D-168): the body's optional `reason` code and `note` go in the
+   * SUBSCRIPTION_CANCELLED row's `after`, each only when given (an older client's row is unchanged). The audit trail is
+   * append-only, so the note is kept for good; privacy:anonymise-user counts it, never changes it.
+   *
+   * M18 (ruling M18-g): answers the summary and `notify`, the cancellation email to each manager, which the route runs
+   * once after the commit (`AfterCommitEffect`). Nothing here sends: the recipients are read in this transaction and
+   * `notify` only calls the provider. A refused cancel throws first, so it sends nothing.
    */
-  async cancel() {
+  async cancel(input: Pick<CancelInput, 'reason' | 'note'> = {}): Promise<{ summary: Awaited<ReturnType<BillingService['summary']>>; notify: () => Promise<void> }> {
     const sub = await this.locked();
     const now = this.clock.now();
     const plan = planCancel(sub, now);
     if (plan.kind === 'refuse') throw unavailable(sub.status, plan.reason);
+    const why = { ...(input.reason !== undefined ? { reason: input.reason } : {}), ...(input.note !== undefined ? { note: input.note } : {}) };
     if (plan.kind === 'schedule') {
       await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: plan.cancelsAt, cancelledAt: now } });
       await this.audit.record({
@@ -518,7 +528,7 @@ export class BillingService {
         entity: 'Subscription',
         entityId: sub.id,
         before: { status: sub.status },
-        after: { status: sub.status, cancelledAt: now.toISOString(), cancelsAt: plan.cancelsAt.toISOString() },
+        after: { status: sub.status, cancelledAt: now.toISOString(), cancelsAt: plan.cancelsAt.toISOString(), ...why },
       });
     } else {
       await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: now } });
@@ -527,11 +537,16 @@ export class BillingService {
         entity: 'Subscription',
         entityId: sub.id,
         before: { status: sub.status },
-        after: { status: 'CANCELLED', cancelledAt: now.toISOString() },
+        after: { status: 'CANCELLED', cancelledAt: now.toISOString(), ...why },
       });
     }
     await this.voidOpenInvoices({ kinds: Object.values(InvoiceKind), reason: 'CANCELLED' });
-    return this.summary();
+    const notify = await this.notices.prepareCancellation(this.prisma.db, {
+      subscriptionId: sub.id,
+      cancelledAt: now,
+      endsAt: plan.kind === 'schedule' ? plan.cancelsAt : null,
+    });
+    return { summary: await this.summary(), notify };
   }
 
   /**

@@ -399,6 +399,53 @@ export function readOnlyEmail(locale: string): EmailContent {
   };
 }
 
+/**
+ * M18 (audit-21 item 21, ruling M18-g, D-168): sent to each manager when the company cancels. `endsOn` is the
+ * company-zone day a scheduled cancel takes effect, or null when it took effect at once (TRIALING, GRACE, READ_ONLY).
+ * No support address: the app's Help & support carries it (M18-e is web-only).
+ */
+export function cancellationEmail(locale: string, facts: { endsOn: string | null }): EmailContent {
+  const { endsOn } = facts;
+  if (langOf(locale) === 'en') {
+    const support = 'Questions? Open Help & support in the app.';
+    if (endsOn !== null) {
+      return enBody('Your Raseed subscription is set to end', [
+        `Your company's Raseed subscription has been cancelled. It stays fully usable until ${endsOn}; on that day the account becomes read-only.`,
+        'Your data is kept and never deleted. Once the subscription ends, everyone can still sign in, view and print, but nothing can be added or changed.',
+        `Changed your mind? Before ${endsOn}, sign in, open Billing and choose Undo cancellation. After that, you can subscribe again from Billing at any time.`,
+        support,
+      ]);
+    }
+    return enBody('Your Raseed subscription has been cancelled', [
+      "Your company's Raseed subscription was cancelled today, and the account is now read-only.",
+      'Your data is kept and never deleted. Everyone can still sign in, view and print, but nothing can be added or changed.',
+      'To use Raseed fully again, sign in, open Billing and choose a plan; the account is usable again as soon as you pay.',
+      support,
+    ]);
+  }
+  const support: ArPart[] = ['لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.'];
+  if (endsOn !== null) {
+    return {
+      subject: 'اشتراكك في رصيد مُعدّ للانتهاء',
+      ...arBody([
+        ['أُلغي اشتراك شركتك في رصيد. يبقى الحساب قابلًا للاستخدام الكامل حتى ', { ltr: endsOn }, '، وفي ذلك اليوم يصبح للقراءة فقط.'],
+        ['بياناتك محفوظة ولا تُحذف أبدًا. بعد انتهاء الاشتراك يمكن للجميع تسجيل الدخول والاطلاع والطباعة، لكن لا يمكن إضافة أي شيء أو تعديله.'],
+        ['غيّرت رأيك؟ قبل ', { ltr: endsOn }, '، سجّل الدخول وافتح صفحة الفوترة واختر «التراجع عن الإلغاء». وبعد ذلك يمكنك الاشتراك من جديد من صفحة الفوترة في أي وقت.'],
+        support,
+      ]),
+    };
+  }
+  return {
+    subject: 'أُلغي اشتراكك في رصيد',
+    ...arBody([
+      ['أُلغي اشتراك شركتك في رصيد اليوم، وأصبح الحساب للقراءة فقط.'],
+      ['بياناتك محفوظة ولا تُحذف أبدًا. يمكن للجميع تسجيل الدخول والاطلاع والطباعة، لكن لا يمكن إضافة أي شيء أو تعديله.'],
+      ['لتعود إلى استخدام رصيد بالكامل، سجّل الدخول وافتح صفحة الفوترة واختر خطة؛ يعود الحساب إلى العمل بمجرد الدفع.'],
+      support,
+    ]),
+  };
+}
+
 /** One price before and after a rise, whole KES. */
 export interface KesChange {
   old: number;

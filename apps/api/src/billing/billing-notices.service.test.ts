@@ -3,6 +3,7 @@ import type { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import type { EmailRegistry } from '../email/email.registry';
 import type { PrismaService } from '../prisma/prisma.service';
+import { tenantStorage } from '../tenancy/tenant-context';
 import { BillingNoticesService } from './billing-notices.service';
 
 /** M17c (C3): no Terms version published. */
@@ -149,5 +150,80 @@ describe('BillingNoticesService.deliver: a price notice for a company with a sch
     expect(text).not.toContain(RENEW_LINE);
     expect(updateMany).toHaveBeenCalledWith({ where: { id: 'n-1', sentAt: null }, data: { sentAt: NOW, recipients: 1 } });
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * M18 (ruling M18-g, D-168): the cancellation email. Everything is read when it is prepared (in the cancel's
+ * transaction); the answered send only calls the provider, once per manager in their own locale, and never throws.
+ */
+describe('BillingNoticesService.prepareCancellation (M18-g)', () => {
+  const CANCELLED_AT = new Date('2027-03-10T09:00:00.000Z');
+  // 21:30 UTC on the 31st is already 1 April in Nairobi: the day is the company's.
+  const ENDS_AT = new Date('2027-03-31T21:30:00.000Z');
+  const MANAGERS = [
+    { id: 'u-1', email: 'en@example.co.ke', locale: 'en' },
+    { id: 'u-2', email: 'ar@example.co.ke', locale: 'ar' },
+  ];
+  afterEach(() => {
+    jest.restoreAllMocks();
+    report.mockClear();
+  });
+
+  function arrange(send: jest.Mock) {
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const findMany = jest.fn().mockResolvedValue(MANAGERS);
+    const db = { company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi' }) }, user: { findMany } };
+    const registry = { provider: () => ({ send }) } as unknown as EmailRegistry;
+    const service = new BillingNoticesService({} as PrismaService, new Clock(), registry, legalOff);
+    const prepare = (endsAt: Date | null) =>
+      tenantStorage.run({ companyId: 'c-1', userId: 'u-1', role: 'MANAGEMENT', homeProjectId: null, requestId: 'req-1', db } as never, () =>
+        service.prepareCancellation(db as never, { subscriptionId: 's-1', cancelledAt: CANCELLED_AT, endsAt }),
+      );
+    return { prepare, findMany };
+  }
+
+  it('reads the active managers with an email when prepared, sends nothing until run, then one email each in their locale', async () => {
+    const send = jest.fn().mockResolvedValue({ id: 'x' });
+    const { prepare, findMany } = arrange(send);
+    const notify = await prepare(ENDS_AT);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { role: 'MANAGEMENT', active: true, email: { not: null } } }));
+    expect(send).not.toHaveBeenCalled();
+    await notify();
+    expect(send.mock.calls.map(([m]) => ({ to: m.to, subject: m.subject, key: m.idempotencyKey }))).toEqual([
+      { to: 'en@example.co.ke', subject: 'Your Raseed subscription is set to end', key: 'cancellation:s-1:2027-03-10T09:00:00.000Z:u-1' },
+      { to: 'ar@example.co.ke', subject: 'اشتراكك في رصيد مُعدّ للانتهاء', key: 'cancellation:s-1:2027-03-10T09:00:00.000Z:u-2' },
+    ]);
+    expect(send.mock.calls[0]![0].text).toContain('until 2027-04-01');
+  });
+
+  it('a cancel that took effect at once says today', async () => {
+    const send = jest.fn().mockResolvedValue({ id: 'x' });
+    const notify = await arrange(send).prepare(null);
+    await notify();
+    expect(send.mock.calls.map(([m]) => m.subject)).toEqual(['Your Raseed subscription has been cancelled', 'أُلغي اشتراكك في رصيد']);
+  });
+
+  it('a failed send is logged and reported by class only, not retried, and the other manager still gets theirs', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const send = jest.fn().mockRejectedValueOnce(new Error('rejected en@example.co.ke')).mockResolvedValue({ id: 'x' });
+    const notify = await arrange(send).prepare(ENDS_AT);
+    await expect(notify()).resolves.toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]![0].to).toBe('ar@example.co.ke');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]!.map(String).join(' ')).not.toContain('@');
+    expect((report.mock.calls[0]![0] as Error).message).toBe('billing notice not sent: Error');
+  });
+
+  it('with no email provider nothing is read for sending and the answer is a no-op', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const service = new BillingNoticesService({} as PrismaService, new Clock(), { provider: () => null } as unknown as EmailRegistry, legalOff);
+    const db = { company: { findFirst: jest.fn() }, user: { findMany: jest.fn() } };
+    const notify = await tenantStorage.run({ companyId: 'c-1', db } as never, () =>
+      service.prepareCancellation(db as never, { subscriptionId: 's-1', cancelledAt: CANCELLED_AT, endsAt: null }),
+    );
+    await expect(notify()).resolves.toBeUndefined();
+    expect(db.user.findMany).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, dayInZone, DEFAULT_TIMEZONE, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { getEnv } from '../config/env';
@@ -10,6 +10,7 @@ import { isRetryableSend, type EmailMessage, type EmailProvider } from '../email
 import { EmailRegistry } from '../email/email.registry';
 import type { EmailContent, PriceChangeFacts } from '../email/templates';
 import {
+  cancellationEmail,
   graceDayEmail,
   paymentReceivedEmail,
   priceChangeEmail,
@@ -72,6 +73,19 @@ export interface Recipient {
   id: string;
   email: string;
   locale: string;
+}
+
+/**
+ * The recipients of a company-wide billing email (O6; the lockout email is the precedent): every active MANAGEMENT user
+ * with an email, each with their own `users.locale`, in id order. The one query for it (`prepare`, `prepareCancellation`).
+ */
+export async function managerRecipients(db: TenantDb): Promise<Recipient[]> {
+  const users = await db.user.findMany({
+    where: { role: 'MANAGEMENT', active: true, email: { not: null } },
+    select: { id: true, email: true, locale: true },
+    orderBy: { id: 'asc' },
+  });
+  return users.filter((u): u is Recipient => u.email !== null);
 }
 
 /** M17c (c1, M5): a FAILED terms send is retried at most this many times (so at most 4 attempts per manager and version). */
@@ -362,11 +376,7 @@ export class BillingNoticesService {
     const sub = await db.subscription.findFirst({
       select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
-    const users = await db.user.findMany({
-      where: { role: 'MANAGEMENT', active: true, email: { not: null } },
-      select: { id: true, email: true, locale: true },
-      orderBy: { id: 'asc' },
-    });
+    const recipients = await managerRecipients(db);
     if (!company) return { notices: [], recipients: [] };
     // The effective status at the send (D-048): the stored one may lag for a company nobody opened.
     const effective = sub ? { ...sub, ...resolveSubscription(sub, sentAt) } : null;
@@ -434,7 +444,47 @@ export class BillingNoticesService {
           break;
       }
     }
-    return { notices, recipients: users.filter((u): u is Recipient => u.email !== null) };
+    return { notices, recipients };
+  }
+
+  /**
+   * M18 (audit-21 item 21, ruling M18-g, D-168): the cancellation email, which has no `billing_notices` row (its kind
+   * CHECK lists the kinds; a new one would need a migration). In the cancel's own tenant transaction this reads the
+   * recipients (`managerRecipients`) and the company's zone, and answers the send, which the route runs once after the
+   * commit (`AfterCommitEffect`). The send touches no database, so a transaction run again after a deadlock (T6) builds a
+   * new one and only the committed attempt's is run. `endsAt` is the scheduled end (`cancelsAt`), or null for a cancel
+   * that took effect at once.
+   *
+   * The send never throws. One plain attempt per manager, in their own locale; a failed one is logged and reported by
+   * its error class only (as `failed`), not retried, as the email-change mails are (`UsersService.update`): the in-app
+   * banner still shows the end. The provider's idempotency key is the cancel's own (subscription, `cancelledAt`,
+   * manager), so the same cancel's email to one manager is one message. No provider configured: nothing is sent.
+   */
+  async prepareCancellation(db: TenantDb, cancel: { subscriptionId: string; cancelledAt: Date; endsAt: Date | null }): Promise<() => Promise<void>> {
+    const { companyId, requestId } = currentTenant();
+    const provider = this.email.provider();
+    if (!provider) {
+      this.logger.warn(`cancellation email company=${companyId}: EMAIL_PROVIDER is unset; no email sent`);
+      return async () => undefined;
+    }
+    const company = await db.company.findFirst({ select: { timezone: true } });
+    const recipients = await managerRecipients(db);
+    const endsOn = cancel.endsAt ? dayInZone(cancel.endsAt, company?.timezone ?? DEFAULT_TIMEZONE) : null;
+    return async () => {
+      if (recipients.length === 0) this.logger.warn(`cancellation email company=${companyId}: no active manager with an email`);
+      let reached = 0;
+      for (const r of recipients) {
+        try {
+          const content = cancellationEmail(r.locale, { endsOn });
+          const idempotencyKey = `cancellation:${cancel.subscriptionId}:${cancel.cancelledAt.toISOString()}:${r.id}`;
+          await provider.send({ to: r.email, ...content, idempotencyKey });
+          reached += 1;
+        } catch (err) {
+          this.failed(companyId, `CANCELLATION user=${r.id}`, err, requestId, err instanceof Error ? err.name : 'error');
+        }
+      }
+      this.logger.log(`cancellation email company=${companyId} recipients=${reached} of=${recipients.length}`);
+    };
   }
 
   /**

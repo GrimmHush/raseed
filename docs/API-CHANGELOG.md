@@ -41,6 +41,13 @@ Additive only; `CLIENT_LEVEL` stays 2.
   older client shows the generic billing-unavailable message. A renewal checkout stays allowed.
 - A paid renewal now clears `subscription.cancelledAt` as well as `cancelsAt` (the billing summary and the platform
   company detail read `null` after it; D-166).
+- `POST /billing/cancel` accepts two optional body keys (owner answer O7, D-168): `reason`, one of `TOO_EXPENSIVE`,
+  `MISSING_FEATURE`, `TOO_HARD`, `PROJECT_FINISHED`, `SWITCHED_TOOL`, `OTHER` (`CANCEL_REASONS`), and `note`, trimmed,
+  1 to 300 characters. The body stays strict, so an unknown reason, a longer or blank note, or any other key is 422
+  `VALIDATION_FAILED`; an older client's `{ confirm: true }` still cancels. Both are stored in the
+  SUBSCRIPTION_CANCELLED audit row's `after`, only when given. The answer is unchanged (the billing summary); after the
+  cancel commits, each active manager with an email gets a cancellation email in their own language, and the answer
+  waits for that send (a failed send does not change it).
 
 ### M17 (branch `m17-carryover`, not released)
 
