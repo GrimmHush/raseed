@@ -37,7 +37,7 @@ Additive only; `CLIENT_LEVEL` stays 2.
 **New routes**
 - `GET /platform/metrics` (platform admin realm only; a tenant token or none is 401): query `?weeks=1..26`, default 12
   (`platformMetricsQuerySchema`; anything else is 422 `VALIDATION_FAILED`). It answers `platformMetricsSchema`
-  (`packages/shared/src/schemas/platform.ts`): one row per week, newest first, with the signup cohort (`signups`,
+  (`packages/shared/src/schemas/platform.ts`): one row per week, oldest first, the last being the week in progress, with the signup cohort (`signups`,
   `activated`, `activationPending`, `activationRate`, `paid`, `trialToPaidRate`, `medianHoursToFirstMovement`), the
   rollup's activity numbers, MRR at list price and its movement, and the cancel reason counts. Counts, codes and
   ratios only, never a company id or name; it writes no platform audit row (owner answer O1, D-172). Definitions are

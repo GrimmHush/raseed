@@ -90,9 +90,9 @@ CI, not on a workstation.*
 
 ## Verify before done
 - [x] `tsc --noEmit` clean across workspaces
-  - M18 evidence: `pnpm typecheck` (all packages plus root) passed locally at the close-out commit and in CI's `check` job (run 50108170888 at `274b1e1`).
+  - M18 evidence: `pnpm typecheck` (all packages plus root) passed locally at the close-out commit and in CI's `check` job (run 50110954041 at `f2393b2`).
 - [x] Lint clean with zero warnings
-  - M18 evidence: `pnpm lint` (every ESLint call at `--max-warnings 0`, plus `lint:rtl`, `lint:tokens`, `lint:migrations`, `lint:root`) passed locally at the close-out commit and in CI run 50108170888.
+  - M18 evidence: `pnpm lint` (every ESLint call at `--max-warnings 0`, plus `lint:rtl`, `lint:tokens`, `lint:migrations`, `lint:root`) passed locally at the close-out commit and in CI run 50110954041.
 - [ ] knip output: no unused files, exports, or dependencies
   - Not run. knip was out of the M18 cut (controller scope ruling); a hand check in audit-19 found no unused dependency. **Deferred (M18 close-out).**
 - [ ] Fresh clone to running app following README only

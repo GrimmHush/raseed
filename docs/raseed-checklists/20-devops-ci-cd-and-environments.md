@@ -23,11 +23,11 @@ them **pending owner confirmation**: those stay open until the owner confirms. W
 
 ## CI pipeline (GitHub Actions)
 - [x] Install with frozen lockfile and cache
-  - M18 evidence (audit-20): every job in `.github/workflows/ci.yml` runs `pnpm install --frozen-lockfile` after `actions/setup-node` with `cache: pnpm`; pnpm and Node are pinned.
+  - M18 evidence (audit-20): every `.github/workflows/ci.yml` job that installs (`check`, `e2e`, `browser`, `build`, `upgrade`) runs `pnpm install --frozen-lockfile` after `actions/setup-node` with `cache: pnpm`; pnpm and Node are pinned. `changes` and `gate` install nothing, and `images` builds the Dockerfiles.
 - [x] Typecheck, lint, unit tests, API e2e against a Postgres service container, build
-  - M18 evidence (audit-20): `ci.yml` jobs `check` (lint, typecheck, script tests, unit tests), `e2e` (postgres:16-alpine service, four roles from `scripts/ci/create-roles.sh`, `db:deploy`, `db:seed`, `test:e2e`) and `build`. All green on run 50108170888 (`274b1e1`).
+  - M18 evidence (audit-20): `ci.yml` jobs `check` (lint, typecheck, script tests, unit tests), `e2e` (postgres:16-alpine service, four roles from `scripts/ci/create-roles.sh`, `db:deploy`, `db:seed`, `test:e2e`) and `build`. All green on run 50110954041 (`f2393b2`).
 - [x] Playwright E2E against the built app
-  - M18 evidence (audit-20): job `browser` builds the API and runs `pnpm test:e2e:browser` (the config starts `dist/main.js` and the web); the report is uploaded `if: always()` (D-142). Green on run 50108170888.
+  - M18 evidence (audit-20): job `browser` builds the API and runs `pnpm test:e2e:browser` (the config starts `dist/main.js` and the web); the report is uploaded `if: always()` (D-142). Green on run 50110954041.
 - [x] Bundle size and Lighthouse budgets (web)
   - **Amended (D-175): the JS budget is gated, Lighthouse stays manual.** `apps/web/scripts/check-bundle-size.mjs` (D-098) runs in every web build, so in CI's `build` job (179.01 KB of 200 KB gzip initial after M18 Task 10, D-167). Lighthouse runs by hand (`scripts/perf/lighthouse.mjs`) when a release changes the landing or the app shell: timings on shared runners are noise.
 - [x] `pnpm audit` and secret scanning
@@ -86,7 +86,7 @@ them **pending owner confirmation**: those stay open until the owner confirms. W
 
 ## Verify before done
 - [x] CI run link with every job green
-  - M18 evidence: https://github.com/GrimmHush/raseed/actions/runs/50108170888 at `274b1e1` (PR #38): `changes`, `check`, `e2e`, `browser`, `build`, `images`, `upgrade` and `gate` all green; secrets run 50108170936 green. The run at the close-out head is in `docs/M18-CLOSEOUT.md`.
+  - M18 evidence: https://github.com/GrimmHush/raseed/actions/runs/50110954041 at `f2393b2`, the last code commit of PR #38: `changes`, `check`, `e2e`, `browser`, `build`, `images`, `upgrade` and `gate` all green; secrets run 50110954081 green. Every M18 run is listed in `docs/M18-CLOSEOUT.md`.
 - [ ] Rollback performed once on staging; time recorded
   - Not built by decision (D-175, **pending owner confirmation**): no staging. The replacement is the timed rollback drill on production (release-qa §C), not yet run. **[owner].**
 - [ ] Migration dry run on a production-size copy; duration and locks recorded

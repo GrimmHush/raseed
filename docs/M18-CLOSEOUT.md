@@ -15,11 +15,11 @@ workbooks in it (Task 0, D-163).
   - The rest is `m18-checklists-19-22`, cut from `24d1f37`. It is draft PR #38, with 79 commits before this close-out.
 - **Process:** subagent-driven.
   - Each task had a fresh implementer and a fresh reviewer.
-  - The T2 and T10 fix rounds were accepted on their mutation evidence without a re-review. The T5, T7 and T8 fix
-    rounds are recorded the same way, as DONE and then green in CI.
+  - **No fix round had a scoped re-review.** Each was accepted on the implementer's evidence (RED logs, mutation
+    checks) and then the checkpoint's CI run. The T2 and T10 rounds are the ones the ledger says so of explicitly.
   - D-175 was numbered by the T12 implementer and accepted.
-  - A whole-branch review ran at `274b1e1`. Its code fixes (`5c6c758..f2393b2`) have no scoped re-review recorded:
-    CI is their check.
+  - A whole-branch review ran at `274b1e1`. Its code fixes (`5c6c758..f2393b2`) were not re-reviewed either; CI run
+    50110954041 is their check, and it is green.
 
 **Status:** built and reviewed, **not merged** and **not released**. PR #38 stays a draft until the owner says to merge.
 
@@ -171,8 +171,7 @@ Critical. The verdict was CHANGES (small):
 | m5 | Stale "not retried" lines and `.eslintrc` citations in the checklists and D-157 | T13 |
 | m6 | D-165's upgrade steps did not match the script's 1 to 7 | T13 |
 
-No scoped re-review of the code fixes is recorded. Their CI run is 50110954041, at `f2393b2`; it was still running
-when this was written (see "Gates").
+No scoped re-review of the code fixes is recorded. Their CI run, 50110954041 at `f2393b2`, is green on every job.
 
 ## Pushes and CI runs
 
@@ -202,7 +201,7 @@ ledger does not record that stop.** The repository was public for the whole buil
 | 14 | `3722780` | T12 fix | 50102740467 | cancelled by push 15 (its changes ran in 15) |
 | 15 | `8b021be` | T14 | 50105340081 | green |
 | 16 | `274b1e1` | T14 minors | 50108170888 | green |
-| 17 | `f2393b2` | final-review code fixes | 50110954041 | running when written |
+| 17 | `f2393b2` | final-review code fixes | 50110954041 | green |
 
 - **Totals:** 19 pushes so far (2 + 17). This close-out is a docs-only push (CP8), which makes 20.
 - **gitleaks** (`secrets.yml`) passed on every push.
@@ -210,9 +209,10 @@ ledger does not record that stop.** The repository was public for the whole buil
 ## Gates
 
 - **CI on PR #38 is the gate,** per the owner's rule that CI's suites are never run locally.
-  - Last fully green run: 50108170888 at `274b1e1`. All eight jobs passed: `changes`, `check`, `e2e`, `browser`,
-    `build`, `images`, `upgrade` and `gate`.
-  - The run for the final-review fixes, 50110954041 at `f2393b2`, must be read green before the merge.
+  - Last full run: 50110954041 at `f2393b2`, the last code commit. All eight jobs passed: `changes`, `check`,
+    `e2e`, `browser`, `build`, `images`, `upgrade` and `gate`.
+  - This close-out is docs only (`scripts/ci/changes.mjs` classifies it `code=false migrations=false`), so its run
+    is `changes` and `gate` only.
 - **Run locally at this close-out:** root `pnpm lint` and `pnpm typecheck`.
 - **Run locally during the build:**
   - each task's touched unit files;
@@ -239,8 +239,8 @@ ledger does not record that stop.** The repository was public for the whole buil
 - The T2 doc-read guard does not see `path.join` forms.
 - A test that diffs the variables against `docs/INFRASTRUCTURE.md` (D-175).
 - A lint check for locking migrations on large tables.
-- `apps/api/package.json` still has `db:migrate` and `db:reset`. The README warns against both, and removing or
-  guarding them is a later change.
+- `apps/api/package.json` still has `db:migrate` (`prisma migrate dev`), and the root `package.json` `db:reset`
+  calls it. The README warns against both; removing or guarding them is a later change.
 
 **Product and support (checklists 21 and 22)**
 
@@ -260,11 +260,25 @@ ledger does not record that stop.** The repository was public for the whole buil
 **Smaller carries from the reviews**
 
 - `MobileDrawer` has no visible close button (T1 review, a11y list).
+- The web package's root test files are not linted (T1 review m4).
+- The support dialog has no status-page link and no support hours (T10; the hours wait on you).
 - A job the user only reversed is not counted by anonymise (D-174).
 - A `movements ("companyId", "createdAt")` index, if the weekly counts get slow (D-170).
 - `isDeadlock` also matches 40001; revisit if a transaction ever raises its isolation level (D-171).
 - A font-size change after the first row measurement is not followed, and no browser spec covers drift or print
   (D-176).
+
+**From the M17 carry list, not done in M18** (`audit-carry.md`)
+
+- The O2 `@babel/types` dedupe (two versions still in `pnpm-lock.yaml`; its own PR, D-158).
+- The import-error screenshots in en and ar (11o; checklists 14 and 18).
+- The D-142 deferrals: visual regression, a mobile Playwright project, k6 and a coverage gate.
+- The same-day tie order in replay: its source was not located. The order is deterministic on both sides, and the
+  pilot reconcile found 0 differences.
+- The A1 non-partial index: only if a generic plan is ever seen to miss the partial one.
+- `GET /legal/terms` has no cache header (accepted in M17c, D-161).
+- The contract migrations, after the release: the `plans` price `DROP COLUMN` (D-144) and the unused `users.terms*`
+  columns (D-161).
 
 ## Owed to you
 
@@ -285,7 +299,8 @@ ledger does not record that stop.** The repository was public for the whole buil
   column (a migration) or the job's own per-company price.
 - **Also from the ledger:**
   - the GitHub Pro decision, because branch protection on a private repository needs it;
-  - counsel's read of the breach runbook (D-163).
+  - counsel on the breach runbook. The ledger noted it before your "not notifiable" ruling, so it may be
+    superseded.
 
 ### 2. Reads (native Arabic, D-029)
 

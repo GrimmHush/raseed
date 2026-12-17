@@ -12,7 +12,7 @@ from it.
 > - **M18 (checklists 19–22 and the M17 carry list) is built and reviewed** on branch `m18-checklists-19-22`, draft PR
 >   #38, **not merged and not released**. Plan: `docs/superpowers/plans/2026-12-17-m18-checklists-19-22.md`. Record:
 >   `docs/M18-CLOSEOUT.md`, decisions D-163 to D-176. Its "Owed to you" list is the owner's queue.
-> - **M17, M17b and M17c are merged** (PR #36, with M14 to M16 before them). Nothing after M13 is released.
+> - **M17 (PR #35) and M17b plus M17c (PR #36) are merged**, after M14 to M16. Nothing after M13 is released.
 > - **History was rewritten on 2026-12-17** to remove the pilot originals (D-163; Task 0, PR #37). Every SHA quoted in
 >   older docs is stale.
 >   - master is `24d1f37` after the rewrite.
@@ -22,7 +22,8 @@ from it.
 >   the account's failed payment. The owner makes it private again when the work is done.
 > - **CI** (`ci.yml`) runs on every pull request (D-165).
 >   - A docs-only change runs only `changes` and `gate`, in about 2 minutes.
->   - A code change runs everything, in about 30 minutes. A migration change adds `upgrade`.
+>   - A code change runs everything: about 15 minutes elapsed, about 30 billable minutes across the jobs. A
+>     migration change adds `upgrade`.
 >   - Read the `gate` check (`docs/OPERATIONS.md` §8).
 > - **Next:** the owner's items in `docs/M18-CLOSEOUT.md`, then the merge and the M14 to M18 release, each on the
 >   owner's word. Checklists 23 and 24 are not started.

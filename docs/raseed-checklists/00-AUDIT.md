@@ -111,7 +111,7 @@ Branch `m13-checklists-04-07` (not yet merged), record in `docs/M13-CLOSEOUT.md`
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 04 Backend and database performance | 22 | 13 | k6 or Artillery (a dependency-free runner instead, deferred); production role timeouts and `log_min_duration_statement` (owner); item card windowing and background replay, `occurredAt`-forward replay (deferred, gap 22); deadlock retry, queue and dead-letter, application cache (deferred); capacity estimate; foreign keys outside `movements` not audited; EXPLAIN not captured for every report and list |
+| 04 Backend and database performance | 22 | 13 | k6 or Artillery (a dependency-free runner instead, deferred); production role timeouts and `log_min_duration_statement` (owner); item card windowing and background replay, `occurredAt`-forward replay (deferred, gap 22); deadlock retry (ticked Amended in M18, D-171, re-counted below), queue and dead-letter, application cache (deferred); capacity estimate; foreign keys outside `movements` not audited; EXPLAIN not captured for every report and list |
 | 05 Devices, browsers and PWA install | 15 | 13 | the device and browser matrix, 360 px and landscape, keyboard, sunlight, splash, installed airplane-mode launch, a shipped test update, Edge on a laptop (all owner); a static manifest keeps `lang` `en` and Latin names |
 | 06 Internationalization and RTL | 32 | 12 | native Arabic review and the glossary (partner); `:lang(ar)` size and line height (deferred); about 18 label:value splits hidden by the `:` allow-list and the Arabic trial and billing `projectsCount` plurals (known gaps); Arabic PDFs not read by a person; thousands separators, currency placement and horizontal animations not checked; 360/1440 screenshot matrix |
 | 07 Offline-first and sync | 35 | 2 | the iOS next-day test and the airplane-mode screen recording (owner) |
@@ -226,7 +226,8 @@ D-entry). Lines it changed:
   the pilot reconciliation script is built and its real run is owed;
 - checklists 15 and 16: as above (D-146, D-147, D-148, D-151 to D-155);
 - checklists 04 and 11: the deadlock retry is built where nothing leaves the transaction before the commit (D-157);
-  the interceptor-held lock routes are carried to M18, so both lines stay open.
+  the interceptor-held lock routes are carried to M18, so both lines stay open. (Closed in M18, D-171: both lines are
+  ticked Amended, re-counted below.)
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
