@@ -689,7 +689,7 @@ from the API (the cron never holds the key).
   or deadlock-retried cancel never sends twice or early. No link, no amount, no support address; log lines and the
   Sentry event carry the company and user ids and the error class, never an address. The cancel's optional note (free
   text, at most 300 characters) is stored only in the append-only audit row and is never emailed or logged.
-- **The metrics rollup carries counts only (M18 Task 7, D-170; O1, M18-a, M18-c).** `jobs/metrics-rollup.ts:MetricsRollupJob`
+- **The metrics rollup carries counts, enums, dates, a plan id and a refunded-KES sum; never free text (M18 Task 7, D-170; O1, M18-a, M18-c).** `jobs/metrics-rollup.ts:MetricsRollupJob`
   runs per company in its own `runInTenant(systemTenantContext(…))` as `raseed_app` under RLS, like every job, and
   upserts two tenant tables: `company_activity_weeks` (per company-zone week: counts, the resolved subscription status,
   plan id and interval, extra seats, refunded KES and a cancel reason CODE) and `company_milestones` (four dates). It
@@ -697,7 +697,7 @@ from the API (the cron never holds the key).
   `requestId` and, for SUBSCRIPTION_CANCELLED only, `after->>'reason'`; it never reads a note, a name, a quantity or a
   price, and a stored reason outside CANCEL_REASONS becomes null (a CHECK on the column refuses free text). It writes
   nothing else, sends nothing and logs nothing per company. `raseed_platform` reads the two tables across tenants
-  through `platform_directory` FOR SELECT policies and a table-wide SELECT (every column is a count, an enum or a date),
+  through `platform_directory` FOR SELECT policies and a table-wide SELECT (every column is a count, an enum, a date, a plan id or a refunded-KES sum; never free text),
   as it reads `companies`; it still cannot read movements, users or audit rows, and it writes neither table.
   `raseed_app` has SELECT, INSERT and UPDATE on them (no DELETE: rows go with the company). The migration asserts the
   ACLs. Tests: `apps/api/test/metrics-rollup.e2e-spec.ts` ("catalog: each table holds exactly its count, enum and date

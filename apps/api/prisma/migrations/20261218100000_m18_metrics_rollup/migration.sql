@@ -10,8 +10,8 @@ SET TIME ZONE 'UTC';
 -- 1. The tables (as `prisma migrate diff` writes them from schema.prisma).
 -- ---------------------------------------------------------------------------
 
--- company_activity_weeks: one company's counts for one week (Monday in the company's zone). Counts, enums and dates
--- only; never a name, a quantity, a price or free text.
+-- company_activity_weeks: one company's counts for one week (Monday in the company's zone). Counts, enums, dates, a plan
+-- id and a refunded-KES sum; never free text, a name, a stock quantity or a price.
 CREATE TABLE "company_activity_weeks" (
     "companyId" UUID NOT NULL,
     "weekStart" DATE NOT NULL,
@@ -88,8 +88,8 @@ CREATE POLICY "platform_directory" ON "company_milestones" FOR SELECT TO "raseed
 -- ---------------------------------------------------------------------------
 -- 4. Grants. docker/init-db.sql's default privileges hand raseed_app SELECT, INSERT, UPDATE and DELETE on every new
 -- table, so everything is revoked first and re-granted narrowly: the job upserts (no DELETE; rows go with the company).
--- raseed_platform reads every column (M18-c: every column is a count, an enum or a date, so no column grant is
--- needed). raseed_auth holds nothing. raseed_backup keeps the SELECT its default privileges give it.
+-- raseed_platform reads every column (M18-c: every column is a count, an enum, a date, a plan id or a refunded-KES sum,
+-- never free text, so no column grant is needed). raseed_auth holds nothing. raseed_backup keeps the SELECT its default privileges give it.
 -- ---------------------------------------------------------------------------
 REVOKE ALL ON "company_activity_weeks", "company_milestones" FROM PUBLIC;
 REVOKE ALL ON "company_activity_weeks", "company_milestones" FROM "raseed_app";
@@ -100,7 +100,8 @@ GRANT SELECT, INSERT, UPDATE ON "company_activity_weeks", "company_milestones" T
 GRANT SELECT ON "company_activity_weeks", "company_milestones" TO "raseed_platform";
 
 -- ---------------------------------------------------------------------------
--- 5. The ACLs hold exactly that for the three request roles (table- and column-level), and nothing for PUBLIC.
+-- 5. The ACLs hold exactly that for the three request roles (table- and column-level), nothing for PUBLIC at either
+--    level, and no privilege WITH GRANT OPTION.
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE
@@ -114,6 +115,7 @@ BEGIN
     WHERE c.relname IN ('company_activity_weeks', 'company_milestones')
       AND c.relnamespace = 'public'::regnamespace
       AND (a.grantee = 0
+        OR (a.is_grantable AND a.grantee <> c.relowner)
         OR a.grantee = 'raseed_auth'::regrole
         OR (a.grantee = 'raseed_platform'::regrole AND a.privilege_type <> 'SELECT')
         OR (a.grantee = 'raseed_app'::regrole AND a.privilege_type NOT IN ('SELECT', 'INSERT', 'UPDATE')))
@@ -124,13 +126,15 @@ BEGIN
     CROSS JOIN LATERAL aclexplode(t.attacl) a
     WHERE c.relname IN ('company_activity_weeks', 'company_milestones')
       AND c.relnamespace = 'public'::regnamespace
-      AND a.grantee IN ('raseed_app'::regrole, 'raseed_auth'::regrole, 'raseed_platform'::regrole)
+      AND (a.grantee = 0 OR a.grantee IN ('raseed_app'::regrole, 'raseed_auth'::regrole, 'raseed_platform'::regrole))
   ) x;
   IF offenders IS NOT NULL THEN
     RAISE EXCEPTION 'the M18 metrics tables grant an unexpected privilege: %', offenders;
   END IF;
-  IF NOT (has_table_privilege('raseed_app', 'public.company_activity_weeks', 'INSERT')
+  IF NOT (has_table_privilege('raseed_app', 'public.company_activity_weeks', 'SELECT')
+      AND has_table_privilege('raseed_app', 'public.company_activity_weeks', 'INSERT')
       AND has_table_privilege('raseed_app', 'public.company_activity_weeks', 'UPDATE')
+      AND has_table_privilege('raseed_app', 'public.company_milestones', 'SELECT')
       AND has_table_privilege('raseed_app', 'public.company_milestones', 'INSERT')
       AND has_table_privilege('raseed_app', 'public.company_milestones', 'UPDATE')
       AND has_table_privilege('raseed_platform', 'public.company_activity_weeks', 'SELECT')

@@ -64,7 +64,8 @@ history, so a weekly snapshot is needed.
 **Decision.**
 - **Two tenant tables** (`20261218100000_m18_metrics_rollup`, the milestone's only migration, expand-only):
   `company_activity_weeks` (PK `companyId, weekStart`; `weekStart` is the Monday in the company's zone, D-024) and
-  `company_milestones` (PK `companyId`). Counts, enums and dates only; a catalog test pins the columns. Each has the
+  `company_milestones` (PK `companyId`). Counts, enums, dates, a plan id and a refunded-KES sum; never free text. A
+  catalog test pins the columns. Each has the
   tenant-table recipe (RLS forced, `tenant_isolation`, REVOKE then GRANT SELECT, INSERT, UPDATE to `raseed_app`, nothing
   to `raseed_auth`) plus a `platform_directory` FOR SELECT policy and a table-wide `GRANT SELECT` to `raseed_platform`,
   which now holds privileges on thirteen tables. Rows cascade with the company.
@@ -101,6 +102,15 @@ history, so a weekly snapshot is needed.
 - An offline entry synced after the 72 hours misses the activation window (server time); a storekeeper promoted before
   the job runs no longer counts. Each is a one-line change in `activationMovementWhere`.
 - Metric history dies with a deleted tenant (audit-22 owner question 5); the monthly review keeps the platform totals.
+- **The job runs last, on purpose** (review M4): ledger-reconcile matters more. A long ledger-reconcile can use up the
+  cron's deadline before it. A missed day is recomputed by the next run, but each run covers only the current and the
+  previous week, so more than about 7 missed days in a row loses a week's counts for good. A reconcile `/fail` that
+  repeats for days is the signal (`docs/runbooks/monitoring.md`).
+- **Promotion gap** (accepted under M18-b; for Task 8's docs): a storekeeper promoted after their 10th in-window movement
+  but before the next run is never activated, because the role is read when the job runs, not when the movement was
+  made. Promotions in a company's first 72 hours are rare; the latch protects every later change.
+- **Later, if the weekly counts get slow:** a `movements ("companyId", "createdAt")` index. Today the week query reads
+  a company's movements through `("companyId", ...)` indexes that do not lead with `createdAt` (review M5).
 - Weeks before a company's first run are not backfilled beyond the previous week (to be said in
   `docs/analytics-events.md`, Task 8).
 

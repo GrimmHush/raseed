@@ -267,6 +267,18 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
       expect((await milestone())?.activatedAt).toBeNull();
     });
 
+    it('the lower bound: a storekeeper movement an hour before signup does not count (9 in the window + 1 before)', async () => {
+      // Nine in the window at 1 h … 9 h, and the tenth an hour BEFORE signup (a clock-skewed or back-filled row).
+      for (let i = 1; i < ACTIVATION.movements; i++) await ownerMovement({ createdById: c.skA.id, createdAt: new Date(signup.getTime() + i * HOUR) });
+      await ownerMovement({ createdById: c.skA.id, createdAt: new Date(signup.getTime() - HOUR) });
+      await runJob();
+      expect((await milestone())?.activatedAt).toBeNull();
+      // Control: one more inside the window activates, at that row.
+      await ownerMovement({ createdById: c.skA.id, createdAt: new Date(signup.getTime() + 10 * HOUR) });
+      await runJob();
+      expect((await milestone())?.activatedAt?.toISOString()).toBe(new Date(signup.getTime() + 10 * HOUR).toISOString());
+    });
+
     it('control: 10 by a STORES_MANAGER at 1 h do not activate', async () => {
       await tenRows([c.sm.id], 10);
       await runJob();
@@ -345,6 +357,133 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
     expect(sum(rows, 'cancellations')).toBe(2);
     expect(rows.map((r) => r.cancelReason).filter(Boolean)).toEqual([]);
     expect(JSON.stringify(rows)).not.toContain(note);
+  });
+
+  describe('pinned weeks (Nairobi, clock Wednesday 2027-03-10 09:00 UTC): edges, every count, the snapshot, the milestones', () => {
+    const NOW = new Date('2027-03-10T09:00:00.000Z');
+    // Nairobi is UTC+3 with no DST: the current week is Monday 2027-03-08 local = [2027-03-07T21:00Z, 2027-03-14T21:00Z),
+    // the previous one [2027-02-28T21:00Z, 2027-03-07T21:00Z).
+    const P_FROM = new Date('2027-02-28T21:00:00.000Z');
+    const C_FROM = new Date('2027-03-07T21:00:00.000Z');
+    const C_TO = new Date('2027-03-14T21:00:00.000Z');
+    const ms = (d: Date, delta: number) => new Date(d.getTime() + delta);
+    /** The six edge instants, in order: outside, previous, previous, current, current, outside. */
+    const EDGES = [ms(P_FROM, -1), P_FROM, ms(C_FROM, -1), C_FROM, ms(C_TO, -1), C_TO];
+    /** The weekly row of `weekStart` (YYYY-MM-DD). */
+    const week = async (weekStart: string) => (await weeks()).find((r) => r.weekStart.toISOString().slice(0, 10) === weekStart);
+
+    beforeEach(async () => {
+      // Signed up long before both weeks, so neither is skipped; Nairobi stated, not assumed.
+      await ctx.owner.company.update({ where: { id: c.companyId }, data: { createdAt: new Date('2026-06-01T00:00:00.000Z'), timezone: 'Africa/Nairobi' } });
+      ctx.clock.set(NOW);
+    });
+
+    it('each count includes from and to - 1 ms and excludes from - 1 ms and to, per week (I1a)', async () => {
+      // Movements by the stores manager in A at each edge.
+      for (const at of EDGES) await ownerMovement({ createdById: c.sm.id, createdAt: at });
+      // One audit row per counted action at each edge.
+      const counted = ['TRANSFER_DISPATCHED', 'TRANSFER_RECEIVED', 'IMPORT_COMMITTED', 'REPORT_EXPORTED', 'ITEM_CARD_EXPORTED', 'SUBSCRIPTION_CANCELLED'];
+      await ctx.owner.auditLog.createMany({
+        data: counted.flatMap((action) => EDGES.map((at) => ({ companyId: c.companyId, action, entity: 'Metrics', at, after: { reason: 'OTHER' } }))),
+      });
+      // Refunds at each edge, amounts powers of two so each sum names its rows: 1, 2, 4, 8, 16, 32.
+      const invoice = await ctx.owner.invoice.create({
+        data: { companyId: c.companyId, number: 9001, kind: 'SUBSCRIPTION', status: 'PAID', amountKes: 1000, effect: {}, description: 'edges' },
+      });
+      const payment = await ctx.owner.payment.create({ data: { companyId: c.companyId, invoiceId: invoice.id, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: P_FROM } });
+      for (const [i, at] of EDGES.entries()) {
+        await ctx.owner.paymentRefund.create({ data: { companyId: c.companyId, paymentId: payment.id, amountKes: 2 ** i, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'cli:test', at } });
+      }
+
+      await runJob();
+      const previous = await week('2027-03-01');
+      const current = await week('2027-03-08');
+      const edgeCounts = (r: typeof previous) => ({
+        movements: r?.movements,
+        transfersDispatched: r?.transfersDispatched,
+        transfersReceived: r?.transfersReceived,
+        importsCommitted: r?.importsCommitted,
+        reportsExported: r?.reportsExported,
+        cancellations: r?.cancellations,
+        refundedKes: r?.refundedKes,
+      });
+      // Previous week: P_FROM and C_FROM - 1 ms (refunds 2 + 4). Current week: C_FROM and C_TO - 1 ms (refunds 8 + 16).
+      expect(edgeCounts(previous)).toEqual({ movements: 2, transfersDispatched: 2, transfersReceived: 2, importsCommitted: 2, reportsExported: 4, cancellations: 2, refundedKes: 6 });
+      expect(edgeCounts(current)).toEqual({ movements: 2, transfersDispatched: 2, transfersReceived: 2, importsCommitted: 2, reportsExported: 4, cancellations: 2, refundedKes: 24 });
+      expect(await weeks()).toHaveLength(2);
+    });
+
+    it('the remaining columns against decoys; active counts in one known week; a demoted storekeeper is not active (I1b)', async () => {
+      const mid = (h: number) => ms(C_FROM, (24 + h) * HOUR); // Monday 21:00 UTC onwards, well inside the current week
+      // Projects: A, B active; C archived with seats; A is the earliest of this company.
+      await ctx.owner.project.update({ where: { id: c.projectA }, data: { extraSeats: 3, createdAt: new Date('2026-07-01T00:00:00.000Z') } });
+      await ctx.owner.project.update({ where: { id: c.projectB }, data: { extraSeats: 2, createdAt: new Date('2026-08-01T00:00:00.000Z') } });
+      const projectC = (await ctx.owner.project.create({ data: { companyId: c.companyId, name: 'Site C', status: 'ARCHIVED', extraSeats: 5, createdAt: new Date('2026-09-01T00:00:00.000Z') } })).id;
+      // Decoy company: an earlier project, a USER_CREATED row and counted actions in the same week. Never ours.
+      const decoy = await ctx.owner.company.create({ data: { name: 'Decoy', createdAt: new Date('2026-01-01T00:00:00.000Z') } });
+      await ctx.owner.project.create({ data: { companyId: decoy.id, name: 'Decoy site', createdAt: new Date('2026-01-02T00:00:00.000Z') } });
+      await ctx.owner.auditLog.createMany({
+        data: ['USER_CREATED', 'IMPORT_COMMITTED', 'REPORT_EXPORTED'].map((action) => ({ companyId: decoy.id, action, entity: 'Decoy', at: action === 'USER_CREATED' ? new Date('2026-01-03T00:00:00.000Z') : mid(1) })),
+      });
+      // Users: two more storekeepers. skC moves this week and is demoted before the run; skD's only row is an import.
+      const extra = async (name: string, homeProjectId: string) =>
+        (await ctx.owner.user.create({ data: { companyId: c.companyId, homeProjectId, role: 'STOREKEEPER', name, passwordHash: 'x' } })).id;
+      const skC = await extra('KeeperC', c.projectB);
+      const skD = await extra('KeeperD', c.projectB);
+      // USER_CREATED twice (the earlier one is the milestone) and a USER_UPDATED decoy earlier still.
+      await ctx.owner.auditLog.createMany({
+        data: [
+          { companyId: c.companyId, action: 'USER_UPDATED', entity: 'User', at: new Date('2026-06-02T00:00:00.000Z') },
+          { companyId: c.companyId, action: 'USER_CREATED', entity: 'User', at: new Date('2026-06-05T00:00:00.000Z') },
+          { companyId: c.companyId, action: 'USER_CREATED', entity: 'User', at: new Date('2026-06-09T00:00:00.000Z') },
+        ],
+      });
+      // Counted-action decoys this week: none of these may count.
+      await ctx.owner.auditLog.createMany({
+        data: ['IMPORT_REVERSED', 'IMPORT_ISSUES_EXPORTED', 'TRANSFER_CANCELLED', 'SUBSCRIPTION_CANCEL_UNDONE'].map((action) => ({ companyId: c.companyId, action, entity: 'Decoy', at: mid(2) })),
+      });
+      // The counted ones this week: one import, one report and one item card export.
+      await ctx.owner.auditLog.createMany({
+        data: ['IMPORT_COMMITTED', 'REPORT_EXPORTED', 'ITEM_CARD_EXPORTED'].map((action) => ({ companyId: c.companyId, action, entity: 'Counted', at: mid(3) })),
+      });
+      // Movements this week: SM in A, skA in A, skB in B, skC in B (demoted below); skD's import row in C does not count.
+      await ownerMovement({ createdById: c.sm.id, createdAt: mid(4) });
+      await ownerMovement({ createdById: c.skA.id, createdAt: mid(5) });
+      await ownerMovement({ createdById: c.skB.id, createdAt: mid(6), projectId: c.projectB });
+      await ownerMovement({ createdById: skC, createdAt: mid(7), projectId: c.projectB });
+      const job = await ctx.owner.importJob.create({
+        data: { companyId: c.companyId, kind: 'OPENING_BALANCES', projectId: projectC, status: 'VALIDATED', fileName: 'o.xlsx', fileSha256: '0'.repeat(64), rowsSha256: '0'.repeat(64), date1904: false, rowCount: 1, rows: [], issues: [], createdById: skD },
+      });
+      await ownerMovement({ createdById: skD, createdAt: mid(8), projectId: projectC, importJobId: job.id });
+      // A refund this week; the refund of another payment row before the week is the decoy.
+      const invoice = await ctx.owner.invoice.create({
+        data: { companyId: c.companyId, number: 9002, kind: 'SUBSCRIPTION', status: 'PAID', amountKes: 1000, effect: {}, description: 'cols' },
+      });
+      const payment = await ctx.owner.payment.create({ data: { companyId: c.companyId, invoiceId: invoice.id, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: P_FROM } });
+      await ctx.owner.paymentRefund.create({ data: { companyId: c.companyId, paymentId: payment.id, amountKes: 250, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'cli:test', at: mid(9) } });
+      await ctx.owner.paymentRefund.create({ data: { companyId: c.companyId, paymentId: payment.id, amountKes: 70, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'cli:test', at: ms(C_FROM, -HOUR) } });
+      // Demotion control: skC's movement stands, but their current role is no longer STOREKEEPER.
+      await ctx.owner.user.update({ where: { id: skC }, data: { role: 'STORES_MANAGER' } });
+
+      await runJob();
+      expect(await week('2027-03-08')).toMatchObject({
+        movements: 4,
+        activeProjects: 2, // A and B; C's only row is an import
+        activeUsers: 4, // sm, skA, skB, skC; not skD
+        activeStorekeepers: 2, // skA and skB; skC was demoted, skD's row is an import
+        importsCommitted: 1,
+        reportsExported: 2,
+        transfersDispatched: 0,
+        transfersReceived: 0,
+        cancellations: 0,
+        refundedKes: 250,
+        extraSeats: 5, // A 3 + B 2; the archived C's 5 is not charged
+      });
+      expect(await week('2027-03-01')).toMatchObject({ movements: 0, activeProjects: 0, activeUsers: 0, activeStorekeepers: 0, refundedKes: 70, importsCommitted: 0 });
+      const m = await milestone();
+      expect(m?.firstProjectAt?.toISOString()).toBe('2026-07-01T00:00:00.000Z');
+      expect(m?.firstUserCreatedAt?.toISOString()).toBe('2026-06-05T00:00:00.000Z');
+    });
   });
 
   it('rows go with the company', async () => {

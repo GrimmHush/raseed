@@ -1379,7 +1379,7 @@ model PaymentRefund {
 
 /// M18 (T7, O1, M18-a, M18-c, D-170): one company's counts for one week, written by the `metrics-rollup` job and read
 /// by the platform console's metrics (raseed_platform: a `platform_directory` SELECT policy and a table-wide SELECT).
-/// Counts, enums and dates only: no name, amount of stock, price or free text ever lands here. `weekStart` is the
+/// Counts, enums, dates, a plan id and a refunded-KES sum; never free text, a name, a stock quantity or a price. `weekStart` is the
 /// Monday of the week in the company's zone (D-024). Each run recomputes the current and the previous week (an upsert);
 /// `status`, `planId`, `interval` and `extraSeats` are a snapshot, refreshed only while the week is the current one.
 /// `cancelReason` is the week's latest SUBSCRIPTION_CANCELLED reason code (CHECK on CANCEL_REASONS), never the note.

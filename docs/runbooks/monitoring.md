@@ -179,7 +179,10 @@ each job (`nextCursor`, at most 200 calls a job, 120 s a call), in this order: `
 `terms-notice` every run (M17: the Terms-change email, idle while no Terms version is published),
 `paystack-reconcile` on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
 `ledger-reconcile` every run (FR-M6), then `metrics-rollup` on the 00 UTC run only (M18, D-170: the platform metrics'
-weekly counts; a failed call pings the reconcile heartbeat `/fail`, and the next day's run recomputes what it missed). Their result never changes the backup's: the backup heartbeat is
+weekly counts; a failed call pings the reconcile heartbeat `/fail`, and the next day's run recomputes what it missed).
+It runs last on purpose (ledger-reconcile matters more), so a long ledger-reconcile can use up the deadline before it:
+a missed day is recomputed by the next run, but each run covers only the current and the previous week, so more than
+about 7 missed days in a row loses a week's counts for good. A reconcile `/fail` that repeats for days is the signal. Their result never changes the backup's: the backup heartbeat is
 already pinged, and the script exits 0 whatever the jobs did. A failed backup exits before them, so that run has no
 jobs (the backup heartbeat's `/fail` is the alert).
 
