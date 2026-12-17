@@ -308,6 +308,9 @@ ledger does not record that stop.** The repository was public for the whole buil
 - The renewal line in the price email during a scheduled cancel ("if you renew, the new price applies").
 - The platform Metrics page (`platform.json`).
 - The setup checklist and its plural forms (`common.json` `dashboard.setup.*`).
+- The cancellation email (both variants) and the cancel card's reason list, note hint and "Prefer not to say"
+  (`billing.json` `cancel.*`, `email/templates.ts`).
+- The Help & support dialog (`support` strings in `common.json`).
 - `docs/glossary-ar-en.md`, and its 17 "Inconsistencies found". You pick one rendering each, then the locale files are
   fixed.
 
