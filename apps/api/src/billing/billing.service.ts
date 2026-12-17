@@ -544,18 +544,17 @@ export class BillingService {
    * months were paid back, so the cancel stands; the customer can subscribe again (a renewal checkout stays open). A
    * refund before the cancel's own date belongs to an earlier cancel that a renewal ended (a renewal clears
    * `cancelledAt`, B2), so it does not bind this one. `billing:refund` writes its row's `at` and `cancelledAt` from
-   * one clock (`billing-refund.ts`).
+   * one clock (`billing-refund.ts`). With no `cancelledAt` on record the check fails closed: any such refund binds.
    */
   async undoCancel() {
     const sub = await this.locked();
     if (!canUndoCancel(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_NOT_SCHEDULED');
-    if (sub.cancelledAt) {
-      const cut = await this.prisma.db.paymentRefund.findFirst({
-        where: { endAccess: { in: ['NOW', 'MONTH_END'] }, at: { gte: sub.cancelledAt } },
-        select: { id: true },
-      });
-      if (cut) throw unavailable(sub.status, 'REFUND_ENDED_ACCESS');
-    }
+    // Fails closed (owner ruling, 2026-12-17): a schedule with no cancel date on record is bound by any such refund.
+    const cut = await this.prisma.db.paymentRefund.findFirst({
+      where: { endAccess: { in: ['NOW', 'MONTH_END'] }, at: { gte: sub.cancelledAt ?? new Date(0) } },
+      select: { id: true },
+    });
+    if (cut) throw unavailable(sub.status, 'REFUND_ENDED_ACCESS');
     await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: null, cancelledAt: null } });
     await this.audit.record({
       action: 'SUBSCRIPTION_CANCEL_UNDONE',

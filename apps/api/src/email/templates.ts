@@ -423,8 +423,10 @@ export interface PriceChangeFacts {
   /**
    * The company-zone day of the first period the new prices apply to: its first renewal on or after `priceDate`,
    * projected from `periodEndsAt` by the interval. Stated as expected, not promised (the app shows the exact date).
+   * Null while a cancel is scheduled (M18, owner ruling on B1, D-166): the company has no renewal to date, so the email
+   * says instead that a renewal pays the new price.
    */
-  reachesYouOn: string;
+  reachesYouOn: string | null;
 }
 
 const changed = (c: KesChange): boolean => c.old !== c.new;
@@ -448,7 +450,9 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
       ...(changed(other) ? [`The plan with ${billing(!annual)} billing: ${from(other)} a ${per(!annual)}.`] : []),
       ...(changed(facts.seat) ? [`An extra seat: ${from(facts.seat)} a month.`] : []),
       ...(changed(facts.project) ? [`An extra project: ${from(facts.project)} a month.`] : []),
-      `The new price applies from your first renewal on or after ${facts.priceDate}. For you, that's expected to be ${facts.reachesYouOn}. The app will always show your exact date.`,
+      facts.reachesYouOn === null
+        ? `The new price applies from your first renewal on or after ${facts.priceDate}. Your subscription is set to end; if you renew, the new price applies. The app will always show your exact date.`
+        : `The new price applies from your first renewal on or after ${facts.priceDate}. For you, that's expected to be ${facts.reachesYouOn}. The app will always show your exact date.`,
       'There is nothing you need to do now.',
     ]);
   }
@@ -465,13 +469,19 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
       ...(changed(other) ? [[`سعر الخطة مع ${billing(!annual)}: `, ...from(other), ` ${per(!annual)}.`]] : []),
       ...(changed(facts.seat) ? [['المقعد الإضافي: ', ...from(facts.seat), ' شهريًا.']] : []),
       ...(changed(facts.project) ? [['المشروع الإضافي: ', ...from(facts.project), ' شهريًا.']] : []),
-      [
-        'يسري السعر الجديد من أول تجديد لاشتراكك في ',
-        { ltr: facts.priceDate },
-        ' أو بعده. ومن المتوقع أن يكون ذلك بالنسبة لك في ',
-        { ltr: facts.reachesYouOn },
-        '. يعرض التطبيق دائمًا تاريخك الدقيق.',
-      ],
+      facts.reachesYouOn === null
+        ? [
+            'يسري السعر الجديد من أول تجديد لاشتراكك في ',
+            { ltr: facts.priceDate },
+            ' أو بعده. اشتراكك مُعدّ للانتهاء؛ وإذا جدّدته فسيسري عليك السعر الجديد. يعرض التطبيق دائمًا تاريخك الدقيق.',
+          ]
+        : [
+            'يسري السعر الجديد من أول تجديد لاشتراكك في ',
+            { ltr: facts.priceDate },
+            ' أو بعده. ومن المتوقع أن يكون ذلك بالنسبة لك في ',
+            { ltr: facts.reachesYouOn },
+            '. يعرض التطبيق دائمًا تاريخك الدقيق.',
+          ],
       ['لا يلزمك فعل أي شيء الآن.'],
     ]),
   };

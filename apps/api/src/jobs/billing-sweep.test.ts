@@ -197,13 +197,13 @@ describe('nextPeriodStartFrom', () => {
 });
 
 /**
- * M18 T3 (audit-carry B1, ruling M18-h): `runCompany` reserves no PRICE_CHANGE notice for a company with a scheduled
- * cancel, and picks up no held one for a retry. Stubbed database, real job; the positive control is the same company
- * without `cancelsAt`.
+ * M18 T3 (audit-carry B1; owner ruling 2026-12-17, D-166): `runCompany` reserves the PRICE_CHANGE notice, and retries
+ * an unsent one, for a company with a scheduled cancel exactly as for one without: holding it would let a renewal paid
+ * during the cancel keep the old price for its whole period. Stubbed database, real job.
  */
-describe('BillingSweepJob.runCompany: a scheduled cancel gets no price notice (B1)', () => {
+describe('BillingSweepJob.runCompany: a scheduled cancel still gets its price notice (B1, owner ruling)', () => {
   const RISE = row('rise', at(40 * DAY_MS), 12_000);
-  const HELD = { id: 'held-notice', kind: 'PRICE_CHANGE', key: RISE.id, planPriceId: RISE.id };
+  const HELD = { id: 'unsent-notice', kind: 'PRICE_CHANGE', key: RISE.id, planPriceId: RISE.id };
   const clock = new (class extends Clock {
     override now() {
       return NOW;
@@ -238,15 +238,11 @@ describe('BillingSweepJob.runCompany: a scheduled cancel gets no price notice (B
     return { reserve, deliver, result };
   }
 
-  it('scheduled: no PRICE_CHANGE reserved and the held one is not retried', async () => {
-    const { reserve, deliver, result } = await run(at(20 * DAY_MS));
-    expect(reserve).not.toHaveBeenCalled();
-    expect(result.afterCommit).toBeUndefined();
-    expect(deliver).not.toHaveBeenCalled();
-  });
-
-  it('positive control, no cancel scheduled: the rise is reserved and the held notice is retried', async () => {
-    const { reserve, deliver } = await run(null);
+  it.each([
+    ['scheduled', at(20 * DAY_MS)],
+    ['not scheduled', null],
+  ])('%s: the rise is reserved and the unsent notice is retried', async (_label, cancelsAt) => {
+    const { reserve, deliver } = await run(cancelsAt);
     expect(reserve).toHaveBeenCalledWith({ kind: 'PRICE_CHANGE', key: RISE.id, capDay: null, planPriceId: RISE.id });
     expect(deliver).toHaveBeenCalledWith('c-1', [HELD.id], 'req-1');
   });

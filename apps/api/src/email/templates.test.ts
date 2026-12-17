@@ -191,6 +191,19 @@ describe('billing emails (D-125)', () => {
     expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
   });
 
+  it('M18 (owner ruling on B1): with a cancel scheduled, no expected renewal date, and a line that a renewal pays the new price', () => {
+    const facts = priceFacts({ monthly: { old: 10_000, new: 12_000 }, priceDate: '2027-03-15', reachesYouOn: null });
+    const en = priceChangeEmail('en', facts);
+    expect(en.text).toContain(
+      'The new price applies from your first renewal on or after 2027-03-15. Your subscription is set to end; if you renew, the new price applies. The app will always show your exact date.',
+    );
+    expect(en.text).not.toContain('expected to be');
+    const ar = priceChangeEmail('ar', facts);
+    expect(ar.text).toContain('يسري السعر الجديد من أول تجديد لاشتراكك في 2027-03-15 أو بعده. اشتراكك مُعدّ للانتهاء؛ وإذا جدّدته فسيسري عليك السعر الجديد. يعرض التطبيق دائمًا تاريخك الدقيق.');
+    expect(ar.text).not.toContain('ومن المتوقع');
+    expect(ar.html).toContain('<span dir="ltr">2027-03-15</span>');
+  });
+
   it('a seat-only rise lists the seat price and says the plan price stays (fix round 1)', () => {
     const facts = priceFacts({ seat: { old: 2_000, new: 2_500 } });
     const en = priceChangeEmail('en', facts);

@@ -61,10 +61,11 @@ describe('BillingNoticesService: a failed send logs the error class only (M16 L2
 });
 
 /**
- * M18 T3 (audit-carry B1, ruling M18-h): a PRICE_CHANGE notice reserved before a cancel was scheduled is held, not sent:
- * left unsent with the "cancel scheduled" warning. The positive control is the same row with no cancel scheduled.
+ * M18 T3 (audit-carry B1; owner ruling 2026-12-17, D-166): a PRICE_CHANGE notice for a company with a scheduled cancel
+ * is sent and stamped, but without the expected renewal date and with the line that a renewal pays the new price. The
+ * positive control is the same row with no cancel scheduled: the expected date, no such line.
  */
-describe('BillingNoticesService.deliver: a price notice for a company with a scheduled cancel (B1)', () => {
+describe('BillingNoticesService.deliver: a price notice for a company with a scheduled cancel (B1, owner ruling)', () => {
   const NOW = new Date('2027-03-10T09:00:00.000Z');
   const DAY = 86_400_000;
   const clock = new (class extends Clock {
@@ -128,17 +129,24 @@ describe('BillingNoticesService.deliver: a price notice for a company with a sch
     return { warn, send, updateMany, result };
   }
 
-  it('cancel scheduled: no email, the row stays unsent, one "cancel scheduled" warning', async () => {
-    const { warn, send, updateMany, result } = await deliver(new Date(NOW.getTime() + 20 * DAY));
-    expect(send).not.toHaveBeenCalled();
-    expect(updateMany).not.toHaveBeenCalled();
-    expect(result.size).toBe(0);
-    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('reason=cancel scheduled')]);
+  const RENEW_LINE = 'Your subscription is set to end; if you renew, the new price applies.';
+
+  it('cancel scheduled: sent and stamped, without the expected renewal date, with the renewal line', async () => {
+    const { send, updateMany, warn } = await deliver(new Date(NOW.getTime() + 20 * DAY));
+    expect(send).toHaveBeenCalledTimes(1);
+    const text = String((send.mock.calls[0]![0] as { text: string }).text);
+    expect(text).toContain(RENEW_LINE);
+    expect(text).not.toContain('expected to be');
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: 'n-1', sentAt: null }, data: { sentAt: NOW, recipients: 1 } });
+    expect(warn).not.toHaveBeenCalled();
   });
 
-  it('positive control, no cancel scheduled: the notice is sent and stamped', async () => {
+  it('positive control, no cancel scheduled: sent with the expected renewal date and no renewal line', async () => {
     const { send, updateMany, warn } = await deliver(null);
     expect(send).toHaveBeenCalledTimes(1);
+    const text = String((send.mock.calls[0]![0] as { text: string }).text);
+    expect(text).toContain("For you, that's expected to be ");
+    expect(text).not.toContain(RENEW_LINE);
     expect(updateMany).toHaveBeenCalledWith({ where: { id: 'n-1', sentAt: null }, data: { sentAt: NOW, recipients: 1 } });
     expect(warn).not.toHaveBeenCalled();
   });

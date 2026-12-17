@@ -438,6 +438,18 @@ describe('billing:refund (M17c)', () => {
         expect(await sub()).toMatchObject({ cancelsAt: cut, cancelledAt: now });
       });
 
+      it('O4 fails closed (owner ruling): a scheduled cancel with no cancel date on record is bound by any month-end refund', async () => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL');
+        await exec({ reason: 'FORGOT_TO_CANCEL', endAccess: 'MONTH_END', expectKes: 100_000 });
+        // A row the refund CLI never leaves (it always records the date), written by hand: with no cancel date to
+        // compare against, the refund binds.
+        await ctx.owner.subscription.update({ where: { companyId }, data: { cancelledAt: null } });
+        const res = await request(ctx.app.getHttpServer()).post('/billing/cancel/undo').set('Authorization', `Bearer ${token}`).send({}).expect(409);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'REFUND_ENDED_ACCESS' } });
+        expect(await sub()).toMatchObject({ cancelsAt: addCalendarMonths(p.start, 2) });
+      });
+
       it.each(['PERIOD_END', 'NONE'] as const)('O4 control: a %s refund does not end access early, so the undo stays open', async (endAccess) => {
         const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
         await activeOn([p], 'ANNUAL', new Date(Date.now() - DAY_MS));
