@@ -343,6 +343,30 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect(await ctx.owner.termsEmailSend.count({ where: { userId: target } })).toBe(1);
     }, 300_000);
 
+    it('M18 (Q1 = A, D-168): the user\'s cancellation notes in the audit trail are counted by the dry run and never changed by --execute', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'pa-cn');
+      const target = a.ids.user!;
+      const NOTE = 'We finished the site in Thika.';
+      const row = (actorId: string, action: string, after: Record<string, unknown>) =>
+        ctx.owner.auditLog.create({ data: { companyId: a.companyId, actorId, action, entity: 'Subscription', entityId: 'sub', after: after as object } });
+      const counted = await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', reason: 'PROJECT_FINISHED', note: NOTE });
+      // Decoys: their cancel with no note, a colleague's note, and a `note` key on another action.
+      await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', reason: 'OTHER' });
+      await row(a.ids.founder!, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', note: 'colleague note' });
+      await row(target, 'SUBSCRIPTION_CANCEL_UNDONE', { cancelsAt: null, note: 'not a cancel' });
+
+      expect((await planAnonymise(owner, a.companyId, target, { execute: false, companyDeletedNext: false }, new Date())).cancelNotes).toBe(1);
+      const dry = runCli('privacy-anonymise-user', [target]);
+      expect({ status: dry.status, stderr: dry.status === 0 ? '' : dry.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(dry.stdout).toContain('cancellation notes they wrote in the audit trail (kept: append-only, not changed): 1');
+      expect(dry.stdout).not.toContain(NOTE);
+
+      const run = runCli('privacy-anonymise-user', [target, '--execute']);
+      expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(run.stdout).toContain('cancellation notes they wrote in the audit trail (kept: append-only, not changed): 1');
+      expect((await ctx.owner.auditLog.findUniqueOrThrow({ where: { id: counted.id } })).after).toEqual({ status: 'CANCELLED', reason: 'PROJECT_FINISHED', note: NOTE });
+    }, 300_000);
+
     it('refuses the signup owner without --company-deleted-next and the last active MANAGEMENT of a company in use; a refusal writes nothing', async () => {
       const a = await buildTenantFixture(ctx.app, ctx, 'ar-a');
       const founder = a.ids.founder!;
