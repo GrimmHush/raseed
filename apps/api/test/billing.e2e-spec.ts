@@ -844,10 +844,11 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const renewal = await checkout('BASIC');
       expect(await pay(renewal.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
       const extended = addInterval(periodEndsAt, 'MONTHLY');
-      expect(await sub()).toMatchObject({ status: 'ACTIVE', cancelsAt: null, periodEndsAt: extended });
+      // M18 (B2): the renewal clears the cancel's date too, audited as cancelsAt is.
+      expect(await sub()).toMatchObject({ status: 'ACTIVE', cancelsAt: null, cancelledAt: null, periodEndsAt: extended });
       const [renewed] = await audits('SUBSCRIPTION_RENEWED');
-      expect(renewed!.before).toMatchObject({ cancelsAt: periodEndsAt.toISOString() });
-      expect(renewed!.after).toMatchObject({ cancelsAt: null });
+      expect(renewed!.before).toMatchObject({ cancelsAt: periodEndsAt.toISOString(), cancelledAt: T0.toISOString() });
+      expect(renewed!.after).toMatchObject({ cancelsAt: null, cancelledAt: null });
       // Past the old end the company is still ACTIVE.
       ctx.clock.set(new Date(periodEndsAt.getTime() + DAY_MS));
       expect((await auth(http().get('/billing/summary')).expect(200)).body.subscription).toMatchObject({ status: 'ACTIVE', cancelsAt: null });
@@ -985,7 +986,8 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       ctx.clock.advance(DAY_MS);
       const inv = await checkout('BASIC');
       expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
-      expect(await sub()).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });
+      // M18 (B2): a renewal from CANCELLED clears the cancel date as well.
+      expect(await sub()).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false, cancelledAt: null });
       const [renewed] = await audits('SUBSCRIPTION_RENEWED');
       expect(renewed!.before).toMatchObject({ status: 'CANCELLED', exportRequestedAt: requestedAt.toISOString(), exportUsed: true });
       expect(renewed!.after).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });

@@ -196,7 +196,7 @@ export class BillingController {
   /**
    * M17-e: undo a scheduled cancel while it has not taken effect. `write` (no `@AllowWhenReadOnly()`): once the cancel
    * has taken effect the company is CANCELLED and the read-only gate refuses first; the service answers
-   * `CANCEL_NOT_SCHEDULED` for every other state.
+   * `CANCEL_NOT_SCHEDULED` for every other state, and `REFUND_ENDED_ACCESS` when a refund ended access (M18, O4).
    */
   @Post('cancel/undo')
   @HttpCode(200)

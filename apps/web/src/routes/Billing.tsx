@@ -14,6 +14,7 @@ import {
   PAYMENT_HOLD_MS,
   SubscriptionStatus,
   dayInZone,
+  exportAllowed,
   formatInt,
   type BillingIntervalValue,
   type BillingPlan,
@@ -57,9 +58,10 @@ const ALL_METHODS: readonly PayMethod[] = ['MPESA', 'CARD'];
 
 /**
  * M17 (M17-e, M17-q): the BILLING_ACTION_UNAVAILABLE reasons with their own copy (`billing:unavailable.<reason>`);
- * any other reason reads the generic error.
+ * any other reason reads the generic error. M18 (O4): `REFUND_ENDED_ACCESS`, an undo after a refund ended access; the
+ * undo button stays (the server decides), and the copy says to subscribe again instead.
  */
-const UNAVAILABLE_REASONS = new Set(['CANCEL_SCHEDULED', 'CANCEL_NOT_SCHEDULED', 'RENEWAL_PENDING']);
+const UNAVAILABLE_REASONS = new Set(['CANCEL_SCHEDULED', 'CANCEL_NOT_SCHEDULED', 'RENEWAL_PENDING', 'REFUND_ENDED_ACCESS']);
 
 /** A quote the user has seen and not yet confirmed: confirming creates the invoice. */
 interface PendingQuote {
@@ -680,7 +682,7 @@ export function Billing() {
         </Card>
       )}
 
-      {(cancelled || readOnly) && (
+      {exportAllowed(status) && (
         <Card title={t('billing:export.title')} className="space-y-3">
           {sub.exportUsed ? (
             <p className="text-sm text-ink">{t('billing:export.used')}</p>

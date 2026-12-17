@@ -107,6 +107,28 @@ export function canUndoCancel(row: SubscriptionTimes, now: Date): boolean {
   return cancelScheduled(row, now);
 }
 
+/** The columns a paid renewal sets, whatever the row held before (M18 T3, audit-carry T-tx and B2). */
+export interface RenewedTimes {
+  status: 'ACTIVE';
+  periodStartsAt: Date;
+  periodEndsAt: Date;
+  graceEndsAt: null;
+  /** M17-e/M17-q: a paid renewal ends any cancel, scheduled or already taken effect. */
+  cancelsAt: null;
+  /** M18 (B2): and its date, so a later refund or the platform page never reads a pre-renewal cancel as current. */
+  cancelledAt: null;
+}
+
+/**
+ * M18 T3 (audit-carry T-tx, B2): `row` after a paid renewal of `period`: ACTIVE, the new period, no grace, and no
+ * cancel (neither `cancelsAt` nor `cancelledAt`). `BillingService`'s SUBSCRIPTION effect writes exactly these columns
+ * (it passes its other columns as `row`), and the transition table's "pay renewal" column calls it, so the two cannot
+ * drift.
+ */
+export function renewedTimes<T extends object>(row: T, period: { start: Date; end: Date }): Omit<T, keyof RenewedTimes> & RenewedTimes {
+  return { ...row, status: 'ACTIVE', periodStartsAt: period.start, periodEndsAt: period.end, graceEndsAt: null, cancelsAt: null, cancelledAt: null };
+}
+
 /**
  * `from` plus one calendar month or year, in UTC, with the day clamped to the target month's
  * length (31 Jan + 1 month = 28 or 29 Feb; 29 Feb + 1 year = 28 Feb). Time of day is kept.
@@ -122,4 +144,20 @@ export function addInterval(from: Date, interval: BillingIntervalValue): Date {
  */
 export function subscriptionWritable(status: SubscriptionStatusValue): boolean {
   return status !== 'READ_ONLY' && status !== 'CANCELLED';
+}
+
+/**
+ * M17-f (D-146 item 3): who may take the one full export. A READ_ONLY company (a lapsed paid company or a lapsed
+ * trial) may take it without cancelling, as a CANCELLED one always could. The API's request (`requestExport`), the
+ * platform serve (`exportCompany`) and reset (`resetExport`), and the web's export card (`Billing.tsx`) and platform
+ * company page (`CompanyDetail.tsx`) all call this one predicate so they cannot drift (M18 T3, audit-carry B3).
+ *
+ * Pass the RESOLVED status, so a scheduled cancel that has not yet reached its date is still ACTIVE here and gets no
+ * export, and one past its date is CANCELLED.
+ *
+ * TRIALING, ACTIVE and GRACE are refused with `BILLING_ACTION_UNAVAILABLE` reason `NOT_CANCELLED` (the reason string
+ * shipped clients map; deliberately not renamed).
+ */
+export function exportAllowed(status: SubscriptionStatusValue): boolean {
+  return status === 'READ_ONLY' || status === 'CANCELLED';
 }

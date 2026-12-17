@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
   dayInZone,
   ERROR_CODES,
+  exportAllowed,
   PaymentMethod,
   pageSize,
   PLATFORM_TOKEN_TTL_SECONDS,
@@ -34,7 +35,6 @@ import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service
 import { AccountLockService, isFirstLockout } from '../auth/account-lock.service';
 import { PasswordService } from '../auth/password.service';
 import { BillingNoticesService } from '../billing/billing-notices.service';
-import { exportAllowed } from '../billing/export-eligibility';
 import { BillingService, toInvoice } from '../billing/billing.service';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { Clock } from '../common/clock';

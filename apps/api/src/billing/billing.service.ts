@@ -5,6 +5,7 @@ import {
   cancelScheduled,
   dayInZone,
   ERROR_CODES,
+  exportAllowed,
   EXTRA_PROJECTS_MAX,
   formatInvoiceNumber,
   InvoiceKind,
@@ -12,6 +13,7 @@ import {
   paymentMethodsFor,
   planCancel,
   ProjectStatus,
+  renewedTimes,
   subscriptionWritable,
   type BillingIntervalValue,
   type BillingQuoteQuery,
@@ -37,7 +39,6 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
-import { exportAllowed } from './export-eligibility';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
 import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
@@ -537,10 +538,24 @@ export class BillingService {
    * `POST /billing/cancel/undo` (M17-e): while a scheduled cancel has not taken effect (`now < cancelsAt`), clears
    * `cancelsAt` and `cancelledAt` and audits `SUBSCRIPTION_CANCEL_UNDONE`. Otherwise `BILLING_ACTION_UNAVAILABLE
    * { reason: 'CANCEL_NOT_SCHEDULED' }`. The invoices the cancel voided stay void.
+   *
+   * M18 (owner answer O4, ruling M18-i, D-166): refused `REFUND_ENDED_ACCESS` when this cancel is one a refund ended
+   * access with: a `payment_refunds` row with `endAccess` `NOW` or `MONTH_END` recorded at or after `cancelledAt`. The
+   * months were paid back, so the cancel stands; the customer can subscribe again (a renewal checkout stays open). A
+   * refund before the cancel's own date belongs to an earlier cancel that a renewal ended (a renewal clears
+   * `cancelledAt`, B2), so it does not bind this one. `billing:refund` writes its row's `at` and `cancelledAt` from
+   * one clock (`billing-refund.ts`).
    */
   async undoCancel() {
     const sub = await this.locked();
     if (!canUndoCancel(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_NOT_SCHEDULED');
+    if (sub.cancelledAt) {
+      const cut = await this.prisma.db.paymentRefund.findFirst({
+        where: { endAccess: { in: ['NOW', 'MONTH_END'] }, at: { gte: sub.cancelledAt } },
+        select: { id: true },
+      });
+      if (cut) throw unavailable(sub.status, 'REFUND_ENDED_ACCESS');
+    }
     await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: null, cancelledAt: null } });
     await this.audit.record({
       action: 'SUBSCRIPTION_CANCEL_UNDONE',
@@ -861,19 +876,18 @@ export class BillingService {
           run: async (actorId, by) => {
             await db.subscription.updateMany({
               where: { id: sub.id },
-              data: {
-                status: 'ACTIVE',
-                planId: plan.id,
-                interval: effect.interval,
-                periodStartsAt: period.start,
-                earlierPeriodStarts,
-                periodEndsAt: period.end,
-                graceEndsAt: null,
-                // M17-e/M17-q: a paid renewal ends any cancel, scheduled or already taken effect (else a lapsed
-                // schedule would resolve CANCELLED again after paying).
-                cancelsAt: null,
-                ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
-              },
+              // `renewedTimes` (shared, the transition table's "pay renewal"): ACTIVE, the new period, no grace, and no
+              // cancel. M17-e/M17-q: `cancelsAt` cleared, else a lapsed schedule would resolve CANCELLED again after
+              // paying; M18 (B2): `cancelledAt` too, else a later refund would store the pre-renewal cancel date.
+              data: renewedTimes(
+                {
+                  planId: plan.id,
+                  interval: effect.interval,
+                  earlierPeriodStarts,
+                  ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
+                },
+                period,
+              ),
             });
             await this.audit.record({
               action: 'SUBSCRIPTION_RENEWED',
@@ -886,6 +900,7 @@ export class BillingService {
                 interval: sub.interval,
                 periodEndsAt: sub.periodEndsAt?.toISOString() ?? null,
                 ...(sub.cancelsAt ? { cancelsAt: sub.cancelsAt.toISOString() } : {}),
+                ...(sub.cancelledAt ? { cancelledAt: sub.cancelledAt.toISOString() } : {}),
                 ...(resetsExport ? { exportRequestedAt: sub.exportRequestedAt?.toISOString() ?? null, exportUsed: sub.exportUsed } : {}),
               },
               after: {
@@ -896,6 +911,7 @@ export class BillingService {
                 periodEndsAt: period.end.toISOString(),
                 invoiceId: invoice.id,
                 ...(sub.cancelsAt ? { cancelsAt: null } : {}),
+                ...(sub.cancelledAt ? { cancelledAt: null } : {}),
                 ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
                 ...by,
               },

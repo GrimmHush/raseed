@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_MS, addInterval, canUndoCancel, planCancel, resolveSubscription, type SubscriptionTimes } from './subscription';
+import { DAY_MS, addInterval, canUndoCancel, planCancel, renewedTimes, resolveSubscription, type SubscriptionTimes } from './subscription';
 
 /**
  * M17 Task 2 (O1, M17-d, M17-e; audit 11a): every from-status x event, as the effective status after it. The cancel
  * and undo decisions are the shared `planCancel` / `canUndoCancel` that `BillingService` runs; "pay renewal" is the
- * row the SUBSCRIPTION effect writes (ACTIVE, a new period, no grace, `cancelsAt` cleared).
+ * shared `renewedTimes` the SUBSCRIPTION effect writes (ACTIVE, a new period, no grace, `cancelsAt` and `cancelledAt`
+ * cleared; M18 T3, audit-carry T-tx).
  */
 const NOW = new Date('2026-12-16T09:00:00.000Z');
 const later = (days: number) => new Date(NOW.getTime() + days * DAY_MS);
@@ -37,8 +38,7 @@ function apply(row: SubscriptionTimes, boundary: Date | null, event: Event): Out
       if (!canUndoCancel(row, NOW)) return 'refused CANCEL_NOT_SCHEDULED';
       return resolveSubscription({ ...row, cancelsAt: null }, NOW).status;
     case 'pay renewal': {
-      const end = addInterval(NOW, 'MONTHLY');
-      return resolveSubscription({ ...row, status: 'ACTIVE', periodEndsAt: end, graceEndsAt: null, cancelsAt: null }, NOW).status;
+      return resolveSubscription(renewedTimes(row, { start: NOW, end: addInterval(NOW, 'MONTHLY') }), NOW).status;
     }
   }
 }

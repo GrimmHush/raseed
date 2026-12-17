@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exportAllowed, type SubscriptionStatusValue } from '@raseed/shared';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -9,6 +10,16 @@ import { bodyOf, callsTo, deferred, fileReply, reply, spyOnSave, stubApi } from 
 import { CANCELLED, READ_ONLY, sub, meReply, sessionAs } from '../test/subscriptionFixtures';
 import { AppRoutes } from '../App';
 import { Billing } from './Billing';
+import arBilling from '../locales/ar/billing.json';
+import enBilling from '../locales/en/billing.json';
+
+// M18 T3 (audit-carry B3): the real shared `exportAllowed`, spied on, so a test can show the export card calls it.
+const sharedExport = vi.hoisted(() => ({ actual: null as null | ((status: SubscriptionStatusValue) => boolean) }));
+vi.mock('@raseed/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@raseed/shared')>();
+  sharedExport.actual = actual.exportAllowed;
+  return { ...actual, exportAllowed: vi.fn(actual.exportAllowed) };
+});
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -412,6 +423,17 @@ describe('Billing', () => {
       expect(await screen.findByText('There is no scheduled cancellation to undo. Refresh the billing page.')).toBeInTheDocument();
     });
 
+    it.each([
+      ['en', 'Undo cancellation', enBilling.unavailable.REFUND_ENDED_ACCESS],
+      ['ar', 'التراجع عن الإلغاء', arBilling.unavailable.REFUND_ENDED_ACCESS],
+    ])('O4 (M18-i): an undo refused REFUND_ENDED_ACCESS reads its own copy (%s), and the button stays', async (locale, undo, copy) => {
+      await setLocale(locale as 'en' | 'ar');
+      open(PRO_ACTIVE, { '/billing/cancel/undo': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'REFUND_ENDED_ACCESS' } }) }, SCHEDULED);
+      await userEvent.setup().click(await screen.findByRole('button', { name: undo }));
+      expect(await screen.findByText(copy)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: undo })).toBeInTheDocument();
+    });
+
     it('M17-q: an upgrade quote refused CANCEL_SCHEDULED says to undo first', async () => {
       open(PRO_ACTIVE, {
         '/billing/quote?kind=UPGRADE&planId=ENTERPRISE': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'CANCEL_SCHEDULED' } }),
@@ -442,6 +464,24 @@ describe('Billing', () => {
       expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('يُلغى الاشتراك في 2026-12-30، ويبقى لك الوصول الكامل حتى ذلك الحين');
       expect(screen.getByRole('button', { name: 'التراجع عن الإلغاء' })).toBeInTheDocument();
     });
+  });
+
+  // M18 T3 (audit-carry B3): the card follows the shared rule the API applies, not a copy of it.
+  it('the export card is shown exactly when the shared exportAllowed says so', async () => {
+    const spy = vi.mocked(exportAllowed);
+    try {
+      spy.mockImplementation(() => false);
+      open(CANCELLED);
+      await screen.findByTestId('billing-status');
+      expect(spy).toHaveBeenCalledWith('CANCELLED');
+      expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
+      cleanup();
+      spy.mockImplementation(() => true);
+      open(PRO_ACTIVE);
+      expect(await screen.findByRole('button', { name: 'Request data export' })).toBeInTheDocument();
+    } finally {
+      spy.mockImplementation(sharedExport.actual!);
+    }
   });
 
   it('the data export is offered only when CANCELLED and not yet requested', async () => {

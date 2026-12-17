@@ -7,6 +7,8 @@ import {
   UNVERIFIED_TRIAL_DAYS,
   addInterval,
   daysLeft,
+  exportAllowed,
+  renewedTimes,
   resolveSubscription,
   subscriptionWritable,
   type SubscriptionTimes,
@@ -177,5 +179,40 @@ describe('subscriptionWritable (D-049)', () => {
       false,
       false,
     ]);
+  });
+});
+
+/** M17-f, moved to shared in M18 T3 (audit-carry B3): the one predicate behind the API's export routes and the web's export UI. */
+describe('exportAllowed', () => {
+  it.each(['TRIALING', 'ACTIVE', 'GRACE', 'READ_ONLY', 'CANCELLED'] as const)('%s', (status) => {
+    expect(exportAllowed(status)).toBe(status === 'READ_ONLY' || status === 'CANCELLED');
+  });
+  it('covers READ_ONLY and CANCELLED, and refuses TRIALING, ACTIVE and GRACE', () => {
+    expect(exportAllowed('READ_ONLY')).toBe(true);
+    expect(exportAllowed('CANCELLED')).toBe(true);
+    for (const s of ['TRIALING', 'ACTIVE', 'GRACE'] as const) expect(exportAllowed(s)).toBe(false);
+  });
+});
+
+/** M18 T3 (audit-carry T-tx, B2): the columns a paid renewal writes. */
+describe('renewedTimes', () => {
+  const start = new Date('2027-01-10T00:00:00.000Z');
+  const end = new Date('2027-02-10T00:00:00.000Z');
+  it('ACTIVE, the new period, no grace and no cancel: both cancelsAt and cancelledAt cleared', () => {
+    const row = { status: 'CANCELLED' as const, periodStartsAt: null, periodEndsAt: null, graceEndsAt: new Date(0), cancelsAt: new Date(1), cancelledAt: new Date(2), planId: 'BASIC' };
+    expect(renewedTimes(row, { start, end })).toEqual({
+      status: 'ACTIVE',
+      periodStartsAt: start,
+      periodEndsAt: end,
+      graceEndsAt: null,
+      cancelsAt: null,
+      cancelledAt: null,
+      planId: 'BASIC',
+    });
+  });
+  it('keeps the columns it does not own, and does not change its argument', () => {
+    const row = { planId: 'PROFESSIONAL', interval: 'ANNUAL' };
+    expect(renewedTimes(row, { start, end })).toMatchObject({ planId: 'PROFESSIONAL', interval: 'ANNUAL', status: 'ACTIVE' });
+    expect(row).toEqual({ planId: 'PROFESSIONAL', interval: 'ANNUAL' });
   });
 });
