@@ -13,10 +13,11 @@ describe('valuation:recompute report', () => {
   it('names the movement rewrite in the usage and the execute summary', () => {
     expect(USAGE).toContain('movements');
     const args = { companyId: company, itemId: null, execute: true };
-    expect(formatReport(args, { ledgers: 1, drifted: [], written: 0 })).toContain('movement unit costs and values');
+    expect(formatReport(args, { ledgers: 1, checked: 1, drifted: [], written: 0 })).toContain('movement unit costs and values');
   });
 
-  it('a failure on item 2 prints the partial report (item 1 written) and rethrows', async () => {
+  /** Two ledgers (item 1, item 2), each drifted; replaying item 2 throws. */
+  const failingOnItem2 = () => {
     let txCount = 0;
     const db = {
       company: { findFirst: async () => ({ id: company }) },
@@ -37,10 +38,34 @@ describe('valuation:recompute report', () => {
       },
       recompute: async () => undefined,
     } as unknown as ValuationService;
+    return { prisma, valuation, txCount: () => txCount };
+  };
+
+  it('a failure on item 2 prints the partial report (item 1 written) and rethrows', async () => {
+    const { prisma, valuation, txCount } = failingOnItem2();
     const lines: string[] = [];
     await expect(recomputeCompany(prisma, valuation, { companyId: company, itemId: null, execute: true }, (l) => lines.push(l))).rejects.toThrow('boom');
-    expect(txCount).toBe(3); // keys, item 1, item 2
+    expect(txCount()).toBe(3); // keys, item 1, item 2
     expect(lines.join('\n')).toContain('recomputed 1 ledger(s) of 1 drifted');
     expect(lines.join('\n')).toContain(`STOPPED at item ${item2}`);
+  });
+
+  it('M18 (carry O2): the STOPPED line comes first and counts the ledgers checked so far, not every planned one', async () => {
+    for (const execute of [true, false]) {
+      const { prisma, valuation } = failingOnItem2();
+      const lines: string[] = [];
+      await expect(recomputeCompany(prisma, valuation, { companyId: company, itemId: null, execute }, (l) => lines.push(l))).rejects.toThrow('boom');
+      const printed = lines.join('\n').split('\n');
+      expect({ execute, first: printed[0] }).toEqual({ execute, first: `STOPPED at item ${item2}: checked 1 of 2 ledger(s)` });
+      expect({ execute, planned: printed.some((l) => l.includes('2 ledger(s) checked')) }).toEqual({ execute, planned: false });
+      // The dry run's "nothing was changed" line follows the STOPPED line, never before it.
+      expect({ execute, dryRunLine: printed.findIndex((l) => l.includes('DRY RUN')) }).toEqual({ execute, dryRunLine: execute ? -1 : printed.length - 1 });
+    }
+  });
+
+  it('a full run still heads its report with every ledger checked', () => {
+    expect(formatReport({ companyId: company, itemId: null, execute: false }, { ledgers: 2, checked: 2, drifted: [], written: 0 }).split('\n')[0]).toBe(
+      `company ${company}: 2 ledger(s) checked`,
+    );
   });
 });

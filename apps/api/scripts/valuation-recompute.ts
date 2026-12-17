@@ -80,8 +80,10 @@ export interface Drift {
 }
 
 export interface RecomputeReport {
-  /** Ledgers (project, item) examined. */
+  /** Ledgers (project, item) planned: every one the run would examine. */
   ledgers: number;
+  /** M18 (carry O2): ledgers whose item's transaction committed; equals `ledgers` when the run finished. */
+  checked: number;
   drifted: Drift[];
   /** Ledgers written; 0 on a dry run. */
   written: number;
@@ -115,7 +117,7 @@ export async function recomputeCompany(
   const byItem = new Map<string, { projectId: string; itemId: string }[]>();
   for (const key of keys) byItem.set(key.itemId, [...(byItem.get(key.itemId) ?? []), key]);
 
-  const report: RecomputeReport = { ledgers: keys.length, drifted: [], written: 0 };
+  const report: RecomputeReport = { ledgers: keys.length, checked: 0, drifted: [], written: 0 };
   for (const [itemId, ledgers] of byItem) {
     const itemDrift: Drift[] = [];
     let itemWritten = 0;
@@ -151,6 +153,7 @@ export async function recomputeCompany(
       );
       report.drifted.push(...itemDrift);
       report.written += itemWritten;
+      report.checked += ledgers.length;
     } catch (error) {
       // A mid-run failure still tells the operator what was done: items before this one committed (one transaction per
       // item); this item's own transaction rolled back, so its ledgers are not counted.
@@ -161,15 +164,26 @@ export async function recomputeCompany(
   return report;
 }
 
-/** The partial report a failed run prints: what the items before the failing one found and wrote. */
+/**
+ * The partial report a failed run prints: what the items before the failing one found and wrote. M18 (carry O2): the
+ * STOPPED line comes first and counts only the ledgers whose item committed, of every planned one; the drift and
+ * summary lines follow (a dry run's "nothing was changed" among them).
+ */
 export function formatPartial(args: RecomputeArgs, report: RecomputeReport, itemId: string): string {
-  return `${formatReport(args, report)}\nSTOPPED at item ${itemId}: it and the items after it were not processed; the figures above cover only the items before it.`;
+  return [
+    `STOPPED at item ${itemId}: checked ${report.checked} of ${report.ledgers} ledger(s)`,
+    `company ${args.companyId}${args.itemId ? `, item ${args.itemId}` : ''}: item ${itemId} and the items after it were not processed; the figures below cover only the items before it.`,
+    ...detailLines(args, report),
+  ].join('\n');
 }
 
 export function formatReport(args: RecomputeArgs, report: RecomputeReport): string {
-  const lines = [
-    `company ${args.companyId}${args.itemId ? `, item ${args.itemId}` : ''}: ${report.ledgers} ledger(s) checked`,
-  ];
+  return [`company ${args.companyId}${args.itemId ? `, item ${args.itemId}` : ''}: ${report.ledgers} ledger(s) checked`, ...detailLines(args, report)].join('\n');
+}
+
+/** The drift lines and the summary line, shared by the full and the partial report. */
+function detailLines(args: RecomputeArgs, report: RecomputeReport): string[] {
+  const lines: string[] = [];
   for (const d of report.drifted) {
     const s = d.stored;
     lines.push(
@@ -183,7 +197,7 @@ export function formatReport(args: RecomputeArgs, report: RecomputeReport): stri
       ? `recomputed ${report.written} ledger(s) of ${report.drifted.length} drifted (item_balances, movement unit costs and values, and dependent transfer ledgers rewritten)`
       : `${report.drifted.length} ledger(s) drifted. DRY RUN: nothing was changed. Add --execute to recompute.`,
   );
-  return lines.join('\n');
+  return lines;
 }
 
 async function main(): Promise<void> {
