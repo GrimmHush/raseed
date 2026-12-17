@@ -122,7 +122,7 @@ lookup opens one tenant transaction per company until it finds the user (carry D
 one company, and at today's size that is seconds. Revisit it if the company count reaches the thousands.
 
 The dry run prints counts, never text: the rows of text the person wrote that `--execute` would change (per column), the
-import jobs they created, the movements written by imports they uploaded or committed, and how many rows of other
+import jobs they uploaded or committed, the movements written by imports they uploaded or committed, and how many rows of other
 people's text hold their name (below). Give the counts to the
 managers with the plan.
 

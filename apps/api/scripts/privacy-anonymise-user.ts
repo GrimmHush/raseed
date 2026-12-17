@@ -42,8 +42,8 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  *     values of `edit_requests.proposed` keys `reason`, `notes` and `returnNote` and of the text-kind custom fields
  *     (`field_definitions` MOVEMENT/TEXT, deactivated ones included) in `movements.customFields` and in a proposed body's
  *     `customFields`. Number, date and select values stay. A movement an approved request wrote is the requester's
- *     text, not the approver's (movementWrittenBy). See AUTHORED_TEXT. Not changed, only counted: the user's import
- *     jobs (`import_jobs.rows` is the company's spreadsheet; the customer may ask for them to be cleared), the
+ *     text, not the approver's (movementWrittenBy). See AUTHORED_TEXT. Not changed, only counted: the import jobs
+ *     they uploaded or committed (`import_jobs.rows` is the company's spreadsheet; the customer may ask for them to be cleared), the
  *     movements imports wrote of jobs they uploaded or committed (the same spreadsheet), and
  *     `movements.supervisor` / `asset_assignments.personName` equal to the former name, case-insensitive (others' text,
  *     which names third parties more often than the user), and (M18, Q1 = A, D-168) the cancellation notes they wrote
@@ -295,7 +295,7 @@ export interface AnonymisePlan {
   termsAcceptanceIps: number;
   /** O4: rows per AUTHORED_TEXT column holding text the user wrote (after `--execute`: the rows changed). */
   authoredText: Record<string, number>;
-  /** The user's import jobs: counted, not cleared (the company's spreadsheet). Ids only. */
+  /** The import jobs the user uploaded or committed (D1: the same attribution as importMovements): counted, not cleared (the company's spreadsheet). Ids only. */
   importJobIds: string[];
   /** Movements written by imports the user uploaded or committed: counted, not cleared (ruling B). */
   importMovements: number;
@@ -356,7 +356,7 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
     },
     termsAcceptanceIps: await countTermsAcceptanceIps(tx, companyId, userId),
     authoredText: await countAuthoredText(tx, companyId, userId),
-    importJobIds: (await tx.importJob.findMany({ where: { companyId, createdById: userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } })).map((j) => j.id),
+    importJobIds: (await tx.importJob.findMany({ where: { companyId, OR: [{ createdById: userId }, { committedById: userId }] }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } })).map((j) => j.id),
     importMovements: await countImportMovements(tx, companyId, userId),
     nameMatches: await countNameMatches(tx, companyId, user.name),
     cancelNotes: await countCancelNotes(tx, companyId, userId),
@@ -458,7 +458,7 @@ function formatPlan(plan: AnonymisePlan, done: boolean): string {
     `  rows ${done ? 'deleted' : 'to delete'}: user_mfa ${plan.rows.userMfa}, password_reset_tokens ${plan.rows.passwordResetTokens}, email_verification_tokens ${plan.rows.emailVerificationTokens}`,
     `  IP address on their terms acceptances (rows kept as proof) -> NULL (${done ? 'cleared' : 'would clear'}): ${plan.termsAcceptanceIps}`,
     `  text they wrote -> ${DE_IDENTIFIED_TEXT} or NULL (${done ? 'changed' : 'would change'}): ${counts(plan.authoredText)}`,
-    `  import jobs they created (kept: the company's spreadsheet): ${plan.importJobIds.length}${plan.importJobIds.length > 0 ? ` (${plan.importJobIds.join(', ')})` : ''}`,
+    `  import jobs they uploaded or committed (kept: the company's spreadsheet): ${plan.importJobIds.length}${plan.importJobIds.length > 0 ? ` (${plan.importJobIds.join(', ')})` : ''}`,
     `  movements written by imports they uploaded or committed (kept: the company's spreadsheet): ${plan.importMovements}`,
     `  their former name in others' text (counted, not changed): ${counts(plan.nameMatches)}`,
     `  cancellation notes they wrote in the audit trail (kept: append-only, not changed): ${plan.cancelNotes}`,

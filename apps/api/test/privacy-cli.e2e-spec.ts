@@ -552,7 +552,9 @@ describe('privacy CLIs (M16 Task 4)', () => {
         'movements.reason 1, movements.returnNote 1, movements.customFields 1, transfers.note 1, transfers.cancelReason 1, ' +
         'edit_requests.reason 1, edit_requests.proposed 1, edit_requests.decisionNote 1, asset_assignments.notes 1, asset_assignments.returnNotes 1';
       expect(dry.stdout).toContain(`text they wrote -> ${P} or NULL (would change): ${counts}`);
-      expect(dry.stdout).toContain(`import jobs they created (kept: the company's spreadsheet): 1 (${a.ids.importJob})`);
+      // D1 (M18): one attribution for jobs and their movements: the job another user uploaded and the target committed
+      // is the target's too, oldest first.
+      expect(dry.stdout).toContain(`import jobs they uploaded or committed (kept: the company's spreadsheet): 2 (${a.ids.importJob}, ${committed.id})`);
       expect(dry.stdout).toContain('movements written by imports they uploaded or committed (kept: the company\'s spreadsheet): 2');
       expect(dry.stdout).toContain('their former name in others\' text (counted, not changed): movements.supervisor 1, asset_assignments.personName 1');
       for (const text of ['target adjustment reason', 'target note', 'target cf', 'target proposed', 'other cancel reason', targetName, targetName.toUpperCase()]) {
@@ -605,7 +607,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
           'asset_assignments.notes': 1,
           'asset_assignments.returnNotes': 1,
         },
-        importJobs: 1,
+        importJobs: 2,
         importMovements: 2,
         nameMatches: { 'movements.supervisor': 1, 'asset_assignments.personName': 1 },
       });
