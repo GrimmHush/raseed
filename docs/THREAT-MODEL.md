@@ -82,9 +82,11 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
 - **Limits under one lock.** `entitlements/entitlements.service.ts:lockCompany` (`FOR NO KEY UPDATE`, D-114) before
   every limit check. Test: `apps/api/test/users.e2e-spec.ts` "10 parallel adds at seat 2 of 3 give exactly 1 success".
 - **Cross-tenant clients are named and fenced.** Only `prisma/prisma.service.ts:unsafeCrossTenantAuth` (pre-auth and
-  the throttle store) and `unsafeCrossTenantPlatform` (the platform directory) cross tenants; the root `.eslintrc.cjs`
-  `crossTenantSelectors` bans them outside their files. Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`,
-  `Prisma.raw`) is banned under `apps/api/src` by `apps/api/.eslintrc.cjs`.
+  the throttle store) and `unsafeCrossTenantPlatform` (the platform directory) cross tenants; `eslint-shared.cjs`
+  `crossTenantSelectors` bans them in every package's `eslint.config.mjs` outside their files (ESLint 9 flat config,
+  D-164). Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`, `Prisma.raw`) is banned under `apps/api/src` by
+  `apps/api/eslint.config.mjs`, and no controller may import `PrismaService` (D-169). `apps/api/test/lint-guards.test.ts`
+  pins each guard from both sides.
 - **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` and `billing:refund` CLIs run
   tenant work through
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the

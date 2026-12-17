@@ -7,9 +7,9 @@ cites the document that owns it. When the two disagree, that document wins: fix 
 Releasing is the owner's word only. The release branch `release` is what Railway deploys
 (`git push origin origin/master:release`, after the milestone's PR is merged).
 
-**Pending today (2026-12-15):** M14, M15 and M16 are merged or open, and none is released (`release` = M13). Their
-prerequisites stack, so a release that carries M16 must also do every M14 and M15 item below. Once a milestone is live,
-strike its section in the next close-out.
+**Pending today (2026-12-17):** M14 to M17c are merged and M18 is on its branch; none is released (`release` = M13).
+Their prerequisites stack, so a release that carries M18 must also do every M14 to M17c item below. Once a milestone is
+live, strike its section in the next close-out.
 
 ## A. Before the release
 
@@ -30,6 +30,28 @@ strike its section in the next close-out.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).
+   - **Rehearse first** when the release carries migrations onto real data, and always for the M14 to M18 release
+     (its 20 migrations include the M15 backfills): `docs/runbooks/release-rehearsal.md` restores the newest offsite
+     backup locally and times each migration and its lock waits. Pick the window from its numbers.
+
+### M18 checks (D-163, D-166)
+- **The repository is private.** `gh api repos/GrimmHush/raseed --jq '.private == true'` prints `true` (D-163; the
+  incident note's action item 5). On 2026-12-17 the owner made it public again while CI needs it and will make it
+  private when the work is done; releasing while it prints `false` is the owner's call, noted in the close-out. The
+  same check is step 6 of the quarterly `access-review.md`.
+- **Stale cancel dates (D-166, M18-h): a read-only count.** A renewal before M18 cleared `cancelsAt` but kept
+  `cancelledAt`. M18 stops new ones and fixes no old ones. Before the deploy, as `postgres` (`railway connect postgres`;
+  the app and owner roles see no rows here without a company set, FORCE RLS):
+
+  ```sql
+  SELECT count(*) FROM subscriptions
+   WHERE "cancelledAt" IS NOT NULL AND "cancelsAt" IS NULL AND status <> 'CANCELLED';
+  ```
+
+  Expected `0` (no paying tenants have renewed after a cancel). Record the number in the close-out. A non-zero count
+  changes nothing that runs: such a row shows its old date only if the company is cancelled again, and
+  `billing:refund` no longer reuses it. A fix is the owner's decision (one `UPDATE … SET "cancelledAt" = NULL` with the
+  same `WHERE`, in a reviewed migration), not part of a release.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
@@ -121,6 +143,17 @@ run `billing:set-price` between a partial deploy and that check.
 ## B. The release
 
 16. The owner merges the PR, then `git push origin origin/master:release`.
+    - **Tag it** (checklist 20, "Release tags"), once the push is accepted:
+      ```bash
+      git fetch origin
+      git tag -a release-YYYY-MM-DD origin/release -m "Release YYYY-MM-DD: <milestones>"
+      git push origin release-YYYY-MM-DD
+      ```
+      Today's date, UTC; a second release the same day adds `-2`. Put the tag name in the close-out.
+    - **Once, before the first release after M13:** tag what is live now, so the first rollback point has a name:
+      `git fetch origin && git tag -a release-2026-12-13 origin/release -m "M13, live since 2026-12-13" && git push origin release-2026-12-13`.
+      Run it before item 16's push moves `release`. (History was rewritten on 2026-12-17, D-163: tag the current
+      `origin/release`, never a SHA quoted in an older document.)
 17. Watch the `api` deploy. The pre-deploy `npm run db:release` applies the migrations in a UTC session (D-119), then
     the plan seed. `/health` must pass before traffic moves.
     - **Deploy the API before the ops image** (`backup`, M17). The new cron calls `POST /jobs/terms-notice`, which an
@@ -162,6 +195,13 @@ run `billing:set-price` between a partial deploy and that check.
     - one live forgot-password email reaching an inbox.
 24. **Dated follow-up** (M14): 30 days after the M14 release, make the refresh token's `iss`/`aud` strict and stop
     reading the legacy `raseed_rt` cookie (D-108).
+    - **A timed rollback drill (once; checklist 20, "Rollback performed once; time recorded").** There is no staging,
+      so it runs on production, on a release whose web and API are compatible both ways: no entry in
+      `docs/API-CHANGELOG.md` and no migration (never the M14 to M18 release). In Railway, `web` → Deployments →
+      redeploy the previous deployment. Time it from the click to the old build answering (a fresh load shows the
+      old release in "Help & support" → "Report a problem", line `app:`), then redeploy the current one the same way
+      and time that too. Write both times and the date in the close-out. Procedure and limits:
+      `docs/DEPLOY-RAILWAY.md` §9 and `docs/runbooks/rollback.md`.
 
 ## D. Manual QA on real devices (checklist 18)
 
@@ -179,6 +219,10 @@ There is no staging environment (retired 2026-12-10), so this runs on `raseedsto
       sync (`/sync` shows nothing waiting);
     - download a report as PDF and as Excel;
     - check the subscription banner matches the company's state;
+    - **the update flow:** on a device that had the app open (or installed) from before the deploy, the "New version
+      available" banner appears; press Reload, and "Help & support" → "Report a problem" shows the new release on
+      its `app:` line (the deployed commit). A device that shows no banner after a full minute and a navigation is a
+      finding (checklist 20, "service-worker update flow tested on each release");
     - repeat the main path once in Arabic (right to left, Western digits).
 
     Who: the partner on Android, the owner on desktop (audit-18 recommendation).

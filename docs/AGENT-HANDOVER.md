@@ -250,10 +250,12 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-093, each with its consequences |
-| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M11-CLOSEOUT.md` |
+| Every design decision, newest first | `docs/DECISIONS.md`, each with its consequences. Commit SHAs in docs written before 2026-12-17 are stale (history rewritten, D-163): cite symbols and paths |
+| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … the newest `docs/M*-CLOSEOUT.md` |
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
-| Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
+| Deploying to Railway | `docs/DEPLOY-RAILWAY.md`; every service, account and variable in `docs/INFRASTRUCTURE.md` |
+| Releasing | `docs/runbooks/release-qa.md`, and `docs/runbooks/release-rehearsal.md` for migrations onto real data |
+| Arabic and English terms (draft, pending native review) | `docs/glossary-ar-en.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |
 | Client source workbooks | Not in the repository (D-163): kept locally, git-ignored, in `out/pilot-original/` (or `docs/source/`, also git-ignored); the tests use `apps/api/test/fixtures/pilot-synthetic/` |
 

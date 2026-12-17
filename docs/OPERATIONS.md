@@ -278,9 +278,11 @@ To release:
 1. Check that every PR merged since the last release was green, and list the migrations they bring:
    `git diff --stat origin/release origin/master -- apps/api/prisma/migrations`.
 2. Run `bash scripts/staging-smoke.sh` if the images changed (`docs/DEPLOY-RAILWAY.md` section 10).
-3. If the release carries a migration, take the section 2 dump first.
+3. If the release carries a migration, rehearse it on a restored copy first (`docs/runbooks/release-rehearsal.md`),
+   and take the section 2 dump just before the push.
 4. Move the branch forward. It must be a fast-forward, never a force push:
-   `git fetch origin && git push origin origin/master:release`.
+   `git fetch origin && git push origin origin/master:release`. Then tag it `release-YYYY-MM-DD`
+   (`docs/runbooks/release-qa.md` item 16 has the commands).
 5. Railway builds the changed services, and the api's pre-deploy runs the migrations. Then check
    `curl -s https://raseedstock.com/api/health` and sign in.
 6. **Rolling back:** redeploy the previous deployment in Railway (`docs/DEPLOY-RAILWAY.md` section 9).

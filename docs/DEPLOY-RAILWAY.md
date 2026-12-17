@@ -1,7 +1,8 @@
 # Deploying Raseed on Railway
 
 The runbook for a Raseed deployment on Railway (M7): one project with three services, Postgres, `api`
-and `web`. The same steps make a staging environment and the production one. Do them in order.
+and `web`. The same steps would make a second environment; today there is only production (the local staging stack
+was retired on 2026-12-10, and in M18 the owner chose no Railway staging: O6, D-165). Do them in order.
 
 **Live since 2026-12-10.** Project `raseed`, region Amsterdam, at https://raseedstock.com. That first
 deploy corrected this runbook in three places: the proxy hop count is 3 (D-077), Railway has retired
@@ -32,9 +33,10 @@ api ──> Postgres (private network), as four roles (raseed_owner, raseed_app,
 
 ## 1. Create the project and Postgres
 
-1. In Railway, create a new project from the GitHub repository (`master` for production, the release
-   branch for staging). Remove any service Railway auto-creates from the repo root; sections 3 and 4
-   create the two services explicitly.
+1. In Railway, create a new project from the GitHub repository. **Production deploys from the `release` branch**,
+   never `master`: set each service's branch to `release` (merging to `master` deploys nothing; a release is a
+   fast-forward push to `release`, `docs/OPERATIONS.md` §8). Remove any service Railway auto-creates from the repo
+   root; sections 3 and 4 create the two services explicitly.
 2. Add a **PostgreSQL** service, and turn on its volume backups (see `docs/OPERATIONS.md`).
    - **Pin Postgres 16.** Railway's template now deploys `ghcr.io/railwayapp-templates/postgres-ssl:18`.
      Before anything is stored, set the service's image to `…/postgres-ssl:16`, the version CI and the
@@ -135,9 +137,11 @@ window is longer than zero. Task 9 read Railway's docs as giving a default of 0 
 still cuts requests in flight, and the graceful shutdown does nothing in production. It is an owner action; a
 config-as-code file cannot set it (see above).
 
-The 25 s budget is a ceiling, not a promise: the PDF close can take up to 20 s (`PDF_TIMEOUT_MS`), the sign-in
-drain 3 s and the Sentry flush 2 s, and 20 + 3 + 2 already fills it before the HTTP drain. A shutdown that uses
-all of it hits the deadline and exits 1 with a log line, by design (still before Railway's SIGKILL at 30 s).
+The 25 s budget is a ceiling, not a promise. The steps run as `apps/api/src/app-shutdown.ts` orders them: the HTTP
+drain first; then, in parallel, the PDF close (up to 20 s, `PDF_TIMEOUT_MS`) and the sign-in drain (3 s) followed by
+the Prisma close; then the Sentry flush (2 s). The worst case is the HTTP drain + max(20 s, 3 s + the Prisma close) +
+2 s, so a long HTTP drain plus a slow PDF close exceeds it. Such a shutdown hits the deadline and exits 1 with a log
+line, by design (still before Railway's SIGKILL at 30 s).
 
 The pre-deploy command `npm run db:release` is
 `node dist/scripts/migrate-release.js && node dist/prisma/seed.js`: the migrations (`prisma migrate deploy` with
@@ -175,7 +179,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `PUBLIC_WEB_URL` | `https://<web domain>` | Same. Card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=…`. |
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
-| `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` on staging) | Paystack dashboard, API keys. Required with `paystack`. |
+| `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` while Paystack is in test mode, as today) | Paystack dashboard, API keys. Required with `paystack`. |
 | `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. Unset also holds every price-change email and receipt unsent, so a scheduled price rise does not reach any company until email works again (FR-I2, D-125). |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `RESEND_WEBHOOK_SECRET` | optional: `whsec_…` | M17c (D-161). The signing secret of the Resend webhook endpoint `https://<web domain>/api/webhooks/resend`. Unset: the route answers 404 and the terms-change emails keep only their send result, not their delivery status. Setup and the one-real-event check: `docs/runbooks/legal-publish.md`. |
@@ -356,9 +360,9 @@ to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`,
      `TRUST_PROXY` by one and redeploy.
    - **Repeat the check after any change**, including adding a CDN or another proxy. Record the value
      that worked in the environment's notes.
-5. On staging, sign up a throwaway company in the browser to prove the flow end to end. There is no
-   delete route for a company, so do NOT do this on production; there, the first company is the
-   real one (section 8, or the customer's own signup).
+5. On a new non-production environment, sign up a throwaway company in the browser to prove the flow end to
+   end. There is no delete route for a company (only the operator's `tenant:delete`), so do NOT do this on
+   production; there, the first company is the real one (section 8, or the customer's own signup).
 
 ## 6. The first platform admin
 
@@ -400,7 +404,10 @@ https://<web domain>/api/billing/webhooks/paystack
 The API has no public domain of its own, so the webhook comes in through the web service like every
 other call. It is verified with `x-paystack-signature`; a bad signature is 401 and records nothing.
 
-## 8. Loading the pilot into staging
+## 8. Loading the pilot into a deployment
+
+Written when the pilot was loaded into the local client-review stack ("staging", retired 2026-12-10). The same
+commands load a deployment; on production, the company created is real and stays.
 
 `pilot:migrate` reads the customer's original workbooks from `out/pilot-original/` (its default `--source`), kept
 locally and git-ignored: they are never in an image, the build context or the repository (D-163). So run both halves
@@ -431,11 +438,13 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
   `PILOT_PLATFORM_*` instead, then sign in to the console (enrolling first if you have not) and record the
   activation payments there. `PILOT_PLATFORM_ENROL=1` lets the loader enrol a fresh admin itself and discard the
   secret and recovery codes; it is only for the throwaway admins of the staging scripts, because a real admin
-  enrolled that way is locked out until `reset-platform-mfa.js` runs (`docs/runbooks/platform-mfa.md`).
+  enrolled that way is locked out until `reset-platform-mfa.js` runs (`docs/runbooks/platform-mfa.md`). Never use it
+  against production.
 - **A failed load leaves its company.** Signup is the first write, so if a later step fails the company and
   owner remain, and there is no delete route. Fix the cause and rerun with a new `PILOT_OWNER_EMAIL` and a
   new `--company` name (and a new `PILOT_SM_EMAIL` if the stores manager was already created). The stray
-  company is harmless on staging.
+  company is harmless on a throwaway environment; on production it stays until the operator removes it
+  (`docs/runbooks/tenant-deletion.md`).
 - **Rate limit:** the signup limit is 5 per 15 minutes per address. A failed load followed by
   retries from the same workstation can hit it; wait out the window.
 
