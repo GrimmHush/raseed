@@ -61,10 +61,16 @@ export interface NoticeReservation {
 /** What one delivery did, per notice: the recipients it reached, or null when nothing was marked sent. */
 export type DeliveryResult = Map<string, number | null>;
 
+/**
+ * What a notice failure is reported as (ErrorReportContext.kind, M18 carry O3): a notice row's kind, the cancellation
+ * email (no row, M18-g), or `delivery` when the failure came before the rows were read.
+ */
+export type NoticeFailureKind = BillingNoticeKind | 'CANCELLATION' | 'delivery';
+
 /** A notice ready to send: its row id, kind, and the email for one locale. */
 interface Prepared {
   id: string;
-  kind: string;
+  kind: BillingNoticeKind;
   content: (locale: string) => EmailContent;
 }
 
@@ -547,7 +553,7 @@ export class BillingNoticesService {
    * `billing_notices.kind`, TERMS_CHANGE or CANCELLATION), or `delivery` when the failure came before the rows, and so
    * their kinds, were read; it becomes the report's `kind` tag, so Sentry groups the failures by kind.
    */
-  private failed(companyId: string, kind: string, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
+  private failed(companyId: string, kind: NoticeFailureKind, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
     this.logger.error(`billing notice not sent company=${companyId} ${what}`, trace);
     // M17 T7b: Sentry gets a fresh Error with the class name, not the provider's error: its message may quote the
     // recipient, and `beforeSend` scrubbing is the second line of defence, not the first (the log line's M16-i rule).

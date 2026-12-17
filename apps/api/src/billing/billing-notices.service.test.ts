@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import type { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
+import { resetEnvCache } from '../config/env';
 import type { EmailRegistry } from '../email/email.registry';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage } from '../tenancy/tenant-context';
@@ -83,6 +84,43 @@ describe('BillingNoticesService: a failure is reported with its notice kind (car
   it('a delivery whose rows cannot be read: delivery (the kinds are not known yet)', async () => {
     await new BillingNoticesService(broken(), new Clock(), registry, legalOff).deliver('c-1', ['n-1'], 'req-1');
     expect(kinds()).toEqual(['delivery']);
+  });
+
+  it('T11 review M6: a terms send that fails, and its send log that cannot be stamped: TERMS_CHANGE at both call sites', async () => {
+    const saved = { ...process.env };
+    // The link is built from PUBLIC_WEB_URL (getEnv), so the env must parse.
+    Object.assign(process.env, {
+      DATABASE_URL: 'postgresql://u:p@localhost/db',
+      MIGRATION_DATABASE_URL: 'postgresql://u:p@localhost/db',
+      AUTH_DATABASE_URL: 'postgresql://u:p@localhost/db',
+      PLATFORM_DATABASE_URL: 'postgresql://u:p@localhost/db',
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      JWT_REFRESH_SECRET: 'b'.repeat(32),
+      PLATFORM_JWT_SECRET: 'p'.repeat(32),
+      CORS_ORIGINS: 'http://localhost:5173',
+      PUBLIC_WEB_URL: 'http://localhost:5173',
+      MAIL_FROM: 'no-reply@raseed.local',
+    });
+    resetEnvCache();
+    try {
+      const error = Logger.prototype.error as jest.Mock;
+      const legal = {
+        find: jest.fn().mockResolvedValue({ version: '2027-01', effectiveAt: new Date('2027-01-01T00:00:00.000Z'), isMaterial: false, summaryEn: 's', summaryAr: 's' }),
+      } as unknown as LegalVersionsProvider;
+      // The company read answers; the send-log stamp after the failed send cannot be written.
+      const prisma = { runInTenant: jest.fn().mockResolvedValueOnce({ timezone: 'Africa/Nairobi' }).mockRejectedValue(new TypeError('db down')) } as unknown as PrismaService;
+      const failing = { provider: () => ({ send: jest.fn().mockRejectedValue(new Error('rejected a@example.co.ke')) }) } as unknown as EmailRegistry;
+      await new BillingNoticesService(prisma, new Clock(), failing, legal).deliverTerms('c-1', 'n-1', '2027-01', [{ id: 'u-1', email: 'a@example.co.ke', locale: 'en' }], 'req-1');
+      expect(kinds()).toEqual(['TERMS_CHANGE', 'TERMS_CHANGE']);
+      const lines = error.mock.calls.map((args) => String(args[0]));
+      expect(lines).toEqual([
+        'billing notice not sent company=c-1 TERMS_CHANGE send log version=2027-01',
+        'billing notice not sent company=c-1 TERMS_CHANGE version=2027-01',
+      ]);
+    } finally {
+      process.env = saved;
+      resetEnvCache();
+    }
   });
 
   it('a terms notice whose delivery fails before any send: TERMS_CHANGE', async () => {
