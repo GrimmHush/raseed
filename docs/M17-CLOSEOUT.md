@@ -298,8 +298,8 @@ fresh implementer per task, a reviewer, and scoped re-reviews of fix rounds.
   `docs/privacy/subprocessors.md`). They were read through an automated fetch, which returns an extraction and not a
   verbatim copy, so each is marked "re-check before relying". **Paystack's facts are not confirmed**: its pages
   refused automated fetches.
-- **O6, `pilot:reconcile`.** Run on 2026-12-16, local only, against the workbooks in `docs/source` loaded into a
-  local-only company in `raseed_dev`: **178 items compared, 0 differences, exit 0** ("RECONCILED: no differences").
+- **O6, `pilot:reconcile`.** Run on 2026-12-16, local only, against the workbooks in `docs/source` (since M18, D-163: kept
+  locally and git-ignored, no longer in the repository) loaded into a local-only company in `raseed_dev`: **178 items compared, 0 differences, exit 0** ("RECONCILED: no differences").
   - 88 template rows were excluded by the loader's judgement (they are not in the workbook totals because they are not
     loaded).
   - Transfers (the inter-site register) are out of scope: the pilot load never imports them.
