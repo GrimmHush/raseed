@@ -78,21 +78,28 @@ fix below has a test that fails without it.
 - **D1: one attribution for import jobs.** `privacy:anonymise-user` counts a job the user uploaded **or committed**
   (`createdById OR committedById`), as it already counted those jobs' movements. The dry run reads "import jobs they
   uploaded or committed", and `USER_ANONYMISED.after.importJobs` follows. Rows written before M18 counted uploads only;
-  the trail is append-only (D-136), so they are not rewritten.
+  the trail is append-only (D-136), so they are not rewritten. **Deferred:** a job the user only *reversed*
+  (`import_jobs."reversedById"`) is not counted, though `privacy:user-export` lists it (`as: ['reversed']`). The count
+  keeps the movement count's attribution (upload or commit); a third role is a separate change to both counts, made if
+  counsel asks for every job a person touched.
 - **D2: the email-change sends report which failed.** The closure `AuthService.prepareEmailChangeMail` returns still
   tries both sends. When one fails it throws `EmailChangeMailError`, not the first error, with three fields: `failed`
   (`'notice' | 'verification'`, in send order), `errorClasses` (at the same index) and `sent`. Its message names the
   sends only, never an address. `emailChangeErrorClass` gives the logged class, e.g. "verification TypeError". It is used
-  by `UsersService.update` (its line still contains the root class) and by `tenant:correct-email`. That CLI prints what
-  was given to the provider and what was not (`formatResult`). When the fault does not say which send failed, no send
-  is claimed.
+  by `UsersService.update` (its line still contains the root class) and by `tenant:correct-email`. With no failure the
+  closure answers the sends it made (`sent`), so a manager with no old address is told of the link alone (T11 review
+  M2). That CLI prints what was given to the provider and what was not (`formatResult`). When the fault does not say
+  which send failed, no send is claimed. "Given" means handed to the provider: the sends are not awaited (`deliver`),
+  so a provider refusal after the handover appears only in the log ("… email for user … was not sent"), never in the
+  printout.
 - **O2: a stopped `valuation:recompute` leads with its stop.** The partial report's first line is "STOPPED at item X:
   checked K of N ledger(s)". K counts the ledgers whose item's transaction committed (`RecomputeReport.checked`). The
   "N ledger(s) checked" header belongs to a finished run only.
 - **O3: error reports carry a `kind` tag.** `ErrorReportContext.kind`, a short code and never free text, becomes the
   `kind` tag in `sentryReporter`. A billing notice failure passes the kind it was sending: the notice row's kind,
   `TERMS_CHANGE`, `PAYMENT_RECEIVED` or `CANCELLATION`. It passes `delivery` when the failure came before the rows were
-  read. Sentry then groups notice failures by kind.
+  read. Sentry then groups notice failures by kind. The billing seam types it `NoticeFailureKind`; the reporter keeps
+  `string`, so `common/` does not import from `billing/`.
 - **T-seed:** `seed-demo.ts` exports `run(env, load = loadDeps)`. The guard runs before the e2e helpers load.
 - **O1, T-sync, T-ar, T-loc:** a comment fix (the shutdown budget: the HTTP drain, then max(PDF close, sign-in drain +
   Prisma close), then the Sentry flush), plus tests of existing behaviour.
