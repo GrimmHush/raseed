@@ -271,7 +271,8 @@ const CONSOLIDATED_LINES: Line[] = [
   // --- OSTREA rows in the consolidated log: superseded by the site workbook, never read. ---
   { code: 'TL-1', project: 'OSTREA', date: utc(2026, 7, 10), qtyOut: 12, docNo: 7001 },
   { code: 'PLB-1', project: 'OSTREA', date: utc(2026, 7, 12), qtyOut: 25, docNo: 7005 },
-  // --- PAVO: receipts only, Date cells, supervisors on receipts (NOT_FOR_TYPE supervisor RECEIPT). ---
+  // --- PAVO: receipts only, Date cells, supervisors on receipts (the import's NOT_FOR_TYPE warning;
+  // no spec asserts it). ---
   { code: 'TL-6', project: PAVO, date: utc(2026, 6, 2), qtyIn: 40, price: 150, supervisor: 'Supervisor Three' },
   { code: 'PLB-3', project: PAVO, date: utc(2026, 6, 15), qtyIn: 12, docNo: 9001 },
   { code: 'ELC-3', project: PAVO, date: utc(2026, 6, 4), qtyIn: 30, price: 260, docNo: 9002, supervisor: 'Supervisor Three' },

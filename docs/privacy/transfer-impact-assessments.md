@@ -289,7 +289,8 @@ against the Kenyan clauses; date checked.
 - **The recipient country's law and government access.** United States, as for Railway *(general knowledge, not
   checked)*. **[counsel]**.
 - **Extra measures in place.** The repository is private since 2026-12-17; access is limited to its collaborators;
-  `docs/source/` is no longer tracked, and the history rewrite removes it from every commit (D-163).
+  `docs/source/` is no longer tracked (D-163). The history is to be rewritten after the M18 merge to remove it from
+  every commit; until then it is not a measure in place.
 - **Residual risk.** Low in volume (first names in one column), but it is customer personal data at a US provider with
   no recorded agreement, until the history rewrite; and it was readable by anyone while the repository was public
   (the incident note judges it not notifiable).
@@ -310,7 +311,7 @@ against the Kenyan clauses; date checked.
   be re-checked against the live pages. Still owed: accept Sentry's DPA in the account and record the date; read
   Paystack's pages in a browser and record the date, retention and transfer mechanism (they refused automated
   fetches); ask Better Stack for its monitor and heartbeat retention if it matters; record GitHub's data protection
-  terms (the history is kept, O4); move the inbound mailbox; keep customer data out of the personal WhatsApp.
+  terms (D-163); move the inbound mailbox; keep customer data out of the personal WhatsApp.
 - **[counsel]:** the processor-to-processor point; each verdict marked **[counsel]** above; whether s48's "proof to the
   Data Commissioner" means lodging proof before a transfer; the government-access statements marked *(general
   knowledge, not checked)*.

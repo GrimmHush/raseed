@@ -71,9 +71,7 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
   afterAll(async () => {
     await ctx.close();
     jest.useRealTimers();
-    await rm(sourceDir, { recursive: true, force: true });
-    await rm(migrationDir, { recursive: true, force: true });
-    await rm(mappingsDir, { recursive: true, force: true });
+    for (const dir of [sourceDir, migrationDir, mappingsDir]) if (dir) await rm(dir, { recursive: true, force: true });
   });
 
   it('creates one company with the three projects, on a plan that holds them', async () => {
@@ -103,7 +101,7 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
     // D-042: SYMPHONY's negative history was committed with the acknowledgement, and the count printed.
     const symphony = result.jobs.find((j) => j.file === 'movements-SYMPHONY.xlsx')!;
     expect(symphony.negatives).toBeGreaterThan(0);
-    expect(lines.some((l) => l.includes('movements-SYMPHONY.xlsx') && l.includes(String(symphony.negatives)))).toBe(true);
+    expect(lines.some((l) => l.includes('movements-SYMPHONY.xlsx') && l.includes(`, ${symphony.negatives} negative-balance warnings accepted`))).toBe(true);
   });
 
   it('activates the company for the months paid, stacked from the trial end', async () => {
