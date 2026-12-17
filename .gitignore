@@ -36,8 +36,8 @@ Thumbs.db
 # generated prisma client
 apps/api/node_modules/.prisma/
 
-# import/export scratch output
-docs/source/output/
+# the pilot customer's original workbooks: kept locally, never committed (D-163)
+docs/source/
 # script output (pilot migration and the like)
 out/
 
