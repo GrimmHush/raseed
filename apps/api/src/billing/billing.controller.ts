@@ -30,8 +30,6 @@ import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
-import { PrismaService } from '../prisma/prisma.service';
-import { callerLocale } from '../reports/caller-locale';
 import { AfterCommitEffect, type DeferredFile } from '../reports/pdf/after-commit';
 import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
@@ -62,7 +60,6 @@ export class BillingController {
     private readonly payments: PaymentsService,
     private readonly subscriptions: SubscriptionService,
     private readonly pdf: PdfRenderer,
-    private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
 
@@ -101,7 +98,7 @@ export class BillingController {
   @AllowWhenReadOnly()
   @TenantRateLimit(EXPORT_THROTTLER)
   async invoicePdf(@Param('id', idParam) id: string): Promise<DeferredFile> {
-    const { report, number, day } = await this.billing.printableInvoice(id, await callerLocale(this.prisma));
+    const { report, number, day } = await this.billing.printableInvoice(id);
     await this.audit.record({ action: 'INVOICE_DOWNLOADED' satisfies AuditActionCode, entity: 'Invoice', entityId: id, after: { invoiceId: id, number } });
     return this.pdf.prepare(report, exportFileName(`invoice-${formatInvoiceNumber(number)}`, null, null, day, 'pdf'));
   }

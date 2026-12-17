@@ -35,6 +35,7 @@ import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { callerLocale } from '../reports/caller-locale';
 import { invoiceReport } from '../reports/pdf/invoice.view';
 import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -314,12 +315,15 @@ export class BillingService {
    * C20 (D-131): the invoice as the PDF prints it (`invoiceReport`), read in the request's tenant transaction, so RLS
    * scopes every read: another company's id is `notFound('invoice')`, exactly as `getInvoice` answers a random one.
    * The paid period is the one the payment applied, from the SUBSCRIPTION_RENEWED row that names this invoice; the
-   * payment is the one the INVOICE_PAID row names (an invoice may also carry short, unapplied payments).
+   * payment is the one the INVOICE_PAID row names (an invoice may also carry short, unapplied payments). Printed in the
+   * caller's stored language (`callerLocale`, M18 T5: read here, so the controller holds no Prisma client) unless
+   * `locale` is given (scripts/render-report-samples.ts prints both languages for one user).
    */
-  async printableInvoice(id: string, locale: LocaleValue): Promise<{ report: PrintableReport; number: number; day: string }> {
+  async printableInvoice(id: string, locale?: LocaleValue): Promise<{ report: PrintableReport; number: number; day: string }> {
     const db = this.prisma.db;
     const row = await db.invoice.findFirst({ where: { id } });
     if (!row) throw DomainException.notFound('invoice');
+    const language = locale ?? (await callerLocale(this.prisma));
     const paid = row.status === 'PAID';
     const [renewed, paidRow, company] = await Promise.all([
       paid && row.kind === InvoiceKind.SUBSCRIPTION
@@ -354,7 +358,7 @@ export class BillingService {
       },
       company,
       payment ? { method: payment.method as PaymentMethodValue, providerRef: payment.providerRef, paidAt: payment.paidAt } : null,
-      locale,
+      language,
       now.toISOString(),
     );
     return { report, number: row.number, day: dayInZone(now, company.timezone) };

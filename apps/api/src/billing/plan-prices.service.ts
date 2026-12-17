@@ -1,10 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { ERROR_CODES, type BillingIntervalValue, type PlanIdValue } from '@raseed/shared';
+import { ERROR_CODES, type BillingIntervalValue, type BillingPlan, type PlanIdValue } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
+import { planList } from './plan-view';
 import { resolvePriceDetailed, type PlanPrices, type PlanPriceRow } from './pricing';
 
 /** The prices one charge is quoted at: a `plan_prices` row, and when it reached the company. */
@@ -95,6 +96,16 @@ export class PlanPricesService {
       if (!out.has(id)) out.set(id, quoted(row, row.effectiveFrom));
     }
     return out;
+  }
+
+  /**
+   * The landing page's price list (`GET /public/plans`, D-064): every `plans` row with its public price at `now`, in
+   * `planList` order. `plans` has no RLS (m0_rls) and holds no tenant data, so the unscoped client is correct: there
+   * is no tenant context before login. Moved here from the controller in M18 T5 (D-169).
+   */
+  async publicPlans(now: Date): Promise<BillingPlan[]> {
+    const plans = await this.prisma.raw.plan.findMany();
+    return planList(plans, await this.publicPricesAt(now));
   }
 }
 
