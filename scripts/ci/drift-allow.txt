@@ -1,0 +1,12 @@
+# The drift `prisma migrate diff --from-url <fresh> --to-schema-datamodel schema.prisma` may report (ruling M18-f
+# step 7, D-165): one name a line, each a "plans" column the schema no longer lists but the migrations still create.
+# D-144 (M16): the eight price columns, nullable with no default, waiting for their contract half (DROP COLUMN). That
+# PR empties this file in the same change, or scripts/ci/check-drift.mjs fails it. Nothing else belongs here.
+monthlyPriceKes
+annualPriceKes
+extraSeatPriceKes
+extraProjectPriceKes
+monthlyPriceUsd
+annualPriceUsd
+extraSeatPriceUsd
+extraProjectPriceUsd

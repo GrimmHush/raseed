@@ -37,6 +37,14 @@ regexTarget = "line"
 regexes = ['''(PLATFORM|TENANT)_MFA_KEY''']
 
 [[allowlists]]
+description = "PLATFORM_MFA_KEY and TENANT_MFA_KEY CI test values, moved out of ci.yml in M18 (D-165)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^scripts/ci/write-env\.sh$''']
+regexTarget = "line"
+regexes = ['''(PLATFORM|TENANT)_MFA_KEY''']
+
+[[allowlists]]
 description = "boot-guard spec: PLATFORM_MFA_KEY test value"
 condition = "AND"
 targetRules = ["generic-api-key"]
