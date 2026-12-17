@@ -253,6 +253,12 @@ describe('Billing', () => {
     open(PRO_ACTIVE, {}, {}, [invoice()]);
     await screen.findByRole('table', { name: 'الباقات' });
     expect(screen.getByText('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.')).toBeInTheDocument();
+    // M18 (carry T-ar): the pay panel's refund rule is the Arabic copy, compared with the locale file's own value (not a
+    // literal), so the owner's edit of the Arabic text does not churn this test.
+    expect(screen.queryByText(arBilling.refundRule)).not.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole('button', { name: arBilling.invoices.payLabel.replace('{{number}}', 'INV-000007') }));
+    expect(screen.getByText(arBilling.refundRule)).toBeInTheDocument();
+    expect(screen.queryByText(REFUND_RULE)).not.toBeInTheDocument();
   });
 
   it('hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen', async () => {
