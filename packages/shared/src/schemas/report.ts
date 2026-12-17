@@ -105,4 +105,22 @@ export interface DashboardResponse {
   inTransitValue: string;
   /** True when a price is pending, so the figures are provisional. */
   provisional: boolean;
+  /** M18 Task 9 (D-173): the dashboard setup checklist's facts. */
+  setup: DashboardSetup;
+}
+
+/**
+ * M18 Task 9 (D-173): what the setup checklist reads. Counts are of the company's rows; `storekeeperMovements` is the
+ * activation count (`activationMovementWhere`, unwindowed), capped at `ACTIVATION.movements`.
+ */
+export interface DashboardSetup {
+  /** The company settings were saved at least once. */
+  companySaved: boolean;
+  projects: number;
+  /** Active users, the founder included. */
+  users: number;
+  items: number;
+  /** A RECEIPT exists that is not voided. */
+  firstReceipt: boolean;
+  storekeeperMovements: number;
 }
