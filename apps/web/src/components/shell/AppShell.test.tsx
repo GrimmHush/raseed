@@ -181,6 +181,24 @@ describe('AppShell', () => {
     expect(within(screen.getByRole('dialog')).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
   });
 
+  // M18 Task 10 (D-167): Help & support for every role, at the foot of the sidebar and of the drawer.
+  it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s Help & support from the sidebar', (role) => {
+    renderShell(role);
+    fireEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Help & support' }));
+    expect(screen.getByRole('dialog', { name: 'Help & support' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('Help & support from the drawer closes the drawer and opens the dialog over the page', () => {
+    renderShell('STOREKEEPER');
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    const drawer = screen.getByRole('dialog', { name: 'Main navigation' });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Help & support' }));
+    expect(screen.queryByRole('dialog', { name: 'Main navigation' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Help & support' })).toBeInTheDocument();
+  });
+
   it('hides settings from a storekeeper', () => {
     renderShell('STOREKEEPER');
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });

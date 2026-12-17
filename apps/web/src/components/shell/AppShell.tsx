@@ -10,6 +10,7 @@ import { LanguageToggle } from '../LanguageToggle';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
 import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
+import { SupportDialog } from '../SupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
 import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
@@ -32,6 +33,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // M18 Task 10: held here, not in the drawer, whose content unmounts as it closes.
+  const [supportOpen, setSupportOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
@@ -40,6 +43,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   function closeDrawer() {
     setDrawerOpen(false);
+  }
+
+  /** From the drawer too: the drawer closes (focus goes back to the menu button) and the dialog opens over the page. */
+  function openSupport() {
+    setDrawerOpen(false);
+    setSupportOpen(true);
   }
 
   // Focus goes back to the menu button only once the modal <dialog> has really closed: while it is modal
@@ -91,7 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         {t('skipToContent')}
       </a>
-      <Sidebar />
+      <Sidebar onSupport={openSupport} />
       <div ref={contentRef} className="flex min-w-0 flex-1 flex-col">
         {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
             together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
@@ -156,7 +165,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AlertBanner />
         {children}
       </div>
-      <MobileDrawer open={drawerOpen} onClose={closeDrawer} />
+      <MobileDrawer open={drawerOpen} onClose={closeDrawer} onSupport={openSupport} />
+      {/* After the drawer: its effect closes the drawer first, so the dialog takes the menu button as its opener. */}
+      {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
     </div>
   );
 }

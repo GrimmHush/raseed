@@ -1,0 +1,157 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initI18n, setLocale } from '../i18n';
+import * as auth from '../auth/AuthProvider';
+import { apiFetch, resetRecentRequestIdsForTests } from '../api/client';
+import { SupportDialog } from './SupportDialog';
+
+vi.mock('../observability/sentry', () => ({ reportError: vi.fn() }));
+
+const TOKEN = 'decoy-access-token';
+const USER_ID = '11111111-1111-4111-8111-111111111111';
+const COMPANY_ID = '22222222-2222-4222-8222-222222222222';
+const REQ = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+function signIn(signedIn: boolean) {
+  vi.spyOn(auth, 'useAuth').mockReturnValue({
+    session: signedIn ? {
+      accessToken: TOKEN,
+      user: { id: USER_ID, name: 'Decoy Person', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
+      company: { id: COMPANY_ID, name: 'Decoy Builders Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+    } : null,
+    loading: false, restoring: false, offline: false, notice: null,
+    signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(),
+    authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
+  });
+}
+
+function setOnline(value: boolean) {
+  Object.defineProperty(navigator, 'onLine', { value, configurable: true });
+}
+
+/** Rendered with no OfflineProvider and no network, as on the sign-in screens. */
+function renderDialog(onClose = vi.fn()) {
+  render(<SupportDialog open onClose={onClose} />);
+  return within(screen.getByRole('dialog', { name: 'Help & support' }));
+}
+
+describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+    resetRecentRequestIdsForTests();
+    setOnline(true);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    setOnline(true);
+  });
+
+  it('until set: info@raseedstock.com, and no WhatsApp at all', () => {
+    vi.stubEnv('VITE_SUPPORT_EMAIL', '');
+    vi.stubEnv('VITE_SUPPORT_WHATSAPP', '');
+    signIn(false);
+    const dialog = renderDialog();
+    expect(dialog.getByRole('link', { name: 'info@raseedstock.com' })).toHaveAttribute('href', 'mailto:info@raseedstock.com');
+    expect(dialog.queryByText('WhatsApp')).toBeNull();
+    expect(document.querySelector('a[href*="wa.me"]')).toBeNull();
+  });
+
+  it('once set: the support address, and WhatsApp as the bare wa.me link (no prefilled text, D-147)', () => {
+    vi.stubEnv('VITE_SUPPORT_EMAIL', 'support@raseedstock.com');
+    vi.stubEnv('VITE_SUPPORT_WHATSAPP', '254700000001');
+    signIn(true);
+    const dialog = renderDialog();
+    expect(dialog.getByRole('link', { name: 'support@raseedstock.com' })).toHaveAttribute('href', 'mailto:support@raseedstock.com');
+    const whatsapp = dialog.getByRole('link', { name: '+254700000001' });
+    expect(whatsapp.getAttribute('href')).toBe('https://wa.me/254700000001');
+    expect(whatsapp).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('Report a problem, signed out and offline: the block, Copy, and Send by email carry it', async () => {
+    vi.stubEnv('VITE_SUPPORT_EMAIL', '');
+    vi.stubEnv('VITE_RELEASE', 'abc1234');
+    signIn(false);
+    // The 401 that ended the session: its id is the one support needs.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false, status: 401, json: async () => ({ code: 'UNAUTHENTICATED', requestId: REQ }), headers: new Headers({ 'x-request-id': REQ }),
+    }));
+    await apiFetch('/me', {}, TOKEN).catch(() => undefined);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    setOnline(false);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    const dialog = renderDialog();
+    fireEvent.click(dialog.getByRole('button', { name: 'Report a problem' }));
+    const report = within(screen.getByRole('dialog', { name: 'Report a problem' }));
+    const block = report.getByTestId('support-diagnostic').textContent ?? '';
+    expect(block).toContain('app: abc1234');
+    expect(block).toContain('user: signed out');
+    expect(block).toContain('online: no');
+    expect(block).toContain('pending: -');
+    expect(block).toContain(`request ids: ${REQ}`);
+    expect(block).not.toContain(TOKEN);
+
+    await act(async () => { fireEvent.click(report.getByRole('button', { name: 'Copy details' })); });
+    expect(writeText).toHaveBeenCalledWith(block);
+    expect(report.getByRole('status')).toHaveTextContent('Copied.');
+
+    const href = report.getByRole('link', { name: 'Send by email' }).getAttribute('href') ?? '';
+    expect(href.startsWith('mailto:info@raseedstock.com?subject=Problem%20report&body=')).toBe(true);
+    expect(decodeURIComponent(href.split('&body=')[1] ?? '')).toContain(block);
+    // Nothing went to the network from the dialog.
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('signed in: the block holds the user and company ids and the role, never the name, company name or token', () => {
+    signIn(true);
+    const dialog = renderDialog();
+    fireEvent.click(dialog.getByRole('button', { name: 'Report a problem' }));
+    const block = screen.getByTestId('support-diagnostic').textContent ?? '';
+    expect(block).toContain(`user: ${USER_ID}`);
+    expect(block).toContain(`company: ${COMPANY_ID}`);
+    expect(block).toContain('role: STORES_MANAGER');
+    for (const value of [TOKEN, 'Decoy Person', 'Decoy Builders']) expect(block).not.toContain(value);
+  });
+
+  it('without a clipboard the block stays on screen to copy by hand', async () => {
+    signIn(false);
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const dialog = renderDialog();
+    fireEvent.click(dialog.getByRole('button', { name: 'Report a problem' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy details' })); });
+    expect(screen.getByRole('status')).toHaveTextContent('This browser did not allow copying');
+    expect(screen.getByTestId('support-diagnostic')).toBeInTheDocument();
+  });
+
+  it('Suggest an improvement mails the support address, and Back returns to the channels', () => {
+    vi.stubEnv('VITE_SUPPORT_EMAIL', 'support@raseedstock.com');
+    signIn(true);
+    const dialog = renderDialog();
+    fireEvent.click(dialog.getByRole('button', { name: 'Suggest an improvement' }));
+    const suggest = within(screen.getByRole('dialog', { name: 'Suggest an improvement' }));
+    expect(suggest.getByRole('link', { name: 'Send by email' })).toHaveAttribute('href', 'mailto:support@raseedstock.com?subject=Suggestion');
+    fireEvent.click(suggest.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('dialog', { name: 'Help & support' })).toBeInTheDocument();
+  });
+
+  it('Close asks the parent to close it', () => {
+    signIn(false);
+    const onClose = vi.fn();
+    const dialog = renderDialog(onClose);
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('has Arabic text for every label', async () => {
+    await setLocale('ar');
+    signIn(false);
+    render(<SupportDialog open onClose={vi.fn()} />);
+    const dialog = within(screen.getByRole('dialog', { name: 'المساعدة والدعم' }));
+    expect(dialog.getByRole('button', { name: 'الإبلاغ عن مشكلة' })).toBeInTheDocument();
+  });
+});

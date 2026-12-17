@@ -5,7 +5,7 @@ import { BrandMark } from './BrandMark';
 import { TermsLink } from './TermsLink';
 
 /** The desktop navigation (lg and up): sticky on the inline-start side, so it is on the right in Arabic. */
-export function Sidebar() {
+export function Sidebar({ onSupport }: { onSupport: () => void }) {
   const { t } = useTranslation('common');
   const { session } = useAuth();
   return (
@@ -18,7 +18,7 @@ export function Sidebar() {
         </div>
       </div>
       <AppNavLinks />
-      <TermsLink />
+      <TermsLink onSupport={onSupport} />
     </aside>
   );
 }

@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Check } from 'lucide-react';
+import { Check, LifeBuoy } from 'lucide-react';
 import { LanguageToggle } from './LanguageToggle';
+import { SupportDialog } from './SupportDialog';
 import { usePageTitle } from './usePageTitle';
 import { BrandMark } from './shell/BrandMark';
 
@@ -24,6 +25,7 @@ const FEATURE_KEYS = ['offline', 'transfers', 'reports'] as const;
 export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthScreenProps) {
   const { t } = useTranslation(['common', 'landing']);
   usePageTitle(title);
+  const [supportOpen, setSupportOpen] = useState(false);
   return (
     <div className="relative grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-2 lg:grid-rows-1">
       <div className="absolute end-4 top-4 z-10">
@@ -63,6 +65,17 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
           {/* A div, not a p: the change-password screen's footer is the sign-out button and its dialog. */}
           <div className="text-center text-sm text-ink-muted">{footer}</div>
         </div>
+        {/* M18 Task 10 (D-167): help before signing in too, for a user who cannot sign in. */}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setSupportOpen(true)}
+          className="mx-auto mt-4 flex min-h-11 items-center gap-2 rounded-control px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+        >
+          <LifeBuoy aria-hidden className="h-5 w-5 shrink-0" />
+          {t('common:support.open')}
+        </button>
+        {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
       </main>
     </div>
   );

@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { LanguageToggle } from '../../components/LanguageToggle';
+import { CONTACT_EMAIL } from '../../support/supportConfig';
 import { LOGIN_LINK } from './LandingTopBar';
 
-/** General enquiries (ImprovMX alias, forwarded to the owner). security@ is in /.well-known/security.txt. */
-export const CONTACT_EMAIL = 'info@raseedstock.com';
+// CONTACT_EMAIL: general enquiries (an ImprovMX alias, forwarded to the owner), also the support dialog's fallback
+// (M18 Task 10). security@ is in /.well-known/security.txt.
 
 export function LandingFooter() {
   const { t } = useTranslation(['landing', 'common']);

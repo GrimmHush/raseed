@@ -11,7 +11,7 @@ import { TermsLink } from './TermsLink';
  * only while open, so the drawer's copy of the nav (and its pending-count read) exists only while it is
  * open; the Sidebar's copy is always mounted, hidden below lg by CSS.
  */
-export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function MobileDrawer({ open, onClose, onSupport }: { open: boolean; onClose: () => void; onSupport: () => void }) {
   const { t } = useTranslation('common');
   const { session } = useAuth();
   const ref = useRef<HTMLDialogElement>(null);
@@ -52,7 +52,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
             </div>
           </div>
           <AppNavLinks onNavigate={onClose} />
-          <TermsLink onNavigate={onClose} />
+          <TermsLink onNavigate={onClose} onSupport={onSupport} />
         </div>
       )}
     </dialog>
