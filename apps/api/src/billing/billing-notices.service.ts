@@ -154,7 +154,7 @@ export class BillingNoticesService {
         }),
       );
     } catch (err) {
-      this.failed(companyId, `TERMS_CHANGE send log version=${version}`, err, requestId);
+      this.failed(companyId, 'TERMS_CHANGE', `TERMS_CHANGE send log version=${version}`, err, requestId);
     }
   }
 
@@ -237,7 +237,7 @@ export class BillingNoticesService {
         }
         await this.stampTermsSend(companyId, requestId, r.id, version, sent);
       }
-      if (lastError) this.failed(companyId, `TERMS_CHANGE version=${version}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
+      if (lastError) this.failed(companyId, 'TERMS_CHANGE', `TERMS_CHANGE version=${version}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
       if (reached > 0) {
         await this.prisma.runInTenant(systemTenantContext(companyId, requestId), (db) =>
           db.billingNotice.updateMany({ where: { id: noticeId, sentAt: null }, data: { sentAt, recipients: reached } }),
@@ -245,7 +245,7 @@ export class BillingNoticesService {
       }
       this.logger.log(`terms notice company=${companyId} version=${version} claimed=${recipients.length} reached=${reached}`);
     } catch (err) {
-      this.failed(companyId, `TERMS_CHANGE delivery version=${version}`, err, requestId);
+      this.failed(companyId, 'TERMS_CHANGE', `TERMS_CHANGE delivery version=${version}`, err, requestId);
     }
   }
 
@@ -299,7 +299,7 @@ export class BillingNoticesService {
       });
       if (ids.length > 0) await this.deliver(companyId, ids, requestId);
     } catch (err) {
-      this.failed(companyId, 'receipt', err, requestId);
+      this.failed(companyId, 'PAYMENT_RECEIVED', 'receipt', err, requestId);
     }
   }
 
@@ -345,7 +345,7 @@ export class BillingNoticesService {
           if (reached === 0) {
             // Nothing stamped: an exempt kind is retried by the sweep after NOTICE_RETRY_MS, a capped one never.
             // A send failure: the error class only (M16-i), a provider's message may quote the recipient address.
-            this.failed(companyId, `${n.kind} notice=${n.id}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
+            this.failed(companyId, n.kind, `${n.kind} notice=${n.id}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
             outcome.set(n.id, null);
           } else {
             if (lastError) this.logger.warn(`billing notice partly sent company=${companyId} kind=${n.kind} notice=${n.id} reached=${reached} of=${read.recipients.length}`);
@@ -366,7 +366,7 @@ export class BillingNoticesService {
         if (recipients !== null) this.logger.log(`billing notice sent company=${companyId} kind=${n.kind} notice=${n.id} recipients=${recipients}`);
       }
     } catch (err) {
-      this.failed(companyId, 'delivery', err, requestId);
+      this.failed(companyId, 'delivery', 'delivery', err, requestId);
     }
     return result;
   }
@@ -488,7 +488,7 @@ export class BillingNoticesService {
             await this.sendWithRetry(provider, { to: r.email, ...content, idempotencyKey });
             reached += 1;
           } catch (err) {
-            this.failed(companyId, `CANCELLATION user=${r.id}`, err, requestId, err instanceof Error ? err.name : 'error');
+            this.failed(companyId, 'CANCELLATION', `CANCELLATION user=${r.id}`, err, requestId, err instanceof Error ? err.name : 'error');
           }
         }
       };
@@ -542,12 +542,17 @@ export class BillingNoticesService {
     this.logger.warn(`billing notice left unsent company=${row.companyId} kind=${row.kind} notice=${row.id} reason=${why}`);
   }
 
-  private failed(companyId: string, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
+  /**
+   * Logs and reports a notice that was not sent. `kind` (M18, carry O3) is the notice kind being sent (a
+   * `billing_notices.kind`, TERMS_CHANGE or CANCELLATION), or `delivery` when the failure came before the rows, and so
+   * their kinds, were read; it becomes the report's `kind` tag, so Sentry groups the failures by kind.
+   */
+  private failed(companyId: string, kind: string, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
     this.logger.error(`billing notice not sent company=${companyId} ${what}`, trace);
     // M17 T7b: Sentry gets a fresh Error with the class name, not the provider's error: its message may quote the
     // recipient, and `beforeSend` scrubbing is the second line of defence, not the first (the log line's M16-i rule).
     const className = err instanceof Error ? err.name : 'error';
-    getErrorReporter().report(new Error(`billing notice not sent: ${className}`), { companyId, ...(requestId ? { requestId } : {}) });
+    getErrorReporter().report(new Error(`billing notice not sent: ${className}`), { companyId, ...(requestId ? { requestId } : {}), kind });
   }
 }
 

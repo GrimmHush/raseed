@@ -9,6 +9,11 @@ export interface ErrorReportContext {
   userId?: string;
   route?: string;
   method?: string;
+  /**
+   * M18 (carry O3): what was being done, as a short code (e.g. a billing notice kind), so the reports of one seam
+   * group by it. Never free text.
+   */
+  kind?: string;
 }
 
 /** The one seam through which an unexpected error leaves the process. */
@@ -25,6 +30,7 @@ export const sentryReporter: ErrorReporter = {
       if (ctx.companyId) scope.setTag('companyId', ctx.companyId);
       if (ctx.route) scope.setTag('route', ctx.route);
       if (ctx.method) scope.setTag('method', ctx.method);
+      if (ctx.kind) scope.setTag('kind', ctx.kind);
       if (ctx.userId) scope.setUser({ id: ctx.userId });
       Sentry.captureException(toSafeError(err));
     });

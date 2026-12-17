@@ -37,6 +37,8 @@ describe('BillingNoticesService: a failed send logs the error class only (M16 L2
     const reported = report.mock.calls[0]![0] as Error;
     expect(reported.message).toBe('billing notice not sent: Error');
     expect(JSON.stringify([reported.message, reported.stack])).not.toContain('jane');
+    // M18 (carry O3): the row's kind is a tag, so Sentry groups notice failures by kind.
+    expect(report.mock.calls[0]![1]).toEqual({ companyId: 'c-1', requestId: 'req-1', kind: 'PRICE_CHANGE' });
   });
 
   // M17 T7c: the non-Error branch (`lastError instanceof Error ? lastError.name : 'error'`).
@@ -60,6 +62,34 @@ describe('BillingNoticesService: a failed send logs the error class only (M16 L2
       expect((report.mock.calls[0]![0] as Error).message).toBe('billing notice not sent: error');
     },
   );
+});
+
+/** M18 (carry O3): each failure path reports the notice kind it was sending (ErrorReportContext.kind). */
+describe('BillingNoticesService: a failure is reported with its notice kind (carry O3)', () => {
+  const broken = () => ({ runInTenant: jest.fn().mockRejectedValue(new TypeError('db down')) }) as unknown as PrismaService;
+  const registry = { provider: () => ({ send: jest.fn() }) } as unknown as EmailRegistry;
+  beforeEach(() => jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined));
+  afterEach(() => {
+    jest.restoreAllMocks();
+    report.mockClear();
+  });
+  const kinds = () => report.mock.calls.map((call) => (call[1] as { kind?: string }).kind);
+
+  it('a receipt that cannot be read: PAYMENT_RECEIVED', async () => {
+    await new BillingNoticesService(broken(), new Clock(), registry, legalOff).sendReceipt('c-1', 'p-1', 'req-1');
+    expect(kinds()).toEqual(['PAYMENT_RECEIVED']);
+  });
+
+  it('a delivery whose rows cannot be read: delivery (the kinds are not known yet)', async () => {
+    await new BillingNoticesService(broken(), new Clock(), registry, legalOff).deliver('c-1', ['n-1'], 'req-1');
+    expect(kinds()).toEqual(['delivery']);
+  });
+
+  it('a terms notice whose delivery fails before any send: TERMS_CHANGE', async () => {
+    const legal = { find: jest.fn().mockRejectedValue(new TypeError('gone')) } as unknown as LegalVersionsProvider;
+    await new BillingNoticesService(broken(), new Clock(), registry, legal).deliverTerms('c-1', 'n-1', '2027-01', [{ id: 'u-1', email: 'a@example.co.ke', locale: 'en' }], 'req-1');
+    expect(kinds()).toEqual(['TERMS_CHANGE']);
+  });
 });
 
 /**
@@ -216,6 +246,7 @@ describe('BillingNoticesService.prepareCancellation (M18-g)', () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0]!.map(String).join(' ')).not.toContain('@');
     expect((report.mock.calls[0]![0] as Error).message).toBe('billing notice not sent: Error');
+    expect(report.mock.calls[0]![1]).toEqual({ companyId: 'c-1', requestId: 'req-1', kind: 'CANCELLATION' });
   });
 
   it('a send refused 429 is retried once after the pause, with the same idempotency key (FR-M3, checklist 16)', async () => {
