@@ -931,8 +931,11 @@ each, and a real 401 through `apiFetch` with a bearer), `apps/web/src/components
 **Residual risk.**
 - The ids let support find the user's server log lines; that is the point. A deliberate sign-out clears them
   (`client.ts:clearRecentRequestIds`, from `AuthProvider` `logout`; test "a deliberate sign-out clears the request
-  ids …" in `AuthProvider.test.tsx`). A session the server ended (a 401) keeps them, so the 401 can be quoted: a report
-  made on that page by the next person on a shared device can quote the previous user's last requests (ids only, read
-  by Raseed's own support).
+  ids …" in `AuthProvider.test.tsx`). So do a tenant session accepted for another user in the same page load
+  (`AuthProvider` `acceptAs`; test "a refresh that adopts …") and the platform console's Sign out
+  (`platformClient.ts:signOutPlatform`; test "Sign out clears the request ids …" in `PlatformApp.test.tsx`). A session
+  the server ended (a 401) keeps them, so the 401 can be quoted: a report made on that page by the next person on a
+  shared device, before another tenant user signs in, can quote the previous user's last requests (ids only, read by
+  Raseed's own support).
 - What the user types around the block, and whatever they send on WhatsApp, is theirs to choose; the dialog asks them
   not to send passwords or company records there.

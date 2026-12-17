@@ -501,9 +501,10 @@ and support email set later and email only until then (O3); until the email is s
   API's own format, `request-id.middleware.ts:assignRequestId`). A deliberate sign-out clears the list
   (`clearRecentRequestIds`, in `AuthProvider` `logout`'s `finally`; T10 review M1), so the next user's report starts
   empty. A session the server ended (a 401) does not go through `logout`, and its ids stay, so that 401 can be quoted.
-  Final review Minor 4: a session accepted for another user (a token refresh adopting a sign-in from another tab, the
-  `USER_CHANGED` case, or a later sign-in; `AuthProvider` `acceptAs`) and the platform console's Sign out
-  (`platformClient.ts:signOutPlatform`) clear them too; a platform 401 keeps them.
+  Final review Minor 4: a tenant session accepted for a different tenant user than the last one in this page load (a
+  token refresh adopting a sign-in from another tab, the `USER_CHANGED` case, or a later sign-in; `AuthProvider`
+  `acceptAs`) and the platform console's Sign out (`platformClient.ts:signOutPlatform`) clear them too; a platform 401
+  keeps them, and a tenant sign-in after one does not clear them (`acceptAs` knows tenant users only).
 - **Focus.** A mode switch moves focus to the new mode's title (WCAG 2.4.3); opened from the drawer, focus returns to
   the menu button on close. The block is captioned by a visible `<figcaption>`, not an `aria-label` on the `<pre>`.
 - **Support hours are not shown.** audit-21 item 17 is still the owner's to decide.

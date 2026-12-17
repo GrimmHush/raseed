@@ -32,7 +32,7 @@ export function setPlatformSession(token: string, admin: PlatformAdmin): void {
   publish({ token, admin });
 }
 
-/** Signing out, a 401, and a test reset are the same thing: forget the token. */
+/** A 401 and a test reset forget the token; the console's Sign out is `signOutPlatform`, which also clears the request ids. */
 export function resetPlatformSession(): void {
   publish(null);
 }
