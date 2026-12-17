@@ -16,6 +16,17 @@ strike its section in the next close-out.
 ### Gates
 1. The milestone PR's GitHub checks (`ci.yml`, `secrets.yml`) are green at its head. Keep the run link for the
    close-out (checklist 18 "CI run with all suites green; link attached").
+   - Since M18 (D-165) the `ci.yml` check to read is **`gate`**: it is green only if every job the change needed
+     passed (`docs/OPERATIONS.md` §8, "How to read the checks").
+   - If the release carries a migration, **`upgrade from release (migrations)`** must have run and passed in that
+     run, against today's `release`. It is the rehearsal of this deploy's migrations on release-shaped data (O6: there
+     is no staging). A run older than the last move of `release` tested a different starting point: re-run CI
+     (`workflow_dispatch` on the PR branch) before releasing.
+   - **After the release is pushed,** rewrite the upgrade fixture for the next one: in a pull request, update
+     `apps/api/test/fixtures/upgrade/release-fixture.sql` against the new release schema
+     (`git show origin/release:apps/api/prisma/schema.prisma`), keeping its content rule (a row in every table a later
+     migration alters), and `release-fixture-check.sql` if what it reads changed. Until then `upgrade` either fails at
+     step 4 (the old fixture no longer loads) or passes while leaving the tables the release added empty.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).

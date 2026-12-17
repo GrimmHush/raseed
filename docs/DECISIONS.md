@@ -7,6 +7,55 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-165 — CI always reports one `gate` check, and upgrades a release-built database with data on every migration change; D-141's deferral reversed (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answer O6, 2026-12-17; ruling M18-f). Built in M18 Task 2. **Reverses D-141's "the CI
+'upgrade with data' job is deferred"**; D-141 is not edited.
+
+**Context.** `ci.yml` skipped docs-only pull requests with `paths-ignore`, so no check reported on them, and branch
+protection could not require a check that sometimes never appears (checklist 20, audit-20 rows 11–12). CI applied the
+migrations only to an empty database, so a migration that fails on real rows, or a backfill that silently touches
+nothing, was first seen by production. The owner chose no staging environment (O6): a CI upgrade job and a local
+rehearsal runbook replace it. History was rewritten on 2026-12-17, so `master` and `release` may share no ancestry.
+
+**Decision.**
+- **No `paths-ignore`.** A `changes` job diffs the PR's merge commit against its base SHA (two trees, depth 1,
+  `--no-renames`) and sets `code` (anything outside `docs/**`, `**/*.md`, `out/**`) and `migrations`
+  (`apps/api/prisma/**`, the upgrade fixture, `scripts/ci/**`, `scripts/lib/pg-compare.sh`, `ci.yml`).
+  `workflow_dispatch` sets both. `check`, `e2e`, `browser`, `build` and `images` run on `code`; `upgrade` on
+  `migrations`. A docs-only PR costs two short jobs.
+- **`gate`** (`if: always()`, needs every job) passes only if `changes` succeeded with both outputs exactly
+  `true`/`false`, and each job succeeded or was skipped with its flag false (`scripts/ci/gate.mjs`). A failed,
+  cancelled or wrongly skipped job fails it. It is the one check to require on `master`; turning branch protection on
+  is an owner item tied to the GitHub plan, not done here.
+- **`upgrade`** (`scripts/ci/upgrade-from-release.sh`) reads `release`'s `apps/api/prisma` tree only
+  (`git fetch --depth=1` and `git archive`; no merge-base) and never runs release's code:
+  1. every release migration file is byte-identical at HEAD (git blob ids);
+  2. release's migrations go on with this checkout's Prisma CLI (`migrate deploy --schema <release copy>`);
+  3. `apps/api/test/fixtures/upgrade/release-fixture.sql` is loaded as `raseed_owner`, tenant set per company. It
+     covers two companies (one CANCELLED) and a row in every table a later migration alters, backfills or constrains;
+  4. HEAD's `migrate deploy` and seed run, then `release-fixture-check.sql` asserts that the rows came through each
+     backfill. Examples: plan prices copied from the release `plans` row, a future period start, the country.
+  5. The upgraded database must equal a fresh HEAD deploy on the same server, by `prisma migrate diff --from-url
+     --to-url --exit-code` and by `schema_snapshot` (policies, grants, triggers, functions).
+  6. **Drift:** `migrate diff --from-url <fresh> --to-schema-datamodel` is parsed. Its `plans` `DROP COLUMN` names
+     must equal `scripts/ci/drift-allow.txt` (D-144's eight), and any other statement fails. It is a set compare, so
+     whitespace and column order cannot fail it.
+- **The role and `.env` steps are scripts** (`scripts/ci/create-roles.sh`, `scripts/ci/write-env.sh`), shared by
+  `e2e`, `browser` and `upgrade`. Role creation is cluster-wide and runs once; the schema owner, USAGE grants and
+  default privileges are per database, so they are applied to each database named. `.gitleaks.toml` allowlists the MFA
+  test keys in `write-env.sh` as it did in `ci.yml`.
+
+**Consequences.**
+- A docs-only PR is green in about 2 minutes; a migration PR adds about 5 minutes for `upgrade`.
+- **The fixture is tied to `release`.** It is written against the release schema (M13 today). After each release it
+  is rewritten against the new one (`docs/runbooks/release-qa.md` §A item 1). Left stale, it can fail to load, or pass
+  while leaving the tables the release added empty.
+- The drift is read from a database the migrations built, not from `--from-migrations` with a shadow database, to
+  avoid a shadow reset and its lost per-schema default privileges. The input is the same: the migrations as applied.
+- When D-144's contract half lands, the same PR empties `drift-allow.txt`, or `upgrade` fails at step 7.
+
 ## D-164 — ESLint 9.39 with flat config, one config per package; jsx-a11y added; ESLint 10 later (M18)
 
 **Date:** 2026-12-17
