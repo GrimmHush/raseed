@@ -112,9 +112,10 @@ where. The suites run in CI, not on a workstation.*
     - `seed:demo` (`scripts/seed-demo.ts`, one company per language through a local API; the API's `/health` is matched to the database by NAME only, so an API on another host with a `raseed_test` database would pass);
     - `seed:large` (`test/seed/seed-large.seed-spec.ts` with `buildLargeTenant`, 2,000 items and 50,000 movements by default);
     - both refuse any database but `raseed_test` or `raseed_dev` on localhost (`scripts/seed-guard.ts`, `scripts/seed-guard.test.ts`);
-    - pilot-like: `pilot:migrate` reads the committed workbooks, now pseudonymised (D-135), and `pilot:load` loads the result into a local API (`docs/DEPLOY-RAILWAY.md`, the pilot load section).
+    - pilot-like: `pilot:migrate` reads the pilot workbooks and `pilot:load` loads the result into a local API (`docs/DEPLOY-RAILWAY.md`, the pilot load section). Since M18 (D-163) the customer's originals are not in the repository: they are kept locally, git-ignored, in `out/pilot-original/` (the default `--source`); the tests use the synthetic fixture `apps/api/test/fixtures/pilot-synthetic/generate.ts`.
 - [x] No real customer personal data in test fixtures
   - M16 evidence (owner ruling O3, D-135, `87abc33`): the Supervisor column of `docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` holds fake names; every other cell is unchanged, and the pilot e2e specs still pass. Synthetic fixtures use `@example.com`. The originals stay in git history (private repository) and in the git-ignored `out/pilot-original/`. Project names and prices are the customer's business data, not personal data.
+  - M18 evidence (D-163, owner rulings 2026-12-17): the repository had been public since 2026-11-19 and is now private. `docs/source/` is no longer tracked; the originals are kept locally, git-ignored, in `out/pilot-original/`; the pilot e2e specs (`imports-pilot`, `load-pilot`, `migrate-pilot`) run on the synthetic fixture `apps/api/test/fixtures/pilot-synthetic/generate.ts`, written to a temporary folder at test time. History is rewritten after the M18 merge to remove `docs/source/` from every commit.
 
 ## Manual QA before each release
 - [ ] Release checklist run on staging on a real Android phone and a desktop
