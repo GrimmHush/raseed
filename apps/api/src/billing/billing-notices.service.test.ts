@@ -4,7 +4,8 @@ import { Clock } from '../common/clock';
 import type { EmailRegistry } from '../email/email.registry';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage } from '../tenancy/tenant-context';
-import { BillingNoticesService } from './billing-notices.service';
+import { EmailSendError } from '../email/email-provider';
+import { BillingNoticesService, CANCELLATION_SEND_CONCURRENCY } from './billing-notices.service';
 
 /** M17c (C3): no Terms version published. */
 const legalOff = { current: async () => null, latest: async () => null } as unknown as LegalVersionsProvider;
@@ -170,17 +171,18 @@ describe('BillingNoticesService.prepareCancellation (M18-g)', () => {
     report.mockClear();
   });
 
-  function arrange(send: jest.Mock) {
+  function arrange(send: jest.Mock, managers: { id: string; email: string; locale: string }[] = MANAGERS) {
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    const findMany = jest.fn().mockResolvedValue(MANAGERS);
+    const findMany = jest.fn().mockResolvedValue(managers);
     const db = { company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi' }) }, user: { findMany } };
     const registry = { provider: () => ({ send }) } as unknown as EmailRegistry;
     const service = new BillingNoticesService({} as PrismaService, new Clock(), registry, legalOff);
+    const pause = jest.spyOn(service, 'retryPause').mockResolvedValue(undefined);
     const prepare = (endsAt: Date | null) =>
       tenantStorage.run({ companyId: 'c-1', userId: 'u-1', role: 'MANAGEMENT', homeProjectId: null, requestId: 'req-1', db } as never, () =>
         service.prepareCancellation(db as never, { subscriptionId: 's-1', cancelledAt: CANCELLED_AT, endsAt }),
       );
-    return { prepare, findMany };
+    return { prepare, findMany, pause };
   }
 
   it('reads the active managers with an email when prepared, sends nothing until run, then one email each in their locale', async () => {
@@ -214,6 +216,38 @@ describe('BillingNoticesService.prepareCancellation (M18-g)', () => {
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0]!.map(String).join(' ')).not.toContain('@');
     expect((report.mock.calls[0]![0] as Error).message).toBe('billing notice not sent: Error');
+  });
+
+  it('a send refused 429 is retried once after the pause, with the same idempotency key (FR-M3, checklist 16)', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(new EmailSendError('rate limited', 429, 1_500))
+      .mockResolvedValue({ id: 'x' });
+    const { prepare, pause } = arrange(send, [MANAGERS[0]!]);
+    const notify = await prepare(ENDS_AT);
+    await notify();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]![0]).toEqual(send.mock.calls[0]![0]);
+    expect(send.mock.calls[1]![0].idempotencyKey).toBe('cancellation:s-1:2027-03-10T09:00:00.000Z:u-1');
+    expect(pause).toHaveBeenCalledWith(1_500);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it(`sends at most ${CANCELLATION_SEND_CONCURRENCY} at a time, every manager once`, async () => {
+    const managers = ['a', 'b', 'c', 'd', 'e'].map((x) => ({ id: `u-${x}`, email: `${x}@example.co.ke`, locale: 'en' }));
+    let inFlight = 0;
+    let most = 0;
+    const send = jest.fn(async (_msg: { to: string }) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return { id: 'x' };
+    });
+    const notify = await arrange(send, managers).prepare(ENDS_AT);
+    await notify();
+    expect(most).toBe(CANCELLATION_SEND_CONCURRENCY);
+    expect(send.mock.calls.map(([m]) => m.to)).toEqual(managers.map((m) => m.email));
   });
 
   it('with no email provider nothing is read for sending and the answer is a no-op', async () => {

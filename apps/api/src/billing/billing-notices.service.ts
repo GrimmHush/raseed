@@ -88,6 +88,9 @@ export async function managerRecipients(db: TenantDb): Promise<Recipient[]> {
   return users.filter((u): u is Recipient => u.email !== null);
 }
 
+/** M18 (D-168): the most cancellation emails in flight at once; the cancel's answer waits for them. */
+export const CANCELLATION_SEND_CONCURRENCY = 2;
+
 /** M17c (c1, M5): a FAILED terms send is retried at most this many times (so at most 4 attempts per manager and version). */
 export const TERMS_SEND_MAX_RETRIES = 3;
 /** M17c (c1, M5): a retry waits at least this long after the previous attempt; a PENDING row this old with no message id counts as failed. */
@@ -455,10 +458,10 @@ export class BillingNoticesService {
    * new one and only the committed attempt's is run. `endsAt` is the scheduled end (`cancelsAt`), or null for a cancel
    * that took effect at once.
    *
-   * The send never throws. One plain attempt per manager, in their own locale, all at once (the route's answer waits at
-   * most one provider timeout); a failed one is logged and reported by
-   * its error class only (as `failed`), not retried, as the email-change mails are (`UsersService.update`): the in-app
-   * banner still shows the end. The provider's idempotency key is the cancel's own (subscription, `cancelledAt`,
+   * The send never throws. Each manager's email, in their own locale, goes through `sendWithRetry` (FR-M3, checklist 16:
+   * a 429 or a 5xx is retried once after a short pause, with the same idempotency key), at most
+   * CANCELLATION_SEND_CONCURRENCY at a time. A send that still fails is logged and reported by its error class only
+   * (as `failed`): the in-app banner still shows the end. The provider's idempotency key is the cancel's own (subscription, `cancelledAt`,
    * manager), so the same cancel's email to one manager is one message. No provider configured: nothing is sent.
    */
   async prepareCancellation(db: TenantDb, cancel: { subscriptionId: string; cancelledAt: Date; endsAt: Date | null }): Promise<() => Promise<void>> {
@@ -473,21 +476,23 @@ export class BillingNoticesService {
     const endsOn = cancel.endsAt ? dayInZone(cancel.endsAt, company?.timezone ?? DEFAULT_TIMEZONE) : null;
     return async () => {
       if (recipients.length === 0) this.logger.warn(`cancellation email company=${companyId}: no active manager with an email`);
-      // In parallel, so the response waits at most one provider timeout (ResendEmailProvider: 10 s), whatever the count.
-      const sent = await Promise.all(
-        recipients.map(async (r) => {
+      let reached = 0;
+      let next = 0;
+      // A small pool: at most CANCELLATION_SEND_CONCURRENCY sends in flight, each taking the next manager in id order.
+      const worker = async (): Promise<void> => {
+        while (next < recipients.length) {
+          const r = recipients[next++]!;
           try {
             const content = cancellationEmail(r.locale, { endsOn });
             const idempotencyKey = `cancellation:${cancel.subscriptionId}:${cancel.cancelledAt.toISOString()}:${r.id}`;
-            await provider.send({ to: r.email, ...content, idempotencyKey });
-            return true;
+            await this.sendWithRetry(provider, { to: r.email, ...content, idempotencyKey });
+            reached += 1;
           } catch (err) {
             this.failed(companyId, `CANCELLATION user=${r.id}`, err, requestId, err instanceof Error ? err.name : 'error');
-            return false;
           }
-        }),
-      );
-      const reached = sent.filter(Boolean).length;
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CANCELLATION_SEND_CONCURRENCY, recipients.length) }, worker));
       this.logger.log(`cancellation email company=${companyId} recipients=${reached} of=${recipients.length}`);
     };
   }

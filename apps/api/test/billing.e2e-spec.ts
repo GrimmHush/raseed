@@ -925,6 +925,9 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
         ]);
         expect(cancellationMails().find((m) => m.to === 'founder@billing.test')!.text).toContain(`until ${endsOn}`);
         expect(cancellationMails().find((m) => m.to === 'ar.manager@billing.test')!.html).toContain('lang="ar" dir="rtl"');
+        // The note stays in the audit row: no mail carries it.
+        expect(fake().sent.length).toBeGreaterThan(0);
+        for (const m of fake().sent) expect({ to: m.to, hasNote: `${m.subject}${m.text}${m.html}`.includes('Too much for one site') }).toEqual({ to: m.to, hasNote: false });
       });
 
       it('an immediate cancel stores the reason and note and emails "today"; a second cancel, refused ALREADY_CANCELLED, sends nothing', async () => {
