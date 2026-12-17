@@ -20,7 +20,10 @@ workbooks and system description, and, in the versions before `87abc33` (D-135),
 incident note is `docs/incidents/2026-12-17-public-repository.md`.
 
 **Decision.**
-- **Private.** The owner made the repository private on 2026-12-17 (`gh repo edit --visibility private`). That does not
+- **Visibility.** The owner made the repository private on 2026-12-17 (`gh repo edit --visibility private`). The same
+  day GitHub Actions refused to start any job on the private repository (the account's billing), and the owner made it
+  public again while the work continues, accepting that the history is reachable until the rewrite and GitHub's purge;
+  the owner makes it private again when the work is done. Making it private does not
   undo a clone or a fork made before. The traffic GitHub still holds (14 days) shows no fork, and views and clones
   judged to be the owner's and CI's; 2026-11-19 to 2026-12-01 cannot be checked.
 - **Not in git.** `docs/source/` is no longer tracked; `.gitignore` names the whole folder. The originals are kept
@@ -1161,7 +1164,7 @@ except SQL.
 
 **Date:** 2026-12-15
 **Status:** Decided (owner ruling O3, 2026-12-15). Built in Task 18 (`87abc33`). **Amended by D-163 (M18,
-2026-12-17):** the repository had been public since 2026-11-19, not private; it is now private, `docs/source/` is no
+2026-12-17):** the repository had been public since 2026-11-19, not private; it was made private on 2026-12-17 and then public again for CI (see D-163), `docs/source/` is no
 longer tracked, the tests use a synthetic fixture, and history is to be rewritten after the M18 merge to remove
 `docs/source/`.
 
