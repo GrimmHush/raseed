@@ -94,7 +94,15 @@ export class LintBatch {
     for (const [cwd, cases] of byCwd) {
       const { eslint, out } = await lintInChild(cwd, cases.map(({ file, code }) => ({ file, code })));
       this.versions.set(cwd, eslint);
-      cases.forEach((c, i) => c.settle(out[i] ?? []));
+      // A short answer must never read as "no findings" for the cases it left out.
+      if (!Array.isArray(out) || out.length !== cases.length) {
+        throw new Error(`ESLint child in ${cwd} answered ${Array.isArray(out) ? out.length : 'no'} results for ${cases.length} cases`);
+      }
+      cases.forEach((c, i) => {
+        const messages = out[i];
+        if (!Array.isArray(messages)) throw new Error(`ESLint child in ${cwd} gave no result for ${c.file} (case ${i})`);
+        c.settle(messages);
+      });
     }
   }
 }
@@ -117,6 +125,8 @@ function lintInChild(
         resolve(JSON.parse(stdout.slice(at + MARKER.length)) as { eslint: string; out: LintMessage[][] });
       },
     );
+    // A child that dies before reading its input makes the write fail (EPIPE): a rejection, not an uncaught error.
+    child.stdin?.on('error', (e) => reject(new Error(`ESLint child in ${cwd}: writing its input failed: ${e.message}`)));
     child.stdin?.end(JSON.stringify(cases));
   });
 }

@@ -26,7 +26,7 @@ const READ_AUTH = 'export const f = (p: { unsafeCrossTenantAuth: unknown }): unk
 const READ_PLATFORM =
   'export const f = (p: { unsafeCrossTenantPlatform: unknown }): unknown => p.unsafeCrossTenantPlatform;\n';
 
-/** The six shapes the cross-tenant selectors cover (root config comment), each on its own. */
+/** The six shapes the cross-tenant selectors cover (eslint-shared.cjs, CROSS_TENANT_FIELDS comment), each on its own. */
 const AUTH_SHAPES = [
   ['a member read', READ_AUTH],
   ['a computed string read', "export const f = (p: { unsafeCrossTenantAuth: unknown }): unknown => p['unsafeCrossTenantAuth'];\n"],
