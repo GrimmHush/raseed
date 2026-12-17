@@ -30,6 +30,18 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M18 (branch `m18-checklists-19-22`, not released)
+
+Additive only; `CLIENT_LEVEL` stays 2.
+
+**Changed behaviour of existing routes**
+- `POST /billing/cancel/undo` is refused `BILLING_ACTION_UNAVAILABLE { reason: 'REFUND_ENDED_ACCESS' }` (409) when the
+  scheduled cancel is one a refund ended access with: a `billing:refund` run with `--end-access now` or `month-end`
+  recorded at or after the cancel's date (owner answer O4, D-166). A new `details.reason` value, not a new code; an
+  older client shows the generic billing-unavailable message. A renewal checkout stays allowed.
+- A paid renewal now clears `subscription.cancelledAt` as well as `cancelsAt` (the billing summary and the platform
+  company detail read `null` after it; D-166).
+
 ### M17 (branch `m17-carryover`, not released)
 
 Additive only; `CLIENT_LEVEL` stays 2.

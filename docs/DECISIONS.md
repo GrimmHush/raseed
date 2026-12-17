@@ -7,6 +7,57 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-166 — Billing state hygiene: no price notice during a scheduled cancel, a renewal clears the cancel date, one export rule, and no undo after a refund ended access (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answer O4, 2026-12-17; controller rulings M18-h and M18-i). Built in M18 Task 3 (audit-carry
+B1, B2, B3, T-tx, C3, C4). **Replaces D-162 N6** ("an undo after a `month-end` refund gives the standard 5 grace days");
+D-162 is not edited.
+
+**Context.** The M17 carry list held five billing loose ends. A company with a scheduled cancel still got PRICE_CHANGE
+emails telling it what its "expected renewal" would cost (B1, D-148's deferred minor). A renewal cleared `cancelsAt` but
+kept `cancelledAt`, so `billing:refund --end-access now|month-end` later stored the pre-renewal cancel date (B2). The web
+restated the API's export rule in two places (B3). `billing:refund`'s "not included" add-on list showed add-ons already
+refunded or never applied (C3, D-162 N5). And a customer refunded to the end of the month could undo the cancel and get 5
+grace days the refund had paid back (C4, D-162 N6).
+
+**Decision.**
+- **B1 (M18-h; the owner was not asked).** `BillingSweepJob.runCompany` reserves no PRICE_CHANGE notice, and retries no
+  held one, while `cancelsAt` is set; reminders run as before. `BillingNoticesService.prepare` leaves a reserved price
+  notice unsent (`cancel scheduled`) for such a company. Re-arming needs no code: a rise applies only once its notice is
+  sent, so after an undo or a renewal clears `cancelsAt` the next sweep sends it and the 30 days run from that send.
+- **B2 and T-tx.** A shared `renewedTimes(row, period)` (`packages/shared/src/subscription.ts`) is the renewal's columns:
+  ACTIVE, the period, no grace, `cancelsAt` and `cancelledAt` null. The SUBSCRIPTION effect writes it (audited
+  `cancelledAt` before/after when it was set) and the transition table calls it. `billing-refund.ts` keeps
+  `cancelledAt` only while a scheduled cancel is live (`cancelsAt > now`), else writes now. **No data migration** (M18-h):
+  a stale `cancelledAt` already on a non-cancelled row stays; `docs/runbooks/release-qa.md` gains a read-only count
+  of such rows before the release (M18 Task 12).
+- **B3.** `exportAllowed` moves to shared; the API (`requestExport`, `exportCompany`, `resetExport`), the web export
+  card (`Billing.tsx`) and the platform detail (`CompanyDetail.tsx`) call it. `apps/api/src/billing/export-eligibility.ts`
+  is deleted.
+- **C3.** The add-on list leaves out a payment whose refunds reach its amount and one with a `PAYMENT_UNAPPLIED` row.
+- **O4 (M18-i).** `BillingService.undoCancel` refuses `BILLING_ACTION_UNAVAILABLE { reason: 'REFUND_ENDED_ACCESS' }`
+  (409, no new code) when a `payment_refunds` row has `endAccess IN ('NOW','MONTH_END')` and `at >= cancelledAt`.
+  `payment_refunds` has no cut-date column, so the time order binds the refusal to the cancel the refund kept or
+  recorded; a cancel made after a renewal (which clears `cancelledAt`) is a new one and can be undone. The refund CLI now
+  writes `at` from the same `now` as `cancelledAt` (before, the database default `now()`, which a test clock or a slow
+  run puts on the other side of `cancelledAt`). The web keeps the Undo button and shows the reason's en and ar copy.
+- **No operator-attested cancel date on `billing:refund`** (M18-h): a cancel requested before `effectiveAt` but recorded
+  after it is refunded by hand (`NOT_AS_PROMISED` or a custom goodwill amount with `--note`).
+
+**Consequences.**
+- A customer whose cancel came with a `now` or `month-end` refund leaves at the cut unless they pay a new period; there
+  is no grace after it. Cost if wrong: one wasted click on Undo, with copy that says to subscribe again.
+- A price rise published during a scheduled cancel slides: it reaches an undoing company 30 days after the send, never
+  before.
+- A stale `cancelledAt` on production rows from before M18 survives (likely none: no paying tenants).
+- Tests: `packages/shared/src/subscription.test.ts`, `subscription-transitions.test.ts`; `apps/api/src/jobs/billing-sweep.test.ts`
+  and `billing/billing-notices.service.test.ts` (each with a positive control); e2e in `billing-sweep.e2e-spec.ts`
+  ("M18 (audit-carry B1 …)"), `billing.e2e-spec.ts` (Review Focus 2, M1) and `billing-refund-cli.e2e-spec.ts` (C1 and
+  O4, B2, C3); web `Billing.test.tsx` and `PlatformApp.test.tsx`.
+
+---
+
 ## D-165 — CI always reports one `gate` check, and upgrades a release-built database with data on every migration change; D-141's deferral reversed (M18)
 
 **Date:** 2026-12-17

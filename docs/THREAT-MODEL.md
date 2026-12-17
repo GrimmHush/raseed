@@ -120,7 +120,8 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   `billing/billing.service.ts:BillingService.undoCancel`) is MANAGEMENT only (role matrix), takes an empty strict body,
   runs under the company lock, and changes only the caller's own company's subscription (RLS): it clears `cancelsAt`
   and `cancelledAt` while `now < cancelsAt`, audited `SUBSCRIPTION_CANCEL_UNDONE`, and refuses every other state
-  (`CANCEL_NOT_SCHEDULED`). It is not exempt from the read-only gate, so once the cancel has taken effect it cannot
+  (`CANCEL_NOT_SCHEDULED`), and a cancel a refund ended access with (`REFUND_ENDED_ACCESS`, M18, D-166: a
+  `payment_refunds` row `NOW`/`MONTH_END` at or after `cancelledAt`, read under RLS). It is not exempt from the read-only gate, so once the cancel has taken effect it cannot
   bring a company back without a payment (403 `SUBSCRIPTION_READ_ONLY`). Tests: `apps/api/test/billing.e2e-spec.ts`
   "M17-e: …", "Review Focus 1: at cancelsAt the company is CANCELLED …"; the route is in
   `apps/api/test/fixtures/role-matrix.ts` and `tenancy-generated.e2e-spec.ts`.
