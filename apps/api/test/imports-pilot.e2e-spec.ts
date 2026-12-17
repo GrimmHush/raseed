@@ -142,9 +142,9 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
   afterAll(async () => {
     // eslint-disable-next-line no-console
     console.log(`PILOT COUNTS ${JSON.stringify(pilotLog, null, 1)}`);
-    await rm(pilotDir, { recursive: true, force: true });
     await ctx.close();
     jest.useRealTimers();
+    if (pilotDir) await rm(pilotDir, { recursive: true, force: true });
   });
 
   const server = () => app.getHttpServer();

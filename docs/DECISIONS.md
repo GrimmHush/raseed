@@ -30,7 +30,7 @@ incident note is `docs/incidents/2026-12-17-public-repository.md`.
   default matches.
 - **Synthetic fixture.** The tests that read the workbooks (`imports-pilot`, `load-pilot` and `migrate-pilot` e2e)
   now write `apps/api/test/fixtures/pilot-synthetic/generate.ts`'s workbooks to a temporary folder: the same file
-  names, sheet names, headers and layout quirks, made-up items, sites, suppliers and supervisors, and every edge case
+  names, sheet names, headers and layout quirks, made-up items, sites and supervisors, and every edge case
   the pipeline handles. Their counts are derived for the fixture. Nothing binary is committed. The project names
   OSTREA, SYMPHONY and PAVO stay, since `openPilot` reads them by name.
 - **History is rewritten** after this branch merges (owner ruling, 2026-12-17), to remove `docs/source/` from every
@@ -1162,7 +1162,8 @@ except SQL.
 **Date:** 2026-12-15
 **Status:** Decided (owner ruling O3, 2026-12-15). Built in Task 18 (`87abc33`). **Amended by D-163 (M18,
 2026-12-17):** the repository had been public since 2026-11-19, not private; it is now private, `docs/source/` is no
-longer tracked, the tests use a synthetic fixture, and history is rewritten to remove `docs/source/`.
+longer tracked, the tests use a synthetic fixture, and history is to be rewritten after the M18 merge to remove
+`docs/source/`.
 
 **Context.** The committed pilot workbook `docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` held real first
 names in the Supervisor column of `Consolidated_Transactions_Log`, and three e2e specs read it.
