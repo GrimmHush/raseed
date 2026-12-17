@@ -197,9 +197,10 @@ export function computeMetrics(input: MetricsInput): PlatformMetrics {
     const activeProjects = sum('activeProjects');
     const movementsViaQueue = sum('movementsViaQueue');
 
-    // MRR at each week's end (or now, for the week in progress), at list price.
+    // MRR at each week's last instant (or now, for the week in progress), at list price. The week's end is exclusive:
+    // a rise effective at the next Monday 00:00 (as billing:set-price writes it) belongs to the next week, never this one.
     const previousStart = addDays(weekStart, -7);
-    const priceAt = (monday: string) => new Date(Math.min(zonedDayBounds(addDays(monday, 7), METRICS_ANCHOR_ZONE).start.getTime(), now.getTime()));
+    const priceAt = (monday: string) => new Date(Math.min(zonedDayBounds(addDays(monday, 7), METRICS_ANCHOR_ZONE).start.getTime() - 1, now.getTime()));
     const at = priceAt(weekStart);
     const atBefore = priceAt(previousStart);
     const before = rowsByWeek.get(previousStart);

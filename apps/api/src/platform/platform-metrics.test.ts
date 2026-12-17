@@ -248,6 +248,33 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
       expect(week(out, W2).mrrKes).toBe(3_000);
       expect(week(out, W3)).toMatchObject({ mrrKes: 3_500, expansionMrrKes: 500 });
     });
+    it('a rise effective at Monday 00:00 Nairobi (as billing:set-price writes it) belongs to that week, not the one before', () => {
+      // Monday 14 December 2026, 00:00 in Nairobi.
+      const rise = { ...BASIC, effectiveFrom: new Date('2026-12-13T21:00:00Z'), monthlyPriceKes: 3_500 };
+      const old = new Date('2026-01-01T00:00:00Z');
+      const out = computeMetrics(
+        input({
+          prices: [BASIC, rise],
+          companies: [{ id: 'a', createdAt: old, timezone: 'Africa/Nairobi' }],
+          rows: [W1, W2, W3].map((weekStart) => row({ companyId: 'a', weekStart, status: 'ACTIVE' })),
+        }),
+      );
+      expect(week(out, W2)).toMatchObject({ mrrKes: 3_000, expansionMrrKes: 0 });
+      expect(week(out, W3)).toMatchObject({ mrrKes: 3_500, expansionMrrKes: 500 });
+    });
+
+    it('prices the week in progress at now: a row effective later this week does not apply yet', () => {
+      // Friday 18 December, after NOW (Thursday) and before the week ends.
+      const later = { ...BASIC, effectiveFrom: new Date('2026-12-18T00:00:00Z'), monthlyPriceKes: 9_000 };
+      const out = computeMetrics(
+        input({
+          prices: [BASIC, later],
+          companies: [{ id: 'a', createdAt: new Date('2026-01-01T00:00:00Z'), timezone: 'Africa/Nairobi' }],
+          rows: [row({ companyId: 'a', weekStart: W2, status: 'ACTIVE' }), row({ companyId: 'a', weekStart: W3, status: 'ACTIVE' })],
+        }),
+      );
+      expect(week(out, W3)).toMatchObject({ mrrKes: 3_000, expansionMrrKes: 0 });
+    });
   });
 
   describe('JOBS_SKIP_COMPANY_IDS', () => {

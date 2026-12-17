@@ -349,8 +349,8 @@ const count = z.number().int().nonnegative();
 const share = z.number().min(0).max(1).nullable();
 
 /**
- * One week of `GET /platform/metrics`. Counts, codes and derived ratios only: no company id, name, user or amount of any
- * single company. Definitions in `docs/analytics-events.md`. The companies in `JOBS_SKIP_COMPANY_IDS` (the synthetic
+ * One week of `GET /platform/metrics`. Counts, codes and derived ratios only, with no company id, name or user. They are
+ * aggregates; with one reporting company they equal its figures. Definitions in `docs/analytics-events.md`. The companies in `JOBS_SKIP_COMPANY_IDS` (the synthetic
  * tenant) are left out of every number.
  *
  * Two kinds of number:

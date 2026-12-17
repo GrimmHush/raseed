@@ -105,7 +105,8 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
           refundedKes: 700,
         },
         { ...base, companyId: ids.b, weekStart: day(W_NOW), status: 'TRIALING', movements: 4, activeProjects: 1, activeStorekeepers: 1, cancellations: 2, cancelReason: 'TOO_EXPENSIVE' },
-        // A week outside `?weeks=2` (and before the MRR's week before): never read into these numbers.
+        // A week outside `?weeks=2` (and before the MRR's week before). `listActivityWeeks`'s `gte` bound keeps it out of the
+        // read, but that is performance only: computeMetrics would ignore the row anyway, so no number here depends on it.
         { ...base, companyId: ids.a, weekStart: day('2026-10-05'), status: 'ACTIVE', movements: 777 },
         { ...base, companyId: ids.synthetic, weekStart: day(W_PREV), status: 'ACTIVE', movements: 11 },
         {

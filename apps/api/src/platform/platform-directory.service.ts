@@ -101,7 +101,6 @@ export interface DirectoryPlanPriceInput {
   createdBy: string;
 }
 
-/** A `plan_prices` row as the CLI reads it. */
 /** One `company_activity_weeks` row as the platform metrics read it (M18 Task 8): counts, codes, a plan and a status. */
 export interface DirectoryActivityWeek {
   companyId: string;
@@ -120,6 +119,7 @@ export interface DirectoryActivityWeek {
   refundedKes: number;
 }
 
+/** A `plan_prices` row as the CLI reads it. */
 export interface DirectoryPlanPrice extends DirectoryPlanPriceInput {
   id: string;
   createdAt: Date;
