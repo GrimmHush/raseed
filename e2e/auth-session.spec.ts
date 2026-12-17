@@ -22,16 +22,18 @@ async function signUp(page: Page, email: string, company: string): Promise<void>
   await expect(page.getByRole('heading', { name: dashboardTitle })).toBeVisible();
 }
 
-async function logIn(page: Page, email: string): Promise<void> {
+/** Signs in from the Arabic sign-in page (a fresh context has no stored locale); `landsOn` is the dashboard title the user's own locale shows. */
+async function logIn(page: Page, email: string, landsOn: string = dashboardTitle): Promise<void> {
   await page.goto('/login');
   await page.getByLabel(arAuth.login.identifier).fill(email);
   await page.getByLabel(arAuth.login.password).fill(password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: dashboardTitle })).toBeVisible();
+  await expect(page.getByRole('heading', { name: landsOn })).toBeVisible();
 }
 
-test('a signed-up user survives a reload and can switch to English', async ({ page }) => {
-  await signUp(page, `e2e-${Date.now()}@example.com`, 'Playwright Contractors');
+test('a signed-up user survives a reload and can switch to English', async ({ page, browser }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+  await signUp(page, email, 'Playwright Contractors');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   // A new company has no data, so the empty state is what renders (HANDOVER
@@ -41,13 +43,35 @@ test('a signed-up user survives a reload and can switch to English', async ({ pa
   await page.reload();
   await expect(page.getByRole('heading', { name: dashboardTitle })).toBeVisible();
 
+  // The toggle saves the choice on the server (PATCH /me/locale); wait for it, so the checks below read a saved choice.
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/me/locale') && r.request().method() === 'PATCH');
   await page.getByRole('button', { name: arCommon.language.en }).click();
+  expect((await saved).ok()).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   // The attributes alone would pass with a missing English bundle: pin the
   // rendered English strings too.
   await expect(page.getByRole('heading', { name: enCommon.dashboard.title })).toBeVisible();
   await expect(page.getByRole('heading', { name: enCommon.dashboard.emptyTitle })).toBeVisible();
+
+  // M18 (carry T-loc): the choice persists. A reload is still English.
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: enCommon.dashboard.title })).toBeVisible();
+
+  // A fresh device (a new context: no stored locale, so the sign-in page is Arabic) signs in as the same user and lands
+  // in English: the server's users.locale, not this browser's storage. The first device's page is closed first (one device per
+  // user: signing in here would sign it out).
+  await page.close();
+  const fresh = await browser.newContext({ baseURL: 'http://localhost:5173' });
+  try {
+    const freshPage = await fresh.newPage();
+    await logIn(freshPage, email, enCommon.dashboard.title);
+    await expect(freshPage.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(freshPage.locator('html')).toHaveAttribute('dir', 'ltr');
+  } finally {
+    await fresh.close();
+  }
 });
 
 test('the reload restores the session through POST /api/auth/refresh', async ({ page }) => {
