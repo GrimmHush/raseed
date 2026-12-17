@@ -455,6 +455,18 @@ describe('deadlock retry on lockCompany paths (M17-n)', () => {
       expect(fakeEmail().sent.map((m) => m.to)).toEqual(['founder@deadlock.test']);
     });
 
+    it('POST /billing/checkout (locked() -> createInvoice): 201, one invoice, the invoice counter moved once, one INVOICE_CREATED', async () => {
+      const res = await deadlocked(() => bearer(http().post('/billing/checkout')).send({ planId: 'BASIC', interval: 'MONTHLY' }));
+      expect(res.status).toBe(201);
+      const invoices = await ctx.owner.invoice.findMany({ where: { companyId }, select: { id: true, number: true } });
+      expect(invoices).toEqual([{ id: res.body.id, number: res.body.number }]);
+      // Attempt 1 took a number and rolled it back: the counter is one past the committed invoice's, not two.
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId }, select: { nextInvoiceNumber: true } })).nextInvoiceNumber).toBe(
+        res.body.number + 1,
+      );
+      expect(await audits('INVOICE_CREATED', res.body.id)).toBe(1);
+    });
+
     it('POST /projects (assertCanAddProject): 201, one project, one PROJECT_CREATED, the founder homed once', async () => {
       const res = await deadlocked(() => bearer(http().post('/projects')).send({ name: 'Retry Site' }));
       expect(res.status).toBe(201);
