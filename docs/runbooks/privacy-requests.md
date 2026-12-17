@@ -75,6 +75,9 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
   verification links (no link), the audit rows they made or that are about them (with IP and device, except on a row another
   user made; the old and new values only on the rows about them), their offline commands, and the ids and dates of the movements, transfers, edit
   requests, imports, asset assignments and payments they recorded.
+- One exception to "ids and dates only" on the rows they made (M18, D-168): a subscription cancel they made carries
+  `cancellation: { reason, note }`, the reason code and the note they typed, picked by name from the audit row. The note
+  is free text kept for good in the append-only trail, the one copy that can never be erased, so it is always exported.
 - Send it encrypted (a password-protected zip with the password sent another way) to the verified address, then
   delete your local copy and record the date sent in the log.
 - A company-wide export (all of a company's data) is a different thing: the one export the platform console serves to
@@ -187,7 +190,8 @@ What it does not erase (tell the requester):
   short note (at most 300 characters, with a "do not include personal details" hint). It is stored in the
   SUBSCRIPTION_CANCELLED audit row, which is append-only, so it cannot be cleared. The dry run counts the person's notes
   ("cancellation notes they wrote in the audit trail") and never prints or changes them. Tell the requester they exist
-  and are kept with the audit trail (as the copies above, pending counsel question 6).
+  and are kept with the audit trail (as the copies above, pending counsel question 6); `privacy:user-export` gives them
+  the text.
 - Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs (7 days) and Sentry (30 days)
   (see `docs/privacy/data-inventory.md`), Resend (30 days) and Paystack (by its policy), and the app on the person's own phone (at the next sign-out).
 - A signup owner de-identified with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address

@@ -45,8 +45,9 @@ Review must catch these. A new controller that needs the database adds a service
 ## D-168 — Why a company cancels: a reason code and a kept note in the audit row; the cancellation email after the commit (M18)
 
 **Date:** 2026-12-17
-**Status:** Decided (owner answers O7 and Q1 = A, 2026-12-17; controller rulings M18-a and M18-g). Built in M18 Task 4
-(audit-21 items 21 and 26).
+**Status:** Decided (owner answers O7 and Q1 = A, 2026-12-17; controller rulings M18-a and M18-g, amended in the T4
+review). Built in M18 Task 4 (audit-21 items 21 and 26). The cancel card also offers "Prefer not to say", which sends no
+reason (not a code).
 
 **Context.** A cancel recorded nothing about why (audit-21 item 26), and the managers got no email saying what a cancel
 means (item 21). The owner asked for a reason list plus an optional short note, with no migration (O7). `audit_logs` is
@@ -63,23 +64,31 @@ re-run `POST /billing/cancel` after a deadlock, so the email cannot be sent from
   when given, so an older client's row is as before. No new audit action and no migration. The note is **kept for good**;
   the cancel card asks for no personal details. `privacy:anonymise-user` counts the user's notes
   (`AnonymisePlan.cancelNotes`, by `actorId`) and never changes them; `docs/privacy/data-inventory.md` and
-  `docs/runbooks/privacy-requests.md` say so. Reports count reason codes only (`docs/runbooks/business-metrics.md`; the T7
+  `docs/runbooks/privacy-requests.md` say so. `privacy:user-export` gives the user the reason and note of each cancel
+  they made (`cancellation: { reason, note }`, picked from `after` by name, never the rest of it; T4 review, controller
+  ruling): the one exception to its "ids and dates only" for rows the user made, because this free text is the one copy
+  that can never be erased. Reports count reason codes only (`docs/runbooks/business-metrics.md`; the T7
   rollup carries codes, never the note).
-- **Email (M18-g).** `AfterCommitEffect` (`reports/pdf/after-commit.ts`): a handler answers `new AfterCommitEffect(value,
+- **Email (M18-g, amended in the T4 review).** `AfterCommitEffect` (`reports/pdf/after-commit.ts`): a handler answers `new AfterCommitEffect(value,
   effect)`, and `AfterCommitInterceptor`, outside the tenant transaction, runs `effect` once after the commit, logs a
   failure by its error class and answers `value`. Only the committed attempt's answer reaches it, so a re-run after a
   deadlock sends once, and a refused or rolled-back cancel sends nothing. In the transaction,
   `BillingNoticesService.prepareCancellation` reads the recipients (`managerRecipients`: active MANAGEMENT users with an
   email, each in their own `users.locale`; now also the query `prepare` uses) and the company's zone; the effect only
-  calls the provider. One plain attempt per manager, all in parallel, not retried: a failure is logged and reported
-  (Sentry, class only), as the email-change mails are. The provider's idempotency key is per cancel and manager. The
-  response waits for the send, so at most one provider timeout (10 s for Resend), well inside the web's 60 s.
+  calls the provider. M18-g said "not retried"; the checklist-16 entry "billing emails retry once on 429/5xx" wins
+  (controller ruling, T4 review), so each manager's email goes through `sendWithRetry` (one retry after at most 2 s,
+  the same idempotency key, per cancel and manager), at most `CANCELLATION_SEND_CONCURRENCY` (2) at a time. A send that
+  still fails is logged and reported (Sentry, class only). The response waits for the sends: up to about 22 s (two
+  10-second Resend timeouts and the pause) per pair of managers, inside the web's 60 s for up to four managers in a full
+  provider outage.
 - **Copy** (`cancellationEmail`, en and ar): a scheduled cancel names the company-zone end date and says to choose "Undo
   cancellation" in Billing before it; an immediate one says the account is read-only today and how to subscribe again.
   Both say the data is kept, and point to Help & support in the app (no address in the email; M18-e is web-only).
 
 **Consequences.**
-- A Resend outage loses that cancel's email; the in-app banner still shows the end date.
+- A Resend outage loses that cancel's email; the in-app banner still shows the end date. A company with five or more
+  managers can see the cancel's answer outrun the web's 60 s timeout during such an outage; the cancel has still
+  committed, and a reload shows it.
 - If counsel later requires audit copies to be cleared (D-136's open question 6), the cancellation note joins it.
 - `AfterCommitEffect` is the seam for any later "send after the commit" route answer.
 
