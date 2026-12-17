@@ -31,6 +31,7 @@ export function TableWrap({ label, labelledBy, className = '', children, scrollR
       style={maxHeight === undefined ? undefined : { maxHeight, overflowY: 'auto' }}
       role="region"
       // A scrollable region must be focusable for keyboard scrolling (axe scrollable-region-focusable).
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       aria-label={label === undefined ? undefined : t('tableRegion', { name: label })}
       aria-labelledby={labelledBy}

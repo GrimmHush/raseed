@@ -26,6 +26,8 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
   }, [open]);
 
   return (
+    // A backdrop click closes it; the keyboard closes it with Escape (the native cancel, onCancel below).
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={ref}
       aria-label={t('nav.label')}

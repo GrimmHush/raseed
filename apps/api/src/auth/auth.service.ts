@@ -211,7 +211,7 @@ export class AuthService {
    *
    * This file is one of the TWO places that name may be read (the other is
    * src/auth/pg-throttler.storage.ts, the rate-limit store, on its own table only;
-   * Ruling M10-h): apps/api/.eslintrc.cjs disables its `no-restricted-syntax` ban
+   * Ruling M10-h): apps/api/eslint.config.mjs lifts its `no-restricted-syntax` ban
    * in those two files and nowhere else, and the rule matches the property name
    * wherever it appears, so no amount of aliasing or destructuring gets another
    * call site past `pnpm lint` in a third file.

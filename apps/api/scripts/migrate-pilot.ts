@@ -49,12 +49,10 @@ async function main(): Promise<void> {
     outDir,
     asOf,
   });
-  // eslint-disable-next-line no-console
   console.log(`pilot migration written to ${outDir}\n${JSON.stringify(summary, null, 2)}`);
 }
 
 main().catch((e: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

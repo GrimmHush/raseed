@@ -263,6 +263,9 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
         className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white"
       >
         {open && options.map((option, index) => (
+          // The keyboard picks from the search box (arrows and Enter move aria-activedescendant: the ARIA
+          // combobox pattern), so an option has pointer handlers only.
+          // eslint-disable-next-line jsx-a11y/click-events-have-key-events
           <li
             key={`${option.kind}-${option.item.id}`}
             id={optionId(index)}

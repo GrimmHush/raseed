@@ -12,7 +12,7 @@ import { PlatformDirectoryService } from '../src/platform/platform-directory.ser
  * tenant table and holds nothing on any other table.
  *
  * The role is opened here on its own URL rather than through PrismaService, whose field for it
- * may be named only in src/platform/platform-directory.service.ts (root .eslintrc.cjs).
+ * may be named only in src/platform/platform-directory.service.ts (eslint-shared.cjs, apps/api/eslint.config.mjs).
  */
 const platformUrl = process.env.TEST_PLATFORM_DATABASE_URL as string;
 

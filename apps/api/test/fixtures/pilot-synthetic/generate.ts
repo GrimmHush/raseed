@@ -403,7 +403,6 @@ export async function writePilotFixture(dir: string): Promise<void> {
 if (require.main === module) {
   const out = process.argv[2];
   if (!out) {
-    // eslint-disable-next-line no-console
     console.error('usage: tsx test/fixtures/pilot-synthetic/generate.ts <outDir>');
     process.exit(2);
   }
@@ -411,7 +410,6 @@ if (require.main === module) {
     // eslint-disable-next-line no-console
     () => console.log(`synthetic pilot workbooks written to ${path.resolve(out)}`),
     (e: unknown) => {
-      // eslint-disable-next-line no-console
       console.error(e);
       process.exit(1);
     },

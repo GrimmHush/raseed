@@ -7,6 +7,49 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-164 — ESLint 9.39 with flat config, one config per package; jsx-a11y added; ESLint 10 later (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answer O5, 2026-12-17). Built in M18 Task 1.
+
+**Context.** ESLint 8 is end-of-life, and the repo ran 8.57.1 with legacy `.eslintrc.cjs` files (root, `apps/api`,
+`apps/web`, `packages/shared`, `e2e`) plus `eslint-browser-floor.cjs` (checklist 19 rows 20–21). ESLint 10 is out,
+but `eslint-plugin-react` 7.37.5 and `eslint-plugin-jsx-a11y` 6.10.2, the newest of each, declare peers only up to
+`^9`. The lint config carries architectural guards: the per-name cross-tenant client bans (D-003, D-055), the raw-SQL
+ban, the valuation float ban (D-118), the browser floor (D-102) and `react/jsx-no-literals` (checklist 06).
+
+**Decision.**
+- **ESLint 9.39.5**, with `@eslint/js` 9.39.5, `globals` 17.15.0 and `eslint-plugin-jsx-a11y` 6.10.2 (pinned; MIT;
+  none runs an install script). The existing `@typescript-eslint/*` 8.75.0 and react plugins stay, through their flat
+  configs.
+- **One `eslint.config.mjs` per package** (`apps/api`, `apps/web`, `packages/shared`) and one at the root for
+  `lint:root` (e2e/ and the Playwright configs). Flat config resolves a `files` glob against the directory of the
+  config in use, so the package-relative globs (`src/valuation/**`, `src/money.ts`) keep working only this way.
+  `eslint-shared.cjs` holds what they share: `baseConfig`, `CROSS_TENANT_FIELDS`, `crossTenantSelectors(allowed)`,
+  `NO_FLOAT_ARITHMETIC`, the browser floor (absorbing `eslint-browser-floor.cjs`) and the typed promise rules.
+  A cross-tenant exemption is still per name: the exempt file re-declares the rule with `crossTenantSelectors([name])`,
+  never `'off'`.
+- **Characterization first.** `apps/api/test/lint-guards.test.ts` pins every guard above from both sides (refused
+  where it should be, allowed where it is exempt). It was committed green on ESLint 8, each case shown RED with its
+  rule removed, and passes unchanged on 9.39. ESLint 9 loads its config with a native `import()`, which jest 29's vm
+  refuses, so both lint suites run ESLint in a child `node` process (`test/helpers/lint-text.ts`).
+- **What changed in effect.** ESLint 9's `eslint:recommended` drops `no-extra-semi`, `no-mixed-spaces-and-tabs` and
+  `no-inner-declarations` and adds `no-constant-binary-expression`, `no-empty-static-block` and
+  `no-unused-private-class-members`; every other resolved rule is unchanged for the 21 files compared (`--print-config`
+  before and after). `apps/web` now
+  also lints `vite.config.ts`, `security-headers.ts`, `sentry-dsn.ts` and `tailwind.config.ts` (Node globals, no
+  browser floor). jsx-a11y `recommended` runs on `apps/web/src/**/*.tsx`; its 11 findings, at 10 sites, were deliberate
+  patterns, each now an `eslint-disable-next-line` with its reason (autofocus on a step's single input, the combobox options
+  the search box drives, the drawer's backdrop click, the focusable table scroll region). Unused disable directives
+  are reported and fail `--max-warnings 0`; the seven stale ones were removed.
+
+**Consequences.**
+- ESLint 10 is a follow-up once `eslint-plugin-react` and `jsx-a11y` declare it (or with a reviewed
+  `peerDependencyRules` override). On flat config it is a small step.
+- No Prettier and no pre-commit hooks (O8): CI stays the gate.
+
+---
+
 ## D-163 — The repository was public; the pilot originals leave git, and the tests use a synthetic fixture (M18)
 
 **Date:** 2026-12-17

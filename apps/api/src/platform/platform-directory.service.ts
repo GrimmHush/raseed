@@ -144,9 +144,9 @@ export interface DirectoryAuditRow {
  * tenancy extension. Nothing here is filtered by Row Level Security the way the rest of the
  * application is; a query written here without a WHERE clause returns every tenant's rows.
  *
- * This file is the ONLY place that name may be read. The root .eslintrc.cjs bans it by
+ * This file is the ONLY place that name may be read. The shared lint config (eslint-shared.cjs) bans it by
  * PROPERTY NAME everywhere (aliasing, destructuring and `app.get(PrismaService)` included), and
- * apps/api/.eslintrc.cjs lifts that ban for this one file -- while keeping the ban on
+ * apps/api/eslint.config.mjs lifts that ban for this one file -- while keeping the ban on
  * `unsafeCrossTenantAuth` in force here, as this file's ban stays in force in auth.service.ts.
  *
  * The role reads tenant tables but writes none (Ruling P-7): a tenant write that a platform
