@@ -49,8 +49,8 @@ Additive only; `CLIENT_LEVEL` stays 2.
   cancel commits, each active manager with an email gets a cancellation email in their own language, and the answer
   waits for that send (a failed send does not change it).
 - `GET /dashboard` answers a new key, `setup` (`DashboardSetup` in `packages/shared/src/schemas/report.ts`; D-173):
-  `companySaved` (boolean), `projects`, `users` (active), `items` (counts), `firstReceipt` (boolean: a RECEIPT that is
-  not voided) and `storekeeperMovements` (the company's storekeepers together, `activationMovementWhere` unwindowed,
+  `companySaved` (boolean), `projects` (0 or 1), `users` (active, 0 to 2), `items` (0 or 1), `firstReceipt` (boolean:
+  a RECEIPT that is not voided) and `storekeeperMovements` (the company's storekeepers together, `activationMovementWhere` unwindowed,
   capped at `ACTIVATION.movements`). An added key: an older client ignores it, and the new web shows no checklist when
   it is missing. Roles unchanged (MANAGEMENT and STORES_MANAGER).
 - **Job route:** `POST /jobs/:job` accepts the new job name `metrics-rollup` (`JOB_NAMES`; called by the cron on its

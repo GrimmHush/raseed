@@ -89,7 +89,8 @@ export class DashboardService {
    *   that changes nothing and so writes no COMPANY_UPDATED row; a save from before D-128 left only that audit row
    *   (read by entity and id, the `[companyId, entity, entityId]` index, as a never-saved company asks on every visit).
    * - `projects` and `items` count every row (archived and inactive ones were still set up); `users` counts active
-   *   users, the founder included, so the step is done at more than one.
+   *   users, the founder included, so the step is done at more than one. Each counts only as far as its step reads
+   *   (`take`: 1, 2 and 1), like `storekeeperMovements` below.
    * - `firstReceipt`: a RECEIPT that is not voided (a voided one was a mistake, not a first receipt).
    * - `storekeeperMovements`: `activationMovementWhere` unwindowed (ruling M18-b, owner answers O2 and Q3: the company's
    *   storekeepers together), counted only up to `ACTIVATION.movements`, which is all the step shows; the dashboard is
@@ -99,9 +100,9 @@ export class DashboardService {
     const db = this.prisma.db;
     const [saved, projects, users, items, receipt, storekeeperMovements] = await Promise.all([
       version > 0 ? Promise.resolve(true) : db.auditLog.findFirst({ where: { entity: 'Company', entityId: companyId, action: 'COMPANY_UPDATED' }, select: { id: true } }).then((r) => r !== null),
-      db.project.count(),
-      db.user.count({ where: { active: true } }),
-      db.item.count(),
+      db.project.count({ take: 1 }),
+      db.user.count({ where: { active: true }, take: 2 }),
+      db.item.count({ take: 1 }),
       db.movement.findFirst({ where: { type: MovementType.RECEIPT, voided: false }, select: { id: true } }),
       db.movement.count({ where: activationMovementWhere(companyCreatedAt, { windowed: false }), take: ACTIVATION.movements }),
     ]);

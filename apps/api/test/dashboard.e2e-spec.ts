@@ -196,13 +196,14 @@ describe('dashboard', () => {
 
   // M18 Task 9 (D-173): the setup checklist's facts. Both company-wide roles read the same object.
   describe('setup', () => {
-    it('starts from the fixture: two projects, four active users, nothing else done', async () => {
-      // A deactivated user is not counted (four active: founder, stores manager, storekeeper, accountant).
-      const gone = await newUser('STOREKEEPER', projectA);
-      await ctx.owner.user.update({ where: { id: gone.id }, data: { active: false } });
-      const expected: DashboardSetup = { companySaved: false, projects: 2, users: 4, items: 0, firstReceipt: false, storekeeperMovements: 0 };
+    it('starts from the fixture: projects and users counted only as far as their steps read, nothing else done', async () => {
+      // Two projects and four active users, capped at 1 and 2 (the steps read `>= 1` and `> 1`).
+      const expected: DashboardSetup = { companySaved: false, projects: 1, users: 2, items: 0, firstReceipt: false, storekeeperMovements: 0 };
       expect((await dash(founder.token)).setup).toEqual(expected);
       expect((await dash(sm.token)).setup).toEqual(expected);
+      // Deactivated users are not counted: with everyone but the founder deactivated, the founder alone is no team.
+      await ctx.owner.user.updateMany({ where: { companyId, id: { not: founder.id } }, data: { active: false } });
+      expect((await dash(founder.token)).setup.users).toBe(1);
     });
 
     it('counts the company saved after a save that changes nothing (no COMPANY_UPDATED row is written)', async () => {
