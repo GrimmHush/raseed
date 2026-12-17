@@ -15,5 +15,5 @@ This file only points. The rules live in the documents below; when they change, 
 - **Never** `prisma migrate dev` / `db:migrate`, never reset a database you did not create, never point a command at
   a non-local database URL (`docs/AGENT-HANDOVER.md` §4).
 - **Off-limits:** `docs/source/` and `out/pilot-original/` (the customer's originals, git-ignored, D-163).
-- **Commit SHAs in docs written before 2026-12-17 are stale:** history was rewritten that day (D-163). Cite
-  symbols and file paths, not SHAs.
+- **Commit SHAs in docs written before the history rewrite on 2026-12-17 are stale** (D-163). Cite symbols and file
+  paths, not SHAs.

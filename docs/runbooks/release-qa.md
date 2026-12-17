@@ -35,13 +35,27 @@ live, strike its section in the next close-out.
      backup locally and times each migration and its lock waits. Pick the window from its numbers.
 
 ### M18 checks (D-163, D-166)
+- **Tag what is live now: once, before any release push.** The first rollback point needs a name, and `release` must
+  not have moved yet:
+
+  ```bash
+  git fetch origin
+  git tag -a release-2026-12-13 origin/release \
+    -m "The M13 release (live since 2026-12-13), as redeployed from the rewritten history on 2026-12-17 (D-163)"
+  git push origin release-2026-12-13
+  ```
+
+  History was rewritten on 2026-12-17 and `release` was force-pushed and redeployed then, with the same M13 tree minus
+  `docs/source/`. Tag the current `origin/release`, never a SHA quoted in an older document. Later releases are tagged
+  in item 16.
 - **The repository is private.** `gh api repos/GrimmHush/raseed --jq '.private == true'` prints `true` (D-163; the
   incident note's action item 5). On 2026-12-17 the owner made it public again while CI needs it and will make it
   private when the work is done; releasing while it prints `false` is the owner's call, noted in the close-out. The
   same check is step 6 of the quarterly `access-review.md`.
 - **Stale cancel dates (D-166, M18-h): a read-only count.** A renewal before M18 cleared `cancelsAt` but kept
-  `cancelledAt`. M18 stops new ones and fixes no old ones. Before the deploy, as `postgres` (`railway connect postgres`;
-  the app and owner roles see no rows here without a company set, FORCE RLS):
+  `cancelledAt`. M18 stops new ones and fixes no old ones. Before the deploy, through `railway connect postgres` as
+  `raseed_backup` (BYPASSRLS, SELECT only), as for `docs/runbooks/business-metrics.md`; never as an app role or the
+  owner (FORCE RLS shows them no rows here) and never as a superuser:
 
   ```sql
   SELECT count(*) FROM subscriptions
@@ -151,10 +165,6 @@ run `billing:set-price` between a partial deploy and that check.
       git push origin release-YYYY-MM-DD
       ```
       Today's date, UTC; a second release the same day adds `-2`. Put the tag name in the close-out.
-    - **Once, before the first release after M13:** tag what is live now, so the first rollback point has a name:
-      `git fetch origin && git tag -a release-2026-12-13 origin/release -m "M13, live since 2026-12-13" && git push origin release-2026-12-13`.
-      Run it before item 16's push moves `release`. (History was rewritten on 2026-12-17, D-163: tag the current
-      `origin/release`, never a SHA quoted in an older document.)
 17. Watch the `api` deploy. The pre-deploy `npm run db:release` applies the migrations in a UTC session (D-119), then
     the plan seed. `/health` must pass before traffic moves.
     - **Deploy the API before the ops image** (`backup`, M17). The new cron calls `POST /jobs/terms-notice`, which an

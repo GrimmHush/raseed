@@ -250,7 +250,7 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`, each with its consequences. Commit SHAs in docs written before 2026-12-17 are stale (history rewritten, D-163): cite symbols and paths |
+| Every design decision, newest first | `docs/DECISIONS.md`, each with its consequences. Commit SHAs in docs written before the history rewrite on 2026-12-17 are stale (D-163): cite symbols and paths |
 | Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … the newest `docs/M*-CLOSEOUT.md` |
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
 | Deploying to Railway | `docs/DEPLOY-RAILWAY.md`; every service, account and variable in `docs/INFRASTRUCTURE.md` |
@@ -279,6 +279,9 @@ and "What is deferred" sections.
 ## 4. Rules that are easy to break
 
 - **Never run `pnpm dev`, or any API watcher.** Build and test only.
+- **Never point a command at a non-local database URL.** Agents work against `localhost` only (the dev and test
+  databases, or a throwaway container). Production, Railway's TCP proxy and any copy you did not create are the
+  owner's; a production query in a runbook is for the owner to run.
 - **Migrations:**
   - Write them with `prisma migrate diff` plus hand-written SQL, and apply them with
     `pnpm --filter @raseed/api db:deploy:test` and `db:deploy`.
@@ -369,12 +372,10 @@ and "What is deferred" sections.
 - **Single active device per user:** an API login for a user ends that user's browser session.
   Browser tests must use different users for side traffic.
 - **Windows Smart App Control must stay off,** because it blocks Prisma's engine binaries.
-- **The client's staging stack is live (D-062).** Never run `docker compose ... down -v` against
-  project `raseed-staging`, never delete `out/staging/`, and never `staging-down.sh --destroy`
-  without the owner. `scripts/staging-smoke.sh` runs as its own project (`raseed-staging-smoke`),
-  but it needs port 8080. Stop staging first (`bash scripts/staging-down.sh`), then restart it
-  (`bash scripts/staging-up.sh`), which gives a new URL for the client. Never write a
-  `trycloudflare.com` URL into a committed file: it changes per run.
+- **The client's local staging stack is retired** (2026-12-10; no staging since, owner answer O6, D-175). Its
+  stopped project `raseed-staging`, its volume and `out/staging/` are kept: never `docker compose ... down -v` it,
+  delete `out/staging/` or run `staging-down.sh --destroy` without the owner. `scripts/staging-smoke.sh` runs as its
+  own project (`raseed-staging-smoke`) on port 8080. Never write a `trycloudflare.com` URL into a committed file.
 - **Scripts write only under `out/`** (git-ignored), never into the originals' folder. The pilot scripts
   are `pnpm --filter @raseed/api pilot:migrate` and `pilot:load`.
 - **No customer workbook is ever committed** (D-163). The originals live, git-ignored, in `out/pilot-original/`
@@ -397,31 +398,28 @@ and "What is deferred" sections.
 
 ## 5. Running the suites
 
+**The owner's rule: a test that CI runs is never run locally.** Push and read CI's `gate` check
+(`docs/OPERATIONS.md` §8). Locally, run only:
+
 ```bash
-pnpm install
-pnpm db:up
-pnpm --filter @raseed/api exec playwright-core install chromium   # the API prints PDFs
-pnpm lint && pnpm typecheck && pnpm build && pnpm test
-NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @raseed/api test:e2e   # run alone; heavy
-pnpm test:e2e:guard
-pnpm test:e2e:browser                     # builds and serves the production bundle
-pnpm --filter @raseed/api test:perf       # opt-in, not in CI: the §13 performance targets
+pnpm lint && pnpm typecheck                # the root gate before each commit
+pnpm --filter <package> exec jest <file>   # or vitest: one focused unit file you changed, needing no database
+node --test <script>.test.mjs              # one script test you changed
 ```
 
-The production stack, outside CI:
+What CI does not run stays a local or owner job:
 
 ```bash
-bash scripts/staging-smoke.sh             # throwaway stack on :8080; stop staging first
+bash scripts/ops-job-test.sh              # when docker/ops/ or scripts/*.sh change
+pnpm --filter @raseed/api test:perf       # opt-in: the §13 performance targets
+bash scripts/staging-smoke.sh             # the production images on :8080, before an image change
 bash scripts/backup-restore-drill.sh      # dump, restore twice, compare counts, RLS and ACLs
-bash scripts/staging-up.sh                # client staging behind a quick tunnel (docs/OPERATIONS.md §9)
-bash scripts/staging-down.sh              # stop it, data kept
 ```
 
-- **Check the full CI workflow, not a remembered gate list.** Before you push, read
-  `.github/workflows/ci.yml` and run its steps. Twice a step that the usual gate list missed was
-  red: `lint:rtl` once, and once a build-mode difference in `apps/web/scripts/check-sw.mjs`.
-- **The full api e2e can exhaust local memory.** If it is stopped, push and let CI run it. CI is
-  the authority.
+- **Never run locally:** the API e2e suite, the browser suite, docker image builds in place of CI's `images` job, or
+  gitleaks. A local run costs the workstation's memory and proves nothing CI does not.
+- **Read the full CI workflow, not a remembered gate list,** when you change what it runs:
+  `.github/workflows/ci.yml` and `scripts/ci/`. CI is the authority.
 - **Pushing workflow files needs the gh `workflow` scope.** The user runs
   `! gh auth refresh -h github.com -s workflow`.
 - **CI's e2e jobs need `connection_limit=10`** on the app DB URLs, and each job has a 20-minute

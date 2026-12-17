@@ -11,8 +11,17 @@ migrations since M13, the M15 backfills among them). `docs/runbooks/release-qa.m
 whole set applies to that data. CI's `upgrade` job proves the same on a small fixture; this proves it at production's
 size and shape.
 
-**What it cannot give:** production's traffic. Nothing else writes to the copy, so a lock is never waited on here. A
-migration's duration is the upper bound on how long its lock would block the requests that touch its table.
+**What it cannot give:** production's traffic. Nothing else uses the copy, so no lock is waited on here, and the
+duration it measures is not an upper bound on what production will see:
+- **Each `migration.sql` is one transaction,** so every lock a migration takes is held until that migration ends, not
+  only for the statement that took it.
+- **There is no `lock_timeout`.** On production, an `ALTER TABLE` asking for ACCESS EXCLUSIVE first waits behind
+  every open transaction on that table (a long report, a slow sync batch), and every later query on the table queues
+  behind it. So the time a table is blocked is **the wait in that queue plus the migration's duration**. Only the
+  duration is measured here.
+- Hence: release in a quiet window (`release-qa.md` §A item 3), when few transactions are open. A
+  `SET lock_timeout` at the top of the long migrations (fail fast and retry, rather than queue) is an option for the
+  owner to decide; nothing sets one today.
 
 It never connects to production. Everything runs against a throwaway `postgres:16` container on `localhost`.
 
@@ -24,8 +33,9 @@ Fetch and decrypt the newest object, and check it, as in `docs/runbooks/restore.
 ## 2. Restore it at production's schema
 
 `scripts/offsite-drill.sh` restores a dump into a throwaway container and refuses unless the checkout's migrations
-equal the dump's. So run it from a worktree of what production runs (`origin/release`). The release branch may predate
-the drill script (it does for M13), so copy today's scripts into that worktree. They are untracked there and nothing is
+equal the dump's. So run it from a worktree of what production runs (`origin/release`). `scripts/restore.sh` and
+`scripts/lib/` are tracked on release (M13) too, but `offsite-drill.sh` is newer (M16), and it relies on today's
+versions of them; so copy all of today's into the worktree. They only overwrite or add files there, and nothing is
 committed.
 
 ```bash
@@ -57,18 +67,27 @@ From the main checkout, on the commit to be released. `db:release` is what Railw
 in a UTC session (D-119), then the plan seed.
 
 ```bash
-case "$MIGRATION_DATABASE_URL" in *@localhost:*) ;; *) echo "refusing: not the local copy"; exit 1 ;; esac
-pnpm install --frozen-lockfile
-pnpm --filter @raseed/shared build
-pnpm --filter @raseed/api db:generate
-pnpm --filter @raseed/api build
-pnpm --filter @raseed/api build:scripts          # after build, which empties dist/ (as the Dockerfile does)
-date -u +%FT%TZ > out/rehearsal/started-at.txt
-time (cd apps/api && npm run db:release) 2>&1 | tee out/rehearsal/db-release.log
+( set -e
+  # The drill's own port, read from its superuser URL: both URLs must point at that container and nothing else.
+  port=${SUPERUSER_URL##*@localhost:}; port=${port%%/*}
+  case "$port" in ''|*[!0-9]*) echo "refusing: no drill port in offsite-drill.env"; false ;; esac
+  case "$MIGRATION_DATABASE_URL" in "postgresql://raseed_owner:"*"@localhost:$port/raseed?"*) ;;
+    *) echo "refusing: MIGRATION_DATABASE_URL is not the drill copy"; false ;; esac
+  case "$DATABASE_URL" in "postgresql://raseed_app:"*"@localhost:$port/raseed?"*) ;;
+    *) echo "refusing: DATABASE_URL is not the drill copy"; false ;; esac
+  pnpm install --frozen-lockfile
+  pnpm --filter @raseed/shared build
+  pnpm --filter @raseed/api db:generate
+  pnpm --filter @raseed/api build
+  pnpm --filter @raseed/api build:scripts        # after build, which empties dist/ (as the Dockerfile does)
+  date -u +%FT%TZ > out/rehearsal/started-at.txt
+  time (cd apps/api && npm run db:release) 2>&1 | tee out/rehearsal/db-release.log
+)
 ```
 
-`offsite-drill.env` exported `MIGRATION_DATABASE_URL` and the other URLs of the copy. They take precedence over any
-`.env`, and the `case` line stops the run if they did not.
+It runs as one subshell, so a refusal stops it without closing your terminal. `offsite-drill.env` exported
+`MIGRATION_DATABASE_URL` and the other URLs of the copy; they take precedence over any `.env`, and the guard stops the
+run unless both point at the drill's container and port.
 
 ## 5. Read the numbers
 
@@ -85,10 +104,11 @@ docker exec "$DRILL_CONTAINER" psql -U postgres -d raseed -c "
 The statements and any lock wait are in the container's log:
 `docker logs "$DRILL_CONTAINER" 2>&1 | grep -E 'duration:|still waiting|acquired' > out/rehearsal/statements.log`.
 
-For each migration, read its `migration.sql` for the lock it takes: `ALTER TABLE`, `CREATE INDEX` without
-`CONCURRENTLY`, `ADD CONSTRAINT` and an `UPDATE` backfill all hold their table for the whole statement (ACCESS
-EXCLUSIVE, SHARE, or ROW EXCLUSIVE on the rows). Record, per migration: name, duration, the tables locked and the
-strongest lock.
+For each migration, read its `migration.sql` for the locks it takes, all held until the migration's transaction
+ends: `ALTER TABLE` and `ADD CONSTRAINT` take ACCESS EXCLUSIVE on the table (reads and writes wait); `CREATE INDEX`
+without `CONCURRENTLY` takes SHARE (writes wait); an `UPDATE` backfill takes ROW EXCLUSIVE on the table plus a row
+lock on every row it changes (writes to those rows wait). Record, per migration: name, duration, the tables locked and
+the strongest lock.
 
 Then check the upgraded copy is sound: `docker exec "$DRILL_CONTAINER" psql -U postgres -d raseed -c "SELECT count(*)
 FROM companies"` equals the drill's count, and `pnpm --filter @raseed/api exec prisma migrate status` (with the same
@@ -96,7 +116,8 @@ environment) reports the database up to date.
 
 ## 6. Decide and record
 
-- **Every migration under about 5 seconds:** release in the usual quiet time (`release-qa.md` §A item 3).
+- **Every migration under about 5 seconds:** release in the usual quiet window (`release-qa.md` §A item 3). The real
+  block is longer by the queue wait (above), which a quiet window keeps short.
 - **Any migration that holds a lock on `movements`, `audit_logs`, `subscriptions` or `users` for over 30 seconds:** pick
   a maintenance window and warn the customers 48 hours ahead (audit-20 owner question 5), or split the migration
   (`docs/OPERATIONS.md` §4, "Migrations on large tables").

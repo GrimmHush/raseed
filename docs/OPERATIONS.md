@@ -282,7 +282,8 @@ To release:
    and take the section 2 dump just before the push.
 4. Move the branch forward. It must be a fast-forward, never a force push:
    `git fetch origin && git push origin origin/master:release`. Then tag it `release-YYYY-MM-DD`
-   (`docs/runbooks/release-qa.md` item 16 has the commands).
+   (`docs/runbooks/release-qa.md` item 16 has the commands). The first time, tag the live M13 release before this
+   push (`release-qa.md` §A, "M18 checks").
 5. Railway builds the changed services, and the api's pre-deploy runs the migrations. Then check
    `curl -s https://raseedstock.com/api/health` and sign in.
 6. **Rolling back:** redeploy the previous deployment in Railway (`docs/DEPLOY-RAILWAY.md` section 9).

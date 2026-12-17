@@ -5,8 +5,8 @@ Format: **D-NNN — Title** / Date / Status / Context / Decision / Consequences.
 
 Open questions from `HANDOVER.md` section 18 are tracked at the bottom until answered.
 
-**Commit SHAs in entries written before 2026-12-17 are stale.** History was rewritten that day to remove the pilot
-originals (D-163), so every older SHA quoted here, in the close-outs and in the plans no longer resolves on GitHub.
+**Commit SHAs in entries written before the history rewrite on 2026-12-17 are stale.** History was rewritten that day
+to remove the pilot originals (D-163), so every older SHA quoted here, in the close-outs and in the plans no longer resolves on GitHub.
 Find the change by its symbol, file or commit subject instead.
 
 ---
@@ -16,7 +16,8 @@ Find the change by its symbol, file or commit subject instead.
 **Date:** 2026-12-17
 **Status:** Decided (owner answers O6 and O8; the M18 plan's Task 12; the M18 audits' classifications, `audit-19.md`
 rows 13 and 33 and `audit-20.md` rows 1 to 4, 9, 13, 19 to 21, 24, 26, 28 and 34). Written in M18 Task 12, docs only.
-The M18 close-out lists them for the owner to reverse.
+The M18 close-out lists them for the owner to reverse. Three calls have no owner or controller ruling yet and are
+marked **pending owner confirmation**; the close-out puts them to the owner.
 
 **Context.** As in M15 (D-132) and M16 (D-145), checklists 19 and 20 ask for some things Raseed does another way. Each
 item below keeps the line's wording in its checklist; the M18 close-out (Task 13) ticks it "Amended" or
@@ -37,18 +38,20 @@ item below keeps the line's wording in its checklist; the M18 close-out (Task 13
   2026-12-10), so testers get one update and one set of migrations at a time. "After CI passes" is the `gate` check
   (D-165) plus `docs/runbooks/release-qa.md` §A item 1. Each release is tagged `release-YYYY-MM-DD` (release-qa item
   16), with a one-time tag for the release that was live when tags started. Release notes stay hand-written in the
-  close-outs and `docs/API-CHANGELOG.md`; nothing generates them from commit messages.
-- **No staging environment (owner answer O6; checklist 20 rows on staging, PR previews and the staging rollback).**
-  The local staging stack was retired on 2026-12-10, and the owner chose not to pay for a Railway one. In its place:
+  close-outs and `docs/API-CHANGELOG.md`; nothing generates them from commit messages (**pending owner
+  confirmation**: audit-20 row 21 suggested a `scripts/release-notes.mjs`).
+- **No staging environment (owner answer O6, "Staging: not now"; checklist 20 rows on staging, PR previews and the
+  staging rollback).** The local staging stack was retired on 2026-12-10, and the owner chose no Railway one for now. In its place:
   CI's `upgrade` job on every migration change (D-165); `docs/runbooks/release-rehearsal.md`, which applies a release's
   migrations to a restored copy of the newest production backup and times them; `scripts/staging-smoke.sh` for image
   changes; and a timed rollback drill on production, on a release whose web and API are compatible both ways
-  (release-qa §C, "Once: a timed rollback drill"). Manual QA runs on production in a non-customer company (release-qa §D).
+  (release-qa §C, "Once: a timed rollback drill"; **pending owner confirmation**: that it runs on production at all,
+  and that its scope, `web` only on a compatible release, excludes the M14 to M18 release). Manual QA runs on production in a non-customer company (release-qa §D).
 - **The Railway services are `api`, `web`, Postgres, `backup` and `synthetic` (checklist 20, "API, web, Postgres, Redis
   or queue, worker for jobs and PDF").** No Redis and no queue: scheduled work is the `backup` cron calling
   `POST /jobs/<job>` (D-122, D-145), and the rate-limit store is a table (D-111). No PDF worker: Chromium renders in the
   `api` container, one render per company at a time (D-033, D-111). `docs/INFRASTRUCTURE.md` is the inventory.
-- **No `app.` or `api.` subdomain (checklist 20, "Custom domains").** `raseedstock.com` and `www` serve the PWA, whose
+- **No `app.` or `api.` subdomain (checklist 20, "Custom domains"; **pending owner confirmation**).** `raseedstock.com` and `www` serve the PWA, whose
   signed-out `/` is the marketing page, and the API has no public domain: the browser calls `/api` on the web origin
   (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
 - **The checklist-20 note "email is unset on staging and Railway until a domain is verified" is out of date:** Resend
@@ -63,6 +66,9 @@ item below keeps the line's wording in its checklist; the M18 close-out (Task 13
 - A broken release is found by the owner's release-qa pass on production, not on a staging copy first. The upgrade job
   and the rehearsal cover the riskiest part, the migrations; the UI is covered by the browser suite in CI.
 - Lighthouse regressions are seen only when someone runs it. The bundle budget catches the commonest cause.
+- **Deferred:** a `node --test` that diffs the variables `config/env.ts`, the Dockerfile `ARG`s and the ops scripts read
+  against `docs/INFRASTRUCTURE.md` (audit-20 T3, optional). Until it exists, that file's section 4 asks each pull
+  request that adds a variable to list it there.
 
 ---
 

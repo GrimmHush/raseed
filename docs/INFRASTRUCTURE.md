@@ -9,12 +9,12 @@ file records the setup as the runbooks describe it, last confirmed live 2026-12-
 ## 1. Services
 
 Railway project `raseed`, one environment (production), region Amsterdam (`ams`), one replica each. There is no
-staging environment (retired 2026-12-10; owner answer O6 in M18). Every service builds from the GitHub repository and
-deploys on a push to the `release` branch (`docs/OPERATIONS.md` §8), subject to its watch patterns.
+staging environment (retired 2026-12-10; owner answer O6 in M18). Every service but Postgres builds from the GitHub
+repository and deploys on a push to the `release` branch (`docs/OPERATIONS.md` §8), subject to its watch patterns.
 
 | Service | Runs | Built from | Health check | Schedule | Detail |
 |---|---|---|---|---|---|
-| `Postgres` | Postgres 16 (`ghcr.io/railwayapp-templates/postgres-ssl:16`), volume in `ams`, private host `postgres.railway.internal:5432` | Railway template (image) | Railway's own | always on | `docs/DEPLOY-RAILWAY.md` §1 and §2 |
+| `Postgres` | Postgres 16, volume in `ams`, private host `postgres.railway.internal:5432` | The image `ghcr.io/railwayapp-templates/postgres-ssl:16`, not the repository | Railway's own | always on | `docs/DEPLOY-RAILWAY.md` §1 and §2 |
 | `api` | NestJS API; Chromium for PDF exports in the same container (D-033, no PDF worker) | `apps/api/Dockerfile`; pre-deploy `npm run db:release` (migrations in a UTC session, then the plan seed) | `/health`, 120 s; restart on failure up to 5 times | always on; no public domain (D-006) | `docs/DEPLOY-RAILWAY.md` §3; `apps/api/railway.json` is the record |
 | `web` | Caddy serving the PWA, and `/api/*` proxied to `api` with the prefix stripped | `apps/web/Dockerfile` | `/`, 60 s | always on; public domains `raseedstock.com` and `www.raseedstock.com` | `docs/DEPLOY-RAILWAY.md` §4; `apps/web/railway.json` |
 | `backup` | `/ops/backup.sh`: encrypted `pg_dump` to R2, then the scheduled jobs over the private network (`POST /jobs/<job>`) | `docker/ops/Dockerfile` | Better Stack heartbeats `backup`, `reconcile` (and optional `db-size`) | cron `30 */6 * * *` UTC | `docs/runbooks/monitoring.md`; `docker/ops/railway.backup.json` |
@@ -64,7 +64,7 @@ table for each service is cited in its heading. The API reads its variables thro
 | Variable | | Purpose |
 |---|---|---|
 | `NODE_ENV` | R | `production`: turns on the boot guard's extra refusals |
-| `PORT` | R | `3000`; `web`'s `API_UPSTREAM` points at it |
+| `PORT` | D | `3000` (the default); `web`'s `API_UPSTREAM` points at it |
 | `TRUST_PROXY` | R | `3` on Railway (D-077): the proxy hops before the API |
 | `DATABASE_URL` | R | `raseed_app`, with `connection_limit` |
 | `MIGRATION_DATABASE_URL` | R | `raseed_owner`: migrations and the seed only |
@@ -77,7 +77,7 @@ table for each service is cited in its heading. The API reads its variables thro
 | `CORS_ORIGINS`, `PUBLIC_WEB_URL` | R | The web origins; the base of links in emails and payment returns |
 | `PAYMENT_PROVIDER`, `PAYSTACK_SECRET_KEY` | O | `paystack` with its key; unset means manual payments only |
 | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | R in practice | `resend`. Unset sends no email at all: no resets, receipts or price notices |
-| `MAIL_FROM` | D | Older; sends nothing, keep it set |
+| `MAIL_FROM` | R | An email address, no default (`config/env.ts`). Older: the mail itself goes from `EMAIL_FROM` |
 | `RESEND_WEBHOOK_SECRET` | O | The Resend delivery webhook (D-161); unset, the route answers 404 |
 | `JOBS_TOKEN` | R | Bearer for `POST /jobs/<job>`; the same value as on `backup`. Unset, the route answers 404 |
 | `JOBS_SKIP_COMPANY_IDS` | R | The synthetic tenant's company id: the jobs and the platform metrics leave it out (D-083, D-170) |
@@ -128,7 +128,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 |---|---|---|
 | `SYNTHETIC_BASE_URL` | R | `https://raseedstock.com` |
 | `SYNTHETIC_EMAIL`, `SYNTHETIC_PASSWORD` | R | The synthetic tenant's dedicated user, never a real user's |
-| `SYNTHETIC_HEARTBEAT_URL` | R | The `synthetic` heartbeat |
+| `SYNTHETIC_HEARTBEAT_URL` | O (set it in production) | The `synthetic` heartbeat; unset, the script pings nothing (`synthetic.sh`) |
 | `SYNTHETIC_DEVICE_ID` | D | `raseed-synthetic-check` |
 
 ### Local and CI only
