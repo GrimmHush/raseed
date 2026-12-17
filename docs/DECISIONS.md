@@ -7,6 +7,43 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-174 — CLI and ops output says what happened (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (M18 Task 11; audit-carry D1, D2, T-log, O1, O2, O3, T-sync, T-seed, T-ar, T-loc).
+
+**Context.** Several operator outputs and error reports said less, or something other, than what the code did. Each
+fix below has a test that fails without it.
+
+**Decision.**
+- **D1: one attribution for import jobs.** `privacy:anonymise-user` counts a job the user uploaded **or committed**
+  (`createdById OR committedById`), as it already counted those jobs' movements. The dry run reads "import jobs they
+  uploaded or committed", and `USER_ANONYMISED.after.importJobs` follows. Rows written before M18 counted uploads only;
+  the trail is append-only (D-136), so they are not rewritten.
+- **D2: the email-change sends report which failed.** The closure `AuthService.prepareEmailChangeMail` returns still
+  tries both sends. When one fails it throws `EmailChangeMailError`, not the first error, with three fields: `failed`
+  (`'notice' | 'verification'`, in send order), `errorClasses` (at the same index) and `sent`. Its message names the
+  sends only, never an address. `emailChangeErrorClass` gives the logged class, e.g. "verification TypeError". It is used
+  by `UsersService.update` (its line still contains the root class) and by `tenant:correct-email`. That CLI prints what
+  was given to the provider and what was not (`formatResult`). When the fault does not say which send failed, no send
+  is claimed.
+- **O2: a stopped `valuation:recompute` leads with its stop.** The partial report's first line is "STOPPED at item X:
+  checked K of N ledger(s)". K counts the ledgers whose item's transaction committed (`RecomputeReport.checked`). The
+  "N ledger(s) checked" header belongs to a finished run only.
+- **O3: error reports carry a `kind` tag.** `ErrorReportContext.kind`, a short code and never free text, becomes the
+  `kind` tag in `sentryReporter`. A billing notice failure passes the kind it was sending: the notice row's kind,
+  `TERMS_CHANGE`, `PAYMENT_RECEIVED` or `CANCELLATION`. It passes `delivery` when the failure came before the rows were
+  read. Sentry then groups notice failures by kind.
+- **T-seed:** `seed-demo.ts` exports `run(env, load = loadDeps)`. The guard runs before the e2e helpers load.
+- **O1, T-sync, T-ar, T-loc:** a comment fix (the shutdown budget: the HTTP drain, then max(PDF close, sign-in drain +
+  Prisma close), then the Sentry flush), plus tests of existing behaviour.
+
+**Consequences.**
+- An `importJobs` count in an older `USER_ANONYMISED` row may be lower than a new dry run's for the same person.
+- A caller that matched the email-change error by its original class must now read `errorClasses`. No caller did.
+
+---
+
 ## D-173 — The dashboard setup checklist: its facts, and who gets a link (M18)
 
 **Date:** 2026-12-17
