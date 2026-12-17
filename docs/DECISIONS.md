@@ -5,6 +5,65 @@ Format: **D-NNN — Title** / Date / Status / Context / Decision / Consequences.
 
 Open questions from `HANDOVER.md` section 18 are tracked at the bottom until answered.
 
+**Commit SHAs in entries written before 2026-12-17 are stale.** History was rewritten that day to remove the pilot
+originals (D-163), so every older SHA quoted here, in the close-outs and in the plans no longer resolves on GitHub.
+Find the change by its symbol, file or commit subject instead.
+
+---
+
+## D-175 — Where M18 meets checklists 19 and 20 differently from their wording, on purpose (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O6 and O8; the M18 plan's Task 12; the M18 audits' classifications, `audit-19.md`
+rows 13 and 33 and `audit-20.md` rows 1 to 4, 9, 13, 19 to 21, 24, 26, 28 and 34). Written in M18 Task 12, docs only.
+The M18 close-out lists them for the owner to reverse.
+
+**Context.** As in M15 (D-132) and M16 (D-145), checklists 19 and 20 ask for some things Raseed does another way. Each
+item below keeps the line's wording in its checklist, ticked "Amended" or "NOT-BY-DECISION" with this entry cited.
+
+**Decision.**
+- **No domain events (checklist 19, "Domain events trigger alerts and replays").** There is nothing for an event to
+  trigger. Alerts are derived on read and never stored (D-027: no alerts table). A valuation replay runs inside the
+  posting transaction, under the item's ledger lock, because the negative-stock check needs the replayed positions
+  before the commit (D-016) and a recomputation replays the whole ledger (D-012). An event handled after the commit
+  would break both. There is no event emitter in `apps/api/src`.
+- **Lighthouse stays manual (checklist 20, "Bundle size and Lighthouse budgets").** The JS budget is gated in every
+  build (`apps/web/scripts/check-bundle-size.mjs`, D-098). Lighthouse is run by hand against a local stack
+  (`scripts/perf/lighthouse.mjs`, M12) when a release changes the landing or the app shell, because timings on shared
+  CI runners are noise, as `ci.yml` already says of `test:perf`.
+- **Releases go through the `release` branch, not "deploy on merge to main" (checklist 20).** Railway deploys `release`,
+  which the owner fast-forwards to a tested `master` commit, one batch per release (`docs/OPERATIONS.md` §8, since
+  2026-12-10), so testers get one update and one set of migrations at a time. "After CI passes" is the `gate` check
+  (D-165) plus `docs/runbooks/release-qa.md` §A item 1. Each release is tagged `release-YYYY-MM-DD` (release-qa item
+  16), with a one-time tag for the release that was live when tags started. Release notes stay hand-written in the
+  close-outs and `docs/API-CHANGELOG.md`; nothing generates them from commit messages.
+- **No staging environment (owner answer O6; checklist 20 rows on staging, PR previews and the staging rollback).**
+  The local staging stack was retired on 2026-12-10, and the owner chose not to pay for a Railway one. In its place:
+  CI's `upgrade` job on every migration change (D-165); `docs/runbooks/release-rehearsal.md`, which applies a release's
+  migrations to a restored copy of the newest production backup and times them; `scripts/staging-smoke.sh` for image
+  changes; and a timed rollback drill on production, on a release whose web and API are compatible both ways
+  (release-qa item 24). Manual QA runs on production in a non-customer company (release-qa §D).
+- **The Railway services are `api`, `web`, Postgres, `backup` and `synthetic` (checklist 20, "API, web, Postgres, Redis
+  or queue, worker for jobs and PDF").** No Redis and no queue: scheduled work is the `backup` cron calling
+  `POST /jobs/<job>` (D-122, D-145), and the rate-limit store is a table (D-111). No PDF worker: Chromium renders in the
+  `api` container, one render per company at a time (D-033, D-111). `docs/INFRASTRUCTURE.md` is the inventory.
+- **No `app.` or `api.` subdomain (checklist 20, "Custom domains").** `raseedstock.com` and `www` serve the PWA, whose
+  signed-out `/` is the marketing page, and the API has no public domain: the browser calls `/api` on the web origin
+  (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
+- **The checklist-20 note "email is unset on staging and Railway until a domain is verified" is out of date:** Resend
+  has sent from `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3).
+- **The Arabic glossary is a draft (checklist 19, `docs/glossary-ar-en.md`).** An agent built it from the shipped locale
+  files and marked it "pending native review"; it lists the Arabic terms used two ways today. The business partner's
+  read is owed (D-029: welcome, not blocking).
+- **No Prettier and no pre-commit hooks (owner answer O8; checklist 19).** CI is the one gate, and every lint run is
+  `--max-warnings 0` (D-164).
+
+**Consequences.**
+- A broken release is found by the owner's release-qa pass on production, not on a staging copy first. The upgrade job
+  and the rehearsal cover the riskiest part, the migrations; the UI is covered by the browser suite in CI.
+- Lighthouse regressions are seen only when someone runs it. The bundle budget catches the commonest cause.
+- The Railway hard spend stop and the single region stay single points of failure, as D-084 accepts.
+
 ---
 
 ## D-174 — CLI and ops output says what happened (M18)
@@ -597,7 +656,8 @@ incident note is `docs/incidents/2026-12-17-public-repository.md`.
 After the rewrite every SHA changes: open branches and local clones are re-cloned or rebased, and commit SHAs quoted
 in older docs no longer resolve. A real re-load or reconcile needs the originals from `out/pilot-original/`, which
 exist only on the workstation that holds them. The incident note's action items add a repository-visibility check to
-the quarterly access review and to release QA (not yet in those runbooks).
+the quarterly access review and to release QA (added in M18 Task 12: `access-review.md` step 6,
+`release-qa.md` §A "M18 checks").
 
 ## D-162 — Refunds are payment rows: one payment, capped, access a separate choice (M17c)
 
@@ -1148,7 +1208,8 @@ wrote.
   `POST /users/:id/reactivate` or `POST /users/:id/reset-password`. The guard fires when the field is in the request.
   Role, home project, language and deactivation stay allowed. `GET /users` marks such rows `deIdentified`, and the web
   hides Reactivate and the contact fields on them; Reset password is still shown and refused with the text (hiding it
-  is a deferred minor). A row a manager reused before M17 is refused the same way: the manager creates a new user.
+  is a deferred minor). **Amended (M18 Task 12, D-175):** done in the M17 fix wave (M1): `UserRow.tsx` hides Reset
+  password on a de-identified row too. A row a manager reused before M17 is refused the same way: the manager creates a new user.
   Test: `test/users.e2e-spec.ts` "a de-identified user".
 - **Email change (M17-k).** It moves the user's `sessionVersion` (their sessions end) and answers
   `reauthRequired: true` (carry E2). A fault building or sending the emails after the commit is logged by class and
@@ -1258,6 +1319,11 @@ only") **and D-053** (the platform export and its reset, "refuse unless CANCELLE
 
 **Consequences.** A platform serve racing a renewal can leave an ACTIVE company with `exportUsed` set (a deferred
 minor, the pattern is older).
+
+**Amended (M18 Task 12, D-175):** that race is closed. Since the M17 final review (M4) `exportCompany` refuses
+without `exportRequestedAt` (`EXPORT_NOT_REQUESTED`) and sets `exportUsed` by compare-and-set on "not used and still
+requested", and a renewal clears the request, so a serve racing a renewal loses (`platform/platform.service.ts`).
+`export-eligibility.ts` no longer exists: `exportAllowed` is in `packages/shared/src/subscription.ts` (D-166).
 
 ## D-148 — Cancelling runs to the end of the paid period, with undo; the refund rule at checkout; the VAT line (M17)
 
