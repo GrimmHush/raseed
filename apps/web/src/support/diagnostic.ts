@@ -32,8 +32,12 @@ export interface DiagnosticState {
   requestIds: readonly string[];
 }
 
+/** An error code's shape (ERROR_CODES, NETWORK). Anything else is shown as `other`: the block carries codes, never text. */
+const CODE = /^[A-Z0-9_]{1,64}$/;
+
 export function buildDiagnostic(state: DiagnosticState): string {
   const { session } = state;
+  const syncError = state.lastSyncError === null ? 'none' : CODE.test(state.lastSyncError) ? state.lastSyncError : 'other';
   return [
     'Raseed problem report',
     `app: ${state.release || 'unknown'}`,
@@ -44,7 +48,7 @@ export function buildDiagnostic(state: DiagnosticState): string {
     `locale: ${state.locale}`,
     `online: ${state.online ? 'yes' : 'no'}`,
     `pending: ${state.pending ?? '-'}`,
-    `last sync error: ${state.lastSyncError ?? 'none'}`,
+    `last sync error: ${syncError}`,
     `request ids: ${state.requestIds.length ? state.requestIds.join(' ') : 'none'}`,
   ].join('\n');
 }

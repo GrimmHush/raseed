@@ -199,6 +199,25 @@ describe('AppShell', () => {
     expect(screen.getByRole('dialog', { name: 'Help & support' })).toBeInTheDocument();
   });
 
+  // T10 review M3: the drawer's button is gone, so without the shell's help focus would land on the h1.
+  it('closing Help & support opened from the drawer puts focus back on the menu button', () => {
+    signInAs('STOREKEEPER');
+    render(
+      <MemoryRouter>
+        <HomeProjectProvider>
+          <AppShell><main id="main"><h1>Page title</h1></main></AppShell>
+        </HomeProjectProvider>
+      </MemoryRouter>,
+    );
+    const menu = screen.getByRole('button', { name: 'Open menu' });
+    fireEvent.click(menu);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Main navigation' })).getByRole('button', { name: 'Help & support' }));
+    screen.getByRole('button', { name: 'Close' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(menu).toHaveFocus();
+  });
+
   it('hides settings from a storekeeper', () => {
     renderShell('STOREKEEPER');
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });

@@ -2,7 +2,7 @@ import { CLIENT_LEVEL } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readInstall, resetInstallStore, capture } from '../pwa/installStore';
 import {
-  ApiError, apiFetch, recentRequestIds, RECENT_REQUEST_IDS, resetClientLevelForTests, resetRecentRequestIdsForTests, withTimeout,
+  ApiError, apiFetch, recentRequestIds, RECENT_REQUEST_IDS, resetClientLevelForTests, clearRecentRequestIds, withTimeout,
 } from './client';
 import { reportError } from '../observability/sentry';
 
@@ -260,7 +260,7 @@ describe('recentRequestIds (M18 Task 10, D-167)', () => {
   const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
   const reply = (status: number, headers: Record<string, string>, body: unknown = {}) =>
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: status < 400, status, json: async () => body, headers: new Headers(headers) }));
-  beforeEach(() => resetRecentRequestIdsForTests());
+  beforeEach(() => clearRecentRequestIds());
 
   it('keeps the x-request-id of every answer, success too, newest first, the last five', async () => {
     for (let n = 1; n <= RECENT_REQUEST_IDS + 2; n += 1) {

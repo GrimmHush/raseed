@@ -380,6 +380,39 @@ async function dialog(page: Page, screen: string, open: () => Promise<void>, clo
 
 type Copy = (typeof COPY)['en'];
 
+/**
+ * M18 Task 10 (D-167): Help & support in each of its modes (the channels, Report a problem, Suggest an improvement),
+ * each scanned. A mode switch unmounts the button that had focus, so focus must land on the new mode's title (review
+ * I1, WCAG 2.4.3). Escape closes it.
+ */
+async function supportModes(page: Page, copy: Copy, screen: string, open: () => Promise<void>): Promise<void> {
+  const s = copy.common.support;
+  const title = page.getByTestId('support-dialog-title');
+  await open();
+  const channels = page.getByRole('dialog', { name: s.title });
+  await expect(channels).toBeVisible();
+  await settle(page);
+  await axe(page, `${screen}-support`);
+
+  await channels.getByRole('button', { name: s.report, exact: true }).click();
+  const report = page.getByRole('dialog', { name: s.reportTitle });
+  await expect(report.getByTestId('support-diagnostic')).toContainText('Raseed problem report');
+  await expect(title).toBeFocused();
+  await settle(page);
+  await axe(page, `${screen}-support-report`);
+
+  await report.getByRole('button', { name: s.back, exact: true }).click();
+  await expect(title).toBeFocused();
+  await page.getByRole('dialog', { name: s.title }).getByRole('button', { name: s.suggest, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: s.suggestTitle })).toBeVisible();
+  await expect(title).toBeFocused();
+  await settle(page);
+  await axe(page, `${screen}-support-suggest`);
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
 async function signIn(page: Page, copy: Copy, who: Credentials, home: string): Promise<void> {
   await page.goto('/login');
   await page.getByLabel(copy.auth.login.identifier, { exact: true }).fill(who.email);
@@ -503,6 +536,12 @@ for (const lang of ['en', 'ar'] as const) {
       await visit(page, `signup-${lang}`, { url: /\/signup$/, h1: auth.signup.title, loaded: page.getByLabel(auth.signup.companyName, { exact: true }) });
     });
 
+    test('Help & support, signed out (M18 Task 10)', async () => {
+      await page.goto('/login');
+      await expect(page.getByRole('heading', { level: 1, name: auth.login.title })).toBeVisible();
+      await supportModes(page, copy, `login-${lang}`, () => page.getByRole('button', { name: common.support.open, exact: true }).click());
+    });
+
     // ---- MANAGEMENT -------------------------------------------------------------------------------------------------
 
     test('dashboard with the unverified-trial banner and the movers chart', async () => {
@@ -528,6 +567,27 @@ for (const lang of ['en', 'ar'] as const) {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.setViewportSize(DESKTOP);
+    });
+
+    test('Help & support, signed in, from the sidebar and from the drawer (M18 Task 10)', async () => {
+      await page.goto('/');
+      await expect(page.getByRole('heading', { level: 1, name: common.dashboard.title })).toBeVisible();
+      // At the desktop size the drawer's copy is not mounted: this is the sidebar's.
+      await supportModes(page, copy, `dashboard-${lang}`, () => page.getByRole('button', { name: common.support.open, exact: true }).click());
+      // Review M3: opened from the drawer (which closes), focus goes back to the menu button when the dialog closes.
+      await page.setViewportSize({ width: 375, height: 740 });
+      try {
+        const menu = page.getByRole('button', { name: common.nav.open });
+        await menu.click();
+        await page.getByRole('dialog', { name: common.nav.label }).getByRole('button', { name: common.support.open, exact: true }).click();
+        await expect(page.getByRole('dialog', { name: common.support.title })).toBeVisible();
+        await expect(page.getByRole('dialog')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(menu).toBeFocused();
+      } finally {
+        await page.setViewportSize(DESKTOP);
+      }
     });
 
     test('dashboard with the two-step sign-in reminder (M14, O1)', async () => {

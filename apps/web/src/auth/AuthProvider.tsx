@@ -6,7 +6,7 @@ import {
   type SignupInput,
 } from '@raseed/shared';
 import {
-  ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, isGatewayError, withTimeout, type FetchOptions,
+  ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, clearRecentRequestIds, isGatewayError, withTimeout, type FetchOptions,
 } from '../api/client';
 import { setLocale } from '../i18n';
 import { pingServer } from '../offline/connectivity';
@@ -562,6 +562,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOffline(false);
       // D-046: the snapshot and reference cache go, the outbox stays (the warning is SignOutButton's).
       void clearSessionData();
+      // M18 T10 review M1 (D-167): the next user's problem report must not quote this user's requests.
+      clearRecentRequestIds();
       // A deliberate logout needs no "please log in" notice; a replaced session still does.
       setNotice((current) => (current === ERROR_CODES.UNAUTHENTICATED ? null : current));
     }

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import * as offlineStore from '../offline/OfflineProvider';
-import { apiFetch, resetRecentRequestIdsForTests } from '../api/client';
+import { apiFetch, clearRecentRequestIds } from '../api/client';
 import { SupportDialog } from './SupportDialog';
 
 vi.mock('../observability/sentry', () => ({ reportError: vi.fn() }));
@@ -40,7 +40,7 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
   beforeEach(async () => {
     await initI18n();
     await setLocale('en');
-    resetRecentRequestIdsForTests();
+    clearRecentRequestIds();
     setOnline(true);
   });
   afterEach(() => {
@@ -152,6 +152,40 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     expect(suggest.getByRole('link', { name: 'Send by email' })).toHaveAttribute('href', 'mailto:support@raseedstock.com?subject=Suggestion');
     fireEvent.click(suggest.getByRole('button', { name: 'Back' }));
     expect(screen.getByRole('dialog', { name: 'Help & support' })).toBeInTheDocument();
+  });
+
+  // T10 review I1 (WCAG 2.4.3): the button that had focus is gone after a switch; focus goes to the new mode's title.
+  it('each mode switch moves focus to the new mode\'s title, never to the body', () => {
+    signIn(false);
+    renderDialog();
+    const title = () => screen.getByTestId('support-dialog-title');
+    const report = screen.getByRole('button', { name: 'Report a problem' });
+    report.focus();
+    fireEvent.click(report);
+    expect(document.activeElement).toBe(title());
+    expect(title()).toHaveTextContent('Report a problem');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(document.activeElement).toBe(title());
+    expect(title()).toHaveTextContent('Help & support');
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest an improvement' }));
+    expect(document.activeElement).toBe(title());
+    expect(title()).toHaveTextContent('Suggest an improvement');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(document.activeElement).toBe(title());
+    expect(title()).toHaveTextContent('Help & support');
+  });
+
+  it('the block is captioned by visible text, and the <pre> carries no name of its own (T10 review I2)', () => {
+    signIn(false);
+    renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+    const block = screen.getByTestId('support-diagnostic');
+    expect(block).not.toHaveAttribute('aria-label');
+    expect(block).not.toHaveAttribute('aria-labelledby');
+    // The browser names the figure from its figcaption (HTML-AAM); jsdom's name computation does not, so check the markup.
+    const caption = screen.getByText('Details for support');
+    expect(caption.tagName).toBe('FIGCAPTION');
+    expect(caption.closest('figure')).toContainElement(block);
   });
 
   it('Close asks the parent to close it', () => {

@@ -147,15 +147,16 @@ let recentIds: readonly string[] = [];
 
 /**
  * M18 Task 10 (D-167): the ids of the last few API answers, newest first, for "Report a problem" to quote so support can
- * find the server log. Every answer counts, success or error, and the list outlives a sign-out: the 401 that ended a
- * session is often the one worth quoting. Ids only, never a path, body or header.
+ * find the server log. Every answer counts, success or error. A deliberate sign-out clears them (clearRecentRequestIds);
+ * a session the server ended (a 401) keeps them, because that 401 is often the one worth quoting. Ids only, never a
+ * path, body or header.
  */
 export function recentRequestIds(): readonly string[] {
   return recentIds;
 }
 
-/** A test is one page load (see resetClientLevelForTests). Never called by the app. */
-export function resetRecentRequestIdsForTests(): void {
+/** M18 T10 review M1: called by a deliberate sign-out (AuthProvider `logout`), so the next user's report starts empty. */
+export function clearRecentRequestIds(): void {
   recentIds = [];
 }
 

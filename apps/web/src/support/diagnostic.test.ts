@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch, recentRequestIds, resetRecentRequestIdsForTests } from '../api/client';
+import { apiFetch, recentRequestIds, clearRecentRequestIds } from '../api/client';
 import type { Session } from '../auth/AuthProvider';
 import { buildDiagnostic, type DiagnosticState } from './diagnostic';
 
@@ -77,8 +77,28 @@ describe('buildDiagnostic (M18 Task 10, audit-21 items 16 and 30, D-167)', () =>
   });
 });
 
+describe('the last sync error (T10 review M2)', () => {
+  it.each(['NETWORK', 'SYNC_STUCK', 'HTTP_503', 'A'.repeat(64)])('a code (%s) is shown as it is', (code) => {
+    expect(buildDiagnostic(state({ lastSyncError: code }))).toContain(`last sync error: ${code}`);
+  });
+
+  it.each([
+    ['text', 'Failed to fetch'],
+    ['an email', EMAIL],
+    ['a newline that would forge a line', 'NETWORK\nuser: someone-else'],
+    ['lower case', 'network'],
+    ['too long', 'A'.repeat(65)],
+    ['empty', ''],
+  ])('anything else (%s) is shown as "other"', (_label, value) => {
+    const block = buildDiagnostic(state({ lastSyncError: value }));
+    expect(block).toContain('last sync error: other');
+    expect(block.split('\n')).toHaveLength(11);
+    if (value) expect(block).not.toContain(value);
+  });
+});
+
 describe('the block after a real 401 (Review Focus 5)', () => {
-  beforeEach(() => resetRecentRequestIdsForTests());
+  beforeEach(() => clearRecentRequestIds());
   afterEach(() => vi.unstubAllGlobals());
 
   it('quotes the 401\'s request id, and nothing of the bearer, the cookie or the answer', async () => {

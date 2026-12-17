@@ -7,6 +7,7 @@ import { initI18n, localeChunks, setLocale } from '../i18n';
 import { db } from '../offline/db';
 import { isLogoutPending, readSnapshot, readStoragePersisted, setLogoutPending, settled } from '../offline/session';
 import { callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
+import { clearRecentRequestIds, recentRequestIds } from '../api/client';
 import { AuthProvider, useAuth } from './AuthProvider';
 
 const session = (token: string, locale: 'en' | 'ar' = 'en') => ({
@@ -383,6 +384,21 @@ describe('AuthProvider', () => {
       expect((callsTo(api, '/auth/logout')[0]![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer tok9' });
       expect(state()).toHaveTextContent('out');
       expect(await readSnapshot()).toBeNull();
+    });
+
+    // M18 T10 review M1 (D-167): the next user's problem report must not quote this user's requests.
+    it('a deliberate sign-out clears the request ids a problem report would quote', async () => {
+      clearRecentRequestIds();
+      const RID = '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f70';
+      stubApi({
+        '/auth/login': { ...reply(200, session('tok1')), headers: new Headers({ 'x-request-id': RID }) },
+        '/auth/logout': reply(204),
+      });
+      await loginFirst();
+      expect(recentRequestIds()).toContain(RID);
+      await userEvent.click(screen.getByText('logout'));
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      expect(recentRequestIds()).toEqual([]);
     });
 
     it('finishes at the next boot a sign-out the server answered with an error', async () => {

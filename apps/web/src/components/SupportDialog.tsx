@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { recentRequestIds } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
@@ -29,6 +29,16 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [report, setReport] = useState('');
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
   const { email, whatsapp } = supportConfig();
+
+  // T10 review I1 (WCAG 2.4.3): a mode switch unmounts the button that had focus. Focus moves to the new mode's title,
+  // so it is announced and the next Tab starts inside the dialog, never from <body>. Not on open: Dialog handles that.
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const shownMode = useRef(mode);
+  useEffect(() => {
+    if (shownMode.current === mode) return;
+    shownMode.current = mode;
+    titleRef.current?.focus();
+  }, [mode]);
 
   function showReport() {
     // A snapshot, taken when the user asks: what they copy is what they see.
@@ -62,7 +72,8 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
     onClose();
   }
 
-  const title = mode === 'report' ? t('support.reportTitle') : mode === 'suggest' ? t('support.suggestTitle') : t('support.title');
+  const titleText = mode === 'report' ? t('support.reportTitle') : mode === 'suggest' ? t('support.suggestTitle') : t('support.title');
+  const title = <span ref={titleRef} tabIndex={-1} data-testid="support-dialog-title">{titleText}</span>;
   const back = mode !== 'support' && (
     <Button variant="ghost" onClick={() => setMode('support')}>{t('support.back')}</Button>
   );
@@ -109,14 +120,17 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
       {mode === 'report' && (
         <div className="space-y-3 text-sm">
           <p id="support-dialog-intro" className="text-ink-muted">{t('support.reportIntro')}</p>
-          <pre
-            data-testid="support-diagnostic"
-            aria-label={t('support.diagnosticLabel')}
-            dir="ltr" // logical-css-ignore: ids and codes are direction-fixed content
-            className="select-all overflow-x-auto whitespace-pre-wrap break-all rounded-control bg-slate-100 p-3 font-mono text-xs text-ink"
-          >
-            {report}
-          </pre>
+          {/* A figure and its visible caption name the block: a <pre> (role generic) may not carry a name itself. */}
+          <figure className="space-y-1">
+            <figcaption className="font-semibold text-ink">{t('support.diagnosticLabel')}</figcaption>
+            <pre
+              data-testid="support-diagnostic"
+              dir="ltr" // logical-css-ignore: ids and codes are direction-fixed content
+              className="select-all whitespace-pre-wrap break-all rounded-control bg-slate-100 p-3 font-mono text-xs text-ink"
+            >
+              {report}
+            </pre>
+          </figure>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={() => void copyReport()}>{t('support.copy')}</Button>
             <a
