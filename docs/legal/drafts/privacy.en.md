@@ -8,8 +8,8 @@ owner adopted from legal research that is not a lawyer's opinion (D-146, D-147; 
 `docs/legal/legal-answers-2026-12-15.md`); no lawyer has reviewed them, and each is marked "counsel to refine".
 Legal bases and the full list of statutory rights are still **[counsel]**; business facts not in the repository are
 **[owner]**.
-Nothing here is served by the app. Once approved, the text is served at `/legal/privacy/<version>` and the version goes
-into `LEGAL_VERSIONS.privacy` (`packages/shared/src/legal.ts`; Ruling M16-g). No Arabic version until the English text
+Nothing here is served by the app. Once approved, the text is published with `legal:publish`
+(`docs/runbooks/legal-publish.md`) and is covered by the same version as the Terms (D-161; one document set). No Arabic version until the English text
 is approved (M16 O2).
 
 The detailed facts live in `docs/privacy/` (the inventory, the subprocessors, storage and cookies). This draft points
@@ -57,6 +57,12 @@ notifies the ODPC itself of a breach (`docs/runbooks/data-breach.md`). Retention
 - **When signing in:** the time, the IP address, a coarse device label ("Browser · OS") and a device id (D-109).
 - **Two-step sign-in, if turned on:** an encrypted authenticator secret and hashed recovery codes (D-110).
 - **When using the app:** what the customer's users record, and an audit trail of who did what (D-009, D-109).
+- **When you accept the Terms** (at signup, or by continuing to use the service after a change takes effect): the
+  version, the time and the IP address (`terms_acceptances`; M17c, D-161). Kept as the record of acceptance; the IP is
+  cleared if the user is de-identified.
+- **Terms change notices:** for each email telling a manager of a new Terms version, the version, the language, the
+  send result and the delivery status the email provider reports (`terms_email_sends`; the address is not stored
+  there); and when a manager saw or dismissed the in-app notice (`terms_banner_states`).
 - **Billing:** invoices and payments. The payer's email and, for M-Pesa, the phone number are sent to Paystack and not
   stored by Raseed (`apps/api/src/billing/providers/paystack.provider.ts`).
 - **Logs and error reports:** request logs (route, status, time, the browser's user-agent, company and user ids;

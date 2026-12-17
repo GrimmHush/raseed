@@ -313,6 +313,8 @@ export const NO_BODY_IDS = new Set([
   'POST /billing/plan',
   'POST /billing/cancel',
   'POST /billing/cancel/undo', // M17-e: empty body
+  'POST /legal/banner-seen', // M17c Task 3: no body; the server takes the current version
+  'POST /legal/banner-dismiss', // M17c Task 3: no body
   'POST /billing/export-request',
   'POST /auth/change-password',
   'POST /auth/logout',
@@ -324,7 +326,6 @@ export const NO_BODY_IDS = new Set([
   'POST /me/mfa/disable',
   'POST /me/mfa/recovery-codes',
   'PATCH /company',
-  'POST /company/terms-acceptance', // M17 (O2): two version strings, a capacity and a tick; no ids
   'POST /projects',
   'PATCH /projects/:id',
   'POST /projects/:id/archive',

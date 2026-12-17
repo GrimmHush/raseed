@@ -1,18 +1,25 @@
 {
   "banner": {
-    "message": "Our Terms of Service and Privacy Policy are changing (Terms {{terms}}, Privacy {{privacy}}). Please review and accept.",
-    "messageDue": "Our Terms of Service and Privacy Policy changed (Terms {{terms}}, Privacy {{privacy}}). Please review and accept to keep using Raseed.",
-    "review": "Review and accept"
+    "leaving": "Your subscription ends on {{date}}. If you renew, the terms in effect at that time will apply.",
+    "billing": "Go to billing"
   },
-  "dialog": {
-    "title": "Updated Terms of Service and Privacy Policy",
-    "versions": "Terms of Service version {{terms}}. Privacy Policy version {{privacy}}.",
-    "effective": "The change takes effect on {{date}}.",
-    "capacity": "Your capacity (for example Director or Owner)",
-    "authority": "I confirm I am authorised to accept these terms for {{company}}",
-    "accept": "Accept",
-    "later": "Later",
-    "decline": "If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.",
-    "goToBilling": "Go to billing"
+  "termsBanner": {
+    "message": "Our terms are changing on {{date}}. {{link}}. If you don't agree, you can cancel before {{date}}.",
+    "messageNoCancel": "Our terms are changing on {{date}}. {{link}}.",
+    "changed": "Our terms changed on {{date}}. {{link}}.",
+    "seeChanges": "See what's changed",
+    "dismiss": "Dismiss"
+  },
+  "terms": {
+    "title": "Terms of Service",
+    "version": "Version {{version}}",
+    "inEffectFrom": "In effect from {{date}}",
+    "takesEffectOn": "Takes effect on {{date}}",
+    "summary": "What's changed",
+    "versions": "All versions",
+    "listEffective": "effective {{date}}",
+    "none": "No terms have been published yet.",
+    "notFound": "There is no version {{version}} of the terms.",
+    "error": "The terms could not be loaded."
   }
 }

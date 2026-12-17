@@ -15,7 +15,7 @@ const P2 = '22222222-2222-4222-8222-222222222222';
 const INV = '33333333-3333-4333-8333-333333333333';
 // O3 (VAT) and O1 (refund rule): the exact copy.
 const VAT_NOTE = 'Prices exclude VAT. Raseed Stock is not registered for VAT.';
-const REFUND_RULE = 'Payments are not refunded for unused time. The setup fee is not refundable once setup is done.';
+const REFUND_RULE = 'Payments are not refunded for unused time, except in a dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done.';
 
 const plans = {
   plans: [
@@ -371,7 +371,7 @@ describe('Billing', () => {
       const button = await screen.findByRole('button', { name: 'Cancel subscription' });
       expect(
         screen.getByText(/Your plan ends on/).textContent,
-      ).toBe('Your plan ends on 2026-12-30. You keep full access until then; after that the app becomes read-only. Unused time is not refunded. You can pay again at any time to reactivate.');
+      ).toBe('Your plan ends on 2026-12-30. You keep full access until then; after that the app becomes read-only. Unused time is not refunded, except in a dispute or, on an annual plan, if you reject a change to our terms. You can pay again at any time to reactivate.');
       expect(button).toBeDisabled();
       await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
       expect(button).toBeEnabled();

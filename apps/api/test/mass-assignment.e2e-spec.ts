@@ -177,7 +177,7 @@ describe('mass assignment', () => {
     const sk = await storekeeper();
     const { role: _r, ...noRole } = forged();
     const before = await ctx.owner.user.findUniqueOrThrow({ where: { id: sk.id } });
-    // M17-l: the terms acceptance columns are written only by POST /company/terms-acceptance, never by a user update.
+    // M17-l: the legacy terms acceptance columns (unused since M17c, C7) are never written by a user update.
     const terms = { termsVersion: 'forged', privacyVersion: 'forged', termsAcceptedAt: '2000-01-01T00:00:00Z', termsAcceptedCapacity: 'Forged Director' };
     await send('patch', `/users/${sk.id}`, { name: 'Renamed Keeper', ...noRole, ...terms }).expect(200);
     const { updatedAt: _u, ...after } = await ctx.owner.user.findUniqueOrThrow({ where: { id: sk.id } });

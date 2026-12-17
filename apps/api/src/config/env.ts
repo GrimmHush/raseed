@@ -228,6 +228,11 @@ const envSchema = z
     EMAIL_FROM: z
       .preprocess((v) => (v === '' ? undefined : v), z.string().max(320).optional())
       .refine((v) => v === undefined || isSenderAddress(v), 'must be an address, or "Name <address>"'),
+    /**
+     * M17c (C4): the signing secret of the Resend webhook endpoint (`whsec_` and base64, from Resend's dashboard).
+     * Unset (or empty): `POST /webhooks/resend` answers 404 and the terms emails keep only their send result.
+     */
+    RESEND_WEBHOOK_SECRET: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/, 'must be whsec_ followed by base64').optional()),
 
     /**
      * M13-e: the minimum web-client level, sent on every response as X-Raseed-Min-Client. Advisory: a client

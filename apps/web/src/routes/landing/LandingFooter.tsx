@@ -19,6 +19,8 @@ export function LandingFooter() {
           </a>
         </span>
         <div className="flex items-center gap-2">
+          {/* M17c Task 3 fix round 1 (c7): the published Terms, every version. */}
+          <Link to="/terms" className={LOGIN_LINK}>{t('landing:footer.terms')}</Link>
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
           <LanguageToggle />
         </div>

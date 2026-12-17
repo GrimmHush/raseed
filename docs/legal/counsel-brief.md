@@ -68,8 +68,11 @@ decide is marked **[counsel]** in those files.
 
 **The terms**
 12. Refunds: unused paid time is not refunded on cancellation today. Is that enforceable, and what must we say?
-13. Changes to the terms: how must they be notified and accepted? We record which version each person accepted and
-    when.
+13. Changes to the terms: how must they be notified and accepted? Today (M17c): a clickwrap tick at signup, then a
+    material change takes effect 30 days after it is published, every manager is emailed and shown a banner, and
+    continued use after the effective date is acceptance, with no accept or reject step. We record which version each
+    user accepted, when, how and from which IP. Is that enough for a business customer, and for an annual customer
+    who objects (we refund the unused whole months if they cancel before the effective date)?
 14. Governing law Kenya and English as the governing language, with an Arabic translation for convenience: confirm.
 15. Liability, warranties, availability (we aim for 99.5% a month but promise nothing yet), suspension for misuse:
     please write these clauses.

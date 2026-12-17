@@ -12,7 +12,6 @@ import {
   signupSchema,
   verifyEmailSchema,
 } from './auth';
-import { LEGAL_VERSIONS } from '../legal';
 
 const valid = {
   companyName: 'Nairobi Contractors Ltd',
@@ -187,10 +186,6 @@ describe('tenant two-step sign-in schemas (M14, D-110)', () => {
 });
 
 describe('signupSchema legal acceptance (M16-g, O2)', () => {
-  it('LEGAL_VERSIONS is null until counsel publishes the documents', () => {
-    expect(LEGAL_VERSIONS).toBeNull();
-  });
-
   it('accepts the old body unchanged, adding no key', () => {
     expect(signupSchema.parse(valid)).toEqual(valid);
   });

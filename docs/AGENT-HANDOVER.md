@@ -330,7 +330,7 @@ and "What is deferred" sections.
   `JobsTokenGuard`, bearer `JOBS_TOKEN`). A new job implements `JobRunner` (`jobs/job-runner.ts`) and joins
   `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
   `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
-  `run_jobs`): `billing-sweep`, `terms-notice` (M17, D-151; sends nothing while `LEGAL_VERSIONS` is null),
+  `run_jobs`): `billing-sweep`, `terms-notice` (M17, D-151, reworked in M17c, D-161; sends nothing while no `terms_versions` row exists),
   `paystack-reconcile` (daily) and `ledger-reconcile`, in that order (D-122, D-124, D-125, FR-M6).
 - **A deadlock retry only where nothing leaves the transaction before the commit** (M17-n, D-157). Pass
   `runInTenant(..., { retryOnDeadlock: 1 })` only when the body sends no mail, calls no provider and writes on no other
@@ -340,11 +340,13 @@ and "What is deferred" sections.
   M17-d, D-148): at or after it the company resolves CANCELLED with no grace. It is the only scheduled-state column:
   a future "pause" or other scheduled change gets its own column, never this one. Code that builds a
   `SubscriptionTimes` passes it, and a renewal clears it.
-- **Terms acceptance lives on the accepting user's row** (`termsVersion`, `privacyVersion`, `termsAcceptedAt`,
-  `termsAcceptedCapacity`; history in `TERMS_ACCEPTED` audit rows; M17-l, D-151). "The company accepted version X"
-  means some user of the company, active or not, holds `termsVersion = X`; there is no company-level row. The flow is
-  dormant: publishing means setting `LEGAL_VERSIONS`, adding the `/legal` routes in the same change (D-134), and letting
-  the cron's `terms-notice` send the notice.
+- **Terms are accepted by continued use, in `terms_acceptances`** (M17c, D-161). A version is a `terms_versions` row,
+  published with `legal:publish` (`docs/runbooks/legal-publish.md`); no row means dormant (no checkbox, banner or
+  emails). Signup writes a `SIGNUP` row; a user's first authenticated request on or after `effectiveAt` writes a
+  `CONTINUED_USE` row (`legal/continued-use.service.ts`, called by `TenantTransactionInterceptor`; memo plus
+  `ON CONFLICT DO NOTHING`; the IP is kept as proof and cleared on de-identification). There is no accept route, no
+  `mustAccept` and no gating. The old `users.terms*` columns are no longer read. The `terms-notice` job emails
+  managers and logs each send in `terms_email_sends`; `POST /webhooks/resend` sets delivery status.
 - **A de-identified user is the one with a `USER_ANONYMISED` audit row** (`apps/api/src/users/de-identified.ts`
   `isDeIdentified`; M17-i, D-153). There is no column. A new path that restores a user's contact, name or access must
   refuse such a user (`USER_DE_IDENTIFIED`).

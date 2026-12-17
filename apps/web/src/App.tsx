@@ -43,6 +43,7 @@ const Reports = lazyRoute(() => import('./routes/Reports'), 'Reports');
 const ResetPassword = lazyRoute(() => import('./routes/ResetPassword'), 'ResetPassword');
 const Signup = lazyRoute(() => import('./routes/Signup'), 'Signup');
 const SyncIssues = lazyRoute(() => import('./routes/SyncIssues'), 'SyncIssues');
+const Terms = lazyRoute(() => import('./routes/Terms'), 'Terms');
 const TransferDetail = lazyRoute(() => import('./routes/TransferDetail'), 'TransferDetail');
 const TransferNew = lazyRoute(() => import('./routes/TransferNew'), 'TransferNew');
 const Transfers = lazyRoute(() => import('./routes/Transfers'), 'Transfers');
@@ -62,6 +63,9 @@ export const appRoutes: RouteObject[] = [
   // M11 Task 5 (gap 9): the emailed verification link. Public, like reset-password, and a SPA route (the PWA
   // navigate fallback serves it; only /.well-known is denied).
   { path: '/verify-email', element: <VerifyEmail /> },
+  // M17c Task 3 (T2): the published Terms, public: the emailed link and the shell's banner land here, signed in or not.
+  { path: '/terms', element: <Terms /> },
+  { path: '/terms/:version', element: <Terms /> },
   { path: '/', element: <HomeGate /> },
   // M8 Task 10: every role's own password. While a temporary password must change, every other screen
   // redirects here (RequireAuth); open offline too, where it says it needs a connection.

@@ -9,9 +9,9 @@ wording. Since then (D-147) the clauses marked "draft from `docs/legal/legal-ans
 are the owner's adopted working position, taken from legal research that is not a lawyer's opinion: no lawyer has
 reviewed them. Where a clause still has no draft, the section says **[counsel]**. Where a business fact is the owner's to give, it says **[owner]**.
 
-**Not published.** Nothing here is served by the app. After counsel approves a text, it moves to a versioned file served
-at `/legal/terms/<version>`, and that version string goes into `LEGAL_VERSIONS.terms` in
-`packages/shared/src/legal.ts`, which switches on the signup checkbox (Ruling M16-g). No Arabic version is drafted
+**Not published.** Nothing here is served by the app. After counsel approves a text, it is published with the
+`legal:publish` command (`docs/runbooks/legal-publish.md`) as a versioned row served at `/terms/<version>`, which
+switches on the signup checkbox (Ruling M16-g, D-161). No Arabic version is drafted
 until the English text is approved (M16 O2).
 
 Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x" are in the header of
@@ -37,22 +37,20 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
 ## 2. Acceptance and versions
 
 - At signup the signup owner ticks an unticked box accepting the Terms and the Privacy Policy. Raseed records the
-  version of each and the time, on the signup owner's account (`users.termsVersion`, `privacyVersion`,
-  `termsAcceptedAt`) and in the company's audit log (`TERMS_ACCEPTED`) (Ruling M16-g; `apps/api/src/auth/auth.service.ts`).
-  This is switched off until counsel-approved text is published (`LEGAL_VERSIONS` is `null`).
-- Companies that signed up before the switch have no record. **[owner]**: how they are asked to accept.
-- A flow to ask existing customers to accept a new version is built and switched off while `LEGAL_VERSIONS` is `null`
-  (D-151, D-152). When a version is published with a notice date and an effective date, every active manager gets an
-  email and an in-app banner from the notice date; a manager accepts with an authority tick and their typed capacity
-  ("Director"), recorded on their account and in the audit log. For a material change, after the effective date (for
-  an annual plan, its next renewal on or after that date) managers see a blocking accept-or-cancel dialog (not while a cancellation
-  is scheduled); other users keep working. A minor change needs no action: managers see the same notice and may accept it, and continued use after the
-  effective date counts as acceptance. The owner marks each version material or not.
-- Changes to the terms (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): material changes need
-  at least 30 days' notice by email and in the app, with click-through acceptance by an account admin, who confirms
-  authority to accept for the company; Raseed records who accepted and in what capacity. A customer that objects can
-  cancel with a pro-rata refund. Minor changes: notice plus continued use. On annual plans, adverse changes take effect
-  at renewal. The Privacy Policy is a notice: changes are notified, not accepted.
+  version, the user, the company, the time and the IP address in `terms_acceptances` (method `SIGNUP`; M17c T1,
+  D-161). This is switched off until counsel-approved text is published with `legal:publish` (no published version
+  means no checkbox).
+- **Changes to the terms (M17c, D-161; owner answers T1 to T8; counsel to refine).** A material change takes effect
+  at least 30 days after it is published. On publishing, every manager of an active, trialling or grace company gets
+  an email in their language, and managers see a banner from publication until 14 days after the effective date. Each
+  version stays readable at `/terms/<version>`. There is no accept or reject step: continued use after the effective
+  date is acceptance, and Raseed records it (`terms_acceptances`, method `CONTINUED_USE`, at each user's first request
+  on or after that date). A customer that does not agree can cancel before the effective date: on a monthly plan the
+  subscription ends at the end of the month paid for, with no refund; on an annual plan the whole months not yet
+  started are refunded (a month counts as used once it has started: used for one and a half months, ten months come
+  back). A non-price change applies to every company on the effective date; a price change applies from each company's
+  first renewal on or after its date (the 30-day price notice). The Privacy Policy is a notice: changes are
+  notified, not accepted.
 
 ## 3. The service
 
@@ -112,13 +110,21 @@ Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x
   active projects and users fit the smaller plan (D-051, Ruling M6-d).
 - Cancellation is by a MANAGEMENT user. For a paid period it takes effect at the end of that period, with full access
   until then, and can be undone until then; after it the company becomes read-only. A trial, or a company already in
-  grace or read-only, is cancelled at once. The rest of a paid period is not refunded (D-148, amending D-051's Ruling
-  M6-e).
-- Refunds (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): cancellation takes effect at the
-  end of the paid period, with access until then; no refund of unused time, except pro-rata where Raseed ends the
-  service for convenience, materially breaches the terms, or the law requires it; the setup fee is non-refundable once
-  setup is done. The product shows the rule at checkout, above Pay: "Payments are not refunded for unused time. The
-  setup fee is not refundable once setup is done." (D-148). The research says no
+  grace or read-only, is cancelled at once. The rest of a paid period is not refunded, except as the next point says
+  (D-148, amending D-051's Ruling M6-e; M17b O1).
+- Refunds (draft from `docs/legal/legal-answers-2026-12-15.md` and the owner's answer M17b O1; counsel to refine):
+  cancellation takes effect at the end of the paid period, with access until then; no refund of unused time, except:
+  - in a dispute: the customer forgot to cancel before a renewal, chose the wrong plan, or the app did not work as
+    promised (each handled case by case, `docs/runbooks/refunds.md`);
+  - when the customer rejects a change to the terms on an annual plan: the whole months not yet started are refunded
+    (a monthly plan just ends at the end of the month paid for, with no refund);
+  - pro-rata where Raseed ends the service for convenience, materially breaches the terms, or the law requires it.
+
+  The setup fee is non-refundable once setup is done. Refunds are paid back through the payment provider by Raseed's
+  operator. The product shows the rule at checkout, above Pay: "Payments are not refunded for unused time, except in a
+  dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you
+  reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done." (D-148, M17b O1).
+  The research says no
   refund of unused time is probably enforceable against businesses if shown clearly before payment and accepted, but
   not completely safe (the Competition Act's "consumer" may include a company buying software for its own use; the
   Consumer Protection Act ss31 to 33 on internet agreements may reach companies). A 14-day refund window on annual

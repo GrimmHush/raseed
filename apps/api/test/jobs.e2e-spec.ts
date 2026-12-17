@@ -527,6 +527,38 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       expect(reports).toHaveLength(3);
     });
 
+    it('refunds recorded with billing:refund (M17c, C8): reversed and refunded in full, or a success refunded in part, is matched; a reversed one not refunded in full is reported', async () => {
+      const c = await company('Refunded');
+      const ref = (n: number) => providerReference(c.invoiceId, n);
+      const refund = (paymentId: string, amountKes: number) =>
+        ctx.owner.paymentRefund.create({ data: { companyId: c.id, paymentId, amountKes, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'cli:test' } });
+      for (let n = 1; n <= 4; n++) await attempt(c, ref(n), ago(6 * HOUR));
+      await refund((await payment(c, ref(1), 4500, ago(5 * HOUR))).id, 4500); // reversed, refunded in full: matched
+      await refund((await payment(c, ref(2), 4500, ago(5 * HOUR))).id, 1000); // reversed, refunded in part: reported
+      await refund((await payment(c, ref(3), 4500, ago(5 * HOUR))).id, 1000); // a success refunded in part: matched
+      await payment(c, ref(4), 4500, ago(5 * HOUR)); // reversed, no refund on record: reported
+      const http = paystack(() =>
+        json(
+          200,
+          body(
+            [ptx(ref(1), 'reversed', 4500, ago(5 * HOUR)), ptx(ref(2), 'reversed', 4500, ago(5 * HOUR)), ptx(ref(3), 'success', 4500, ago(5 * HOUR)), ptx(ref(4), 'reversed', 4500, ago(5 * HOUR))],
+            1,
+            1,
+          ),
+        ),
+      );
+      try {
+        expect((await job('paystack-reconcile').expect(200)).body).toEqual({ job: 'paystack-reconcile', processed: 1, findings: 2, nextCursor: null });
+      } finally {
+        http.restore();
+      }
+      const log = lines.join('\n');
+      expect(log.match(/paystack mismatch company=[^ ]+ kind=[^ ]+ reference=[A-Za-z0-9._=-]+/g)).toEqual([
+        `paystack mismatch company=${c.id} kind=RECORDED_NOT_PAID reference=${ref(2)}`,
+        `paystack mismatch company=${c.id} kind=RECORDED_NOT_PAID reference=${ref(4)}`,
+      ]);
+    });
+
     it('a provider outage makes the job call 503 and the cron pings /fail', async () => {
       const c = await company('Paystack down');
       const unapplied = await payment(c, 'BANK-1', 100, ago(HOUR), false);

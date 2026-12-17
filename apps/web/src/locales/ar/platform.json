@@ -129,6 +129,7 @@
       "method": "الطريقة",
       "reference": "المرجع",
       "applied": "التطبيق",
+      "refunded": "المُسترد",
       "note": "ملاحظة"
     },
     "applied": "طُبّقت",
@@ -210,6 +211,7 @@
       "PLATFORM_COMPANY_COUNTRY_SET": "تعيين بلد الشركة",
       "PAYMENT_UNAPPLIED_RESOLVED": "تسوية دفعة غير مطبّقة",
       "COMPANY_DELETED": "حذف الشركة",
+      "TERMS_VERSION_PUBLISHED": "نشر إصدار من الشروط",
       "PLATFORM_MFA_ENROLLED": "إعداد التحقق بخطوتين",
       "PLATFORM_MFA_FAILED": "فشل التحقق بخطوتين",
       "PLATFORM_RECOVERY_CODE_USED": "استخدام رمز استرداد",

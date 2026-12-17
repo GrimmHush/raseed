@@ -291,14 +291,31 @@ const kesDigits = (amount: number): string => String(Math.round(amount)).replace
 const kes = (lang: Lang, amount: number): string => (lang === 'en' ? `KES ${kesDigits(amount)}` : `${kesDigits(amount)} شلن كيني`);
 
 /**
- * Arabic text and HTML from one list of lines: `{ ltr }` marks a token (date, number, amount) the HTML isolates in
- * `<span dir="ltr">`; plain text has no isolation (the existing templates' convention).
+ * One piece of a line: plain text; `{ ltr }`, a token (date, number, amount) the Arabic HTML isolates in
+ * `<span dir="ltr">`; or `{ href }`, a link the HTML makes an anchor (left-to-right in Arabic). Plain text carries each
+ * as its bare value, with no isolation (the existing templates' convention).
  */
+type Part = string | { ltr: string } | { href: string };
 type ArPart = string | { ltr: string };
+
+/** Text and HTML in `lang` from one list of lines of parts; every value is escaped once, in the HTML only. */
+function partsBody(lang: Lang, lines: Part[][]): { text: string; html: string } {
+  const plain = (p: Part): string => (typeof p === 'string' ? p : 'ltr' in p ? p.ltr : p.href);
+  const marked = (p: Part): string => {
+    if (typeof p === 'string') return escapeHtml(p);
+    if ('ltr' in p) return lang === 'ar' ? `<span dir="ltr">${escapeHtml(p.ltr)}</span>` : escapeHtml(p.ltr);
+    const href = escapeHtml(p.href);
+    return lang === 'ar' ? `<a href="${href}" dir="ltr">${href}</a>` : `<a href="${href}">${href}</a>`;
+  };
+  return {
+    text: lines.map((parts) => parts.map(plain).join('')).join('\n\n'),
+    html: html(lang, lines.map((parts) => parts.map(marked).join(''))),
+  };
+}
+
+/** Arabic text and HTML from one list of lines (`partsBody`), for the billing notices. */
 function arBody(lines: ArPart[][]): { text: string; html: string } {
-  const text = lines.map((parts) => parts.map((p) => (typeof p === 'string' ? p : p.ltr)).join('')).join('\n\n');
-  const htmlLines = lines.map((parts) => parts.map((p) => (typeof p === 'string' ? escapeHtml(p) : `<span dir="ltr">${escapeHtml(p.ltr)}</span>`)).join(''));
-  return { text, html: html('ar', htmlLines) };
+  return partsBody('ar', lines);
 }
 
 const enBody = (subject: string, lines: string[]): EmailContent => ({ subject, text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) });
@@ -401,7 +418,12 @@ export interface PriceChangeFacts {
   annual: KesChange;
   seat: KesChange;
   project: KesChange;
-  /** The company-zone day of the first period the new prices apply to. */
+  /** M17c (P2, C2): the company-zone day the new prices take effect for this company (the price row's date for it). */
+  priceDate: string;
+  /**
+   * The company-zone day of the first period the new prices apply to: its first renewal on or after `priceDate`,
+   * projected from `periodEndsAt` by the interval. Stated as expected, not promised (the app shows the exact date).
+   */
   reachesYouOn: string;
 }
 
@@ -426,7 +448,7 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
       ...(changed(other) ? [`The plan with ${billing(!annual)} billing: ${from(other)} a ${per(!annual)}.`] : []),
       ...(changed(facts.seat) ? [`An extra seat: ${from(facts.seat)} a month.`] : []),
       ...(changed(facts.project) ? [`An extra project: ${from(facts.project)} a month.`] : []),
-      `Your company first pays the new prices for the period starting on ${facts.reachesYouOn}. Until then you keep paying the current prices, including for any period you renew before that day.`,
+      `The new price applies from your first renewal on or after ${facts.priceDate}. For you, that's expected to be ${facts.reachesYouOn}. The app will always show your exact date.`,
       'There is nothing you need to do now.',
     ]);
   }
@@ -443,7 +465,13 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
       ...(changed(other) ? [[`سعر الخطة مع ${billing(!annual)}: `, ...from(other), ` ${per(!annual)}.`]] : []),
       ...(changed(facts.seat) ? [['المقعد الإضافي: ', ...from(facts.seat), ' شهريًا.']] : []),
       ...(changed(facts.project) ? [['المشروع الإضافي: ', ...from(facts.project), ' شهريًا.']] : []),
-      ['تدفع شركتك الأسعار الجديدة أول مرة عن الفترة التي تبدأ في ', { ltr: facts.reachesYouOn }, '. حتى ذلك اليوم تواصل دفع الأسعار الحالية، بما في ذلك أي فترة تجددها قبله.'],
+      [
+        'يسري السعر الجديد من أول تجديد لاشتراكك في ',
+        { ltr: facts.priceDate },
+        ' أو بعده. ومن المتوقع أن يكون ذلك بالنسبة لك في ',
+        { ltr: facts.reachesYouOn },
+        '. يعرض التطبيق دائمًا تاريخك الدقيق.',
+      ],
       ['لا يلزمك فعل أي شيء الآن.'],
     ]),
   };
@@ -476,48 +504,60 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
   };
 }
 
-/** What a terms-change notice states (O2): the company-zone day the version takes effect for the company, and whether it needs accepting. */
+/** What a terms-change notice states (M17c T3, C4). */
 export interface TermsChangeFacts {
+  /** The company-zone day of the version's `effectiveAt`, the same for every company (T4). */
   effectiveOn: string;
   material: boolean;
-  /** A cancel is scheduled and not yet in effect: banner only, no click-through asked (M17-r). */
-  cancelScheduled?: boolean;
+  /** The version's summary in the reader's language (`summaryEn` or `summaryAr`), operator text: escaped in the HTML. */
+  summary: string;
+  /** `${PUBLIC_WEB_URL}/terms/{version}`, where the version stays readable (T2). */
+  link: string;
 }
 
 /**
- * M17 (O2, M17-l, M17-r, D-147): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the
- * daily cap. `effectiveOn` is the day it takes effect for this company (`termsEffectiveAt`: an ANNUAL company's material
- * change waits for its renewal). A material change asks a manager to accept it in the app and names the way out (legal
- * answer 13: cancel, with the unused paid time refunded outside the app); a minor one is notice plus continued use. A
- * company whose cancel is scheduled is not asked to accept (fix round 1, M17-r: banner only).
+ * M17c (T3, T5, T6, C4): a new Terms of Service version (TERMS_CHANGE, the `terms-notice` job). Exempt from the daily
+ * cap. It states the day the version takes effect, the summary in the reader's language and the link to the version.
+ * Acceptance is by continued use: nothing is asked. A material change names the way out (T3: "If you don't agree, you
+ * can cancel before {date}."), with the refund rules (a monthly plan ends with its paid period, unrefunded; an annual
+ * one has its unused whole months refunded, T8).
  */
 export function termsChangeEmail(locale: string, facts: TermsChangeFacts): EmailContent {
-  const lang = langOf(locale);
-  if (lang === 'en') {
-    return enBody('Raseed is updating its Terms of Service', [
-      `We are updating Raseed's Terms of Service. The updated terms take effect for your company on ${facts.effectiveOn}.`,
-      ...(facts.material && facts.cancelScheduled
-        ? ["Your company's subscription is set to end, so there is nothing you need to do. If you undo the cancellation, a manager will be asked to accept them. You can read them in Raseed."]
-        : facts.material
+  const link = { href: facts.link };
+  if (langOf(locale) === 'en') {
+    return {
+      subject: 'Raseed is updating its Terms of Service',
+      ...partsBody('en', [
+        [`We are updating Raseed's Terms of Service. The updated terms take effect on ${facts.effectiveOn}.`],
+        [`What's changing: ${facts.summary}`],
+        ['Read the updated terms: ', link],
+        ...(facts.material
           ? [
-              'This is a significant change, so a manager of your company needs to accept them in Raseed. Sign in to read and accept them.',
-              'If you do not accept, you can cancel. We refund the unused part of your paid period; contact support.',
+              [
+                `If you don't agree, you can cancel before ${facts.effectiveOn}. On a monthly plan your subscription ends at the end of the period you have paid for, with no refund. On an annual plan we refund the whole months you have not used; contact support.`,
+              ],
             ]
-          : ['There is nothing you need to do: using Raseed after that day means you accept them. You can read them in Raseed.']),
-    ]);
+          : []),
+        ['If you keep using Raseed after that day, you accept the updated terms.'],
+      ]),
+    };
   }
   return {
     subject: 'رصيد يحدّث شروط الخدمة',
-    ...arBody([
-      ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة على شركتك اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
-      ...(facts.material && facts.cancelScheduled
-        ? [['اشتراك شركتك مقرّر أن ينتهي، لذا لا يلزمك فعل أي شيء. إذا تراجعت عن الإلغاء، فسيُطلب من أحد المديرين قبولها. يمكنك قراءتها في رصيد.']]
-        : facts.material
-          ? [
-              ['هذا تغيير جوهري، لذا يلزم أن يقبلها أحد مديري شركتك في رصيد. سجّل الدخول لقراءتها وقبولها.'],
-              ['إذا لم تقبلها، يمكنك إلغاء الاشتراك. نردّ إليك الجزء غير المستخدم من فترتك المدفوعة؛ تواصل مع الدعم.'],
-            ]
-          : [['لا يلزمك فعل أي شيء: استخدامك رصيد بعد ذلك اليوم يعني قبولك لها. يمكنك قراءتها في رصيد.']]),
+    ...partsBody('ar', [
+      ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
+      ['ما الذي يتغير: ', facts.summary],
+      ['اقرأ الشروط المحدّثة: ', link],
+      ...(facts.material
+        ? [
+            [
+              'إذا لم توافق، يمكنك إلغاء اشتراكك قبل ',
+              { ltr: facts.effectiveOn },
+              '. في الخطة الشهرية ينتهي اشتراكك بنهاية الفترة التي دفعت مقابلها، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تستخدمها؛ تواصل مع الدعم.',
+            ],
+          ]
+        : []),
+      ['استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.'],
     ]),
   };
 }

@@ -131,8 +131,9 @@ function checkClientLevel(response: Response): void {
  * not a save, nor is the sync, which marks it only when it applied something (OfflineProvider), nor the platform realm.
  * Final review M4: nor a preference (switching language) or resending the verification email: neither is work saved.
  * M14 (D-110): nor the user's own two-step sign-in settings (`/me/mfa/...`).
+ * M17c Task 3: nor the terms banner's impression or dismissal (`/legal/banner-seen`, `/legal/banner-dismiss`).
  */
-const NOT_A_SAVE = /^\/((auth|sync|platform)(\/|$)|me\/(locale|verification-email|mfa\/[a-z/-]+)$)/;
+const NOT_A_SAVE = /^\/((auth|sync|platform)(\/|$)|me\/(locale|verification-email|mfa\/[a-z/-]+)$|legal\/banner-(seen|dismiss)$)/;
 function noteSave(path: string, method: string | undefined): void {
   if (!/^(POST|PUT|PATCH|DELETE)$/i.test(method ?? 'GET') || NOT_A_SAVE.test(path)) return;
   markEngaged();

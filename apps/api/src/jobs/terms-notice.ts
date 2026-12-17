@@ -1,28 +1,45 @@
 import { Injectable } from '@nestjs/common';
-import { resolveSubscription } from '@raseed/shared';
+import { DAY_MS, resolveSubscription } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
-import { BillingNoticesService, NOTICE_RETRY_MS } from '../billing/billing-notices.service';
+import { BillingNoticesService } from '../billing/billing-notices.service';
 import { Clock } from '../common/clock';
-import { companyAccepted } from '../legal/legal.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import type { JobCallState, JobCompanyResult, JobRunner } from './job-runner';
 
+/** T3: the companies told of a new version: those still customers at the run (effective status). */
+const TOLD = new Set(['ACTIVE', 'TRIALING', 'GRACE']);
+
 /**
- * `POST /jobs/terms-notice` (M17, O2, M17-l, D-147): the email that announces a new Terms of Service version.
+ * Controller ruling (final review I2): the send window lasts at least this many days from `publishedAt`, so a version in
+ * effect at once (`legal:publish --effective-at now`) or within days is still emailed. T3 promises an email on publish,
+ * material or minor, and acceptance by continued use is recorded from `effectiveAt`.
+ */
+export const TERMS_NOTICE_MIN_SEND_DAYS = 14;
+
+/** The end of `version`'s send window, exclusive: `max(effectiveAt, publishedAt + TERMS_NOTICE_MIN_SEND_DAYS days)`. */
+export function termsNoticeUntil(version: { publishedAt: Date; effectiveAt: Date }): number {
+  return Math.max(version.effectiveAt.getTime(), version.publishedAt.getTime() + TERMS_NOTICE_MIN_SEND_DAYS * DAY_MS);
+}
+
+/**
+ * `POST /jobs/terms-notice` (M17 O2; M17c T3, C4; controller ruling c1, review M5): the email that announces a new Terms
+ * of Service version, per manager.
  *
- * Dormant while `LegalVersionsProvider.current()` is null (the shipped `LEGAL_VERSIONS`), and before the version's
- * `termsNoticeFrom`: `prepare` then hands every company nothing to do, and no row is read or written. From then on,
- * per company inside its tenant transaction (`JobsController`, system context, RLS; JOBS_SKIP_COMPANY_IDS passed over
- * by the controller), it RESERVES one `billing_notices` row, kind TERMS_CHANGE keyed by the Terms version (`capDay`
- * null: exempt from the daily cap, as PRICE_CHANGE is), unless the company:
- * - already accepted that version (M17-l: some user holds `termsVersion` = it; a company that signed up on it); or
- * - is CANCELLED (effective status). One with a scheduled cancel that has not taken effect is still told.
- * It also picks up its own TERMS_CHANGE row for the current version reserved over NOTICE_RETRY_MS ago and still
- * unsent (no provider, or every send failed); the billing sweep never retries this kind. The emails go out from
- * `afterCommit` (`BillingNoticesService.deliver`, which builds `termsChangeEmail` with the company's effective day and
- * leaves a row of a version no longer published unsent) to the company's active MANAGEMENT users with an email, each in
- * their own language. Findings are always 0.
+ * Dormant while no version is published (no `terms_versions` row, C3), while no email provider is configured, and
+ * outside the latest version's send window, `[publishedAt, max(effectiveAt, publishedAt + 14 days))` (controller ruling,
+ * final review I2: a version in effect at once is still emailed, for 14 days): `prepare` then hands every company
+ * nothing to do, and no row is read or written. Inside it, each run, per company inside its tenant transaction (`JobsController`, system
+ * context, RLS; JOBS_SKIP_COMPANY_IDS passed over by the controller), when the company:
+ * - is ACTIVE, TRIALING or GRACE (effective status; a scheduled cancel not yet in effect is still ACTIVE, still told);
+ *   READ_ONLY, CANCELLED and a company with no subscription row are not;
+ * - did not sign up on that version (no SIGNUP `terms_acceptances` row for it: its owner ticked the box for it),
+ * it reserves (or finds) its one `billing_notices` row, kind TERMS_CHANGE keyed by the version (`capDay` null: exempt
+ * from the daily cap), and claims the managers to email (`BillingNoticesService.claimTermsSends`): every active
+ * MANAGEMENT user with an email who has no `terms_email_sends` row for the version (a manager added after the first send
+ * included), and every one whose send FAILED (or stayed PENDING an hour with no message id), retried at most
+ * TERMS_SEND_MAX_RETRIES times, at least an hour apart. The emails go out from `afterCommit` (`deliverTerms`), each in
+ * the manager's language; each send is stamped SENT with the provider's message id, or FAILED. Findings are always 0.
  */
 @Injectable()
 export class TermsNoticeJob implements JobRunner {
@@ -35,39 +52,34 @@ export class TermsNoticeJob implements JobRunner {
     private readonly notices: BillingNoticesService,
   ) {}
 
-  /** The Terms version to announce on this call, or null: nothing published, or its notice window not yet open. */
+  /** The Terms version to announce on this call, or null: nothing published, no provider, or outside its send window (`termsNoticeUntil`). */
   async prepare(): Promise<JobCallState> {
-    const current = this.legal.current();
-    const open = current !== null && this.clock.now().getTime() >= Date.parse(current.termsNoticeFrom);
-    return { terms: open ? current.terms : null };
+    if (!this.notices.canSend()) return { terms: null };
+    const latest = await this.legal.latestMeta();
+    const now = this.clock.now().getTime();
+    const open = latest !== null && latest.publishedAt.getTime() <= now && now < termsNoticeUntil(latest);
+    return { terms: open ? latest.version : null };
   }
 
   async runCompany(companyId: string, state: JobCallState): Promise<JobCompanyResult> {
     const terms = typeof state['terms'] === 'string' ? state['terms'] : null;
     if (terms === null) return { findings: 0 };
     const db = this.prisma.db;
-    const now = this.clock.now();
     const sub = await db.subscription.findFirst({
       select: { status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
-    if (sub && resolveSubscription(sub, now).status === 'CANCELLED') return { findings: 0 };
-    if (await companyAccepted(db, terms)) return { findings: 0 };
+    if (!sub || !TOLD.has(resolveSubscription(sub, this.clock.now()).status)) return { findings: 0 };
+    if (await db.termsAcceptance.findFirst({ where: { version: terms, method: 'SIGNUP' }, select: { id: true } })) return { findings: 0 };
 
-    const ids: string[] = [];
-    const id = await this.notices.reserve({ kind: 'TERMS_CHANGE', key: terms, capDay: null });
-    if (id) ids.push(id);
-    const stale = await db.billingNotice.findMany({
-      where: { kind: 'TERMS_CHANGE', key: terms, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
-      select: { id: true },
-    });
-    // Two overlapping runs can both pick up the same stale row and send it twice: raseed_app may update only `sentAt`
-    // and `recipients`, so a retry cannot be claimed. The billing sweep's accepted pattern (D-125, THREAT-MODEL §9);
-    // fresh reservations are exactly-once.
-    ids.push(...stale.map((n) => n.id));
+    const noticeId =
+      (await this.notices.reserve({ kind: 'TERMS_CHANGE', key: terms, capDay: null })) ??
+      (await db.billingNotice.findFirst({ where: { kind: 'TERMS_CHANGE', key: terms }, select: { id: true } }))?.id;
+    if (!noticeId) return { findings: 0 };
+    const recipients = await this.notices.claimTermsSends(noticeId, terms);
     const { requestId } = currentTenant();
     return {
       findings: 0,
-      ...(ids.length > 0 ? { afterCommit: async () => void (await this.notices.deliver(companyId, ids, requestId)) } : {}),
+      ...(recipients.length > 0 ? { afterCommit: () => this.notices.deliverTerms(companyId, noticeId, terms, recipients, requestId) } : {}),
     };
   }
 }

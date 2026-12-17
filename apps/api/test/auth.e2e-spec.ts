@@ -146,12 +146,17 @@ describe('auth', () => {
       expect(await ctx.owner.company.count()).toBe(0);
     });
 
-    describe('Terms and Privacy acceptance (O2, Ruling M16-g)', () => {
+    describe('Terms acceptance at signup (O2, Ruling M16-g; M17c T1, C3)', () => {
       const terms = { termsVersion: true, termsAcceptedAt: true, privacyVersion: true } as const;
-      afterEach(() => jest.restoreAllMocks());
+      const version = '2027-01-01';
+      /** Publishes `v` as the legal:publish CLI would (a minor version, in effect now). resetDb truncates terms_versions. */
+      const publish = (v: string, at = new Date()) =>
+        ctx.owner.termsVersion.create({
+          data: { version: v, publishedAt: at, effectiveAt: at, isMaterial: false, summaryEn: 's', summaryAr: 'م', bodyEn: 'b', bodyAr: 'ب', createdBy: 'test' },
+        });
 
-      it('while LEGAL_VERSIONS is null (as shipped), signup works as before, ignores the fields, and the columns stay NULL', async () => {
-        expect(app.get(LegalVersionsProvider).current()).toBeNull();
+      it('while no version is published (as shipped), signup works as before, ignores the fields, and records nothing', async () => {
+        expect(await app.get(LegalVersionsProvider).current()).toBeNull();
         const plain = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
         // Sent anyway (an old or a future form): still ignored, nothing recorded.
         const sent = await request(app.getHttpServer())
@@ -162,38 +167,67 @@ describe('auth', () => {
           expect(await ctx.owner.user.findUniqueOrThrow({ where: { id }, select: terms })).toEqual({ termsVersion: null, termsAcceptedAt: null, privacyVersion: null });
         }
         expect(await ctx.owner.auditLog.count({ where: { action: 'TERMS_ACCEPTED' } })).toBe(0);
+        expect(await ctx.owner.termsAcceptance.count()).toBe(0);
       });
 
-      describe('switched on through the provider', () => {
-        const versions = { terms: '2027-01-01', privacy: '2027-01-02', termsNoticeFrom: '2027-01-01', termsEffectiveFrom: '2027-01-31', material: true };
-        beforeEach(() => jest.spyOn(app.get(LegalVersionsProvider), 'current').mockReturnValue(versions));
+      describe('with a version published in terms_versions', () => {
+        beforeEach(async () => {
+          await publish('2026-12-01');
+          await publish(version);
+        });
+
+        it('the latest version is the current one', async () => {
+          expect(await app.get(LegalVersionsProvider).current()).toMatchObject({ terms: version, privacy: version, material: false });
+        });
+
+        it('signup reads the version\'s label and dates only, never its bodies (final review I1)', async () => {
+          const provider = app.get(LegalVersionsProvider);
+          const full = jest.spyOn(provider, 'latest');
+          const meta = jest.spyOn(provider, 'latestMeta');
+          try {
+            await request(app.getHttpServer())
+              .post('/auth/signup')
+              .send({ ...signup, acceptTerms: true, termsVersion: version, privacyVersion: version })
+              .expect(201);
+            expect(meta).toHaveBeenCalled();
+            expect(full).not.toHaveBeenCalled();
+          } finally {
+            full.mockRestore();
+            meta.mockRestore();
+          }
+        });
 
         it('refuses a signup without acceptance or with an old version: 422 TERMS_NOT_ACCEPTED, nothing written', async () => {
           for (const body of [
             signup,
-            { ...signup, acceptTerms: false, termsVersion: versions.terms, privacyVersion: versions.privacy },
-            { ...signup, acceptTerms: true, termsVersion: '2026-12-01', privacyVersion: versions.privacy },
-            { ...signup, acceptTerms: true, termsVersion: versions.terms, privacyVersion: '2026-12-01' },
+            { ...signup, acceptTerms: false, termsVersion: version, privacyVersion: version },
+            { ...signup, acceptTerms: true, termsVersion: '2026-12-01', privacyVersion: version },
+            { ...signup, acceptTerms: true, termsVersion: version, privacyVersion: '2026-12-01' },
           ]) {
             const res = await request(app.getHttpServer()).post('/auth/signup').send(body).expect(422);
             expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.TERMS_NOT_ACCEPTED });
           }
           expect(await ctx.owner.company.count()).toBe(0);
           expect(await ctx.owner.user.count()).toBe(0);
+          expect(await ctx.owner.termsAcceptance.count()).toBe(0);
         });
 
-        it('stores both versions and termsAcceptedAt = the company createdAt (through raseed_auth), and audits TERMS_ACCEPTED', async () => {
+        it('stores the version and termsAcceptedAt = the company createdAt, writes the SIGNUP acceptance row with the IP (through raseed_auth), and audits TERMS_ACCEPTED', async () => {
           const res = await request(app.getHttpServer())
             .post('/auth/signup')
-            .send({ ...signup, acceptTerms: true, termsVersion: versions.terms, privacyVersion: versions.privacy })
+            .send({ ...signup, acceptTerms: true, termsVersion: version, privacyVersion: version })
             .expect(201);
           const company = await ctx.owner.company.findUniqueOrThrow({ where: { id: res.body.company.id } });
           const user = await ctx.owner.user.findUniqueOrThrow({ where: { id: res.body.user.id }, select: terms });
-          expect(user).toEqual({ termsVersion: versions.terms, termsAcceptedAt: company.createdAt, privacyVersion: versions.privacy });
+          expect(user).toEqual({ termsVersion: version, termsAcceptedAt: company.createdAt, privacyVersion: version });
+          const acceptances = await ctx.owner.termsAcceptance.findMany({ where: { companyId: company.id } });
+          expect(acceptances).toEqual([
+            { id: expect.any(String), companyId: company.id, userId: res.body.user.id, version, method: 'SIGNUP', acceptedAt: company.createdAt, ip: expect.stringMatching(/127\.0\.0\.1|::1/) },
+          ]);
           const [row, ...more] = await ctx.owner.auditLog.findMany({ where: { action: 'TERMS_ACCEPTED' } });
           expect(more).toHaveLength(0);
           expect(row).toMatchObject({ companyId: company.id, actorId: res.body.user.id, entity: 'User', entityId: res.body.user.id });
-          expect(row!.after).toEqual({ termsVersion: versions.terms, privacyVersion: versions.privacy, acceptedAt: company.createdAt.toISOString() });
+          expect(row!.after).toEqual({ termsVersion: version, privacyVersion: version, acceptedAt: company.createdAt.toISOString() });
         });
       });
     });

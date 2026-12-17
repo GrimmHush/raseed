@@ -29,6 +29,9 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/change-password', // M8 Task 9: a personal credential, not company data
   'PATCH /me/locale',
   'POST /me/verification-email', // M11 Task 4: a personal credential, and a lapsed owner's way back to the trial
+  // M17c Task 3 (T3, C6): the manager's own record of the terms banner (seen, dismissed), not company data.
+  'POST /legal/banner-seen',
+  'POST /legal/banner-dismiss',
   // M14 (D-110): the user's own two-step sign-in, a personal credential (as change-password).
   'POST /me/mfa/enroll/start',
   'POST /me/mfa/enroll/confirm',
@@ -39,8 +42,6 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /billing/checkout',
   'POST /billing/cancel',
   'POST /billing/export-request',
-  // M17 (O2): accepting the Terms is a statement for the company, not company data; a lapsed manager may still give it.
-  'POST /company/terms-acceptance',
   // D-049 (I2, final review): archiving only reduces usage; a lapsed company must free a slot to renew smaller.
   'POST /projects/:id/archive',
   // D-049 / Ruling T4-a (M8): lowering extra projects only reduces what a renewal bills, like archiving; the
@@ -49,6 +50,7 @@ const NOT_WRITE_ALLOWLIST = [
   // D-052 (Task 5b): paying is what a read-only company needs most; the provider-facing routes are @Public.
   'POST /billing/invoices/:id/pay',
   'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
+  'POST /webhooks/resend', // M17c (C4) @Public: Resend's delivery events, Svix-verified
   'POST /billing/fake/complete', // @Public: the fake provider only (404 otherwise)
   'POST /jobs/:job', // @Public to the tenant guard: the job realm, bearer JOBS_TOKEN, no company session (D-122)
   // D-053 (Task 6): the platform-admin realm. @Public to the tenant guard (no company session, so no

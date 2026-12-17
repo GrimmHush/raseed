@@ -483,9 +483,16 @@ describe('platform admin (D-053)', () => {
       expect((await ctx.owner.invoice.findUniqueOrThrow({ where: { id: inv.id } })).status).toBe('OPEN');
       const detail = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
       expect(detail.payments).toHaveLength(1);
-      expect(detail.payments[0]).toMatchObject({ applied: false, unappliedReason: 'SHORT_PAYMENT', platformAdminId: adminId });
+      expect(detail.payments[0]).toMatchObject({ applied: false, unappliedReason: 'SHORT_PAYMENT', platformAdminId: adminId, refundedKes: 0 });
       // Unapplied: no receipt (D-125).
       expect(receipts()).toEqual([]);
+      // M17c (C8): the refunds recorded against a payment (billing:refund) show as its refunded total.
+      const paymentId = detail.payments[0]!.id;
+      for (const amountKes of [100, 250]) {
+        await ctx.owner.paymentRefund.create({ data: { companyId, paymentId, amountKes, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'cli:test' } });
+      }
+      const refunded = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
+      expect(refunded.payments[0]).toMatchObject({ id: paymentId, refundedKes: 350 });
     });
 
     it("another company's invoice is 404 and records nothing; an unknown company is 404; a card method is 422", async () => {

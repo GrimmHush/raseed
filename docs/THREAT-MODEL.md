@@ -85,7 +85,8 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   the throttle store) and `unsafeCrossTenantPlatform` (the platform directory) cross tenants; the root `.eslintrc.cjs`
   `crossTenantSelectors` bans them outside their files. Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`,
   `Prisma.raw`) is banned under `apps/api/src` by `apps/api/.eslintrc.cjs`.
-- **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` CLI run tenant work through
+- **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` and `billing:refund` CLIs run
+  tenant work through
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
   app role under RLS. There are no in-process background jobs; a future one must do the same
   (`docs/AGENT-HANDOVER.md` §4).
@@ -102,14 +103,19 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
 - **Operator CLIs on the app role (M16).** `privacy:user-export` (section 11) and `valuation:recompute`
   (`apps/api/scripts/valuation-recompute.ts`, D-141) run tenant work like the system work above:
   `runInTenant(systemTenantContext(companyId))` as `raseed_app` under RLS, so each transaction sees one company.
-- **Terms acceptance (M17, O2, M17-l).** `POST /company/terms-acceptance` (`company/company.controller.ts:acceptTerms`,
-  `legal/legal.service.ts:LegalService.accept`) is MANAGEMENT only (role matrix) and writes only the caller's own
-  `users` row (`termsVersion`, `privacyVersion`, `termsAcceptedAt`, `termsAcceptedCapacity`, by `requireUserId()`, never
-  an id from the body) plus a `TERMS_ACCEPTED` audit row recording the capacity and the authority tick, under the
-  company lock. Only the current published versions are accepted (422 `TERMS_NOT_ACCEPTED` otherwise), and nothing at
-  all while none are (409 `TERMS_NOT_PUBLISHED`, the shipped state); the user update schema cannot set these columns
-  (`apps/api/test/mass-assignment.e2e-spec.ts`, `apps/api/test/legal.e2e-spec.ts`). `GET /legal/status` reads the
-  company's own subscription and whether any of its users holds the version, under RLS.
+- **Terms acceptance (M17c, D-161; replaces M17's click-through).** There is no accept route: `POST /company/terms-acceptance`
+  is removed. A `terms_acceptances` row (SIGNUP at signup, CONTINUED_USE at a user's first request on or after a
+  version's `effectiveAt`) is written by the server from the caller's own authenticated session (`requireUserId()`,
+  never an id from the body), by `ContinuedUseService` after the session check. `raseed_auth` may insert only
+  `method = 'SIGNUP'` rows and cannot read; the app role may read and insert, and holds an UPDATE grant on `ip`
+  alone that no app path uses: de-identification clears the IP as the schema owner (`privacy:anonymise-user`, in the
+  company's RLS scope), not as the app role. The grant is left in place (final review Minor 1); at worst an app-path
+  bug could rewrite the IP on a proof row, never the version, method or time, and revoking it is a later expand-only
+  migration. The rows carry an IP, which is personal data, kept as the legal proof and cleared when the user is de-identified
+  (`docs/privacy/data-inventory.md`). A version is published only by the platform role (INSERT, no UPDATE or DELETE),
+  and database triggers hold the version order and the 30-day notice. `POST /webhooks/resend` is public and answers
+  404 until `RESEND_WEBHOOK_SECRET` is set; it verifies a Svix signature (timing-safe, 5-minute tolerance) before it
+  touches anything, and updates only `deliveryStatus` and `deliveryAt` of the matching `terms_email_sends` row.
 - **Undo a scheduled cancel (M17, M17-e, D-148).** `POST /billing/cancel/undo` (`billing/billing.controller.ts:undoCancel`,
   `billing/billing.service.ts:BillingService.undoCancel`) is MANAGEMENT only (role matrix), takes an empty strict body,
   runs under the company lock, and changes only the caller's own company's subscription (RLS): it clears `cancelsAt`

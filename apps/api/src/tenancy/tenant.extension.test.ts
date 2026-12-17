@@ -116,6 +116,17 @@ describe('TENANT_MODELS registry', () => {
     expect(TENANT_MODELS['PaymentAttemptOutcome']).toBe('companyId');
   });
 
+  it('registers the M17c tables: four per company, terms_versions global (C3, C5, C8)', () => {
+    const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
+    for (const name of ['TermsAcceptance', 'TermsBannerState', 'TermsEmailSend', 'PaymentRefund']) {
+      expect(models).toContain(name);
+      expect(TENANT_MODELS[name]).toBe('companyId');
+    }
+    expect(models).toContain('TermsVersion');
+    expect(GLOBAL_MODELS).toContain('TermsVersion');
+    expect('TermsVersion' in TENANT_MODELS).toBe(false);
+  });
+
   it('accounts for every Prisma model as either tenant-scoped or explicitly global', () => {
     const unaccounted = Prisma.dmmf.datamodel.models
       .map((m) => m.name)

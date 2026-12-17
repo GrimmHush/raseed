@@ -137,7 +137,7 @@ for (const lang of ['en', 'ar'] as const) {
         await page.getByLabel(auth.signup.name, { exact: true }).fill('M1 Founder');
         await page.getByLabel(auth.signup.email, { exact: true }).fill(founderEmail);
         await page.getByLabel(auth.signup.password, { exact: true }).fill(FOUNDER_PASSWORD);
-        // M16 Task 6: the terms checkbox renders only once LEGAL_VERSIONS is published; it is null today.
+        // M16 Task 6: the terms checkbox renders only once a Terms version is published (terms_versions, M17c); none is today.
         await expect(page.getByRole('checkbox')).toHaveCount(0);
         await page.getByRole('button', { name: auth.signup.submit }).click();
 

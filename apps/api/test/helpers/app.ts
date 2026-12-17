@@ -10,6 +10,7 @@ import { Clock } from '../../src/common/clock';
 import { configureApp } from '../../src/common/configure-app';
 import { buildPinoHttpOptions } from '../../src/common/logging/pino-options';
 import { getEnv } from '../../src/config/env';
+import { ContinuedUseService } from '../../src/legal/continued-use.service';
 import { FakeClock } from './clock';
 import { installErrorContract } from './error-contract';
 
@@ -111,10 +112,13 @@ export async function resetDb(ctx: TestApp): Promise<void> {
   // so it can neither fail on a vanished company nor appear in the next test.
   await ctx.app.get(AuthService).settled();
   ctx.clock.reset();
-  // payment_events, platform_admins, platform_audit_logs and rate_limit_buckets are platform-global: the cascade from
-  // companies does not reach them, so they are named here.
+  // M17c (T6): the continued-use cache and memo describe rows the TRUNCATE below removes.
+  ctx.app.get(ContinuedUseService).reset();
+  // payment_events, platform_admins, platform_audit_logs, rate_limit_buckets and terms_versions are platform-global: the
+  // cascade from companies does not reach them, so they are named here. terms_versions (M17c, C3) above all: a version
+  // left by one test would switch the signup checkbox on for every later one.
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE billing_notices, platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, user_mfa, payment_attempt_outcomes, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE payment_refunds, terms_email_sends, terms_banner_states, terms_acceptances, terms_versions, billing_notices, platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, user_mfa, payment_attempt_outcomes, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
   // plan_prices is the platform price list (D-117): a test's scheduled price rows go, the epoch baselines stay. After
   // the TRUNCATE, so no billing_notices row still names a deleted price.
