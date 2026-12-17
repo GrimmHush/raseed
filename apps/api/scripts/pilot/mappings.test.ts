@@ -55,10 +55,10 @@ describe('pilot element mapping (Ruling M7-d)', () => {
 describe('pilot confirmed mapping files (Review Focus 2)', () => {
   it('mappings: a confirmed file with a blank row, a lower-case code, an unknown code and a duplicate source text applies the good rows, upper-cases the code, and lists the unknown and the duplicate as refused with reasons', () => {
     const ws = sheet('transfers', [' Free  Text', 'count', 'best match code', 'best match name', 'score', 'Confirmed Code '], [
-      ['STEEL  y10', 2, 'ST-10', 'STEEL D10', 1, 'st-10'],
+      ['STEEL  y10', 2, 'ST-10', 'STEEL Y10', 1, 'st-10'],
       [],
       ['CEMENT', 1, 'CEM-1', 'CEMENT', 1, 'XX-99'],
-      ['STEEL  y10', 2, 'ST-10', 'STEEL D10', 1, 'CEM-1'],
+      ['STEEL  y10', 2, 'ST-10', 'STEEL Y10', 1, 'CEM-1'],
       ['SAND', 1, '', '', 0, ' cem-1 '],
       ['FLOWERS', 1, '', '', 0, null],
     ]);

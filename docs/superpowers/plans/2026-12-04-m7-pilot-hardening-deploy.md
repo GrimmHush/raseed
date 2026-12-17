@@ -112,7 +112,7 @@
   - `elements: proposal maps 'Slab' and 'slab ' to 'slab', 'columns' to 'column' when 'column' occurs; applying a confirmed file rewrites the element and lists each change`;
   - `mappings: a confirmed file with a blank row, a lower-case code, an unknown code and a duplicate source text applies the good rows, upper-cases the code, and lists the unknown and the duplicate as refused with reasons` (Review Focus 2);
   - `transfers: parses a FROM X TO Y block with header row NO/DATE/ITEM/QUATITY/UNIT/PAGE into register rows, trimming the doubled spaces in 'FROM  ALDER TO BIRCH'`;
-  - `transfers: the proposal's best match for 'STEEL  y10' is a directory item whose normalised tokens contain 'steel' and 'd10', score in (0,1]`.
+  - `transfers: the proposal's best match for 'STEEL  y10' is a directory item whose normalised tokens contain 'steel' and 'y10', score in (0,1]`.
 - [ ] **Step 3: Run, see them fail.**
 - [ ] **Step 4: Implement** `transfers.ts`, `mappings.ts`, `report.ts`, `index.ts`, `migrate-pilot.ts` (CLI flags `--source`, `--mappings`, `--out`, `--as-of`; defaults `docs/source`, `docs/source/mappings`, `out/pilot`, now). Token-overlap score: Jaccard over upper-cased alphanumeric tokens with `PIP`→`PIPE` style suffix tolerance not required — plain Jaccard.
 - [ ] **Step 5: Integration test** `migrate-pilot.e2e-spec.ts` (api e2e config, no DB needed): runs `runMigration` on the real `docs/source` with `asOf` pinned; asserts the four templates exist, items template has 647 rows, report `Summary` totals equal the counts the M4b spec measures (OSTREA kept 1,042; SYMPHONY kept 860), and two runs produce identical `summary.json` and identical template cell values.

@@ -30,7 +30,7 @@ function intersite(): ExcelJS.Worksheet {
   for (const c of ['I', 'J', 'K', 'L']) put(`${c}2`, 'FROM BIRCH TO ELM GROVE');
   ['NO', 'DATE', 'ITEM', 'QUATITY', 'BAGE'].forEach((h, i) => put(`${String.fromCharCode(73 + i)}3`, h));
   put('I4', 1);
-  put('K4', 'CEMENT');
+  put('K4', 'SAND');
   put('L4', 3);
   put('M4', 10);
   return ws;
@@ -46,7 +46,7 @@ describe('pilot transfers (Ruling M7-e)', () => {
     expect(rows).toEqual([
       { ...REF, row: 4, block: 'FROM  ALDER TO BIRCH', from: 'ALDER', to: 'BIRCH', date: '2024-11-04', dateAsWritten: '2024-11-04', dateType: 'Date cell', dateIssue: '', item: 'VINYL PLANK', quantity: '23', unit: 'BOX', page: 'P 16' },
       { ...REF, row: 5, block: 'FROM  ALDER TO BIRCH', from: 'ALDER', to: 'BIRCH', date: '2024-03-27', dateAsWritten: '27/3/24', dateType: 'text', dateIssue: '', item: 'STEEL  y10', quantity: '50', unit: 'PCS', page: '4' },
-      { ...REF, row: 4, block: 'FROM BIRCH TO ELM GROVE', from: 'BIRCH', to: 'ELMGROVE', date: '', dateAsWritten: '', dateType: 'blank', dateIssue: 'BLANK', item: 'CEMENT', quantity: '3', unit: '', page: '10' },
+      { ...REF, row: 4, block: 'FROM BIRCH TO ELM GROVE', from: 'BIRCH', to: 'ELMGROVE', date: '', dateAsWritten: '', dateType: 'blank', dateIssue: 'BLANK', item: 'SAND', quantity: '3', unit: '', page: '10' },
     ]);
     // The title is read, not rewritten in silence: each tidied title is listed.
     expect(changes.map((c) => [c.row, c.column, c.old, c.new])).toEqual([
@@ -55,17 +55,17 @@ describe('pilot transfers (Ruling M7-e)', () => {
     ]);
   });
 
-  it("transfers: the proposal's best match for 'STEEL  y10' is a directory item whose normalised tokens contain 'steel' and 'd10', score in (0,1]", () => {
+  it("transfers: the proposal's best match for 'STEEL  y10' is a directory item whose normalised tokens contain 'steel' and 'y10', score in (0,1]", () => {
     const directory = [
-      { code: 'CEM-01', name: 'CEMENT 50KG' },
-      { code: 'ST-12', name: 'STEEL BAR D12' },
-      { code: 'ST-10', name: 'Steel bar d10' },
-      { code: 'ST-10B', name: 'STEEL BAR D10 12M' },
+      { code: 'SND-01', name: 'SAND 50KG' },
+      { code: 'ST-12', name: 'STEEL BAR Y12' },
+      { code: 'ST-10', name: 'Steel bar y10' },
+      { code: 'ST-10B', name: 'STEEL BAR Y10 12M' },
     ];
     const match = bestMatch('STEEL  y10', directory)!;
     expect(match.code).toBe('ST-10');
     const t = tokens(match.name);
-    expect(t.has('STEEL') && t.has('D10')).toBe(true);
+    expect(t.has('STEEL') && t.has('Y10')).toBe(true);
     expect(match.score).toBeGreaterThan(0);
     expect(match.score).toBeLessThanOrEqual(1);
     expect(bestMatch('FLOWERS', directory)).toBeNull();

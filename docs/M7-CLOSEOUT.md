@@ -77,7 +77,8 @@ lint's own 15:
 
 - **The pilot migration (D-056).**
   - `pnpm --filter @raseed/api pilot:migrate` reads `docs/source/` and any client-confirmed mapping
-    files and writes only under `out/pilot/`:
+    files and writes only under `out/pilot/`. *(M18, D-163: the originals are no longer in the repository; the
+    default source is now the git-ignored `out/pilot-original/`, and the tests use a synthetic fixture.)*
     - the import templates `items.xlsx` and `movements-{OSTREA,SYMPHONY,PAVO}.xlsx`;
     - `data-quality-report.xlsx`, nine sheets;
     - `element-mapping.proposed.xlsx` and `transfer-mapping.proposed.xlsx`;
@@ -232,8 +233,8 @@ Each was accepted in its task's review. Each is short, with its cost if wrong.
 1. **Client questions, from the data quality report** (`out/staging/pilot/data-quality-report.xlsx`
    on the staging workstation; regenerate it with `pilot:migrate`).
    1. **The confirmed mapping files.** Each is a copy of its proposal with the confirmed column
-      filled, saved under `docs/source/mappings/`. The next `pilot:migrate` applies it and lists
-      every applied row in `Changes`.
+      filled, saved under `docs/source/mappings/` (since M18, D-163: `out/pilot-original/mappings/`, git-ignored,
+      never committed). The next `pilot:migrate` applies it and lists every applied row in `Changes`.
       - `element-mapping.xlsx`: column `confirmed`, over 148 distinct element values.
       - `transfer-mapping.xlsx`: column `confirmed code`, over 307 distinct inter-site free texts.
         None is confirmed yet.

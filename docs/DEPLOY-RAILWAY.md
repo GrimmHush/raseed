@@ -397,9 +397,9 @@ other call. It is verified with `x-paystack-signature`; a bad signature is 401 a
 
 ## 8. Loading the pilot into staging
 
-`pilot:migrate` reads the customer's workbooks in `docs/source/`, which are never in an image (or the
-repository's build context). So run both halves from a workstation with the repository, and point the
-load at the deployment's web origin:
+`pilot:migrate` reads the customer's original workbooks from `out/pilot-original/` (its default `--source`), kept
+locally and git-ignored: they are never in an image, the build context or the repository (D-163). So run both halves
+from a workstation that holds them, and point the load at the deployment's web origin:
 
 ```bash
 pnpm --filter @raseed/api pilot:migrate          # writes out/pilot/ and the data quality report
@@ -408,12 +408,13 @@ export PILOT_OWNER_EMAIL=… PILOT_OWNER_PASSWORD=… PILOT_SM_EMAIL=…
 pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<company name>"
 ```
 
-- **A real re-load uses the original workbooks, not `docs/source/`.** Since M16 (audit-18 B11) the committed
-  `_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` has fake first names in the Supervisor column of
-  `Consolidated_Transactions_Log`; every other cell is unchanged, so the tests and the counts still hold. The
-  customer's original is in the git-ignored `out/pilot-original/` (with the other two workbooks, unchanged) on the
-  workstation that made the change, and in git history before that commit. For a real load, run
-  `pnpm --filter @raseed/api pilot:migrate --source out/pilot-original` instead of the default.
+- **The originals are not in the repository** (D-163, 2026-12-17). `docs/source/` is no longer tracked and the
+  history is to be rewritten after the M18 merge to remove it; the customer's workbooks are in the git-ignored `out/pilot-original/` on the
+  workstation that holds them, with any client-confirmed mapping files in `out/pilot-original/mappings/` (the
+  `--mappings` default). The tests use the synthetic fixture (`apps/api/test/fixtures/pilot-synthetic/generate.ts`),
+  never the originals. To try the commands without the originals, write the fixture with
+  `pnpm --filter @raseed/api exec tsx test/fixtures/pilot-synthetic/generate.ts out/pilot-synthetic` and pass
+  `--source out/pilot-synthetic`.
 - **Review first:** read `out/pilot/data-quality-report.xlsx` before loading; the migration reports
   changes, it does not silently fix them.
 - **Credentials:** the stores manager's temporary password is written to

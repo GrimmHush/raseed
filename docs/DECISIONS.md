@@ -7,6 +7,46 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-163 — The repository was public; the pilot originals leave git, and the tests use a synthetic fixture (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner rulings, 2026-12-17: make the repository private; rewrite history and untrack the source;
+tests on a synthetic fixture; breach assessment "not notifiable"). Built in M18 Task 0 (branch `m18-scrub-source`).
+**Amends D-135:** its "history is not rewritten: the repository is private" rested on a fact that was wrong.
+
+**Context.** On 2026-12-17 the M18 checklist 20 audit found the GitHub repository `GrimmHush/raseed` public. It had
+been public since it was created on 2026-11-19. Anyone could read `docs/source/`: the pilot customer's original
+workbooks and system description, and, in the versions before `87abc33` (D-135), 11 real Supervisor first names. The
+incident note is `docs/incidents/2026-12-17-public-repository.md`.
+
+**Decision.**
+- **Visibility.** The owner made the repository private on 2026-12-17 (`gh repo edit --visibility private`). The same
+  day GitHub Actions refused to start any job on the private repository (the account's billing), and the owner made it
+  public again while the work continues, accepting that the history is reachable until the rewrite and GitHub's purge;
+  the owner makes it private again when the work is done. Making it private does not
+  undo a clone or a fork made before. The traffic GitHub still holds (14 days) shows no fork, and views and clones
+  judged to be the owner's and CI's; 2026-11-19 to 2026-12-01 cannot be checked.
+- **Not in git.** `docs/source/` is no longer tracked; `.gitignore` names the whole folder. The originals are kept
+  locally, git-ignored, in `out/pilot-original/` (the home D-135 gave them; a workstation may also still hold them in
+  `docs/source/`). Client-confirmed mapping files live beside them in `out/pilot-original/mappings/`. `pilot:migrate`
+  defaults to `--source out/pilot-original --mappings out/pilot-original/mappings`, and `pilot:reconcile`'s mappings
+  default matches.
+- **Synthetic fixture.** The tests that read the workbooks (`imports-pilot`, `load-pilot` and `migrate-pilot` e2e)
+  now write `apps/api/test/fixtures/pilot-synthetic/generate.ts`'s workbooks to a temporary folder: the same file
+  names, sheet names, headers and layout quirks, made-up items, sites and supervisors, and every edge case
+  the pipeline handles. Their counts are derived for the fixture. Nothing binary is committed. The project names
+  OSTREA, SYMPHONY and PAVO stay, since `openPilot` reads them by name.
+- **History is rewritten** after this branch merges (owner ruling, 2026-12-17), to remove `docs/source/` from every
+  commit. This reverses D-135's "history is not rewritten". The controller does it, not a task branch.
+- **Breach assessment: not notifiable** (owner, 2026-12-17; DPA 2019 s43(1)): first names only, no sign of access
+  from outside the project. The reasoning is in the incident note.
+
+**Consequences.** A clone made while the repository was public still holds the old history; that cannot be recalled.
+After the rewrite every SHA changes: open branches and local clones are re-cloned or rebased, and commit SHAs quoted
+in older docs no longer resolve. A real re-load or reconcile needs the originals from `out/pilot-original/`, which
+exist only on the workstation that holds them. The incident note's action items add a repository-visibility check to
+the quarterly access review and to release QA (not yet in those runbooks).
+
 ## D-162 — Refunds are payment rows: one payment, capped, access a separate choice (M17c)
 
 **Date:** 2026-12-17
@@ -1123,7 +1163,10 @@ except SQL.
 ## D-135 — The pilot workbook's people's names are pseudonymised in HEAD only (M16)
 
 **Date:** 2026-12-15
-**Status:** Decided (owner ruling O3, 2026-12-15). Built in Task 18 (`87abc33`).
+**Status:** Decided (owner ruling O3, 2026-12-15). Built in Task 18 (`87abc33`). **Amended by D-163 (M18,
+2026-12-17):** the repository had been public since 2026-11-19, not private; it was made private on 2026-12-17 and then public again for CI (see D-163), `docs/source/` is no
+longer tracked, the tests use a synthetic fixture, and history is to be rewritten after the M18 merge to remove
+`docs/source/`.
 
 **Context.** The committed pilot workbook `docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` held real first
 names in the Supervisor column of `Consolidated_Transactions_Log`, and three e2e specs read it.
