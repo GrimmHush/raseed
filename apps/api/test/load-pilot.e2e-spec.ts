@@ -8,16 +8,17 @@ import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { runMigration, type MigrationSummary } from '../scripts/pilot/index';
 import { templateWorkbook } from '../scripts/pilot/read';
 import { loadPilot, PilotLoadError, type LoadResult } from '../scripts/pilot/load';
+import { writePilotFixture } from './fixtures/pilot-synthetic/generate';
 
 /**
  * Task 3: `loadPilot` drives the running API over real HTTP (global fetch against a listening app):
  * signup, a free trial plan change, three projects, a stores manager, then Task 2's templates through
  * the import centre, and a platform admin's manual payments so the tenant outlives the trial. The
  * clock is pinned as in imports-pilot.e2e-spec.ts (Ruling T8-c): only `Date` is faked, so the future-date
- * exclusions Task 2 made at the same instant hold for the upload.
+ * exclusions Task 2 made at the same instant hold for the upload. The source is the synthetic pilot fixture
+ * (test/fixtures/pilot-synthetic, M18 D-171), written to a temporary folder; its counts are derived there.
  */
 
-const SOURCE = path.resolve(__dirname, '../../../docs/source');
 const PINNED_NOW = new Date('2026-12-04T09:00:00.000Z');
 const OWNER = { email: 'owner@pilot.test', password: 'pilot owner passphrase' };
 const SM_EMAIL = 'stores@pilot.test';
@@ -27,6 +28,7 @@ const MONTHS = 2;
 describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () => {
   let ctx: TestApp;
   let baseUrl: string;
+  let sourceDir: string;
   let migrationDir: string;
   let mappingsDir: string;
   let summary: MigrationSummary;
@@ -48,10 +50,12 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
       data: { email: ADMIN.email, name: 'Ops', passwordHash: await new PasswordService().hash(ADMIN.password) },
     });
 
+    sourceDir = await mkdtemp(path.join(os.tmpdir(), 'raseed-load-pilot-source-'));
+    await writePilotFixture(sourceDir);
     migrationDir = await mkdtemp(path.join(os.tmpdir(), 'raseed-load-pilot-'));
     // An empty mappings folder: client-confirmed files can never move the counts below.
     mappingsDir = await mkdtemp(path.join(os.tmpdir(), 'raseed-load-pilot-mappings-'));
-    summary = await runMigration({ sourceDir: SOURCE, mappingsDir, outDir: migrationDir, asOf: PINNED_NOW });
+    summary = await runMigration({ sourceDir, mappingsDir, outDir: migrationDir, asOf: PINNED_NOW });
 
     result = await loadPilot({
       baseUrl,
@@ -67,6 +71,7 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
   afterAll(async () => {
     await ctx.close();
     jest.useRealTimers();
+    await rm(sourceDir, { recursive: true, force: true });
     await rm(migrationDir, { recursive: true, force: true });
     await rm(mappingsDir, { recursive: true, force: true });
   });
@@ -81,7 +86,7 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
     expect(sm.role).toBe('STORES_MANAGER');
   });
 
-  it('commits every template: 647 items, OSTREA 1,042, SYMPHONY 860 and PAVO its template rows', async () => {
+  it('commits every template: 30 items, OSTREA 27, SYMPHONY 17 and PAVO its template rows', async () => {
     expect(result.jobs.map((j) => [j.file, j.status])).toEqual([
       ['items.xlsx', 'COMMITTED'],
       ['movements-OSTREA.xlsx', 'COMMITTED'],
@@ -90,10 +95,10 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
     ]);
     const rows = (file: string) => summary.templates.find((t) => t.file === file)!.rows;
     for (const j of result.jobs) expect(j.rows).toBe(rows(j.file));
-    expect(await ctx.owner.item.count({ where: { companyId: result.companyId } })).toBe(647);
+    expect(await ctx.owner.item.count({ where: { companyId: result.companyId } })).toBe(30);
     const movements = (name: string) => ctx.owner.movement.count({ where: { companyId: result.companyId, projectId: result.projects[name] } });
-    expect(await movements('OSTREA')).toBe(1_042);
-    expect(await movements('SYMPHONY')).toBe(860);
+    expect(await movements('OSTREA')).toBe(27);
+    expect(await movements('SYMPHONY')).toBe(17);
     expect(await movements('PAVO')).toBe(rows('movements-PAVO.xlsx'));
     // D-042: SYMPHONY's negative history was committed with the acknowledgement, and the count printed.
     const symphony = result.jobs.find((j) => j.file === 'movements-SYMPHONY.xlsx')!;

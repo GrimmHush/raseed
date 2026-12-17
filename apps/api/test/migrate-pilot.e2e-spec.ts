@@ -4,15 +4,16 @@ import path from 'node:path';
 import ExcelJS from 'exceljs';
 import { runMigration } from '../scripts/pilot/index';
 import { REPORT_SHEETS } from '../scripts/pilot/report';
+import { writePilotFixture } from './fixtures/pilot-synthetic/generate';
 
 /**
- * The pilot migration on the client's real workbooks (Task 2, Rulings M7-b to M7-f). No database: it
- * runs `runMigration` twice with "today" pinned (Ruling T8-c's instant) and checks the outputs. The
- * kept counts are the ones `imports-pilot.e2e-spec.ts` measures through the real upload
- * (docs/M4B-CLOSEOUT.md, "Pilot data"): the script's exclusion and the import must agree.
+ * The pilot migration on the synthetic pilot workbooks (Task 2, Rulings M7-b to M7-f; since M18, D-171, the
+ * fixture in test/fixtures/pilot-synthetic, not the customer's originals). No database: it runs
+ * `runMigration` twice with "today" pinned (Ruling T8-c's instant) and checks the outputs. The kept counts are
+ * the ones `imports-pilot.e2e-spec.ts` measures through the real upload: the script's exclusion and the import
+ * must agree. Each count is derived in the fixture's comments.
  */
 
-const SOURCE = path.resolve(__dirname, '../../../docs/source');
 const AS_OF = new Date('2026-12-04T09:00:00.000Z');
 const TEMPLATES = ['items.xlsx', 'movements-OSTREA.xlsx', 'movements-SYMPHONY.xlsx', 'movements-PAVO.xlsx'];
 
@@ -30,8 +31,9 @@ async function cellValues(file: string): Promise<string> {
   return JSON.stringify(rows);
 }
 
-describe('pilot migration on the real workbooks (Task 2)', () => {
+describe('pilot migration on the synthetic pilot workbooks (Task 2)', () => {
   const dirs: string[] = [];
+  let source: string;
   let first: string;
   let second: string;
   let summary: Awaited<ReturnType<typeof runMigration>>;
@@ -39,18 +41,21 @@ describe('pilot migration on the real workbooks (Task 2)', () => {
   beforeAll(async () => {
     for (let i = 0; i < 2; i++) dirs.push(await mkdtemp(path.join(os.tmpdir(), 'raseed-pilot-')));
     [first, second] = dirs as [string, string];
-    // An empty mappings folder: no confirmed files, so the counts below do not move when the client's
-    // confirmed files are committed under docs/source/mappings (their effect is covered by the unit tests).
+    source = await mkdtemp(path.join(os.tmpdir(), 'raseed-pilot-source-'));
+    dirs.push(source);
+    await writePilotFixture(source);
+    // An empty mappings folder: no confirmed files, so the counts below do not move with a mappings folder
+    // (the confirmed files' effect is covered by the unit tests).
     const mappings = await mkdtemp(path.join(os.tmpdir(), 'raseed-pilot-mappings-'));
     dirs.push(mappings);
-    summary = await runMigration({ sourceDir: SOURCE, mappingsDir: mappings, outDir: first, asOf: AS_OF });
-    await runMigration({ sourceDir: SOURCE, mappingsDir: mappings, outDir: second, asOf: AS_OF });
+    summary = await runMigration({ sourceDir: source, mappingsDir: mappings, outDir: first, asOf: AS_OF });
+    await runMigration({ sourceDir: source, mappingsDir: mappings, outDir: second, asOf: AS_OF });
   }, 300_000);
   afterAll(async () => {
     for (const d of dirs) await rm(d, { recursive: true, force: true });
   });
 
-  it('writes the four templates; the items template holds the 647 directory items', async () => {
+  it('writes the four templates; the items template holds the 30 directory items', async () => {
     expect(summary.templates.map((t) => [t.kind, t.project, t.file])).toEqual([
       ['ITEMS', null, 'items.xlsx'],
       ['MOVEMENTS', 'OSTREA', 'movements-OSTREA.xlsx'],
@@ -63,10 +68,10 @@ describe('pilot migration on the real workbooks (Task 2)', () => {
       // Header and example row, then the data rows.
       expect(ws.actualRowCount - 2).toBe(t.rows);
     }
-    expect(summary.templates[0]!.rows).toBe(647);
+    expect(summary.templates[0]!.rows).toBe(30);
   });
 
-  it("the report's Summary kept counts equal what the import commits (OSTREA 1,042; SYMPHONY 860)", async () => {
+  it("the report's Summary kept counts equal what the import commits (OSTREA 27; SYMPHONY 17)", async () => {
     const wb = await book(path.join(first, summary.reportFile));
     expect(wb.worksheets.map((w) => w.name)).toEqual([...REPORT_SHEETS]);
     const ws = wb.getWorksheet('Summary')!;
@@ -78,17 +83,17 @@ describe('pilot migration on the real workbooks (Task 2)', () => {
       });
       return value;
     };
-    expect(measure('Template rows kept', 'OSTREA')).toBe(1042);
-    expect(measure('Template rows kept', 'SYMPHONY')).toBe(860);
-    expect(measure('Template rows kept', 'Items directory')).toBe(647);
-    expect(measure('Template rows excluded', 'OSTREA')).toBe(14);
-    expect(measure('Template rows excluded', 'SYMPHONY')).toBe(105);
-    expect(measure('Kept receipts pending a price', 'OSTREA')).toBe(122);
-    expect(measure('Kept receipts pending a price', 'SYMPHONY')).toBe(79);
-    expect(measure('Items with an empty description', 'Items directory')).toBe(194);
-    expect(measure('Transfer blocks', 'Inter-site transfers')).toBe(14);
-    expect(measure('Sites', 'Inter-site transfers')).toBe(7);
-    expect(summary.excluded).toBe(14 + 105 + (Number(measure('Template rows excluded', 'PAVO')) || 0));
+    expect(measure('Template rows kept', 'OSTREA')).toBe(27);
+    expect(measure('Template rows kept', 'SYMPHONY')).toBe(17);
+    expect(measure('Template rows kept', 'Items directory')).toBe(30);
+    expect(measure('Template rows excluded', 'OSTREA')).toBe(4);
+    expect(measure('Template rows excluded', 'SYMPHONY')).toBe(10);
+    expect(measure('Kept receipts pending a price', 'OSTREA')).toBe(6);
+    expect(measure('Kept receipts pending a price', 'SYMPHONY')).toBe(3);
+    expect(measure('Items with an empty description', 'Items directory')).toBe(5);
+    expect(measure('Transfer blocks', 'Inter-site transfers')).toBe(5);
+    expect(measure('Sites', 'Inter-site transfers')).toBe(5);
+    expect(summary.excluded).toBe(4 + 10 + (Number(measure('Template rows excluded', 'PAVO')) || 0));
   });
 
   it('two runs give the same summary.json and the same template cells', async () => {
