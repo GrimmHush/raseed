@@ -265,6 +265,53 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       expect(sent()).toEqual([]);
     });
 
+    describe('M18 (audit-carry B1, M18-h): no price notice while a cancel is scheduled; the undo re-arms it', () => {
+      const billing = (companyId: string) => ({
+        cancel: () => ctx.app.get(PrismaService).runInTenant(systemTenantContext(companyId), () => ctx.app.get(BillingService).cancel()),
+        undo: () => ctx.app.get(PrismaService).runInTenant(systemTenantContext(companyId), () => ctx.app.get(BillingService).undoCancel()),
+      });
+
+      it('a rise published while scheduled reserves nothing and never reaches the company; after the undo the next sweep sends it and the 30 days run from then', async () => {
+        const id = await company('held', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'm@held.test' }]);
+        await billing(id).cancel();
+        const rise = await addPrice(at(40 * DAY_MS), 12_000);
+        await sweep();
+        expect(sent()).toEqual([]);
+        expect(await notices(id)).toEqual([]);
+        expect(await priceAt(id, at(60 * DAY_MS))).toBe(10_000);
+
+        ctx.clock.set(at(HOUR_MS));
+        await billing(id).undo();
+        await sweep();
+        expect(sent().map((m) => m.subject)).toEqual(['A change to your Raseed price']);
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', planPriceId: rise.id, sentAt: at(HOUR_MS), recipients: 1 })]);
+        expect(await priceAt(id, at(40 * DAY_MS))).toBe(12_000);
+      });
+
+      it('a notice reserved before the cancel and not yet sent is held (no retry) while scheduled, and sent by the first sweep after the undo', async () => {
+        const id = await company('heldretry', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'm@heldretry.test' }]);
+        const rise = await addPrice(at(40 * DAY_MS), 12_000);
+        const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+        await sweep();
+        failing.mockRestore();
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', planPriceId: rise.id, sentAt: null })]);
+        await billing(id).cancel();
+        // Past the retry delay: the stale pick-up would send it now, but the cancel holds it.
+        ctx.clock.set(at(2 * HOUR_MS));
+        await sweep();
+        expect(sent()).toEqual([]);
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', sentAt: null })]);
+        expect(await priceAt(id, at(60 * DAY_MS))).toBe(10_000);
+
+        await billing(id).undo();
+        ctx.clock.set(at(3 * HOUR_MS));
+        await sweep();
+        expect(sent().map((m) => m.to)).toEqual(['m@heldretry.test']);
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', planPriceId: rise.id, sentAt: at(3 * HOUR_MS), recipients: 1 })]);
+        expect(await priceAt(id, at(40 * DAY_MS))).toBe(12_000);
+      });
+    });
+
     it('after cancelsAt the company is CANCELLED: no grace-day or read-only email, ever', async () => {
       // Stored ACTIVE (never opened): period and schedule ended 1 day ago, and 6 days ago (past where grace would end).
       const a = await company('g', { status: 'ACTIVE', periodEndsAt: at(-DAY_MS), cancelsAt: at(-DAY_MS) }, [{ locale: 'en', email: 'm@g.test' }]);

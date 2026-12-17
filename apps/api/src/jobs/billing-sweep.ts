@@ -121,7 +121,8 @@ export function priceRowsToNotice(
  * - a PRICE_CHANGE notice per row `priceRowsToNotice` returns, keyed by the price row id (`planPriceId` set);
  * - and picks up the exempt notices reserved over NOTICE_RETRY_MS ago and still unsent that are still true (a price
  *   row still needing a notice on the current plan; a receipt whose payment exists).
- * Skipped for a CANCELLED company (and its stale price notices), but its stale receipts are still retried. The emails
+ * Skipped for a CANCELLED company (and its stale price notices), but its stale receipts are still retried. A company
+ * with a scheduled cancel (`cancelsAt`) gets its reminders as before but no price notice, new or retried (M18, B1). The emails
  * go out from `afterCommit`, after the transaction committed (`BillingNoticesService.deliver`). Findings are always 0: a failed send is logged and
  * reported to Sentry, never counted against the reconcile heartbeat.
  */
@@ -153,13 +154,18 @@ export class BillingSweepJob implements JobRunner {
           break;
         }
       }
-      const rows = await db.planPrice.findMany({ where: { planId: sub.planId } });
-      const sent = await sentPriceNotices(db, rows.map((r) => r.id));
-      const needed = priceRowsToNotice(rows, company, sent, now);
-      toNotice = new Set(needed.map((r) => r.id));
-      for (const row of needed) {
-        const id = await this.notices.reserve({ kind: 'PRICE_CHANGE', key: row.id, capDay: null, planPriceId: row.id });
-        if (id) ids.push(id);
+      // M18 (audit-carry B1, ruling M18-h): no price notice while a cancel is scheduled, new or retried. It re-arms by
+      // itself: a rise applies only once its notice is sent (`resolvePriceDetailed`), so after an undo or a renewal
+      // clears `cancelsAt` the next run reserves it (or retries the held row) and the 30 days run from that send.
+      if (!sub.cancelsAt) {
+        const rows = await db.planPrice.findMany({ where: { planId: sub.planId } });
+        const sent = await sentPriceNotices(db, rows.map((r) => r.id));
+        const needed = priceRowsToNotice(rows, company, sent, now);
+        toNotice = new Set(needed.map((r) => r.id));
+        for (const row of needed) {
+          const id = await this.notices.reserve({ kind: 'PRICE_CHANGE', key: row.id, capDay: null, planPriceId: row.id });
+          if (id) ids.push(id);
+        }
       }
     }
     // Exempt notices reserved over NOTICE_RETRY_MS ago and still unsent (fix round 1: only those that can still be

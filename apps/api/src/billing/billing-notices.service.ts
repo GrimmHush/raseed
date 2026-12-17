@@ -408,6 +408,12 @@ export class BillingNoticesService {
             this.unbuildable(row, effective ? 'price row deleted' : 'no subscription');
             break;
           }
+          // M18 (B1, M18-h): reserved before a cancel was scheduled: held, not sent. Its "expected renewal" date would
+          // be one the company is not having. The sweep retries it once an undo or a renewal clears `cancelsAt`.
+          if (effective.cancelsAt) {
+            this.unbuildable(row, 'cancel scheduled');
+            break;
+          }
           const facts = await this.priceChangeFacts(db, row.planPriceId, effective, company, sentAt);
           if (!facts) this.unbuildable(row, 'price row deleted');
           else notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, priceDate: day(facts.from), reachesYouOn: day(facts.reaches) }) });
@@ -471,7 +477,8 @@ export class BillingNoticesService {
   /**
    * A reserved notice whose email cannot be built (fix round 1): left unsent, with one warning. The sweep never selects
    * it for a retry again (billing-sweep.ts retries only price notices still needed on the current plan and receipts
-   * whose payment exists), so this logs once per notice.
+   * whose payment exists), so this logs once per notice. The exception is a price notice held for a scheduled cancel
+   * (M18, B1): the sweep selects it again once `cancelsAt` is cleared.
    */
   private unbuildable(row: { id: string; kind: string; companyId: string }, why: string): void {
     this.logger.warn(`billing notice left unsent company=${row.companyId} kind=${row.kind} notice=${row.id} reason=${why}`);
