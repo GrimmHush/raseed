@@ -205,6 +205,9 @@ function baseConfig({ tsconfigRootDir, project = ['./tsconfig.json'], globals })
         globals,
         parserOptions: { project, tsconfigRootDir },
       },
+    },
+    {
+      // No `files`: the syntactic bans hold for any file a package lints, a future .js/.mjs one included.
       rules: {
         '@typescript-eslint/no-unused-vars': ['error', {
           argsIgnorePattern: '^_',
