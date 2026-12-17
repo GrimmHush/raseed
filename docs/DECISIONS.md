@@ -21,7 +21,8 @@ both company-wide roles see every step, with a link only where the role may act.
   - `companySaved`: `companies.version > 0`, or a `COMPANY_UPDATED` audit row. The plan named only the audit row, but
     `CompanyService.update` writes it only when a field changed, so a founder who saved the defaults could never finish
     the step. Every save bumps `version` (D-128); the audit row covers a save made before D-128.
-  - `projects` and `items`: every row. `users`: active users, the founder included; the step is done at more than one.
+  - `projects` and `items`: every row, counted only to 1 (`take: 1`). `users`: active users, the founder included,
+    counted only to 2; the step is done at more than one.
   - `firstReceipt`: a RECEIPT with `voided = false`; a voided receipt was a mistake, not a first receipt. Imported
     receipts count.
   - `storekeeperMovements`: `activationMovementWhere(companyCreatedAt, { windowed: false })`, the one activation
@@ -29,13 +30,15 @@ both company-wide roles see every step, with a link only where the role may act.
     metric. The count stops at `ACTIVATION.movements` (Prisma `count` with `take`): it runs on every dashboard visit,
     and the step shows nothing above the threshold.
 - **The card** (`apps/web/src/components/SetupChecklist.tsx`, above the figures on `Dashboard.tsx`). Six steps, in
-  the order D-015 forces (a project before the team):
+  the order D-015 forces (a project before the team). Q2 overrides the plan's T9 table on the project and team rows:
+  the plan gave the stores manager links there, but `POST /projects` and `POST /users` are MANAGEMENT's alone
+  (`Projects.tsx`, `Users.tsx`), so the stores manager is told who does the step (T9 review I1):
 
   | Step | MANAGEMENT | STORES_MANAGER |
   |---|---|---|
   | Company settings | link `/settings/company` | text: management saves them |
-  | First project | link `/settings/projects` | link |
-  | Team (users > 1) | link `/settings/users`; text until a project exists | the same |
+  | First project | link `/settings/projects` | text: management creates projects |
+  | Team (users > 1) | link `/settings/users`; text until a project exists (D-015) | text: management adds the team |
   | Items | text, plus a link to the read-only `/items` | links `/items/new` and `/imports/guide` |
   | First receipt | text | link `/movements/new` (it opens on RECEIPT; no `?type=` is needed) |
   | Storekeepers record `ACTIVATION.movements` | text with the count | text with the count |
@@ -44,8 +47,9 @@ both company-wide roles see every step, with a link only where the role may act.
   done. "Hide this list" stores `raseed.setupChecklistDismissed.<userId>` = `1` in localStorage, kept at sign-out like
   the two-step reminder's key (no server state), and moves focus to the page's h1. The threshold is never restated:
   the API, the card and the copy interpolate `ACTIVATION.movements`; Arabic uses the six plural forms.
-- Link copy avoids the navigation's link names ("Users", "Record movement", "Items" and their Arabic), so the browser
-  suite's non-exact nav locators cannot match a checklist link.
+- Link copy avoids most of the navigation's link names ("Users", "Record movement" and their Arabic), which some
+  browser tests find without `exact`. Not all: the Arabic `items.view` ("فتح قائمة الأصناف") contains `nav.items`
+  ("الأصناف"). That is safe because every locator for `nav.items` is `exact` or scoped to the navigation.
 
 **Consequences.**
 - More reads per dashboard visit: three counts, a capped count and up to two `findFirst`s, each within the one company (RLS).
@@ -54,6 +58,9 @@ both company-wide roles see every step, with a link only where the role may act.
   activation.
 - A step done once can come undone (the only receipt voided, the second user deactivated); the card then comes back
   unless the user dismissed it.
+- The storekeeper count uses each author's current role (M18-b), so promoting a storekeeper lowers it and can bring
+  the card back. The checklist has no latch; only the metric's `activatedAt` does.
+- A company with no storekeepers can never finish the storekeeper step; its users can only dismiss the card.
 
 ## D-172 — The platform metrics: `GET /platform/metrics` and the console Metrics page, at list price (M18)
 
