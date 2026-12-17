@@ -422,6 +422,10 @@ describe('Reports', () => {
       box.scrollTop = 4000 * 44;
       fireEvent.scroll(box);
       expect(await screen.findByText('C-04000')).toBeInTheDocument();
+      // The row keeps its index in the whole table (header = 1), not its place in the window (M18, D-176).
+      expect(screen.getByText('C-04000').closest('tr')).toHaveAttribute('aria-rowindex', '4002');
+      expect(screen.getByTestId('window-pad-top')).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.getByTestId('window-pad-bottom')).toHaveAttribute('aria-hidden', 'true');
       expect(screen.queryByText('C-00000')).not.toBeInTheDocument();
       expect(dataRows().length).toBeLessThan(100);
       expect(screen.getByTestId('totals-row')).toBeInTheDocument();
@@ -475,11 +479,16 @@ describe('Reports', () => {
       }
     });
 
-    it('printing renders every row, and windowing comes back after', async () => {
+    it('printing renders every row, and windowing comes back after where the reader was', async () => {
       open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ rows: manyRows(300), totals: { value: '3000' } })) });
       const table = await screen.findByRole('table', { name: /Stock on hand/ });
       const dataRows = () => table.querySelectorAll('tbody tr[data-row-kind="ITEM"]');
       expect(dataRows().length).toBeLessThan(100);
+      const box = table.closest('[role="region"]') as HTMLElement;
+      box.scrollTop = 250 * 44;
+      fireEvent.scroll(box);
+      expect(await screen.findByText('C-00250')).toBeInTheDocument();
+      expect(screen.queryByText('C-00000')).not.toBeInTheDocument();
 
       // beforeprint renders synchronously: the rows are there as soon as the listener returns, read inside act()
       // before act's own flush (a plain setState would still be queued at that point).
@@ -493,14 +502,20 @@ describe('Reports', () => {
       expect(screen.getByText('C-00299')).toBeInTheDocument();
       expect(screen.queryByTestId('window-pad-bottom')).not.toBeInTheDocument();
       expect(table).not.toHaveAttribute('aria-rowcount');
-      expect((table.closest('[role="region"]') as HTMLElement).style.maxHeight).toBe('');
+      expect(box.style.maxHeight).toBe('');
 
+      // With no height limit the box's offset falls to 0 in a browser, with no scroll event; jsdom keeps it, so set it.
+      box.scrollTop = 0;
       act(() => {
         window.dispatchEvent(new Event('afterprint'));
       });
       expect(dataRows().length).toBeLessThan(100);
-      expect(screen.getByTestId('window-pad-bottom')).toBeInTheDocument();
       expect(table).toHaveAttribute('aria-rowcount', '302');
+      // The reader is back where they were (M18 review m2), not at row 1.
+      expect(box.scrollTop).toBe(250 * 44);
+      expect(screen.getByText('C-00250')).toBeInTheDocument();
+      expect(screen.queryByText('C-00000')).not.toBeInTheDocument();
+      expect(screen.getByTestId('window-pad-top')).toBeInTheDocument();
     });
   });
 });

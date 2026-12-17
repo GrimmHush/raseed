@@ -90,27 +90,52 @@ describe('useWindowedRows', () => {
     expect(result.current.padTop + (result.current.end - result.current.start) * 52.5 + result.current.padBottom).toBe(5000 * 52.5);
   });
 
-  it('turned back on, the window follows the scroll box again', () => {
+  function harness() {
     let win!: WindowedRows;
-    function Harness({ on }: { on: boolean }) {
-      win = useWindowedRows(5000, 44, on);
+    function Harness({ on, paused = false }: { on: boolean; paused?: boolean }) {
+      win = useWindowedRows(5000, 44, on, paused);
       return <div data-testid="box" ref={win.scroll.scrollRef} onScroll={win.scroll.onScroll} />;
     }
-    const { rerender } = render(<Harness on />);
+    const view = render(<Harness on />);
     const box = screen.getByTestId('box');
     box.scrollTop = 3000 * 44;
     fireEvent.scroll(box);
     flushFrames();
-    expect(win.start).toBe(3000 - OVERSCAN);
+    return { Harness, view, box, win: () => win };
+  }
 
-    rerender(<Harness on={false} />);
-    expect(win).toMatchObject({ start: 0, end: 5000, padTop: 0, padBottom: 0, scroll: {} });
+  it('paused (printing), every row renders; afterwards the box goes back to where the reader was', () => {
+    const { Harness, view, box, win } = harness();
+    expect(win().start).toBe(3000 - OVERSCAN);
 
-    // Off, the box has no max height, so its offset falls to 0 with no scroll event (as in a browser after printing).
+    view.rerender(<Harness on paused />);
+    expect(win()).toMatchObject({ start: 0, end: 5000, padTop: 0, padBottom: 0, scroll: {} });
+
+    // Paused, the box has no max height, so its offset falls to 0 with no scroll event (as in a browser).
     box.scrollTop = 0;
-    rerender(<Harness on />);
-    expect(win.start).toBe(0);
-    expect(win.padTop).toBe(0);
+    view.rerender(<Harness on />);
+    expect(box.scrollTop).toBe(3000 * 44);
+    expect(win().start).toBe(3000 - OVERSCAN);
+  });
+
+  it('turned off for good, the position is dropped: back on, the window follows the box as it now is', () => {
+    const { Harness, view, box, win } = harness();
+    view.rerender(<Harness on={false} />);
+    box.scrollTop = 0;
+    view.rerender(<Harness on />);
+    expect(box.scrollTop).toBe(0);
+    expect(win().start).toBe(0);
+    expect(win().padTop).toBe(0);
+  });
+
+  it('turned off while paused, the kept position is dropped too', () => {
+    const { Harness, view, box, win } = harness();
+    view.rerender(<Harness on paused />);
+    view.rerender(<Harness on={false} paused />);
+    box.scrollTop = 0;
+    view.rerender(<Harness on />);
+    expect(box.scrollTop).toBe(0);
+    expect(win().start).toBe(0);
   });
 });
 
@@ -130,5 +155,35 @@ describe('usePrinting', () => {
       window.dispatchEvent(new Event('afterprint'));
     });
     expect(result.current).toBe(false);
+  });
+
+  it('stays false for a read-only company: its main is left off the printout (D-054)', () => {
+    const { result } = renderHook(() => usePrinting());
+    document.documentElement.setAttribute('data-readonly', '');
+    try {
+      act(() => {
+        window.dispatchEvent(new Event('beforeprint'));
+      });
+      expect(result.current).toBe(false);
+    } finally {
+      document.documentElement.removeAttribute('data-readonly');
+    }
+  });
+
+  it('unmounting removes both listeners', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    try {
+      const { unmount } = renderHook(() => usePrinting());
+      const added = (type: string) => add.mock.calls.find(([t]) => t === type)?.[1];
+      expect(added('beforeprint')).toBeTypeOf('function');
+      expect(added('afterprint')).toBeTypeOf('function');
+      unmount();
+      expect(remove).toHaveBeenCalledWith('beforeprint', added('beforeprint'));
+      expect(remove).toHaveBeenCalledWith('afterprint', added('afterprint'));
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
   });
 });

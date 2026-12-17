@@ -33,9 +33,10 @@ export interface WindowedRows {
  * - `rowHeight` is an estimate. The first data row the caller hands to `measureRef` is measured once, so a larger
  *   root font size or a taller line box (which grows every row alike) does not drift the arithmetic.
  * - Scroll events are coalesced to one state update per animation frame, with the last position winning.
- * - When `enabled` turns back on (after printing), the window follows the box's scroll position again.
+ * - `paused` (printing) renders every row for a while. The box loses its height limit then, so its scroll offset
+ *   falls to 0 with no scroll event; when the pause ends the box is put back where the reader was.
  */
-export function useWindowedRows(count: number, rowHeight: number, enabled: boolean): WindowedRows {
+export function useWindowedRows(count: number, rowHeight: number, enabled: boolean, paused = false): WindowedRows {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [viewport, setViewport] = useState(FALLBACK_VIEWPORT);
@@ -43,6 +44,9 @@ export function useWindowedRows(count: number, rowHeight: number, enabled: boole
   const measuredRef = useRef<number | null>(null);
   const frame = useRef<number | null>(null);
   const latest = useRef({ top: 0, viewport: 0 });
+  /** The scroll position to put back when a pause ends; null when there is none. */
+  const resume = useRef<number | null>(null);
+  const active = enabled && !paused;
 
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     // Read the box now: React clears `currentTarget` once the handler returns.
@@ -63,11 +67,27 @@ export function useWindowedRows(count: number, rowHeight: number, enabled: boole
     [],
   );
 
-  // While windowing is off the box has no max height, so its scroll offset falls to 0 with no scroll event. Back on,
-  // the window is put where the box now is; otherwise it would show a blank spacer.
+  // Off, the box has no max height, so its scroll offset falls to 0 with no scroll event. Paused (printing), the
+  // reader's position is kept and put back when the pause ends; turned off for good (a short report), it is dropped.
+  // Back on, the window is read from where the box now is, so it never shows a blank spacer.
   useLayoutEffect(() => {
-    if (enabled && ref.current) setTop(ref.current.scrollTop);
-  }, [enabled]);
+    if (!enabled) {
+      resume.current = null;
+      return;
+    }
+    if (paused) {
+      resume.current = latest.current.top;
+      return;
+    }
+    const box = ref.current;
+    if (!box) return;
+    if (resume.current !== null) {
+      box.scrollTop = resume.current;
+      resume.current = null;
+    }
+    latest.current.top = box.scrollTop;
+    setTop(box.scrollTop);
+  }, [enabled, paused]);
 
   const measureRef = useCallback((row: HTMLElement | null) => {
     if (!row || measuredRef.current !== null) return;
@@ -80,7 +100,7 @@ export function useWindowedRows(count: number, rowHeight: number, enabled: boole
   }, []);
 
   const height = measured ?? rowHeight;
-  if (!enabled) return { start: 0, end: count, padTop: 0, padBottom: 0, rowHeight: height, measureRef, scroll: {} };
+  if (!active) return { start: 0, end: count, padTop: 0, padBottom: 0, rowHeight: height, measureRef, scroll: {} };
   const first = Math.min(Math.floor(top / height), Math.max(count - 1, 0));
   const start = Math.max(0, first - OVERSCAN);
   const end = Math.min(count, first + Math.ceil(viewport / height) + OVERSCAN);
@@ -96,14 +116,18 @@ export function useWindowedRows(count: number, rowHeight: number, enabled: boole
 }
 
 /**
- * True while the browser prints (M18, D-176). A windowed table turns windowing off then, so the printout has every
- * row, not just the ones near the viewport. `beforeprint` renders synchronously (`flushSync`): the browser lays the
- * page out for print as soon as the listeners return, before a normally scheduled render would run.
+ * True while the browser prints (M18, D-176). A windowed table pauses windowing then, so the printout has every row,
+ * not just the ones near the viewport. `beforeprint` renders synchronously (`flushSync`): the browser lays the page
+ * out for print as soon as the listeners return, before a normally scheduled render would run. A read-only company's
+ * `main` is left off the printout (D-054, `index.css`), so there it stays false and nothing is rendered for nothing.
  */
 export function usePrinting(): boolean {
   const [printing, setPrinting] = useState(false);
   useEffect(() => {
-    const before = () => flushSync(() => setPrinting(true));
+    const before = () => {
+      if (document.documentElement.hasAttribute('data-readonly')) return;
+      flushSync(() => setPrinting(true));
+    };
     const after = () => setPrinting(false);
     window.addEventListener('beforeprint', before);
     window.addEventListener('afterprint', after);

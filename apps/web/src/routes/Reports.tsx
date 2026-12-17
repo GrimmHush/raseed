@@ -280,7 +280,8 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
   const printing = usePrinting();
   const windowed = rows.length > WINDOW_THRESHOLD && !printing;
   const hasTotalsRow = withTotals && totals !== undefined && totals !== null;
-  const win = useWindowedRows(rows.length, ROW_HEIGHT, windowed);
+  // Paused, not off, while printing: the reader's scroll position comes back afterwards.
+  const win = useWindowedRows(rows.length, ROW_HEIGHT, rows.length > WINDOW_THRESHOLD, printing);
   const shown = windowed ? rows.slice(win.start, win.end) : rows;
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';

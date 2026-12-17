@@ -29,19 +29,27 @@ print showed only the rendered rows. The audit offered two fixes for the row hei
   state, and a pending frame is cancelled on unmount.
 - **Row height: measured once, not observed.** `ROW_HEIGHT` (44) stays the pinned minimum and the first estimate. The
   hook measures the first rendered data row's `getBoundingClientRect().height` once, the first time it is above 0, and
-  uses it for the window and the spacers from then on. A larger root font grows every row alike, and cells stay on one
-  line (`whitespace-nowrap`), so one measurement covers it. Not chosen: a `ResizeObserver` (the plan says once; a zoom
-  change after the first measurement is not followed), and pinning cell heights with `overflow:hidden` (it would clip
-  text under a large font).
-- **Print.** `usePrinting` listens for `beforeprint` and `afterprint`. While printing the table is not windowed: every
-  row, no spacers, no row count, no scroll box height. `beforeprint` updates with `flushSync`, because the browser lays
-  the page out for print as soon as the listeners return. When windowing comes back, the window is re-read from the
-  box's `scrollTop`, which fell to 0 while the box had no height limit.
+  uses it for the window and the spacers from then on. Browser zoom cannot drift it: zoom scales CSS pixels, so a row
+  stays 44 CSS px. What can is a larger default font size or a minimum font size setting, which grows every row alike;
+  cells stay on one line (`whitespace-nowrap`), so one measurement covers it. Not chosen: a `ResizeObserver` (the plan
+  says once; a font setting changed after the first measurement is not followed), and pinning cell heights with
+  `overflow:hidden` (it would clip text under a large font).
+- **Print.** `usePrinting` listens for `beforeprint` and `afterprint`. While printing, windowing is paused
+  (`useWindowedRows`' `paused`): every row, no spacers, no row count, no scroll box height. `beforeprint` updates with
+  `flushSync`, because the browser lays the page out for print as soon as the listeners return. The pause keeps the
+  reader's scroll position; when it ends the box's `scrollTop`, which fell to 0 while the box had no height limit, is
+  put back and the window read from it. A table that stops being windowed for good (a shorter report) drops the
+  position instead.
+  - **Not for a read-only company.** Its `main` is left off the printout (D-054, `index.css` `html[data-readonly]`), so
+    `beforeprint` renders nothing there.
+  - **No `matchMedia('print')` fallback.** It was considered and not added: current browsers fire both
+    `beforeprint` and `afterprint` (Safari since 13).
 
 **Consequences.**
 - Printing a 5,000-row report renders all 5,000 rows first, so the print dialog opens late on a slow phone. The PDF
   download stays the way to share a long report.
-- A zoom or font change after the first measurement is not followed until the report is opened again.
+- A font size setting changed after the first measurement is not followed until the report is opened again.
+- After printing, the reader is back at the row they were reading (M18 review m2).
 - jsdom lays nothing out, so the unit tests stub the row's box; the real drift and print behaviour are not covered by a
   browser spec (`apps/web/src/components/useWindowedRows.test.tsx`, `apps/web/src/routes/Reports.test.tsx`).
 
