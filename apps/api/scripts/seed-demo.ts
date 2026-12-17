@@ -55,10 +55,17 @@ async function loadDeps(): Promise<SeedDemoDeps> {
   return { assertApiDatabase: (apiBase, url) => assertTestDatabase(apiBase, url), seed: seedScreens };
 }
 
+/**
+ * The guard first, then the load: `load` (loadDeps) imports the e2e helpers, which must not run (or load) for a refused
+ * database. Exported with `load` injectable so the order is tested (M18, carry T-seed: seed-guard.test.ts).
+ */
+export async function run(env: NodeJS.ProcessEnv, load: () => Promise<SeedDemoDeps> = loadDeps): Promise<{ database: string; companies: DemoCompany[] }> {
+  assertLocalSeedDatabase(env, SEED_DEMO_KEYS);
+  return seedDemo(env, await load());
+}
+
 async function main(): Promise<void> {
-  // The guard first: loadDeps() imports the e2e helpers, which must not run (or load) for a refused database.
-  assertLocalSeedDatabase(process.env, SEED_DEMO_KEYS);
-  const { database, companies } = await seedDemo(process.env, await loadDeps());
+  const { database, companies } = await run(process.env);
   const who = (role: string, c: { email: string; password: string }) => `  ${role.padEnd(15)} ${c.email} / ${c.password}\n`;
   process.stdout.write(`seed:demo: two demo companies in ${database} (local only):\n`);
   for (const c of companies) {

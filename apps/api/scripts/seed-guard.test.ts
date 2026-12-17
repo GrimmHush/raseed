@@ -1,6 +1,6 @@
 import { assertLocalSeedDatabase, seedDatabaseName } from './seed-guard';
 import { guardedSeedSetup } from '../test/seed/global-setup';
-import { seedDemo, type SeedDemoDeps } from './seed-demo';
+import { run as runSeedDemo, seedDemo, type SeedDemoDeps } from './seed-demo';
 import { seedLarge, type SeedLargeDeps } from './seed-large';
 
 // M16 Task 18 (audit-18 B8): seed:demo and seed:large write only to a local raseed_test or raseed_dev database.
@@ -112,6 +112,22 @@ describe('the seeds run the guard before any connection', () => {
     await expect(seedDemo({ ...env }, deps)).rejects.toThrow(/refusing to seed/);
     expect(deps.assertApiDatabase).not.toHaveBeenCalled();
     expect(deps.seed).not.toHaveBeenCalled();
+  });
+
+  it.each(oneBad(DEMO_URLS))('M18 (carry T-seed): seed:demo\'s entry point refuses %s before it loads the e2e helpers', async (_label, env) => {
+    const load = jest.fn();
+    await expect(runSeedDemo({ ...env }, load)).rejects.toThrow(/refusing to seed/);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('control: on a local database the entry point loads the helpers once and seeds', async () => {
+    const env: NodeJS.ProcessEnv = { DATABASE_URL: url('localhost:5433', 'raseed_dev'), ADMIN_DATABASE_URL: url('127.0.0.1:5433', 'raseed_dev') };
+    const company = { companyName: 'c', founder: { email: 'e', password: 'p' } };
+    const deps = { assertApiDatabase: jest.fn().mockResolvedValue(undefined), seed: jest.fn().mockResolvedValue(company) };
+    const load = jest.fn().mockResolvedValue(deps);
+    await expect(runSeedDemo(env, load)).resolves.toMatchObject({ database: 'raseed_dev' });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(deps.seed).toHaveBeenCalledTimes(2);
   });
 
   it('seed:demo checks the API is on the same database, then seeds both languages', async () => {
