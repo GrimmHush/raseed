@@ -68,6 +68,6 @@ describe('pilot transfers (Ruling M7-e)', () => {
     expect(t.has('STEEL') && t.has('Y10')).toBe(true);
     expect(match.score).toBeGreaterThan(0);
     expect(match.score).toBeLessThanOrEqual(1);
-    expect(bestMatch('PLANTS', directory)).toBeNull();
+    expect(bestMatch('FLOWERS', directory)).toBeNull();
   });
 });

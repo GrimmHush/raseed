@@ -21,7 +21,8 @@ incident note is `docs/incidents/2026-12-17-public-repository.md`.
 
 **Decision.**
 - **Private.** The owner made the repository private on 2026-12-17 (`gh repo edit --visibility private`). That does not
-  undo a clone or a fork made before; the traffic GitHub still holds (14 days) shows none by anyone outside the project.
+  undo a clone or a fork made before. The traffic GitHub still holds (14 days) shows no fork, and views and clones
+  judged to be the owner's and CI's; 2026-11-19 to 2026-12-01 cannot be checked.
 - **Not in git.** `docs/source/` is no longer tracked; `.gitignore` names the whole folder. The originals are kept
   locally, git-ignored, in `out/pilot-original/` (the home D-135 gave them; a workstation may also still hold them in
   `docs/source/`). Client-confirmed mapping files live beside them in `out/pilot-original/mappings/`. `pilot:migrate`
