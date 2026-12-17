@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -432,6 +432,75 @@ describe('Reports', () => {
       const table = await screen.findByRole('table', { name: /Stock on hand/ });
       expect(table.querySelectorAll('tbody tr[data-row-kind="ITEM"]')).toHaveLength(200);
       expect(screen.queryByTestId('window-pad-bottom')).not.toBeInTheDocument();
+      // Every row is in the DOM, so no row count or indexes are announced (M18, D-176).
+      expect(table).not.toHaveAttribute('aria-rowcount');
+      expect(table.querySelector('[aria-rowindex]')).toBeNull();
+    });
+
+    // M18 (audit-carry W1, D-176): the count and indexes a screen reader announces, the measured row height, print.
+    it('a windowed table announces its full row count, and the header and totals rows their indexes', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ rows: manyRows(5000), totals: { value: '50000' } })) });
+      const table = await screen.findByRole('table', { name: /Stock on hand/ });
+      // Header + 5,000 data rows + totals.
+      expect(table).toHaveAttribute('aria-rowcount', '5002');
+      expect(table.querySelector('thead tr')).toHaveAttribute('aria-rowindex', '1');
+      expect(table.querySelector('tbody tr[data-row-kind="ITEM"]')).toHaveAttribute('aria-rowindex', '2');
+      expect(screen.getByTestId('totals-row')).toHaveAttribute('aria-rowindex', '5002');
+    });
+
+    it('a windowed table without a totals row counts the header and data rows only', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ rows: manyRows(300), totals: null })) });
+      const table = await screen.findByRole('table', { name: /Stock on hand/ });
+      expect(screen.queryByTestId('totals-row')).not.toBeInTheDocument();
+      expect(table).toHaveAttribute('aria-rowcount', '301');
+    });
+
+    it('the window follows the measured row height, not the 44 px estimate', async () => {
+      // A larger root font: every row lays out at 66 px. jsdom lays nothing out, so the row's box is stubbed.
+      const rect = vi.spyOn(HTMLTableRowElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 66 } as DOMRect);
+      try {
+        open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ rows: manyRows(5000), totals: { value: '50000' } })) });
+        const table = await screen.findByRole('table', { name: /Stock on hand/ });
+        await waitFor(() => expect(screen.getByTestId('window-pad-bottom')).toHaveStyle({ height: `${(5000 - 18) * 66}px` }));
+
+        const box = table.closest('[role="region"]') as HTMLElement;
+        box.scrollTop = 3000 * 66;
+        fireEvent.scroll(box);
+        // At 44 px the same offset would be row 4,500.
+        expect(await screen.findByText('C-03000')).toBeInTheDocument();
+        expect(screen.queryByText('C-04500')).not.toBeInTheDocument();
+        expect(screen.getByTestId('window-pad-top')).toHaveStyle({ height: `${(3000 - 10) * 66}px` });
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
+    it('printing renders every row, and windowing comes back after', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ rows: manyRows(300), totals: { value: '3000' } })) });
+      const table = await screen.findByRole('table', { name: /Stock on hand/ });
+      const dataRows = () => table.querySelectorAll('tbody tr[data-row-kind="ITEM"]');
+      expect(dataRows().length).toBeLessThan(100);
+
+      // beforeprint renders synchronously: the rows are there as soon as the listener returns, read inside act()
+      // before act's own flush (a plain setState would still be queued at that point).
+      let duringDispatch = 0;
+      act(() => {
+        window.dispatchEvent(new Event('beforeprint'));
+        duringDispatch = dataRows().length;
+      });
+      expect(duringDispatch).toBe(300);
+      expect(dataRows()).toHaveLength(300);
+      expect(screen.getByText('C-00299')).toBeInTheDocument();
+      expect(screen.queryByTestId('window-pad-bottom')).not.toBeInTheDocument();
+      expect(table).not.toHaveAttribute('aria-rowcount');
+      expect((table.closest('[role="region"]') as HTMLElement).style.maxHeight).toBe('');
+
+      act(() => {
+        window.dispatchEvent(new Event('afterprint'));
+      });
+      expect(dataRows().length).toBeLessThan(100);
+      expect(screen.getByTestId('window-pad-bottom')).toBeInTheDocument();
+      expect(table).toHaveAttribute('aria-rowcount', '302');
     });
   });
 });

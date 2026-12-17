@@ -26,7 +26,7 @@ import { ensureLocale } from '../i18n';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
-import { WINDOW_THRESHOLD, useWindowedRows } from '../components/useWindowedRows';
+import { WINDOW_THRESHOLD, usePrinting, useWindowedRows } from '../components/useWindowedRows';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -38,7 +38,8 @@ import { SelectField } from '../components/ui/SelectField';
 import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 
-/** A windowed table's fixed row height in px: every rendered row is pinned to it (M17-o). */
+/** A windowed table's row height in px: every rendered row is pinned to at least this (M17-o). The hook measures
+ *  the first rendered row once and uses that instead when it differs, e.g. under a larger root font (M18, D-176). */
 const ROW_HEIGHT = 44;
 
 /** The default window of a period report: the last 30 company days, today included. */
@@ -275,17 +276,21 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
   const totalLabel = useMemo(() => (hasLocale ? i18n.getFixedT(locale, 'reports')('total') : ''), [i18n, locale, hasLocale]);
   // The label goes in the first text column the totals leave empty, as in the PDF and the workbook.
   const labelAt = totals ? columns.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined) : -1;
-  const windowed = rows.length > WINDOW_THRESHOLD;
+  // Printing turns windowing off, so the printout has every row (M18, D-176).
+  const printing = usePrinting();
+  const windowed = rows.length > WINDOW_THRESHOLD && !printing;
+  const hasTotalsRow = withTotals && totals !== undefined && totals !== null;
   const win = useWindowedRows(rows.length, ROW_HEIGHT, windowed);
   const shown = windowed ? rows.slice(win.start, win.end) : rows;
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
     <TableWrap label={label} {...win.scroll}>
-      <table className={TABLE}>
+      {/* Windowed, the table says how many rows it has (header, data, totals) and each row its index (M18, D-176). */}
+      <table className={TABLE} aria-rowcount={windowed ? rows.length + 1 + (hasTotalsRow ? 1 : 0) : undefined}>
         <caption className="sr-only">{label}</caption>
         <thead className={windowed ? 'sticky top-0 z-10 bg-surface' : 'bg-surface'}>
-          <tr>{columns.map((c) => <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{c.label}</th>)}</tr>
+          <tr aria-rowindex={windowed ? 1 : undefined}>{columns.map((c) => <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{c.label}</th>)}</tr>
         </thead>
         <tbody>
           {windowed && win.padTop > 0 && <tr aria-hidden="true" data-testid="window-pad-top" style={{ height: win.padTop }}><td colSpan={columns.length} className="p-0" /></tr>}
@@ -296,6 +301,7 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
             return (
               <tr
                 key={index}
+                ref={windowed && offset === 0 ? win.measureRef : undefined}
                 data-row-kind={row.rowKind ?? undefined}
                 aria-rowindex={windowed ? index + 2 : undefined}
                 style={windowed ? { height: ROW_HEIGHT } : undefined}
@@ -322,8 +328,8 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
           {rows.length === 0 && (
             <tr><td colSpan={columns.length} className={`${TD} py-4 text-center text-ink-muted`}>{t('empty')}</td></tr>
           )}
-          {withTotals && totals && (
-            <tr data-testid="totals-row" className="font-bold [&>td]:border-t-2 [&>td]:border-t-slate-400">
+          {hasTotalsRow && (
+            <tr data-testid="totals-row" aria-rowindex={windowed ? rows.length + 2 : undefined} className="font-bold [&>td]:border-t-2 [&>td]:border-t-slate-400">
               {columns.map((c, i) => (
                 <td key={c.key} className={`${TD} ${align(c)}`}>
                   {i === labelAt ? totalLabel : <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{valueText(c.kind, totals[c.key], locale)}</bdi>}

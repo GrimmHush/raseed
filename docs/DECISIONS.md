@@ -11,6 +11,40 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-176 — Windowed report tables: row count, scroll coalescing, a measured row height, and print (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (the M18 plan's Task 14, optional; `audit-carry.md` W1). Web only: `useWindowedRows.ts`
+(`useWindowedRows`, `usePrinting`) and `Reports.tsx` `ReportTable`.
+
+**Context.** M17-o windows a report over 200 rows (D-158's Reports line). W1 found four gaps: the table did not say how
+many rows it has, every scroll event re-rendered, the arithmetic assumed every row is exactly 44 px, and a browser
+print showed only the rendered rows. The audit offered two fixes for the row height and two for print.
+
+**Decision.**
+- **Row count.** While windowed, the `<table>` carries `aria-rowcount` = header + data rows + the totals row when it
+  renders, and the header row, each data row and the totals row carry `aria-rowindex` (1, 2…, last). Unwindowed,
+  neither is set: every row is in the DOM.
+- **Scroll.** `onScroll` keeps the last position and schedules at most one `requestAnimationFrame`; the frame sets the
+  state, and a pending frame is cancelled on unmount.
+- **Row height: measured once, not observed.** `ROW_HEIGHT` (44) stays the pinned minimum and the first estimate. The
+  hook measures the first rendered data row's `getBoundingClientRect().height` once, the first time it is above 0, and
+  uses it for the window and the spacers from then on. A larger root font grows every row alike, and cells stay on one
+  line (`whitespace-nowrap`), so one measurement covers it. Not chosen: a `ResizeObserver` (the plan says once; a zoom
+  change after the first measurement is not followed), and pinning cell heights with `overflow:hidden` (it would clip
+  text under a large font).
+- **Print.** `usePrinting` listens for `beforeprint` and `afterprint`. While printing the table is not windowed: every
+  row, no spacers, no row count, no scroll box height. `beforeprint` updates with `flushSync`, because the browser lays
+  the page out for print as soon as the listeners return. When windowing comes back, the window is re-read from the
+  box's `scrollTop`, which fell to 0 while the box had no height limit.
+
+**Consequences.**
+- Printing a 5,000-row report renders all 5,000 rows first, so the print dialog opens late on a slow phone. The PDF
+  download stays the way to share a long report.
+- A zoom or font change after the first measurement is not followed until the report is opened again.
+- jsdom lays nothing out, so the unit tests stub the row's box; the real drift and print behaviour are not covered by a
+  browser spec (`apps/web/src/components/useWindowedRows.test.tsx`, `apps/web/src/routes/Reports.test.tsx`).
+
 ## D-175 — Where M18 meets checklists 19 and 20 differently from their wording, on purpose (M18)
 
 **Date:** 2026-12-17
