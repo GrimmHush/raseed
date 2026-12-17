@@ -94,7 +94,7 @@ const DIRECTORY_ROWS: Cell[][] = [
   ['TMB-5', 'Timber', 'Flush door 900', 'PCS', D, D, D, D, D],
   ['HW-1', 'Hardware', 'Steel bar Y12', 'PCS', '12m', D, D, D, D],
   ['HW-2', 'Hardware', 'Steel bar Y10', 'PCS', '12m', D, D, D, D],
-  ['HW-3', 'Hardware', 'Tie wire', 'ROLL', D, D, D, D, D],
+  ['HW-3', 'Hardware', 'Tie wire 1.6mm', 'ROLL', D, D, D, D, D],
   ['HW-4', 'Hardware', 'Cement 50kg', 'BAG', D, D, D, D, D],
   ['HW-5', 'Hardware', null, null, D, D, D, D, D],
   ['HW-6', 'Hardware', 'Nails 4 inch', 'KG', D, D, D, D, D],
@@ -303,7 +303,7 @@ const BLOCKS: Block[] = [
     rows: [
       [1, utc(2026, 5, 4), 'FLOOR TILE GREY', 20, 'BOX', 'A 12'],
       [2, '27/3/26', 'STEEL  y12', 50, 'PCS', 4],
-      [3, null, 'CEMENT', 10, 'BAGS', 5],
+      [3, null, 'SAND', 10, 'BAGS', 5],
       // A numbered row with nothing in it: not a transfer.
       [4],
     ],
@@ -316,7 +316,7 @@ const BLOCKS: Block[] = [
     rows: [
       [1, '2/4/26', 'PVC PIPE 32', 15, 6],
       [2, 'N/A', 'GARDEN FLOWERS', 3, 6],
-      [3, utc(2026, 4, 9), 'ADHESIVE', 8, 'B 2'],
+      [3, utc(2026, 4, 9), 'TILE GLUE', 8, 'B 2'],
     ],
   },
   // UNITE and BAGE; two blank columns after it, one holding a stray cell (ignored).
