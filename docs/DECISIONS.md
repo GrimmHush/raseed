@@ -376,6 +376,8 @@ history, so a weekly snapshot is needed.
   a company's movements through `("companyId", ...)` indexes that do not lead with `createdAt` (review M5).
 - Weeks before a company's first run are not backfilled beyond the previous week (to be said in
   `docs/analytics-events.md`, Task 8).
+- **A new cancel reason code needs a migration**: `company_activity_weeks_cancel_reason_check` lists the codes and the
+  column is `VARCHAR(20)`. The catalog test in `metrics-rollup.e2e-spec.ts` fails until the migration is written.
 
 ---
 

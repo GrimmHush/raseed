@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import request from 'supertest';
-import { ACTIVATION, jobRunResultSchema, type RoleValue } from '@raseed/shared';
+import { ACTIVATION, CANCEL_REASONS, jobRunResultSchema, type RoleValue } from '@raseed/shared';
 import { resetEnvCache } from '../src/config/env';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
@@ -164,6 +164,23 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
     const sorted = (rows: { name: string; type: string }[]) => rows.map((r) => [r.name, r.type]).sort(([a], [b]) => (a! < b! ? -1 : 1));
     expect(sorted(await columns('company_activity_weeks'))).toEqual(WEEK_COLUMNS);
     expect(sorted(await columns('company_milestones'))).toEqual(MILESTONE_COLUMNS);
+  });
+
+  it('catalog: the cancelReason CHECK lists exactly CANCEL_REASONS, and the longest code fits the column (D-170)', async () => {
+    // A code added to CANCEL_REASONS without a migration would make the nightly upsert violate the CHECK, and that
+    // company's run would throw every night. So a new code needs a migration, and this test fails until it is written.
+    const [check] = await ctx.owner.$queryRaw<{ def: string }[]>`
+      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conname = 'company_activity_weeks_cancel_reason_check' AND conrelid = 'public.company_activity_weeks'::regclass`;
+    expect(check).toBeDefined();
+    // e.g. CHECK ((("cancelReason")::text = ANY ((ARRAY['TOO_EXPENSIVE'::character varying, ...])::text[])))
+    const codes = [...check!.def.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
+    expect([...codes].sort()).toEqual([...CANCEL_REASONS].sort());
+    const [column] = await ctx.owner.$queryRaw<{ max: number | null }[]>`
+      SELECT character_maximum_length AS max FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'company_activity_weeks' AND column_name = 'cancelReason'`;
+    expect(column?.max).toEqual(expect.any(Number));
+    expect(Math.max(...CANCEL_REASONS.map((r) => r.length))).toBeLessThanOrEqual(column!.max!);
   });
 
   it('via-queue (Review Focus 2): a /sync/commands entry counts, an online POST with a clientCommandId does not', async () => {
