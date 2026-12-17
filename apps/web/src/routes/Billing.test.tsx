@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { exportAllowed, type SubscriptionStatusValue } from '@raseed/shared';
+import { CANCEL_REASONS, exportAllowed, type SubscriptionStatusValue } from '@raseed/shared';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -392,6 +392,34 @@ describe('Billing', () => {
       expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30; full access until then');
       expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Undo cancellation' })).toBeEnabled();
+    });
+
+    it('M18 (O7, D-168): the chosen reason and the trimmed note go with the cancel; the note keeps its no-personal-details hint and 300 cap', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
+      const u = userEvent.setup();
+      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+      const reasons = within(screen.getByRole('group', { name: 'Why are you cancelling? (optional)' })).getAllByRole('radio');
+      expect(reasons.map((r) => (r as HTMLInputElement).value)).toEqual([...CANCEL_REASONS]);
+      await u.click(screen.getByRole('radio', { name: 'Moving to another tool' }));
+      const note = screen.getByLabelText('Anything else you want to tell us? (optional)');
+      expect(note).toHaveAttribute('maxLength', '300');
+      expect(note).toHaveAccessibleDescription(/Please do not include personal details/);
+      await u.type(note, '  Our head office chose one tool.  ');
+      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+      await u.click(button);
+      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true, reason: 'SWITCHED_TOOL', note: 'Our head office chose one tool.' });
+    });
+
+    it('M18: a blank note is not sent (the API refuses an empty one)', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
+      const u = userEvent.setup();
+      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+      await u.type(screen.getByLabelText('Anything else you want to tell us? (optional)'), '   ');
+      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+      await u.click(button);
+      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
     });
 
     it('scheduled: Undo posts /billing/cancel/undo and the cancel card returns', async () => {

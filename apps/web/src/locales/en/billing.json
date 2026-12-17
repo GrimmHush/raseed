@@ -172,7 +172,18 @@
     "confirmLabel": "Type “{{name}}” to confirm",
     "button": "Cancel subscription",
     "scheduled": "Cancels on {{date}}; full access until then",
-    "undo": "Undo cancellation"
+    "undo": "Undo cancellation",
+    "reasonLegend": "Why are you cancelling? (optional)",
+    "reasons": {
+      "TOO_EXPENSIVE": "Too expensive",
+      "MISSING_FEATURE": "A feature we need is missing",
+      "TOO_HARD": "Too hard to use",
+      "PROJECT_FINISHED": "Our project has finished",
+      "SWITCHED_TOOL": "Moving to another tool",
+      "OTHER": "Other"
+    },
+    "noteLabel": "Anything else you want to tell us? (optional)",
+    "noteHint": "Up to {{max}} characters. Please do not include personal details, such as names or phone numbers: this note is kept with the cancellation record."
   },
   "unavailable": {
     "CANCEL_SCHEDULED": "Your subscription is set to cancel. Undo the cancellation first, then try again.",

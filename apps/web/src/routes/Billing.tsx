@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import {
   BillingInterval,
+  CANCEL_NOTE_MAX,
+  CANCEL_REASONS,
   DEFAULT_TIMEZONE,
   ERROR_CODES,
   EXTRA_PROJECTS_MAX,
@@ -19,6 +21,7 @@ import {
   type BillingIntervalValue,
   type BillingPlan,
   type BillingSummary,
+  type CancelReason,
   type Invoice,
   type LocaleValue,
   type PayMethod,
@@ -124,6 +127,9 @@ export function Billing() {
   const [qty, setQty] = useState<Record<string, string>>({});
   const [qtyError, setQtyError] = useState<string | null>(null);
   const [typedName, setTypedName] = useState('');
+  // M18 (O7, D-168): why the company cancels, both optional; the note is trimmed and sent only when not blank.
+  const [cancelReason, setCancelReason] = useState<CancelReason | null>(null);
+  const [cancelNote, setCancelNote] = useState('');
   const [projQty, setProjQty] = useState('1');
   const [projQtyError, setProjQtyError] = useState(false);
   const [projSet, setProjSet] = useState<string | null>(null);
@@ -306,8 +312,11 @@ export function Billing() {
 
   const cancelSubscription = () =>
     act(async () => {
-      setSummary(await api.billingCancel());
+      const note = cancelNote.trim();
+      setSummary(await api.billingCancel({ ...(cancelReason ? { reason: cancelReason } : {}), ...(note ? { note } : {}) }));
       setTypedName('');
+      setCancelReason(null);
+      setCancelNote('');
       await refetchSubscription();
       await reloadLegalStatus();
     });
@@ -669,6 +678,29 @@ export function Billing() {
               ? isolateValues(t, 'billing:cancel.warning', { date: <bdi className="tabular-nums">{day(sub.periodEndsAt)}</bdi> })
               : t('billing:cancel.warningNow')}
           </p>
+          <fieldset className="space-y-1">
+            <legend className="mb-1 text-sm font-semibold text-ink">{t('billing:cancel.reasonLegend')}</legend>
+            {CANCEL_REASONS.map((r) => (
+              <label key={r} className="flex min-h-11 items-center gap-2 text-sm text-ink">
+                <input type="radio" name="cancel-reason" value={r} checked={cancelReason === r} onChange={() => setCancelReason(r)} />
+                {t(`billing:cancel.reasons.${r}`)}
+              </label>
+            ))}
+          </fieldset>
+          <div className="space-y-1.5">
+            <label htmlFor="cancel-note" className="block text-sm font-semibold text-ink-muted">{t('billing:cancel.noteLabel')}</label>
+            <textarea
+              id="cancel-note"
+              dir="auto"
+              rows={3}
+              maxLength={CANCEL_NOTE_MAX}
+              value={cancelNote}
+              onChange={(e) => setCancelNote(e.target.value)}
+              aria-describedby="cancel-note-hint"
+              className={`w-full rounded-control border ${CONTROL_BORDER} bg-white p-2 text-sm`}
+            />
+            <p id="cancel-note-hint" className="text-xs text-ink-subtle">{t('billing:cancel.noteHint', { max: CANCEL_NOTE_MAX })}</p>
+          </div>
           <Field id="cancel-confirm" label={t('billing:cancel.confirmLabel', { name: session.company.name })}>
             <Input value={typedName} onChange={(e) => setTypedName(e.target.value)} autoComplete="off" />
           </Field>
