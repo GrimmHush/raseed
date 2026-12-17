@@ -7,6 +7,48 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-171 — Opt-in deadlock retry on the interceptor-held lock routes: `@RetryOnDeadlock()` (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (controller ruling M18-d; audit-carry R1 and C11). Built in M18 Task 6. **Amends D-157** (its
+"Not retried, by ruling" list).
+
+**Context.** D-157 left every route whose company lock is taken inside the transaction `TenantTransactionInterceptor`
+holds answering 500 on a deadlock: a retry there re-runs the handler, which is unsafe only for a handler with an effect
+outside its transaction. In Nest 10.4, `CallHandler.handle()` is a `defer` that runs the pipes and the handler again on
+each subscription, bound to the async context it is called in, so a `next.handle()` inside the retried transaction
+function re-runs them inside the new attempt's `tenantStorage` context.
+
+**Decision.**
+- `@RetryOnDeadlock()` (`RETRY_ON_DEADLOCK_KEY`, `apps/api/src/tenancy/transaction-timeout.decorator.ts`), opt-in per
+  route on the handler, never on a class and never global. `TenantTransactionInterceptor` then passes
+  `{ retryOnDeadlock: 1 }` (with the route's timeout, if any) to `runInTenant`: each attempt is a fresh transaction that
+  runs `verifyCommitting` and the whole handler; `continuedUse.record` still runs once, in the `finally`. The retry sits
+  inside `AfterCommitInterceptor`, so only the committed attempt's value reaches it: an `AfterCommitEffect` (D-168) or a
+  `DeferredFile` runs once, and never for a rolled-back attempt. Meaningless on a `@ManualTenantTransaction()` route.
+- **Opted in**, each handler read in full (including the five the audit had checked by grep only: project create, edit and
+  archive, company update, custom-field create); none sends mail, calls a provider or HTTP, writes on another connection
+  or keeps process state before it returns:
+  - billing (`BillingService.locked()`): `POST /billing/checkout`, `/upgrade`, `/extra-seats`, `/extra-projects`,
+    `PUT /billing/extra-projects`, `POST /billing/plan`, `/cancel` (its email is the committed attempt's
+    `AfterCommitEffect`), `/cancel/undo` (re-reads `payment_refunds` per attempt), `/export-request`;
+  - `POST /projects` (`assertCanAddProject`), `PATCH /projects/:id` (`assertExtraSeatsFit` when `extraSeats` is sent),
+    `POST /projects/:id/archive` (the company lock, then the project row);
+  - `POST /users` (`assertCanAddSeat`; the temporary password is made per attempt and only the committed one is stored
+    and answered), `POST /users/:id/deactivate` and `/reactivate` (`UsersService.apply`);
+  - `PATCH /company` (its lock when the currency is sent), `POST /custom-fields`.
+- **Guard:** `RETRY_REVIEWED` in `apps/api/test/deadlock-retry.e2e-spec.ts` lists those 17; a meta-test compares it with
+  every route carrying the flag (`route-inventory.ts` `flag`), so a route that opts in without review fails CI.
+- **Proof:** a unit test (`tenant-transaction.interceptor.test.ts`, no database) runs both real interceptors over the real
+  `runInTenant` loop: a deadlock on attempt 1 re-runs the check, the pipe and the handler in a new context, and the
+  effect runs once; unflagged, a 500 and no effect. The e2e forces a real Postgres deadlock: first through a probe route
+  (two runs, two transaction ids, one committed row; unflagged, a 500 and none), then once per lock path, each asserting
+  the single retry warning and every effect once (one row, one audit, one email for cancel).
+
+**Consequences.** A deadlock on these routes now costs one re-run instead of a 500; a second deadlock still answers 500.
+A new interceptor-held lock route answers 500 on a deadlock until it is reviewed and listed. The handover §4 bullet says
+so.
+
 ## D-170 — Product metrics from our own database: two count-only rollup tables, one activation definition (M18)
 
 **Date:** 2026-12-17
@@ -819,7 +861,8 @@ that breaks old files bumps `IMPORT_TEMPLATE_VERSION`.
 
 **Date:** 2026-12-16
 **Status:** Decided (ruling M17-n; Task 12 controller ruling). Built in `257790c`. **Amends D-132** (its bullet "A
-deadlock (`40P01`) is retried once only on the payment webhook") **and D-052** (the webhook's own retry).
+deadlock (`40P01`) is retried once only on the payment webhook") **and D-052** (the webhook's own retry). **Amended by
+D-171 (M18):** the interceptor-held routes below now retry through `@RetryOnDeadlock()`.
 
 **Context.** Audit 11f: outside the webhook, a deadlock answered 500. A generic retry is safe only where the
 transaction's body has no effect outside it before it commits.
@@ -833,13 +876,14 @@ transaction's body has no effect outside it before it commits.
 - **Opted in** (each checked: mail, provider calls and the platform trail happen after `runInTenant` returns): the
   payment webhook (its hand-made retry removed), `POST /billing/invoices/:id/pay`,
   `POST /platform/companies/:id/payments`, `POST /platform/companies/:id/setup-fee` and `PATCH /users/:id`.
-- **Not retried, by ruling:** every route whose company lock is taken inside the transaction the
-  `TenantTransactionInterceptor` holds, for example: project create and archive; the project extra-seats edit
-  (`PATCH /projects/:id` with `extraSeats`, `ProjectsService.update`, through `assertExtraSeatsFit`); user create and reactivation (the
-  seat checks in `EntitlementsService`); company update; custom-field create; terms acceptance; and every
-  `BillingService.locked()` caller (checkout, upgrade, plan change, extra seats, extra projects bought or set, cancel,
-  undo, the export request). A retry there re-runs the handler, which is unsafe
-  without idempotency work. They still answer 500 on a deadlock; carried to M18.
+- **Not retried, by ruling (until D-171):** every route whose company lock is taken inside the transaction the
+  `TenantTransactionInterceptor` holds: project create and archive; the project extra-seats edit
+  (`PATCH /projects/:id` with `extraSeats`, `ProjectsService.update`, through `assertExtraSeatsFit`); user create,
+  deactivation and reactivation (`UsersService.apply` and the seat checks in `EntitlementsService`); company update;
+  custom-field create; and every `BillingService.locked()` caller (checkout, upgrade, plan change, extra seats, extra
+  projects bought or set, cancel, undo, the export request). A retry there re-runs the handler. They answered 500 on a
+  deadlock; M18 (D-171) opts each in with `@RetryOnDeadlock()` after reading it for outside effects. (The "terms
+  acceptance" route this list once named was removed in M17c, D-161.)
 - **Proof:** `apps/api/test/deadlock-retry.e2e-spec.ts` forces a real deadlock per opted-in route and shows each
   answer, with each opt-in removed, turn into a 500.
 

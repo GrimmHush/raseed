@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { ProjectsService } from './projects.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
@@ -20,6 +21,7 @@ export class ProjectsController {
 
   @Post()
   @Roles(Role.MANAGEMENT)
+  @RetryOnDeadlock()
   create(@Body(new ZodValidationPipe(createProjectSchema)) body: CreateProjectInput) {
     return this.projects.create(body);
   }
@@ -40,6 +42,7 @@ export class ProjectsController {
   /** MANAGEMENT may change anything; STORES_MANAGER only the two settings (the service enforces the split). */
   @Patch(':id')
   @Roles(Role.MANAGEMENT, Role.STORES_MANAGER)
+  @RetryOnDeadlock()
   update(
     @Param('id', idParam) id: string,
     @Body(new ZodValidationPipe(updateProjectSchema)) body: UpdateProjectInput,
@@ -56,6 +59,7 @@ export class ProjectsController {
   @Roles(Role.MANAGEMENT)
   @AllowWhenReadOnly()
   @HttpCode(201)
+  @RetryOnDeadlock()
   archive(@Param('id', idParam) id: string) {
     return this.projects.archive(id);
   }

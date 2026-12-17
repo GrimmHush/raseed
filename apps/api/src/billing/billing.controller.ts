@@ -33,7 +33,7 @@ import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-thr
 import { AfterCommitEffect, type DeferredFile } from '../reports/pdf/after-commit';
 import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
-import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
+import { ManualTenantTransaction, RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { BillingService } from './billing.service';
 import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
@@ -51,6 +51,10 @@ const emptyBody = new ZodValidationPipe(z.object({}).strict());
  * the service refuses a raise there with the same `SUBSCRIPTION_READ_ONLY`. Upgrade, extra seats, the
  * extra-project purchase and the plan change are `write`: they mean something only while the company is writable.
  * The invoice PDF (D-131, P-b) is a file route that is NOT `@SubscriptionExport()`: a lapsed company downloads its invoices.
+ *
+ * M18 (D-171): every route here that takes the company lock (`BillingService.locked()`) in the request's transaction is
+ * `@RetryOnDeadlock()`. Each was read for effects outside the transaction: none has one (cancel's email is an
+ * `AfterCommitEffect`, run once after the commit).
  */
 @Controller('billing')
 @Roles(Role.MANAGEMENT)
@@ -110,6 +114,7 @@ export class BillingController {
 
   @Post('checkout')
   @AllowWhenReadOnly()
+  @RetryOnDeadlock()
   checkout(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput) {
     return this.billing.checkout(body);
   }
@@ -153,17 +158,20 @@ export class BillingController {
   }
 
   @Post('upgrade')
+  @RetryOnDeadlock()
   upgrade(@Body(new ZodValidationPipe(upgradeSchema)) body: UpgradeInput) {
     return this.billing.upgrade(body);
   }
 
   @Post('extra-seats')
+  @RetryOnDeadlock()
   extraSeats(@Body(new ZodValidationPipe(extraSeatsPurchaseSchema)) body: ExtraSeatsPurchaseInput) {
     return this.billing.purchaseExtraSeats(body);
   }
 
   /** M8 R4: an EXTRA_PROJECT invoice (ACTIVE only). */
   @Post('extra-projects')
+  @RetryOnDeadlock()
   extraProjects(@Body(new ZodValidationPipe(extraProjectsPurchaseSchema)) body: ExtraProjectsPurchaseInput) {
     return this.billing.purchaseExtraProjects(body);
   }
@@ -174,12 +182,14 @@ export class BillingController {
    */
   @Put('extra-projects')
   @AllowWhenReadOnly()
+  @RetryOnDeadlock()
   setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
     return this.billing.setExtraProjects(body);
   }
 
   @Post('plan')
   @HttpCode(200)
+  @RetryOnDeadlock()
   changePlan(@Body(new ZodValidationPipe(planChangeSchema)) body: PlanChangeInput) {
     return this.billing.changePlan(body);
   }
@@ -192,6 +202,7 @@ export class BillingController {
   @Post('cancel')
   @HttpCode(200)
   @AllowWhenReadOnly()
+  @RetryOnDeadlock()
   async cancel(@Body(new ZodValidationPipe(cancelSchema)) body: CancelInput) {
     const { summary, notify } = await this.billing.cancel({ reason: body.reason, note: body.note });
     return new AfterCommitEffect(summary, notify);
@@ -204,6 +215,7 @@ export class BillingController {
    */
   @Post('cancel/undo')
   @HttpCode(200)
+  @RetryOnDeadlock()
   undoCancel(@Body(emptyBody) _body: unknown) {
     return this.billing.undoCancel();
   }
@@ -211,6 +223,7 @@ export class BillingController {
   @Post('export-request')
   @HttpCode(200)
   @AllowWhenReadOnly()
+  @RetryOnDeadlock()
   exportRequest(@Body(emptyBody) _body: unknown) {
     return this.billing.requestExport();
   }

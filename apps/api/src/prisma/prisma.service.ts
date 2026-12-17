@@ -308,8 +308,9 @@ export class PrismaService implements OnModuleInit {
    * (`isDeadlock`: 40P01 / P2034) is rolled back and `fn` runs again from the start, in a new transaction. Any other
    * error is thrown at once. Pass it only where `fn` has NO effect outside its transaction (no email, no provider or
    * other HTTP call, no write on another connection, no outer state a second run would double): everything such a
-   * caller does outside is done after this returns, so it happens once, for the run that committed. The routes held
-   * by TenantTransactionInterceptor do not use it: retrying there would re-run the handler.
+   * caller does outside is done after this returns, so it happens once, for the run that committed. A route held by
+   * TenantTransactionInterceptor opts in with `@RetryOnDeadlock()` (M18, D-171): there `fn` is the session check and the
+   * whole handler, so the same rule binds the handler, and what it does after the commit goes through `AfterCommitEffect`.
    */
   async runInTenant<T>(
     partial: Omit<TenantContext, 'db'>,

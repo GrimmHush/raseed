@@ -335,8 +335,11 @@ and "What is deferred" sections.
   D-125, FR-M6).
 - **A deadlock retry only where nothing leaves the transaction before the commit** (M17-n, D-157). Pass
   `runInTenant(..., { retryOnDeadlock: 1 })` only when the body sends no mail, calls no provider and writes on no other
-  connection before `runInTenant` returns; the whole body runs again. Routes whose company lock is taken inside the
-  `TenantTransactionInterceptor`'s transaction are not retried (a retry would re-run the handler).
+  connection before `runInTenant` returns; the whole body runs again. A route whose company lock is taken inside the
+  `TenantTransactionInterceptor`'s transaction opts in with `@RetryOnDeadlock()` (M18, D-171): the retry re-runs the
+  session check and the whole handler, so add it only after reading the handler for outside effects (an email goes
+  through `AfterCommitEffect`), and add the route to `RETRY_REVIEWED` in `test/deadlock-retry.e2e-spec.ts`, whose
+  meta-test fails otherwise. Never on the class, never global.
 - **A scheduled cancel is `subscriptions."cancelsAt"`, read in `resolveSubscription`** (`packages/shared/src/subscription.ts`,
   M17-d, D-148): at or after it the company resolves CANCELLED with no grace. It is the only scheduled-state column:
   a future "pause" or other scheduled change gets its own column, never this one. Code that builds a
