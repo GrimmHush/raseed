@@ -32,20 +32,25 @@ and support email set later and email only until then (O3); until the email is s
   25). WhatsApp is a bare `https://wa.me/<digits>` link, never with prefilled text (D-147).
 - **The report is client-only.** `apps/web/src/support/diagnostic.ts:buildDiagnostic` builds a plain-text block from
   named fields: release (`VITE_RELEASE`), time, user id, company id, role, language, online state, queued-entry count,
-  last sync failure code and the last 5 request ids. The user copies it, or "Send by email" opens their mail app with
+  last sync failure code (only if it has a code's shape, `^[A-Z0-9_]{1,64}$`, else `other`) and the last 5 request
+  ids. The user copies it, or "Send by email" opens their mail app with
   it in the body. Nothing is sent by the app. Labels stay in English in both languages, so support can search them.
 - **Request ids.** `apps/web/src/api/client.ts:recentRequestIds` keeps the ids of the last 5 API answers, newest first,
   from the `x-request-id` header of every answer and an error body's `requestId`. Only UUID-shaped values are kept (the
-  API's own format, `request-id.middleware.ts:assignRequestId`). The list is not cleared at sign-out, so the 401 that
-  ended a session can be quoted.
+  API's own format, `request-id.middleware.ts:assignRequestId`). A deliberate sign-out clears the list
+  (`clearRecentRequestIds`, in `AuthProvider` `logout`'s `finally`; T10 review M1), so the next user's report starts
+  empty. A session the server ended (a 401) does not go through `logout`, and its ids stay, so that 401 can be quoted.
+- **Focus.** A mode switch moves focus to the new mode's title (WCAG 2.4.3); opened from the drawer, focus returns to
+  the menu button on close. The block is captioned by a visible `<figcaption>`, not an `aria-label` on the `<pre>`.
 - **Support hours are not shown.** audit-21 item 17 is still the owner's to decide.
 
 **Consequences.**
 - No server change, route, error code, dependency or CSP change (`mailto:` and `wa.me` are navigations). The dialog
   ships in the initial bundle (179.01 KB of 200 KB gzip after this change).
 - Changing a support value needs a web rebuild, and a phone sees it only after the PWA update prompt.
-- `docs/THREAT-MODEL.md` §12 records what the block holds. A report made on a shared device after another user signed
-  out (same page load) can quote that user's last request ids; they are ids only, read by Raseed's own support.
+- `docs/THREAT-MODEL.md` §12 records what the block holds. A report made on a shared device after another user's
+  session was ended by the server (a 401, same page load, no deliberate sign-out) can quote that user's last request
+  ids; they are ids only, read by Raseed's own support.
 - The owner sets `VITE_SUPPORT_EMAIL` (for example `support@raseedstock.com`, created as `info@` was) and a WhatsApp
   Business number on Railway when ready.
 

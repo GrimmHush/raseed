@@ -890,15 +890,17 @@ The address and number are build-time values (`VITE_SUPPORT_EMAIL`, `VITE_SUPPOR
 header to the `mailto:` link. The links are navigations, so the CSP is unchanged.
 
 **What the block holds.** The release, the time, the user id and company id, the role, the language, the online state,
-the queued-entry count, the last sync failure's code, and the last 5 API request ids
+the queued-entry count, the last sync failure's code (`other` unless it has a code's shape), and the last 5 API request ids
 (`apps/web/src/api/client.ts:recentRequestIds`, UUID-shaped values only, from every answer including a 401). It never
 holds an access token, a cookie, a name, an email, a phone, a password or a request or response body: each field is
 picked by name, and nothing is spread. Tests: `apps/web/src/support/diagnostic.test.ts` (a session holding decoys of
 each, and a real 401 through `apiFetch` with a bearer), `apps/web/src/components/SupportDialog.test.tsx`.
 
 **Residual risk.**
-- The ids let support find the user's server log lines; that is the point. The request ids outlive a sign-out on that
-  page, so a report made after another user signed out on the same device can quote that user's last requests (ids
-  only, read by Raseed's own support).
+- The ids let support find the user's server log lines; that is the point. A deliberate sign-out clears them
+  (`client.ts:clearRecentRequestIds`, from `AuthProvider` `logout`; test "a deliberate sign-out clears the request
+  ids …" in `AuthProvider.test.tsx`). A session the server ended (a 401) keeps them, so the 401 can be quoted: a report
+  made on that page by the next person on a shared device can quote the previous user's last requests (ids only, read
+  by Raseed's own support).
 - What the user types around the block, and whatever they send on WhatsApp, is theirs to choose; the dialog asks them
   not to send passwords or company records there.
