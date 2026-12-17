@@ -63,8 +63,8 @@ workbooks in it (Task 0, D-163).
 
 | Checklist | Ticked | Left open |
 |---|---|---|
-| 19 Code quality and architecture | 27 | 10 |
-| 20 DevOps, CI/CD and environments | 17 | 18 |
+| 19 Code quality and architecture | 26 | 11 |
+| 20 DevOps, CI/CD and environments | 15 | 20 |
 | 21 Onboarding, support and customer success | 9 | 21 |
 | 22 Product analytics | 17 | 4 |
 
@@ -91,7 +91,9 @@ marks the owner's own rulings.
 3. **The breach assessment is "not notifiable". [owner]** The reasoning is in the incident note.
    - Cost: if counsel disagrees, a late notice.
 4. **The CI budget is at most 15 pushes, at checkpoints.**
-   - Cost: slower feedback. It was overrun; see "Pushes and CI runs".
+   - **Breached: 19 pushes against a cap of 15. The controller did not stop to ask before the 16th push, as the plan
+     required (plan line 63).** See "Pushes and CI runs".
+   - Cost of the ruling itself: slower feedback.
 5. **Two fresh implementers never run in parallel where files overlap.** T6 waited for T7.
    - Cost: a slower build.
 6. **T10 was dispatched out of order.** It is independent of billing.
@@ -128,8 +130,8 @@ marks the owner's own rulings.
 16. **The cancel card offers "Prefer not to say",** which sends no reason.
     - Cost: none.
 17. **The T7 migration was edited after its first push** (unreleased, no other database had it).
-    - Cost: the controller's local `raseed_test` holds the old checksum. Re-migrate it before the next local
-      `ops-job-test`.
+    - Cost: the controller's local `raseed_test` holds the old checksum, and `db:deploy:test` refuses it. The local
+      `ops-job-test` ran before the edit and was not re-run (see "Gates"); re-running it is a release-time item.
 18. **The metrics job runs last on the cron** (T7 review M4). Ledger-reconcile matters more.
     - Cost: more than about 7 missed days in a row loses a week's counts (D-170).
 19. **MRR stays at list price** (T8 review). There is no priced rollup column in M18.
@@ -175,8 +177,9 @@ No scoped re-review of the code fixes is recorded. Their CI run, 50110954041 at 
 
 ## Pushes and CI runs
 
-The plan's budget was at most 15 pushes, with a stop to ask the owner before the 16th. **It was overrun, and the
-ledger does not record that stop.** The repository was public for the whole build, so the minutes were free.
+**Breached: 19 pushes against a cap of 15. The controller did not stop to ask before the 16th push, as the plan
+required (plan line 63).** The plan's budget was at most 15 pushes, with that stop before the 16th. Separately, the
+repository was public for the whole build, so the minutes cost nothing.
 
 - **PR #37 (Task 0):** 2 pushes.
   - `8481016`: its run was cancelled on the re-run after the visibility change.
@@ -203,7 +206,9 @@ ledger does not record that stop.** The repository was public for the whole buil
 | 16 | `274b1e1` | T14 minors | 50108170888 | green |
 | 17 | `f2393b2` | final-review code fixes | 50110954041 | green |
 
-- **Totals:** 19 pushes so far (2 + 17). This close-out is a docs-only push (CP8), which makes 20.
+- **Totals:** 19 pushes so far (2 + 17).
+- **CP8 (this close-out) is held for the owner's word.** The close-out commits are local only. A successor must not
+  push them without the owner's word. Pushed, CP8 would be the 20th push.
 - **gitleaks** (`secrets.yml`) passed on every push.
 
 ## Gates
@@ -211,13 +216,19 @@ ledger does not record that stop.** The repository was public for the whole buil
 - **CI on PR #38 is the gate,** per the owner's rule that CI's suites are never run locally.
   - Last full run: 50110954041 at `f2393b2`, the last code commit. All eight jobs passed: `changes`, `check`,
     `e2e`, `browser`, `build`, `images`, `upgrade` and `gate`.
-  - This close-out is docs only (`scripts/ci/changes.mjs` classifies it `code=false migrations=false`), so its run
-    is `changes` and `gate` only.
+  - **A push of this close-out is a full run, not a docs-only one.** `changes` diffs the PR's base against its merge
+    commit (`ci.yml`, "Classify the changed paths"), so every push to PR #38 sees all of M18's code and migration and
+    runs every job, `upgrade` included: about 30 billable minutes. Push 14 (`3722780`, docs only) shows it: run
+    50102740467 ran `check`, `browser`, `build`, `images` and `upgrade`. Only a pull request whose whole diff is docs
+    runs `changes` and `gate` alone.
 - **Run locally at this close-out:** root `pnpm lint` and `pnpm typecheck`.
 - **Run locally during the build:**
   - each task's touched unit files;
   - `node --test` script tests;
-  - `bash scripts/ops-job-test.sh` for T7. The controller ran it, and it passed (`t7-ops-job-test.log`).
+  - `bash scripts/ops-job-test.sh` for T7. The controller ran it at `1236979`, and it passed
+    (`t7-ops-job-test.log`). The migration was edited after it (`c1a22ac`), and it was not re-run. It does not
+    exercise `metrics-rollup` itself. Re-running it needs `db:deploy:test`, which refuses the edited checksum on the
+    local `raseed_test` (ruling 17), so it is a release-time item.
 - **Each test's RED step** is in the task reports and the logs in the SDD folder, for example `t5-guard-red.log`,
   `t8-fix-red.log`, `t11-*-red.log` and `t14-mutations.log`.
 
@@ -297,6 +308,8 @@ ledger does not record that stop.** The repository was public for the whole buil
   alternative is to hide it for companies older than N days.
 - **MRR at list price or per-company price.** We kept list price (ruling 19). Per-company price needs a priced rollup
   column (a migration) or the job's own per-company price.
+- **Hooks and Prettier (O8):** checklist 19 ticks the hooks line Amended (its "CI fails on warnings" half is met)
+  and leaves Prettier open as not built by decision. Reverse either if you want both lines treated alike.
 - **Also from the ledger:**
   - the GitHub Pro decision, because branch protection on a private repository needs it;
   - counsel on the breach runbook. The ledger noted it before your "not notifiable" ruling, so it may be
@@ -337,8 +350,6 @@ ledger does not record that stop.** The repository was public for the whole buil
 
 ### 5. Manual checks
 
-- **The release rehearsal, its first run** (`docs/runbooks/release-rehearsal.md`). It restores the newest offsite
-  backup, runs the M14 to M18 migrations, and records each migration's duration and locks. Pick the window from it.
 - **T14:**
   - print a report of more than 200 rows and check that every row is on paper;
   - open a report with a larger default browser font and check that the rows do not drift.
@@ -348,4 +359,8 @@ ledger does not record that stop.** The repository was public for the whole buil
 ### 6. Merge and release
 
 - PR #38 is a draft. Merge only on your word. Merging releases nothing.
+- **No release push until the release rehearsal has run and its numbers are recorded** (release-qa §A item 3,
+  `docs/runbooks/release-rehearsal.md`). It restores the newest offsite backup, runs the M14 to M18 migrations, and
+  records each migration's duration and locks. Pick the window from it.
 - Release only on your word, after release-qa: the M14 to M17c prerequisites plus the M18 checks.
+- CP8 (these close-out commits) is not pushed: push only on your word.

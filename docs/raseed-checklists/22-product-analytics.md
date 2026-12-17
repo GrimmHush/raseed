@@ -15,7 +15,7 @@ their wording and are ticked "Amended" (or N/A) with the D-entry. Each done item
 - [x] Analytics tool chosen with data location and privacy in mind (PostHog EU/self-hosted, or Plausible for the marketing site) **[owner]**
   - **Amended (owner answer O1, D-170): no third-party tool.** Every number comes from rows the company already has, so there is no new subprocessor, client event, consent banner or CSP change (`docs/privacy/subprocessors.md`, `storage-and-cookies.md`).
 - [x] Analytics disabled in local and test environments
-  - N/A (D-170): there is no tool to disable. The rollup runs only when called: the production cron calls `POST /jobs/metrics-rollup` daily (`docker/ops/backup.sh` `run_jobs`), and tests call it explicitly.
+  - N/A (D-170): there is no tool to disable. The rollup runs only when called: the production cron will call `POST /jobs/metrics-rollup` daily once released (`docker/ops/backup.sh` `run_jobs`), and tests call it explicitly.
 
 ## Key metrics
 - [ ] Trial signups per week, by source

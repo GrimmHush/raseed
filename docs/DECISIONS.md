@@ -306,6 +306,9 @@ function re-runs them inside the new attempt's `tenantStorage` context.
   the single retry warning and every effect once (one row, one audit, one email for cancel).
 
 **Consequences.** A deadlock on these routes now costs one re-run instead of a 500; a second deadlock still answers 500.
+The re-run is immediate, with no backoff (D-157's clamp): Postgres has already broken the deadlock by aborting this
+transaction, so the other one holds or has released its locks and a fresh attempt is not racing the same cycle.
+Backoff would only lengthen the request.
 A new interceptor-held lock route answers 500 on a deadlock until it is reviewed and listed. The handover §4 bullet says
 so.
 `isDeadlock` (`apps/api/src/prisma/deadlock.ts`) also matches P2034's serialization failure (40001) and a message

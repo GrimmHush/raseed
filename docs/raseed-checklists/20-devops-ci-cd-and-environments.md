@@ -12,10 +12,10 @@ them **pending owner confirmation**: those stay open until the owner confirms. W
 ## Environments
 - [ ] Local (Docker Compose Postgres + Redis if used), staging, production
   - Not built by decision (owner answer O6, D-175): local (`docker-compose.yml`, Postgres 16; no Redis, none needed) and production (Railway, `raseedstock.com`); no staging. In its place: CI's `upgrade` job (D-165), `docs/runbooks/release-rehearsal.md`, `scripts/staging-smoke.sh`, and release QA on production in a non-customer company (`docs/runbooks/release-qa.md` §D).
-- [x] Staging mirrors production config and Railway services
-  - N/A (D-175): there is no staging. The nearest check is `scripts/staging-smoke.sh`, both production images run locally as wired on Railway (release-qa §A item 2).
-- [x] Staging seeded with demo and pilot-like tenants; never real customer data unless anonymized
-  - N/A (D-175): there is no staging. The rehearsal restores a production backup on the owner's workstation only (`docs/runbooks/release-rehearsal.md`); `seed-guard.ts` keeps the demo seed off any non-local database.
+- [ ] Staging mirrors production config and Railway services
+  - Not built by decision (owner answer O6, D-175): there is no staging. The nearest check is `scripts/staging-smoke.sh`, both production images run locally as wired on Railway (release-qa §A item 2).
+- [ ] Staging seeded with demo and pilot-like tenants; never real customer data unless anonymized
+  - Not built by decision (owner answer O6, D-175): there is no staging. The rehearsal restores a production backup on the owner's workstation only (`docs/runbooks/release-rehearsal.md`); `seed-guard.ts` keeps the demo seed off any non-local database.
 - [ ] PR preview environments on Railway if affordable; otherwise staging deploy on merge to `develop`/`main`
   - Not built by decision (O6, D-175): no previews and no staging; a merge to `master` deploys nothing (`docs/OPERATIONS.md` §8).
 - [ ] Production access limited; changes only through CI

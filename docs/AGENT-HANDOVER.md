@@ -21,12 +21,15 @@ from it.
 > - **The repository is public by the owner's choice,** because Actions would not run on the private repository with
 >   the account's failed payment. The owner makes it private again when the work is done.
 > - **CI** (`ci.yml`) runs on every pull request (D-165).
->   - A docs-only change runs only `changes` and `gate`, in about 2 minutes.
+>   - Only a pull request whose whole diff is docs runs `changes` and `gate` alone, in about 2 minutes. `changes`
+>     diffs the PR's base against its merge commit, so a docs-only push to a PR that already holds code (PR #38's
+>     close-out, CP8) is a full run.
 >   - A code change runs everything: about 15 minutes elapsed, about 30 billable minutes across the jobs. A
 >     migration change adds `upgrade`.
 >   - Read the `gate` check (`docs/OPERATIONS.md` §8).
-> - **Next:** the owner's items in `docs/M18-CLOSEOUT.md`, then the merge and the M14 to M18 release, each on the
->   owner's word. Checklists 23 and 24 are not started.
+> - **Next:** CP8 (the M18 close-out commits) is local only and held for the owner's word: do not push it without
+>   that word. Then the owner's items in `docs/M18-CLOSEOUT.md`, the merge, and the M14 to M18 release (after the
+>   release rehearsal), each on the owner's word. Checklists 23 and 24 are not started.
 
 > **Update 2026-12-16 (M17 started):** M17 is in progress on branch `m17-carryover`; plan
 > `docs/superpowers/plans/2026-12-16-m17-carryover.md`. The owner's answers O1–O4: cancellation at the end of the paid

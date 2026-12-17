@@ -85,8 +85,8 @@ CI, not on a workstation.*
   - M18 evidence (audit-19): `docs/reports.md`, read by `apps/api/src/reports/reports-doc.test.ts`.
 - [x] `docs/runbooks/` operational procedures
   - M18 evidence (audit-19): 21 runbooks; M18 adds `release-rehearsal.md` and extends `release-qa.md`.
-- [x] `docs/glossary-ar-en.md` domain terms
-  - **Amended (D-175): a draft pending the native read.** `docs/glossary-ar-en.md` (M18 Task 12) was built from the shipped locale files and lists the Arabic terms used two ways today. The business partner's read is **[owner]** (D-029).
+- [ ] `docs/glossary-ar-en.md` domain terms
+  - **[owner], pending the native read (D-175): a draft.** `docs/glossary-ar-en.md` (M18 Task 12) was built from the shipped locale files and lists the Arabic terms used two ways today. The business partner's read is **[owner]** (D-029).
 
 ## Verify before done
 - [x] `tsc --noEmit` clean across workspaces
