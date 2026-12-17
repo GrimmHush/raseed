@@ -83,6 +83,9 @@ Always record the real reason.
     subscribe again: a renewal checkout stays open, and the new period starts at the cut, so the refunded months are
     paid for again. A cancel made after that renewal can be undone as usual. A `period-end` or `none` refund does not
     block the undo.
+  - **Run `billing:refund` on a machine with a synced clock** (NTP on, M18, D-166). The refund row's time is the
+    machine's clock, and the app compares it with the customer's cancel time: a clock running behind by more than the
+    gap between the cancel and the refund would let the customer undo a cancel the refund ended.
 - **A year prepaid after the year in progress: refund the prepaid year first.** `month-end` and `now` on the year in
   progress are refused while a later prepaid period is paid and not refunded in full (the message names its payment).
   The order:

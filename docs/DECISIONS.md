@@ -51,10 +51,11 @@ and support email set later and email only until then (O3); until the email is s
 
 ---
 
-## D-166 — Billing state hygiene: no price notice during a scheduled cancel, a renewal clears the cancel date, one export rule, and no undo after a refund ended access (M18)
+## D-166 — Billing state hygiene: a dateless price notice during a scheduled cancel, a renewal clears the cancel date, one export rule, and no undo after a refund ended access (M18)
 
 **Date:** 2026-12-17
-**Status:** Decided (owner answer O4, 2026-12-17; controller rulings M18-h and M18-i). Built in M18 Task 3 (audit-carry
+**Status:** Decided (owner answer O4 and the owner's rulings on the T3 review, 2026-12-17; controller rulings M18-h and
+M18-i, M18-h's B1 part reversed by the owner). Built in M18 Task 3 (audit-carry
 B1, B2, B3, T-tx, C3, C4). **Replaces D-162 N6** ("an undo after a `month-end` refund gives the standard 5 grace days");
 D-162 is not edited.
 
@@ -66,10 +67,13 @@ refunded or never applied (C3, D-162 N5). And a customer refunded to the end of 
 grace days the refund had paid back (C4, D-162 N6).
 
 **Decision.**
-- **B1 (M18-h; the owner was not asked).** `BillingSweepJob.runCompany` reserves no PRICE_CHANGE notice, and retries no
-  held one, while `cancelsAt` is set; reminders run as before. `BillingNoticesService.prepare` leaves a reserved price
-  notice unsent (`cancel scheduled`) for such a company. Re-arming needs no code: a rise applies only once its notice is
-  sent, so after an undo or a renewal clears `cancelsAt` the next sweep sends it and the 30 days run from that send.
+- **B1 (owner ruling on the T3 review, reversing M18-h's hold).** The notice is still sent to a company with a
+  scheduled cancel. M18-h first held it until an undo or a renewal; the review found that a renewal paid during the hold
+  was then priced at the old rate for its whole period, because a rise applies only 30 days after its notice is sent
+  (up to a year for an annual plan). So `BillingSweepJob.runCompany` is unchanged, and `BillingNoticesService.prepare`
+  builds the email without the "expected renewal" date when `cancelsAt` is set (`PriceChangeFacts.reachesYouOn: null`).
+  In its place, en and ar say the subscription is set to end and that a renewal pays the new price
+  (`email/templates.ts:priceChangeEmail`).
 - **B2 and T-tx.** A shared `renewedTimes(row, period)` (`packages/shared/src/subscription.ts`) is the renewal's columns:
   ACTIVE, the period, no grace, `cancelsAt` and `cancelledAt` null. The SUBSCRIPTION effect writes it (audited
   `cancelledAt` before/after when it was set) and the transition table calls it. `billing-refund.ts` keeps
@@ -82,6 +86,7 @@ grace days the refund had paid back (C4, D-162 N6).
 - **C3.** The add-on list leaves out a payment whose refunds reach its amount and one with a `PAYMENT_UNAPPLIED` row.
 - **O4 (M18-i).** `BillingService.undoCancel` refuses `BILLING_ACTION_UNAVAILABLE { reason: 'REFUND_ENDED_ACCESS' }`
   (409, no new code) when a `payment_refunds` row has `endAccess IN ('NOW','MONTH_END')` and `at >= cancelledAt`.
+  It fails closed: with no `cancelledAt` on record, any such refund binds (owner ruling, review M1).
   `payment_refunds` has no cut-date column, so the time order binds the refusal to the cancel the refund kept or
   recorded; a cancel made after a renewal (which clears `cancelledAt`) is a new one and can be undone. The refund CLI now
   writes `at` from the same `now` as `cancelledAt` (before, the database default `now()`, which a test clock or a slow
@@ -92,12 +97,15 @@ grace days the refund had paid back (C4, D-162 N6).
 **Consequences.**
 - A customer whose cancel came with a `now` or `month-end` refund leaves at the cut unless they pay a new period; there
   is no grace after it. Cost if wrong: one wasted click on Undo, with copy that says to subscribe again.
-- A price rise published during a scheduled cancel slides: it reaches an undoing company 30 days after the send, never
-  before.
+- A company with a scheduled cancel hears of a price rise like any other, and a renewal it pays later is priced from
+  that notice's 30 days, never at a stale price for a whole period.
+- **Refund rows written before M18 took `at` from the database's `now()`**, not from the run's clock, so their order
+  against the `cancelledAt` that run wrote is approximate (milliseconds to seconds, and the operator machine's clock
+  skew). The refunds runbook asks for a machine with a synced clock (owner ruling, review M2 and M3).
 - A stale `cancelledAt` on production rows from before M18 survives (likely none: no paying tenants).
-- Tests: `packages/shared/src/subscription.test.ts`, `subscription-transitions.test.ts`; `apps/api/src/jobs/billing-sweep.test.ts`
-  and `billing/billing-notices.service.test.ts` (each with a positive control); e2e in `billing-sweep.e2e-spec.ts`
-  ("M18 (audit-carry B1 …)"), `billing.e2e-spec.ts` (Review Focus 2, M1) and `billing-refund-cli.e2e-spec.ts` (C1 and
+- Tests: `packages/shared/src/subscription.test.ts`, `subscription-transitions.test.ts`; `apps/api/src/jobs/billing-sweep.test.ts`,
+  `billing/billing-notices.service.test.ts` and `email/templates.test.ts` (each with the unscheduled copy as a control);
+  e2e in `billing-sweep.e2e-spec.ts` ("M18 (audit-carry B1; owner ruling …)"), `billing.e2e-spec.ts` (Review Focus 2, M1) and `billing-refund-cli.e2e-spec.ts` (C1 and
   O4, B2, C3); web `Billing.test.tsx` and `PlatformApp.test.tsx`.
 
 ---
