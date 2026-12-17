@@ -421,7 +421,7 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
 ```
 
 - **The originals are not in the repository** (D-163, 2026-12-17). `docs/source/` is no longer tracked and the
-  history is to be rewritten after the M18 merge to remove it; the customer's workbooks are in the git-ignored `out/pilot-original/` on the
+  history was rewritten on 2026-12-17 to remove it; the customer's workbooks are in the git-ignored `out/pilot-original/` on the
   workstation that holds them, with any client-confirmed mapping files in `out/pilot-original/mappings/` (the
   `--mappings` default). The tests use the synthetic fixture (`apps/api/test/fixtures/pilot-synthetic/generate.ts`),
   never the originals. To try the commands without the originals, write the fixture with

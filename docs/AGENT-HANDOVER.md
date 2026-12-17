@@ -310,6 +310,11 @@ and "What is deferred" sections.
   - Every string needs en and ar text, with Western digits.
   - Arabic plurals take six forms.
   - CSS uses logical properties only. `pnpm lint:rtl` enforces this, and `pnpm lint` includes it.
+- **Lint guards are architecture (M18, D-164, D-169).** ESLint 9 flat config: one `eslint.config.mjs` per package and
+  one at the root, sharing `eslint-shared.cjs`. Keep `files` globs package-relative. A cross-tenant exemption is per
+  name (`crossTenantSelectors([name])`), never `'off'`. No controller imports `PrismaService` (health and jobs
+  excepted): move the call into a service. `apps/api/test/lint-guards.test.ts` pins each guard from both sides; a new
+  guard gets a case there.
 - **A new dependency is reviewed before it is added** (M14, audit-10 item 34). Check, and say in
   the commit or the review brief:
   - is it maintained (recent releases, open issues answered) and widely used (weekly downloads);

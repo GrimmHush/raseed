@@ -49,8 +49,9 @@ live, strike its section in the next close-out.
   ```
 
   Expected `0` (no paying tenants have renewed after a cancel). Record the number in the close-out. A non-zero count
-  changes nothing that runs: such a row shows its old date only if the company is cancelled again, and
-  `billing:refund` no longer reuses it. A fix is the owner's decision (one `UPDATE … SET "cancelledAt" = NULL` with the
+  changes nothing a customer sees: a new cancel overwrites the date, the platform console shows it only on a
+  CANCELLED company, the retention clock takes the later of it and the period end, and `billing:refund` no longer
+  reuses it (D-166). A fix is the owner's decision (one `UPDATE … SET "cancelledAt" = NULL` with the
   same `WHERE`, in a reviewed migration), not part of a release.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
@@ -195,13 +196,14 @@ run `billing:set-price` between a partial deploy and that check.
     - one live forgot-password email reaching an inbox.
 24. **Dated follow-up** (M14): 30 days after the M14 release, make the refresh token's `iss`/`aud` strict and stop
     reading the legacy `raseed_rt` cookie (D-108).
-    - **A timed rollback drill (once; checklist 20, "Rollback performed once; time recorded").** There is no staging,
-      so it runs on production, on a release whose web and API are compatible both ways: no entry in
-      `docs/API-CHANGELOG.md` and no migration (never the M14 to M18 release). In Railway, `web` → Deployments →
-      redeploy the previous deployment. Time it from the click to the old build answering (a fresh load shows the
-      old release in "Help & support" → "Report a problem", line `app:`), then redeploy the current one the same way
-      and time that too. Write both times and the date in the close-out. Procedure and limits:
-      `docs/DEPLOY-RAILWAY.md` §9 and `docs/runbooks/rollback.md`.
+
+**Once: a timed rollback drill** (checklist 20, "Rollback performed once; time recorded"). There is no staging, so it
+runs on production, on the first release whose web and API are compatible both ways: no entry in
+`docs/API-CHANGELOG.md` and no migration. Never on the M14 to M18 release: its web and API change together, so rolling
+`web` back alone would break it. In Railway, `web` → Deployments → redeploy the previous deployment. Time it from the
+click to the old build answering (a fresh load shows the old release in "Help & support" → "Report a problem", line
+`app:`), then redeploy the current one the same way and time that too. Write both times and the date in the
+close-out. Procedure and limits: `docs/DEPLOY-RAILWAY.md` §9 and `docs/runbooks/rollback.md`.
 
 ## D. Manual QA on real devices (checklist 18)
 

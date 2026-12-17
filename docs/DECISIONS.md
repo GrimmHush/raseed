@@ -19,7 +19,8 @@ rows 13 and 33 and `audit-20.md` rows 1 to 4, 9, 13, 19 to 21, 24, 26, 28 and 34
 The M18 close-out lists them for the owner to reverse.
 
 **Context.** As in M15 (D-132) and M16 (D-145), checklists 19 and 20 ask for some things Raseed does another way. Each
-item below keeps the line's wording in its checklist, ticked "Amended" or "NOT-BY-DECISION" with this entry cited.
+item below keeps the line's wording in its checklist; the M18 close-out (Task 13) ticks it "Amended" or
+"NOT-BY-DECISION" with this entry cited.
 
 **Decision.**
 - **No domain events (checklist 19, "Domain events trigger alerts and replays").** There is nothing for an event to
@@ -42,7 +43,7 @@ item below keeps the line's wording in its checklist, ticked "Amended" or "NOT-B
   CI's `upgrade` job on every migration change (D-165); `docs/runbooks/release-rehearsal.md`, which applies a release's
   migrations to a restored copy of the newest production backup and times them; `scripts/staging-smoke.sh` for image
   changes; and a timed rollback drill on production, on a release whose web and API are compatible both ways
-  (release-qa item 24). Manual QA runs on production in a non-customer company (release-qa §D).
+  (release-qa §C, "Once: a timed rollback drill"). Manual QA runs on production in a non-customer company (release-qa §D).
 - **The Railway services are `api`, `web`, Postgres, `backup` and `synthetic` (checklist 20, "API, web, Postgres, Redis
   or queue, worker for jobs and PDF").** No Redis and no queue: scheduled work is the `backup` cron calling
   `POST /jobs/<job>` (D-122, D-145), and the rate-limit store is a table (D-111). No PDF worker: Chromium renders in the
@@ -62,7 +63,6 @@ item below keeps the line's wording in its checklist, ticked "Amended" or "NOT-B
 - A broken release is found by the owner's release-qa pass on production, not on a staging copy first. The upgrade job
   and the rehearsal cover the riskiest part, the migrations; the UI is covered by the browser suite in CI.
 - Lighthouse regressions are seen only when someone runs it. The bundle budget catches the commonest cause.
-- The Railway hard spend stop and the single region stay single points of failure, as D-084 accepts.
 
 ---
 
@@ -1785,8 +1785,8 @@ except SQL.
 **Date:** 2026-12-15
 **Status:** Decided (owner ruling O3, 2026-12-15). Built in Task 18 (`87abc33`). **Amended by D-163 (M18,
 2026-12-17):** the repository had been public since 2026-11-19, not private; it was made private on 2026-12-17 and then public again for CI (see D-163), `docs/source/` is no
-longer tracked, the tests use a synthetic fixture, and history is to be rewritten after the M18 merge to remove
-`docs/source/`.
+longer tracked, the tests use a synthetic fixture, and history was rewritten on 2026-12-17 (after M18 Task 0 merged)
+to remove `docs/source/`.
 
 **Context.** The committed pilot workbook `docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` held real first
 names in the Supervisor column of `Consolidated_Transactions_Log`, and three e2e specs read it.

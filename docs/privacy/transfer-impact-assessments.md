@@ -290,8 +290,9 @@ against the Kenyan clauses; date checked.
   checked)*. **[counsel]**.
 - **Extra measures in place.** The repository was private for part of 2026-12-17 and is public again by the owner's
   choice while CI needs it (D-163); the owner makes it private again when the work is done;
-  `docs/source/` is no longer tracked (D-163). The history is to be rewritten after the M18 merge to remove it from
-  every commit; until then it is not a measure in place.
+  `docs/source/` is no longer tracked (D-163), and the history was rewritten on 2026-12-17 to remove it from every
+  commit. Old pull-request refs on GitHub still hold the old commits until GitHub Support purges them (an owner
+  request), and a clone made while the repository was public cannot be recalled.
 - **Residual risk.** Low in volume (first names in one column), but it is customer personal data at a US provider with
   no recorded agreement, until the history rewrite; and it was readable by anyone while the repository was public
   (the incident note judges it not notifiable).
