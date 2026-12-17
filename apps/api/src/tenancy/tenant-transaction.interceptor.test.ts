@@ -97,6 +97,24 @@ class RetryProbe {
     });
   }
 
+  /**
+   * The cancel's shape (billing.controller.ts): the effect is built first, then a later statement in the same attempt
+   * deadlocks. Attempt 1's effect is dropped with its transaction; only the committed attempt's runs.
+   */
+  @Post('built-then-deadlock')
+  @HttpCode(200)
+  @RetryOnDeadlock()
+  async builtThenDeadlock(@Body(new CountingPipe()) _body: unknown) {
+    const db = currentTenant().db as unknown as FakeTx;
+    seen.handlerDbs.push(db);
+    const attempt = db.attempt;
+    const answer = new AfterCommitEffect({ attempt }, () => {
+      seen.effects.push(attempt);
+    });
+    await db.query();
+    return answer;
+  }
+
   @Post('flagged')
   @HttpCode(200)
   @RetryOnDeadlock()
@@ -182,6 +200,14 @@ describe('TenantTransactionInterceptor with @RetryOnDeadlock() (M18-d, D-171)', 
     expect(handlerAttempts()).toEqual([1]);
     expect(res.body).toEqual({ attempt: 1 });
     expect(seen.effects).toEqual([1]);
+  });
+
+  it('an effect built before a later statement deadlocks: only the committed attempt`s effect runs, once', async () => {
+    const res = await request(app.getHttpServer()).post('/built-then-deadlock').send({}).expect(200);
+    expect(handlerAttempts()).toEqual([1, 2]);
+    expect(res.body).toEqual({ attempt: 2 });
+    // Attempt 1's effect was built but never ran: a send moved inside the transaction would show [1, 2] here.
+    expect(seen.effects).toEqual([2]);
   });
 
   it('the flag keeps the route timeout: each attempt runs with it', async () => {
