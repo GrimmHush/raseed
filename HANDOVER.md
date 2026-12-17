@@ -304,7 +304,7 @@ Source files (kept locally, git-ignored, in `out/pilot-original/`, never committ
 Known data problems the migration script must report, not silently fix:
 - ~1,620 of 2,092 dates stored as text in mixed formats; some invalid.
 - Most receipts have no unit price (SYMPHONY 63 of 149 priced, OSTREA 58 of 180, PAVO 36 of 81). Import them as `pricePending`.
-- 194 item codes with empty descriptions; placeholder names like `BATH VANITY SIZE 00000`; only 2 items have a critical quantity.
+- 194 item codes with empty descriptions; placeholder names like `DISPLAY SHELF SIZE 00000`; only 2 items have a critical quantity.
 - Inter-site transfers use free-text names: produce a mapping sheet (free text -> item code) for the client to confirm before importing transfers.
 - Element values inconsistent in case (`slab`/`Slab`, `column`/`columns`): normalise via a confirmed mapping.
 
