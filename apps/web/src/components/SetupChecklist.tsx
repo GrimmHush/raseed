@@ -32,7 +32,8 @@ interface Step {
 /**
  * M18 Task 9 (audit-21 items 3 and 6; owner answers O2, Q2 and Q3; D-173): the dashboard's setup checklist. Both
  * company-wide roles see every step and whether it is done (Q2); a step is a link only where the viewer's role may
- * open the screen (the `App.tsx` guards), and plain text naming who does it otherwise. The order is the one D-015
+ * do the step (the `App.tsx` guards, and for projects and users the MANAGEMENT-only POST routes behind screens both
+ * roles may open), and plain text naming who does it otherwise. The order is the one D-015
  * forces: a project before the team, as each person is added with a home project. The card hides once every step is
  * done, or once this user dismisses it (localStorage only; no server state).
  */
@@ -49,12 +50,13 @@ export function SetupChecklist({ setup, role, userId }: { setup: DashboardSetup;
 
   const steps: Step[] = [
     { key: 'company', title: t(k('company.title')), done: setup.companySaved, detail: management ? link('/settings/company', 'company.action') : text('company.other') },
-    { key: 'project', title: t(k('project.title')), done: setup.projects >= 1, detail: link('/settings/projects', 'project.action') },
+    // Projects and users are created by MANAGEMENT alone (POST /projects, POST /users; review I1, Q2).
+    { key: 'project', title: t(k('project.title')), done: setup.projects >= 1, detail: management ? link('/settings/projects', 'project.action') : text('project.other') },
     {
       key: 'team',
       title: t(k('team.title')),
       done: setup.users > 1,
-      detail: setup.projects >= 1 ? link('/settings/users', 'team.action') : text('team.needsProject'),
+      detail: !management ? text('team.other') : setup.projects >= 1 ? link('/settings/users', 'team.action') : text('team.needsProject'),
     },
     {
       key: 'items',

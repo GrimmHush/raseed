@@ -44,21 +44,49 @@ describe('SetupChecklist (M18 Task 9, D-173)', () => {
     expect(step('storekeepers')).toHaveTextContent('0 recorded so far');
   });
 
-  it('shows the stores manager every step, with the item and receipt links and the company step as text (Q2)', () => {
+  it('shows the stores manager every step: item and receipt links, and text naming management for its steps (Q2)', () => {
     show({ ...NOTHING, projects: 1 }, 'STORES_MANAGER');
     expect(hrefs('company')).toEqual([]);
     expect(step('company')).toHaveTextContent('Management saves the company settings.');
-    expect(hrefs('project')).toEqual(['/settings/projects']);
-    expect(hrefs('team')).toEqual(['/settings/users']);
+    // POST /projects and POST /users are MANAGEMENT's alone (review I1): no link, whoever does it is named.
+    expect(hrefs('project')).toEqual([]);
+    expect(step('project')).toHaveTextContent('Management creates projects.');
+    expect(hrefs('team')).toEqual([]);
+    expect(step('team')).toHaveTextContent('Management adds the team.');
     expect(hrefs('items')).toEqual(['/items/new', '/imports/guide']);
     expect(hrefs('receipt')).toEqual(['/movements/new']);
     expect(hrefs('storekeepers')).toEqual([]);
   });
 
-  it('asks for a project before the team (D-015: each person is added with a home project)', () => {
-    show(NOTHING);
+  it('asks management for a project before the team (D-015: each person is added with a home project)', () => {
+    const view = show(NOTHING);
     expect(hrefs('team')).toEqual([]);
     expect(step('team')).toHaveTextContent('Create a project first');
+    view.unmount();
+    // The stores manager is told who adds the team, project or not.
+    show(NOTHING, 'STORES_MANAGER');
+    expect(step('team')).toHaveTextContent('Management adds the team.');
+    expect(step('team')).not.toHaveTextContent('Create a project first');
+  });
+
+  // Review M5: each step's rule on its own. Everything else done, only this fact flipped (and the reverse).
+  const RULES: [string, Partial<DashboardSetup>, Partial<DashboardSetup>][] = [
+    ['company', { companySaved: false }, { companySaved: true }],
+    ['project', { projects: 0 }, { projects: 1 }],
+    ['team', { users: 1 }, { users: 2 }],
+    ['items', { items: 0 }, { items: 1 }],
+    ['receipt', { firstReceipt: false }, { firstReceipt: true }],
+    ['storekeepers', { storekeeperMovements: ACTIVATION.movements - 1 }, { storekeeperMovements: ACTIVATION.movements }],
+  ];
+  const doneSteps = () => [...document.querySelectorAll<HTMLElement>('[data-step]')].filter((el) => el.dataset.done === 'true').map((el) => el.dataset.step);
+  it.each(RULES)('the %s step is done by its own fact alone', (key, undone, done) => {
+    const all = RULES.map(([k]) => k);
+    const a = show({ ...ALL, ...undone });
+    expect(doneSteps()).toEqual(all.filter((k) => k !== key));
+    a.unmount();
+    const zero: DashboardSetup = { companySaved: false, projects: 0, users: 1, items: 0, firstReceipt: false, storekeeperMovements: ACTIVATION.movements - 1 };
+    show({ ...zero, ...done });
+    expect(doneSteps()).toEqual([key]);
   });
 
   it('says in text, not only by its icon, which steps are done, and counts them', () => {

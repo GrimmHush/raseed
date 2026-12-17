@@ -35,8 +35,8 @@
       "todo": "To do:",
       "dismiss": "Hide this list",
       "company": { "title": "Check the company settings", "action": "Open company settings", "other": "Management saves the company settings." },
-      "project": { "title": "Create your first project", "action": "Create a project" },
-      "team": { "title": "Add your team", "action": "Add a team member", "needsProject": "Create a project first: each person is added with a home project." },
+      "project": { "title": "Create your first project", "action": "Create a project", "other": "Management creates projects." },
+      "team": { "title": "Add your team", "action": "Add a team member", "needsProject": "Create a project first: each person is added with a home project.", "other": "Management adds the team." },
       "items": { "title": "Add the items you stock", "action": "Add an item", "import": "Or bring them from Excel", "other": "Your stores manager adds the items.", "view": "Open the item list" },
       "receipt": { "title": "Record the first receipt", "action": "Record a receipt", "other": "Your stores manager or a storekeeper records receipts." },
       "storekeepers": {
