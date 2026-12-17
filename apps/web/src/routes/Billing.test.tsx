@@ -399,7 +399,9 @@ describe('Billing', () => {
       const u = userEvent.setup();
       const button = await screen.findByRole('button', { name: 'Cancel subscription' });
       const reasons = within(screen.getByRole('group', { name: 'Why are you cancelling? (optional)' })).getAllByRole('radio');
-      expect(reasons.map((r) => (r as HTMLInputElement).value)).toEqual([...CANCEL_REASONS]);
+      // The six codes, then "Prefer not to say" (no code), which is where the group starts.
+      expect(reasons.map((r) => (r as HTMLInputElement).value)).toEqual([...CANCEL_REASONS, '']);
+      expect(screen.getByRole('radio', { name: 'Prefer not to say' })).toBeChecked();
       await u.click(screen.getByRole('radio', { name: 'Moving to another tool' }));
       const note = screen.getByLabelText('Anything else you want to tell us? (optional)');
       expect(note).toHaveAttribute('maxLength', '300');
@@ -409,6 +411,19 @@ describe('Billing', () => {
       await u.click(button);
       await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
       expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true, reason: 'SWITCHED_TOOL', note: 'Our head office chose one tool.' });
+    });
+
+    it('M18 (T4 review): a reason picked and then "Prefer not to say" sends no reason', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
+      const u = userEvent.setup();
+      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+      await u.click(screen.getByRole('radio', { name: 'Too expensive' }));
+      await u.click(screen.getByRole('radio', { name: 'Prefer not to say' }));
+      expect(screen.getByRole('radio', { name: 'Too expensive' })).not.toBeChecked();
+      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+      await u.click(button);
+      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
     });
 
     it('M18: a blank note is not sent (the API refuses an empty one)', async () => {

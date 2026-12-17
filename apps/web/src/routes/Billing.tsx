@@ -686,6 +686,11 @@ export function Billing() {
                 {t(`billing:cancel.reasons.${r}`)}
               </label>
             ))}
+            {/* M18 (T4 review): a way back to no reason once one was picked; it sends none, it is not a code. */}
+            <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+              <input type="radio" name="cancel-reason" value="" checked={cancelReason === null} onChange={() => setCancelReason(null)} />
+              {t('billing:cancel.noReason')}
+            </label>
           </fieldset>
           <div className="space-y-1.5">
             <label htmlFor="cancel-note" className="block text-sm font-semibold text-ink-muted">{t('billing:cancel.noteLabel')}</label>

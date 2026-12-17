@@ -182,6 +182,7 @@
       "SWITCHED_TOOL": "Moving to another tool",
       "OTHER": "Other"
     },
+    "noReason": "Prefer not to say",
     "noteLabel": "Anything else you want to tell us? (optional)",
     "noteHint": "Up to {{max}} characters. Please do not include personal details, such as names or phone numbers: this note is kept with the cancellation record."
   },
