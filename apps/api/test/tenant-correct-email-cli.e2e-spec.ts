@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import { Logger } from '@nestjs/common';
 import { join } from 'node:path';
 import { AuditService } from '../src/audit/audit.service';
 import { AuthService } from '../src/auth/auth.service';
 import { EmailRegistry } from '../src/email/email.registry';
 import { FakeEmailProvider } from '../src/email/fake.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { correctTenantContact } from '../scripts/tenant-correct-email';
+import { correctTenantContact, formatResult } from '../scripts/tenant-correct-email';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helpers/tenancy-fixtures';
 
@@ -104,9 +105,49 @@ describe('tenant:correct-email (M17-g)', () => {
         throw new TypeError(`template broke for ${NEW}`);
       },
     };
-    const done = await correctTenantContact({ company: f.companyId, user: founder, email: NEW, execute: true }, { prisma, audit: new AuditService(prisma), auth });
-    expect(done).toMatchObject({ executed: true, mailed: false, mailFailed: true });
-    expect((await userRow(founder)).email).toBe(NEW);
+    // Carry T-log: the "were not sent" line carries the error class and never the new address.
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const done = await correctTenantContact({ company: f.companyId, user: founder, email: NEW, execute: true }, { prisma, audit: new AuditService(prisma), auth });
+      expect(done).toMatchObject({ executed: true, mailed: false, mailFailed: true, mailSends: null });
+      expect((await userRow(founder)).email).toBe(NEW);
+      const line = logged.mock.calls.map((args) => args.map(String).join(' ')).find((l) => l.includes(`email-change emails for user ${founder} were not sent`));
+      expect(line).toContain('TypeError');
+      expect(line).not.toContain(NEW);
+      // A fault that does not say which send failed: no send is claimed.
+      expect(formatResult(done)).toContain('the emails were NOT sent');
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('M18 (carry D2): only the new-address link fails: the notice went out, and the printout and the log say which', async () => {
+    const { f, founder, email } = await soleManager('ce-half');
+    const sink = ctx.app.get(EmailRegistry).provider();
+    if (!(sink instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+    sink.sent.length = 0;
+    const prisma = ctx.app.get(PrismaService);
+    const auth = ctx.app.get(AuthService);
+    const link = jest.spyOn(auth as unknown as { verifyLink: (t: string) => string }, 'verifyLink').mockImplementation(() => {
+      throw new TypeError(`bad link for ${NEW}`);
+    });
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const done = await correctTenantContact({ company: f.companyId, user: founder, email: NEW, execute: true }, { prisma, audit: new AuditService(prisma), auth });
+      expect(done).toMatchObject({ executed: true, mailed: false, mailFailed: true, mailSends: { notSent: ['verification'], sent: ['notice'] } });
+      expect((await userRow(founder)).email).toBe(NEW);
+      expect(sink.sent.map((m) => m.to)).toEqual([email]);
+      const printed = formatResult(done);
+      expect(printed).toContain('Given to the email provider (delivery is not confirmed): the notice to the old address.');
+      expect(printed).toContain('NOT sent (a fault building it; see the log): the verification link to the new address');
+      expect(printed).not.toContain('the emails were NOT sent');
+      const lines = logged.mock.calls.map((args) => args.map(String).join(' '));
+      expect(lines.find((l) => l.includes(`email-change emails for user ${founder} were not sent`))).toContain('verification TypeError');
+      expect(lines.join('\n')).not.toContain(NEW);
+    } finally {
+      link.mockRestore();
+      logged.mockRestore();
+    }
   });
 
   it('--phone changes the phone only: no mail, no session change', async () => {

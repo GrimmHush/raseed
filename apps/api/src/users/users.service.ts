@@ -10,7 +10,7 @@ import {
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { AccountLockService } from '../auth/account-lock.service';
-import { AuthService, type AuthRequestMeta } from '../auth/auth.service';
+import { AuthService, emailChangeErrorClass, type AuthRequestMeta } from '../auth/auth.service';
 import { isDisposableEmail } from '../auth/disposable-email';
 import { PasswordService } from '../auth/password.service';
 import type { AccessPayload } from '../auth/token.service';
@@ -217,7 +217,7 @@ export class UsersService {
     } catch (error) {
       this.logger.error(
         `[${session.partial.requestId ?? 'no-request-id'}] the email-change emails for user ${result.user.id} were not sent`,
-        error instanceof Error ? error.name : 'error',
+        emailChangeErrorClass(error),
       );
     }
     return result;
