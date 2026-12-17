@@ -13,7 +13,7 @@ import { writePilotFixture } from './fixtures/pilot-synthetic/generate';
 /**
  * Pilot smoke (HANDOVER section 14, A6): the pilot workbooks, converted to the templates cell for
  * cell by `scripts/pilot/convert.ts`, go through upload, the issue report, a fix pass and commit.
- * Since M18 (D-171) the workbooks are the synthetic fixture (test/fixtures/pilot-synthetic), shaped
+ * Since M18 (D-163) the workbooks are the synthetic fixture (test/fixtures/pilot-synthetic), shaped
  * like the customer's and written to a temporary folder; the originals are not in the repository.
  * Every expected count is measured from the source in this file, never hard-coded; the fixture is
  * checked to reach each issue the counts cover, so no count passes as 0 === 0.

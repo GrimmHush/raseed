@@ -160,7 +160,7 @@ pass "node dist/scripts/load-pilot.js --help"
   node dist/scripts/create-platform-admin.js --email "$PILOT_PLATFORM_EMAIL" --name "Staging ops"
 pass "platform admin created with node dist/scripts/create-platform-admin.js"
 
-step "pilot:migrate on the host (reads docs/source, writes out/pilot)"
+step "pilot:migrate on the host (reads out/pilot-original, the git-ignored originals, D-163; writes out/pilot)"
 pnpm --filter @raseed/api pilot:migrate
 
 step "pilot:load through the web origin ($WEB/api)"

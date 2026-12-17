@@ -16,7 +16,7 @@ import { writePilotFixture } from './fixtures/pilot-synthetic/generate';
  * the import centre, and a platform admin's manual payments so the tenant outlives the trial. The
  * clock is pinned as in imports-pilot.e2e-spec.ts (Ruling T8-c): only `Date` is faked, so the future-date
  * exclusions Task 2 made at the same instant hold for the upload. The source is the synthetic pilot fixture
- * (test/fixtures/pilot-synthetic, M18 D-171), written to a temporary folder; its counts are derived there.
+ * (test/fixtures/pilot-synthetic, M18 D-163), written to a temporary folder; its counts are derived there.
  */
 
 const PINNED_NOW = new Date('2026-12-04T09:00:00.000Z');

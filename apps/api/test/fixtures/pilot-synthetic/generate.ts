@@ -11,7 +11,7 @@ import {
 } from '../../../scripts/pilot/convert';
 
 /**
- * A synthetic stand-in for the pilot customer's workbooks (M18 Task 0, D-171). The pilot pipeline
+ * A synthetic stand-in for the pilot customer's workbooks (M18 Task 0, D-163). The pilot pipeline
  * (`scripts/pilot/`) and its tests read three files from a source folder; this writes three files with the
  * same file names, sheet names, headers and layout quirks, filled with made-up data. No value comes from the
  * customer's workbooks: their structure was read, never their content. The originals are kept outside git.

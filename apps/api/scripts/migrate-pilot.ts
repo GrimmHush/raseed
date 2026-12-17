@@ -4,10 +4,16 @@ import { runMigration } from './pilot/index';
 
 /**
  * The pilot migration (HANDOVER section 14): `pnpm --filter @raseed/api pilot:migrate [--source dir]
- * [--mappings dir] [--out dir] [--as-of ISO instant]`. Relative paths and the defaults (docs/source,
- * docs/source/mappings, out/pilot, now) are taken from the repository root, found by walking up from
+ * [--mappings dir] [--out dir] [--as-of ISO instant]`. Relative paths and the defaults (out/pilot-original,
+ * out/pilot-original/mappings, out/pilot, now) are taken from the repository root, found by walking up from
  * the working directory to pnpm-workspace.yaml, so the command means the same from any folder. It
  * reads the client's workbooks and writes only under the out folder.
+ *
+ * The customer's original workbooks are not in the repository (D-163): they are kept, git-ignored, in
+ * out/pilot-original/ on the operator's workstation, with the client-confirmed mapping files beside them in
+ * out/pilot-original/mappings/. The tests use the synthetic fixture (test/fixtures/pilot-synthetic); to try the
+ * command without the originals, write it with `pnpm --filter @raseed/api exec tsx
+ * test/fixtures/pilot-synthetic/generate.ts out/pilot-synthetic` and pass `--source out/pilot-synthetic`.
  */
 
 function repoRoot(from: string): string {
@@ -38,8 +44,8 @@ async function main(): Promise<void> {
   if (Number.isNaN(asOf.getTime())) throw new Error(`--as-of ${a['as-of']} is not a date`);
   const outDir = at(a['out'] ?? 'out/pilot');
   const summary = await runMigration({
-    sourceDir: at(a['source'] ?? 'docs/source'),
-    mappingsDir: at(a['mappings'] ?? 'docs/source/mappings'),
+    sourceDir: at(a['source'] ?? 'out/pilot-original'),
+    mappingsDir: at(a['mappings'] ?? 'out/pilot-original/mappings'),
     outDir,
     asOf,
   });
