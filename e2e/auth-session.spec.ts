@@ -22,7 +22,7 @@ async function signUp(page: Page, email: string, company: string): Promise<void>
   await expect(page.getByRole('heading', { name: dashboardTitle })).toBeVisible();
 }
 
-/** Signs in from the Arabic sign-in page (a fresh context has no stored locale); `landsOn` is the dashboard title the user's own locale shows. */
+/** Signs in from the Arabic sign-in page (every context here stores `ar`: e2e/arabic-first.storage.json); `landsOn` is the dashboard title the user's own locale shows. */
 async function logIn(page: Page, email: string, landsOn: string = dashboardTitle): Promise<void> {
   await page.goto('/login');
   await page.getByLabel(arAuth.login.identifier).fill(email);
@@ -59,13 +59,16 @@ test('a signed-up user survives a reload and can switch to English', async ({ pa
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.getByRole('heading', { name: enCommon.dashboard.title })).toBeVisible();
 
-  // A fresh device (a new context: no stored locale, so the sign-in page is Arabic) signs in as the same user and lands
-  // in English: the server's users.locale, not this browser's storage. The first device's page is closed first (one device per
-  // user: signing in here would sign it out).
+  // A fresh device signs in as the same user and lands in English. Its storage holds `ar` (the suite's Arabic-first
+  // state, passed explicitly), so the sign-in page is Arabic; the server's users.locale `en` then overrides the stored
+  // `ar`. The first device's page is closed first (one device per user: signing in here would sign it out).
   await page.close();
-  const fresh = await browser.newContext({ baseURL: 'http://localhost:5173' });
+  const fresh = await browser.newContext({ baseURL: 'http://localhost:5173', storageState: './e2e/arabic-first.storage.json' });
   try {
     const freshPage = await fresh.newPage();
+    // Before signing in, the stored `ar` rules.
+    await freshPage.goto('/login');
+    await expect(freshPage.locator('html')).toHaveAttribute('lang', 'ar');
     await logIn(freshPage, email, enCommon.dashboard.title);
     await expect(freshPage.locator('html')).toHaveAttribute('lang', 'en');
     await expect(freshPage.locator('html')).toHaveAttribute('dir', 'ltr');
