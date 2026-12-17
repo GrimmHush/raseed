@@ -27,6 +27,8 @@ import {
   type PlatformMfaVerifyResult,
   type PlatformSession,
   type PlatformManualPaymentInput,
+  type PlatformMetrics,
+  type PlatformMetricsQuery,
   type PlatformPaymentResolved,
   type PlatformResolvePaymentInput,
   type PlatformSetupFeeInput,
@@ -43,6 +45,7 @@ import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
 import { FullExportService } from './full-export.service';
+import { computeMetrics, firstRowWeek } from './platform-metrics';
 import { decryptSecret, encryptSecret } from '../common/mfa/mfa-crypto';
 import { generateRecoveryCodes, hashRecoveryCode } from '../common/mfa/recovery-codes';
 import { base32Encode, generateSecret, otpauthUri, verifyTotp } from '../common/mfa/totp';
@@ -371,6 +374,33 @@ export class PlatformService {
       paymentEvents: events.map(eventView),
       counts: inTenant.counts,
     };
+  }
+
+  /**
+   * `GET /platform/metrics` (M18 Task 8; owner answer O1; rulings M18-a, M18-b and M18-c; D-172): the last `weeks` weeks of
+   * signups, activation, trial to paid, activity, MRR and cancel reasons, read as raseed_platform from the T7 rollups,
+   * `companies`, PAID SUBSCRIPTION `invoices` and `plan_prices`, and computed by `computeMetrics`. JOBS_SKIP_COMPANY_IDS
+   * (the synthetic tenant) is left out of every number. Aggregate only, so viewing it writes no platform audit row
+   * (unlike COMPANY_VIEWED). Definitions: docs/analytics-events.md.
+   */
+  async metrics(query: PlatformMetricsQuery): Promise<PlatformMetrics> {
+    const now = this.clock.now();
+    // One after another: five short reads on the platform client, no transaction.
+    const companies = await this.directory.listMetricsCompanies();
+    const milestones = await this.directory.listMetricsMilestones();
+    const paid = await this.directory.listPaidSubscriptionCompanies();
+    const rows = await this.directory.listActivityWeeks(firstRowWeek(now, query.weeks));
+    const prices = await this.directory.listPlanPrices();
+    return computeMetrics({
+      now,
+      weeks: query.weeks,
+      skip: new Set(getEnv().JOBS_SKIP_COMPANY_IDS),
+      companies,
+      milestones,
+      paidCompanyIds: new Set(paid),
+      rows,
+      prices,
+    });
   }
 
   /**

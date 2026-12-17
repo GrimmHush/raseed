@@ -333,3 +333,108 @@ export const platformAuditListSchema = z
   .object({ items: z.array(platformAuditEntrySchema), nextCursor: z.string().nullable() })
   .strict();
 export type PlatformAuditList = z.infer<typeof platformAuditListSchema>;
+
+/**
+ * `GET /platform/metrics` (M18 Task 8; owner answer O1; rulings M18-a, M18-b and M18-c; D-172): how many weeks, newest
+ * last, ending with the week in progress. Default 12, at most 26 (half a year).
+ */
+export const platformMetricsQuerySchema = z
+  .object({ weeks: z.coerce.number().int().min(1).max(26).default(12) })
+  .strict();
+export type PlatformMetricsQuery = z.infer<typeof platformMetricsQuerySchema>;
+
+/** A count, never negative. */
+const count = z.number().int().nonnegative();
+/** A share in [0, 1], or null when its denominator is 0 (or, for the rollup's numbers, when no company has a row). */
+const share = z.number().min(0).max(1).nullable();
+
+/**
+ * One week of `GET /platform/metrics`. Counts, codes and derived ratios only: no company id, name, user or amount of any
+ * single company. Definitions in `docs/analytics-events.md`. The companies in `JOBS_SKIP_COMPANY_IDS` (the synthetic
+ * tenant) are left out of every number.
+ *
+ * Two kinds of number:
+ * - **cohort** numbers, about the companies that signed up that week (their own zone's Monday), read from `companies`,
+ *   `company_milestones` and PAID SUBSCRIPTION `invoices`: always present (0 for a week with no signup);
+ * - **activity** numbers, summed over that week's `company_activity_weeks` rows: null when no company has a row for the
+ *   week (`reportingCompanies` 0), because the rollup job had not run then (weeks before its first run are not
+ *   backfilled), never 0.
+ */
+export const platformMetricsWeekSchema = z
+  .object({
+    /** The Monday the week starts on (YYYY-MM-DD): each company's row is keyed by the Monday in its own zone. */
+    weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    // ---- the signup cohort
+    signups: count,
+    /** Of `signups`, the companies activated (M18-b: `company_milestones.activatedAt`, 10 storekeeper movements in 72 h). */
+    activated: count,
+    /** Of `signups`, the companies whose 72-hour window is still open and that are not activated yet. */
+    activationPending: count,
+    /** `activated / signups`; null with no signup. Read it with `activationPending`: an open window may still activate. */
+    activationRate: share,
+    /** Of `signups`, the companies with a PAID SUBSCRIPTION invoice (trial to paid), so far. */
+    paid: count,
+    trialToPaidRate: share,
+    /** The median hours from signup to the first counted movement, over the cohort companies that have one; null if none. */
+    medianHoursToFirstMovement: z.number().nonnegative().nullable(),
+    // ---- the rollup (company_activity_weeks)
+    /** Companies with a rollup row for the week: the denominator of everything below. */
+    reportingCompanies: count,
+    /** Companies with at least one counted movement in the week. */
+    activeCompanies: count.nullable(),
+    /** Storekeepers (current role) who recorded a counted movement, summed over the companies. */
+    activeStorekeepers: count.nullable(),
+    movements: count.nullable(),
+    /** Projects with a counted movement, summed over the companies. */
+    activeProjects: count.nullable(),
+    /** `movements / activeProjects`; null with no active project. */
+    movementsPerActiveProject: z.number().nonnegative().nullable(),
+    /** Counted movements that came through the offline queue (`/sync/commands`). */
+    movementsViaQueue: count.nullable(),
+    viaQueueShare: share,
+    /**
+     * Monthly recurring revenue, whole KES, at LIST price: the week's ACTIVE or GRACE companies, each its plan's price at
+     * the week's end (annual ÷ 12) plus its extra seats on active projects. Extra projects are not included.
+     */
+    mrrKes: count.nullable(),
+    /** MRR of companies with none the week before (a first payment, or a return). */
+    newMrrKes: count.nullable(),
+    /** The rise of companies that had MRR both weeks (a plan change, seats, or a list-price rise). */
+    expansionMrrKes: count.nullable(),
+    /** The fall of companies that had MRR both weeks. */
+    contractionMrrKes: count.nullable(),
+    /** MRR the week before of companies with none this week (cancelled, read-only, or back to a trial). */
+    churnedMrrKes: count.nullable(),
+    /** `SUBSCRIPTION_CANCELLED` rows (every cancel; an undo is not subtracted). */
+    cancellations: count.nullable(),
+    /**
+     * Company-weeks with at least one cancel, by the reason code of the week's latest cancel (M18-a; never the note).
+     * `NONE`: the latest cancel gave no reason. Null as `cancellations` is.
+     */
+    cancelReasons: z
+      .object({
+        TOO_EXPENSIVE: count,
+        MISSING_FEATURE: count,
+        TOO_HARD: count,
+        PROJECT_FINISHED: count,
+        SWITCHED_TOOL: count,
+        OTHER: count,
+        NONE: count,
+      })
+      .strict()
+      .nullable(),
+    /** KES refunded in the week (`payment_refunds`). */
+    refundedKes: count.nullable(),
+  })
+  .strict();
+export type PlatformMetricsWeek = z.infer<typeof platformMetricsWeekSchema>;
+
+export const platformMetricsSchema = z
+  .object({
+    /** The server's clock when the numbers were read. */
+    generatedAt: z.string().datetime(),
+    /** Oldest first; the last is the week in progress. */
+    weeks: z.array(platformMetricsWeekSchema),
+  })
+  .strict();
+export type PlatformMetrics = z.infer<typeof platformMetricsSchema>;

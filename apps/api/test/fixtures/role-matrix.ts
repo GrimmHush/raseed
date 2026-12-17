@@ -193,6 +193,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'PUT /platform/companies/:id/country': PLATFORM, // M15 (C18, D-123)
   'POST /platform/payments/:id/resolve': PLATFORM, // M16 (M15 ruling 36)
   'GET /platform/payment-events/unmatched': PLATFORM,
+  'GET /platform/metrics': PLATFORM, // M18 Task 8 (D-172): aggregate counts, @PlatformAuth on the class
 
   // Projects: every role lists them (scoped in the service); MANAGEMENT creates and archives.
   'GET /projects': tenant('ANY'),

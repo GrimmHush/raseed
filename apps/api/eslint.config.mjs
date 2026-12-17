@@ -63,8 +63,8 @@ export default [
     rules: { 'no-restricted-syntax': ['error', ...crossTenantSelectors(['unsafeCrossTenantAuth'])] },
   },
   {
-    // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Twenty-seven call sites since
-    // M16 Task 2 (the unapplied-payment resolve), each marked "cross-tenant call N of 27" and audited.
+    // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Thirty-four call sites since
+    // M18 Task 8 (the platform metrics, D-172), each marked "cross-tenant call N of 34" and audited.
     // The auth client stays banned here.
     files: ['src/platform/platform-directory.service.ts'],
     rules: { 'no-restricted-syntax': ['error', ...crossTenantSelectors(['unsafeCrossTenantPlatform'])] },

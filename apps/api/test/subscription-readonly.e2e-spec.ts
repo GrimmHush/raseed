@@ -165,6 +165,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // M10 Task 7 adds the three @Public /platform/auth/mfa POSTs (enroll/start, enroll/confirm, verify): 110 routes, 18 public.
       // M11 Task 4 adds POST /auth/verify-email (public) and POST /me/verification-email (exempt): 112 routes, 19 public.
       // M14 Task 7 adds POST /auth/mfa/verify (public) and the four POST /me/mfa routes (exempt).
+      // M18 Task 8 adds GET /platform/metrics, public to the tenant guard (@PlatformAuth on the class).
       expect(counts.write).toBeGreaterThan(30);
       // M15 Task 16 adds GET /items/:itemId/card.xlsx (export) and GET /billing/invoices/:id.pdf (read, P-b).
       expect(counts.export).toBe(6);
