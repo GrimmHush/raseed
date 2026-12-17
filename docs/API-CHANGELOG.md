@@ -34,7 +34,23 @@ Routes are written without the `/api` prefix the web origin adds.
 
 Additive only; `CLIENT_LEVEL` stays 2.
 
+**New routes**
+- `GET /platform/metrics` (platform admin realm only; a tenant token or none is 401): query `?weeks=1..26`, default 12
+  (`platformMetricsQuerySchema`; anything else is 422 `VALIDATION_FAILED`). It answers `platformMetricsSchema`
+  (`packages/shared/src/schemas/platform.ts`): one row per week, newest first, with the signup cohort (`signups`,
+  `activated`, `activationPending`, `activationRate`, `paid`, `trialToPaidRate`, `medianHoursToFirstMovement`), the
+  rollup's activity numbers, MRR at list price and its movement, and the cancel reason counts. Counts, codes and
+  ratios only, never a company id or name; it writes no platform audit row (owner answer O1, D-172). Definitions are
+  in `docs/analytics-events.md`.
+
 **Changed behaviour of existing routes**
+- A tenant transaction on these 17 routes is re-run once on a deadlock instead of answering 500 (`@RetryOnDeadlock()`,
+  D-171, amending D-157's "not retried" list): `POST /billing/checkout`, `/billing/upgrade`, `/billing/extra-seats`,
+  `/billing/extra-projects`, `PUT /billing/extra-projects`, `POST /billing/plan`, `/billing/cancel`,
+  `/billing/cancel/undo`, `/billing/export-request`, `POST /projects`, `PATCH /projects/:id`,
+  `POST /projects/:id/archive`, `POST /users`, `POST /users/:id/deactivate`, `/users/:id/reactivate`,
+  `PATCH /company` and `POST /custom-fields`. A second deadlock still answers 500. The answer is the committed
+  attempt's: `POST /users` answers the temporary password that was stored, and the cancellation email goes once.
 - `POST /billing/cancel/undo` is refused `BILLING_ACTION_UNAVAILABLE { reason: 'REFUND_ENDED_ACCESS' }` (409) when the
   scheduled cancel is one a refund ended access with: a `billing:refund` run with `--end-access now` or `month-end`
   recorded at or after the cancel's date (owner answer O4, D-166). A new `details.reason` value, not a new code; an

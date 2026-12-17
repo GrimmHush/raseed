@@ -1,52 +1,95 @@
 # 20 DevOps, CI/CD, and Environments
 
+*M18 (2026-12-17, branch `m18-checklists-19-22`, record in `docs/M18-CLOSEOUT.md`). Each done item carries an "M18
+evidence" pointer: a file, a test, a CI run id or a D-number. Items marked "(audit-20)" were found already done when
+the M18 audit read master `57086f7` (`.superpowers/sdd/2026-12-17-m18-checklists-19-22/audit-20.md`) and were checked
+again for this tick. Railway settings that live only in its dashboard are cited from the docs ("per docs"); no
+`railway` command was run. Lines a decision meets differently keep their wording and are ticked "Amended" with the
+D-entry; "Not built by decision" lines stay open with theirs. D-175 holds the M18 calls on this checklist, three of
+them **pending owner confirmation**: those stay open until the owner confirms. What is left is **[owner]** or
+"Deferred" with where.*
+
 ## Environments
 - [ ] Local (Docker Compose Postgres + Redis if used), staging, production
-- [ ] Staging mirrors production config and Railway services
-- [ ] Staging seeded with demo and pilot-like tenants; never real customer data unless anonymized
+  - Not built by decision (owner answer O6, D-175): local (`docker-compose.yml`, Postgres 16; no Redis, none needed) and production (Railway, `raseedstock.com`); no staging. In its place: CI's `upgrade` job (D-165), `docs/runbooks/release-rehearsal.md`, `scripts/staging-smoke.sh`, and release QA on production in a non-customer company (`docs/runbooks/release-qa.md` §D).
+- [x] Staging mirrors production config and Railway services
+  - N/A (D-175): there is no staging. The nearest check is `scripts/staging-smoke.sh`, both production images run locally as wired on Railway (release-qa §A item 2).
+- [x] Staging seeded with demo and pilot-like tenants; never real customer data unless anonymized
+  - N/A (D-175): there is no staging. The rehearsal restores a production backup on the owner's workstation only (`docs/runbooks/release-rehearsal.md`); `seed-guard.ts` keeps the demo seed off any non-local database.
 - [ ] PR preview environments on Railway if affordable; otherwise staging deploy on merge to `develop`/`main`
+  - Not built by decision (O6, D-175): no previews and no staging; a merge to `master` deploys nothing (`docs/OPERATIONS.md` §8).
 - [ ] Production access limited; changes only through CI
+  - M18 status (audit-20 row 5): deploys go through git only (a push to `release`), and the `gate` check (D-165) now always reports, so it can be required. **[owner]:** branch protection is not on (`master` requires nothing; `release` allows force pushes). It needs the owner's settings, and on a private repository GitHub Pro.
 
 ## CI pipeline (GitHub Actions)
-- [ ] Install with frozen lockfile and cache
-- [ ] Typecheck, lint, unit tests, API e2e against a Postgres service container, build
-- [ ] Playwright E2E against the built app
-- [ ] Bundle size and Lighthouse budgets (web)
+- [x] Install with frozen lockfile and cache
+  - M18 evidence (audit-20): every job in `.github/workflows/ci.yml` runs `pnpm install --frozen-lockfile` after `actions/setup-node` with `cache: pnpm`; pnpm and Node are pinned.
+- [x] Typecheck, lint, unit tests, API e2e against a Postgres service container, build
+  - M18 evidence (audit-20): `ci.yml` jobs `check` (lint, typecheck, script tests, unit tests), `e2e` (postgres:16-alpine service, four roles from `scripts/ci/create-roles.sh`, `db:deploy`, `db:seed`, `test:e2e`) and `build`. All green on run 50108170888 (`274b1e1`).
+- [x] Playwright E2E against the built app
+  - M18 evidence (audit-20): job `browser` builds the API and runs `pnpm test:e2e:browser` (the config starts `dist/main.js` and the web); the report is uploaded `if: always()` (D-142). Green on run 50108170888.
+- [x] Bundle size and Lighthouse budgets (web)
+  - **Amended (D-175): the JS budget is gated, Lighthouse stays manual.** `apps/web/scripts/check-bundle-size.mjs` (D-098) runs in every web build, so in CI's `build` job (179.01 KB of 200 KB gzip initial after M18 Task 10, D-167). Lighthouse runs by hand (`scripts/perf/lighthouse.mjs`) when a release changes the landing or the app shell: timings on shared runners are noise.
 - [x] `pnpm audit` and secret scanning
   - M11 evidence (`1c64f61`, `d3cce83`, `4234597`, D-092): the `check` job in `ci.yml` runs `pnpm audit --prod --audit-level high`, and `.github/workflows/secrets.yml` runs gitleaks on every PR. Both pass locally (gitleaks re-run over the full history after the last M11 fixture); their first real CI run is the M11 PR's, and this tick stands once it is green.
-- [ ] Migration check: migrations apply cleanly to a copy of the latest schema
+  - M18: both green on every M18 push (for example secrets run 50108170936 at `274b1e1`).
+- [x] Migration check: migrations apply cleanly to a copy of the latest schema
+  - M18 evidence (D-165): the `upgrade` job runs on every change that can alter migrations (`changes.outputs.migrations`). It applies `release`'s migrations, loads `apps/api/test/fixtures/upgrade/release-fixture.sql` (a row in every table a later migration touches), applies HEAD's, checks the rows came through (`release-fixture-check.sql`), compares the result with a fresh deploy (`migrate diff --exit-code` and `schema_snapshot`) and checks drift against `scripts/ci/drift-allow.txt` (D-144's eight). First run CI 50044851746; with M18's own migration, CI 50071035607.
 - [ ] Required checks enforced on `main` via branch protection
+  - M18 status (D-165): CI is ready for it: no `paths-ignore`, and the `gate` job always reports (`scripts/ci/gate.mjs`, tested in `scripts/ci/ci-scripts.test.mjs`). **[owner]:** require `gate` and `gitleaks` on `master` (`docs/OPERATIONS.md` §8); tied to the GitHub plan once the repository is private again.
 
 ## Deployment
 - [ ] Deploy on merge to `main` after CI passes
-- [ ] Database migrations run as a separate release step before the new app version takes traffic
-- [ ] Expand-and-contract migrations: additive first, backfill, switch code, remove old columns in a later release
+  - Not built by decision (D-175): Railway deploys `release`, which the owner fast-forwards to a tested `master` commit, one batch per release (`docs/OPERATIONS.md` §8). "After CI passes" is the `gate` check plus release-qa §A item 1.
+- [x] Database migrations run as a separate release step before the new app version takes traffic
+  - M18 evidence (audit-20, per docs): `apps/api/railway.json` `preDeployCommand` `npm run db:release` (`migrate-release.js`, then the seed); a failed pre-deploy keeps the old version serving (`docs/DEPLOY-RAILWAY.md` §5).
+- [x] Expand-and-contract migrations: additive first, backfill, switch code, remove old columns in a later release
+  - M18 evidence (audit-20): D-141, `docs/runbooks/rollback.md`, the PR template and `docs/AGENT-HANDOVER.md` §4; practised by D-144 (the `plans` price columns, dropped only in a later release). M18's migration is expand-only (D-170).
 - [ ] No long-locking migrations on large tables (concurrent index creation, batched backfills)
-- [ ] Health-checked deploys; failed health checks keep the old version
+  - M18 status (audit-20 row 16): the rule is written (`docs/OPERATIONS.md` §4, `CREATE INDEX CONCURRENTLY` by hand for `movements` and `audit_logs`; release-qa item 3), and M18 adds the way to measure it: `docs/runbooks/release-rehearsal.md` times each migration and its locks on a restored production backup. Nothing checks a new migration automatically, and the rehearsal has not run yet: **[owner]**, before the M14 to M18 release.
+- [x] Health-checked deploys; failed health checks keep the old version
+  - M18 evidence (audit-20, per docs): `apps/api/railway.json` `healthcheckPath /health` (120 s; `HealthController.check` queries the database), `apps/web/railway.json` `/` (60 s), restart on failure; both Dockerfiles have a `HEALTHCHECK`. The 30 s draining variable is still an owner item (release-qa item 11, D-138).
 - [ ] Rollback procedure documented and tested (app rollback plus migration compatibility)
+  - M18 status: documented (`docs/runbooks/rollback.md`, `docs/DEPLOY-RAILWAY.md` §9, `docs/OPERATIONS.md` §8); never tested. Release-qa §C now has "Once: a timed rollback drill", on production, on a release whose web and API are compatible both ways (D-175, its scope **pending owner confirmation**). **[owner].**
 - [ ] Web assets with hashed filenames; service worker update flow tested on each release
+  - M18 status: hashed names are Vite's default, served `immutable` for a year (`apps/web/Caddyfile` `/assets/*`), and `apps/web/scripts/check-sw.mjs` checks the precache in every build. The update flow is unit-tested (`apps/web/src/pwa/UpdateBanner.test.tsx`, `apps/web/src/api/client.test.ts`), and M18 adds the per-release step to release-qa item 25 ("the update flow"). It has not run on a release yet: **[owner]**, at the next release.
 
 ## Releases
 - [ ] Semantic version or date-based release tags
+  - M18 status: the convention is `release-YYYY-MM-DD`, tagged at each release push (release-qa §B item 16, `docs/OPERATIONS.md` §8). No tag exists yet (`git tag -l` and the remote are empty). **[owner]:** push the one-time `release-2026-12-13` tag on today's `origin/release` before the next release push (release-qa §A, "M18 checks").
 - [ ] Release notes generated from conventional commits
+  - Not built by decision (D-175, **pending owner confirmation**): release notes stay hand-written in the close-outs and `docs/API-CHANGELOG.md`. audit-20 row 21 suggested a `scripts/release-notes.mjs`.
 - [ ] Feature flags for risky features, controllable per tenant (useful for pilot-only features)
+  - M18 status (audit-20 row 22): none. Risky features ship dormant until data or a variable turns them on (D-161, the optional providers, `MIN_CLIENT_LEVEL`). **Deferred (M18 close-out):** out of the M18 cut; build it with checklist 24's platform tools when a first pilot-only feature is named.
 - [ ] Maintenance window policy and customer notice for any downtime **[owner]**
+  - M18 status: none written. Release-qa item 3 says to pick the window from the rehearsal's numbers. **[owner].**
 
 ## Infrastructure
-- [ ] Railway services: API, web (or static hosting/CDN for the PWA), Postgres, Redis/queue, worker for jobs and PDF rendering (Chromium needs memory; separate service)
+- [x] Railway services: API, web (or static hosting/CDN for the PWA), Postgres, Redis/queue, worker for jobs and PDF rendering (Chromium needs memory; separate service)
+  - **Amended (D-175): `api`, `web`, Postgres, `backup` and `synthetic`.** No Redis and no queue: the `backup` cron calls `POST /jobs/<job>` (D-122, D-145), and the rate-limit store is a table (D-111). No PDF worker: Chromium renders in `api`, one render per company at a time (D-033, D-111). Inventory: `docs/INFRASTRUCTURE.md` §1.
 - [ ] Resource limits and autoscaling settings reviewed
+  - M18 status (audit-20 row 25): one replica in `ams`; spend limits $15 soft and $30 hard (`docs/DEPLOY-RAILWAY.md` §11); no memory figure recorded for `api` during a PDF export. **[owner]:** read Railway's metrics and record the numbers.
 - [ ] Custom domains: `app.<domain>`, `api.<domain>`, marketing at root **[owner: Q7 domain]**
-- [ ] DNS, TLS, and email authentication (SPF, DKIM, DMARC) for transactional email
-- [ ] Hosting confirmed on Railway for shipping (owner, 2026-12-10; Cloudflare Workers/Neon/Oracle alternative considered and rejected); transactional email through Resend *(added 2026-12-10, partner feedback)*
+  - Not built by decision (D-175, **pending owner confirmation**): no `app.` or `api.` subdomain. `raseedstock.com` and `www` serve the PWA, whose signed-out `/` is the marketing page, and the browser calls `/api` on the web origin (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
+- [x] DNS, TLS, and email authentication (SPF, DKIM, DMARC) for transactional email
+  - M18 evidence (audit-20, per docs): `docs/DEPLOY-RAILWAY.md` §3 "Email through Resend": DKIM `resend._domainkey`, SPF on the sending subdomain, root `v=spf1 -all` and `_dmarc p=reject`; the root domain verified 2026-12-12; TLS issued by Railway (§4). A live `dig` was not re-run.
+- [x] Hosting confirmed on Railway for shipping (owner, 2026-12-10; Cloudflare Workers/Neon/Oracle alternative considered and rejected); transactional email through Resend *(added 2026-12-10, partner feedback)*
   - M8 evidence: Railway confirmed by the owner (2026-12-10). The Resend provider is built (D-075). ~~Still open: email is unset on staging and Railway until a domain is verified.~~ Out of date (M18, D-175): `EMAIL_PROVIDER=resend` has been set on Railway since 2026-12-10, sending from the verified root domain `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3); there is no staging.
-- [ ] Infrastructure and env var inventory documented
+- [x] Infrastructure and env var inventory documented
+  - M18 evidence (M18 Task 12): `docs/INFRASTRUCTURE.md`: the services (§1), the outside accounts with where each key lives (§2), every variable per service (§3) and how to keep it true (§4). A test that diffs it against `config/env.ts` is deferred (D-175).
 
 ## Cost
 - [ ] Monthly infrastructure cost tracked against number of tenants
+  - M18 status: not recorded anywhere. **[owner].**
 - [ ] Alerts on usage spikes
+  - M18 status (audit-20 row 31): Railway's spend alerts (per docs) and the optional `db-size` heartbeat (D-140); no CPU, memory or request-rate alert. **[owner]:** confirm the limits and raise the hard stop before it bites (`docs/DEPLOY-RAILWAY.md` §11).
 
 ## Verify before done
-- [ ] CI run link with every job green
+- [x] CI run link with every job green
+  - M18 evidence: https://github.com/GrimmHush/raseed/actions/runs/50108170888 at `274b1e1` (PR #38): `changes`, `check`, `e2e`, `browser`, `build`, `images`, `upgrade` and `gate` all green; secrets run 50108170936 green. The run at the close-out head is in `docs/M18-CLOSEOUT.md`.
 - [ ] Rollback performed once on staging; time recorded
+  - Not built by decision (D-175, **pending owner confirmation**): no staging. The replacement is the timed rollback drill on production (release-qa §C), not yet run. **[owner].**
 - [ ] Migration dry run on a production-size copy; duration and locks recorded
-- [ ] Environment and service inventory committed
+  - M18 status: the procedure is written (`docs/runbooks/release-rehearsal.md`: restore the newest offsite backup, run `db:release` with lock and statement logging, record each migration's duration). It has not run. **[owner]:** before the M14 to M18 release (release-qa item 3).
+- [x] Environment and service inventory committed
+  - M18 evidence: `docs/INFRASTRUCTURE.md` (above).

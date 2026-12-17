@@ -14,9 +14,9 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 - [x] Request body size limit at the HTTP layer
   - M14 evidence (audit-10, `2cea066`): Nest's 100 KB default; `SYNC_COMMANDS_BODY_LIMIT` 2 MB and `WEBHOOK_BODY_LIMIT` 100 KB (`src/common/configure-app.ts`); multer `IMPORT_MAX_FILE_BYTES` 5 MB. Tests: `test/mass-assignment.e2e-spec.ts` (a 150 KB body on `PATCH /me/locale` is 413 `REQUEST_TOO_LARGE`), `test/sync.e2e-spec.ts`, `test/imports-upload.e2e-spec.ts`.
 - [x] React escaping relied on; no `dangerouslySetInnerHTML` with user data
-  - M14 evidence (audit-10, `7875907`): no `dangerouslySetInnerHTML`, `innerHTML` or `document.write` in `apps/web`; `apps/web/.eslintrc.cjs` now has `react/no-danger: error`.
+  - M14 evidence (audit-10, `7875907`): no `dangerouslySetInnerHTML`, `innerHTML` or `document.write` in `apps/web`; `apps/web/eslint.config.mjs` has `react/no-danger: error` (since M18, D-164; it was `apps/web/.eslintrc.cjs`).
 - [x] Prisma parameterization used; any raw SQL uses tagged templates, never string building
-  - M14 evidence (audit-10, `7875907`): `apps/api/src` uses only tagged-template `$queryRaw`/`$executeRaw`; `apps/api/.eslintrc.cjs` bans `$queryRawUnsafe`, `$executeRawUnsafe` and `Prisma.raw` under `src`.
+  - M14 evidence (audit-10, `7875907`): `apps/api/src` uses only tagged-template `$queryRaw`/`$executeRaw`; `apps/api/eslint.config.mjs` bans `$queryRawUnsafe`, `$executeRawUnsafe` and `Prisma.raw` under `src` (since M18, D-164; it was `apps/api/.eslintrc.cjs`).
 
 ## PDF rendering (Playwright + Chromium) [v1]
 - [x] User content (item names, notes, supplier names) HTML-escaped in templates

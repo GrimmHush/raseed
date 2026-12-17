@@ -245,7 +245,7 @@ All of it is read as `raseed_platform`, without recomputing anything from moveme
   - Only ACTIVE and GRACE rows count.
   - Each is priced at the plan's newest `plan_prices` row at the week's end, plus `extraSeats`, by `subscriptionAmount`; an annual plan is divided by 12.
   - Extra projects are not included: the rollup has no column for them.
-  - New, expansion, contraction and churn are worked out company by company against the week before. A company with no earlier row counts as new only if it signed up since the start of that week.
+  - New, expansion, contraction and churn are worked out company by company against the week before. A company with no earlier row counts as new only if it signed up since the start of the week before (`computeMetrics`, `previousWeekFrom`).
 - **Trial to paid** means a PAID SUBSCRIPTION invoice, not a `payments` row: an unapplied payment is a row too.
 - **JOBS_SKIP_COMPANY_IDS** is dropped inside `computeMetrics`, from the companies and the rollup rows (milestones and paid ids are read only for the companies kept), so a synthetic row written before the id was listed still does not count.
 - **The console page** (`apps/web/src/platform/Metrics.tsx`) has:
@@ -610,16 +610,19 @@ rehearsal runbook replace it. History was rewritten on 2026-12-17, so `master` a
   `gate` and `gitleaks` (`secrets.yml`). Turning branch protection on is an owner item tied to the GitHub plan, not
   done here.
 - **`upgrade`** (`scripts/ci/upgrade-from-release.sh`) reads `release`'s `apps/api/prisma` tree only
-  (`git fetch --depth=1` and `git archive`; no merge-base) and never runs release's code:
-  1. every release migration file is byte-identical at HEAD (git blob ids);
-  2. release's migrations go on with this checkout's Prisma CLI (`migrate deploy --schema <release copy>`);
-  3. `apps/api/test/fixtures/upgrade/release-fixture.sql` is loaded as `raseed_owner`, tenant set per company. It
+  (`git fetch --depth=1` and `git archive`; no merge-base) and never runs release's code. The steps are numbered as
+  the script prints them:
+  1. `release` is fetched and its `apps/api/prisma` tree extracted;
+  2. every release migration file is byte-identical at HEAD (git blob ids);
+  3. release's migrations go on with this checkout's Prisma CLI (`migrate deploy --schema <release copy>`);
+  4. `apps/api/test/fixtures/upgrade/release-fixture.sql` is loaded as `raseed_owner`, tenant set per company. It
      covers two companies (one CANCELLED) and a row in every table a later migration alters, backfills or constrains;
-  4. HEAD's `migrate deploy` and seed run, then `release-fixture-check.sql` asserts that the rows came through each
-     backfill. Examples: plan prices copied from the release `plans` row, a future period start, the country.
-  5. The upgraded database must equal a fresh HEAD deploy on the same server, by `prisma migrate diff --from-url
-     --to-url --exit-code` and by `schema_snapshot` (policies, grants, triggers, functions).
-  6. **Drift:** `migrate diff --from-url <fresh> --to-schema-datamodel` is parsed. Its `plans` `DROP COLUMN` names
+  5. HEAD's `migrate deploy` and seed run on the upgraded database, and `release-fixture-check.sql` asserts that the
+     rows came through each backfill (examples: plan prices copied from the release `plans` row, a future period
+     start, the country) (5a); HEAD's `migrate deploy` and seed run on an empty database too (5b).
+  6. The upgraded database must equal the fresh HEAD deploy on the same server, by `prisma migrate diff --from-url
+     --to-url --exit-code` (6a) and by `schema_snapshot` (policies, grants, triggers, functions) (6b).
+  7. **Drift:** `migrate diff --from-url <fresh> --to-schema-datamodel` is parsed. Its `plans` `DROP COLUMN` names
      must equal `scripts/ci/drift-allow.txt` (D-144's eight), and any other statement fails. It is a set compare, so
      whitespace and column order cannot fail it.
 - **The role and `.env` steps are scripts** (`scripts/ci/create-roles.sh`, `scripts/ci/write-env.sh`), shared by
@@ -1168,7 +1171,8 @@ transaction's body has no effect outside it before it commits.
   answer, with each opt-in removed, turn into a 500.
 
 **Consequences.** A new caller passes the option only when its body has no outside effect before the commit (the
-JSDoc says so). Checklists 04 and 11 keep their retry lines open for the interceptor-held routes.
+JSDoc says so). Checklists 04 and 11 keep their retry lines open for the interceptor-held routes. (**Amended by
+D-171, M18:** those routes are retried now, and both lines are ticked Amended in the M18 close-out.)
 
 ## D-156 — Item-minimum versions come from a global sequence (M17)
 

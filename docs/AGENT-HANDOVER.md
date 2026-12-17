@@ -6,7 +6,26 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-16, M13 released; M14, M15 and M16 merged, not released; M17 in progress)
+## 1. Where the build stands (updated 2026-12-17, M13 released; M14 to M17c merged, not released; M18 built on a branch, not merged)
+
+> **Update 2026-12-17 (M18 built; supersedes everything below where they differ):**
+> - **M18 (checklists 19–22 and the M17 carry list) is built and reviewed** on branch `m18-checklists-19-22`, draft PR
+>   #38, **not merged and not released**. Plan: `docs/superpowers/plans/2026-12-17-m18-checklists-19-22.md`. Record:
+>   `docs/M18-CLOSEOUT.md`, decisions D-163 to D-176. Its "Owed to you" list is the owner's queue.
+> - **M17, M17b and M17c are merged** (PR #36, with M14 to M16 before them). Nothing after M13 is released.
+> - **History was rewritten on 2026-12-17** to remove the pilot originals (D-163; Task 0, PR #37). Every SHA quoted in
+>   older docs is stale.
+>   - master is `24d1f37` after the rewrite.
+>   - `release` is `bccc4f9`: M13, force-pushed and redeployed on the owner's word, the same tree minus `docs/source/`.
+>   - No release tag exists yet. `release-2026-12-13` is pushed once, before the next release.
+> - **The repository is public by the owner's choice,** because Actions would not run on the private repository with
+>   the account's failed payment. The owner makes it private again when the work is done.
+> - **CI** (`ci.yml`) runs on every pull request (D-165).
+>   - A docs-only change runs only `changes` and `gate`, in about 2 minutes.
+>   - A code change runs everything, in about 30 minutes. A migration change adds `upgrade`.
+>   - Read the `gate` check (`docs/OPERATIONS.md` §8).
+> - **Next:** the owner's items in `docs/M18-CLOSEOUT.md`, then the merge and the M14 to M18 release, each on the
+>   owner's word. Checklists 23 and 24 are not started.
 
 > **Update 2026-12-16 (M17 started):** M17 is in progress on branch `m17-carryover`; plan
 > `docs/superpowers/plans/2026-12-16-m17-carryover.md`. The owner's answers O1–O4: cancellation at the end of the paid
@@ -123,8 +142,9 @@ controller's final gate comes next, then the PR.
 - **Tools on the owner's machine:** Railway CLI (logged in; `railway api` for GraphQL, `railway cron`,
   `railway tcp-proxy`), Sentry CLI (`~/.local/bin/sentry.exe`, logged in to `raseed-5y`), Resend CLI, `gh`
   (with the `workflow` scope), the Hostinger MCP plugin (destructive operations need the owner's go).
-- **CI** runs on pull requests only and skips docs-only PRs; about 15 minutes per run against the free
-  private-repo minutes. **Batch work into milestone-sized PRs.**
+- **CI** runs on pull requests only, on every one: since M18 (D-165) a docs-only PR runs `changes` and `gate`
+  (about 2 minutes), and a code PR the full suite (about 30 billable minutes, which count against the private-repo
+  allowance once the repository is private again). **Batch work into milestone-sized PRs**, and push at checkpoints.
 
 ### Where the secrets live (the owner has NO password manager; files under git-ignored `out/`)
 

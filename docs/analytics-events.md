@@ -94,6 +94,10 @@ A voided original still counts, and TRANSFER_OUT and TRANSFER_IN both count.
   - A storekeeper promoted after their 10th in-window movement, but before the next run, is never counted: their movements stop counting the moment they are promoted. If that storekeeper alone carried the company to 10, the company is never activated; it still activates if its other storekeepers reach 10 in the window by themselves. This is accepted under M18-b.
   - Someone promoted to STOREKEEPER after posting does count.
 - **Server time.** An offline entry made on day 2 and synced on day 4 is outside the window.
+- **The dashboard setup checklist is not the metric** (D-173). Its storekeeper step uses the same definition with no
+  window (`activationMovementWhere(companyCreatedAt, { windowed: false })`), so it shows progress, not activation. A
+  company whose storekeepers reach 10 movements after its first 72 hours finishes the checklist and is still not
+  activated here. The checklist also has no latch: a promotion lowers its count, and the card can come back.
 
 ### Activity numbers
 
