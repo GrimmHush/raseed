@@ -80,7 +80,7 @@ All of it is read as `raseed_platform`, without recomputing anything from moveme
   - `listActivityWeeks`.
   The route also uses `listPlanPrices` (call 21).
 - **One pure function** does the arithmetic: `computeMetrics` (`apps/api/src/platform/platform-metrics.ts`). `PlatformService.metrics` only reads and hands over.
-- **The route** is `GET /platform/metrics?weeks=1..26` (default 12, `platformMetricsQuerySchema`). It answers `platformMetricsSchema`: counts, codes and ratios only. It writes no platform audit row.
+- **The route** is `GET /platform/metrics?weeks=1..26` (default 12, `platformMetricsQuerySchema`). It answers `platformMetricsSchema`: counts, codes and ratios only, no company id or name. They are aggregates; with one reporting company they equal its figures. It writes no platform audit row.
 - **Weeks** are each company's own-zone Monday, as the rollup keys them. The report anchors "this week" in `Africa/Nairobi` (`METRICS_ANCHOR_ZONE`).
 - **Rollup numbers are null, not 0,** for a week no company has a row for.
 - **MRR is at list price.**

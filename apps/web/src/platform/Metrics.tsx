@@ -73,9 +73,11 @@ export function Metrics() {
     { key: 'activationRate', value: (w) => pct(w.activationRate) },
     { key: 'viaQueueShare', value: (w) => pct(w.viaQueueShare) },
   ];
+  // No week in the range counted (every cancelReasons null): a dash, not 0.
+  const anyCounted = weeks.some((w) => w.cancelReasons !== null);
   const reasonTotals = REASON_KEYS.map((reason) => ({
     reason,
-    count: weeks.reduce((n, w) => n + (w.cancelReasons?.[reason] ?? 0), 0),
+    count: anyCounted ? weeks.reduce((n, w) => n + (w.cancelReasons?.[reason] ?? 0), 0) : null,
   }));
 
   return (
@@ -142,7 +144,7 @@ export function Metrics() {
                   {reasonTotals.map((r) => (
                     <tr key={r.reason} className="border-b border-slate-100 last:border-0">
                       <th scope="row" className={`${td} text-start font-normal`}>{t(`platform:metrics.reasons.${r.reason}`)}</th>
-                      <td className={tdNum}><bdi>{formatInt(r.count, locale)}</bdi></td>
+                      <td className={tdNum}><bdi>{int(r.count)}</bdi></td>
                     </tr>
                   ))}
                 </tbody>

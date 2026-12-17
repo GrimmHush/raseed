@@ -22,7 +22,7 @@ Every number below is a count the server works out from rows Raseed already keep
 
 **What the response holds:**
 
-- Counts, codes and ratios only: never a company id or name, a user, a note, or any single company's amount.
+- Counts, codes and ratios only, never a company id or name, a user or a note. They are aggregates; with one reporting company they equal its figures: a week with one reporting company (or a cohort of one) shows that company's numbers, MRR included.
 - Viewing the page writes no platform audit row. It is aggregate, unlike `COMPANY_VIEWED`.
 
 ## The questions it answers
@@ -67,8 +67,8 @@ These are about the companies that signed up in the week, placed by the Monday o
 | `signups` | Companies whose `companies.createdAt` falls in the week. |
 | `activated` | Of those, companies with `company_milestones.activatedAt` set. |
 | `activationRate` | `activated / signups`; null with no signup. |
-| `activationPending` | Of those, companies not activated whose 72-hour window has not closed at the time of the request. A recent cohort's rate can still rise: read the rate with this number. |
-| `paid` | Of those, companies with at least one **PAID SUBSCRIPTION invoice**, at any time so far. A row in `payments` alone is not enough: an unapplied payment is a `payments` row too. An UPGRADE, EXTRA_SEAT, EXTRA_PROJECT or SETUP_FEE invoice is not a subscription. |
+| `activationPending` | Of those, companies not activated whose 72-hour window has not closed at the time of the request. A recent cohort's rate can still rise: read the rate with this number. It lags by up to one run (about 24 h): `activatedAt` is written by the nightly rollup, so a company that reached 10 since the last run still counts as pending, or, once its window has closed, as not activated, until the next run. |
+| `paid` | Of those, companies with at least one **PAID SUBSCRIPTION invoice**, at any time so far. A row in `payments` alone is not enough: an unapplied payment is a `payments` row too. An UPGRADE, EXTRA_SEAT, EXTRA_PROJECT or SETUP_FEE invoice is not a subscription. A refund (`billing:refund`) leaves a PAID invoice PAID, so `paid` keeps counting a company whose subscription invoice was later refunded. |
 | `trialToPaidRate` | `paid / signups`; null with no signup. It keeps rising as the cohort ages. |
 | `medianHoursToFirstMovement` | The median of `firstMovementAt - createdAt`, in hours to one place, over the cohort companies with a first movement; null if none. |
 
@@ -119,7 +119,7 @@ It means "through the offline queue", including commands queued while the device
 
 ### Revenue
 
-**MRR, at list price.** The rollup snapshots each company-week's status, plan, interval and extra seats. The report prices them at **list price**: the plan's newest `plan_prices` row in effect at the week's end (now, for the week in progress).
+**MRR, at list price.** The rollup snapshots each company-week's status, plan, interval and extra seats. The report prices them at **list price**: the plan's newest `plan_prices` row in effect at the week's last instant (now, for the week in progress). A row effective at the next Monday 00:00 Nairobi, as `billing:set-price` writes it, belongs to the next week.
 
 **What counts.** Only ACTIVE and GRACE rows count. GRACE counts because the company has paid and is now overdue. TRIALING, READ_ONLY and CANCELLED rows count 0. A company-week's MRR is:
 

@@ -128,6 +128,11 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     const oldest = rows[11]!;
     expect(within(oldest).getByRole('rowheader')).toHaveTextContent(MONDAYS[0]!);
     expect(within(oldest).getAllByText('—').length).toBeGreaterThanOrEqual(11);
+    // Each dash is hidden from screen readers and read as words instead.
+    const dashCell = within(oldest).getAllByText('—')[0]!;
+    expect(dashCell).toHaveAttribute('aria-hidden', 'true');
+    expect(dashCell.nextElementSibling).toHaveTextContent('Not counted');
+    expect(dashCell.nextElementSibling).toHaveClass('sr-only');
     expect(oldest).not.toHaveTextContent('KES 0');
   });
 
@@ -152,6 +157,24 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     const text = weeks.textContent ?? '';
     expect(text).toContain('1,234');
     expect(text).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9]/);
+    // The KPI row too: last week's MRR and share, Western digits.
+    const kpis = screen.getByRole('heading', { level: 2, name: `${arPlatform.metrics.kpiTitle} ${MONDAYS[10]}` }).closest('section')!;
+    const kpiText = kpis.querySelector('dl')!.textContent ?? '';
+    expect(kpiText).toContain('45,500');
+    expect(kpiText).toMatch(/24\.3/);
+    expect(kpiText).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9]/);
+  });
+
+  it('shows a dash, not 0, for every reason when no week in the range was counted', async () => {
+    stubApi({ '/platform/metrics?weeks=12': reply(200, { ...body, weeks: MONDAYS.map(empty) }) });
+    renderAt('/platform/metrics');
+    const table = await screen.findByRole('table', { name: 'Why companies cancelled' });
+    const cells = within(table).getAllByRole('cell');
+    expect(cells).toHaveLength(CANCEL_REASONS.length + 1);
+    for (const cell of cells) {
+      expect(cell).toHaveTextContent('—');
+      expect(cell).not.toHaveTextContent('0');
+    }
   });
 
   it('is reached from the console header', async () => {
