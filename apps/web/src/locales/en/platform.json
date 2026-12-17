@@ -48,7 +48,8 @@
     "companies": "Companies",
     "signOut": "Sign out",
     "back": "Back to companies",
-    "audit": "Sign-ins and actions"
+    "audit": "Sign-ins and actions",
+    "metrics": "Metrics"
   },
   "status": {
     "TRIALING": "Trialing",
@@ -215,6 +216,46 @@
       "EXPORT_RESET": "Export allowed again",
       "PLATFORM_ADMIN_DEACTIVATED": "Platform admin deactivated",
       "PLATFORM_ADMIN_REACTIVATED": "Platform admin reactivated"
+    }
+  },
+  "metrics": {
+    "title": "Metrics",
+    "hint": "Counts from our own records, worked out each night. No company is named and the test company is left out. Weeks start on Monday.",
+    "noData": "Not counted",
+    "kpiTitle": "Last full week, from",
+    "weeksTitle": "Week by week",
+    "weeksHint": "Newest first; the top row is the week in progress. A dash means no count was taken that week. Revenue is at list price, without extra projects.",
+    "reasonsTitle": "Why companies cancelled",
+    "reasonsHint": "Over these weeks: each company counts once a week, under the reason of its latest cancel. The cancel note is never read.",
+    "col": {
+      "weekStart": "Week of",
+      "signups": "Sign-ups",
+      "activationRate": "Activated",
+      "activationPending": "Still in first 3 days",
+      "trialToPaidRate": "Paid after trial",
+      "medianHoursToFirstMovement": "Hours to first movement (median)",
+      "activeCompanies": "Active companies",
+      "activeStorekeepers": "Active storekeepers",
+      "movements": "Movements",
+      "movementsPerActiveProject": "Movements per active project",
+      "viaQueueShare": "Through the offline queue",
+      "mrrKes": "Monthly revenue",
+      "newMrrKes": "New revenue",
+      "expansionMrrKes": "Expansion",
+      "contractionMrrKes": "Contraction",
+      "churnedMrrKes": "Lost revenue",
+      "cancellations": "Cancellations",
+      "reason": "Reason",
+      "companyWeeks": "Companies"
+    },
+    "reasons": {
+      "TOO_EXPENSIVE": "Too expensive",
+      "MISSING_FEATURE": "Missing a feature",
+      "TOO_HARD": "Too hard to use",
+      "PROJECT_FINISHED": "Project finished",
+      "SWITCHED_TOOL": "Switched to another tool",
+      "OTHER": "Other",
+      "NONE": "No reason given"
     }
   }
 }

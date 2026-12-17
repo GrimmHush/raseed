@@ -49,13 +49,29 @@ WHERE "createdAt" > now() - interval '7 days'
 GROUP BY 1 ORDER BY 2 DESC;
 ```
 
-**Offline commands applied per hour, last 48 h** (sync is landing entries; rejects are in the logs, see above):
+**Idempotent commands applied per hour, last 48 h** (every write the client sent with a `clientCommandId`, online
+POSTs included, so this is NOT the offline share; rejects are in the logs, see above):
 
 ```sql
 SELECT date_trunc('hour', "appliedAt") AS hour, type, count(*) AS applied
 FROM sync_commands
 WHERE "appliedAt" > now() - interval '48 hours'
 GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+**Movements through the offline queue per day, last 14 days** (M18, D-170: the one marker of "came through
+`/sync/commands`" is the audit row's `requestId` of the form `<request>:<command>`, `sync.service.ts`). The console's
+Metrics page shows the same share per week (`docs/analytics-events.md`, "Via the offline queue"); this query is for a
+day-level look. It counts MOVEMENT_CREATED rows only; a received transfer's TRANSFER_IN lines are counted by the rollup
+through their TRANSFER_RECEIVED row:
+
+```sql
+SELECT date_trunc('day', a."at") AS day,
+       count(*) FILTER (WHERE a."requestId" LIKE '%:%') AS via_queue,
+       count(*) AS all_created
+FROM audit_logs a
+WHERE a.action = 'MOVEMENT_CREATED' AND a."at" > now() - interval '14 days'
+GROUP BY 1 ORDER BY 1;
 ```
 
 **Failed payment attempts per day, by source and reason, last 30 days** (checkout failures):

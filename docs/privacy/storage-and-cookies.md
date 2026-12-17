@@ -64,6 +64,8 @@ no API data is cached there.
   signed-out `/` of the same app (`docs/LANDING-REDESIGN-CLOSEOUT.md`).
 - So no consent banner is needed under the current design (checklist 15 line 49). Re-open this if a product analytics
   tool is added (checklist 22).
+- The usage metrics of the platform console (M18, D-170 and D-172) are first-party counts computed on the server from
+  rows the database already holds (`docs/analytics-events.md`). They put nothing on a device and send no event.
 
 ## What stays on a device after sign-out
 

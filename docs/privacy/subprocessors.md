@@ -24,7 +24,9 @@ service, or a change of region, updates this file in the same commit.
 | **GitHub** (code and CI) | Code; CI runs on synthetic data only. Until the history rewrite after the M18 merge, the git history holds the pilot customer's real Supervisor first names (D-135 pseudonymised HEAD only; D-163 untracks `docs/source/`). The repository was public until 2026-12-17 | A US company; the repository's storage location is not recorded, **[owner]**. Its data protection terms for this account are not recorded, **[owner]**. The history is to be rewritten after the M18 merge to remove `docs/source/` (owner ruling 2026-12-17, replacing O4) | `docs/AGENT-HANDOVER.md` §1; D-135; D-163; `transfer-impact-assessments.md` |
 
 There is no analytics provider: the app loads no third-party script (`script-src 'self'` in
-`apps/web/security-headers.ts`), see `storage-and-cookies.md`.
+`apps/web/security-headers.ts`), see `storage-and-cookies.md`. The usage metrics (M18, owner answer O1; D-170, D-172)
+are first-party aggregates computed in Raseed's own database and read in the platform console; no outside service
+receives them (`docs/analytics-events.md`).
 
 ## Cross-border transfers (facts for counsel)
 

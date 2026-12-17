@@ -982,8 +982,8 @@ for (const lang of ['en', 'ar'] as const) {
 // ---- The platform console ---------------------------------------------------------------------------------------
 
 test.describe.serial('accessibility (axe) of the platform console', () => {
-  test('companies, a company and the audit trail, in Arabic then English', async ({ page }) => {
-    // Six screens three ways, and the companies table grows with every company the test database has seen.
+  test('companies, a company, the audit trail and the metrics, in Arabic then English', async ({ page }) => {
+    // Eight screens three ways, and the companies table grows with every company the test database has seen.
     test.slow();
     const email = process.env.E2E_PLATFORM_A11Y_ADMIN_EMAIL;
     if (!email) throw new Error('E2E_PLATFORM_A11Y_ADMIN_EMAIL is set by e2e/global-setup.ts; run through playwright.config.ts');
@@ -1007,6 +1007,15 @@ test.describe.serial('accessibility (axe) of the platform console', () => {
       await visit(page, `platform-company-${lang}`, { url: /\/platform\/companies\/[0-9a-f-]+$/, h1: name, loaded: page.getByRole('heading', { level: 2 }), gradient: false });
       await page.getByRole('link', { name: platform.nav.audit, exact: true }).click();
       await visit(page, `platform-audit-${lang}`, { url: /\/platform\/audit$/, h1: platform.audit.title, loaded: tableRegion(page, COPY[lang]), gradient: false });
+      // M18 Task 8 (D-172): the metrics. The week table is always drawn (a week the rollup has not reached shows a dash),
+      // so it is the loaded marker even on a database where the rollup job never ran.
+      await page.getByRole('link', { name: platform.nav.metrics, exact: true }).click();
+      await visit(page, `platform-metrics-${lang}`, {
+        url: /\/platform\/metrics$/,
+        h1: platform.metrics.title,
+        loaded: tableRegion(page, COPY[lang], platform.metrics.weeksTitle),
+        gradient: false,
+      });
     }
   });
 });

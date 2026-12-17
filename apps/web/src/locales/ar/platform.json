@@ -52,7 +52,8 @@
     "companies": "الشركات",
     "signOut": "تسجيل الخروج",
     "back": "العودة إلى الشركات",
-    "audit": "عمليات الدخول والإجراءات"
+    "audit": "عمليات الدخول والإجراءات",
+    "metrics": "المؤشرات"
   },
   "status": {
     "TRIALING": "تجربة",
@@ -223,6 +224,46 @@
       "EXPORT_RESET": "السماح بتصدير آخر",
       "PLATFORM_ADMIN_DEACTIVATED": "تعطيل مسؤول المنصة",
       "PLATFORM_ADMIN_REACTIVATED": "إعادة تفعيل مسؤول المنصة"
+    }
+  },
+  "metrics": {
+    "title": "المؤشرات",
+    "hint": "أعداد من سجلاتنا نحسبها كل ليلة. لا تظهر أسماء الشركات، والشركة التجريبية مستبعدة. يبدأ الأسبوع يوم الاثنين.",
+    "noData": "لم يُحسب",
+    "kpiTitle": "آخر أسبوع كامل، من",
+    "weeksTitle": "أسبوعاً بأسبوع",
+    "weeksHint": "الأحدث أولاً؛ الصف الأول هو الأسبوع الجاري. الشرطة تعني أنه لم يُحسب عدّ في ذلك الأسبوع. الإيراد بسعر القائمة ودون المشاريع الإضافية.",
+    "reasonsTitle": "أسباب إلغاء الشركات",
+    "reasonsHint": "خلال هذه الأسابيع: تُحسب كل شركة مرة واحدة في الأسبوع، تحت سبب آخر إلغاء لها. لا تُقرأ ملاحظة الإلغاء أبداً.",
+    "col": {
+      "weekStart": "أسبوع",
+      "signups": "التسجيلات",
+      "activationRate": "المُفعَّلة",
+      "activationPending": "ما زالت في أيامها الثلاثة الأولى",
+      "trialToPaidRate": "دفعت بعد التجربة",
+      "medianHoursToFirstMovement": "الساعات حتى أول حركة (الوسيط)",
+      "activeCompanies": "الشركات النشطة",
+      "activeStorekeepers": "أمناء المخازن النشطون",
+      "movements": "الحركات",
+      "movementsPerActiveProject": "الحركات لكل مشروع نشط",
+      "viaQueueShare": "عبر طابور عدم الاتصال",
+      "mrrKes": "الإيراد الشهري",
+      "newMrrKes": "إيراد جديد",
+      "expansionMrrKes": "توسّع",
+      "contractionMrrKes": "انكماش",
+      "churnedMrrKes": "إيراد مفقود",
+      "cancellations": "الإلغاءات",
+      "reason": "السبب",
+      "companyWeeks": "الشركات"
+    },
+    "reasons": {
+      "TOO_EXPENSIVE": "مكلف جداً",
+      "MISSING_FEATURE": "تنقصه ميزة",
+      "TOO_HARD": "صعب الاستخدام",
+      "PROJECT_FINISHED": "انتهى المشروع",
+      "SWITCHED_TOOL": "انتقل إلى أداة أخرى",
+      "OTHER": "غير ذلك",
+      "NONE": "لم يُذكر سبب"
     }
   }
 }

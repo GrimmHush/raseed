@@ -7,6 +7,60 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-172 — The platform metrics: `GET /platform/metrics` and the console Metrics page, at list price (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (M18 Task 8; owner answer O1; rulings M18-a, M18-b and M18-c). Builds on D-170.
+
+**Context.** The T7 rollups (`company_activity_weeks`, `company_milestones`) hold counts, codes and snapshots per company.
+The console needed weekly totals:
+- signups and activation;
+- trial to paid;
+- activity and the offline-queue share;
+- MRR and its movement;
+- cancel reasons.
+
+All of it is read as `raseed_platform`, without recomputing anything from movements or audit rows. The plan named
+`PlanPricesService` for MRR. Its company price (`companyPricesAt`) needs a tenant context and the company's
+`billing_notices`, which the platform role cannot read.
+
+**Decision.**
+- **Four new cross-tenant reads** in `PlatformDirectoryService`, calls 31 to 34 of 34:
+  - `listMetricsCompanies`: id, `createdAt` and `timezone`, never the name;
+  - `listMetricsMilestones`;
+  - `listPaidSubscriptionCompanies`: ids of companies with a PAID SUBSCRIPTION invoice, never an amount;
+  - `listActivityWeeks`.
+  The route also uses `listPlanPrices` (call 21).
+- **One pure function** does the arithmetic: `computeMetrics` (`apps/api/src/platform/platform-metrics.ts`). `PlatformService.metrics` only reads and hands over.
+- **The route** is `GET /platform/metrics?weeks=1..26` (default 12, `platformMetricsQuerySchema`). It answers `platformMetricsSchema`: counts, codes and ratios only. It writes no platform audit row.
+- **Weeks** are each company's own-zone Monday, as the rollup keys them. The report anchors "this week" in `Africa/Nairobi` (`METRICS_ANCHOR_ZONE`).
+- **Rollup numbers are null, not 0,** for a week no company has a row for.
+- **MRR is at list price.**
+  - Only ACTIVE and GRACE rows count.
+  - Each is priced at the plan's newest `plan_prices` row at the week's end, plus `extraSeats`, by `subscriptionAmount`; an annual plan is divided by 12.
+  - Extra projects are not included: the rollup has no column for them.
+  - New, expansion, contraction and churn are worked out company by company against the week before. A company with no earlier row counts as new only if it signed up since the start of that week.
+- **Trial to paid** means a PAID SUBSCRIPTION invoice, not a `payments` row: an unapplied payment is a row too.
+- **JOBS_SKIP_COMPANY_IDS** is dropped inside `computeMetrics`, from the companies and the rollup rows (milestones and paid ids are read only for the companies kept), so a synthetic row written before the id was listed still does not count.
+- **The console page** (`apps/web/src/platform/Metrics.tsx`) has:
+  - a KPI row for the last full week;
+  - a 12-week table, newest first, always drawn (a week not counted shows a dash, with "Not counted" for screen readers);
+  - the cancel reasons summed as company-weeks.
+  It uses no chart library and writes Western digits.
+- **Definitions, exclusions and the audit-action mapping** are in `docs/analytics-events.md`.
+
+**Consequences.**
+- **A list-price rise shows as expansion** for every company on the plan in the week it takes effect, before each company's notice has run. That is the cost of not reading `billing_notices` across tenants. Fixing it needs either a priced column in the rollup (a migration) or the job's own per-company price.
+- **The first week with rollup rows shows no new MRR** for companies older than it: their week before is unknown.
+- **The cohort numbers rise as a cohort ages.** Read `activationPending`, and trial to paid, with that in mind.
+- **A deleted company leaves every past week**, because its rollup rows cascade with it. The monthly review (`docs/SLO.md`) records the totals.
+- **Tests:**
+  - `src/platform/platform-metrics.test.ts` (the arithmetic, each skip input, the schema);
+  - `test/platform-metrics.e2e-spec.ts` (the reads, the realm, the skip, 422, no audit row);
+  - `Metrics.test.tsx`;
+  - the a11y scans `platform-metrics-{ar,en}`;
+  - the role-matrix row.
+
 ## D-171 — Opt-in deadlock retry on the interceptor-held lock routes: `@RetryOnDeadlock()` (M18)
 
 **Date:** 2026-12-17
