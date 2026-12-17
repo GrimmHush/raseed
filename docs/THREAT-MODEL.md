@@ -700,8 +700,9 @@ from the API (the cron never holds the key).
   through `platform_directory` FOR SELECT policies and a table-wide SELECT (every column is a count, an enum or a date),
   as it reads `companies`; it still cannot read movements, users or audit rows, and it writes neither table.
   `raseed_app` has SELECT, INSERT and UPDATE on them (no DELETE: rows go with the company). The migration asserts the
-  ACLs. Tests: `apps/api/test/metrics-rollup.e2e-spec.ts` (the catalog of columns, "the note is never copied", the
-  synthetic tenant skipped), `platform-role.e2e-spec.ts` (thirteen tables; reads both, writes neither),
+  ACLs. Tests: `apps/api/test/metrics-rollup.e2e-spec.ts` ("catalog: each table holds exactly its count, enum and date
+  columns", "cancelReason: the reason code from the SUBSCRIPTION_CANCELLED row, never the note", "JOBS_SKIP_COMPANY_IDS:
+  the synthetic tenant gets no rows"), `platform-role.e2e-spec.ts` (thirteen tables; reads both, writes neither),
   `rls.e2e-spec.ts` "M18 metrics rollups". The cron calls it on the 00 UTC run, last (`docker/ops/backup.sh`).
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review

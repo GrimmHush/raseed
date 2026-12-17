@@ -68,7 +68,8 @@ const utc = (at: Date) => Prisma.sql`(${at.toISOString()}::timestamptz AT TIME Z
  * Per company, inside its tenant transaction (`JobsController`: system context, `raseed_app` under RLS;
  * JOBS_SKIP_COMPANY_IDS, the synthetic tenant, passed over), it upserts:
  * - `company_activity_weeks` for the week in progress and the one before it (Monday in the company's zone), so a run
- *   is idempotent and a missed day is caught up. Weeks before the previous one are never backfilled.
+ *   is idempotent and a missed day is caught up. Weeks before the previous one are never backfilled, and a week that
+ *   ended before the company's signup is skipped.
  *   - Counts, recomputed every run: counted movements (`COUNTED_MOVEMENT_WHERE`) by server `createdAt`, the projects
  *     and users that recorded them (and of those users, the ones whose current role is STOREKEEPER), the ones that
  *     came through the offline queue (`movementsViaQueue`: a MOVEMENT_CREATED audit row, or for a TRANSFER_IN its
@@ -105,6 +106,8 @@ export class MetricsRollupJob implements JobRunner {
     const snapshot = await this.snapshot(now);
     const { current, previous } = rollupWeeks(now, company.timezone);
     for (const week of [previous, current]) {
+      // A week that ended before the company existed gets no row: it would carry a snapshot of a week it never had.
+      if (week.to.getTime() <= company.createdAt.getTime()) continue;
       const counts = await this.weekCounts(companyId, week);
       const weekStart = new Date(`${week.weekStart}T00:00:00Z`);
       await db.companyActivityWeek.upsert({

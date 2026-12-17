@@ -28,7 +28,7 @@ history, so a weekly snapshot is needed.
   which now holds privileges on thirteen tables. Rows cascade with the company.
 - **The job** `metrics-rollup` (`apps/api/src/jobs/metrics-rollup.ts`, a `JobRunner`) runs per company under RLS and
   upserts the current and the previous week, so it is idempotent and a missed day is caught up; older weeks are never
-  backfilled. The cron calls it once a day, on the 00 UTC run, last (`docker/ops/backup.sh` `run_jobs`). A failed call
+  backfilled, and a week that ended before the company's signup gets no row. The cron calls it once a day, on the 00 UTC run, last (`docker/ops/backup.sh` `run_jobs`). A failed call
   fails the reconcile heartbeat like any job's; its findings are not counted.
 - **What a week counts.** Counted movements are those not VOID, not imported, not a correction's replacement and not
   written for an edit request (`COUNTED_MOVEMENT_WHERE`; a voided original and both transfer legs count), by server

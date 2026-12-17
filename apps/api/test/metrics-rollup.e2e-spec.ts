@@ -159,9 +159,11 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
     const columns = (table: string) =>
       ctx.owner.$queryRaw<{ name: string; type: string }[]>`
         SELECT column_name::text AS name, data_type::text AS type FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = ${table} ORDER BY column_name`;
-    expect((await columns('company_activity_weeks')).map((r) => [r.name, r.type])).toEqual(WEEK_COLUMNS);
-    expect((await columns('company_milestones')).map((r) => [r.name, r.type])).toEqual(MILESTONE_COLUMNS);
+        WHERE table_schema = 'public' AND table_name = ${table}`;
+    // Sorted here, not by the database's collation.
+    const sorted = (rows: { name: string; type: string }[]) => rows.map((r) => [r.name, r.type]).sort(([a], [b]) => (a! < b! ? -1 : 1));
+    expect(sorted(await columns('company_activity_weeks'))).toEqual(WEEK_COLUMNS);
+    expect(sorted(await columns('company_milestones'))).toEqual(MILESTONE_COLUMNS);
   });
 
   it('via-queue (Review Focus 2): a /sync/commands entry counts, an online POST with a clientCommandId does not', async () => {
@@ -292,8 +294,17 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
     await runJob();
     expect(await weeks(c.companyId)).toEqual([]);
     expect(await milestone(c.companyId)).toBeNull();
-    expect(await weeks(other.companyId)).toHaveLength(2);
+    expect((await weeks(other.companyId)).length).toBeGreaterThanOrEqual(1);
     expect(await milestone(other.companyId)).not.toBeNull();
+  });
+
+  it('a company that signed up this week gets no row for the week before it existed; one that signed up earlier does', async () => {
+    await runJob();
+    // Signed up moments ago, in the week in progress: the previous week ended before the company existed.
+    expect(await weeks()).toHaveLength(1);
+    await ctx.owner.company.update({ where: { id: c.companyId }, data: { createdAt: new Date(Date.now() - 15 * 86_400_000) } });
+    await runJob();
+    expect(await weeks()).toHaveLength(2);
   });
 
   it('two runs at one clock give identical rows', async () => {
@@ -303,7 +314,7 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
     const first = { weeks: await weeks(), milestone: await milestone() };
     await runJob();
     expect({ weeks: await weeks(), milestone: await milestone() }).toEqual(first);
-    expect(first.weeks).toHaveLength(2);
+    expect(first.weeks.length).toBeGreaterThanOrEqual(1);
     expect(sum(first.weeks, 'movements')).toBe(1);
   });
 
@@ -338,7 +349,7 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
 
   it('rows go with the company', async () => {
     await runJob();
-    expect(await weeks()).toHaveLength(2);
+    expect((await weeks()).length).toBeGreaterThanOrEqual(1);
     await ctx.owner.$executeRaw`DELETE FROM companies WHERE id = ${c.companyId}::uuid`;
     expect(await ctx.owner.companyActivityWeek.count({ where: { companyId: c.companyId } })).toBe(0);
     expect(await ctx.owner.companyMilestone.count({ where: { companyId: c.companyId } })).toBe(0);

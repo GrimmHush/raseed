@@ -86,6 +86,9 @@ describe('tenant:delete (M16 Task 3)', () => {
     await ctx.owner.termsBannerState.create({ data: { companyId, userId, version } });
     const notice = await ctx.owner.billingNotice.create({ data: { companyId, kind: 'TERMS_CHANGE', key: version } });
     await ctx.owner.termsEmailSend.create({ data: { companyId, noticeId: notice.id, userId, version, locale: 'en', sendStatus: 'SENT' } });
+    // M18 (T7, D-170): the metrics rollups.
+    await ctx.owner.companyActivityWeek.create({ data: { companyId, weekStart: new Date('2027-03-08T00:00:00Z'), movements: 1, computedAt: ago(10) } });
+    await ctx.owner.companyMilestone.create({ data: { companyId, firstMovementAt: ago(10) } });
 
     const seeded = await counts(companyId);
     expect(Object.keys(seeded).sort()).toEqual(tenantTables().map((t) => t.table).sort());

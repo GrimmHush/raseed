@@ -57,9 +57,9 @@ describe('MetricsRollupJob.runCompany (mocked tenant client)', () => {
     cancelReason: 'not-a-code',
   };
 
-  function build(opts: { activatedAt: Date | null; tenth: Date | null }) {
+  function build(opts: { activatedAt: Date | null; tenth: Date | null; signup?: Date }) {
     const db = {
-      company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi', createdAt: SIGNUP }) },
+      company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi', createdAt: opts.signup ?? SIGNUP }) },
       subscription: {
         findFirst: jest.fn().mockResolvedValue({
           status: 'ACTIVE',
@@ -106,6 +106,17 @@ describe('MetricsRollupJob.runCompany (mocked tenant client)', () => {
     // An ended week's snapshot is left alone; its counts are refreshed.
     expect(calls[0].update).toEqual(stored);
     expect(calls[1].update).toEqual({ ...snapshot, ...stored });
+  });
+
+  it('a previous week that ended before signup gets no row; the current week does', async () => {
+    // Signed up Tuesday 2027-03-09: the previous week (to Sunday 2027-03-07 21:00 UTC) ended before the company existed.
+    const { db, job } = build({ activatedAt: null, tenth: null, signup: new Date('2027-03-09T06:00:00.000Z') });
+    await job.runCompany(COMPANY, {});
+    expect(db.companyActivityWeek.upsert.mock.calls.map(([args]) => args.where.companyId_weekStart.weekStart)).toEqual([new Date('2027-03-08T00:00:00Z')]);
+    // At the boundary instant itself the previous week is skipped too (it ends exactly as the company starts).
+    const edge = build({ activatedAt: null, tenth: null, signup: new Date('2027-03-07T21:00:00.000Z') });
+    await edge.job.runCompany(COMPANY, {});
+    expect(edge.db.companyActivityWeek.upsert).toHaveBeenCalledTimes(1);
   });
 
   it('activatedAt: the 10th windowed storekeeper movement, found with skip 9', async () => {

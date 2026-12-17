@@ -132,7 +132,8 @@ run `billing:set-price` between a partial deploy and that check.
     - M17c: `20261216120000`, `20261216120500`, `20261216120600`, `20261216120700` and `20261217120000` (item 14).
       M17, M17b and M17c are one release; deploy `api` and `web` together, and `api` before `backup`.
     - M18: `20261218100000_m18_metrics_rollup` (expand-only: two new tables). The new cron calls
-      `POST /jobs/metrics-rollup` on its 00 UTC run, which an older API answers 404, so again `api` before `backup`.
+      `POST /jobs/metrics-rollup` on its 00 UTC run, which an older API refuses (422, an unknown job name), so again
+      `api` before `backup`.
 
 ## C. After the deploy
 
