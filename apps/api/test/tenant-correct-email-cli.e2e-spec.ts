@@ -89,12 +89,27 @@ describe('tenant:correct-email (M17-g)', () => {
       { company: f.companyId, user: founder, email: NEW, execute: true },
       { prisma, audit: new AuditService(prisma), auth: ctx.app.get(AuthService) },
     );
-    expect(done).toMatchObject({ executed: true, mailed: true, field: 'email' });
+    expect(done).toMatchObject({ executed: true, mailed: true, field: 'email', mailSends: { sent: ['notice', 'verification'], notSent: [] } });
     expect(sink.sent.map((m) => m.to).sort()).toEqual([email, NEW].sort());
     const toNew = sink.sent.find((m) => m.to === NEW)!;
     const toOld = sink.sent.find((m) => m.to === email)!;
     expect(JSON.stringify(toNew)).toContain('/verify-email?token=');
     expect(JSON.stringify(toOld)).not.toContain(NEW); // the notice never names the new address
+  });
+
+  it('T11 review M2: a manager with no old address gets the link alone, and the printout claims no notice', async () => {
+    const { f, founder } = await soleManager('ce-noold');
+    await ctx.owner.user.update({ where: { id: founder }, data: { email: null } });
+    const sink = ctx.app.get(EmailRegistry).provider();
+    if (!(sink instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+    sink.sent.length = 0;
+    const prisma = ctx.app.get(PrismaService);
+    const done = await correctTenantContact({ company: f.companyId, user: founder, email: NEW, execute: true }, { prisma, audit: new AuditService(prisma), auth: ctx.app.get(AuthService) });
+    expect(done).toMatchObject({ executed: true, mailed: true, mailSends: { sent: ['verification'], notSent: [] } });
+    expect(sink.sent.map((m) => m.to)).toEqual([NEW]);
+    const printed = formatResult(done);
+    expect(printed).toContain('The verification link to the new address was given to the email provider');
+    expect(printed).not.toContain('notice');
   });
 
   it('a fault building the mails after the commit is logged by class; the saved change answers as done, mailed=false, mailFailed=true', async () => {

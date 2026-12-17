@@ -1272,7 +1272,7 @@ export class AuthService {
   async prepareEmailChangeMail(
     db: TenantContext['db'],
     target: { id: string; companyId: string; locale: string; active: boolean; email: string; oldEmail: string | null },
-  ): Promise<((meta: AuthRequestMeta) => void) | null> {
+  ): Promise<((meta: AuthRequestMeta) => EmailChangeSend[]) | null> {
     const provider = this.email.provider();
     const token = provider && target.active ? randomBytes(RESET_TOKEN_BYTES).toString('base64url') : null;
     await this.replaceVerificationLinks(db, target, token);
@@ -1285,7 +1285,8 @@ export class AuthService {
     // Final review M2: the old-address notice (anti-takeover) goes first, and each send is on its own, so a throw
     // building one message never drops the other. Each failure is logged like `deliver` (its kind and error class,
     // never an address); then an EmailChangeMailError naming the failed sends is thrown (M18, carry D2), so the
-    // callers' own handling still sees that mail failed, and the CLI can say which send went out.
+    // callers' own handling still sees that mail failed, and the CLI can say which send went out. With none failed it
+    // answers the sends handed to the provider (T11 review M2: no old address, no notice).
     return (meta) => {
       const failed: EmailChangeSend[] = [];
       const errorClasses: string[] = [];
@@ -1315,6 +1316,7 @@ export class AuthService {
         });
       }
       if (failed.length > 0) throw new EmailChangeMailError(failed, errorClasses, sent);
+      return sent;
     };
   }
 

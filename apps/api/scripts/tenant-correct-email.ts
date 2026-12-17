@@ -65,13 +65,14 @@ export interface CorrectEmailResult {
   companyId: string;
   field: 'email' | 'phone';
   executed: boolean;
-  /** True when the verification link and the old-address notice were built and given to the provider (delivery is not awaited). */
+  /** True when every send was built and given to the provider (delivery is not awaited); `mailSends.sent` names them. */
   mailed: boolean;
   /** True when building or handing over the mails threw after the commit: the change is saved, a mail is not sent. */
   mailFailed: boolean;
   /**
-   * M18 (carry D2): when mailFailed, the sends that did not go out and those that did (EmailChangeMailError); null when
-   * the fault did not say, so no send is known to have gone out.
+   * M18 (carry D2, T11 review M2): the sends given to the provider and those that were not (EmailChangeMailError on a
+   * fault). Null when nothing was sent, or when the fault did not say which, so no send is known to have gone out. With
+   * no old address there is no notice, so `sent` is the verification link alone.
    */
   mailSends: { notSent: readonly EmailChangeSend[]; sent: readonly EmailChangeSend[] } | null;
 }
@@ -157,7 +158,7 @@ export async function correctTenantContact(args: CorrectEmailArgs, deps: Correct
   let mailSends: CorrectEmailResult['mailSends'] = null;
   if (out.mail) {
     try {
-      out.mail({});
+      mailSends = { notSent: [], sent: out.mail({}) };
       mailed = true;
     } catch (error) {
       // As UsersService.update: by error class only (a message may quote an address); the saved change stands.
@@ -194,11 +195,11 @@ export function formatResult(done: CorrectEmailResult): string {
   const head = `${done.field} corrected for user ${done.userId} of company ${done.companyId}; audit USER_UPDATED (contactChanged: ${done.field}, via: cli).`;
   if (done.field !== 'email') return head;
   const sessions = ' Their sessions ended; they sign in again.';
+  const names = (list: readonly EmailChangeSend[]) => list.map((send) => SEND_NAMES[send]).join(' and ');
+  const sends = done.mailSends;
   if (done.mailFailed) {
     // M18 (carry D2): say which send went out and which did not. Unknown, or none went: none is claimed.
-    const sends = done.mailSends;
     if (sends !== null && sends.sent.length > 0) {
-      const names = (list: readonly EmailChangeSend[]) => list.map((send) => SEND_NAMES[send]).join(' and ');
       return (
         `${head} The change is saved. Given to the email provider (delivery is not confirmed): ${names(sends.sent)}. ` +
         `NOT sent (a fault building it; see the log): ${names(sends.notSent)}: tell the person yourself.${sessions}`
@@ -206,8 +207,10 @@ export function formatResult(done: CorrectEmailResult): string {
     }
     return `${head} The change is saved but the emails were NOT sent (a fault building them; see the log): tell the person yourself.${sessions}`;
   }
-  if (done.mailed) {
-    return `${head} The verification link and a notice to the old address were given to the email provider (delivery is not confirmed).${sessions}`;
+  if (done.mailed && sends !== null && sends.sent.length > 0) {
+    // T11 review M2: only the sends that were made; a manager with no old address gets the link alone.
+    const list = names(sends.sent);
+    return `${head} ${list.charAt(0).toUpperCase()}${list.slice(1)} ${sends.sent.length > 1 ? 'were' : 'was'} given to the email provider (delivery is not confirmed).${sessions}`;
   }
   return `${head} No email was sent (EMAIL_PROVIDER unset): tell the person yourself.${sessions}`;
 }
