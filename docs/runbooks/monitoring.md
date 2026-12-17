@@ -178,7 +178,8 @@ After `backup: done`, the same run calls the API's `POST /jobs/<job>` over the p
 each job (`nextCursor`, at most 200 calls a job, 120 s a call), in this order: `billing-sweep` every run,
 `terms-notice` every run (M17: the Terms-change email, idle while no Terms version is published),
 `paystack-reconcile` on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
-`ledger-reconcile` every run (FR-M6). Their result never changes the backup's: the backup heartbeat is
+`ledger-reconcile` every run (FR-M6), then `metrics-rollup` on the 00 UTC run only (M18, D-170: the platform metrics'
+weekly counts; a failed call pings the reconcile heartbeat `/fail`, and the next day's run recomputes what it missed). Their result never changes the backup's: the backup heartbeat is
 already pinged, and the script exits 0 whatever the jobs did. A failed backup exits before them, so that run has no
 jobs (the backup heartbeat's `/fail` is the alert).
 

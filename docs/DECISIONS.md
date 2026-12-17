@@ -7,6 +7,63 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-170 — Product metrics from our own database: two count-only rollup tables, one activation definition (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O1, O2 and Q3; controller rulings M18-a, M18-b and M18-c; audit-22 T1). Built in M18
+Task 7. The platform read and the console page are Task 8.
+
+**Context.** Checklist 22 asks for product metrics. The owner chose no third-party tool (O1): every number comes from
+rows the company already has, so no subprocessor, client event, consent banner or CSP change. The platform role
+(`raseed_platform`, D-055) cannot read movements, users or audit rows, and must not: audit `after` JSON holds prices,
+quantities and names. The stored subscription status is written lazily, and tenant deletion and renewals overwrite
+history, so a weekly snapshot is needed.
+
+**Decision.**
+- **Two tenant tables** (`20261218100000_m18_metrics_rollup`, the milestone's only migration, expand-only):
+  `company_activity_weeks` (PK `companyId, weekStart`; `weekStart` is the Monday in the company's zone, D-024) and
+  `company_milestones` (PK `companyId`). Counts, enums and dates only; a catalog test pins the columns. Each has the
+  tenant-table recipe (RLS forced, `tenant_isolation`, REVOKE then GRANT SELECT, INSERT, UPDATE to `raseed_app`, nothing
+  to `raseed_auth`) plus a `platform_directory` FOR SELECT policy and a table-wide `GRANT SELECT` to `raseed_platform`,
+  which now holds privileges on thirteen tables. Rows cascade with the company.
+- **The job** `metrics-rollup` (`apps/api/src/jobs/metrics-rollup.ts`, a `JobRunner`) runs per company under RLS and
+  upserts the current and the previous week, so it is idempotent and a missed day is caught up; older weeks are never
+  backfilled. The cron calls it once a day, on the 00 UTC run, last (`docker/ops/backup.sh` `run_jobs`). A failed call
+  fails the reconcile heartbeat like any job's; its findings are not counted.
+- **What a week counts.** Counted movements are those not VOID, not imported, not a correction's replacement and not
+  written for an edit request (`COUNTED_MOVEMENT_WHERE`; a voided original and both transfer legs count), by server
+  `createdAt`. From them: `movements`, `activeProjects`, `activeUsers` (users who recorded one) and
+  `activeStorekeepers` (of those, current role STOREKEEPER). `movementsViaQueue` is the ones whose MOVEMENT_CREATED
+  audit row, or for a TRANSFER_IN its transfer's TRANSFER_RECEIVED row, has a `requestId` of the form
+  `<request>:<command>` (`sync.service.ts`): through the offline queue, which neither `clientCommandId` nor
+  `sync_commands` can tell, since online PWA posts carry a command id too. `transfersDispatched`, `transfersReceived`,
+  `importsCommitted`, `reportsExported` (REPORT_EXPORTED and ITEM_CARD_EXPORTED) and `cancellations` count the week's
+  audit rows; a cancel undone the same week still counts. `refundedKes` sums `payment_refunds`. `cancelReason` is the
+  latest SUBSCRIPTION_CANCELLED row's reason **code** (M18-a: the note is never read), null when that row has none or
+  holds anything outside CANCEL_REASONS (a CHECK on the column).
+- **The snapshot** (`status`, `planId`, `interval`, `extraSeats` on ACTIVE projects, the sum billing charges) is taken at
+  the job's clock, with the status resolved through `resolveSubscription` (never `SubscriptionService.current()`, which
+  writes through and audits). It is refreshed only while the week is in progress; an ended week keeps the snapshot of
+  its last run (taken within a day of its end), and only its counts are refreshed. A previous week first written by a
+  run takes that run's snapshot.
+- **Activation (O2, Q3, M18-b) has one definition**, `activationMovementWhere(companyCreatedAt, { windowed })` in
+  `apps/api/src/metrics/activation.ts`, with the thresholds in `ACTIVATION` (`packages/shared/src/activation.ts`):
+  counted movements whose creator's **current** role is STOREKEEPER (the storekeepers together) and, windowed, whose
+  server `createdAt` is in `[companies.createdAt, +72 h)`. `company_milestones.activatedAt` is the 10th such movement's
+  `createdAt`, and it latches: written once, never recomputed, so a later role change cannot un-activate a company.
+  The other milestones (first project, first USER_CREATED audit row, first counted movement) are recomputed each run.
+
+**Consequences.**
+- The platform sees per-company counts and codes, never a name, quantity, price or note. A metric that needs anything
+  else needs a new column here, reviewed like a grant.
+- An offline entry synced after the 72 hours misses the activation window (server time); a storekeeper promoted before
+  the job runs no longer counts. Each is a one-line change in `activationMovementWhere`.
+- Metric history dies with a deleted tenant (audit-22 owner question 5); the monthly review keeps the platform totals.
+- Weeks before a company's first run are not backfilled beyond the previous week (to be said in
+  `docs/analytics-events.md`, Task 8).
+
+---
+
 ## D-169 — No controller imports PrismaService; a lint rule keeps it so (M18)
 
 **Date:** 2026-12-17

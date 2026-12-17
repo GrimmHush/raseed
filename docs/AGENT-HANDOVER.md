@@ -331,7 +331,8 @@ and "What is deferred" sections.
   `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
   `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
   `run_jobs`): `billing-sweep`, `terms-notice` (M17, D-151, reworked in M17c, D-161; sends nothing while no `terms_versions` row exists),
-  `paystack-reconcile` (daily) and `ledger-reconcile`, in that order (D-122, D-124, D-125, FR-M6).
+  `paystack-reconcile` (daily), `ledger-reconcile` and `metrics-rollup` (daily; M18, D-170), in that order (D-122, D-124,
+  D-125, FR-M6).
 - **A deadlock retry only where nothing leaves the transaction before the commit** (M17-n, D-157). Pass
   `runInTenant(..., { retryOnDeadlock: 1 })` only when the body sends no mail, calls no provider and writes on no other
   connection before `runInTenant` returns; the whole body runs again. Routes whose company lock is taken inside the

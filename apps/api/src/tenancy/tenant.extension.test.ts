@@ -127,6 +127,14 @@ describe('TENANT_MODELS registry', () => {
     expect('TermsVersion' in TENANT_MODELS).toBe(false);
   });
 
+  it('registers the M18 metrics rollups per company (M18-c)', () => {
+    const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
+    for (const name of ['CompanyActivityWeek', 'CompanyMilestone']) {
+      expect(models).toContain(name);
+      expect(TENANT_MODELS[name]).toBe('companyId');
+    }
+  });
+
   it('accounts for every Prisma model as either tenant-scoped or explicitly global', () => {
     const unaccounted = Prisma.dmmf.datamodel.models
       .map((m) => m.name)

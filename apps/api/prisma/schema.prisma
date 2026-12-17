@@ -167,6 +167,8 @@ model Company {
   termsBannerStates       TermsBannerState[]
   termsEmailSends         TermsEmailSend[]
   paymentRefunds          PaymentRefund[]
+  activityWeeks           CompanyActivityWeek[]
+  milestones              CompanyMilestone?
 
   // The platform console's keyset page (D-129), in its exact order (M16 Task 1).
   @@index([createdAt(sort: Desc), id])
@@ -1373,4 +1375,53 @@ model PaymentRefund {
 
   @@index([companyId, paymentId])
   @@map("payment_refunds")
+}
+
+/// M18 (T7, O1, M18-a, M18-c, D-170): one company's counts for one week, written by the `metrics-rollup` job and read
+/// by the platform console's metrics (raseed_platform: a `platform_directory` SELECT policy and a table-wide SELECT).
+/// Counts, enums and dates only: no name, amount of stock, price or free text ever lands here. `weekStart` is the
+/// Monday of the week in the company's zone (D-024). Each run recomputes the current and the previous week (an upsert);
+/// `status`, `planId`, `interval` and `extraSeats` are a snapshot, refreshed only while the week is the current one.
+/// `cancelReason` is the week's latest SUBSCRIPTION_CANCELLED reason code (CHECK on CANCEL_REASONS), never the note.
+model CompanyActivityWeek {
+  companyId           String              @db.Uuid
+  weekStart           DateTime            @db.Date
+  status              SubscriptionStatus?
+  planId              String?             @db.VarChar(20)
+  interval            BillingInterval?
+  activeProjects      Int                 @default(0)
+  activeUsers         Int                 @default(0)
+  activeStorekeepers  Int                 @default(0)
+  movements           Int                 @default(0)
+  movementsViaQueue   Int                 @default(0)
+  transfersDispatched Int                 @default(0)
+  transfersReceived   Int                 @default(0)
+  importsCommitted    Int                 @default(0)
+  reportsExported     Int                 @default(0)
+  extraSeats          Int                 @default(0)
+  refundedKes         Int                 @default(0)
+  cancellations       Int                 @default(0)
+  cancelReason        String?             @db.VarChar(20)
+  computedAt          DateTime            @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, weekStart])
+  @@index([weekStart])
+  @@map("company_activity_weeks")
+}
+
+/// M18 (T7, O2, M18-b, M18-c, D-170): when a company first did each thing, written by the `metrics-rollup` job.
+/// `activatedAt` (the 10th qualifying movement's `createdAt`, `activationMovementWhere`) latches: written once, never
+/// cleared. Dates only.
+model CompanyMilestone {
+  companyId          String    @id @db.Uuid
+  firstProjectAt     DateTime? @db.Timestamptz(3)
+  firstUserCreatedAt DateTime? @db.Timestamptz(3)
+  firstMovementAt    DateTime? @db.Timestamptz(3)
+  activatedAt        DateTime? @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@map("company_milestones")
 }

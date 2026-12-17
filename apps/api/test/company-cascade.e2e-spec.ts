@@ -36,6 +36,11 @@ describe('deleting a company cascades through the catalog and ledger', () => {
     // M3a: a row in every new table, each with composite references to project, item, asset or user.
     await insertM3aFixture(admin, f);
 
+    // M18 (T7): the metrics rollups go with the company too.
+    await admin.$executeRaw`INSERT INTO company_activity_weeks ("companyId", "weekStart", movements, "computedAt")
+      VALUES (${f.companyId}::uuid, '2027-03-08', 3, now())`;
+    await admin.$executeRaw`INSERT INTO company_milestones ("companyId", "firstMovementAt") VALUES (${f.companyId}::uuid, now())`;
+
     const [before] = await admin.$queryRaw<{ users: number }[]>`
       SELECT count(*)::int AS users FROM users WHERE "companyId" = ${f.companyId}::uuid AND "homeProjectId" IS NOT NULL`;
     expect(before?.users).toBe(1);
@@ -57,7 +62,9 @@ describe('deleting a company cascades through the catalog and ledger', () => {
         (SELECT count(*) FROM items WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM categories WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM users WHERE "companyId" = ${f.companyId}::uuid) +
-        (SELECT count(*) FROM projects WHERE "companyId" = ${f.companyId}::uuid)
+        (SELECT count(*) FROM projects WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM company_activity_weeks WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM company_milestones WHERE "companyId" = ${f.companyId}::uuid)
       )::int AS n`;
     expect(left?.n).toBe(0);
   });

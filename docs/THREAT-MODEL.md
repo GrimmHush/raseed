@@ -623,6 +623,7 @@ from the API (the cron never holds the key).
 | R | A finding cannot be traced to the company and ledger it is about. |
 | T/D | Paystack's list is unreachable, partial or forged in transit, so money taken reads as reconciled (or a flood of false findings). |
 | I | The list's contents (another integration's references, amounts) leak into logs or Sentry, or one company's payments into another's findings. |
+| I | The metrics rollup (M18) copies business values, names or a cancellation note into rows the platform role can read across tenants. |
 
 **Controls.**
 - **The token, and nothing else.** `jobs/jobs-token.guard.ts:JobsTokenGuard`: `JOBS_TOKEN` unset → 404 `NOT_FOUND`
@@ -688,6 +689,20 @@ from the API (the cron never holds the key).
   or deadlock-retried cancel never sends twice or early. No link, no amount, no support address; log lines and the
   Sentry event carry the company and user ids and the error class, never an address. The cancel's optional note (free
   text, at most 300 characters) is stored only in the append-only audit row and is never emailed or logged.
+- **The metrics rollup carries counts only (M18 Task 7, D-170; O1, M18-a, M18-c).** `jobs/metrics-rollup.ts:MetricsRollupJob`
+  runs per company in its own `runInTenant(systemTenantContext(…))` as `raseed_app` under RLS, like every job, and
+  upserts two tenant tables: `company_activity_weeks` (per company-zone week: counts, the resolved subscription status,
+  plan id and interval, extra seats, refunded KES and a cancel reason CODE) and `company_milestones` (four dates). It
+  reads movements, users' current role, projects, `payment_refunds` and the audit rows' `action`, `entity`, `entityId`,
+  `requestId` and, for SUBSCRIPTION_CANCELLED only, `after->>'reason'`; it never reads a note, a name, a quantity or a
+  price, and a stored reason outside CANCEL_REASONS becomes null (a CHECK on the column refuses free text). It writes
+  nothing else, sends nothing and logs nothing per company. `raseed_platform` reads the two tables across tenants
+  through `platform_directory` FOR SELECT policies and a table-wide SELECT (every column is a count, an enum or a date),
+  as it reads `companies`; it still cannot read movements, users or audit rows, and it writes neither table.
+  `raseed_app` has SELECT, INSERT and UPDATE on them (no DELETE: rows go with the company). The migration asserts the
+  ACLs. Tests: `apps/api/test/metrics-rollup.e2e-spec.ts` (the catalog of columns, "the note is never copied", the
+  synthetic tenant skipped), `platform-role.e2e-spec.ts` (thirteen tables; reads both, writes neither),
+  `rls.e2e-spec.ts` "M18 metrics rollups". The cron calls it on the 00 UTC run, last (`docker/ops/backup.sh`).
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).

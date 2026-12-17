@@ -32,7 +32,7 @@
 #                             nothing, <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
 #   JOBS_HOUR_UTC             optional, default the UTC hour when the script STARTS (read before the dump, so a
 #                             backup that runs past the hour still makes the 00 run's Paystack check; FR-M6);
-#                             paystack-reconcile runs only at 00
+#                             paystack-reconcile and metrics-rollup run only at 00
 #   JOBS_DEADLINE_SECONDS     optional, default 2700 (45 minutes): no job call starts after it; then <url>/fail
 #
 # Exits non-zero on the first failure of the backup. Never prints the database URL, its password, the heartbeat
@@ -167,7 +167,10 @@ run_job() {
 # while no Terms version is published), then paystack-reconcile once a day (the 00 UTC run), then ledger-reconcile on
 # every run (FR-M6: the customer-facing jobs first, so a long ledger-reconcile can only use up the deadline after the
 # reminders and price notices went out; a long sweep can push ledger-reconcile out of a run instead, which /fails the
-# reconcile heartbeat and is retried 6 hours later). Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
+# reconcile heartbeat and is retried 6 hours later), then metrics-rollup once a day (the 00 UTC run; M18 Task 7, D-170:
+# last, because it is for the platform metrics only, and each run recomputes the current and previous week, so a day it
+# misses is caught up the next day; its findings are not counted, but a failed call fails the reconcile heartbeat like
+# any job's). Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
 run_jobs() {
   local xtrace="" hour="" name="" failed=0 findings=0
   # The token must never reach a trace.
@@ -185,6 +188,7 @@ run_jobs() {
   local -a jobs=(billing-sweep terms-notice)
   [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
   jobs+=(ledger-reconcile)
+  [ "$hour" != 00 ] || jobs+=(metrics-rollup)
   for name in "${jobs[@]}"; do
     if run_job "$name"; then
       case $name in ledger-reconcile | paystack-reconcile) findings=$((findings + JOB_FINDINGS)) ;; esac

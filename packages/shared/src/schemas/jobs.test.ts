@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { JOB_NAMES, jobNameSchema, jobRunBodySchema, jobRunResultSchema } from './jobs';
 
 describe('job route schemas (M15, D-122)', () => {
-  it('names the three jobs', () => {
-    expect([...JOB_NAMES]).toEqual(['ledger-reconcile', 'paystack-reconcile', 'billing-sweep', 'terms-notice']);
+  it('names the five jobs', () => {
+    expect([...JOB_NAMES]).toEqual(['ledger-reconcile', 'paystack-reconcile', 'billing-sweep', 'terms-notice', 'metrics-rollup']);
     expect(jobNameSchema.safeParse('ledger-reconcile').success).toBe(true);
     expect(jobNameSchema.safeParse('drop-tables').success).toBe(false);
   });

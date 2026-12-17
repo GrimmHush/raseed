@@ -48,6 +48,9 @@ Additive only; `CLIENT_LEVEL` stays 2.
   SUBSCRIPTION_CANCELLED audit row's `after`, only when given. The answer is unchanged (the billing summary); after the
   cancel commits, each active manager with an email gets a cancellation email in their own language, and the answer
   waits for that send (a failed send does not change it).
+- **Job route:** `POST /jobs/:job` accepts the new job name `metrics-rollup` (`JOB_NAMES`; called by the cron on its
+  00 UTC run; D-170). It writes the count-only `company_activity_weeks` and `company_milestones` rows and answers the
+  usual job result (`findings` always 0). Not a client route.
 
 ### M17 (branch `m17-carryover`, not released)
 

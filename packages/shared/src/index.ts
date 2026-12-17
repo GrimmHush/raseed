@@ -1,5 +1,6 @@
 export * from './enums';
 export * from './subscription';
+export * from './activation';
 export * from './errors';
 export * from './legal';
 export * from './terms';

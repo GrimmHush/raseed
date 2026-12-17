@@ -296,7 +296,7 @@ Response to an alert: `docs/runbooks/monitoring.md` ("Database size").
 `POST /jobs/<job>` over the private network (`http://api.railway.internal:3000`, no `/api` prefix; the web
 service's Caddy answers 404 to `/api/jobs/*`, so the route is never reachable from the public domain). It runs
 `billing-sweep` every run, then `terms-notice` every run (M17), then `paystack-reconcile` on the 00 UTC run (the hour the backup started), then
-`ledger-reconcile` every run. Set the same
+`ledger-reconcile` every run, then `metrics-rollup` on the 00 UTC run (M18, D-170). Set the same
 random `JOBS_TOKEN` (`openssl rand -hex 32`) on the `api` service and on the `backup` service, `JOBS_URL` on the
 `backup` service, and `JOBS_SKIP_COMPANY_IDS` (the synthetic tenant's company id) on the `api` service. The jobs'
 result goes to their own heartbeat (`RECONCILE_HEARTBEAT_URL`) and never fails the backup's; until `JOBS_TOKEN`
