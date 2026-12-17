@@ -48,6 +48,11 @@ Additive only; `CLIENT_LEVEL` stays 2.
   SUBSCRIPTION_CANCELLED audit row's `after`, only when given. The answer is unchanged (the billing summary); after the
   cancel commits, each active manager with an email gets a cancellation email in their own language, and the answer
   waits for that send (a failed send does not change it).
+- `GET /dashboard` answers a new key, `setup` (`DashboardSetup` in `packages/shared/src/schemas/report.ts`; D-173):
+  `companySaved` (boolean), `projects`, `users` (active), `items` (counts), `firstReceipt` (boolean: a RECEIPT that is
+  not voided) and `storekeeperMovements` (the company's storekeepers together, `activationMovementWhere` unwindowed,
+  capped at `ACTIVATION.movements`). An added key: an older client ignores it, and the new web shows no checklist when
+  it is missing. Roles unchanged (MANAGEMENT and STORES_MANAGER).
 - **Job route:** `POST /jobs/:job` accepts the new job name `metrics-rollup` (`JOB_NAMES`; called by the cron on its
   00 UTC run; D-170). It writes the count-only `company_activity_weeks` and `company_milestones` rows and answers the
   usual job result (`findings` always 0). Not a client route.

@@ -7,6 +7,54 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-173 — The dashboard setup checklist: its facts, and who gets a link (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (M18 Task 9; audit-21 items 3 and 6; owner answers O2, Q2 and Q3; ruling M18-b). Builds on D-170.
+
+**Context.** A new company lands on an empty dashboard with no path through setup. The plan asked for a checklist
+card fed by `GET /dashboard`, with each step done from data the app already writes, and Q2 settled who sees what:
+both company-wide roles see every step, with a link only where the role may act.
+
+**Decision.**
+- **`GET /dashboard` answers `setup`** (`DashboardService.setup`, `DashboardSetup` in shared):
+  - `companySaved`: `companies.version > 0`, or a `COMPANY_UPDATED` audit row. The plan named only the audit row, but
+    `CompanyService.update` writes it only when a field changed, so a founder who saved the defaults could never finish
+    the step. Every save bumps `version` (D-128); the audit row covers a save made before D-128.
+  - `projects` and `items`: every row. `users`: active users, the founder included; the step is done at more than one.
+  - `firstReceipt`: a RECEIPT with `voided = false`; a voided receipt was a mistake, not a first receipt. Imported
+    receipts count.
+  - `storekeeperMovements`: `activationMovementWhere(companyCreatedAt, { windowed: false })`, the one activation
+    definition (M18-b), so the company's storekeepers together (Q3) and with no 72-hour window: it is progress, not the
+    metric. The count stops at `ACTIVATION.movements` (Prisma `count` with `take`): it runs on every dashboard visit,
+    and the step shows nothing above the threshold.
+- **The card** (`apps/web/src/components/SetupChecklist.tsx`, above the figures on `Dashboard.tsx`). Six steps, in
+  the order D-015 forces (a project before the team):
+
+  | Step | MANAGEMENT | STORES_MANAGER |
+  |---|---|---|
+  | Company settings | link `/settings/company` | text: management saves them |
+  | First project | link `/settings/projects` | link |
+  | Team (users > 1) | link `/settings/users`; text until a project exists | the same |
+  | Items | text, plus a link to the read-only `/items` | links `/items/new` and `/imports/guide` |
+  | First receipt | text | link `/movements/new` (it opens on RECEIPT; no `?type=` is needed) |
+  | Storekeepers record `ACTIVATION.movements` | text with the count | text with the count |
+
+  Each step says "Done:" or "To do:" in text (screen readers), not only by its icon. The card hides once every step is
+  done. "Hide this list" stores `raseed.setupChecklistDismissed.<userId>` = `1` in localStorage, kept at sign-out like
+  the two-step reminder's key (no server state), and moves focus to the page's h1. The threshold is never restated:
+  the API, the card and the copy interpolate `ACTIVATION.movements`; Arabic uses the six plural forms.
+- Link copy avoids the navigation's link names ("Users", "Record movement", "Items" and their Arabic), so the browser
+  suite's non-exact nav locators cannot match a checklist link.
+
+**Consequences.**
+- More reads per dashboard visit: three counts, a capped count and up to two `findFirst`s, each within the one company (RLS).
+- A company whose storekeepers recorded ten movements after its first three days finishes the checklist but is not
+  ACTIVATED in the metrics (D-170's window). That is intended: the checklist shows progress, the metric measures
+  activation.
+- A step done once can come undone (the only receipt voided, the second user deactivated); the card then comes back
+  unless the user dismissed it.
+
 ## D-172 — The platform metrics: `GET /platform/metrics` and the console Metrics page, at list price (M18)
 
 **Date:** 2026-12-17
