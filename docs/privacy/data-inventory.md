@@ -97,7 +97,7 @@ are not cleared. Runbook: `docs/runbooks/privacy-requests.md` "Erasure".
 No signup-email tombstone is kept after a deletion: the same mailbox can start a new trial (Ruling M16-d).
 
 **Answered (D-146 item 3, M17-f).** The export is served to a READ_ONLY company (a lapsed trial, or a formerly paying
-one) as well as a CANCELLED one, without cancelling: `exportAllowed` in `apps/api/src/billing/export-eligibility.ts` is
+one) as well as a CANCELLED one, without cancelling: `exportAllowed` in `packages/shared/src/subscription.ts` (moved there in M18, D-166) is
 the one predicate for the request, the platform serve and the platform reset (TRIALING, ACTIVE and GRACE still answer
 `BILLING_ACTION_UNAVAILABLE`, reason `NOT_CANCELLED`). One export per lapse; a payment from READ_ONLY or CANCELLED
 resets it. Requesting or serving it writes no date `retentionVerdict` reads, so the retention clock is unchanged
