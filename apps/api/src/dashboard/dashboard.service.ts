@@ -26,7 +26,7 @@ export class DashboardService {
 
   async get(): Promise<DashboardResponse> {
     const db = this.prisma.db;
-    const { timezone, createdAt, version } = await db.company.findFirstOrThrow({ select: { timezone: true, createdAt: true, version: true } });
+    const { id: companyId, timezone, createdAt, version } = await db.company.findFirstOrThrow({ select: { id: true, timezone: true, createdAt: true, version: true } });
 
     // Value per project: every active project, plus an archived one that still holds stock.
     const [projects, balances] = await Promise.all([
@@ -79,14 +79,15 @@ export class DashboardService {
       openAlertsCount: Object.values(counts).reduce((s, n) => s + n, 0),
       inTransitValue: (await inTransitValue(db, null)).toString(),
       provisional: await pricesPending(db, null),
-      setup: await this.setup(createdAt, version),
+      setup: await this.setup(companyId, createdAt, version),
     };
   }
 
   /**
    * M18 Task 9 (audit-21 items 3 and 6, D-173): the setup checklist's facts, read from what the steps write.
    * - `companySaved`: the settings were saved at least once. Every save bumps `companies.version` (D-128), even one
-   *   that changes nothing and so writes no COMPANY_UPDATED row; a save from before D-128 left only that audit row.
+   *   that changes nothing and so writes no COMPANY_UPDATED row; a save from before D-128 left only that audit row
+   *   (read by entity and id, the `[companyId, entity, entityId]` index, as a never-saved company asks on every visit).
    * - `projects` and `items` count every row (archived and inactive ones were still set up); `users` counts active
    *   users, the founder included, so the step is done at more than one.
    * - `firstReceipt`: a RECEIPT that is not voided (a voided one was a mistake, not a first receipt).
@@ -94,10 +95,10 @@ export class DashboardService {
    *   storekeepers together), counted only up to `ACTIVATION.movements`, which is all the step shows; the dashboard is
    *   read on every visit, and a larger count would be work for nothing.
    */
-  private async setup(companyCreatedAt: Date, version: number): Promise<DashboardSetup> {
+  private async setup(companyId: string, companyCreatedAt: Date, version: number): Promise<DashboardSetup> {
     const db = this.prisma.db;
     const [saved, projects, users, items, receipt, storekeeperMovements] = await Promise.all([
-      version > 0 ? Promise.resolve(true) : db.auditLog.findFirst({ where: { action: 'COMPANY_UPDATED' }, select: { id: true } }).then((r) => r !== null),
+      version > 0 ? Promise.resolve(true) : db.auditLog.findFirst({ where: { entity: 'Company', entityId: companyId, action: 'COMPANY_UPDATED' }, select: { id: true } }).then((r) => r !== null),
       db.project.count(),
       db.user.count({ where: { active: true } }),
       db.item.count(),
