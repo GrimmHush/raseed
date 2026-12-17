@@ -91,7 +91,7 @@ A voided original still counts, and TRANSFER_OUT and TRANSFER_IN both count.
 - **The other milestones are recomputed on each run.** These are `firstProjectAt`, `firstUserCreatedAt` (the first `USER_CREATED` audit row) and `firstMovementAt` (the first counted movement). A milestone can therefore move if its row is removed.
 - **Activation uses the creator's current role** (`users.role` at the time of the run). There is no role history.
   - A storekeeper's 10th in-window movement activates the company on the next run.
-  - A storekeeper promoted after their 10th in-window movement, but before the next run, is never counted, and the company is never activated. This is accepted under M18-b.
+  - A storekeeper promoted after their 10th in-window movement, but before the next run, is never counted: their movements stop counting the moment they are promoted. If that storekeeper alone carried the company to 10, the company is never activated; it still activates if its other storekeepers reach 10 in the window by themselves. This is accepted under M18-b.
   - Someone promoted to STOREKEEPER after posting does count.
 - **Server time.** An offline entry made on day 2 and synced on day 4 is outside the window.
 

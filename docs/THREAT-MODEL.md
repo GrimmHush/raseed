@@ -704,6 +704,14 @@ from the API (the cron never holds the key).
   columns", "cancelReason: the reason code from the SUBSCRIPTION_CANCELLED row, never the note", "JOBS_SKIP_COMPANY_IDS:
   the synthetic tenant gets no rows"), `platform-role.e2e-spec.ts` (thirteen tables; reads both, writes neither),
   `rls.e2e-spec.ts` "M18 metrics rollups". The cron calls it on the 00 UTC run, last (`docker/ops/backup.sh`).
+- **The platform metrics answer totals only (M18 Task 8, D-172).** `GET /platform/metrics` is behind
+  `@PlatformAuth()` (a tenant token is 401) and reads through four new `PlatformDirectoryService` calls (31 to 34 of
+  34): companies' id, `createdAt` and `timezone` (never the name), `company_milestones`, the ids of companies with a
+  PAID SUBSCRIPTION invoice (never an amount), and `company_activity_weeks`, plus the price list (call 21). The answer
+  (`platformMetricsSchema`, strict) is weekly counts, codes and ratios: no company id or name, no user and no single
+  company's amount. `JOBS_SKIP_COMPANY_IDS` is left out of every number. Viewing it writes no platform audit row (it
+  shows no company's detail). Tests: `apps/api/test/platform-metrics.e2e-spec.ts` ("carries counts and codes only",
+  "is the platform realm only", the skip and its control), `src/platform/platform-metrics.test.ts`.
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).

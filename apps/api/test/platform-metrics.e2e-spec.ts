@@ -216,6 +216,23 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
     expect(await ctx.owner.platformAuditLog.count()).toBe(before);
   });
 
+  it('reads the week before the first one reported, for the MRR movement: a customer lost this week is churn on ?weeks=1', async () => {
+    // An old company, ACTIVE last week and CANCELLED this week. Only last week's row says it had MRR: if the route read
+    // from the first reported week only, `?weeks=1` would see no week before and count nothing.
+    const old = (await ctx.owner.company.create({ data: { name: 'Metrics Old', createdAt: new Date('2026-06-01T06:00:00Z') } })).id;
+    const base = { computedAt: T, planId: 'BASIC', interval: 'MONTHLY' as const };
+    await ctx.owner.companyActivityWeek.createMany({
+      data: [
+        { ...base, companyId: old, weekStart: day(W_PREV), status: 'ACTIVE' },
+        { ...base, companyId: old, weekStart: day(W_NOW), status: 'CANCELLED', cancellations: 1, cancelReason: 'PROJECT_FINISHED' },
+      ],
+    });
+    const basic = await ctx.owner.planPrice.findFirstOrThrow({ where: { planId: 'BASIC', effectiveFrom: { lte: T } }, orderBy: { effectiveFrom: 'desc' } });
+    const [only] = (await metrics('?weeks=1')).weeks;
+    expect(only).toMatchObject({ weekStart: W_NOW, churnedMrrKes: basic.monthlyPriceKes, newMrrKes: await basicWithOneSeat() });
+    expect(only!.cancelReasons).toMatchObject({ PROJECT_FINISHED: 1, TOO_EXPENSIVE: 1 });
+  });
+
   it('takes 1 to 26 weeks and refuses anything else with 422', async () => {
     expect((await metrics('?weeks=1')).weeks.map((w) => w.weekStart)).toEqual([W_NOW]);
     expect((await metrics('?weeks=26')).weeks).toHaveLength(26);
