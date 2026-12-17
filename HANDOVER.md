@@ -295,7 +295,7 @@ Date parsing must accept `d/m/yy`, `d/m/yyyy`, `d\m\yy`, `d.m.yy`, Excel serial 
 
 ## 14. Pilot customer data migration (from the uploaded workbooks)
 
-Source files (place in `docs/source/`):
+Source files (kept locally, git-ignored, in `out/pilot-original/`, never committed; D-163. The tests use a synthetic fixture of the same shape, `apps/api/test/fixtures/pilot-synthetic/generate.ts`):
 - `_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx`: `Master_Items_Directory` (647 codes, columns: Item Code, Category, Description, Unit, Dimensions, Pcs/Box, M²/Box, Critical Quantity, Image/Notes), `Consolidated_Transactions_Log` (~2,092 rows: SYMPHONY 958, OSTREA 1,053, PAVO 81), `Financial_Dashboard`.
 - `_Project_Site_O.xlsx`: OSTREA site workbook (`Transactions_Log` columns: Item Code, Description, Unit, Date, Project Name, Block/Villa, Floor, Apartment, Element, Doc No, Qty In, Unit Price, Total In Value, Qty Out, Item Balance, Current Stock Value, Supervisor).
 - `INTERSITE_SHEETS_UPDATE_30_JULY_2026.xlsx`: 14 side-by-side "FROM X TO Y" transfer blocks with free-text item names (no codes) across 7 sites.

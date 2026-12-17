@@ -272,11 +272,15 @@ against the Kenyan clauses; date checked.
 
 ## GitHub
 
-- **Purpose.** The code repository (private) and CI.
-- **Data and data subjects.** CI runs on synthetic data only. But the git history holds personal data: the pilot
-  workbook (`docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx`) had the pilot customer's real first names in its
-  Supervisor column, and D-135 pseudonymised them in HEAD only. The history was not rewritten, so the real names are
-  still in earlier commits on GitHub. Data subjects: the pilot customer's supervisors.
+- **Purpose.** The code repository and CI. The repository was **public** from its creation on 2026-11-19 until
+  2026-12-17, when the owner made it private (D-163; `docs/incidents/2026-12-17-public-repository.md`).
+- **Data and data subjects.** CI runs on synthetic data only; since M18 the pilot tests use a synthetic fixture
+  (D-163). But the git history holds personal data: the pilot workbook (`docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx`)
+  had the pilot customer's real first names in its Supervisor column, and D-135 pseudonymised them in HEAD only.
+  Since M18 `docs/source/` is no longer tracked (the originals are kept locally, git-ignored, in
+  `out/pilot-original/`), and the history is rewritten to remove it after the M18 branch merges (owner ruling
+  2026-12-17). Until then the real names are still in earlier commits on GitHub. Data subjects: the pilot customer's
+  supervisors.
 - **Recipient and country.** GitHub, a US company; the repository's storage location is not recorded. Counted as a
   transfer to the **United States** *(general knowledge, not checked)*.
 - **The provider's safeguard.** **Gap:** which GitHub terms cover this account (a data protection agreement, the
@@ -284,16 +288,19 @@ against the Kenyan clauses; date checked.
   terms and the date).
 - **The recipient country's law and government access.** United States, as for Railway *(general knowledge, not
   checked)*. **[counsel]**.
-- **Extra measures in place.** The repository is private; access is limited to its collaborators; the current file
-  holds fake names (D-135).
+- **Extra measures in place.** The repository is private since 2026-12-17; access is limited to its collaborators;
+  `docs/source/` is no longer tracked, and the history rewrite removes it from every commit (D-163).
 - **Residual risk.** Low in volume (first names in one column), but it is customer personal data at a US provider with
-  no recorded agreement, for as long as the history keeps it.
+  no recorded agreement, until the history rewrite; and it was readable by anyone while the repository was public
+  (the incident note judges it not notifiable).
 - **Check against the Kenyan clauses.** **Gap** until the terms are recorded; then **[counsel]**.
-- **Conclusion: record (owner answer O4, 2026-12-16).** The history is **not rewritten**. The exposure (the pilot
-  customer's supervisors' first names, in earlier commits of a private repository) is recorded here, in
-  `subprocessors.md` and in `data-inventory.md`, and GitHub is in the data inventory. **[owner]**: record GitHub's
-  data protection terms with the date. **[counsel]**: whether the pilot customer must be told.
-- **Date checked.** Repository facts 2026-12-16 (D-135).
+- **Conclusion: remove (owner ruling 2026-12-17, D-163; replaces O4's "record, not rewritten" of 2026-12-16, which
+  assumed the repository had always been private).** `docs/source/` is untracked and the history is rewritten after
+  the M18 merge. Until then the exposure (the pilot customer's supervisors' first names, in earlier commits) is
+  recorded here, in `subprocessors.md` and in `data-inventory.md`. **[owner]**: record GitHub's data protection terms
+  with the date. **[counsel]**: whether the pilot customer must be told (the owner's breach assessment: not
+  notifiable).
+- **Date checked.** Repository facts 2026-12-17 (D-163; visibility confirmed private with `gh api`).
 
 ---
 

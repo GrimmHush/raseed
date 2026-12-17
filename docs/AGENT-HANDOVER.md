@@ -255,7 +255,7 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
 | Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |
-| Client source workbooks | `docs/source/` |
+| Client source workbooks | Not in the repository (D-163): kept locally, git-ignored, in `out/pilot-original/` (or `docs/source/`, also git-ignored); the tests use `apps/api/test/fixtures/pilot-synthetic/` |
 
 Before you plan the next milestone, read `docs/M8-CLOSEOUT.md` (and `docs/M7-CLOSEOUT.md`): its "Owed to you", "Known gaps"
 and "What is deferred" sections.
@@ -364,8 +364,11 @@ and "What is deferred" sections.
   but it needs port 8080. Stop staging first (`bash scripts/staging-down.sh`), then restart it
   (`bash scripts/staging-up.sh`), which gives a new URL for the client. Never write a
   `trycloudflare.com` URL into a committed file: it changes per run.
-- **Scripts write only under `out/`** (git-ignored), never into `docs/source/`. The pilot scripts
+- **Scripts write only under `out/`** (git-ignored), never into the originals' folder. The pilot scripts
   are `pnpm --filter @raseed/api pilot:migrate` and `pilot:load`.
+- **No customer workbook is ever committed** (D-163). The originals live, git-ignored, in `out/pilot-original/`
+  (the `pilot:migrate` default `--source`); `docs/source/` is git-ignored too. A test that needs pilot-shaped data
+  uses the synthetic fixture `apps/api/test/fixtures/pilot-synthetic/generate.ts`, written to a temporary folder.
 - **A bug fix brings the test that fails without it** (checklist 18, D-142). Name the test and how you saw it fail:
   against the old code, or with the fixed line reverted. `.github/pull_request_template.md` asks for it.
 - **Every restore re-applies the deletion register** (D-133). After any restore (`docs/runbooks/restore.md` A or B),
