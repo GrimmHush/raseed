@@ -30,9 +30,15 @@ re-runs handlers, which is easier to review when a handler is a thin call into a
   selectors are never replaced. `test/lint-guards.test.ts` pins both sides, and each side was shown to fail with its
   half of the rule removed.
 
-**Consequences.** The rule is import-based: it does not see a client reached without the import
-(`currentTenant().db`, or a client a service returns). That stays a review item. A new controller that needs the
-database adds a service method.
+**Consequences.** The rule matches the import specifier, with or without an explicit extension
+(`**/prisma/prisma.service` and `**/prisma/prisma.service.*`; the second was added in the T5 review, because NodeNext also
+compiles `'../prisma/prisma.service.js'`). It does not see:
+- a client reached without the import (`currentTenant().db`, or a client a service returns);
+- a dynamic `import()` of the service;
+- an inline type, `import('../prisma/prisma.service').PrismaService`;
+- `new PrismaClient()` from `@prisma/client`.
+
+Review must catch these. A new controller that needs the database adds a service method.
 
 ---
 

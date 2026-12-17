@@ -69,6 +69,8 @@ const IMPORT_PRISMA = "import { PrismaService } from '../prisma/prisma.service';
 const IMPORT_PRISMA_TYPE = "import type { PrismaService } from '../prisma/prisma.service';\nexport const f = (p: PrismaService): unknown => p;\n";
 const prismaInController = lints.add(API, 'src/billing/billing.controller.ts', IMPORT_PRISMA);
 const prismaTypeInController = lints.add(API, 'src/me/me.controller.ts', IMPORT_PRISMA_TYPE);
+// NodeNext compiles an explicit extension too, so the ban must not hang on the bare specifier.
+const prismaJsInController = lints.add(API, 'src/public/public.controller.ts', IMPORT_PRISMA.replace("prisma.service'", "prisma.service.js'"));
 const prismaInHealth = lints.add(API, 'src/health/health.controller.ts', IMPORT_PRISMA);
 const prismaInJobs = lints.add(API, 'src/jobs/jobs.controller.ts', IMPORT_PRISMA);
 const prismaInService = lints.add(API, 'src/billing/billing.service.ts', IMPORT_PRISMA);
@@ -137,6 +139,10 @@ describe('no controller imports PrismaService: data access lives in services (M1
   it('refuses the import in a controller, value or type-only', () => {
     expect(hits(prismaInController, IMPORTS, PRISMA_BAN)).toBe(true);
     expect(hits(prismaTypeInController, IMPORTS, PRISMA_BAN)).toBe(true);
+  });
+
+  it('refuses it with an explicit .js extension', () => {
+    expect(hits(prismaJsInController, IMPORTS, PRISMA_BAN)).toBe(true);
   });
 
   it('allows it in health.controller.ts and jobs.controller.ts, and in a service', () => {

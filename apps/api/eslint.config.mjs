@@ -30,7 +30,9 @@ export default [
     // M18 T5 (D-169): a controller holds no Prisma client; its data access lives in a service, so the handler stays
     // thin and the transaction it runs in is the interceptor's. Import-based: it does not see a client reached another
     // way (currentTenant().db, or one a service hands back), which review still catches. health/ (the readiness probe's
-    // own query) and jobs/ (the job trigger, outside any tenant) are the exemptions.
+    // own query) and jobs/ (the job trigger, outside any tenant) are the exemptions. The second glob catches an
+    // explicit extension ('.../prisma.service.js' or '.ts'), which NodeNext also compiles.
+    // Add further import bans to this same patterns list (flat config replaces a rule's options per block).
     files: ['src/**/*.controller.ts'],
     ignores: ['src/health/**', 'src/jobs/**'],
     rules: {
@@ -39,7 +41,7 @@ export default [
         {
           patterns: [
             {
-              group: ['**/prisma/prisma.service'],
+              group: ['**/prisma/prisma.service', '**/prisma/prisma.service.*'],
               message:
                 'A controller holds no Prisma client (D-169): move the query into the module\'s service and call that.',
             },
