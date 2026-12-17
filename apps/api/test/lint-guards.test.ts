@@ -18,6 +18,7 @@ const SHARED = path.join(REPO, 'packages/shared');
 const SYNTAX = 'no-restricted-syntax';
 const PROPERTIES = 'no-restricted-properties';
 const LITERALS = 'react/jsx-no-literals';
+const IMPORTS = 'no-restricted-imports';
 
 const AUTH_BAN = /CROSS-TENANT pre-authentication client/;
 const PLATFORM_BAN = /CROSS-TENANT platform client/;
@@ -61,6 +62,16 @@ const RAW = [
 ] as const;
 const rawInSrc = RAW.map(([name, code, re]) => [name, lints.add(API, 'src/billing/pricing.ts', code), re] as const);
 const rawInTest = RAW.map(([name, code]) => [name, lints.add(API, 'test/append-only.e2e-spec.ts', code)] as const);
+
+// apps/api: no controller imports PrismaService (M18 T5, D-169); the health probe and the job trigger are exempt.
+const PRISMA_BAN = /A controller holds no Prisma client/;
+const IMPORT_PRISMA = "import { PrismaService } from '../prisma/prisma.service';\nexport const f = (p: PrismaService): unknown => p;\n";
+const IMPORT_PRISMA_TYPE = "import type { PrismaService } from '../prisma/prisma.service';\nexport const f = (p: PrismaService): unknown => p;\n";
+const prismaInController = lints.add(API, 'src/billing/billing.controller.ts', IMPORT_PRISMA);
+const prismaTypeInController = lints.add(API, 'src/me/me.controller.ts', IMPORT_PRISMA_TYPE);
+const prismaInHealth = lints.add(API, 'src/health/health.controller.ts', IMPORT_PRISMA);
+const prismaInJobs = lints.add(API, 'src/jobs/jobs.controller.ts', IMPORT_PRISMA);
+const prismaInService = lints.add(API, 'src/billing/billing.service.ts', IMPORT_PRISMA);
 
 // The browser floor, in the two packages whose code runs in the browser; their tests run in Node.
 const hasOwnWebSrc = lints.add(WEB, 'src/lazyRoute.ts', HAS_OWN);
@@ -119,6 +130,19 @@ describe('raw SQL in apps/api/src is the tagged-template form only (checklist 10
 
   it.each(rawInTest)('allows %s under test (append-only.e2e-spec.ts uses it on purpose)', (_name, lint) => {
     expect(lint.messages(PROPERTIES)).toEqual([]);
+  });
+});
+
+describe('no controller imports PrismaService: data access lives in services (M18 T5, D-169)', () => {
+  it('refuses the import in a controller, value or type-only', () => {
+    expect(hits(prismaInController, IMPORTS, PRISMA_BAN)).toBe(true);
+    expect(hits(prismaTypeInController, IMPORTS, PRISMA_BAN)).toBe(true);
+  });
+
+  it('allows it in health.controller.ts and jobs.controller.ts, and in a service', () => {
+    expect(prismaInHealth.messages(IMPORTS)).toEqual([]);
+    expect(prismaInJobs.messages(IMPORTS)).toEqual([]);
+    expect(prismaInService.messages(IMPORTS)).toEqual([]);
   });
 });
 

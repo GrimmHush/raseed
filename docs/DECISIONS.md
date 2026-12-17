@@ -7,6 +7,35 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-169 — No controller imports PrismaService; a lint rule keeps it so (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (controller scope ruling T5; audit-19 row 11, task B). Built in M18 Task 5.
+
+**Context.** Four controllers still queried the database themselves: `MeController` (the `GET /me` read, the
+`PATCH /me/locale` update, and the client handed to `AuthService.trialVerification`), `ItemCardController` (the company's
+zone and currency, and `callerLocale`), `PublicController` (`plans` read through the unscoped client) and
+`BillingController` (`callerLocale` for the invoice PDF). Nothing stopped a fifth. T6 then adds a deadlock retry that
+re-runs handlers, which is easier to review when a handler is a thin call into a service.
+
+**Decision.**
+- The queries move, unchanged in order, select and audit row: `MeService` (new, `me/me.service.ts`: `me`,
+  `setLocale`), `ItemCardService.printable` (reads the locale, zone and currency itself and returns the last two),
+  `PlanPricesService.publicPlans(now)`, and `BillingService.printableInvoice` (reads the locale itself; an explicit
+  `locale` is still accepted for `scripts/render-report-samples.ts`, which prints both languages for one user). No
+  route, decorator or transaction boundary changes.
+- `apps/api/eslint.config.mjs` refuses `**/prisma/prisma.service` in `src/**/*.controller.ts` with
+  `no-restricted-imports` (type-only imports included). Exempt: `src/health/**` (the readiness probe's own query) and
+  `src/jobs/**` (the job trigger). `no-restricted-imports`, not `no-restricted-syntax`, so the per-file cross-tenant
+  selectors are never replaced. `test/lint-guards.test.ts` pins both sides, and each side was shown to fail with its
+  half of the rule removed.
+
+**Consequences.** The rule is import-based: it does not see a client reached without the import
+(`currentTenant().db`, or a client a service returns). That stays a review item. A new controller that needs the
+database adds a service method.
+
+---
+
 ## D-168 — Why a company cancels: a reason code and a kept note in the audit row; the cancellation email after the commit (M18)
 
 **Date:** 2026-12-17

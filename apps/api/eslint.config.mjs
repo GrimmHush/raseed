@@ -27,6 +27,28 @@ export default [
     },
   },
   {
+    // M18 T5 (D-169): a controller holds no Prisma client; its data access lives in a service, so the handler stays
+    // thin and the transaction it runs in is the interceptor's. Import-based: it does not see a client reached another
+    // way (currentTenant().db, or one a service hands back), which review still catches. health/ (the readiness probe's
+    // own query) and jobs/ (the job trigger, outside any tenant) are the exemptions.
+    files: ['src/**/*.controller.ts'],
+    ignores: ['src/health/**', 'src/jobs/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/prisma/prisma.service'],
+              message:
+                'A controller holds no Prisma client (D-169): move the query into the module\'s service and call that.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // The two legitimate consumers of unsafeCrossTenantAuth (D-003, Ruling M10-h), eleven call sites in
     // all, each marked and audited: src/auth/auth.service.ts has seven ("cross-tenant call N of 7"; M8
     // Task 11 added 5 and 6, M11 Task 4 added 7), and src/auth/pg-throttler.storage.ts, the shared rate-limit store
