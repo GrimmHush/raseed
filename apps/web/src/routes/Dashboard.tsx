@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { BarChart } from '../components/charts/BarChart';
+import { SetupChecklist } from '../components/SetupChecklist';
 import { displayName } from '../components/itemName';
 import { isolateName } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
@@ -74,6 +75,9 @@ export function Dashboard() {
         <PageHeader title={t('common:dashboard.title')} subtitle={isolateName(t, 'common:dashboard.welcome', session.user.name)} />
 
         {loadError && <Alert tone="error">{loadError}</Alert>}
+
+        {/* M18 Task 9 (D-173): above the figures while setup is unfinished; it hides itself when done or dismissed. */}
+        {companyWide && data?.setup && <SetupChecklist setup={data.setup} role={session.user.role as RoleValue} userId={session.user.id} />}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {tiles.map((tile) => (

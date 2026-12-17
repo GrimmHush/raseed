@@ -551,6 +551,9 @@ for (const lang of ['en', 'ar'] as const) {
       const banner = page.getByTestId('verification-banner');
       await expect(banner).toHaveAttribute('data-variant', 'available');
       await expect(banner.getByRole('button', { name: auth.verifyBanner.resend })).toBeVisible();
+      // M18 Task 9: the seeded company has not saved its settings and its storekeeper has fewer than ten movements, so
+      // the setup checklist (management's links and text) is on the page this scan judges.
+      await expect(page.getByTestId('setup-checklist').getByRole('link', { name: common.dashboard.setup.company.action })).toBeVisible();
       await visit(page, `dashboard-${lang}`, {
         url: /\/$/,
         h1: common.dashboard.title,
@@ -800,6 +803,12 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
+      // M18 Task 9: the stores manager's dashboard, with the setup checklist's item and receipt links (owner answer Q2).
+      await visit(page, `dashboard-setup-stores-manager-${lang}`, {
+        url: /\/$/,
+        h1: common.dashboard.title,
+        loaded: page.getByTestId('setup-checklist').getByRole('link', { name: common.dashboard.setup.receipt.action }),
+      });
       await page.goto('/movements/new');
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
