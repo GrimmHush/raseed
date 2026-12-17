@@ -20,7 +20,7 @@ import { cellsOf, templateWorkbook } from './read';
  * never writes. Per item code it compares the quantity and value the app holds (`item_balances`, every project summed)
  * with the totals the pilot loader would leave from the original workbooks, and exits 1 on any difference.
  *
- *   pnpm --filter @raseed/api pilot:reconcile --company <companyId> [--source out/pilot-original] [--mappings docs/source/mappings]
+ *   pnpm --filter @raseed/api pilot:reconcile --company <companyId> [--source out/pilot-original] [--mappings out/pilot-original/mappings]
  *
  * The workbook side is the loader's own pipeline, not a second valuation (see `workbookTotals`). Figures are compared
  * exactly. Output is item codes and figures only: no names, no people.
@@ -30,9 +30,10 @@ import { cellsOf, templateWorkbook } from './read';
  */
 
 export const DEFAULT_SOURCE = 'out/pilot-original';
-export const DEFAULT_MAPPINGS = 'docs/source/mappings';
+/** The client-confirmed mapping files live next to the originals they correct (D-163). */
+export const DEFAULT_MAPPINGS = 'out/pilot-original/mappings';
 
-export const USAGE = 'usage: pilot:reconcile --company <companyId> [--source <dir, default out/pilot-original>] [--mappings <dir, default docs/source/mappings>]';
+export const USAGE = 'usage: pilot:reconcile --company <companyId> [--source <dir, default out/pilot-original>] [--mappings <dir, default out/pilot-original/mappings>]';
 
 export interface Totals {
   qty: string;

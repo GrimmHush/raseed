@@ -210,7 +210,7 @@ if [ ! -f "$STATE/.platform-admin" ]; then
 fi
 
 if [ ! -f "$STATE/loaded" ]; then
-  step "first run: pilot:migrate on the host (reads docs/source, writes $PILOT_OUT)"
+  step "first run: pilot:migrate on the host (reads out/pilot-original, the git-ignored originals, D-163; writes $PILOT_OUT)"
   pnpm --filter @raseed/api pilot:migrate --out "$PILOT_OUT"
 
   step "first run: pilot:load through the tunnel ($URL/api), ACTIVE for 3 months"

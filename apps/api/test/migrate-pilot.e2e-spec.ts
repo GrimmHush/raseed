@@ -7,7 +7,7 @@ import { REPORT_SHEETS } from '../scripts/pilot/report';
 import { writePilotFixture } from './fixtures/pilot-synthetic/generate';
 
 /**
- * The pilot migration on the synthetic pilot workbooks (Task 2, Rulings M7-b to M7-f; since M18, D-171, the
+ * The pilot migration on the synthetic pilot workbooks (Task 2, Rulings M7-b to M7-f; since M18, D-163, the
  * fixture in test/fixtures/pilot-synthetic, not the customer's originals). No database: it runs
  * `runMigration` twice with "today" pinned (Ruling T8-c's instant) and checks the outputs. The kept counts are
  * the ones `imports-pilot.e2e-spec.ts` measures through the real upload: the script's exclusion and the import
