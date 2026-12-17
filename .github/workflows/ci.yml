@@ -7,12 +7,14 @@ name: CI
 #
 # M18 (D-165): every pull request runs this workflow; there is no paths-ignore, so the `gate` check always reports.
 #   - `changes` diffs the PR against its base and sets two outputs (scripts/ci/changes.mjs):
-#     `code` (anything outside docs/**, **/*.md, out/**) and `migrations` (apps/api/prisma/**, the upgrade fixture,
-#     scripts/ci/**, scripts/lib/pg-compare.sh or this file). workflow_dispatch sets both to true.
+#     `code` (anything but docs-only paths: docs/**, out/** and *.md outside apps/, packages/ and e2e/, minus the
+#     docs a test reads) and `migrations` (apps/api/prisma/**, the upgrade fixture, apps/api/package.json,
+#     packages/shared/**, pnpm-lock.yaml, scripts/ci/**, scripts/lib/pg-compare.sh or this file). workflow_dispatch
+#     sets both to true.
 #   - check, e2e, browser, build and images run when `code` is true; `upgrade` (upgrade from the `release` branch with
 #     data, plus the drift check) runs when `migrations` is true. A docs-only PR runs only `changes` and `gate`.
 #   - `gate` always runs and fails unless every job it needs succeeded, or was skipped because its output was false
-#     (scripts/ci/gate.mjs). It is the one check to require on master (docs/OPERATIONS.md section 8).
+#     (scripts/ci/gate.mjs). With gitleaks (secrets.yml), it is what master requires (docs/OPERATIONS.md section 8).
 on:
   pull_request:
   workflow_dispatch:
@@ -361,7 +363,7 @@ jobs:
       - name: Upgrade release to HEAD, compare with a fresh deploy, check the drift
         run: bash scripts/ci/upgrade-from-release.sh
 
-  # The single check to require on master once branch protection is on (an owner item tied to the GitHub plan).
+  # With gitleaks, the check to require on master once branch protection is on (an owner item tied to the GitHub plan).
   # Always runs, also when the jobs it needs were skipped or failed; scripts/ci/gate.mjs decides.
   gate:
     name: gate

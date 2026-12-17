@@ -54,7 +54,9 @@ BEGIN
   SELECT count(*) INTO n FROM "movements" WHERE "importJobId" IS NOT NULL;
   IF n <> 0 THEN RAISE EXCEPTION 'upgrade check: % movements gained an importJobId', n; END IF;
 
-  -- m17_carryover: the item-minimum version sequence starts at or above every existing version.
+  -- m17_carryover: the item-minimum version sequence starts at or above every existing version. Against today's
+  -- release (M13) this cannot fail: the column arrives in m15_edit_versions with DEFAULT 1, so every existing row is
+  -- at version 1 and setval's GREATEST(max, 1) is 1. It is kept for a later release whose rows carry higher versions.
   IF (SELECT last_value FROM "project_item_settings_version_seq") < (SELECT COALESCE(max("version"), 0) FROM "project_item_settings") THEN
     RAISE EXCEPTION 'upgrade check: project_item_settings_version_seq is below an existing version';
   END IF;

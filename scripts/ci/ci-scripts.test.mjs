@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkDrift, parseAllow, statements } from './check-drift.mjs';
-import { classify } from './changes.mjs';
-import { checkGate, CODE_JOBS } from './gate.mjs';
+import { classify, isDocsOnly, TEST_READ_DOCS } from './changes.mjs';
+import { checkGate, CODE_JOBS, MIGRATION_JOBS } from './gate.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, '..', '..');
 const ALLOW = readFileSync(join(here, 'drift-allow.txt'), 'utf8');
 
 // Prisma 6.1's own output for the D-144 drift, byte for byte: `prisma migrate diff --from-schema-datamodel <HEAD
@@ -80,7 +81,7 @@ test('drift: a column named twice in the allow-list fails', () => {
 // ---- changes ----
 
 test('changes: docs, markdown and out/ only is neither code nor migrations', () => {
-  assert.deepEqual(classify('docs/OPERATIONS.md\nREADME.md\napps/web/NOTES.md\nout/report.html\ndocs/x/y.png\n'), {
+  assert.deepEqual(classify('docs/OPERATIONS.md\nREADME.md\nscripts/NOTES.md\nout/report.html\ndocs/x/y.png\n'), {
     code: false,
     migrations: false,
   });
@@ -99,6 +100,9 @@ test('changes: each upgrade input sets migrations', () => {
     'apps/api/prisma/seed.ts',
     'apps/api/test/fixtures/upgrade/release-fixture.sql',
     'scripts/ci/create-roles.sh',
+    'apps/api/package.json',
+    'packages/shared/src/subscription.ts',
+    'pnpm-lock.yaml',
     'scripts/lib/pg-compare.sh',
     '.github/workflows/ci.yml',
   ]) {
@@ -162,4 +166,82 @@ test('gate: a code job missing from needs fails', () => {
   const n = ok({ code: 'true', migrations: 'true' });
   delete n.images;
   assert.match(checkGate(n).join('\n'), /images: missing/);
+});
+
+test('gate: a job the gate does not know fails it, whatever its result', () => {
+  for (const result of ['failure', 'success', 'skipped']) {
+    const n = ok({ code: 'true', migrations: 'true' });
+    n.newjob = { result, outputs: {} };
+    assert.match(checkGate(n).join('\n'), /newjob: .*does not know/, result);
+  }
+});
+
+// The jobs of ci.yml, read from the text (no YAML dependency): every two-space key under `jobs:`, and gate's needs.
+function workflowJobs() {
+  const text = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8').replace(/\r/g, '');
+  const body = text.slice(text.indexOf('\njobs:\n') + 7);
+  const jobs = [...body.matchAll(/^ {2}([A-Za-z0-9_-]+):\s*$/gm)].map((m) => m[1]);
+  const gate = body.slice(body.indexOf('\n  gate:\n'));
+  const needs = /^ {4}needs: \[([^\]]*)\]/m.exec(gate);
+  assert.ok(needs, 'gate has a one-line `needs: [...]`');
+  return { jobs, gateNeeds: needs[1].split(',').map((s) => s.trim()).filter(Boolean) };
+}
+
+test('gate: ci.yml jobs other than gate == gate.needs == changes + CODE_JOBS + MIGRATION_JOBS', () => {
+  const { jobs, gateNeeds } = workflowJobs();
+  assert.ok(jobs.includes('gate'));
+  const sorted = (a) => [...a].sort();
+  const expected = sorted(['changes', ...CODE_JOBS, ...MIGRATION_JOBS]);
+  assert.deepEqual(sorted(jobs.filter((j) => j !== 'gate')), expected);
+  assert.deepEqual(sorted(gateNeeds), expected);
+});
+
+test('changes: a .md under apps/, packages/ or e2e/ is code; a test-read docs/ file is code', () => {
+  assert.equal(classify('apps/web/src/components/ui/__snapshots__/contrast-table.md\n').code, true);
+  assert.equal(classify('packages/shared/README.md\n').code, true);
+  assert.equal(classify('e2e/NOTES.md\n').code, true);
+  for (const d of TEST_READ_DOCS) assert.equal(classify(`${d}\n`).code, true, d);
+  assert.equal(classify('docs/OPERATIONS.md\nREADME.md\n').code, false);
+});
+
+// Guard: every docs file a test or check reads, and every toMatchFileSnapshot target, must classify as code. A new
+// test that reads a doc fails here until changes.mjs knows it.
+function sourceFiles(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (['node_modules', 'dist', 'coverage', '.turbo', 'playwright-report', 'test-results'].includes(e.name)) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) sourceFiles(p, out);
+    else if (/\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(e.name)) out.push(p);
+  }
+  return out;
+}
+const toRepo = (abs) => relative(root, abs).split(sep).join('/');
+
+function testReadDocs() {
+  const found = new Map();
+  const files = ['apps', 'packages', 'e2e', 'scripts'].flatMap((d) => sourceFiles(join(root, d)));
+  for (const file of files) {
+    const rel = toRepo(file);
+    if (rel.startsWith('scripts/ci/')) continue; // these files name docs paths as classifier fixtures
+    // Code lines only (comments cite runbooks without reading them), and the path as a whole quoted string literal.
+    const text = readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+      .join('\n');
+    for (const m of text.matchAll(/['"`](?:\.\.\/)*(docs\/[A-Za-z0-9_./-]+\.md)['"`]/g)) found.set(m[1], rel);
+    for (const m of text.matchAll(/toMatchFileSnapshot\(\s*['"`]([^'"`]+)['"`]/g)) {
+      found.set(posix.normalize(posix.join(posix.dirname(rel), m[1])), rel);
+    }
+  }
+  return found;
+}
+
+test('changes: guard: every docs file a test reads, and every file snapshot, classifies as code', () => {
+  const found = testReadDocs();
+  // the scan itself must see the known readers, or it proves nothing
+  for (const d of [...TEST_READ_DOCS, 'apps/web/src/components/ui/__snapshots__/contrast-table.md']) {
+    assert.ok(found.has(d), `the scan did not find ${d}`);
+  }
+  const docsOnly = [...found].filter(([p]) => isDocsOnly(p)).map(([p, by]) => `${p} (read by ${by})`);
+  assert.deepEqual(docsOnly, [], 'add these to TEST_READ_DOCS in scripts/ci/changes.mjs');
 });

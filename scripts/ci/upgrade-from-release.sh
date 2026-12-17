@@ -72,7 +72,9 @@ step "2. every release migration file is byte-identical at HEAD"
 git ls-tree -r FETCH_HEAD -- apps/api/prisma/migrations | LC_ALL=C sort >"$WORK/tree.release"
 git ls-tree -r HEAD -- apps/api/prisma/migrations | LC_ALL=C sort >"$WORK/tree.head"
 [ -s "$WORK/tree.release" ] || fail "git ls-tree listed no release migration files"
-if LC_ALL=C comm -23 "$WORK/tree.release" "$WORK/tree.head" >"$WORK/tree.changed" && [ -s "$WORK/tree.changed" ]; then
+# comm runs on its own, not inside the if, so a comm that fails (unsorted input, a read error) fails the step.
+LC_ALL=C comm -23 "$WORK/tree.release" "$WORK/tree.head" >"$WORK/tree.changed"
+if [ -s "$WORK/tree.changed" ]; then
   sed 's/^/      /' "$WORK/tree.changed" >&2
   fail "these release migration files are missing or different at HEAD (mode, blob, path). A shipped migration is never edited: fix forward with a new one (D-141)"
 fi
