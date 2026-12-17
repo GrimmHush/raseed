@@ -55,18 +55,18 @@ describe('pilot element mapping (Ruling M7-d)', () => {
 describe('pilot confirmed mapping files (Review Focus 2)', () => {
   it('mappings: a confirmed file with a blank row, a lower-case code, an unknown code and a duplicate source text applies the good rows, upper-cases the code, and lists the unknown and the duplicate as refused with reasons', () => {
     const ws = sheet('transfers', [' Free  Text', 'count', 'best match code', 'best match name', 'score', 'Confirmed Code '], [
-      ['STEEL  d10', 2, 'ST-10', 'STEEL D10', 1, 'st-10'],
+      ['STEEL  y10', 2, 'ST-10', 'STEEL Y10', 1, 'st-10'],
       [],
       ['CEMENT', 1, 'CEM-1', 'CEMENT', 1, 'XX-99'],
-      ['STEEL  d10', 2, 'ST-10', 'STEEL D10', 1, 'CEM-1'],
+      ['STEEL  y10', 2, 'ST-10', 'STEEL Y10', 1, 'CEM-1'],
       ['SAND', 1, '', '', 0, ' cem-1 '],
-      ['PLANTS', 1, '', '', 0, null],
+      ['FLOWERS', 1, '', '', 0, null],
     ]);
-    const { map, refused } = readTransferMapping(ws, { codes: new Set(['ST-10', 'CEM-1']), texts: new Set(['STEEL  d10', 'CEMENT', 'SAND', 'PLANTS']) });
-    expect(Object.fromEntries(map)).toEqual({ 'STEEL  d10': 'ST-10', SAND: 'CEM-1' });
+    const { map, refused } = readTransferMapping(ws, { codes: new Set(['ST-10', 'CEM-1']), texts: new Set(['STEEL  y10', 'CEMENT', 'SAND', 'FLOWERS']) });
+    expect(Object.fromEntries(map)).toEqual({ 'STEEL  y10': 'ST-10', SAND: 'CEM-1' });
     expect(refused).toEqual([
       { file: 'transfer-mapping.xlsx', row: 4, value: 'XX-99', reason: 'Code XX-99 is not in the directory' },
-      { file: 'transfer-mapping.xlsx', row: 5, value: 'STEEL  d10', reason: 'Free text repeated: row 2 stands' },
+      { file: 'transfer-mapping.xlsx', row: 5, value: 'STEEL  y10', reason: 'Free text repeated: row 2 stands' },
     ]);
   });
 

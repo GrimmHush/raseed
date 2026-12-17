@@ -316,7 +316,7 @@ const BLOCKS: Block[] = [
     headers: ['NO', 'DATE', 'ITEM', 'QUATITY', 'BAGE'],
     rows: [
       [1, '2/4/26', 'PVC PIPE 32', 15, 6],
-      [2, 'N/A', 'GARDEN PLANTS', 3, 6],
+      [2, 'N/A', 'GARDEN FLOWERS', 3, 6],
       [3, utc(2026, 4, 9), 'TILE GLUE', 8, 'B 2'],
     ],
   },

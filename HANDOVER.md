@@ -15,7 +15,7 @@ A multi-tenant, subscription-based web app (installable PWA) for construction co
 - Sold as a monthly or annual subscription with a 7-day free trial. Plans limit the number of projects; each project includes 3 user accounts.
 - Full **Arabic and English** UI, switchable per user, with proper RTL.
 
-The first customer is a Nairobi contractor currently running this on Google Sheets (projects SYMPHONY, PAVO, OSTREA, plus ELITE, WILMA, DIVINE, MOONVALLEY in transfer records). Their data will be migrated (see section 14).
+The first customer is a Nairobi contractor currently running this on Google Sheets (projects SYMPHONY, PAVO, OSTREA, plus CEDAR, ALDER, BIRCH, ELMGROVE in transfer records). Their data will be migrated (see section 14).
 
 ---
 
@@ -304,7 +304,7 @@ Source files (kept locally, git-ignored, in `out/pilot-original/`, never committ
 Known data problems the migration script must report, not silently fix:
 - ~1,620 of 2,092 dates stored as text in mixed formats; some invalid.
 - Most receipts have no unit price (SYMPHONY 63 of 149 priced, OSTREA 58 of 180, PAVO 36 of 81). Import them as `pricePending`.
-- 194 item codes with empty descriptions; placeholder names like `KITCHEN COUNTERTOP SIZE 00000`; only 2 items have a critical quantity.
+- 194 item codes with empty descriptions; placeholder names like `BATH VANITY SIZE 00000`; only 2 items have a critical quantity.
 - Inter-site transfers use free-text names: produce a mapping sheet (free text -> item code) for the client to confirm before importing transfers.
 - Element values inconsistent in case (`slab`/`Slab`, `column`/`columns`): normalise via a confirmed mapping.
 

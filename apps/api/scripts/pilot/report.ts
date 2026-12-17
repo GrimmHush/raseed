@@ -23,7 +23,7 @@ export const REPORT_SHEETS = [
   'Refused mapping rows',
 ] as const;
 
-/** A name the client must replace (HANDOVER: `KITCHEN COUNTERTOP SIZE 00000`). */
+/** A name the client must replace (HANDOVER: `BATH VANITY SIZE 00000`). */
 export const PLACEHOLDER_NAME = /0{4,}/;
 
 type Cell = string | number;
