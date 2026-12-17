@@ -7,10 +7,12 @@ import { BrowserPool } from './reports/pdf/browser-pool';
  * M16-j: the whole shutdown, from the signal to the exit, gets at most this long. Railway SIGKILLs the old instance at
  * the end of its draining window (owner setting, 30 s); exiting first, with a log line, beats being killed mid-write.
  *
- * Budget note: the worst-case steps do not fit in it by design. The PDF close can take PDF_TIMEOUT_MS (20 s, reports/pdf/
- * browser-pool.ts), the sign-in drain 3 s and the Sentry flush 2 s: 20 + 3 + 2 = 25 s only if they ran back to back, and
- * the HTTP drain comes first. A shutdown that uses its whole budget therefore hits the deadline and exits 1; that is the
- * intended outcome (a logged exit before Railway's SIGKILL), not a bug.
+ * Budget note: the worst-case steps do not fit in it by design. They run as AppShutdown and gracefulShutdown below order
+ * them: first the HTTP drain (`app.close()` waits for the requests in flight, unbounded here); then, IN PARALLEL, the PDF
+ * close (up to PDF_TIMEOUT_MS, 20 s, reports/pdf/browser-pool.ts) and the sign-in drain (3 s, SHUTDOWN_DRAIN_MS)
+ * followed by the Prisma close; then the Sentry flush (2 s). The worst case is therefore the HTTP drain + max(20 s,
+ * 3 s + the Prisma close) + 2 s. A long HTTP drain plus a slow PDF close exceeds 25 s, so such a shutdown hits the
+ * deadline and exits 1; that is the intended outcome (a logged exit before Railway's SIGKILL), not a bug.
  */
 export const SHUTDOWN_TIMEOUT_MS = 25_000;
 
