@@ -8,7 +8,7 @@ import {
   type PlatformMfaEnrollStartResult,
   type PlatformMfaVerifyResult,
 } from '@raseed/shared';
-import { ApiError, apiFetch } from '../api/client';
+import { ApiError, apiFetch, clearRecentRequestIds } from '../api/client';
 
 /**
  * D-053, D-054, Ruling M6-g: the platform admin's session lives in this module's memory and nowhere else:
@@ -35,6 +35,15 @@ export function setPlatformSession(token: string, admin: PlatformAdmin): void {
 /** Signing out, a 401, and a test reset are the same thing: forget the token. */
 export function resetPlatformSession(): void {
   publish(null);
+}
+
+/**
+ * The console's Sign out (final review Minor 4, D-167): a deliberate sign-out, so the request ids a problem report would
+ * quote go too, as the tenant sign-out's do. A 401 (`platformFetch`) only forgets the token and keeps them.
+ */
+export function signOutPlatform(): void {
+  clearRecentRequestIds();
+  resetPlatformSession();
 }
 
 export function getPlatformToken(): string | null {

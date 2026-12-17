@@ -11,7 +11,7 @@ import { Companies } from './Companies';
 import { Metrics } from './Metrics';
 import { PlatformAudit } from './PlatformAudit';
 import { PlatformLogin } from './PlatformLogin';
-import { resetPlatformSession, usePlatformAdmin } from './platformClient';
+import { signOutPlatform, usePlatformAdmin } from './platformClient';
 
 /** The language toggle without the tenant one's /me/locale call: the platform realm has no tenant session. */
 export function PlatformLanguageToggle() {
@@ -50,7 +50,7 @@ function Shell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-2">
             {admin && <span className="truncate text-sm text-slate-500"><bdi>{admin.name}</bdi></span>}
             <PlatformLanguageToggle />
-            <Button variant="ghost" onClick={resetPlatformSession}>{t('platform:nav.signOut')}</Button>
+            <Button variant="ghost" onClick={signOutPlatform}>{t('platform:nav.signOut')}</Button>
           </div>
         </div>
       </header>

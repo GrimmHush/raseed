@@ -7,6 +7,7 @@ import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, callsToPath, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { App } from '../App';
 import { PlatformApp } from './PlatformApp';
+import { clearRecentRequestIds, recentRequestIds } from '../api/client';
 import { getPlatformToken, resetPlatformSession, setPlatformSession } from './platformClient';
 
 // M18 T3 (audit-carry B3): the real shared `exportAllowed`, spied on, so a test can show the detail page calls it.
@@ -137,6 +138,38 @@ describe('PlatformApp', () => {
       renderAt('/platform');
       expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
       expect(getPlatformToken()).toBeNull();
+    });
+
+    // Final review Minor 4 (D-167): Sign out is deliberate, so the request ids go; a 401 keeps them (control).
+    it('Sign out clears the request ids a problem report would quote', async () => {
+      clearRecentRequestIds();
+      const RID = '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f72';
+      signedIn();
+      stubApi({
+        '/platform/companies': { ...list(row()), headers: new Headers({ 'x-request-id': RID }) },
+        '/platform/payment-events/unmatched': reply(200, { events: [] }),
+      });
+      renderAt('/platform');
+      expect(await screen.findByText('Acme Builders')).toBeInTheDocument();
+      expect(recentRequestIds()).toContain(RID);
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
+      expect(getPlatformToken()).toBeNull();
+      expect(recentRequestIds()).toEqual([]);
+    });
+
+    it('control: a 401 forgets the token but keeps the request ids (D-167)', async () => {
+      clearRecentRequestIds();
+      const RID = '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f73';
+      signedIn();
+      stubApi({
+        '/platform/companies': { ...reply(401, { code: 'UNAUTHENTICATED' }), headers: new Headers({ 'x-request-id': RID }) },
+        '/platform/payment-events/unmatched': reply(401, { code: 'UNAUTHENTICATED' }),
+      });
+      renderAt('/platform');
+      expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
+      expect(getPlatformToken()).toBeNull();
+      expect(recentRequestIds()).toContain(RID);
     });
 
     it('does not start the tenant session: no refresh and no /me call', async () => {
