@@ -27,6 +27,7 @@ import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
+import { useLegalStatus } from '../components/shell/LegalStatus';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
@@ -93,6 +94,8 @@ export function Billing() {
   const { session } = useAuth();
   const { forError } = useErrorText();
   const { refetch: refetchSubscription, timeZone } = useSubscription();
+  // M17b: a cancel or undo changes which terms banner applies (O2), so the terms status is read again.
+  const { reload: reloadLegalStatus } = useLegalStatus();
 
   const [plans, setPlans] = useState<BillingPlan[] | null>(null);
   const [summary, setSummary] = useState<BillingSummary | null>(null);
@@ -304,12 +307,14 @@ export function Billing() {
       setSummary(await api.billingCancel());
       setTypedName('');
       await refetchSubscription();
+      await reloadLegalStatus();
     });
 
   const undoCancel = () =>
     act(async () => {
       setSummary(await api.billingUndoCancel());
       await refetchSubscription();
+      await reloadLegalStatus();
     });
 
   const requestExport = () =>

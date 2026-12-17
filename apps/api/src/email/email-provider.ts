@@ -20,7 +20,16 @@ export interface EmailMessage {
  * never carry the message body: a reset email's body holds a live link.
  */
 export interface EmailProvider {
-  send(msg: EmailMessage): Promise<void>;
+  /**
+   * M17c (C4): may answer the service's message id (`{ id }`, null when it gave none), which the terms-change email
+   * stores so the provider's delivery webhook can find it. Callers that do not need it ignore the answer.
+   */
+  send(msg: EmailMessage): Promise<EmailSent | void>;
+}
+
+/** What an accepted send answers (M17c C4): the provider's message id, or null. */
+export interface EmailSent {
+  id: string | null;
 }
 
 /**

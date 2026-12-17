@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../auth/AuthProvider';
 import { AppNavLinks } from '../AppNav';
 import { BrandMark } from './BrandMark';
+import { TermsLink } from './TermsLink';
 
 /** The desktop navigation (lg and up): sticky on the inline-start side, so it is on the right in Arabic. */
 export function Sidebar() {
@@ -17,6 +18,7 @@ export function Sidebar() {
         </div>
       </div>
       <AppNavLinks />
+      <TermsLink />
     </aside>
   );
 }

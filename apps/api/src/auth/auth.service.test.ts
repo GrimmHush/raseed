@@ -16,8 +16,8 @@ import type { LegalVersionsProvider } from './legal-versions';
 
 /** No breach ever found: the checker has its own tests (breached-password.checker.test.ts, breached-password.e2e-spec.ts). */
 const noBreach = { checker: () => ({ isBreached: async () => false }) } as unknown as BreachedPasswordRegistry;
-/** M16-g: acceptance switched off, as shipped (LEGAL_VERSIONS null). */
-const legalOff = { current: () => null } as LegalVersionsProvider;
+/** M16-g, M17c (C3): acceptance switched off, as shipped (no `terms_versions` row). */
+const legalOff = { current: async () => null } as unknown as LegalVersionsProvider;
 /** No email provider: these tests never reach forgot-password. */
 const noEmail = { provider: () => null } as unknown as EmailRegistry;
 
@@ -430,7 +430,8 @@ describe('M16-g: Terms and Privacy acceptance at signup (LegalVersionsProvider)'
     const companyCreate = jest.fn((args: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'c0000000-0000-0000-0000-000000000001', currency: 'KES', ...args.data }),
     );
-    const tx = { company: { create: companyCreate }, subscription: { create: jest.fn().mockResolvedValue({}) }, user: { create: userCreate } };
+    const acceptanceCreate = jest.fn().mockResolvedValue({ count: 1 });
+    const tx = { company: { create: companyCreate }, subscription: { create: jest.fn().mockResolvedValue({}) }, user: { create: userCreate }, termsAcceptance: { createMany: acceptanceCreate } };
     const transaction = jest.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx));
     const record = jest.fn().mockResolvedValue(undefined);
     const prisma = {
@@ -440,9 +441,9 @@ describe('M16-g: Terms and Privacy acceptance at signup (LegalVersionsProvider)'
     const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
     const tokens = { signAccess: jest.fn().mockReturnValue('access'), signRefresh: jest.fn().mockReturnValue('refresh') } as unknown as TokenService;
     const clock = { now: () => createdAt } as Clock;
-    const legal = { current: () => current } as LegalVersionsProvider;
+    const legal = { current: async () => current } as unknown as LegalVersionsProvider;
     const service = new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, clock, noEmail, noLock, noBreach, {} as PgThrottlerStorage, legal);
-    return { service, transaction, passwords, userCreate, companyCreate, record };
+    return { service, transaction, passwords, userCreate, companyCreate, record, acceptanceCreate };
   }
 
   const input = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en', email: 'a@b.co' } as SignupInput;
@@ -467,8 +468,13 @@ describe('M16-g: Terms and Privacy acceptance at signup (LegalVersionsProvider)'
   });
 
   it('while versions are set, acceptance stores both versions and termsAcceptedAt = the company createdAt, and audits TERMS_ACCEPTED', async () => {
-    const { service, userCreate, companyCreate, record } = legalHarness(versions);
-    await expect(service.signup(accepted, { requestId: 'req-1' })).resolves.toMatchObject({ accessToken: 'access' });
+    const { service, userCreate, companyCreate, record, acceptanceCreate } = legalHarness(versions);
+    await expect(service.signup(accepted, { requestId: 'req-1', ip: '203.0.113.7' })).resolves.toMatchObject({ accessToken: 'access' });
+    // M17c (T1, C5): the SIGNUP acceptance row, in the signup transaction, with the IP.
+    expect(acceptanceCreate).toHaveBeenCalledTimes(1);
+    expect(acceptanceCreate.mock.calls[0]![0]).toEqual({
+      data: [{ companyId: 'c0000000-0000-0000-0000-000000000001', userId: 'u0000000-0000-0000-0000-000000000001', version: versions.terms, method: 'SIGNUP', acceptedAt: createdAt, ip: '203.0.113.7' }],
+    });
     const companyData = companyCreate.mock.calls[0]![0].data;
     expect(userCreate.mock.calls[0]![0].data).toMatchObject({ termsVersion: versions.terms, privacyVersion: versions.privacy, termsAcceptedAt: companyData['createdAt'] });
     expect(companyData['createdAt']).toEqual(createdAt);
@@ -481,13 +487,14 @@ describe('M16-g: Terms and Privacy acceptance at signup (LegalVersionsProvider)'
     });
   });
 
-  it('while off (LEGAL_VERSIONS null), ignores the fields: no columns written, no TERMS_ACCEPTED row', async () => {
-    const { service, userCreate, record } = legalHarness(null);
+  it('while off (no version published), ignores the fields: no columns written, no acceptance row, no TERMS_ACCEPTED row', async () => {
+    const { service, userCreate, record, acceptanceCreate } = legalHarness(null);
     await expect(service.signup({ ...accepted, acceptTerms: false, termsVersion: 'anything' } as SignupInput)).resolves.toMatchObject({ accessToken: 'access' });
     const data = userCreate.mock.calls[0]![0].data;
     expect(data).not.toHaveProperty('termsVersion');
     expect(data).not.toHaveProperty('termsAcceptedAt');
     expect(data).not.toHaveProperty('privacyVersion');
+    expect(acceptanceCreate).not.toHaveBeenCalled();
     expect(record.mock.calls.map((c: [{ action: string }]) => c[0].action)).toEqual(['COMPANY_CREATED']);
   });
 });

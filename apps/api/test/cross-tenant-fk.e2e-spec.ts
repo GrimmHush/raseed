@@ -267,4 +267,65 @@ describe('cross-tenant references are refused by the database', () => {
       await expect(reverse(a.userId)).resolves.toBe(1);
     });
   });
+
+  // M17c (fix round 1, I2): the terms and refund tables' references. Each new table names its user, payment or notice by
+  // the composite (companyId, id), so another company's row is refused with 23503 even with RLS out of the picture.
+  describe('M17c terms acceptances, banner states, email sends and payment refunds', () => {
+    const version = '2031-03-01';
+    const pay = { a: randomUUID(), b: randomUUID() };
+    const notice = { a: randomUUID(), b: randomUUID() };
+    beforeAll(async () => {
+      await admin.$executeRaw`INSERT INTO terms_versions (version, "effectiveAt", "isMaterial", "summaryEn", "summaryAr", "bodyEn", "bodyAr", "createdBy")
+        VALUES (${version}, now(), false, 's', 'م', 'b', 'ب', 'test')`;
+      for (const key of ['a', 'b'] as const) {
+        const f = key === 'a' ? a : b;
+        const invoiceId = randomUUID();
+        await admin.$executeRaw`INSERT INTO invoices (id, "companyId", number, kind, status, "amountKes", effect, description)
+          VALUES (${invoiceId}::uuid, ${f.companyId}::uuid, 1, 'SUBSCRIPTION', 'PAID', 1000, '{}'::jsonb, 'M17c')`;
+        await admin.$executeRaw`INSERT INTO payments (id, "companyId", "invoiceId", "amountKes", method, "paidAt")
+          VALUES (${pay[key]}::uuid, ${f.companyId}::uuid, ${invoiceId}::uuid, 1000, 'BANK_TRANSFER', now())`;
+        await admin.$executeRaw`INSERT INTO billing_notices (id, "companyId", kind, key)
+          VALUES (${notice[key]}::uuid, ${f.companyId}::uuid, 'TERMS_CHANGE', ${version})`;
+      }
+    });
+    afterAll(async () => {
+      for (const table of ['payment_refunds', 'terms_email_sends', 'terms_banner_states', 'terms_acceptances', 'billing_notices', 'payments', 'invoices']) {
+        await admin.$executeRawUnsafe(`DELETE FROM ${table} WHERE "companyId" IN ($1::uuid, $2::uuid)`, a.companyId, b.companyId);
+      }
+      await admin.$executeRaw`DELETE FROM terms_versions WHERE version = ${version}`;
+    });
+
+    it('payment_refunds: refuses another company payment (23503), accepts its own', async () => {
+      const refund = (paymentId: string) =>
+        admin.$executeRaw`INSERT INTO payment_refunds (id, "companyId", "paymentId", "amountKes", reason, "endAccess", "recordedBy")
+          VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${paymentId}::uuid, 1, 'WRONG_PLAN', 'NONE', 'cli:test')`;
+      expect((await pgRejection(refund(pay.b))).code).toBe('23503');
+      await expect(refund(pay.a)).resolves.toBe(1);
+    });
+
+    // One insert per table, each naming its user; the email send also takes its notice (null allowed).
+    const byUser: Record<string, (userId: string) => Promise<number>> = {
+      terms_acceptances: (userId) => admin.$executeRaw`INSERT INTO terms_acceptances (id, "companyId", "userId", version, method)
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${userId}::uuid, ${version}, 'SIGNUP')`,
+      terms_banner_states: (userId) => admin.$executeRaw`INSERT INTO terms_banner_states (id, "companyId", "userId", version)
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${userId}::uuid, ${version})`,
+      terms_email_sends: (userId) => admin.$executeRaw`INSERT INTO terms_email_sends (id, "companyId", "userId", version, locale)
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${userId}::uuid, ${version}, 'en')`,
+    };
+    it.each(Object.keys(byUser))('%s: refuses another company user (23503), accepts its own', async (table) => {
+      expect((await pgRejection(byUser[table]!(b.userId))).code).toBe('23503');
+      await expect(byUser[table]!(a.userId)).resolves.toBe(1);
+    });
+
+    it('terms_email_sends: refuses another company notice (23503), accepts its own and none', async () => {
+      await admin.$executeRaw`DELETE FROM terms_email_sends WHERE "companyId" = ${a.companyId}::uuid`;
+      const send = (noticeId: string | null) =>
+        admin.$executeRaw`INSERT INTO terms_email_sends (id, "companyId", "noticeId", "userId", version, locale)
+          VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${noticeId}::uuid, ${a.userId}::uuid, ${version}, 'en')`;
+      expect((await pgRejection(send(notice.b))).code).toBe('23503');
+      await expect(send(notice.a)).resolves.toBe(1);
+      await admin.$executeRaw`DELETE FROM terms_email_sends WHERE "companyId" = ${a.companyId}::uuid`;
+      await expect(send(null)).resolves.toBe(1);
+    });
+  });
 });

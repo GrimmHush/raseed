@@ -228,10 +228,10 @@ export class AuthService {
     if (isDisposableEmail(input.email)) {
       throw new DomainException(ERROR_CODES.DISPOSABLE_EMAIL, HttpStatus.BAD_REQUEST);
     }
-    // M16-g (O2): while LEGAL_VERSIONS is set, the owner accepts exactly the current Terms and Privacy versions.
-    // About the body alone, so it is answered before the breach check and the hash, and reveals nothing. While null,
-    // acceptTerms and the versions are ignored and nothing is recorded.
-    const legal = this.legal.current();
+    // M16-g (O2), M17c (T1, C3): while a Terms version is published (the latest `terms_versions` row), the owner
+    // accepts exactly it. About the body alone, so it is answered before the breach check and the hash, and reveals
+    // nothing. While none is, acceptTerms and the versions are ignored and nothing is recorded.
+    const legal = await this.legal.current();
     if (legal && !(input.acceptTerms === true && input.termsVersion === legal.terms && input.privacyVersion === legal.privacy)) {
       throw new DomainException(ERROR_CODES.TERMS_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY);
     }
@@ -317,6 +317,13 @@ export class AuthService {
             ...(legal ? { termsVersion: legal.terms, privacyVersion: legal.privacy, termsAcceptedAt: now } : {}),
           },
         });
+        if (legal) {
+          // M17c (T1, C5): the clickwrap record: the version, the user, the time and the IP. raseed_auth holds INSERT
+          // only (policy auth_bootstrap, 20261216120000_m17c_terms_refunds), so createMany: no RETURNING to read back.
+          await tx.termsAcceptance.createMany({
+            data: [{ companyId: company.id, userId: user.id, version: legal.terms, method: 'SIGNUP', acceptedAt: now, ip: meta.ip?.slice(0, LAST_LOGIN_IP_MAX) ?? null }],
+          });
+        }
         if (verifyToken) {
           await tx.emailVerificationToken.create({
             data: {
@@ -1316,7 +1323,7 @@ export class AuthService {
    * Also used by MfaService for the MFA-reset notice (M14).
    */
   deliver(provider: EmailProvider, msg: EmailMessage, kind: string, userId: string, meta: AuthRequestMeta): void {
-    let pending: Promise<void>;
+    let pending: Promise<unknown>;
     try {
       pending = provider.send(msg);
     } catch (error) {

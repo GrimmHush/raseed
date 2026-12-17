@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../auth/AuthProvider';
 import { AppNavLinks } from '../AppNav';
 import { BrandMark } from './BrandMark';
+import { TermsLink } from './TermsLink';
 
 /**
  * The phone navigation: a modal <dialog> sliding in from the inline-start side. The parent owns `open`;
@@ -49,6 +50,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
             </div>
           </div>
           <AppNavLinks onNavigate={onClose} />
+          <TermsLink onNavigate={onClose} />
         </div>
       )}
     </dialog>

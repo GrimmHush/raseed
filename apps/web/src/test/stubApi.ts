@@ -48,6 +48,11 @@ export function stubApi(handlers: Record<string, Handler> = {}) {
   const table: Record<string, Handler> = {
     '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }),
     '/health/live': reply(200, { status: 'ok' }),
+    // M17c (C3): no Terms version published, as shipped (the signup form reads its meta route, fix round 1 M8).
+    '/legal/terms/current/meta': reply(200, { current: null }),
+    // M17c Task 3: the terms banner's impression and dismissal records (204, as the API answers).
+    '/legal/banner-seen': reply(204),
+    '/legal/banner-dismiss': reply(204),
     ...handlers,
   };
   const mock = vi.fn(async (url: string, init: RequestInit = {}) => {

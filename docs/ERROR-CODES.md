@@ -15,12 +15,12 @@ body that is not JSON, 415 for one in an unreadable charset or encoding); a busi
 conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
 marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
-113 codes.
+112 codes.
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
 | `VALIDATION_FAILED` | 400, 415, 422 | Please check the highlighted fields. | يرجى التحقق من الحقول المحددة. | `auth/formErrors.ts`, `components/CategoryPanel.tsx`, `routes/CompanySettings.tsx`, `routes/CustomFieldsSettings.tsx`, `routes/ItemForm.tsx`, `routes/TransferDetail.tsx` |
-| `NOT_FOUND` | 404 | That record was not found. | لم يتم العثور على السجل. | (text only) |
+| `NOT_FOUND` | 404 | That record was not found. | لم يتم العثور على السجل. | `routes/Terms.tsx` |
 | `UNAUTHENTICATED` | 401 | Please log in to continue. | يرجى تسجيل الدخول للمتابعة. | `auth/AuthProvider.tsx`, `offline/OfflineProvider.tsx`, `offline/sync.ts`, `platform/platformClient.ts`, `routes/MovementEntry.tsx` |
 | `FORBIDDEN` | 403 | You do not have permission to do that. | ليست لديك صلاحية للقيام بذلك. | (text only) |
 | `INTERNAL` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | `api/client.ts`, `auth/formErrors.ts`, `offline/sync.ts`, `routes/SyncIssues.tsx` |
@@ -130,7 +130,6 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `STALE_WRITE` | 409 | Someone changed this since you opened it. Reload to see their changes, then save again. | غيّر شخص آخر هذا منذ أن فتحته. أعد التحميل لرؤية التغييرات، ثم احفظ مجددًا. | `components/StaleWriteAlert.tsx` |
 | `PAYMENT_ALREADY_RESOLVED` | 409 | This payment is already marked resolved. Reload the company page to see it. | تمت تسوية هذه الدفعة بالفعل. أعد تحميل صفحة الشركة لرؤيتها. | (text only) |
 | `TERMS_NOT_ACCEPTED` | 422 | Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first. | ضع علامة في المربع لقبول شروط الخدمة وسياسة الخصوصية. إذا تم تحديثهما أثناء فتح الصفحة، فأعد تحميلها أولًا. | `routes/Signup.tsx` |
-| `TERMS_NOT_PUBLISHED` | 409 | No updated terms are published, so there is nothing to accept. Reload the page. | لا توجد شروط محدّثة منشورة، فلا يوجد ما يجب قبوله. أعد تحميل الصفحة. | `components/TermsNotice.tsx` |
 | `USER_DE_IDENTIFIED` | 409 | This person's details were erased, so their contact, name and access cannot be restored. To give them access again, add them as a new user. | تم محو بيانات هذا الشخص، لذا لا يمكن استعادة بيانات التواصل أو الاسم أو صلاحية الدخول. لمنحه صلاحية الدخول مجددًا، أضفه كمستخدم جديد. | (text only) |
 
 ## Client-side keys

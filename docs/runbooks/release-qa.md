@@ -75,23 +75,35 @@ run `billing:set-price` between a partial deploy and that check.
       `DROP INDEX CONCURRENTLY "platform_audit_logs_company_id_unapplied_resolved_idx";` and build it again. With a
       valid index in place, the migration's statement does nothing. The three M16 indexes of
       `20261215180000_m16_carryover` are on small tables and need no hand build.
-14. **Terms acceptance stays off.** `LEGAL_VERSIONS` is `null` (D-134). Setting it is a separate change, and that
-    change must add the `/legal` routes and links in the same release, after counsel approves the texts.
-    **Publish blockers (M17 final review).** None of these blocks a release while `LEGAL_VERSIONS` stays `null`. Each
-    blocks the change that sets it:
-    - **[owner] Refund wording, a copy and behaviour ruling.** The decline copy (`legal:dialog.decline`, en and ar) and
-      the Terms-change email (`termsChangeEmail`, `apps/api/src/email/templates.ts`) say "We refund the unused part of
-      your paid period", but `billing:cancel.warning` says unused time is not refunded. The owner rules which is true,
-      and the copy (and, if refunds are owed, the behaviour) follows before `LEGAL_VERSIONS` is set.
-    - **[owner] The banner for an objector.** A manager who declines and schedules a cancel still sees
-      `legal:banner.messageDue` ("Please review and accept to keep using Raseed") until the cancel takes effect. The
-      owner rules the copy or the behaviour for that case first.
-    - **Stale status after a user switch** (Task 7 minor a). In `apps/web/src/components/shell/LegalStatus.tsx` a slow
-      status read for the previous user can land after a switch and hide the new user's status. Guard on the user id
-      before `setHeld`, with a test.
-    - **CANCELLED banner flash** (Task 7 minor b). Before `/me` loads, a CANCELLED company's manager can see the Terms
-      notice for a moment: `apps/web/src/components/TermsNotice.tsx` hides it only once the subscription reads
-      CANCELLED. Wait for the subscription before showing it, with a test.
+14. **Terms stay dormant until the owner publishes a version.** There is no `LEGAL_VERSIONS` constant any more (M17c,
+    D-161): with no `terms_versions` row the checkbox, the banner and the emails are off, and deploying switches
+    nothing on. Publishing is the platform CLI `legal:publish`, run by the owner **after counsel's text** is approved
+    (`docs/runbooks/legal-publish.md`: dry run, then `--execute`). Before publishing:
+    - **`RESEND_WEBHOOK_SECRET`** is set on `api` and the Resend endpoint
+      `https://raseedstock.com/api/webhooks/resend` exists with its events. Without it the terms emails keep only their
+      send result, no delivery status. Then check one real event's `email_id` against the stored send id
+      (`legal-publish.md`, "Delivery status").
+    - **`EMAIL_PROVIDER=resend`** is set (item 10): with no provider, nothing is claimed or sent.
+    - **Every version is emailed, minor ones too** (D-161, final review I2): the emails run from publishing until the
+      effective date, or for 14 days if that is later, so `--effective-at now` still emails every manager. Publish the
+      **first** version as material (30 days' notice): existing customers ticked nothing at signup.
+    - **What still blocks publishing (all owner or counsel):**
+      - counsel's approved Terms, Privacy Policy and DPA text (the drafts are in `docs/legal/drafts/`);
+      - the owner's Arabic text of the Terms and the owner's native read of the new Arabic copy (see the "M17c
+        (2026-12-17)" addendum in `docs/M17-CLOSEOUT.md`);
+      - the owner's words for the banner after the effective date (the past-tense line), and for the email copy beyond
+        the owner's one sentence (the refund rule and the continued-use sentence), for owner and counsel;
+      - the owner's answer on a cancel date attested after the effective date (`docs/runbooks/refunds.md`).
+    - **M17, M17b and M17c ship in one release,** and **the web and the API are deployed together** (the web parses
+      `GET /legal/status` strictly; the reshaped answer and the removed `POST /company/terms-acceptance` break an older
+      web or API).
+    - **M17c migrations (all expand-only, in order):** `20261216120000_m17c_terms_refunds` (the five new tables and the
+      `payments_companyId_id_key` index), `20261216120500_m17c_fixes`, `20261216120600_m17c_material_pending`,
+      `20261216120700_m17c_send_attempts` and `20261217120000_m17c_refund_month_end` (widens the CHECK on
+      `payment_refunds.endAccess` to accept `MONTH_END`: without it every `billing:refund --end-access month-end`
+      fails, the usual mode for a TERMS_CHANGE refund of unused months). `db:release` applies all five.
+    - **Unchanged:** a refund is paid by hand in Paystack and recorded with `billing:refund` (`refunds.md`), whose
+      `billing:refund-unused` predecessor no longer exists.
 15. **Privacy CLIs.** No production `tenant:delete --execute` until counsel answers on billing records
     (`docs/runbooks/tenant-deletion.md`, D-133). The CLIs ship in the image but run only on request.
 
@@ -106,6 +118,8 @@ run `billing:set-price` between a partial deploy and that check.
     - M15: nine migrations, `20261215100000` to `20261215170000`.
     - M16: `20261215180000_m16_carryover` and `20261215190000_m16_legal_acceptance`.
     - M17 (if released with these): `20261216100000_m17_carryover` (expand-only).
+    - M17c: `20261216120000`, `20261216120500`, `20261216120600`, `20261216120700` and `20261217120000` (item 14).
+      M17, M17b and M17c are one release; deploy `api` and `web` together, and `api` before `backup`.
 
 ## C. After the deploy
 

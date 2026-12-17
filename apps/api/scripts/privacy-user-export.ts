@@ -34,6 +34,9 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
  *     deviceId, except on a row another user made (a manager's change to this user: the ip and device are the manager's).
  *     `before` and `after` are included only on the rows ABOUT the user: on a row where the user acted on something
  *     else they describe that thing, which can be another person (USER_CREATED carries the new user's name);
+ *   - M17c: `terms_acceptances` (version, method, time and the IP kept as the legal proof, C5), `terms_banner_states`
+ *     (first and last impression, count, dismissal) and `terms_email_sends` (version, locale, send and delivery
+ *     status; never the provider message id) of the user;
  *   - `sync_commands` of the user (device id, type, time);
  *   - the ids and dates of what they created or decided: movements, transfers, edit requests, imports, asset
  *     assignments, payments recorded;
@@ -143,6 +146,21 @@ async function tenantUserData(db: TenantDb, userId: string) {
     select: { id: true, deviceId: true, type: true, appliedAt: true },
     orderBy: [{ appliedAt: 'asc' }, { id: 'asc' }],
   });
+  const termsAcceptances = await db.termsAcceptance.findMany({
+    where: { userId },
+    select: { version: true, method: true, acceptedAt: true, ip: true },
+    orderBy: [{ acceptedAt: 'asc' }, { version: 'asc' }],
+  });
+  const termsBannerStates = await db.termsBannerState.findMany({
+    where: { userId },
+    select: { version: true, firstSeenAt: true, lastSeenAt: true, seenCount: true, dismissedAt: true },
+    orderBy: { version: 'asc' },
+  });
+  const termsEmailSends = await db.termsEmailSend.findMany({
+    where: { userId },
+    select: { version: true, locale: true, sendStatus: true, deliveryStatus: true, deliveryAt: true, createdAt: true },
+    orderBy: { version: 'asc' },
+  });
   const movements = await db.movement.findMany({
     where: { createdById: userId },
     select: { id: true, type: true, occurredAt: true, createdAt: true },
@@ -198,6 +216,9 @@ async function tenantUserData(db: TenantDb, userId: string) {
     emailVerificationLinks,
     auditLogs,
     syncCommands,
+    termsAcceptances,
+    termsBannerStates,
+    termsEmailSends,
     records: { movements, transfers, editRequests, imports, assetAssignments, paymentsRecorded },
   };
 }

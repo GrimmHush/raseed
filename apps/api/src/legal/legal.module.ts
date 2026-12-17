@@ -1,19 +1,18 @@
 import { Module } from '@nestjs/common';
 import { LegalVersionsProvider } from '../auth/legal-versions';
-import { EntitlementsModule } from '../entitlements/entitlements.module';
+import { ContinuedUseService } from './continued-use.service';
 import { LegalController } from './legal.controller';
 import { LegalService } from './legal.service';
 
 /**
- * M17 (O2, M17-l): the terms-change flow. It owns the one `LegalVersionsProvider` instance (M16-g's seam,
- * `auth/legal-versions.ts`), so signup (AuthModule), the status and acceptance routes, the notice job and its email
- * read the same object, and a test's `jest.spyOn(app.get(LegalVersionsProvider), 'current')` reaches all of them. It
- * must never be listed in a second module's providers. `POST /company/terms-acceptance` lives on CompanyController.
+ * M17 (O2) and M17c (T3 to T6): the terms versions. It owns the one `LegalVersionsProvider` instance (M16-g's seam,
+ * `auth/legal-versions.ts`), so signup (AuthModule), the status route, the notice job and its email read the same
+ * object, and a test's `jest.spyOn(app.get(LegalVersionsProvider), ...)` reaches all of them. It must never be listed
+ * in a second module's providers. `ContinuedUseService` (T6) is the one TenantTransactionInterceptor calls.
  */
 @Module({
-  imports: [EntitlementsModule],
   controllers: [LegalController],
-  providers: [LegalVersionsProvider, LegalService],
-  exports: [LegalVersionsProvider, LegalService],
+  providers: [LegalVersionsProvider, LegalService, ContinuedUseService],
+  exports: [LegalVersionsProvider, LegalService, ContinuedUseService],
 })
 export class LegalModule {}

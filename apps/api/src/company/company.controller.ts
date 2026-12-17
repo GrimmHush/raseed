@@ -1,10 +1,8 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, type ArgumentMetadata } from '@nestjs/common';
-import { ERROR_CODES, Role, termsAcceptanceSchema, updateCompanySchema, type LegalStatus, type TermsAcceptanceInput, type UpdateCompanyInput } from '@raseed/shared';
+import { Body, Controller, Get, HttpStatus, Patch, type ArgumentMetadata } from '@nestjs/common';
+import { ERROR_CODES, Role, updateCompanySchema, type UpdateCompanyInput } from '@raseed/shared';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
-import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
-import { LegalService } from '../legal/legal.service';
 import { CompanyService } from './company.service';
 
 /**
@@ -31,10 +29,7 @@ export class UpdateCompanyPipe extends ZodValidationPipe<UpdateCompanyInput> {
 
 @Controller('company')
 export class CompanyController {
-  constructor(
-    private readonly company: CompanyService,
-    private readonly legal: LegalService,
-  ) {}
+  constructor(private readonly company: CompanyService) {}
 
   /** Every role: the day settings shape what each of them sees. */
   @Get()
@@ -48,18 +43,5 @@ export class CompanyController {
   @Roles(Role.MANAGEMENT)
   update(@Body(new UpdateCompanyPipe()) body: UpdateCompanyInput) {
     return this.company.update(body);
-  }
-
-  /**
-   * M17 (O2, M17-l): a manager accepts the current Terms and Privacy versions for the company, with the authority tick
-   * and a typed capacity. `@AllowWhenReadOnly()`: a lapsed company's manager may still accept (it is a statement, not
-   * company data), as it may pay or cancel. 409 TERMS_NOT_PUBLISHED while nothing is published.
-   */
-  @Post('terms-acceptance')
-  @HttpCode(200)
-  @Roles(Role.MANAGEMENT)
-  @AllowWhenReadOnly()
-  acceptTerms(@Body(new ZodValidationPipe(termsAcceptanceSchema)) body: TermsAcceptanceInput): Promise<LegalStatus> {
-    return this.legal.accept(body);
   }
 }

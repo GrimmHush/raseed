@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { PrismaClient } from '@prisma/client';
 import { DAY_MS } from '@raseed/shared';
+import { LegalVersionsProvider } from '../src/auth/legal-versions';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { TENANT_MODELS } from '../src/tenancy/tenant-models';
 import { addUtcMonths, dryRun, executeDeletion, formatDryRun, formatEligibleList, listEligible, ownerClient, reapplyDeletion, tenantTables } from '../scripts/tenant-delete';
@@ -43,7 +44,7 @@ describe('tenant:delete (M16 Task 3)', () => {
   /** The platform-global tables a deletion must not touch. */
   const globals = async () => {
     const out: Record<string, string> = {};
-    for (const [table, order] of [['plans', 'id'], ['plan_prices', 'id'], ['payment_events', '"eventId"']] as const) {
+    for (const [table, order] of [['plans', 'id'], ['plan_prices', 'id'], ['payment_events', '"eventId"'], ['terms_versions', 'version']] as const) {
       const [row] = await ctx.owner.$queryRawUnsafe<{ s: string }[]>(`SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, ',' ORDER BY ${order})), '') AS s FROM "${table}" t`);
       out[table] = row!.s;
     }
@@ -55,19 +56,36 @@ describe('tenant:delete (M16 Task 3)', () => {
    * TENANT_MODELS table holds at least one row for the company, so a table added later fails here until covered.
    */
   async function fullTenant(slug: string): Promise<TenantFixture> {
+    // The second tenant signs up after the first published a Terms version below: signup reads it from the database
+    // (M17c Task 1) and would then require the checkbox. The terms rows are seeded by hand instead.
+    const versions = jest.spyOn(ctx.app.get(LegalVersionsProvider), 'current').mockResolvedValue(null);
     const f = await buildTenantFixture(ctx.app, ctx, slug);
+    versions.mockRestore();
     const { companyId } = f;
     const userId = f.ids.founder!;
     const invoiceId = f.ids.invoice!;
     const hash = () => randomBytes(32).toString('hex');
     await ctx.owner.syncCommand.create({ data: { companyId, id: randomUUID(), userId, deviceId: `device-${slug}`, type: 'RECEIPT', resultId: f.ids.movement! } });
-    await ctx.owner.payment.create({ data: { companyId, invoiceId, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: ago(400), note: `fixture ${slug}` } });
+    const payment = await ctx.owner.payment.create({ data: { companyId, invoiceId, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: ago(400), note: `fixture ${slug}` } });
+    // M17c (C8): a refund of that payment.
+    await ctx.owner.paymentRefund.create({ data: { companyId, paymentId: payment.id, amountKes: 100, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'cli:test' } });
     const attempt = await ctx.owner.paymentAttempt.create({ data: { companyId, invoiceId, provider: 'paystack', providerRef: `ref-${slug}`, method: 'MPESA' } });
     await ctx.owner.paymentAttemptOutcome.create({ data: { companyId, attemptId: attempt.id, outcome: 'FAILED', reason: 'declined', source: 'VERIFY' } });
     await ctx.owner.billingNotice.create({ data: { companyId, kind: 'TRIAL_ENDING', key: `trial-${slug}`, sentAt: ago(500), recipients: 1 } });
     await ctx.owner.passwordResetToken.create({ data: { companyId, userId, tokenHash: hash(), expiresAt: ago(-1) } });
     await ctx.owner.emailVerificationToken.create({ data: { companyId, userId, tokenHash: hash(), email: `${slug}@example.com`, expiresAt: ago(-1) } });
     await ctx.owner.userMfa.create({ data: { companyId, userId, recoveryCodeHashes: [hash()] } });
+    // M17c (T1, T3, C4 to C6): the terms rows of one published version. terms_versions is platform-global: it stays.
+    const version = '2027-01-01';
+    await ctx.owner.termsVersion.upsert({
+      where: { version },
+      create: { version, effectiveAt: ago(500), isMaterial: false, summaryEn: 's', summaryAr: 'م', bodyEn: 'b', bodyAr: 'ب', createdBy: 'test', publishedAt: ago(500) },
+      update: {},
+    });
+    await ctx.owner.termsAcceptance.create({ data: { companyId, userId, version, method: 'SIGNUP', ip: '10.0.0.1' } });
+    await ctx.owner.termsBannerState.create({ data: { companyId, userId, version } });
+    const notice = await ctx.owner.billingNotice.create({ data: { companyId, kind: 'TERMS_CHANGE', key: version } });
+    await ctx.owner.termsEmailSend.create({ data: { companyId, noticeId: notice.id, userId, version, locale: 'en', sendStatus: 'SENT' } });
 
     const seeded = await counts(companyId);
     expect(Object.keys(seeded).sort()).toEqual(tenantTables().map((t) => t.table).sort());
@@ -319,7 +337,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(cli.stdout).toContain(cancelled);
   }, 120_000);
 
-  it('billing-export streams only JSON: the company, its invoices and its payments; it writes nothing', async () => {
+  it('billing-export streams only JSON: the company, its invoices, its payments and their refunds; it writes nothing', async () => {
     const a = await fullTenant('bill-a');
     await fullTenant('bill-b');
     const before = await snapshotTenant(ctx, a.companyId);
@@ -332,6 +350,11 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(json.invoices.map((i: { id: string }) => i.id).sort()).toEqual(invoices.map((i) => i.id).sort());
     expect(json.payments.map((p: { id: string }) => p.id).sort()).toEqual(payments.map((p) => p.id).sort());
     expect(json.payments[0]).toMatchObject({ amountKes: 1000, method: 'BANK_TRANSFER', note: 'fixture bill-a' });
+    // M17c (C8, Task 1 review M9): the refunds recorded against those payments, every column.
+    const refunds = await ctx.owner.paymentRefund.findMany({ where: { companyId: a.companyId } });
+    expect(refunds.length).toBeGreaterThan(0);
+    expect(json.refunds.map((r: { id: string }) => r.id).sort()).toEqual(refunds.map((r) => r.id).sort());
+    expect(json.refunds[0]).toMatchObject({ paymentId: refunds[0]!.paymentId, amountKes: refunds[0]!.amountKes, reason: refunds[0]!.reason, recordedBy: refunds[0]!.recordedBy });
     expect(await snapshotTenant(ctx, a.companyId)).toEqual(before);
 
     const unknown = runCli(['billing-export', randomUUID()]);

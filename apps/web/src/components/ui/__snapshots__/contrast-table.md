@@ -23,6 +23,7 @@
 | white (#fff) | brand-800 (#115e59) | text | 7.58:1 | 4.5:1 | primary Button on hover |
 | white (#fff) | danger-600 (#dc2626) | text | 4.83:1 | 4.5:1 | danger Button, AlertBanner (danger) on hover |
 | white (#fff) | danger-700 (#b91c1c) | text | 6.47:1 | 4.5:1 | SubscriptionBanner (grace, read-only), AlertBanner (danger), danger Button on hover |
+| white (#fff) | slate-500 (#64748b) | text | 4.76:1 | 4.5:1 | primary and danger Button, disabled (signup submit while the Terms read) |
 | white (#fff) | brand-700 (#0f766e) | text | 5.47:1 | 4.5:1 | Sidebar and MobileDrawer, gradient start |
 | white (#fff) | navy (#0c4a6e) | text | 9.46:1 | 4.5:1 | Sidebar and MobileDrawer, gradient end |
 | white/90 (#e7f1f1) | brand-700 (#0f766e) | text | 4.76:1 | 4.5:1 | Sidebar company name (white/90), gradient start |

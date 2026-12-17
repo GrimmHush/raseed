@@ -42,8 +42,8 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - **[counsel]** (and a native Arabic translation, D-029). The drafts state English governs as a draft position (ruling M16-q, D-145). No Arabic text until the English is approved.
   - Status 2026-12-15 (D-147): the draft sentence "If the English and Arabic versions conflict, the English version prevails" is in `docs/legal/drafts/terms.en.md`. The Arabic text is still not written, so the box stays open.
 - [ ] Acceptance recorded at signup (version and timestamp)
-  - Built and switched off (owner ruling O2, ruling M16-g, D-134). `users.termsVersion`, `termsAcceptedAt` and `privacyVersion`; `LEGAL_VERSIONS` (`packages/shared/src/legal.ts`) is `null`, so nothing is recorded yet. Test: `test/auth.e2e-spec.ts` "Terms and Privacy acceptance (O2, Ruling M16-g)" (`ff37c9c`). Ticked when counsel's texts are published and `LEGAL_VERSIONS` is set, together with the `/legal` routes (D-134's release gate).
-  - M17: the re-acceptance flow for existing customers is built and dormant while `LEGAL_VERSIONS` is null (D-151, D-152; `52b4ac2`, `05a3eb1`): `POST /company/terms-acceptance` records the accepting manager, the capacity they typed and the authority tick on their user row and in a `TERMS_ACCEPTED` audit row. Tests: `test/legal.e2e-spec.ts`, `test/terms-notice.e2e-spec.ts`, `apps/web/src/components/TermsNotice.test.tsx`.
+  - Built and switched off (owner ruling O2, ruling M16-g, D-134; amended by D-161). A signup checkbox and a `terms_acceptances` row appear only once a version is published with `legal:publish` (no row means dormant; `LEGAL_VERSIONS` no longer exists). Test: `test/auth.e2e-spec.ts` "Terms and Privacy acceptance (O2, Ruling M16-g)" (`ff37c9c`). Ticked when counsel's texts are published (`docs/runbooks/legal-publish.md`); the `/terms` pages exist (M17c).
+  - M17c (D-161): existing customers are told by email and banner and accept by continued use, recorded in `terms_acceptances` (method CONTINUED_USE, with the IP, cleared on de-identification). The M17 click-through (`POST /company/terms-acceptance`) is removed. Tests: `test/legal.e2e-spec.ts`, `test/terms-notice.e2e-spec.ts`, `apps/web/src/components/TermsNotice.test.tsx`.
 
 ## Data handling
 - [x] Data inventory: every table and field containing personal data, purpose, retention
@@ -55,6 +55,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - Status 2026-12-15 (D-146, D-147): written. A company that paid only the setup fee counts as paying (D-146 item 1); backups age out within 400 days and deletion is complete when they do; billing records are kept 7 years apart from app data; reasons for 12 months are in `docs/legal/drafts/dpa.en.md`. Counsel has not reviewed it, and a notice-before-deletion flow is not built (by hand today), so the box stays open.
 - [x] Tenant deletion process: full deletion of a company's data on verified request after the retention window, including backups aging out
   - M16 evidence (D-133): `scripts/tenant-delete.ts` (`retentionVerdict`, `billing-export`, dry run, `--execute`, `--reapply-register`) and `docs/runbooks/tenant-deletion.md` (verify, offer the export, save billing, dry run, execute, register, what ages out). A restore re-applies the register (`docs/runbooks/restore.md`). Controls: `docs/THREAT-MODEL.md` §10 (`6246fc0`, `11d315e`, `919c6b7`). **No production `--execute` until counsel answers** on billing records (ruling M16-c).
+  - M17b (operator CLIs run as the app role, as a companion to the deletion CLIs above): the operator CLI `billing:refund` (`scripts/billing-refund.ts`) reads and writes one company's subscription, payment refund and audit rows under RLS as the app role, and writes no personal data beyond the company's own audit trail; see `docs/THREAT-MODEL.md` (system work).
 - [x] Personal data export for individual users on request
   - M16 evidence (D-136): `scripts/privacy-user-export.ts` (`privacy:user-export <email|userId>`, an allowlisted JSON on stdout); `docs/runbooks/privacy-requests.md` "Access". Test: `test/privacy-cli.e2e-spec.ts` "privacy:user-export" (`1f700ae`, `c78aafa`, `9496fb9`).
 - [ ] Correction and deletion requests handled within statutory timelines
@@ -109,7 +110,8 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
 - [ ] Refund and cancellation policy published
   - **[counsel]** (part of the Terms, `docs/legal/drafts/terms.en.md`).
   - Status 2026-12-15 (D-147): the refund wording is drafted in `docs/legal/drafts/terms.en.md` (counsel to refine); showing the rule at checkout is M17. Not published, so the box stays open.
-  - M17 status (O1, D-148, `f622b2f`): shown at checkout: `billing:refundRule` in the pending-quote card and the pay panel above Pay (`Billing.test.tsx` "O3, O1: …"), and cancelling now runs to the end of the paid period. It stays open until counsel publishes the Terms.
+  - M17b (O1, D-159): the rule changed. Refunds are for disputes and for an annual customer who rejects new terms (the unused whole months back); a monthly plan ends at the end of the paid month. The draft Terms 2 and 8, `billing:refundRule`, `billing:cancel.warning`, the decline dialog and the Terms-change email follow it. Still counsel's to publish.
+  - M17 status (O1, D-148, `f622b2f`; the "not refunded" wording there is amended by D-159): shown at checkout: `billing:refundRule` in the pending-quote card and the pay panel above Pay (`Billing.test.tsx` "O3, O1: …"), and cancelling now runs to the end of the paid period. It stays open until counsel publishes the Terms.
 
 ## Cookies and tracking
 - [x] App uses only strictly necessary cookies/storage (auth, preferences); documented

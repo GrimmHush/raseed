@@ -107,8 +107,6 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
 
   'GET /company': tenant('ANY'),
   'PATCH /company': tenant([M]),
-  // M17 (O2): a manager accepts the current Terms for the company (dormant while LEGAL_VERSIONS is null).
-  'POST /company/terms-acceptance': tenant([M]),
 
   'GET /custom-fields': tenant('ANY'),
   'POST /custom-fields': tenant([M]),
@@ -139,8 +137,11 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   // job realm: bearer JOBS_TOKEN, no tenant session (M15 Task 6, C17, A1, D-122). The backup cron's scheduled work.
   'POST /jobs/:job': { realm: 'public' },
 
-  // M17 (O2): the terms status; every role reads it, the web shows the banner and dialog to managers only.
+  // M17c (C7): the terms status; every role reads it, the web shows the banners to managers only.
   'GET /legal/status': tenant('ANY'),
+  // M17c Task 3 (T3, C6): the terms banner's impressions and dismissal; the banner is management's alone.
+  'POST /legal/banner-seen': tenant([M]),
+  'POST /legal/banner-dismiss': tenant([M]),
 
   // Item card: every role, scope and the consolidated view in the service.
   'GET /items/:itemId/card': tenant('ANY'),
@@ -204,6 +205,13 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'DELETE /projects/:projectId/lists/:id': tenant([SM]),
 
   'GET /public/plans': PUBLIC,
+  // M17c (T2, C3): the published Terms versions, for the signup form and the public /terms/{version} page.
+  'GET /legal/terms': PUBLIC, // M17c Task 3: the version list (labels and dates)
+  'GET /legal/terms/current': PUBLIC,
+  'GET /legal/terms/current/meta': PUBLIC,
+  'GET /legal/terms/:version': PUBLIC,
+  // M17c (C4): Resend's delivery events, Svix-signed; 404 while RESEND_WEBHOOK_SECRET is unset.
+  'POST /webhooks/resend': PUBLIC,
 
   // Reports: the guard admits every role; REPORT_ROLES (D-031) refuses per report in the service.
   'GET /reports/:id': tenant('ANY'),

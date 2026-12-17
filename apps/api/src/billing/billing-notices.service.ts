@@ -1,8 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, cancelScheduled, dayInZone, formatInvoiceNumber, resolveSubscription, termsEffectiveAt, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
+import { getEnv } from '../config/env';
 import { getErrorReporter } from '../common/errors/error-reporter';
 import { safeTrace } from '../common/errors/safe-error';
 import { isRetryableSend, type EmailMessage, type EmailProvider } from '../email/email-provider';
@@ -66,6 +67,18 @@ interface Prepared {
   content: (locale: string) => EmailContent;
 }
 
+/** One recipient: an active MANAGEMENT user with an email. */
+export interface Recipient {
+  id: string;
+  email: string;
+  locale: string;
+}
+
+/** M17c (c1, M5): a FAILED terms send is retried at most this many times (so at most 4 attempts per manager and version). */
+export const TERMS_SEND_MAX_RETRIES = 3;
+/** M17c (c1, M5): a retry waits at least this long after the previous attempt; a PENDING row this old with no message id counts as failed. */
+export const TERMS_SEND_RETRY_MS = 60 * 60_000;
+
 /**
  * M15 (O4, O6, C20, A1, A4, P-a, P-g, D-125): the billing email sent-log and its delivery.
  *
@@ -98,13 +111,124 @@ export class BillingNoticesService {
    * FR-M3: one send, retried once when the provider answered 429 or a 5xx, after its `Retry-After` (default 1 s,
    * never more than 2 s). Anything else, or a second refusal, rejects.
    */
-  private async sendWithRetry(provider: EmailProvider, msg: EmailMessage): Promise<void> {
+  private async sendWithRetry(provider: EmailProvider, msg: EmailMessage): Promise<{ id: string | null }> {
+    let answer: { id: string | null } | void;
     try {
-      await provider.send(msg);
+      answer = await provider.send(msg);
     } catch (err) {
       if (!isRetryableSend(err)) throw err;
       await this.retryPause(Math.min(err.retryAfterMs ?? SEND_RETRY_DEFAULT_MS, SEND_RETRY_MAX_MS));
-      await provider.send(msg);
+      answer = await provider.send(msg);
+    }
+    return { id: answer?.id ?? null };
+  }
+
+  /**
+   * M17c (C4): the send result of one manager's terms email, stamped right after the send (so the provider's delivery
+   * webhook, which looks the row up by message id, rarely arrives first): SENT with the provider's message id, or
+   * FAILED. A row already SENT is never moved back. A failure here is logged and does not stop the other sends.
+   */
+  private async stampTermsSend(companyId: string, requestId: string | undefined, userId: string, version: string, sent: { id: string | null } | null): Promise<void> {
+    try {
+      await this.prisma.runInTenant(systemTenantContext(companyId, requestId), (db) =>
+        db.termsEmailSend.updateMany({
+          where: { userId, version, sendStatus: { not: 'SENT' } },
+          data: sent ? { sendStatus: 'SENT', providerMessageId: sent.id } : { sendStatus: 'FAILED' },
+        }),
+      );
+    } catch (err) {
+      this.failed(companyId, `TERMS_CHANGE send log version=${version}`, err, requestId);
+    }
+  }
+
+  /** Whether an email provider is configured (FR-I2): without one, the terms-notice job claims nothing. */
+  canSend(): boolean {
+    return this.email.provider() !== null;
+  }
+
+  /**
+   * M17c (T3, C4; controller ruling c1, review M5): in the caller's tenant transaction (the terms-notice job), claims the
+   * managers to send `version`'s notice to on this run, and answers them. A manager is claimed when they are an active
+   * MANAGEMENT user with an email and either:
+   * - has no `terms_email_sends` row for the version (a new row: PENDING, attempt 1, `noticeId`); a manager added after
+   *   the first send is claimed on the next run; or
+   * - has a row that is not SENT, was last tried at least TERMS_SEND_RETRY_MS ago, has been tried at most
+   *   TERMS_SEND_MAX_RETRIES times, and is FAILED or PENDING with no message id (a send whose outcome was lost counts as
+   *   failed). The claim raises `attempts`, stamps `lastAttemptAt` and sets PENDING.
+   * Both are single statements (INSERT … ON CONFLICT DO NOTHING RETURNING, UPDATE … WHERE <the rule> RETURNING), so two
+   * overlapping runs never claim the same manager twice: the second blocks on the row and its re-checked WHERE (or the
+   * conflict) leaves it out. The sends happen after the transaction commits (`deliverTerms`).
+   */
+  async claimTermsSends(noticeId: string, version: string): Promise<Recipient[]> {
+    const { db, companyId } = currentTenant();
+    const now = this.clock.now();
+    const before = new Date(now.getTime() - TERMS_SEND_RETRY_MS);
+    const fresh = await db.$queryRaw<{ userId: string }[]>`
+      INSERT INTO "terms_email_sends" ("id", "companyId", "noticeId", "userId", "version", "locale", "attempts", "lastAttemptAt", "createdAt")
+      SELECT gen_random_uuid(), ${companyId}::uuid, ${noticeId}::uuid, u."id", ${version}, CASE WHEN u."locale" = 'en' THEN 'en' ELSE 'ar' END, 1, ${now}::timestamptz, ${now}::timestamptz
+      FROM "users" u
+      WHERE u."role" = 'MANAGEMENT' AND u."active" AND u."email" IS NOT NULL
+      ON CONFLICT ("userId", "version") DO NOTHING
+      RETURNING "userId"`;
+    const retried = await db.$queryRaw<{ userId: string }[]>`
+      UPDATE "terms_email_sends" s
+      SET "attempts" = s."attempts" + 1, "lastAttemptAt" = ${now}::timestamptz, "sendStatus" = 'PENDING'
+      WHERE s."version" = ${version}
+        AND s."sendStatus" <> 'SENT'
+        AND (s."sendStatus" = 'FAILED' OR s."providerMessageId" IS NULL)
+        AND s."attempts" <= ${TERMS_SEND_MAX_RETRIES}
+        AND s."lastAttemptAt" <= ${before}::timestamptz
+        AND s."userId" IN (SELECT u."id" FROM "users" u WHERE u."role" = 'MANAGEMENT' AND u."active" AND u."email" IS NOT NULL)
+      RETURNING s."userId"`;
+    const claimed = new Set([...fresh, ...retried].map((r) => r.userId));
+    if (claimed.size === 0) return [];
+    const users = await db.user.findMany({ where: { id: { in: [...claimed] } }, select: { id: true, email: true, locale: true }, orderBy: { id: 'asc' } });
+    return users.filter((u): u is Recipient => u.email !== null);
+  }
+
+  /**
+   * M17c (T3, C4): sends `version`'s terms notice to the managers `claimTermsSends` claimed, after the claiming
+   * transaction committed. Each send is stamped right after it (`stampTermsSend`): SENT with the provider's message id, or
+   * FAILED, so the delivery webhook rarely arrives before the id is stored. The company's TERMS_CHANGE `billing_notices`
+   * row is stamped `sentAt`/`recipients` the first time a manager is reached. With no provider, or the version gone,
+   * every claimed row is FAILED (retried by the rule above). Never throws.
+   */
+  async deliverTerms(companyId: string, noticeId: string, version: string, recipients: readonly Recipient[], requestId?: string): Promise<void> {
+    try {
+      const sentAt = this.clock.now();
+      const row = await this.legal.find(version);
+      const provider = this.email.provider();
+      const company = await this.prisma.runInTenant(systemTenantContext(companyId, requestId), (db) => db.company.findFirst({ select: { timezone: true } }));
+      let reached = 0;
+      let lastError: unknown = null;
+      for (const r of recipients) {
+        let sent: { id: string | null } | null = null;
+        if (row && provider && company) {
+          const link = `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/terms/${encodeURIComponent(row.version)}`;
+          const content = termsChangeEmail(r.locale, {
+            effectiveOn: dayInZone(row.effectiveAt, company.timezone),
+            material: row.isMaterial,
+            summary: r.locale === 'en' ? row.summaryEn : row.summaryAr,
+            link,
+          });
+          try {
+            sent = await this.sendWithRetry(provider, { to: r.email, ...content, idempotencyKey: `terms-notice/${version}/${r.id}/${sentAt.toISOString()}` });
+            reached += 1;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+        await this.stampTermsSend(companyId, requestId, r.id, version, sent);
+      }
+      if (lastError) this.failed(companyId, `TERMS_CHANGE version=${version}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
+      if (reached > 0) {
+        await this.prisma.runInTenant(systemTenantContext(companyId, requestId), (db) =>
+          db.billingNotice.updateMany({ where: { id: noticeId, sentAt: null }, data: { sentAt, recipients: reached } }),
+        );
+      }
+      this.logger.log(`terms notice company=${companyId} version=${version} claimed=${recipients.length} reached=${reached}`);
+    } catch (err) {
+      this.failed(companyId, `TERMS_CHANGE delivery version=${version}`, err, requestId);
     }
   }
 
@@ -231,16 +355,16 @@ export class BillingNoticesService {
   }
 
   /** The unsent notices among `ids`, each with its email per locale, and the recipients; one read-only transaction. */
-  private async prepare(db: TenantDb, ids: readonly string[], sentAt: Date): Promise<{ notices: Prepared[]; recipients: { email: string; locale: string }[] }> {
+  private async prepare(db: TenantDb, ids: readonly string[], sentAt: Date): Promise<{ notices: Prepared[]; recipients: Recipient[] }> {
     const rows = await db.billingNotice.findMany({ where: { id: { in: [...ids] }, sentAt: null }, orderBy: { reservedAt: 'asc' } });
     if (rows.length === 0) return { notices: [], recipients: [] };
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
     const sub = await db.subscription.findFirst({
-      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodStartsAt: true, earlierPeriodStarts: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
+      select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
     const users = await db.user.findMany({
       where: { role: 'MANAGEMENT', active: true, email: { not: null } },
-      select: { email: true, locale: true },
+      select: { id: true, email: true, locale: true },
       orderBy: { id: 'asc' },
     });
     if (!company) return { notices: [], recipients: [] };
@@ -286,7 +410,7 @@ export class BillingNoticesService {
           }
           const facts = await this.priceChangeFacts(db, row.planPriceId, effective, company, sentAt);
           if (!facts) this.unbuildable(row, 'price row deleted');
-          else notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, reachesYouOn: day(facts.reaches) }) });
+          else notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, priceDate: day(facts.from), reachesYouOn: day(facts.reaches) }) });
           break;
         }
         case 'PAYMENT_RECEIVED': {
@@ -299,21 +423,13 @@ export class BillingNoticesService {
           notices.push({ id: row.id, kind: row.kind, content: (l) => paymentReceivedEmail(l, facts) });
           break;
         }
-        case 'TERMS_CHANGE': {
-          // M17-l: keyed by the Terms version; built only while that version is still the published one.
-          const current = this.legal.current();
-          if (!current || current.terms !== row.key) {
-            this.unbuildable(row, 'terms version no longer published');
-            break;
-          }
-          // A company with a scheduled cancel gets the banner only, never the dialog (M17-r): its email does not ask.
-          const facts = { effectiveOn: day(termsEffectiveAt(current, sub)), material: current.material, cancelScheduled: sub !== null && cancelScheduled(sub, sentAt) };
-          notices.push({ id: row.id, kind: row.kind, content: (l) => termsChangeEmail(l, facts) });
+        case 'TERMS_CHANGE':
+          // M17c (c1): sent per manager by the terms-notice job (`claimTermsSends`, `deliverTerms`), never from here.
+          this.unbuildable(row, 'terms notices are sent per manager by the terms-notice job');
           break;
-        }
       }
     }
-    return { notices, recipients: users.filter((u): u is { email: string; locale: string } => u.email !== null) };
+    return { notices, recipients: users.filter((u): u is Recipient => u.email !== null) };
   }
 
   /**
@@ -329,7 +445,7 @@ export class BillingNoticesService {
     sub: { planId: string; interval: BillingIntervalValue; status: string; trialEndsAt: Date | null; periodEndsAt: Date | null },
     company: { createdAt: Date },
     sentAt: Date,
-  ): Promise<(Omit<PriceChangeFacts, 'reachesYouOn'> & { reaches: Date }) | null> {
+  ): Promise<(Omit<PriceChangeFacts, 'priceDate' | 'reachesYouOn'> & { from: Date; reaches: Date }) | null> {
     const target = await db.planPrice.findFirst({ where: { id: planPriceId } });
     if (!target) return null;
     const rows = sortPriceRows<PlanPrice>(await db.planPrice.findMany({ where: { planId: target.planId } }));
@@ -347,6 +463,7 @@ export class BillingNoticesService {
       annual: { old: before.annualPriceKes, new: target.annualPriceKes },
       seat: { old: before.extraSeatPriceKes, new: target.extraSeatPriceKes },
       project: { old: before.extraProjectPriceKes, new: target.extraProjectPriceKes },
+      from,
       reaches: nextPeriodStartFrom(sub, from),
     };
   }

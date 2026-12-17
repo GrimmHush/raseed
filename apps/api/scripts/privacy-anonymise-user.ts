@@ -30,6 +30,9 @@ import { inCompany, ownerClient, type Tx } from './tenant-delete';
  *     bytes nobody holds; `sessionVersion` + 1, so every access and refresh token of the user dies. `termsVersion`,
  *     `termsAcceptedAt` and `privacyVersion` (M16-g), and `termsAcceptedCapacity` (M17-l, a job title) are kept: they
  *     identify nobody and are the proof of acceptance;
+ *   - M17c (C5): the IP address on the user's `terms_acceptances` rows becomes NULL. The rows stay (version, method, time:
+ *     the proof of acceptance) but an IP is personal data, so it goes with the person. `terms_banner_states` and
+ *     `terms_email_sends` hold the user id only and stay;
  *   - the user's `user_mfa` row, `password_reset_tokens` and `email_verification_tokens` (which hold the address) are
  *     deleted;
  *   - M17 (owner ruling O4, audit build 7, D-147): the free text the person WROTE, found by each column's own author
@@ -219,6 +222,13 @@ const NAME_COLUMNS = [
 const authorOf = (spec: AuthoredText, companyId: string, userId: string, keys: Prisma.Sql) =>
   Prisma.sql`"companyId" = ${companyId}::uuid AND ${spec.writtenBy(companyId, userId)} AND ${spec.match(keys)}`;
 
+/** M17c: the user's acceptance rows that still hold an IP (`--execute` clears it; the rows stay). */
+async function countTermsAcceptanceIps(tx: Tx, companyId: string, userId: string): Promise<number> {
+  const [row] = await tx.$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM terms_acceptances WHERE "companyId" = ${companyId}::uuid AND "userId" = ${userId}::uuid AND "ip" IS NOT NULL`;
+  return row!.n;
+}
+
 /** Ruling B: movements imports wrote, of the jobs the user uploaded or committed. Counted, never changed. */
 async function countImportMovements(tx: Tx, companyId: string, userId: string): Promise<number> {
   const [row] = await tx.$queryRaw<{ n: number }[]>`
@@ -272,6 +282,8 @@ export interface AnonymisePlan {
   /** The company's resolved subscription status, or null when it has no subscription row. */
   companyStatus: SubscriptionStatusValue | null;
   rows: { userMfa: number; passwordResetTokens: number; emailVerificationTokens: number };
+  /** M17c (C5): the user's `terms_acceptances` rows holding an IP (after `--execute`: the IPs cleared). The rows stay. */
+  termsAcceptanceIps: number;
   /** O4: rows per AUTHORED_TEXT column holding text the user wrote (after `--execute`: the rows changed). */
   authoredText: Record<string, number>;
   /** The user's import jobs: counted, not cleared (the company's spreadsheet). Ids only. */
@@ -327,6 +339,7 @@ async function check(tx: Tx, companyId: string, userId: string, flags: Anonymise
       passwordResetTokens: await tx.passwordResetToken.count({ where: { companyId, userId } }),
       emailVerificationTokens: await tx.emailVerificationToken.count({ where: { companyId, userId } }),
     },
+    termsAcceptanceIps: await countTermsAcceptanceIps(tx, companyId, userId),
     authoredText: await countAuthoredText(tx, companyId, userId),
     importJobIds: (await tx.importJob.findMany({ where: { companyId, createdById: userId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } })).map((j) => j.id),
     importMovements: await countImportMovements(tx, companyId, userId),
@@ -392,6 +405,9 @@ export async function anonymiseUser(
       },
     });
     if (updated.count !== 1) throw new Error(`refusing: the update matched ${updated.count} users, not 1; nothing was changed`);
+    // M17c (C5): the acceptance rows stay as proof; the IP on them goes with the person.
+    const termsAcceptanceIps = await tx.$executeRaw`
+      UPDATE terms_acceptances SET "ip" = NULL WHERE "companyId" = ${companyId}::uuid AND "userId" = ${userId}::uuid AND "ip" IS NOT NULL`;
     const resets = await tx.passwordResetToken.deleteMany({ where: { companyId, userId } });
     const verifications = await tx.emailVerificationToken.deleteMany({ where: { companyId, userId } });
     const authoredText = await clearAuthoredText(tx, companyId, userId);
@@ -410,6 +426,7 @@ export async function anonymiseUser(
     return {
       ...plan,
       rows: { userMfa: mfa.count, passwordResetTokens: resets.count, emailVerificationTokens: verifications.count },
+      termsAcceptanceIps,
       authoredText,
       auditId: audit.id,
       dbRole: who!.role,
@@ -423,6 +440,7 @@ function formatPlan(plan: AnonymisePlan, done: boolean): string {
     `  name -> ${plan.placeholder}${done ? '' : ' (the number is fixed when it runs)'}`,
     '  email, phone, last sign-in, active device, email verified -> NULL; inactive; two-step sign-in off; new random password hash; sessions ended',
     `  rows ${done ? 'deleted' : 'to delete'}: user_mfa ${plan.rows.userMfa}, password_reset_tokens ${plan.rows.passwordResetTokens}, email_verification_tokens ${plan.rows.emailVerificationTokens}`,
+    `  IP address on their terms acceptances (rows kept as proof) -> NULL (${done ? 'cleared' : 'would clear'}): ${plan.termsAcceptanceIps}`,
     `  text they wrote -> ${DE_IDENTIFIED_TEXT} or NULL (${done ? 'changed' : 'would change'}): ${counts(plan.authoredText)}`,
     `  import jobs they created (kept: the company's spreadsheet): ${plan.importJobIds.length}${plan.importJobIds.length > 0 ? ` (${plan.importJobIds.join(', ')})` : ''}`,
     `  movements written by imports they uploaded or committed (kept: the company's spreadsheet): ${plan.importMovements}`,

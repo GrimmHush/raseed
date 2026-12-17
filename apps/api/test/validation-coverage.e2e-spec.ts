@@ -19,6 +19,14 @@ const MANUAL_PARSES: Readonly<Record<string, { kinds: readonly RouteInput['kind'
     kinds: ['BODY'],
     reason: 'syncBatchSchema.parse(raw) by hand (its own 2 MB limit); each payload is then parsed by its command schema',
   },
+  'GET /legal/terms/:version': {
+    kinds: ['PARAM'],
+    reason: 'M17c (T2): isTermsVersion(version) by hand, so a malformed label is the same 404 NOT_FOUND as an unknown one',
+  },
+  'POST /webhooks/resend': {
+    kinds: [],
+    reason: 'M17c (C4): takes no @Body: the raw Buffer comes through @Req and is verified by its Svix signature before it is parsed',
+  },
   'POST /billing/webhooks/:provider': {
     kinds: [],
     reason: 'takes no @Body: the raw Buffer comes through @Req and is verified by HMAC before it is parsed (D-052)',

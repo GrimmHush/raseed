@@ -39,10 +39,16 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   BillingNotice: 'companyId',
   // M15 (C14, C21, D-123): how a payment attempt failed before any payment (insert-only).
   PaymentAttemptOutcome: 'companyId',
+  // M17c (T1, T3, T6, C4 to C6): terms acceptances, the managers' banner state and the terms-change email sends.
+  TermsAcceptance: 'companyId',
+  TermsBannerState: 'companyId',
+  TermsEmailSend: 'companyId',
+  // M17c (P5, P9, C8): refunds, each tied to the payment it refunds (insert-only).
+  PaymentRefund: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */
-export const GLOBAL_MODELS: readonly string[] = ['Plan', 'PlanPrice', 'PaymentEvent', 'PlatformAdmin', 'RateLimitBucket', 'PlatformAuditLog'];
+export const GLOBAL_MODELS: readonly string[] = ['Plan', 'PlanPrice', 'PaymentEvent', 'PlatformAdmin', 'RateLimitBucket', 'PlatformAuditLog', 'TermsVersion'];
 
 /**
  * Global models that nonetheless carry a `companyId` field, which the guard test would otherwise read as a forgotten

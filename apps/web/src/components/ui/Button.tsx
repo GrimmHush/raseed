@@ -9,11 +9,17 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   writes?: boolean;
 }
 
+/**
+ * The filled variants keep white text when disabled, on slate-500 (4.76:1), not a pale grey: `transition` animates the
+ * background between the disabled and the enabled colour, and every colour on that way must hold 4.5:1 with white, or
+ * a button scanned (or read) while it turns enabled fails contrast (M17c final fix 0: signup's submit, enabled once the
+ * Terms read settles). contrast.test.ts checks both ends and the way between.
+ */
 const VARIANTS = {
-  primary: 'bg-brand-700 text-white hover:bg-brand-800 disabled:bg-slate-300',
+  primary: 'bg-brand-700 text-white hover:bg-brand-800 disabled:bg-slate-500',
   secondary: 'border border-slate-300 bg-white text-ink hover:bg-surface disabled:opacity-50',
   ghost: 'text-brand-700 hover:bg-brand-50 disabled:opacity-50',
-  danger: 'bg-danger-600 text-white hover:bg-danger-700 disabled:bg-slate-300',
+  danger: 'bg-danger-600 text-white hover:bg-danger-700 disabled:bg-slate-500',
 } as const;
 
 /** md meets the 44px target (WCAG 2.5.5); sm stays compact under a mouse and grows to 44px on a touch screen. */
