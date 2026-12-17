@@ -7,6 +7,48 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-168 — Why a company cancels: a reason code and a kept note in the audit row; the cancellation email after the commit (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O7 and Q1 = A, 2026-12-17; controller rulings M18-a and M18-g). Built in M18 Task 4
+(audit-21 items 21 and 26).
+
+**Context.** A cancel recorded nothing about why (audit-21 item 26), and the managers got no email saying what a cancel
+means (item 21). The owner asked for a reason list plus an optional short note, with no migration (O7). `audit_logs` is
+FORCE RLS with SELECT and INSERT policies only, so no role can change a row: a note stored there can never be cleared,
+an erasure request included. The owner chose to keep it there anyway (Q1 = A), as D-136 and D-155 keep the audit trail's
+other copies. A `CANCELLATION` kind in `billing_notices` would need a migration (`billing_notices_kind_check`), and T6 will
+re-run `POST /billing/cancel` after a deadlock, so the email cannot be sent from inside the handler's transaction.
+
+**Decision.**
+- **Body.** `cancelSchema` (strict, `confirm: true` still required) gains an optional `reason`, one of
+  `CANCEL_REASONS` (`TOO_EXPENSIVE`, `MISSING_FEATURE`, `TOO_HARD`, `PROJECT_FINISHED`, `SWITCHED_TOOL`, `OTHER`;
+  append-only), and an optional `note`, trimmed, 1 to `CANCEL_NOTE_MAX` (300) characters. Anything else is 422.
+- **Storage.** `BillingService.cancel` adds `reason` and `note` to the SUBSCRIPTION_CANCELLED row's `after`, each only
+  when given, so an older client's row is as before. No new audit action and no migration. The note is **kept for good**;
+  the cancel card asks for no personal details. `privacy:anonymise-user` counts the user's notes
+  (`AnonymisePlan.cancelNotes`, by `actorId`) and never changes them; `docs/privacy/data-inventory.md` and
+  `docs/runbooks/privacy-requests.md` say so. Reports count reason codes only (`docs/runbooks/business-metrics.md`; the T7
+  rollup carries codes, never the note).
+- **Email (M18-g).** `AfterCommitEffect` (`reports/pdf/after-commit.ts`): a handler answers `new AfterCommitEffect(value,
+  effect)`, and `AfterCommitInterceptor`, outside the tenant transaction, runs `effect` once after the commit, logs a
+  failure by its error class and answers `value`. Only the committed attempt's answer reaches it, so a re-run after a
+  deadlock sends once, and a refused or rolled-back cancel sends nothing. In the transaction,
+  `BillingNoticesService.prepareCancellation` reads the recipients (`managerRecipients`: active MANAGEMENT users with an
+  email, each in their own `users.locale`; now also the query `prepare` uses) and the company's zone; the effect only
+  calls the provider. One plain attempt per manager, not retried: a failure is logged and reported (Sentry, class only),
+  as the email-change mails are. The provider's idempotency key is per cancel and manager. The response waits for the send.
+- **Copy** (`cancellationEmail`, en and ar): a scheduled cancel names the company-zone end date and says to choose "Undo
+  cancellation" in Billing before it; an immediate one says the account is read-only today and how to subscribe again.
+  Both say the data is kept, and point to Help & support in the app (no address in the email; M18-e is web-only).
+
+**Consequences.**
+- A Resend outage loses that cancel's email; the in-app banner still shows the end date.
+- If counsel later requires audit copies to be cleared (D-136's open question 6), the cancellation note joins it.
+- `AfterCommitEffect` is the seam for any later "send after the commit" route answer.
+
+---
+
 ## D-167 — In-app Help & support: build-time support channels and a client-only problem report (M18)
 
 **Date:** 2026-12-17

@@ -682,6 +682,12 @@ from the API (the cron never holds the key).
   MANAGEMENT users after the commit, with no link (`apps/api/test/terms-notice.e2e-spec.ts`). The `backup` cron calls
   it on every run, after `billing-sweep` (`docker/ops/backup.sh` `run_jobs`, `scripts/ops-job-test.sh` step 8). Two
   overlapping runs can re-send an unsent row more than an hour old, as for the sweep's exempt notices below.
+- **The cancellation email is sent once per committed cancel (M18, D-168, M18-g).** `POST /billing/cancel` reads the
+  company's own active MANAGEMENT users with an email under RLS in the request's transaction and answers an
+  `AfterCommitEffect`; `AfterCommitInterceptor` sends only after that transaction committed, so a refused, rolled-back
+  or deadlock-retried cancel never sends twice or early. No link, no amount, no support address; log lines and the
+  Sentry event carry the company and user ids and the error class, never an address. The cancel's optional note (free
+  text, at most 300 characters) is stored only in the append-only audit row and is never emailed or logged.
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).

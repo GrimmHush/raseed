@@ -79,3 +79,16 @@ WHERE o."attemptId" IS NULL AND a."createdAt" < now() - interval '1 hour'
 ORDER BY a."createdAt" DESC;
 ```
 (A succeeded payment also has no outcome row, so check each row against the invoice before acting.)
+
+**Cancellation reasons, last 90 days** (why companies leave; M18, owner answer O7, D-168). Reason codes only: never
+select `after->>'note'` for a report. The note is the manager's free text, kept in the append-only audit row (owner
+answer Q1 = A), and is read only for a specific company when the owner needs it. A cancel from a client older than M18
+has no reason and counts as `(none)`.
+
+```sql
+SELECT COALESCE(after->>'reason', '(none)') AS reason, count(*) AS cancels,
+       count(*) FILTER (WHERE after ? 'note') AS with_note
+FROM audit_logs
+WHERE action = 'SUBSCRIPTION_CANCELLED' AND at > now() - interval '90 days'
+GROUP BY 1 ORDER BY 2 DESC;
+```

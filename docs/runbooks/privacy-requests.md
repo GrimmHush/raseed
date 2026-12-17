@@ -183,6 +183,11 @@ What it does not erase (tell the requester):
 - Free text other users typed (a supervisor's name on a movement, an asset handed to a named person) is the company's
   data. The dry run counts the rows whose supervisor or custodian equals the person's former name (ignoring case); it
   never changes them. Give the counts to the managers, who edit them where the product allows.
+- **Cancellation notes are kept** (M18, owner answer Q1 = A, D-168). A manager who cancels the subscription may add a
+  short note (at most 300 characters, with a "do not include personal details" hint). It is stored in the
+  SUBSCRIPTION_CANCELLED audit row, which is append-only, so it cannot be cleared. The dry run counts the person's notes
+  ("cancellation notes they wrote in the audit trail") and never prints or changes them. Tell the requester they exist
+  and are kept with the audit trail (as the copies above, pending counsel question 6).
 - Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs (7 days) and Sentry (30 days)
   (see `docs/privacy/data-inventory.md`), Resend (30 days) and Paystack (by its policy), and the app on the person's own phone (at the next sign-out).
 - A signup owner de-identified with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
