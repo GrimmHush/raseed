@@ -1,4 +1,4 @@
-import { Injectable, StreamableFile, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
+import { Injectable, Logger, StreamableFile, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
 import type { Response } from 'express';
 import { from, mergeMap, of, type Observable } from 'rxjs';
 
@@ -20,12 +20,32 @@ export class DeferredFile {
   ) {}
 }
 
+/**
+ * M18 (ruling M18-g, D-168): an answer with something to do once the request's transaction has committed, such as an
+ * email. The handler reads everything the effect needs inside the transaction and returns this; `AfterCommitInterceptor`
+ * runs `effect` once, after the commit, then answers `value`. Only the committed attempt's value reaches the
+ * interceptor, so a transaction run again after a deadlock (T6) still runs the effect once, and a rolled-back one never.
+ *
+ * `effect` must not touch the database (it runs with no transaction), and should handle its own failures; one that still
+ * throws or rejects is logged by its error class only (a message may quote an address, M16-i) and `value` is answered:
+ * the change has committed. The response waits for it.
+ */
+export class AfterCommitEffect<T> {
+  constructor(
+    readonly value: T,
+    readonly effect: () => Promise<void> | void,
+  ) {}
+}
+
 /** Registered before TenantTransactionInterceptor, so it is the outer one and sees the committed result. */
 @Injectable()
 export class AfterCommitInterceptor implements NestInterceptor {
+  private readonly logger = new Logger('AfterCommit');
+
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     return next.handle().pipe(
       mergeMap((value) => {
+        if (value instanceof AfterCommitEffect) return from(this.runEffect(context, value));
         if (!(value instanceof DeferredFile)) return of(value);
         return from(
           value.produce().then((file) => {
@@ -35,5 +55,15 @@ export class AfterCommitInterceptor implements NestInterceptor {
         );
       }),
     );
+  }
+
+  private async runEffect(context: ExecutionContext, answer: AfterCommitEffect<unknown>): Promise<unknown> {
+    try {
+      await answer.effect();
+    } catch (error) {
+      const req = context.switchToHttp().getRequest<{ requestId?: string }>();
+      this.logger.error(`[${req.requestId ?? 'no-request-id'}] an after-commit effect failed`, error instanceof Error ? error.name : 'error');
+    }
+    return answer.value;
   }
 }
