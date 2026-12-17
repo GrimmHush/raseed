@@ -68,8 +68,11 @@ const RETRY_LINE = 'tenant transaction deadlock, retrying once';
  * M18 (M18-d, D-171): the same for the routes whose company lock is taken in the transaction TenantTransactionInterceptor
  * holds, through `@RetryOnDeadlock()`: the retry re-runs the session check and the whole handler in a new transaction.
  * A probe route proves the mechanism first, then one case per lock path. Each such case asserts the retry warning once
- * (so a case where no deadlock formed cannot pass), and that every effect of the request happened exactly once; with the
- * route's decorator removed, the deadlock is a 500 (the unflagged probe shows that answer).
+ * (so a case where no deadlock formed cannot pass), and counts the request's effects after it. Attempt 1 dies at its
+ * first audit INSERT, so only the domain writes made before that (the project, user and invoice rows, `nextInvoiceNumber`,
+ * the version bumps, the cancel status) are a check that a doubled run could fail; the audit rows, the cancel email and
+ * USER_HOME_PROJECT_ASSIGNED come after that point and were never reached by attempt 1. With the route's decorator
+ * removed, the deadlock is a 500 (the unflagged probe shows that answer).
  */
 describe('deadlock retry on lockCompany paths (M17-n)', () => {
   let ctx: TestApp;
@@ -426,8 +429,11 @@ describe('deadlock retry on lockCompany paths (M17-n)', () => {
     /**
      * The admin holds a SHARE lock on `audit_logs` (reads pass, inserts wait), then asks for the company row. Every route
      * below writes its audit row after it took the company lock and after its own writes, and none writes an audit row
-     * before the lock, so attempt 1 parks on its audit insert holding the company lock and its writes: a real deadlock,
-     * whose rolled-back writes make "exactly once" a check that can fail.
+     * before the lock, so attempt 1 parks on its audit insert holding the company lock and its writes: a real deadlock.
+     * Only the domain writes made before that insert (project, user and invoice rows, `nextInvoiceNumber`, the version
+     * bumps, the cancel status) are rolled back by it, so only their "once" could fail on a doubled run. The audit counts,
+     * the cancel email and USER_HOME_PROJECT_ASSIGNED were never reached by attempt 1: they show the committed attempt
+     * did its work once, not that attempt 1's was undone.
      */
     const lockAuditTable = () => Prisma.sql`LOCK TABLE "audit_logs" IN SHARE MODE`;
 

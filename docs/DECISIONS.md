@@ -48,6 +48,9 @@ function re-runs them inside the new attempt's `tenantStorage` context.
 **Consequences.** A deadlock on these routes now costs one re-run instead of a 500; a second deadlock still answers 500.
 A new interceptor-held lock route answers 500 on a deadlock until it is reviewed and listed. The handover §4 bullet says
 so.
+`isDeadlock` (`apps/api/src/prisma/deadlock.ts`) also matches P2034's serialization failure (40001) and a message
+regex, not only 40P01. That is harmless while every transaction runs at READ COMMITTED (D-132); if one ever raises its
+isolation level, revisit which errors these 17 routes retry.
 
 ## D-170 — Product metrics from our own database: two count-only rollup tables, one activation definition (M18)
 

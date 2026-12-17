@@ -78,7 +78,9 @@ export class ProbeController {
   /**
    * M18 (D-171): the `@RetryOnDeadlock()` mechanism. Records its run, takes the company lock, writes a PROBE_RETRY audit
    * row, then locks the caller's user row: a test that holds that row and then asks for the company row makes this run
-   * the deadlock's victim after it has written. `deadlock-no-retry` is the same body without the flag.
+   * the deadlock's victim after it has written. Unlike the lock-path cases (which park at their first audit INSERT), the
+   * probe's audit row IS written by attempt 1 before it parks, so its count of one shows that write rolled back.
+   * `deadlock-no-retry` is the same body without the flag.
    */
   @Post('deadlock-retry')
   @HttpCode(200)
