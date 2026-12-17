@@ -262,6 +262,11 @@ first. Railway issues the HTTPS certificates itself once the records resolve, wh
 | `VITE_SENTRY_DSN` | optional: an EU DSN for project `raseed-web` | M9 (D-079). Baked into the bundle at build time and passed as a Docker `ARG`. Empty means the build contains no Sentry code; a non-EU host fails the build. |
 | `VITE_SENTRY_ENVIRONMENT` | optional | M9. Build argument. |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | optional, as a set | M9. Source-map upload at build time only. With the token set the build also needs `RAILWAY_GIT_COMMIT_SHA` (Railway sets it) or it fails. The token stays in the build stage's layers, not in the runtime image (D-079). |
+| `VITE_SUPPORT_EMAIL` | optional: the customer-facing support address, e.g. `support@raseedstock.com` | M18 (D-167). Shown in the in-app Help & support dialog and used for its "Send by email" links. A build argument, baked into the bundle, so it is public. Unset or malformed means `info@raseedstock.com`. |
+| `VITE_SUPPORT_WHATSAPP` | optional: the support WhatsApp number as E.164 digits, e.g. `254700000000` (a leading `+` is allowed) | M18 (D-167). A build argument, baked into the bundle. Unset or malformed means no WhatsApp entry is shown. The dialog links to `https://wa.me/<digits>` with no prefilled text (D-147). Use a WhatsApp Business number, not a personal one. |
+
+Changing either support variable needs a new web build (Railway rebuilds on a variable change). Phones see the new
+value after the PWA update prompt.
 
 The Content-Security-Policy is sent by Caddy on every document response (D-081); it allows
 `https://*.ingest.de.sentry.io` only. After the first release that carries it, check in a browser with

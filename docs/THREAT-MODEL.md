@@ -875,3 +875,30 @@ request log does), and an operator with database access can do the same in SQL.
   person access again, a manager creates a new user. Residual: a row reused before M17 is refused the same way (it is
   still named by its audit row), so its new person can no longer be given a temporary password or a corrected contact
   there; the manager creates a new user for them.
+
+## 12. The in-app problem report (Help & support)
+
+Added in M18 Task 10 (owner answers O3 and Q4, ruling M18-e, D-167). No new realm, route, outbound call or secret: the
+dialog reads only what the page already holds, and the user sends the report themselves.
+
+**What it is.** `apps/web/src/components/SupportDialog.tsx`, from the sidebar and drawer foot and from every sign-in
+screen (`AuthScreen`), signed out and offline too. "Report a problem" shows a plain-text block
+(`apps/web/src/support/diagnostic.ts:buildDiagnostic`) that the user copies or opens in their own mail app
+(`mailto:`). WhatsApp, when its number is set, is a bare `https://wa.me/<digits>` link with no prefilled text (D-147).
+The address and number are build-time values (`VITE_SUPPORT_EMAIL`, `VITE_SUPPORT_WHATSAPP`), public by design;
+`apps/web/src/support/supportConfig.ts:readSupportConfig` drops a malformed one, so a value cannot add a recipient or a
+header to the `mailto:` link. The links are navigations, so the CSP is unchanged.
+
+**What the block holds.** The release, the time, the user id and company id, the role, the language, the online state,
+the queued-entry count, the last sync failure's code, and the last 5 API request ids
+(`apps/web/src/api/client.ts:recentRequestIds`, UUID-shaped values only, from every answer including a 401). It never
+holds an access token, a cookie, a name, an email, a phone, a password or a request or response body: each field is
+picked by name, and nothing is spread. Tests: `apps/web/src/support/diagnostic.test.ts` (a session holding decoys of
+each, and a real 401 through `apiFetch` with a bearer), `apps/web/src/components/SupportDialog.test.tsx`.
+
+**Residual risk.**
+- The ids let support find the user's server log lines; that is the point. The request ids outlive a sign-out on that
+  page, so a report made after another user signed out on the same device can quote that user's last requests (ids
+  only, read by Raseed's own support).
+- What the user types around the block, and whatever they send on WhatsApp, is theirs to choose; the dialog asks them
+  not to send passwords or company records there.

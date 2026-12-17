@@ -7,6 +7,50 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-167 — In-app Help & support: build-time support channels and a client-only problem report (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O3 and Q4, 2026-12-17; controller ruling M18-e). Built in M18 Task 10 (audit-21
+items 13, 15, 16, 25 and 30).
+
+**Context.** The app said "Contact support" and gave no channel (audit-21 item 13). Support had no way to match a user's
+trouble to the server log: the API's request id reached the user only inside one error message (D-127). The owner wants
+a support dialog with "Report a problem" that copies the app version and recent request ids, with the WhatsApp number
+and support email set later and email only until then (O3); until the email is set, the dialog shows the existing
+`info@raseedstock.com`, and WhatsApp stays hidden (Q4).
+
+**Decision.**
+- **Config is build-time web env (M18-e).** `VITE_SUPPORT_EMAIL` and `VITE_SUPPORT_WHATSAPP` (E.164 digits), Docker
+  `ARG`s on the `web` service as `VITE_SENTRY_DSN` is (`docs/DEPLOY-RAILWAY.md` §4). Not an API endpoint: the dialog
+  must work signed out and offline, and an endpoint would add a route, a throttle bucket and SW caching.
+  `apps/web/src/support/supportConfig.ts:readSupportConfig` treats a malformed value as unset (an email with `?`, `&`,
+  `%`, a comma or a space; a number that is not 7 to 15 digits), so a typo shows the fallback, never a broken link.
+  `CONTACT_EMAIL` moved there from `LandingFooter.tsx`, which imports it.
+- **The dialog** (`apps/web/src/components/SupportDialog.tsx`) is reached from "Help & support" at the foot of the
+  sidebar and the drawer (every role, beside Terms, outside the role-filtered nav) and below every `AuthScreen` card. It
+  has three modes: the channels; "Report a problem"; "Suggest an improvement" (a `mailto:` with a subject, audit-21 item
+  25). WhatsApp is a bare `https://wa.me/<digits>` link, never with prefilled text (D-147).
+- **The report is client-only.** `apps/web/src/support/diagnostic.ts:buildDiagnostic` builds a plain-text block from
+  named fields: release (`VITE_RELEASE`), time, user id, company id, role, language, online state, queued-entry count,
+  last sync failure code and the last 5 request ids. The user copies it, or "Send by email" opens their mail app with
+  it in the body. Nothing is sent by the app. Labels stay in English in both languages, so support can search them.
+- **Request ids.** `apps/web/src/api/client.ts:recentRequestIds` keeps the ids of the last 5 API answers, newest first,
+  from the `x-request-id` header of every answer and an error body's `requestId`. Only UUID-shaped values are kept (the
+  API's own format, `request-id.middleware.ts:assignRequestId`). The list is not cleared at sign-out, so the 401 that
+  ended a session can be quoted.
+- **Support hours are not shown.** audit-21 item 17 is still the owner's to decide.
+
+**Consequences.**
+- No server change, route, error code, dependency or CSP change (`mailto:` and `wa.me` are navigations). The dialog
+  ships in the initial bundle (179.01 KB of 200 KB gzip after this change).
+- Changing a support value needs a web rebuild, and a phone sees it only after the PWA update prompt.
+- `docs/THREAT-MODEL.md` §12 records what the block holds. A report made on a shared device after another user signed
+  out (same page load) can quote that user's last request ids; they are ids only, read by Raseed's own support.
+- The owner sets `VITE_SUPPORT_EMAIL` (for example `support@raseedstock.com`, created as `info@` was) and a WhatsApp
+  Business number on Railway when ready.
+
+---
+
 ## D-166 — Billing state hygiene: no price notice during a scheduled cancel, a renewal clears the cancel date, one export rule, and no undo after a refund ended access (M18)
 
 **Date:** 2026-12-17
