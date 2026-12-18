@@ -212,7 +212,9 @@ brackets):
 
 - **CI is the gate** (the owner's rule): the full web, API and Playwright suites run on the pull request. This file is
   written before that run; the controller adds its result.
-- **CI result:** _to be filled by the controller._
+- **CI result:** green at `2ad34609` (CI run 50345049862, 2026-12-19): lint, typecheck and unit tests; API e2e
+  against Postgres; browser e2e (Playwright); production build (initial JS 191.52 KB gzip of 200 KB at `f91507a5`);
+  production images; gitleaks; `gate`.
 - **Local per task:** focused vitest, root `pnpm lint` and root `pnpm typecheck`, as each task report records.
 - **Not run locally:** Playwright, the API suites, a production build. The `url()` paths, the bundle size and the
   precache check are proven by CI's build (`check-bundle-size`, `check-sw.mjs`).
