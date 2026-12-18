@@ -85,6 +85,7 @@ const PAIRS: Pair[] = [
   { fg: 'info-700', bg: 'info-50', kind: 'text', where: 'Badge, Alert, transfer MovementTypeBadge' },
   { fg: 'brand-800', bg: 'brand-50', kind: 'text', where: 'issue MovementTypeBadge' },
   { fg: 'brand-700', bg: 'brand-50', kind: 'text', where: 'UpdateBanner, ghost Button on hover' },
+  { fg: 'ink-subtle', bg: 'brand-50', kind: 'text', where: 'item card running-balance cell of a voided row (M21)' },
   { fg: 'navy', bg: 'slate-100', kind: 'text', where: 'adjustment MovementTypeBadge' },
   // Coloured text on white.
   { fg: 'brand-700', bg: 'white', kind: 'text', where: 'ghost Button, skip link, the header password link' },

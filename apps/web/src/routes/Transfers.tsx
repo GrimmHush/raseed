@@ -156,23 +156,25 @@ export function Transfers() {
         </div>}
 
         {!offline && (
-          <SelectField
-            id="transfer-status"
-            label={t('transfers:filter.status')}
-            className="min-h-11"
-            value={status ? statusParam : ''}
-            onChange={(event) => setStatus(event.target.value)}
-          >
-            <option value="">{t('transfers:filter.allStatuses')}</option>
-            {Object.entries(URL_STATUS).map(([token, value]) => <option key={token} value={token}>{t(`transfers:status.${value}`)}</option>)}
-          </SelectField>
-        )}
+          <div data-testid="transfer-filters" className="grid gap-4 sm:grid-cols-2">
+            <SelectField
+              id="transfer-status"
+              label={t('transfers:filter.status')}
+              className="min-h-11"
+              value={status ? statusParam : ''}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="">{t('transfers:filter.allStatuses')}</option>
+              {Object.entries(URL_STATUS).map(([token, value]) => <option key={token} value={token}>{t(`transfers:status.${value}`)}</option>)}
+            </SelectField>
 
-        {companyWide && !offline && (
-          <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-            <option value="">{t('transfers:filter.allProjects')}</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </SelectField>
+            {companyWide && (
+              <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                <option value="">{t('transfers:filter.allProjects')}</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </SelectField>
+            )}
+          </div>
         )}
 
         {error && (

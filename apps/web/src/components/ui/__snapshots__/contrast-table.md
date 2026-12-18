@@ -15,6 +15,7 @@
 | info-700 (#0369a1) | info-50 (#f0f9ff) | text | 5.57:1 | 4.5:1 | Badge, Alert, transfer MovementTypeBadge |
 | brand-800 (#115e59) | brand-50 (#f0fdfa) | text | 7.27:1 | 4.5:1 | issue MovementTypeBadge |
 | brand-700 (#0f766e) | brand-50 (#f0fdfa) | text | 5.25:1 | 4.5:1 | UpdateBanner, ghost Button on hover |
+| ink-subtle (#626f86) | brand-50 (#f0fdfa) | text | 4.87:1 | 4.5:1 | item card running-balance cell of a voided row (M21) |
 | navy (#0c4a6e) | slate-100 (#f1f5f9) | text | 8.63:1 | 4.5:1 | adjustment MovementTypeBadge |
 | brand-700 (#0f766e) | white (#fff) | text | 5.47:1 | 4.5:1 | ghost Button, skip link, the header password link |
 | danger-700 (#b91c1c) | white (#fff) | text | 6.47:1 | 4.5:1 | Field error, StatTile danger value, alerts page urgent type heading |

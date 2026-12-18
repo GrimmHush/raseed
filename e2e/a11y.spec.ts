@@ -806,7 +806,7 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
-      // M18 Task 9: the stores manager's dashboard, with the setup checklist's item and receipt links (owner answer Q2).
+      // M18 Task 9: the stores manager's dashboard, with the setup checklist's item and receipt links (the stores manager sees only the steps it can act on: D-173 as amended by D-189).
       await visit(page, `dashboard-setup-stores-manager-${lang}`, {
         url: /\/$/,
         h1: common.dashboard.title,
@@ -816,6 +816,9 @@ for (const lang of ['en', 'ar'] as const) {
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
       expect(await eachMovementType(page, copy, `movement-entry-${lang}`)).toHaveLength(6);
+      // The types' group starts with Issue (M21 order; Receipt is still the default selection on a fresh form). The
+      // loop above ended on the last Correction, so go back to the first type: the steps below need only the picker and
+      // the primary button, which every type has.
       await types.getByRole('radio').nth(0).click();
 
       await page.getByRole('combobox', { name: movements.picker.label }).fill(seeded.item.code);

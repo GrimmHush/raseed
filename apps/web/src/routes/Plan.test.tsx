@@ -14,10 +14,10 @@ const I1 = '33333333-3333-4333-8333-333333333333';
 const VS = `/plans/vs-actual?projectId=${P1}`;
 const LISTS = `/projects/${P1}/lists`;
 
-const sessionAs = (role: string) =>
+const sessionAs = (role: string, homeProjectId: string | null = null) =>
   reply(200, {
     accessToken: 't',
-    user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: P1 },
+    user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId },
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
@@ -32,9 +32,9 @@ const row = (over: Record<string, unknown> = {}) => ({
   planned: '100', issued: '40', returned: '5', actual: '35', remaining: '65', pctUsed: '35.0', overrun: false, ...over,
 });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, entry = '/plan') {
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, entry = '/plan', homeProjectId: string | null = null) {
   const mock = stubApi({
-    '/auth/refresh': sessionAs(role),
+    '/auth/refresh': sessionAs(role, homeProjectId),
     '/projects': reply(200, { projects: [project] }),
     [LISTS]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
     ...handlers,
@@ -140,6 +140,39 @@ describe('Plan', () => {
     expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
     expect(screen.getByLabelText('Project')).toHaveValue(P2);
     expect(callsTo(mock, VS)).toHaveLength(0);
+  });
+
+  it('with several projects and a home project, opens on the home project', async () => {
+    const P2 = '22222222-2222-4222-8222-222222222222';
+    const mock = open(
+      'STORES_MANAGER',
+      { '/projects': reply(200, { projects: [{ ...project, id: P2, name: 'Karen' }, project] }), [VS]: reply(200, { rows: [row({ planned: '7' })] }) },
+      '/plan',
+      P1,
+    );
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
+    expect(screen.getByLabelText('Project')).toHaveValue(P1);
+    expect(callsTo(mock, VS)).toHaveLength(1);
+    expect(screen.queryByText('Choose a project to see its plan')).toBeNull();
+  });
+
+  it('with several projects and no home project, says what the page shows and to pick one (en and ar)', async () => {
+    const two = reply(200, { projects: [project, { ...project, id: 'p2', name: 'Karen' }] });
+    open('ACCOUNTANT', { '/projects': two });
+    expect(await screen.findByText('Choose a project to see its plan')).toBeInTheDocument();
+    expect(screen.getByText(/Pick a project above/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Project')).toHaveValue('');
+    cleanup();
+
+    await setLocale('ar');
+    open('ACCOUNTANT', { '/projects': two });
+    expect(await screen.findByText('اختر مشروعاً لعرض خطته')).toBeInTheDocument();
+    cleanup();
+
+    // A home project outside the caller's list is ignored: the page still asks.
+    await setLocale('en');
+    open('ACCOUNTANT', { '/projects': two }, '/plan', '99999999-9999-4999-8999-999999999999');
+    expect(await screen.findByText('Choose a project to see its plan')).toBeInTheDocument();
   });
 
   it("a ?projectId= outside the caller's projects selects nothing", async () => {
