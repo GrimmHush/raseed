@@ -21,6 +21,7 @@ vars (below).
 
 ## Release position
 
+- **Released 2026-12-18 at about 10:00 UTC** (the owner's "merge it and release"): `release` moved from `bccc4f98` (M13, tag `release-2026-12-13`) to `a0d8dad3` (M14 to M20, tag `release-2026-12-18`). All 20 M14 to M18 migrations applied, the plan seed ran, `/api/health/ready` 200, logs arriving in Better Stack (checklist 16 line 16 ticked). The lines below were written before the release.
 - **Production still runs M13.** M14 to M19 are merged to master and unreleased; M20 joins them on its own merge.
 - **M20 adds no migration.** Nothing under `apps/api/prisma/**` changed; the newest migration stays
   `20261218100000_m18_metrics_rollup`. No new npm dependency (no `package.json` or lockfile change).
