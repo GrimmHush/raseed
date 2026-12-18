@@ -286,7 +286,7 @@ section 6 gives the shape.
   `userId`. Start from a request id a user reports (`reqId`, the `x-request-id` header and every error body carry it),
   or filter `level = error`, or by `companyId`.
 - **Railway stays the source of truth.** The shipper is best-effort: a batch Better Stack refuses or that times out
-  (5 s) is dropped, never retried; when the queue (8 MB) is full the oldest lines go first; at shutdown it has 2 s.
+  (5 s) is dropped, never retried; when the queue (8 MB of lines, plus the batch in flight) is full the oldest lines go first; at shutdown it has 2 s.
   A gap in Better Stack is therefore not a gap in the logs: read the same window in Railway's log view.
 - **The warning `log shipping failing`.** The shipper reports its own trouble on stderr (never through the logger, so
   it is never shipped), at most once a minute: one JSON line, `level: "warn"`, with `failures` (counts by HTTP status,

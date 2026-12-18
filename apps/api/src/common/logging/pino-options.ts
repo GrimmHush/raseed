@@ -41,7 +41,8 @@ export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>, s
     pinoHttp: {
       level: env.LOG_LEVEL ?? (env.NODE_ENV === 'test' ? 'silent' : 'info'),
       // M20 (D-188): with Better Stack configured, every line also goes to the shipper. Both streams take every level;
-      // the logger's `level` above still decides what is written at all. Stdout stays pino's own sync destination.
+      // the logger's `level` above still decides what is written at all. Stdout stays `pino.destination(1)`, the same
+      // asynchronous SonicBoom destination pino uses by default (flushed on exit).
       stream: shipper
         ? pino.multistream([
             { level: 'trace', stream: stream ?? pino.destination(1) },

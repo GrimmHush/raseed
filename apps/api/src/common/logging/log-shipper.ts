@@ -58,8 +58,12 @@ export class LogShipper {
   private readonly now: () => number;
   private readonly interval: NodeJS.Timeout;
 
-  /** The queue is `items[head..]`; the consumed prefix is compacted away now and then, so a shift is O(1). */
-  private items: Item[] = [];
+  /**
+   * The queue is `items[head..]`; a shift is O(1). A consumed slot is set to `undefined` at once, so its line is
+   * released and `queueBytes` is the whole memory the queue holds (8 MB at most); the empty prefix is compacted away
+   * now and then.
+   */
+  private items: Array<Item | undefined> = [];
   private head = 0;
   private queueBytes = 0;
 
@@ -172,6 +176,7 @@ export class LogShipper {
     // Drop the oldest until the queue fits again.
     while (this.queueBytes > this.maxQueueBytes) {
       const oldest = this.items[this.head]!;
+      this.items[this.head] = undefined;
       this.head += 1;
       this.queueBytes -= oldest.bytes;
       this.dropped += 1;
@@ -200,6 +205,7 @@ export class LogShipper {
       if (batch.length > 0 && bytes + added > this.maxBatchBytes) break;
       batch.push(next.json);
       bytes += added;
+      this.items[this.head] = undefined;
       this.head += 1;
       this.queueBytes -= next.bytes;
     }

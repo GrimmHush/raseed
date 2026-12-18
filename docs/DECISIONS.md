@@ -24,7 +24,7 @@ through pino (nestjs-pino), the Nest `Logger` included. Better Stack's HTTP inge
 source token, `dt` as the timestamp and `message` as the text; 202 means accepted.
 
 **Decision.**
-1. **Our own sink, not `@logtail/pino`.** `apps/api/src/common/logging/log-shipper.ts` `LogShipper` (about 200 lines,
+1. **Our own sink, not `@logtail/pino`.** `apps/api/src/common/logging/log-shipper.ts` `LogShipper` (about 300 lines with comments,
    Node `fetch` and `AbortController`) sits beside stdout in a `pino.multistream` (`buildPinoHttpOptions`'s third
    parameter). No new dependency: each is a supply-chain review (D-158 lineage), and a pino transport runs in a worker
    thread we would not control. Each shipped item keeps every key of the line and adds `dt` (pino's `time`) and
@@ -33,7 +33,9 @@ source token, `dt` as the timestamp and `message` as the text; 202 means accepte
 3. **Drop, never retry.** A batch answered non-2xx, failed on the network, or timed out (5 s, `AbortController`) is
    dropped and counted. A retry would hold memory for as long as Better Stack is down, and stdout already has every line.
 4. **Bounded.** One request in flight; a batch is at most 500 lines and 1 MB (Better Stack takes 10 MiB); the queue is
-   at most 8 MB and drops its OLDEST line first; a timer sends a partial batch every second. Every timer is `unref`'d.
+   at most 8 MB of queued lines (a line is released as soon as it is sent or dropped), plus the batch in flight, and
+   drops its OLDEST line first; a timer sends a partial batch every second. Every timer is `unref`'d. Sentry's fetch
+   integration ignores the shipper's URL, so its POSTs add no breadcrumb and no trace header (M20 fix wave).
 5. **Warnings on stderr, never through pino.** At most one line a minute, JSON, `level: "warn"`,
    `msg: "log shipping failing"`, with failure counts by status (`403`, `500`, …, `network`, `timeout`), `queueFull`,
    and the running `sent`, `dropped`, `failedBatches`. Never the token, a line or an error message. Through pino it
@@ -379,7 +381,9 @@ not paid", and the tenant `SUBSCRIPTION_OVERRIDDEN` audit row cannot stand in fo
 payment superseded it, and a plan override grants no period). Adding a marker needs a migration, which M20 does not
 carry, so the rollup and `GET /platform/metrics` are unchanged. A trial extension is already outside MRR (TRIALING is
 not in `MRR_STATUSES`); a period extension of a company that has paid counts at list price like any ACTIVE company,
-and a plan override counts at the new plan's list price. A marker is a candidate for a later milestone if the owner
+and a plan override counts at the new plan's list price. A period override can also bring a READ_ONLY company (one
+that has paid before) back to ACTIVE (`planOverride` in `scripts/billing-override.ts`); from then on it counts in MRR
+at list price too, although nothing new was paid. A marker is a candidate for a later milestone if the owner
 wants MRR to be paid-only.
 
 ---

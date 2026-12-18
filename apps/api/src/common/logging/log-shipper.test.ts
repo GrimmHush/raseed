@@ -1,4 +1,7 @@
+import { Writable } from 'node:stream';
+import pinoHttp from 'pino-http';
 import { LogShipper, logShipperFromEnv, resetLogShipperForTests, type LogShipperOptions } from './log-shipper';
+import { buildPinoHttpOptions } from './pino-options';
 
 const URL_ = 'https://in.logs.example.test';
 const TOKEN = 'secret-token-xyz';
@@ -209,6 +212,32 @@ describe('LogShipper (M20, D-188)', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('no loop: wired into the real logger, a failing shipper warns on stderr and never re-enters write()', async () => {
+    const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const stdout: string[] = [];
+    const sink = new Writable({
+      write(chunk: Buffer, _enc, cb) {
+        stdout.push(...chunk.toString().split('\n').filter(Boolean));
+        cb();
+      },
+    });
+    // The default warn sink, as in production; the logger is the one pino-http builds from buildPinoHttpOptions.
+    const s = new LogShipper({ url: URL_, token: TOKEN, fetch: (async () => status(403)) as unknown as typeof fetch, flushIntervalMs: 3_600_000 });
+    const write = jest.spyOn(s, 'write');
+    const logger = pinoHttp(buildPinoHttpOptions({ NODE_ENV: 'production', LOG_LEVEL: 'info' }, sink, s).pinoHttp as never).logger;
+
+    logger.info('the only line');
+    await s.flush();
+    await s.flush(); // a re-entered warning would be queued by now; a second flush would send it
+
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(String(write.mock.calls[0]![0])).toContain('the only line');
+    expect(stderr).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(stderr.mock.calls[0]![0]))).toMatchObject({ msg: 'log shipping failing', failures: { '403': 1 } });
+    expect(stdout).toHaveLength(1); // the warning never reached the logger's stdout either
+    expect(s.stats()).toEqual({ sent: 0, dropped: 1, failedBatches: 1 });
+  });
+
   it('the default warn sink is stderr, one JSON line, and still not write()', async () => {
     const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const s = new LogShipper({ url: URL_, token: TOKEN, fetch: (async () => status(403)) as unknown as typeof fetch, flushIntervalMs: 3_600_000 });
@@ -222,19 +251,46 @@ describe('LogShipper (M20, D-188)', () => {
     expect(JSON.parse(text)).toMatchObject({ level: 'warn', msg: 'log shipping failing' });
   });
 
-  it('the timer never keeps the process alive', () => {
-    const timers: NodeJS.Timeout[] = [];
-    const real = global.setInterval;
+  it('the memory bound: a line sent or dropped is released at once, so only the queued lines stay reachable', async () => {
+    const one = JSON.stringify({ level: 'info', time: 1_766_000_000_123, msg: 'n00', dt: 1_766_000_000_123, message: 'n00' });
+    const { s } = shipper(() => new Promise<Response>(() => undefined), { maxBatchLines: 1, maxQueueBytes: Buffer.byteLength(one) * 3 + 10 });
+    s.write(line('n00')); // taken into the batch in flight
+    for (let i = 1; i <= 10; i++) s.write(line(`n${String(i).padStart(2, '0')}`)); // 7 dropped, 3 queued
+    const items = (s as unknown as { items: unknown[] }).items;
+    expect(s.stats().dropped).toBe(7);
+    expect(items.filter((x) => x !== undefined)).toHaveLength(3);
+  });
+
+  it('no timer keeps the process alive: the interval, the per-request timeout and the shutdown deadline', async () => {
+    const created: Array<{ ms: number | undefined; timer: NodeJS.Timeout }> = [];
+    const realInterval = global.setInterval;
+    const realTimeout = global.setTimeout;
     jest.spyOn(global, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
-      const t = real(fn, ms);
-      timers.push(t);
-      return t;
+      const timer = realInterval(fn, ms);
+      created.push({ ms, timer });
+      return timer;
     }) as typeof setInterval);
-    const s = new LogShipper({ url: URL_, token: TOKEN, fetch: (async () => ok()) as unknown as typeof fetch, warn: () => undefined });
-    expect(timers).toHaveLength(1);
-    expect(timers[0]!.hasRef()).toBe(false);
-    void s.close(0);
-    clearInterval(timers[0]);
+    jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      const timer = realTimeout(fn, ms);
+      created.push({ ms, timer });
+      return timer;
+    }) as typeof setTimeout);
+    const s = new LogShipper({
+      url: URL_,
+      token: TOKEN,
+      fetch: (async () => ok()) as unknown as typeof fetch,
+      warn: () => undefined,
+      flushIntervalMs: 3_600_001,
+      timeoutMs: 4_321,
+    });
+    s.write(line('x'));
+    await s.flush(); // arms the per-request timeout
+    await s.close(1_234); // arms the shutdown deadline
+    const byMs = (ms: number) => created.filter((c) => c.ms === ms).map((c) => c.timer);
+    expect(byMs(3_600_001)).toHaveLength(1);
+    expect(byMs(4_321)).toHaveLength(1);
+    expect(byMs(1_234)).toHaveLength(1);
+    for (const t of [...byMs(3_600_001), ...byMs(4_321), ...byMs(1_234)]) expect(t.hasRef()).toBe(false);
   });
 });
 

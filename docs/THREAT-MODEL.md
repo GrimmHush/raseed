@@ -1038,15 +1038,25 @@ returns a shipper (both `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` set)
   token has no whitespace; both or neither (`env.test.ts`). Neither value is echoed in a boot error. The warning
   holds counts only, never the token, a line or an error message (`log-shipper.test.ts` "a failed batch is dropped
   and warned once per window").
-- **Bounded.** The queue is capped at 8 MB and drops the oldest line first; one request in flight, at most 500 lines
-  and 1 MB a batch; each request aborted at 5 s through `AbortController`; a failed batch is dropped and counted, never
-  retried (`log-shipper.test.ts` "bounded queue drops oldest", "splits a burst into capped batches, one in flight",
-  "a hung request is aborted at timeoutMs"). `write` parses and queues; it never awaits and never throws.
-- **No loop.** The shipper's warning goes to stderr, never to pino (`log-shipper.test.ts` "warnings go to the warn
-  sink, never to write()"), at most once a minute.
+- **Bounded.** The queued lines are capped at 8 MB (each line counted as sent) and the oldest is dropped first; a line
+  is released as soon as it is sent or dropped, so the queue holds no more than that, plus the one batch in flight
+  (at most 1 MB) (`log-shipper.test.ts` "the memory bound: a line sent or dropped is released at once"). One request in
+  flight, at most 500 lines and 1 MB a batch; each request aborted at 5 s through `AbortController`; a failed batch is
+  dropped and counted, never retried (`log-shipper.test.ts` "bounded queue drops oldest", "splits a burst into capped
+  batches, one in flight", "a hung request is aborted at timeoutMs"). `write` parses and queues; it never awaits and
+  never throws.
+- **No loop.** The shipper's warning goes to stderr, never to pino, at most once a minute (`log-shipper.test.ts` "no
+  loop: wired into the real logger, a failing shipper warns on stderr and never re-enters write()", which wires the
+  shipper into the logger `buildPinoHttpOptions` builds). The shipper imports no Logger; a review of
+  `log-shipper.ts` keeps it that way.
+- **Sentry.** The shipper's POSTs are left out of Sentry's fetch breadcrumbs and trace propagation (no `sentry-trace`
+  or `baggage` header to Better Stack): `instrument.ts` `buildSentryOptions` replaces the default `NodeFetch`
+  integration with `nativeNodeFetchIntegration({ ignoreOutgoingRequests: isLogShippingRequest(...) })`
+  (`instrument.test.ts`).
 - **Shutdown.** `LogShipper.close(2_000)` runs beside the Sentry flush in `app-shutdown.ts` `flushOnShutdown`, inside
   `SHUTDOWN_TIMEOUT_MS`; it aborts the request in flight at its deadline (`log-shipper.test.ts` "close() sends the
-  queue and gives up at its deadline"). Every timer is `unref`'d.
+  queue and gives up at its deadline"). Every timer (the interval, the per-request timeout, the shutdown deadline) is
+  `unref`'d (`log-shipper.test.ts` "no timer keeps the process alive").
 
 **Residual risk.**
 - Better Stack holds pseudonymous ids and user-agents for the plan's retention, in the region the owner chose
