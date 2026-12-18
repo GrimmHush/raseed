@@ -70,8 +70,9 @@ The controller's rulings, in ledger order (the ledger has the cost if wrong for 
 - **CI is the gate** (the owner's rule). The result of the `gate` check on the PR is for the controller to add here.
 - **Run locally for Task 7:** `vitest run` on `Plan.test.tsx`, `Transfers.test.tsx` and `contrast.test.ts` (70 tests,
   the contrast snapshot regenerated for the new pair), root `pnpm lint` and `pnpm typecheck`, exit 0.
-- **Not run:** Playwright and the API suites (not run locally). The e2e specs M21 touched (`m3a-flow`, `a11y`, `m1-flow`
-  and the landing spec where a selector changed) are CI-only.
+- **Not run:** Playwright and the API suites (not run locally). The e2e specs M21 touched (`a11y`, `m1-flow`,
+  `m3a-flow` and `m4b-flow`; `a11y` again in the final-review fix, where the stores manager's dashboard scan now waits on
+  the movers chart because the seeded company has no open checklist step) are CI-only.
 
 ## Deferred (not blocking)
 
@@ -92,8 +93,8 @@ Minors the reviews found and the build left:
   navigation; `auth/alertStore.ts` imports a type from `components/alertSeverity` (layering points the wrong way); a ref
   callback in `Alerts.tsx` sets state during commit where an effect is conventional; act() warnings in the Dashboard
   stale-response test.
-- **Dashboard (T5):** no test that `SetupChecklist` refuses a role it should not show; no Arabic render of the stores
-  manager's checklist; the `StatTile` note test checks a class, not the look.
+- **Dashboard (T5):** no test that `SetupChecklist` refuses a role it should not show; the `StatTile` note test checks a
+  class, not the look. (The Arabic render of the stores manager's checklist was added in the final-review fix.)
 - **Movement entry (T6):** a prefilled form with a single control sits inside a flex row built for several.
 - **Public pages (T8):** the `/platform` sign-in page gets no automatic update; `make-icons.mjs` rewrites the PNG icons
   when it runs (restore them if the bytes should not change); a frozen or discarded background tab, or one busy for more
@@ -117,11 +118,15 @@ ruling of 2026-12-18).
    entry, alerts and landing. Run `e2e/capture-screens.ts` in CI or send them yourself; the review saw desktop only.
    The list is in `docs/runbooks/release-qa.md` "M21 checks".
 2. **After the release:** `curl -I https://raseedstock.com/favicon.ico` answers 200, and the stale-landing check (same
-   runbook section).
+   runbook section), which has two parts: on this release, close every tab of the site once and the new landing shows
+   (the old bundle cannot apply the update, D-189 item 8 limit (b)); from the next release on, one reload of the landing
+   shows the new one while a second tab holding a half-typed signed-in movement is not reloaded.
 3. **Arabic copy** added by M21 (the alerts tiers and banner phrases, the item list's column and Low strings, the Plan
    prompt, the preview and CTA strings) is a draft awaiting the native read (D-029).
 
-## Release notes addition (to the M14 to M19 release notes in `docs/M19-CLOSEOUT.md`)
+## Release notes (M21)
+
+M14 to M20 shipped on 2026-12-18 (`docs/M20-CLOSEOUT.md`); M21 is its own release, so these notes stand alone.
 
 ### What users see
 

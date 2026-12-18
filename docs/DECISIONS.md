@@ -43,7 +43,7 @@ second look at the signed-out pages found a landing that kept serving an old rel
      fills (no second fetch). The dashboard "Open alerts" tile keeps the total as its value, goes red only when urgent > 0,
      and says "{{count}} urgent" in its note; until the alerts read lands it is neither red nor "0 urgent".
    - **Alerts page.** Groups follow urgent, to check, follow-ups, each under an `h2`; rows take the tier's tone; within a
-     group each project shows its first five rows and "Show all {{count}}". Severity is in text (the heading), not colour
+     group each project shows its first five rows and "Show all {{n}}". Severity is in text (the heading), not colour
      alone.
    - **Why amend rather than keep "all red".** Red that a backlog of 246 price entries sets off stops meaning "act now",
      and the banner is the one place every role sees. The owner agreed on 2026-12-18. Acknowledging alerts stays deferred
@@ -56,15 +56,18 @@ second look at the signed-out pages found a landing that kept serving an old rel
    tables, nav links, `StatTile` labels and the page subtitle. The header's "Password and sign-in" link is icon-only at
    every width with its text as the accessible name.
 3. **Stock on the item list, from the report, not the API.** `Catalog` joins `GET /catalog/items` with the JSON of
-   `GET /reports/STOCK_ON_HAND` (no project, so the API scopes it to the caller) on `code`, and marks an item Low when a
+   `GET /reports/STOCK_ON_HAND` (no project, so the API scopes it to the caller) on `itemId`, and marks an item Low when a
    `MIN_QTY` alert from `GET /alerts` names its `itemId`. **No API change** because the report already carries `code`,
    `unit` and `qty` for the caller's scope, an API change would break the "web and API compatible both ways" property that
    lets the rollback drill run on this release, and a new `qty` field on the list would be a second place to compute stock
    (the figures stay the report's, as the plan screen and the card do). The cost: one extra read per page visit (not per
    "load more"), and `ReportsController.json` writes no audit row and has no throttle of its own; it runs `stockLines`
    for the caller's scope, which is acceptable at pilot size (hundreds of items) and is the thing to watch if a company
-   has tens of thousands. The list never waits for the report. While it loads, after it fails or offline, the column shows
-   "—" with a hidden "not available" and one muted line; an item with no stock row shows 0 only once the report loaded.
+   has tens of thousands. The report's rows carry no `rowKind` (only the grouped reports set it), so every row with an
+   `itemId` that is not a subtotal is an item's figure (a road-only item in the consolidated view reads 0). The list never
+   waits for the report. While it loads, after it fails or offline, the column shows "—" with a hidden "not available";
+   the muted line "Stock figures are not available right now" shows only when the read failed (offline counts as failed).
+   An item with no stock row shows 0 only once the report loaded.
    A failed alerts read hides only the Low marks. From `sm` up the list is a real table (explicit table roles); below it,
    stacked rows. The alerts are also read by the banner, so `/alerts` is fetched twice on this page (deferred).
 4. **The item card as a stock card.** A header block carries code, both names, unit, minimum quantity and the balance

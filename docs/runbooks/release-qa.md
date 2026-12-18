@@ -130,11 +130,15 @@ live, strike its section in the next close-out.
   actions row wrapping without covering figures, the Corrections group and the Transfer button on movement entry, the
   banner's two phrases, the landing hero CTA on one line. Record who looked, and when.
 - **`curl -I https://raseedstock.com/favicon.ico` answers 200** with an icon content type (it was 404 before M21).
-- **The stale-landing check (D-189 item 8).** In a browser that has the previous release's service worker (open the
-  landing once before the deploy), deploy, then reload the landing once: the new landing shows (four-column feature grid,
-  the item-card preview). In a second tab of the same browser keep a signed-in session with a half-typed movement: it is
-  **not** reloaded. A browser with an older worker than the previous release needs every tab closed once before the fix
-  reaches it; that is expected, not a failure.
+- **The stale-landing check (D-189 item 8), in two parts.** The automatic apply ships inside M21's bundle, so a browser
+  running an older bundle cannot use it (D-189 item 8, limit (b)).
+  - **On the M21 release itself:** in a browser that opened the landing before the deploy, a reload may still show the
+    old landing; that is expected, not a failure. Close every tab of the site once, then open the landing: the new
+    landing shows (four-column feature grid, the item-card preview). From then on that browser holds the M21 worker.
+  - **From the next release (M22) on**, in a browser holding the M21 worker (open the landing once before the deploy):
+    deploy, then reload the landing once: the new landing shows, with no tab closed. In a second tab of the same browser
+    keep a signed-in session with a half-typed movement: it is **not** reloaded. A browser whose worker is older than
+    M21 still needs every tab closed once; that is expected, not a failure.
 - **M21 adds no migration and no API change**, so the timed rollback drill (section A) can run on this release: web and
   API are compatible both ways.
 
