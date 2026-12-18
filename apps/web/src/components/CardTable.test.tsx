@@ -366,7 +366,13 @@ describe('CardTable row actions', () => {
     expect(voidedRow!.className).toContain('line-through');
     expect(voidedRow!.className).toContain('text-ink-subtle');
     expect(plainRow!.className).not.toContain('line-through');
-    expect(within(voidedRow!).getByText('Voided')).toBeInTheDocument();
+    // The type pill is inline-flex, so the row's strike does not reach it: it carries its own.
+    const typeLabel = within(voidedRow!).getByText('Receipt');
+    expect(typeLabel.className).toContain('line-through');
+    expect(typeLabel.parentElement!.className).toContain('text-ink-subtle');
+    expect(within(plainRow!).getByText('Receipt').className).not.toContain('line-through');
+    // The Voided badge is the explanation, so it is not struck.
+    expect(within(voidedRow!).getByText('Voided').className).not.toContain('line-through');
     expect(within(voidedRow!).getByText('Wrong item').closest('span')!.className).toContain('no-underline');
   });
 

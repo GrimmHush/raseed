@@ -9,7 +9,7 @@ import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { TableWrap } from './ui/TableWrap';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from './ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_END } from './ui/table';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
 
 const DASH = '—';
@@ -104,8 +104,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   // set apart: heavier, on the brand tint, header and cells alike.
   const th = TH;
   const td = `${TD} text-start align-top tabular-nums`;
-  // TH_NUM names both directions (start, then end); a column states one.
-  const thNum = TH_NUM.replace(' text-start', '');
+  const thNum = TH_END;
   const tdNum = `${TD_NUM} align-top`;
   const tdDate = `${td} whitespace-nowrap`;
   const thRun = `${thNum} bg-brand-50`;
@@ -161,7 +160,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>
                   <div className="space-y-1">
-                    <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} /></span>
+                    <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} voided={row.voided} /></span>
                     {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
                     <span className="flex flex-wrap gap-1">
                       {row.voided && <Badge tone="neutral">{t('card.voided')}</Badge>}

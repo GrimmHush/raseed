@@ -103,7 +103,7 @@ describe('ItemCard', () => {
     expect(screen.getByText('Cement')).toBeInTheDocument();
     expect(screen.getByText('أسمنت')).toBeInTheDocument();
     expect(screen.getByText('Unit').nextSibling).toHaveTextContent('bag');
-    expect(screen.getByTestId('card-min-qty')).toHaveTextContent('25');
+    expect(screen.getByTestId('card-min-qty')).toHaveTextContent('25 bag');
     // The balance is in the same card as the identity, not a separate band of tiles.
     const header = qty.closest('section[aria-label="Balance"]')!.parentElement!;
     expect(within(header).getByText('CEM-01')).toBeInTheDocument();

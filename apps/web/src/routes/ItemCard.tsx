@@ -208,7 +208,9 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
           </div>
           <div>
             <dt className="text-xs font-semibold text-ink-muted">{t('card.minQty')}</dt>
-            <dd className="tabular-nums text-ink" data-testid="card-min-qty">{item.minQty === null ? DASH : formatQty(item.minQty, locale)}</dd>
+            <dd className="text-ink" data-testid="card-min-qty">
+              {item.minQty === null ? DASH : (<><span className="tabular-nums">{formatQty(item.minQty, locale)}</span> <bdi>{item.unit}</bdi></>)}
+            </dd>
           </div>
         </dl>
         <CustomFieldList entity={CustomFieldEntity.ITEM} values={item.customFields} />
