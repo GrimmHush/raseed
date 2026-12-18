@@ -28,7 +28,7 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [mode, setMode] = useState<Mode>('support');
   const [report, setReport] = useState('');
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
-  const { email, whatsapp } = supportConfig();
+  const { email, whatsapp, statusUrl } = supportConfig();
 
   // T10 review I1 (WCAG 2.4.3): a mode switch unmounts the button that had focus. Focus moves to the new mode's title,
   // so it is announced and the next Tab starts inside the dialog, never from <body>. Not on open: Dialog handles that.
@@ -98,6 +98,14 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
                 </a>
               </dd>
             </div>
+            {statusUrl && (
+              <div>
+                <dt className="font-semibold text-ink">{t('support.status')}</dt>
+                <dd>
+                  <a href={statusUrl} target="_blank" rel="noopener noreferrer" className={LINK}>{t('support.statusLink')}</a>
+                </dd>
+              </div>
+            )}
             {whatsapp && (
               <div>
                 <dt className="font-semibold text-ink">{t('support.whatsapp')}</dt>

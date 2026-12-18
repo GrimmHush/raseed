@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../auth/AuthProvider';
 import { AppNavLinks } from '../AppNav';
@@ -50,6 +51,15 @@ export function MobileDrawer({ open, onClose, onSupport }: { open: boolean; onCl
               <p className="text-lg font-bold leading-tight">{t('app.name')}</p>
               <p className="truncate text-sm text-white/90"><bdi>{session?.company.name}</bdi></p>
             </div>
+            {/* First in tab order after the brand, so showModal focuses it; at the inline-end of the header. */}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('nav.close')}
+              className="ms-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
           </div>
           <AppNavLinks onNavigate={onClose} />
           <TermsLink onNavigate={onClose} onSupport={onSupport} />

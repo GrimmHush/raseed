@@ -1,4 +1,4 @@
-import { db } from '../offline/db';
+import { readStoredDeviceId, storeDeviceId } from '../offline/device';
 
 /**
  * Stable per-install id. Sessions are device-bound (HANDOVER section 5). Not a secret.
@@ -9,7 +9,6 @@ import { db } from '../offline/db';
  * `getDeviceId` is the localStorage layer it falls back to when IndexedDB is unavailable.
  */
 const KEY = 'raseed.deviceId';
-const ROW = 'deviceId';
 
 /** Held for the life of the tab when storage is blocked, so repeat logins keep one id. */
 let tabFallback: string | null = null;
@@ -70,13 +69,13 @@ let inflight: Promise<string> | null = null;
 
 async function reconcile(): Promise<string> {
   try {
-    const stored = (await db.session.get(ROW))?.value;
-    if (typeof stored === 'string' && stored) {
+    const stored = await readStoredDeviceId();
+    if (stored) {
       if (readMirror() !== stored) writeMirror(stored);
       return stored;
     }
     const id = readMirror() ?? newId();
-    await db.session.put({ key: ROW, value: id });
+    await storeDeviceId(id);
     writeMirror(id);
     return id;
   } catch {

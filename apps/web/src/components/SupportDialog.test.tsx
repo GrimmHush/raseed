@@ -71,6 +71,21 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     expect(whatsapp).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
+  it('the status link: shown with the configured address and opening a new tab; absent when unset (R15)', () => {
+    signIn(false);
+    vi.stubEnv('VITE_STATUS_URL', 'https://status.raseedstock.com');
+    const { unmount } = render(<SupportDialog open onClose={vi.fn()} />);
+    const link = within(screen.getByRole('dialog', { name: 'Help & support' })).getByRole('link', { name: 'Check for outages' });
+    expect(link).toHaveAttribute('href', 'https://status.raseedstock.com');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    unmount();
+    vi.stubEnv('VITE_STATUS_URL', '');
+    const dialog = renderDialog();
+    expect(dialog.queryByText('Service status')).toBeNull();
+    expect(dialog.queryByRole('link', { name: 'Check for outages' })).toBeNull();
+  });
+
   it('Report a problem, signed out and offline: the block, Copy, and Send by email carry it', async () => {
     vi.stubEnv('VITE_SUPPORT_EMAIL', '');
     vi.stubEnv('VITE_RELEASE', 'abc1234');

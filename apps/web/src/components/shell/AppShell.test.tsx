@@ -240,6 +240,19 @@ describe('AppShell', () => {
     expect(menu).toHaveFocus();
   });
 
+  // M19 T7 (M18 carry A25): a visible close button, not only Escape and the backdrop.
+  it('the drawer has a Close menu button that closes it and returns focus to the menu button', async () => {
+    renderShell('MANAGEMENT');
+    const menu = screen.getByRole('button', { name: 'Open menu' });
+    fireEvent.click(menu);
+    const dialog = screen.getByRole('dialog');
+    const close = within(dialog).getByRole('button', { name: 'Close menu' });
+    expect(close).toHaveClass('h-11', 'w-11');
+    await act(async () => { fireEvent.click(close); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(menu).toHaveFocus();
+  });
+
   it('closes the drawer when the viewport grows to the sidebar width', () => {
     let listener: ((e: { matches: boolean }) => void) | undefined;
     vi.stubGlobal('matchMedia', (query: string) => ({
