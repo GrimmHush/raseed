@@ -38,6 +38,7 @@ export function sortRows<T>(
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
   const sign = state.dir === 'asc' ? 1 : -1;
   const keyed = rows.map((row, index) => {
+    // A key has one kind for every row, so comparing two rows never mixes kinds.
     const { value, kind } = cell(row, state.key);
     let parsed: string | Decimal | null = null;
     if (value !== null && value !== undefined && value.trim() !== '') {

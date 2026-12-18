@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { useAnnounce } from './LiveAnnouncer';
 import type { SortDir, SortState } from './sorting';
-import { TH, TH_END } from './table';
+import { TH_BASE_NO_PAD } from './table';
 
 /** Says "Sorted by <column>, ascending|descending" through the live region. */
 export function useSortAnnouncer(): (columnLabel: string, dir: SortDir) => void {
@@ -40,13 +40,12 @@ export function SortableTh({
 }) {
   const active = sort !== null && sort.key === sortKey;
   const Icon = !active ? ArrowUpDown : sort.dir === 'asc' ? ArrowUp : ArrowDown;
-  const base = align === 'end' ? TH_END : TH;
   return (
     <th
       scope="col"
       role={role}
       aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
-      className={`${base} p-0 ${className}`.trim()}
+      className={`${TH_BASE_NO_PAD} ${align === 'end' ? 'text-end' : 'text-start'} ${className}`.trim()}
     >
       <button
         type="button"

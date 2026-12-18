@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { nextSort, parseSort, sortRows, type SortKind, type SortState } from './sorting';
 
 type Row = { id: number; v: string | null };
@@ -53,6 +53,14 @@ describe('sorting', () => {
 
   it('sorts Arabic names with the Arabic collator', () => {
     expect(values(sortRows(rowsOf(['يوسف', 'أحمد', 'باب']), asc, cellOf('text'), 'ar'))).toEqual(['أحمد', 'باب', 'يوسف']);
+  });
+
+  it('builds its collator for the given locale', () => {
+    // The en and ar collators order these three names alike, so the output alone cannot tell them apart.
+    const spy = vi.spyOn(Intl, 'Collator');
+    sortRows(rowsOf(['b', 'a']), asc, cellOf('text'), 'ar');
+    expect(spy).toHaveBeenCalledWith('ar', { numeric: true, sensitivity: 'base' });
+    spy.mockRestore();
   });
 
   it('sorts text numerically', () => {

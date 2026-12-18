@@ -61,6 +61,13 @@ describe('SortableTh', () => {
     expect(screen.getByRole('button', { name: 'Name' })).toHaveClass('justify-start', 'text-start');
   });
 
+  it('pads the button, not the header cell, so the label lines up with the column body', () => {
+    head(null);
+    const th = screen.getByRole('columnheader', { name: 'Name' });
+    expect(th.className).not.toMatch(/(^|\s)p[xy]?-/);
+    expect(screen.getByRole('button', { name: 'Name' })).toHaveClass('px-3', 'py-2', 'w-full');
+  });
+
   it('passes an explicit role through for a stacked table', () => {
     render(<table><thead><tr><SortableTh label="Name" sortKey="n" sort={null} onSort={() => undefined} role="columnheader" /></tr></thead></table>);
     expect(screen.getByRole('columnheader', { name: 'Name' })).toBeInTheDocument();
