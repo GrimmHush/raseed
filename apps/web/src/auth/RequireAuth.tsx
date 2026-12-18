@@ -1,7 +1,15 @@
 import { Navigate } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import { NeedsConnection } from '../routes/NeedsConnection';
+import { lazyRoute } from '../lazyRoute';
 import { useAuth } from './AuthProvider';
+
+/**
+ * M22 T15 fix 1: its own chunk. NeedsConnection renders the whole AppShell (nav, banners, support dialog), and a static
+ * import here put all of it in the initial JS of every page load, the sign-in screen and the landing page included.
+ * The routes' Suspense and ChunkErrorBoundary (RouteChunks) cover it, and preloadOfflineRoutes fetches it with the
+ * offline screens, so going offline never waits on the network for it.
+ */
+export const NeedsConnection = lazyRoute(() => import('../routes/NeedsConnection'), 'NeedsConnection');
 
 export const CHANGE_PASSWORD_PATH = '/account/password';
 

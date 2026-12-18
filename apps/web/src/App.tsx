@@ -4,7 +4,7 @@ import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
 import { LegalStatusProvider } from './components/shell/LegalStatus';
-import { RequireAuth } from './auth/RequireAuth';
+import { NeedsConnection, RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { RouteFocus } from './components/RouteFocus';
@@ -201,7 +201,8 @@ export function preloadOfflineRoutes(): void {
   if (offlinePreloaded) return;
   offlinePreloaded = true;
   const run = () => {
-    for (const screen of OFFLINE_SCREENS) void screen.preload().catch(() => {});
+    // NeedsConnection too: every other screen shows it offline (M22 T15 fix 1 made it a chunk of its own).
+    for (const screen of [...OFFLINE_SCREENS, NeedsConnection]) void screen.preload().catch(() => {});
   };
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run);
   else setTimeout(run, 1);
