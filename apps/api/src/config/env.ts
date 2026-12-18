@@ -57,8 +57,7 @@ export function argon2Params(source: NodeJS.ProcessEnv | Record<string, string |
   throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
 }
 
-const envSchema = z
-  .object({
+const envObject = z.object({
     ...argon2Fields,
 
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -263,7 +262,12 @@ const envSchema = z
       .optional()
       .transform((v) => (v ?? '').split(',').map((id) => id.trim().toLowerCase()).filter(Boolean))
       .refine((ids) => ids.every((id) => z.string().uuid().safeParse(id).success), 'must be comma-separated uuids'),
-  })
+  });
+
+/** Every variable the API's schema names, for `env-doc.test.ts`, which pins docs/INFRASTRUCTURE.md to it. */
+export const ENV_KEYS: readonly string[] = Object.keys(envObject.shape);
+
+const envSchema = envObject
   .refine((v) => v.JWT_ACCESS_SECRET !== v.JWT_REFRESH_SECRET, {
     message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ',
     path: ['JWT_REFRESH_SECRET'],

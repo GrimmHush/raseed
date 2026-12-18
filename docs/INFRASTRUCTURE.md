@@ -102,6 +102,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 | `PORT` | R | `8080` |
 | `API_UPSTREAM` | R | `api.railway.internal:3000` |
 | `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT` | O | Browser error tracking (D-079); a non-EU host fails the build |
+| `VITE_RELEASE` | set by the Dockerfile | The build's release, copied from `RAILWAY_GIT_COMMIT_SHA`; never set it by hand |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | O, as a set | Source-map upload at build time; needs `RAILWAY_GIT_COMMIT_SHA` |
 | `VITE_SUPPORT_EMAIL` | O | The Help & support dialog's address; unset or malformed means `info@raseedstock.com` (D-167) |
 | `VITE_SUPPORT_WHATSAPP` | O | The support WhatsApp number as E.164 digits; unset means no WhatsApp entry (D-167) |

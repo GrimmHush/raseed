@@ -11,6 +11,34 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-183 — The `migrate dev` scripts are removed, `db:reset` runs `migrate deploy` behind a local-only guard (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 8, audit-carry A12, A11, A9, A37). `apps/api/package.json`, root `package.json`,
+`apps/api/scripts/db-reset-guard.ts`, `apps/api/src/config/env.ts` `ENV_KEYS`, `apps/api/src/config/env-doc.test.ts`,
+`scripts/ci/ci-scripts.test.mjs`, `scripts/ci/changes.mjs` `TEST_READ_DOCS`, `legal.controller.ts` `termsList`.
+
+**Context.** `db:migrate` and `db:migrate:test` ran `prisma migrate dev`, which the repo forbids (D-144 drift makes it
+offer a reset), and `pnpm db:reset` called the first. The rule lived only in prose.
+
+**Decision.**
+1. Both scripts are deleted; the prohibition wording stays in `README.md`, `CLAUDE.md` and `docs/AGENT-HANDOVER.md` §4.
+   A `node --test` case fails if any `package.json` script contains `migrate dev` or `migrate reset`.
+2. `db:reset` is `db:reset:guard`, `docker compose down -v`, `up`, `db:deploy`, `db:deploy:test`, `db:seed`. The guard
+   (`db-reset-guard.ts`, on `seed-guard.ts`) requires `DATABASE_URL` and `MIGRATION_DATABASE_URL`, as each deploy would
+   read them, to be localhost URLs naming `raseed_dev` (dev) and `raseed_test` (test), before anything is destroyed.
+3. `ENV_KEYS` is exported from `env.ts` and `env-doc.test.ts` pins the `api` table of `docs/INFRASTRUCTURE.md` to it, and
+   the `web` table to the `VITE_*` names the web build uses. The doc is now in `TEST_READ_DOCS`: editing it is a code change.
+4. The doc-read guard also finds `join(root, 'docs', 'x', 'y.md')`, so a test that builds the path from segments
+   cannot hide a doc from `TEST_READ_DOCS`.
+5. `GET /legal/terms` (the version list) sends `Cache-Control: public, max-age=60`, like `current/meta`; the full
+   `terms/current` and `terms/:version` stay `no-store`.
+
+**Consequences.** A new env key needs a row in `INFRASTRUCTURE.md` in the same change. `db:reset` refuses a non-local
+or wrongly named database instead of wiping the volume first.
+
+---
+
 ## D-181 — A failed company fails the reconcile heartbeat; four operator CLIs write a platform audit row (M19)
 
 **Date:** 2026-12-18
