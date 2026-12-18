@@ -65,6 +65,39 @@ trial and period arithmetic, the command line, the exit path) and `apps/api/test
 
 ---
 
+## D-179 — Landing content, brand wording and price evidence (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 3; owner rulings R1, R2, R3 and R15; checklist 23 rows 5 to 8, 12, 15, 23, 27, 28).
+`apps/web/src/routes/landing/` (`LandingProblems`, `LandingContact`, `LandingHero`, `LandingFeatures`, `LandingFooter`),
+`apps/web/src/support/supportConfig.ts`, `apps/api/src/reports/report-labels.ts` (`invoice.issuedBy`),
+`scripts/perf/lighthouse.mjs`.
+
+**Context.** The landing page lacked the buyer's problems, two shipped features, a way to talk to a person, the setup
+offer and a status link; the invoice PDF did not name its issuer.
+
+**Decision.**
+- **Brand rule (R2).** The product is "Raseed" in running copy; the legal issuer line is "Raseed Stock" with the
+  general address. The invoice PDF's first note is `Issued by Raseed Stock, info@raseedstock.com` (Arabic a draft for the
+  D-029 native read), above the VAT note. No new web twin: `report-labels.test.ts` pins only `auditActions` and `card`.
+- **Screenshots stay the CSS preview (R1).** The hero keeps the HTML and CSS preview: no screenshot to go stale and
+  nothing for a screen reader to read. Real screenshots wait for the owner's art.
+- **Setup is "on request" (R3).** The contact block offers setup and training with no price and no digits
+  (`contact.setupBody`); a price would be a second price list to keep true. The secondary call to action (hero and
+  contact block) is a `wa.me` link when `VITE_SUPPORT_WHATSAPP` is set, else a `mailto:` demo request.
+- **`VITE_STATUS_URL` (R15).** `readSupportConfig` is its single reader (`statusUrl`): only
+  `^https://host(/plain/path)?$` is accepted, else null, and the footer shows "System status" only when it is set. The
+  owner sets `https://raseed.betteruptime.com` on the Railway `web` service (a build argument, so a new web build).
+- **What the price tests prove.** The API e2e proves the API serves the seeded `PLANS` on a fresh seed (API = seed, not
+  production: prices move through `billing:set-price`). The browser spec proves each pricing card, the annual toggle
+  and the extra-price footnotes equal `/api/public/plans`. Together: page = API = seed.
+- **Lighthouse.** `lighthouse.mjs` measures the signed-out landing first and records `seo`; it stays manual (D-175).
+
+**Consequences.** The landing has eight feature cards and four problem items, all en and ar (Arabic drafts owed a native
+read, D-029). The pricing cards are `role="group"` wrappers labelled by their heading (`display: contents`).
+
+---
+
 ## D-178 — The Arabic landing lives at /ar; canonical, hreflang and JSON-LD are set at runtime (M19)
 
 **Date:** 2026-12-18

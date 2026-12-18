@@ -14,6 +14,8 @@ export interface SupportConfig {
   email: string;
   /** VITE_SUPPORT_WHATSAPP as E.164 digits (country code first, no `+`); null hides WhatsApp (Q4). */
   whatsapp: string | null;
+  /** VITE_STATUS_URL, an https URL with no query or fragment; null hides the footer status link (R15, D-179). */
+  statusUrl: string | null;
 }
 
 /**
@@ -21,6 +23,9 @@ export interface SupportConfig {
  * the wa.me link.
  */
 const WHATSAPP_DIGITS = /^[1-9]\d{6,14}$/;
+
+/** An https origin with an optional plain path: no query, fragment, credentials or port, so nothing else can reach the link. */
+const STATUS_URL = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/-]*)?$/;
 
 /**
  * A plain address. No `?`, `&`, `%`, `,`, `;`, quotes or white space, so the value cannot add a recipient or a
@@ -35,9 +40,11 @@ const EMAIL = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/
 export function readSupportConfig(env: Record<string, unknown>): SupportConfig {
   const rawEmail = typeof env.VITE_SUPPORT_EMAIL === 'string' ? env.VITE_SUPPORT_EMAIL.trim() : '';
   const rawWhatsapp = typeof env.VITE_SUPPORT_WHATSAPP === 'string' ? env.VITE_SUPPORT_WHATSAPP.trim().replace(/^\+/, '') : '';
+  const rawStatus = typeof env.VITE_STATUS_URL === 'string' ? env.VITE_STATUS_URL.trim() : '';
   return {
     email: EMAIL.test(rawEmail) ? rawEmail : CONTACT_EMAIL,
     whatsapp: WHATSAPP_DIGITS.test(rawWhatsapp) ? rawWhatsapp : null,
+    statusUrl: STATUS_URL.test(rawStatus) ? rawStatus : null,
   };
 }
 

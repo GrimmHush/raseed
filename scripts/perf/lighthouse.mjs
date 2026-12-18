@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- a command-line tool that prints its results */
-// Mobile Lighthouse on /login and on / signed in as MANAGEMENT (checklist 03 "Lighthouse mobile on login and
+// Mobile Lighthouse on the signed-out landing /, on /login and on / signed in as MANAGEMENT (checklist 03 "Lighthouse mobile on login and
 // dashboard"). M12 Task 14. Run by hand, never in CI; reports go to out/evidence/m12-lighthouse/ (git-ignored).
 //
 // Usage, from the repo root, with the local stack up (the same two servers playwright.config.ts starts):
@@ -37,7 +37,7 @@ async function lighthouse(url, name) {
   const command = [
     'npx', '--yes', LIGHTHOUSE, url,
     `--port=${PORT}`,
-    '--only-categories=performance,accessibility,best-practices',
+    '--only-categories=performance,accessibility,best-practices,seo',
     '--output=json', '--output=html',
     `--output-path="${base}"`,
     '--quiet',
@@ -58,6 +58,7 @@ function summary(name, report) {
     performance: Math.round(report.categories.performance.score * 100),
     accessibility: Math.round(report.categories.accessibility.score * 100),
     bestPractices: Math.round(report.categories['best-practices'].score * 100),
+    seo: Math.round(report.categories.seo.score * 100),
     fcpMs: ms('first-contentful-paint'),
     lcpMs: ms('largest-contentful-paint'),
     tbtMs: ms('total-blocking-time'),
@@ -95,6 +96,8 @@ async function main() {
   });
   const results = [];
   try {
+    // M19 T3 (D-179, checklist 23): the signed-out landing first, before the scripted login, so its SEO score is on record.
+    results.push(summary('landing (signed out)', await lighthouse(`${WEB}/`, 'landing')));
     results.push(summary('login', await lighthouse(`${WEB}/login`, 'login')));
     const page = context.pages()[0] ?? (await context.newPage());
     await signIn(page, seeded.founder, 'Dashboard');

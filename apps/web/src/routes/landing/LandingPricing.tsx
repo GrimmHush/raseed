@@ -49,9 +49,11 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
           {rows.map(({ id, plan }) => {
             const popular = id === 'PROFESSIONAL';
             return (
-              <Card key={id} className={`flex flex-col gap-3 ${popular ? '!border-2 !border-brand-700' : ''}`}>
+              // A group per plan (display: contents, so the grid is unchanged): the browser spec finds a card by its label.
+              <div key={id} role="group" aria-labelledby={`plan-${id}`} className="contents">
+              <Card className={`flex flex-col gap-3 ${popular ? '!border-2 !border-brand-700' : ''}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-lg font-semibold text-ink">{t(`plans.${id}`)}</h3>
+                  <h3 id={`plan-${id}`} className="text-lg font-semibold text-ink">{t(`plans.${id}`)}</h3>
                   {popular && <Badge tone="info">{t('pricing.popular')}</Badge>}
                 </div>
                 {plan && (
@@ -77,6 +79,7 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
                 )}
                 <Link to="/signup" className={`${TRIAL_LINK} text-center`}>{t('nav.trial')}</Link>
               </Card>
+              </div>
             );
           })}
         </div>

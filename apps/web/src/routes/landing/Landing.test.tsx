@@ -7,6 +7,8 @@ import * as auth from '../../auth/AuthProvider';
 import * as i18nModule from '../../i18n';
 import { initI18n, setLocale } from '../../i18n';
 import { reply, stubApi } from '../../test/stubApi';
+import enLanding from '../../locales/en/landing.json';
+import { mailtoLink } from '../../support/supportConfig';
 import { Landing } from './Landing';
 import { LandingGate } from './LandingGate';
 
@@ -79,12 +81,73 @@ describe('Landing', () => {
     await setLocale('en');
   });
 
-  it('shows six feature cards and the pricing anchor', () => {
+  it('shows eight feature cards and the pricing anchor', () => {
     const { container } = renderLanding();
     const features = container.querySelector('#features')!;
-    expect(within(features as HTMLElement).getAllByRole('heading', { level: 2 })).toHaveLength(6);
+    expect(within(features as HTMLElement).getAllByRole('heading', { level: 2 })).toHaveLength(8);
     expect(container.querySelector('#pricing')).not.toBeNull();
     expect(document.title).toBe('Raseed: construction stores and inventory, online and offline');
+  });
+
+  // M19 T3 (D-179). RED without LandingProblems: no section, so no four items.
+  it('renders the problems section with its four items, before the features', () => {
+    const { container } = renderLanding();
+    const problems = screen.getByRole('region', { name: enLanding.problems.title });
+    expect(within(problems).getAllByRole('listitem')).toHaveLength(4);
+    expect(problems.compareDocumentPosition(container.querySelector('#features')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('names the buyers and lists the valuation and plan-against-actual features', () => {
+    const { container } = renderLanding();
+    expect(screen.getByText(/construction companies and factories/)).toBeInTheDocument();
+    const features = within(container.querySelector('#features') as HTMLElement);
+    expect(features.getByRole('heading', { name: enLanding.features.valuation.title })).toBeInTheDocument();
+    expect(features.getByRole('heading', { name: enLanding.features.planVsActual.title })).toBeInTheDocument();
+  });
+
+  describe('the secondary call to action and the setup offer', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('is WhatsApp (wa.me, digits only) in the hero and the contact section when a number is set', () => {
+      vi.stubEnv('VITE_SUPPORT_WHATSAPP', '254700000001');
+      renderLanding();
+      const links = screen.getAllByRole('link', { name: enLanding.contact.whatsapp });
+      expect(links).toHaveLength(2);
+      for (const link of links) expect(link).toHaveAttribute('href', 'https://wa.me/254700000001');
+    });
+
+    it('is a demo email when no number is set', () => {
+      vi.stubEnv('VITE_SUPPORT_WHATSAPP', '');
+      vi.stubEnv('VITE_SUPPORT_EMAIL', '');
+      renderLanding();
+      const links = screen.getAllByRole('link', { name: enLanding.contact.demo });
+      expect(links).toHaveLength(2);
+      for (const link of links) expect(link).toHaveAttribute('href', mailtoLink('info@raseedstock.com', enLanding.contact.demoSubject));
+    });
+
+    it('offers setup on request, with no price in the block', () => {
+      renderLanding();
+      const block = screen.getByRole('region', { name: enLanding.contact.title });
+      expect(within(block).getByText(enLanding.contact.setupBody)).toBeInTheDocument();
+      expect(enLanding.contact.setupBody).toMatch(/on request/);
+      expect(block.textContent).not.toMatch(/\d|\$|KES/);
+    });
+  });
+
+  describe('the footer status link (R15)', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('is hidden until VITE_STATUS_URL is set', () => {
+      vi.stubEnv('VITE_STATUS_URL', '');
+      renderLanding();
+      expect(within(screen.getByRole('contentinfo')).queryByRole('link', { name: enLanding.footer.status })).toBeNull();
+    });
+
+    it('shows the link once it is set', () => {
+      vi.stubEnv('VITE_STATUS_URL', 'https://raseed.betteruptime.com');
+      renderLanding();
+      expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: enLanding.footer.status })).toHaveAttribute('href', 'https://raseed.betteruptime.com');
+    });
   });
 
   it('lets the visitor dismiss the signed-out notice', async () => {

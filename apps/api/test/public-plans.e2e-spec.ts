@@ -2,6 +2,7 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { z } from 'zod';
 import { billingPlanSchema, ERROR_CODES } from '@raseed/shared';
+import { PLANS } from '../prisma/seed';
 import { resetEnvCache } from '../src/config/env';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 
@@ -62,6 +63,31 @@ describe('GET /public/plans (D-064)', () => {
     const basic = body.plans[0]!;
     expect(basic.monthlyPriceKes).toBe(10000);
     expect(basic.annualPriceKes).toBe(100000);
+  });
+
+  // M19 T3 (D-179). Production prices move through `billing:set-price` (plan_prices rows), so this proves the API
+  // serves what the seed holds on a fresh database (API = seed), not that production equals the seed. The landing
+  // e2e then proves the page shows what the API serves. RED if the endpoint read any other source or dropped or
+  // rounded a column: one of these equalities would fail (try BASIC monthlyPriceUsd 75 -> 76 in PLANS).
+  it('equals the seeded PLANS on a fresh seed', async () => {
+    const body = z.object({ plans: z.array(billingPlanSchema) }).strict().parse((await read()).body);
+    expect(body.plans).toHaveLength(PLANS.length);
+    for (const seeded of PLANS) {
+      const served = body.plans.find((p) => p.id === seeded.id);
+      expect(served).toEqual({
+        id: seeded.id,
+        monthlyPriceKes: seeded.monthlyPriceKes,
+        annualPriceKes: seeded.annualPriceKes,
+        maxProjects: seeded.maxProjects,
+        seatsPerProject: seeded.seatsPerProject,
+        extraSeatPriceKes: seeded.extraSeatPriceKes,
+        extraProjectPriceKes: seeded.extraProjectPriceKes,
+        monthlyPriceUsd: seeded.monthlyPriceUsd,
+        annualPriceUsd: seeded.annualPriceUsd,
+        extraSeatPriceUsd: seeded.extraSeatPriceUsd,
+        extraProjectPriceUsd: seeded.extraProjectPriceUsd,
+      });
+    }
   });
 
   it('shows the plan_prices row in effect now: a scheduled price appears on its date, in the same shape (D-117, A2)', async () => {

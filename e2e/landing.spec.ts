@@ -24,6 +24,26 @@ test.describe('landing page', () => {
     await expect(page).toHaveURL(/\/signup$/);
   });
 
+  // M19 T3 (D-179): what the page shows is what the API serves. RED if a card showed a stale or hard-coded price, the
+  // annual toggle kept the monthly figure, or a footnote showed a different extra price. English (EMPTY storage), so
+  // amounts print as "$75".
+  test('pricing cards equal /api/public/plans', async ({ page }) => {
+    const res = await page.request.get('/api/public/plans');
+    expect(res.ok()).toBe(true);
+    const { plans } = (await res.json()) as { plans: { id: 'BASIC' | 'PROFESSIONAL' | 'ENTERPRISE'; monthlyPriceUsd: number; annualPriceUsd: number; extraSeatPriceUsd: number; extraProjectPriceUsd: number }[] };
+    expect(plans.length).toBeGreaterThan(0);
+    const usd = (n: number) => n.toLocaleString('en-US');
+    await page.goto('/');
+    const pricing = page.locator('#pricing');
+    // Each plan is a role=group labelled by its h3 (LandingPricing).
+    const cardFor = (id: 'BASIC' | 'PROFESSIONAL' | 'ENTERPRISE') => pricing.getByRole('group', { name: enLanding.plans[id] });
+    for (const plan of plans) await expect(cardFor(plan.id)).toContainText(`$${usd(plan.monthlyPriceUsd)}`);
+    await pricing.getByRole('radio', { name: enLanding.pricing.annual }).click();
+    for (const plan of plans) await expect(cardFor(plan.id)).toContainText(`$${usd(plan.annualPriceUsd)}`);
+    await expect(pricing.getByText(`Extra user: $${usd(plans[0]!.extraSeatPriceUsd)} per month`)).toBeVisible();
+    await expect(pricing.getByText(`Extra project: $${usd(plans[0]!.extraProjectPriceUsd)} per month`)).toBeVisible();
+  });
+
   test('signing out lands on the landing page', async ({ page }) => {
     await page.goto('/signup');
     await page.getByLabel(enAuth.signup.companyName).fill('Landing Contractors');
