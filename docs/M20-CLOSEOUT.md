@@ -115,12 +115,12 @@ Commits on the branch, oldest first: `57a15496` plan; `1ebdafeb` and `570ae3d2` 
 
 ## Pushes and CI runs
 
-Budget: 4 CI runs for the milestone, a stop to ask before a 5th. **Used: 0 before this close-out.** The branch has not
-been pushed; the first push carries the whole milestone.
+Budget: 4 CI runs for the milestone, a stop to ask before a 5th. **Used: 2.** PR #42 is the only PR.
 
 | # | Head | What | CI run | Result |
 |---|---|---|---|---|
-| 1 | the push after this close-out | the whole milestone (T1 to T4, the fix wave, this close-out) | the controller records it | — |
+| 1 | `11c770d7` | the whole milestone (T1 to T4, the fix wave, this close-out) | 50253604921 | green 9/9 (API e2e with the new `ip` assertion and the Sentry e2e included; gitleaks green) |
+| 2 | the owner's answers | docs only, but a full run (`changes` diffs the whole PR) | the controller records it | — |
 
 ## Gates
 
@@ -165,6 +165,20 @@ been pushed; the first push carries the whole milestone.
 
 ### 1. Decisions
 
+**Answered by the owner (2026-12-18):** "Decide all based on your recommendations". As decided:
+
+1. **Region: europe.** The source is created in the `europe` region.
+2. **The platform sign-in IP: (a), accept the gap.** The two platform sign-in log lines stay without `ip`; completed
+   sign-ins and failures keep it in `platform_audit_logs`. Revisit if a second operator account or an incident makes the
+   abandoned-second-step case matter.
+3. **Retention: the free plan's 3 days for the pilot**, moving to a paid bundle's 30 days before public signups (a
+   launch item). Railway's own log view stays the full record either way. The number is filled in the three docs when
+   the source exists (§2 step 4).
+4. **The DPA: accept Better Stack's DPA in the account before setting the two variables**, as with Sentry's (it is not
+   shown to apply automatically to a free account). Setting the variables waits on that step (§2 step 1).
+
+The questions as put:
+
 1. **The Better Stack source's data region.** Recommended: **europe**, matching the EU-only Sentry rule. It cannot be
    changed after the source is created, so choose before you create it. Cost if wrong: a new source and a new token,
    and the history in the old one stays where it was.
@@ -182,7 +196,8 @@ been pushed; the first push carries the whole milestone.
 
 ### 2. Your actions
 
-1. Create the Better Stack Logs source (name it `raseed-api`, in the region you chose above).
+1. Accept Better Stack's DPA in the account (decision 4), then create the Better Stack Logs source (name it
+   `raseed-api`, region `europe`).
 2. On the Railway `api` service set `BETTERSTACK_LOGS_URL` (the https ingest URL) and `BETTERSTACK_LOGS_TOKEN` (the
    source token). Both or neither: the API refuses to boot with one alone, and boots normally with neither. Set them
    after the M14 to M20 release or with it; the release does not wait on them.

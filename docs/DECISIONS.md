@@ -66,6 +66,11 @@ privacy and DPA drafts, the counsel brief and `docs/THREAT-MODEL.md` §14 say so
 Better Stack, never a request or a line in Railway. Runbooks: `docs/DEPLOY-RAILWAY.md` (the owner's setup steps),
 `docs/runbooks/monitoring.md` "Logs" (searching, the warning), `docs/runbooks/credential-rotation.md` (the token).
 
+**Update (2026-12-18, owner's answers, M20 close-out "Owed to you" §1):** the source is created in the `europe` region;
+the platform sign-in IP gap is accepted (the lines stay without `ip`); retention is the free plan's 3 days for the pilot,
+moving to a paid 30 days before public signups; Better Stack's DPA is accepted in the account before the two variables
+are set.
+
 ---
 
 ## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines are confirmed (M19)
