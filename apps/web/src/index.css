@@ -134,9 +134,10 @@
 }
 
 /* M23 (D-192 rulings 1 and 2): below lg a bar of four links sits fixed at the foot of the screen (BottomNav): its
-   3.5rem links, its 1px top border and the home indicator. --bottom-nav is that height exactly. The content column ends that far above the foot, and the document keeps that much
-   scroll padding, so a focused control is scrolled above the bar rather than behind it. Nothing here depends on
-   focus: the bar and the variable never change, so nothing moves under a tap. */
+   3.5rem links, its 1px top border and the home indicator. --bottom-nav is that height exactly. The content column
+   ends that far above the foot, and the document keeps that much scroll padding, so a focused control is scrolled
+   above the bar rather than behind it. Nothing here depends on focus: the bar and the variable never change, so
+   nothing moves under a tap. */
 @media (max-width: 1023.98px) {
   :root {
     --bottom-nav: calc(3.5rem + 1px + env(safe-area-inset-bottom, 0px));
@@ -203,6 +204,17 @@
   .table-scroll-y {
     max-block-size: none;
     overflow: visible;
+  }
+}
+
+/* M23: a printed page is narrower than lg, so the bottom bar's rules above apply to it; a fixed element would print
+   on every page. The bar and the room kept for it are left off paper. */
+@media print {
+  .bottom-nav {
+    display: none;
+  }
+  .bottom-nav-space {
+    padding-block-end: 0;
   }
 }
 

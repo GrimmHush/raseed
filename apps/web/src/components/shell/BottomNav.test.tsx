@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -84,7 +86,9 @@ describe('BottomNav', () => {
     writeKnown('c:u', { urgent: 0, attention: 0, followUp: 0 });
     render(<MemoryRouter><BottomNav hidden={false} /></MemoryRouter>);
     expect(screen.queryByTestId('bottom-nav-alerts-count')).not.toBeInTheDocument();
-    expect(within(bar()).getByRole('link', { name: 'Alerts' })).toBeInTheDocument();
+    const alerts = within(bar()).getByRole('link', { name: 'Alerts' });
+    // No empty positioned wrapper either: the link holds its icon and its label, nothing else.
+    expect(alerts.children).toHaveLength(2);
   });
 
   it('marks the current page', () => {
@@ -110,6 +114,14 @@ describe('BottomNav', () => {
     renderBar('MANAGEMENT');
     expect(bar()).toHaveClass('bottom-nav', 'fixed', 'bottom-0', 'lg:hidden');
     for (const link of within(bar()).getAllByRole('link')) expect(link).toHaveClass('min-h-14');
+  });
+
+  // Review I1: a printed page is narrower than lg, so the bar's phone rules apply on paper, and a fixed element prints on
+  // every page. jsdom applies no CSS, so the rule itself is pinned.
+  it('is left off a printed page, with the room kept for it', () => {
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+    expect(css).toMatch(/@media print \{[^@]*\.bottom-nav \{\s*display: none;/);
+    expect(css).toMatch(/@media print \{[^@]*\.bottom-nav-space \{\s*padding-block-end: 0;/);
   });
 
   it('labels the links in Arabic', async () => {

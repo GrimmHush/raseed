@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import { Role, type RoleValue } from '@raseed/shared';
 import { useKnownAlertCounts } from '../../auth/alertStore';
 import { useAuth } from '../../auth/AuthProvider';
+import { totalOf } from '../alertSeverity';
 import { AlertsCountBadge, NAV_ENTRIES, type NavEntry } from '../AppNav';
 
 /**
@@ -16,7 +17,10 @@ export const BOTTOM_NAV: Record<RoleValue, readonly string[]> = {
   [Role.ACCOUNTANT]: ['/reports', '/items', '/transfers', '/alerts'],
 };
 
-/** A role's bottom links as nav entries, in the bar's order. A path with no entry is dropped (BottomNav.test pins none is). */
+/**
+ * A role's bottom links as nav entries, in the bar's order. A path with no entry is dropped (BottomNav.test pins that
+ * none is).
+ */
 export function bottomEntries(role: string): NavEntry[] {
   const paths = (BOTTOM_NAV as Record<string, readonly string[] | undefined>)[role] ?? [];
   return paths
@@ -62,7 +66,7 @@ export function BottomNav({ hidden }: { hidden: boolean }) {
               <span className="max-w-full break-words">{t(entry.labelKey)}</span>
               {/* After the label, so the link's name reads "Alerts, 4 open alerts" as the sidebar's does; drawn at the
                   icon's top end corner. */}
-              {entry.to === '/alerts' && alertCounts && (
+              {entry.to === '/alerts' && alertCounts && totalOf(alertCounts) > 0 && (
                 <span className="absolute top-0.5 start-1/2">
                   <AlertsCountBadge counts={alertCounts} testId="bottom-nav-alerts-count" />
                 </span>
