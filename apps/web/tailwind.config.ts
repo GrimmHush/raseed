@@ -9,7 +9,15 @@ export default {
         // One stack for both languages: the Arabic face carries Arabic
         // glyphs, the Latin face everything else, so no font switch is needed
         // when the UI language changes mid-sentence (item codes stay Latin).
-        sans: ['"IBM Plex Sans"', '"IBM Plex Sans Arabic"', 'system-ui', 'sans-serif'],
+        sans: [
+          '"IBM Plex Sans"',
+          '"IBM Plex Sans Arabic"',
+          // Metric-matched local Arial, shown until Plex loads (index.css); each limited to its script.
+          '"IBM Plex Sans Fallback"',
+          '"IBM Plex Sans Arabic Fallback"',
+          'system-ui',
+          'sans-serif',
+        ],
       },
       // md: 15px, the body size of tables, nav links and subtitles (Tailwind's sm is 14px, base 16px).
       fontSize: { md: ['0.9375rem', { lineHeight: '1.5rem' }] },
