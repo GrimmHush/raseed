@@ -447,6 +447,39 @@ describe('Reports', () => {
       expect(screen.queryAllByRole('button').filter((b) => b.closest('th'))).toHaveLength(0);
     });
 
+    // The currency label of a money header must survive the sortable header (the plain-th tests do not reach it).
+    const valueHeader = (table: HTMLElement) => within(table).getByRole('columnheader', { name: /^Value/ });
+
+    it('a sortable money header carries the company currency, and keeps it after sorting that column', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) });
+      const table = await screen.findByRole('table');
+      expect(valueHeader(table).querySelector('bdi')?.textContent).toBe('(KES)');
+      expect(within(valueHeader(table)).getByRole('button')).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: /^Value/ }));
+      expect(valueHeader(table)).toHaveAttribute('aria-sort', 'ascending');
+      expect(valueHeader(table).querySelector('bdi')?.textContent).toBe('(KES)');
+    });
+
+    it('a sortable money header carries the Arabic currency label in an Arabic report', async () => {
+      await setLocale('ar');
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat({ locale: 'ar' })) });
+      const table = await screen.findByRole('table');
+      expect(within(valueHeader(table)).getByRole('button')).toBeInTheDocument();
+      expect(valueHeader(table).querySelector('bdi')?.textContent).toBe('(شلن)');
+    });
+
+    it('a sortable money header carries the label of the company currency, not a fixed one', async () => {
+      const usd = reply(200, {
+        accessToken: 't',
+        user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
+        company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi', currency: 'USD' },
+      });
+      open('MANAGEMENT', null, { '/auth/refresh': usd, '/reports/STOCK_ON_HAND': reply(200, flat()) });
+      const table = await screen.findByRole('table');
+      expect(within(valueHeader(table)).getByRole('button')).toBeInTheDocument();
+      expect(valueHeader(table).querySelector('bdi')?.textContent).toBe('(USD)');
+    });
+
     it('a sortable report says so in the table caption', async () => {
       open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) });
       expect(await screen.findByRole('table', { name: /Columns with a button in their header can be sorted/ })).toBeInTheDocument();
