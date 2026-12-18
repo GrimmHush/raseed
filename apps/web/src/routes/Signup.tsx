@@ -143,7 +143,7 @@ export function Signup() {
     setFieldErrors({});
     try {
       await signup(parsed.data);
-      void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
+      void navigate('/', { replace: true }); // the data router's navigate returns a promise; nothing waits on it
     } catch (error) {
       // D-095: a throwaway domain is about the email field alone, so its text sits under that field.
       if (error instanceof ApiError && error.code === ERROR_CODES.DISPOSABLE_EMAIL) {

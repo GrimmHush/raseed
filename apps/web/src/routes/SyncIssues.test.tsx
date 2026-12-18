@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useNavigate, useRoutes, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { resolveDeviceId } from '../auth/deviceId';
@@ -717,5 +717,51 @@ describe('prefillFromCommand (Edit and retry, fix round 1)', () => {
   it.each(cases)('%s', (type, payload, expected) => {
     const prefill = prefillFromCommand('iss', type, { ...base, ...payload });
     expect(prefill).toMatchObject({ id: 'iss', type, projectId: P1, itemId: I1, qty: '4', occurredAt: AT, ...expected });
+  });
+});
+
+/** M22 Task 5 fix round 1: the leave guard on Edit and retry, in the app's shape (a catch-all data route over useRoutes). */
+describe('Edit and retry leave guard (M22 Task 5)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  function Screens() {
+    return useRoutes([
+      { path: '/sync', element: <SyncIssues /> },
+      { path: '/movements/new', element: <MovementEntry /> },
+    ]);
+  }
+
+  async function openRetry() {
+    await seedReference();
+    await seedIssue();
+    await seedSnapshot('STOREKEEPER');
+    stubApi({ '/auth/refresh': unreachable, '/sync/commands': unreachable });
+    const router = createMemoryRouter([{ path: '*', element: <Screens /> }], { initialEntries: [`/movements/new?retry=${ISSUE_ID}`] });
+    render(<AuthProvider><OfflineProvider><RouterProvider router={router} /></OfflineProvider></AuthProvider>);
+    expect(await screen.findByLabelText('Date')).toHaveValue(localDate(-1));
+    return router;
+  }
+  const recordLink = () => screen.getAllByRole('link', { name: 'Record movement' })[0]!;
+
+  it('asks when only the date was changed, even for a link to the same path without ?retry', async () => {
+    const router = await openRetry();
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: localDate(-2) } });
+    await userEvent.click(recordLink());
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe(`?retry=${ISSUE_ID}`);
+    expect(screen.getByLabelText('Date')).toHaveValue(localDate(-2));
+  });
+
+  it('control: untouched, the same link opens a new entry without asking', async () => {
+    const router = await openRetry();
+    await userEvent.click(recordLink());
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

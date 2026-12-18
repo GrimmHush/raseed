@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
+import { UNSAFE_DataRouterContext, useBlocker, type Path } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { isUnloadWarningSuppressed, useDirtyForm } from './dirtyForm';
@@ -65,11 +65,13 @@ function BlockerPrompt({ when, leaveAllowed }: { when: boolean; leaveAllowed?: {
   useLayoutEffect(() => {
     whenRef.current = when;
   }, [when]);
-  // A stable function that reads the refs when the router asks: the registered blocker is the last committed one,
-  // and a change of the query or hash on the same screen is not leaving it.
+  // A stable function that reads the refs when the router asks: the registered blocker is the last committed one.
+  // A new query is leaving too: /movements/new?retry=<id> and /movements/new are different forms (the entry form is
+  // keyed by the retried issue and remounts). Only a change of the hash alone stays.
   const shouldBlock = useCallback(
-    ({ currentLocation, nextLocation }: { currentLocation: { pathname: string }; nextLocation: { pathname: string } }) =>
-      whenRef.current && !leaveAllowed?.current && currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation }: { currentLocation: Path; nextLocation: Path }) =>
+      whenRef.current && !leaveAllowed?.current
+      && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
     [leaveAllowed],
   );
   const blocker = useBlocker(shouldBlock);

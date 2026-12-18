@@ -1502,6 +1502,44 @@ describe('MovementEntry unsaved changes (M22 Task 5)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('a correction with only the price changed asks (fix round 1: every field counts in a prefilled form)', async () => {
+    const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
+    const at = { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' as const };
+    open('STORES_MANAGER', { ['/catalog/items/' + I1]: reply(200, cement) }, at, undefined, true);
+    const u = userEvent.setup();
+    const price = await screen.findByLabelText('Unit price (KES)');
+    expect(price).toHaveValue('12');
+    fireEvent.change(price, { target: { value: '15' } });
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+  });
+
+  it('a new entry with only the type chosen leaves without asking: a choice, not typed input', async () => {
+    open('STOREKEEPER', {}, null, undefined, true);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('after a save and Record another, the form as the save left it leaves without asking', async () => {
+    open('STOREKEEPER', { '/movements/issue': created('ISSUE') }, null, undefined, true);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+    await pickCement(u);
+    setQty('4');
+    // Carried over to the next entry: without a new baseline at the save it would read as unsaved input.
+    fireEvent.change(screen.getByLabelText('Supervisor'), { target: { value: 'Omar' } });
+    await submit(u);
+    await recordAnother(u);
+    await screen.findByLabelText(/^Quantity/);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('a correction with a changed quantity asks', async () => {
     const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
     const at = { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' as const };

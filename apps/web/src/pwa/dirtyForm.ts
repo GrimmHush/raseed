@@ -15,13 +15,20 @@ export function hasDirtyForm(): boolean {
 /**
  * M22 Task 5: set when the user has already confirmed losing their input (UpdateBanner's Reload, through
  * `applyUpdate`), so the unsaved-changes `beforeunload` listener (pwa/unsavedChanges.tsx) does not ask a second time.
- * Here, not in unsavedChanges.tsx, so updateStore.ts takes no dependency on the router or the session. Never cleared
- * outside tests: the page is about to reload.
+ * Here, not in unsavedChanges.tsx, so updateStore.ts takes no dependency on the router or the session. Bounded: if the
+ * reload does not happen (no waiting worker, a failed activation), the tab-close prompt comes back after
+ * UNLOAD_SUPPRESS_MS rather than staying off for the rest of the page's life.
  */
+export const UNLOAD_SUPPRESS_MS = 10_000;
 let unloadWarningSuppressed = false;
+let suppressTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function suppressUnloadWarning(): void {
   unloadWarningSuppressed = true;
+  clearTimeout(suppressTimer);
+  suppressTimer = setTimeout(() => {
+    unloadWarningSuppressed = false;
+  }, UNLOAD_SUPPRESS_MS);
 }
 
 export function isUnloadWarningSuppressed(): boolean {
@@ -30,6 +37,7 @@ export function isUnloadWarningSuppressed(): boolean {
 
 /** For tests. */
 export function resetUnloadWarning(): void {
+  clearTimeout(suppressTimer);
   unloadWarningSuppressed = false;
 }
 

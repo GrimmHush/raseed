@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
@@ -318,6 +318,20 @@ interface EntryFormProps {
   retry?: { issueId: string; prefill: RetryPrefill; priceRefused?: boolean } | null;
 }
 
+/** Whether any field differs from the baseline, apart from `ignored`; custom values compare key by key, blank for absent. */
+function differsFrom<T extends Record<string, unknown>>(base: T, now: T, ignored: (keyof T)[]): boolean {
+  return (Object.keys(now) as (keyof T)[]).some((key) => {
+    if (ignored.includes(key)) return false;
+    const [a, b] = [base[key], now[key]];
+    if (typeof a === 'object' && a !== null && typeof b === 'object' && b !== null) {
+      const x = a as Record<string, string>;
+      const y = b as Record<string, string>;
+      return [...new Set([...Object.keys(x), ...Object.keys(y)])].some((k) => (x[k] ?? '') !== (y[k] ?? ''));
+    }
+    return a !== b;
+  });
+}
+
 function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
   const { t, i18n } = useTranslation(['movements', 'common', 'offline']);
   const { session } = useAuth();
@@ -404,11 +418,25 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [approvalReason, setApprovalReason] = useState('');
   const [approvalReasonError, setApprovalReasonError] = useState(false);
   const attempted = useRef<IssueBody | null>(null);
-  // D-047 and M22 Task 5: the update banner and the leave guard ask while the form holds input not yet saved. Measured
-  // against the quantity the form opened with: a correction, an edit request and an Edit and retry open prefilled,
-  // and leaving one untouched loses nothing. A typed reason for a change counts too (a void request has no quantity).
-  const [openedQty] = useState(qty);
-  const { allowLeave, guard } = useUnsavedChanges((qty !== openedQty || changeReason !== '') && !confirmation && !done && !queued);
+  // D-047 and M22 Task 5: the update banner and the leave guard ask while the form holds input not yet saved: any
+  // field that differs from how the form opened, or from how the last save left it, or a typed reason for a change.
+  // A correction, an edit request and an Edit and retry open prefilled, so every field counts there: retry exists to
+  // fix a refused date or project. A new entry leaves out the type, the project and the block, floor and element:
+  // they are choices carried from entry to entry and restored from this user's last issue, not typed input.
+  const fields = {
+    type, projectId, itemId: item?.id ?? '', qty, date, expiryDate, price, returnReason, returnNote, sourceId, direction,
+    adjustReason, kind, apartment: tags.apartment, supervisor: tags.supervisor, customValues,
+    ...(prefill ? { block: tags.block, floor: tags.floor, element: tags.element } : {}),
+  };
+  const baseline = useRef<typeof fields | null>(null);
+  baseline.current ??= fields;
+  const saved = Boolean(confirmation || done || queued);
+  // While a save is shown, the form as the save left it is the new baseline (layout effect: before the next edit).
+  useLayoutEffect(() => {
+    if (saved) baseline.current = fields;
+  });
+  const unsaved = !saved && (changeReason !== '' || differsFrom(baseline.current, fields, prefill ? [] : ['type', 'projectId']));
+  const { allowLeave, guard } = useUnsavedChanges(unsaved);
 
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.

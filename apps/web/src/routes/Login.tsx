@@ -60,7 +60,7 @@ export function Login() {
     setFieldErrors({});
     try {
       await login(parsed.data);
-      void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
+      void navigate('/', { replace: true }); // the data router's navigate returns a promise; nothing waits on it
     } catch (error) {
       const challenge = error instanceof ApiError && error.code === ERROR_CODES.MFA_REQUIRED
         ? mfaRequiredDetailsSchema.safeParse(error.details)

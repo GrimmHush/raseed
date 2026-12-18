@@ -7,7 +7,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { resetUnloadWarning } from './dirtyForm';
+import { UNLOAD_SUPPRESS_MS, resetUnloadWarning } from './dirtyForm';
 import { useUnsavedChanges } from './unsavedChanges';
 import { applyUpdate, registerUpdates, resetUpdateStore } from './updateStore';
 
@@ -56,6 +56,8 @@ function TinyForm() {
       <button type="button" onClick={() => { allowLeave(); void navigate('/saved'); }}>Save</button>
       <button type="button" onClick={endSession}>End session</button>
       <Link to="/elsewhere">Elsewhere</Link>
+      <Link to="/form?other=1">Same screen, new query</Link>
+      <Link to="#notes">Same screen, new hash</Link>
       {guard}
     </>
   );
@@ -172,6 +174,35 @@ describe('useUnsavedChanges (M22 Task 5)', () => {
     await applyUpdate();
     expect(hooks.updateSW).toHaveBeenCalledWith(true);
     expect(unloadObjects()).toBe(false);
+  });
+
+  it('treats a new query on the same path as leaving, and a new hash as staying (fix round 1)', async () => {
+    const router = openForm();
+    const u = userEvent.setup();
+    await u.type(screen.getByLabelText('Note'), 'half typed');
+    await u.click(screen.getByRole('link', { name: 'Same screen, new hash' }));
+    expect(router.state.location.hash).toBe('#notes');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('link', { name: 'Same screen, new query' }));
+    expect(await screen.findByRole('dialog', { name: LEAVE_TITLE })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('asks on tab close again if the confirmed update reload never happens (fix round 1)', async () => {
+    registerUpdates();
+    openForm();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'half typed' } });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await applyUpdate();
+      expect(unloadObjects()).toBe(false);
+      vi.advanceTimersByTime(UNLOAD_SUPPRESS_MS - 1);
+      expect(unloadObjects()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(unloadObjects()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders no blocker outside a data router', async () => {
