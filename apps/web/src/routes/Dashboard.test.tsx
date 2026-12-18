@@ -5,7 +5,6 @@ import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
 import { qu, quN } from '../test/qtyUnit';
-import { ACTIVATION } from '@raseed/shared';
 
 const session = {
   accessToken: 't',
@@ -82,21 +81,37 @@ describe('Dashboard', () => {
     for (const m of movers) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
   });
 
-  // M18 Task 9 (D-173): the setup checklist comes from the dashboard answer's `setup`, above the figures.
-  it('shows the setup checklist from the answer, and not once every step is done', async () => {
+  // M18 Task 9 (D-173), narrowed in M21: the checklist sits below the tiles; the stores manager sees its own two steps.
+  it('shows the stores manager its two steps from the answer, and not once both are done', async () => {
     await setLocale('en');
     signIn('STORES_MANAGER', 'en');
-    const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: true, storekeeperMovements: 4 };
+    const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: false, storekeeperMovements: 4 };
     fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup } : { alerts: [], counts: {} }));
     const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
     const card = await screen.findByTestId('setup-checklist');
-    expect(card).toHaveTextContent('4 of 6 done');
+    expect(card).toHaveTextContent('1 of 2 done');
+    expect(card.querySelectorAll('[data-step]')).toHaveLength(2);
     view.unmount();
-    const done = { ...setup, companySaved: true, storekeeperMovements: ACTIVATION.movements };
+    // Management's steps (company, storekeepers) are still open, but they are not the stores manager's.
+    const done = { ...setup, firstReceipt: true };
     fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup: done } : { alerts: [], counts: {} }));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByText('1,234,567.50');
     expect(screen.queryByTestId('setup-checklist')).toBeNull();
+  });
+
+  it('puts the setup checklist after the four tiles and before the value by project', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: true, storekeeperMovements: 4 };
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup } : { alerts: [], counts: {} }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    const card = await screen.findByTestId('setup-checklist');
+    expect(card).toHaveTextContent('4 of 6 done');
+    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(screen.getByText('Open alerts'), card)).toBe(true);
+    expect(follows(screen.getByText('In transit'), card)).toBe(true);
+    expect(follows(card, screen.getByRole('heading', { name: 'Value by project' }))).toBe(true);
   });
 
   it('greets the user by name in Arabic', async () => {
@@ -194,7 +209,11 @@ describe('Dashboard', () => {
     expect(fetcher.mock.calls.map((c) => c[0])).toContain('/dashboard');
     expect(screen.getByText('99.50')).toBeInTheDocument();
     expect(screen.getByText('7')).toBeInTheDocument();
-    expect(screen.getAllByTestId('provisional-badge').length).toBeGreaterThan(0);
+    // The note sits inside the stock-value and in-transit tiles, under the value, not beside them.
+    const notes = screen.getAllByTestId('provisional-badge');
+    expect(notes).toHaveLength(2);
+    expect(notes[0]!.closest('a')).toHaveAttribute('href', expect.stringContaining('report=STOCK_VALUATION'));
+    expect(notes[1]!.closest('a')).toHaveAttribute('href', '/transfers?status=IN_TRANSIT');
     expect(screen.getByText('Open alerts').closest('a')).toHaveAttribute('href', '/alerts');
   });
 

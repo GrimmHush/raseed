@@ -11,7 +11,6 @@ import { SetupChecklist } from '../components/SetupChecklist';
 import { displayName } from '../components/itemName';
 import { isolateName } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
-import { Badge } from '../components/ui/Badge';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -77,21 +76,22 @@ export function Dashboard() {
 
         {loadError && <Alert tone="error">{loadError}</Alert>}
 
-        {/* M18 Task 9 (D-173): above the figures while setup is unfinished; it hides itself when done or dismissed. */}
-        {companyWide && data?.setup && <SetupChecklist setup={data.setup} role={session.user.role as RoleValue} userId={session.user.id} />}
-
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {tiles.map((tile) => (
-            <div key={tile.key} className="space-y-1">
-              <StatTile label={t(`common:dashboard.${tile.key}`)} value={tile.value} to={tile.to} tone={tile.tone} />
-              {data?.provisional && (tile.key === 'stockValue' || tile.key === 'inTransit') && (
-                <span data-testid="provisional-badge" className="block">
-                  <Badge tone="warning">{t('common:dashboard.provisional')}</Badge>
-                </span>
-              )}
-            </div>
+            <StatTile
+              key={tile.key}
+              label={t(`common:dashboard.${tile.key}`)}
+              value={tile.value}
+              to={tile.to}
+              tone={tile.tone}
+              note={data?.provisional && (tile.key === 'stockValue' || tile.key === 'inTransit') ? t('common:dashboard.provisional') : undefined}
+              noteTestId="provisional-badge"
+            />
           ))}
         </div>
+
+        {/* M18 Task 9 (D-173): below the figures while setup is unfinished; it hides itself when done or dismissed. */}
+        {companyWide && data?.setup && <SetupChecklist setup={data.setup} role={session.user.role as RoleValue} userId={session.user.id} />}
 
         {data && data.valueByProject.length > 0 ? (
           <>

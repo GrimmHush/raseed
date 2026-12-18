@@ -44,29 +44,37 @@ describe('SetupChecklist (M18 Task 9, D-173)', () => {
     expect(step('storekeepers')).toHaveTextContent('0 recorded so far');
   });
 
-  it('shows the stores manager every step: item and receipt links, and text naming management for its steps (Q2)', () => {
+  it('shows the stores manager only the steps it can act on: the items and the first receipt (M21)', () => {
     show({ ...NOTHING, projects: 1 }, 'STORES_MANAGER');
-    expect(hrefs('company')).toEqual([]);
-    expect(step('company')).toHaveTextContent('Management saves the company settings.');
-    // POST /projects and POST /users are MANAGEMENT's alone (review I1): no link, whoever does it is named.
-    expect(hrefs('project')).toEqual([]);
-    expect(step('project')).toHaveTextContent('Management creates projects.');
-    expect(hrefs('team')).toEqual([]);
-    expect(step('team')).toHaveTextContent('Management adds the team.');
+    expect([...document.querySelectorAll<HTMLElement>('[data-step]')].map((el) => el.dataset.step)).toEqual(['items', 'receipt']);
+    for (const key of ['company', 'project', 'team', 'storekeepers']) expect(step(key), key).toBeNull();
+    expect(screen.queryByText(/Management/)).toBeNull();
     expect(hrefs('items')).toEqual(['/items/new', '/imports/guide']);
     expect(hrefs('receipt')).toEqual(['/movements/new']);
-    expect(hrefs('storekeepers')).toEqual([]);
+    // The count is of the steps shown, not of the six.
+    expect(screen.getByTestId('setup-checklist')).toHaveTextContent('0 of 2 done');
   });
 
-  it('asks management for a project before the team (D-015: each person is added with a home project)', () => {
-    const view = show(NOTHING);
+  it('counts only the stores manager\'s steps, and hides once those two are done whatever management still owes', () => {
+    const view = show({ ...NOTHING, items: 1 }, 'STORES_MANAGER');
+    expect(screen.getByTestId('setup-checklist')).toHaveTextContent('1 of 2 done');
+    view.unmount();
+    // Company, project, team and storekeeper steps are all undone: they are management's, not the stores manager's.
+    const { container } = show({ ...NOTHING, items: 1, firstReceipt: true }, 'STORES_MANAGER');
+    expect(container.querySelector('[data-testid="setup-checklist"]')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Get started' })).toBeNull();
+  });
+
+  it('shows management six steps and counts all six', () => {
+    show({ ...NOTHING, items: 1 });
+    expect(document.querySelectorAll('[data-step]')).toHaveLength(6);
+    expect(screen.getByTestId('setup-checklist')).toHaveTextContent('1 of 6 done');
+  });
+
+  it('tells management who does a step it cannot, and asks for a project before the team (D-015)', () => {
+    show(NOTHING);
     expect(hrefs('team')).toEqual([]);
     expect(step('team')).toHaveTextContent('Create a project first');
-    view.unmount();
-    // The stores manager is told who adds the team, project or not.
-    show(NOTHING, 'STORES_MANAGER');
-    expect(step('team')).toHaveTextContent('Management adds the team.');
-    expect(step('team')).not.toHaveTextContent('Create a project first');
   });
 
   // Review M5: each step's rule on its own. Everything else done, only this fact flipped (and the reverse).

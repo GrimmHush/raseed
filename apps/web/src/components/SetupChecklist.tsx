@@ -26,14 +26,17 @@ interface Step {
   key: string;
   title: string;
   done: boolean;
+  /** The viewer's own to do: the step's detail is a link for this role. A step with no link is shown to MANAGEMENT only. */
+  actionable: boolean;
   detail: ReactNode;
 }
 
 /**
- * M18 Task 9 (audit-21 items 3 and 6; owner answers O2, Q2 and Q3; D-173): the dashboard's setup checklist. Both
- * company-wide roles see every step and whether it is done (Q2); a step is a link only where the viewer's role may
- * do the step (the `App.tsx` guards, and for projects and users the MANAGEMENT-only POST routes behind screens both
- * roles may open), and plain text naming who does it otherwise. The order is the one D-015
+ * M18 Task 9 (audit-21 items 3 and 6; owner answers O2, Q2 and Q3; D-173), narrowed in M21 (owner ruling 2026-12-18):
+ * the dashboard's setup checklist. MANAGEMENT sees every step and whether it is done. The stores manager sees only the
+ * steps it can act on (the ones whose detail is a link for it: the items and the first receipt), counted on their
+ * own. A step is a link only where the viewer's role may do the step (the `App.tsx` guards, and for projects and
+ * users the MANAGEMENT-only POST routes), and plain text naming who does it otherwise. The order is the one D-015
  * forces: a project before the team, as each person is added with a home project. The card hides once every step is
  * done, or once this user dismisses it (localStorage only; no server state).
  */
@@ -48,20 +51,22 @@ export function SetupChecklist({ setup, role, userId }: { setup: DashboardSetup;
   const goal = ACTIVATION.movements;
   const recorded = Math.min(setup.storekeeperMovements, goal);
 
-  const steps: Step[] = [
-    { key: 'company', title: t(k('company.title')), done: setup.companySaved, detail: management ? link('/settings/company', 'company.action') : text('company.other') },
+  const allSteps: Step[] = [
+    { key: 'company', title: t(k('company.title')), done: setup.companySaved, actionable: management, detail: management ? link('/settings/company', 'company.action') : text('company.other') },
     // Projects and users are created by MANAGEMENT alone (POST /projects, POST /users; review I1, Q2).
-    { key: 'project', title: t(k('project.title')), done: setup.projects >= 1, detail: management ? link('/settings/projects', 'project.action') : text('project.other') },
+    { key: 'project', title: t(k('project.title')), done: setup.projects >= 1, actionable: management, detail: management ? link('/settings/projects', 'project.action') : text('project.other') },
     {
       key: 'team',
       title: t(k('team.title')),
       done: setup.users > 1,
+      actionable: management,
       detail: !management ? text('team.other') : setup.projects >= 1 ? link('/settings/users', 'team.action') : text('team.needsProject'),
     },
     {
       key: 'items',
       title: t(k('items.title')),
       done: setup.items >= 1,
+      actionable: !management,
       detail: management ? (
         <>{text('items.other')} {link('/items', 'items.view')}</>
       ) : (
@@ -72,6 +77,7 @@ export function SetupChecklist({ setup, role, userId }: { setup: DashboardSetup;
       key: 'receipt',
       title: t(k('receipt.title')),
       done: setup.firstReceipt,
+      actionable: !management,
       // The entry screen opens on RECEIPT, so the plain address is the receipt form.
       detail: management ? text('receipt.other') : link('/movements/new', 'receipt.action'),
     },
@@ -79,9 +85,11 @@ export function SetupChecklist({ setup, role, userId }: { setup: DashboardSetup;
       key: 'storekeepers',
       title: t(k('storekeepers.title'), { count: goal, n: formatInt(goal, locale) }),
       done: setup.storekeeperMovements >= goal,
+      actionable: false,
       detail: <span>{t(k('storekeepers.count'), { count: recorded, n: formatInt(recorded, locale) })}</span>,
     },
   ];
+  const steps = management ? allSteps : allSteps.filter((s) => s.actionable);
   const done = steps.filter((s) => s.done).length;
   if (dismissed || done === steps.length) return null;
 
