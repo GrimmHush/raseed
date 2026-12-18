@@ -175,6 +175,28 @@ describe('Plan', () => {
     expect(await screen.findByText('Choose a project to see its plan')).toBeInTheDocument();
   });
 
+  it("a project the user chose is never replaced by the default when the list is read again", async () => {
+    const P2 = '22222222-2222-4222-8222-222222222222';
+    const mock = open(
+      'ACCOUNTANT',
+      {
+        '/projects': reply(200, { projects: [project, { ...project, id: P2, name: 'Karen' }] }),
+        [`/plans/vs-actual?projectId=${P2}`]: reply(200, { rows: [row({ planLineId: 'B', planned: '7' })] }),
+        [VS]: reply(200, { rows: [row()] }),
+      },
+      '/plan',
+      P1,
+    );
+    await screen.findAllByTestId('plan-row');
+    const u = userEvent.setup();
+    await u.selectOptions(screen.getByLabelText('Project'), P2);
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
+    // A language change re-creates the error translator, which re-runs the project read and its default.
+    await setLocale('ar');
+    await waitFor(() => expect(callsTo(mock, '/projects').length).toBeGreaterThan(1));
+    expect(document.querySelector('#plan-project')).toHaveValue(P2);
+  });
+
   it("a ?projectId= outside the caller's projects selects nothing", async () => {
     const P2 = '22222222-2222-4222-8222-222222222222';
     const mock = open(
