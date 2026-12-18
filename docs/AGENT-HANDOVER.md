@@ -207,6 +207,8 @@ controller's final gate comes next, then the PR.
 | `TENANT_MFA_KEY` (M14, D-110; `openssl rand -base64 32`, different from the platform key; set on `api` before the M14 release) | `out/railway/tenant-mfa-key.txt` |
 | Sentry DSNs / org auth token | `out/sentry/dsns.txt` / `out/sentry/sentry token.txt` |
 | Better Stack Logs source token (`raseed-api`) | `out/betterstack/raseed-api-source.txt` |
+| `JOBS_TOKEN` (M15, D-122; `openssl rand -hex 32`; the same value on `api` and `backup`; set 2026-12-18) | `out/railway/jobs-token.txt` |
+| Better Stack heartbeat URLs (`backup`, `synthetic`, and since 2026-12-18 `reconcile`, `db-size`) | `out/betterstack/heartbeats.txt` |
 | Better Stack API token / heartbeat URLs | `out/betterstack/betterstackapi.txt` / `out/betterstack/heartbeats.txt` |
 | R2 key id, secret, endpoint | `out/cloudflare/api.txt` (line 1 key id, 2 secret, 3 endpoint) |
 | age public / PRIVATE key | `out/backup/age-public-key.txt` / `out/backup/age-key.txt` (owner has an offline copy) |

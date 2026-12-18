@@ -13,6 +13,30 @@ live, strike its section in the next close-out.
 
 ## A. Before the release
 
+**Status 2026-12-18 (the M14 to M20 release; done by the agent on the owner's word "do those one by one"):**
+- **The tag:** `release-2026-12-13` created on `origin/release` (the M13 commit) and pushed. `release` has not moved.
+- **The rehearsal (item 3): PASS.** `daily/2026-12-18.dump.age` restored by `offsite-drill.sh` (43 s), then master's
+  `db:release` applied all 20 migrations in 9.4 s, the longest 84 ms, no lock wait (`release-rehearsal.md` log;
+  `restore.md` drill log). Every migration is far under 5 s: release in the usual quiet window.
+- **Read on production as `raseed_backup` (read-only):** `platform_audit_logs` has 5 rows, so the M16 index needs no
+  hand build (item 13). The M18 stale-cancel count cannot run as written on M13, which has no `cancelsAt` column; its
+  M13 form, `cancelledAt IS NOT NULL AND status <> 'CANCELLED'`, is **0**.
+- **Railway variables, all set with `--skip-deploys`** (production, M13, was not restarted; the release deploy picks
+  them up):
+  - `api`: `TENANT_MFA_KEY` (item 4; 32 bytes, differs from the platform key; copy in `out/railway/tenant-mfa-key.txt`),
+    `AUTH_DATABASE_URL` `connection_limit` 5 to 10 (item 5), `JOBS_TOKEN` (item 7; `out/railway/jobs-token.txt`),
+    `JOBS_SKIP_COMPANY_IDS` = the "Raseed Synthetic" company id (item 9), `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`
+    (item 11). `EMAIL_PROVIDER=resend` and `RESEND_API_KEY` were already set (item 10). `MIN_CLIENT_LEVEL` is not
+    pinned (item 6: nothing to do).
+  - `backup`: the same `JOBS_TOKEN`, `JOBS_URL=http://api.railway.internal:3000` (item 7), `RECONCILE_HEARTBEAT_URL`
+    (item 8) and `DB_SIZE_HEARTBEAT_URL` with `DB_SIZE_ALERT_MB=4000`, 80% of the 5000 MB volume (item 12). The two
+    Better Stack heartbeats `reconcile` and `db-size` (period 6 h, grace 1 h, email) were created through the API; they
+    stay "pending" until the release's first backup run pings them. `BACKUP_DATE` and `BACKUP_HOUR` stay unset.
+  - `web`: `VITE_STATUS_URL=https://raseed.betteruptime.com` (M19).
+- **Still before the push:** the repository is public (the M18 check prints `false`): releasing anyway is the owner's
+  call. Not done here: `RESEND_WEBHOOK_SECRET` and `VITE_SUPPORT_WHATSAPP` / `VITE_SUPPORT_EMAIL` (not needed for this
+  release; item 14 and M19).
+
 ### Gates
 1. The milestone PR's GitHub checks (`ci.yml`, `secrets.yml`) are green at its head. Keep the run link for the
    close-out (checklist 18 "CI run with all suites green; link attached").

@@ -139,4 +139,4 @@ rm out/backups/<YYYY-MM-DDTHH>.dump        # the plaintext dump (restore.md §B 
 
 | Date | Backup object | Release rehearsed (from → to) | Total `db:release` time | Longest migration (time, lock) | Outcome | Who |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 2026-12-18 | `daily/2026-12-18.dump.age` (written 06:34Z; 3 companies, 1983 movements, 769 audit rows) | M13 (`release-2026-12-13`) → master `e79a6f78` (M14 to M20): 20 migrations | 9.4 s wall (`db:release`, plan seed included); 0.48 s in migrations | `20261216120000_m17c_terms_refunds`, 84 ms (new tables; `CREATE INDEX` on `payments`, SHARE); every other migration 9 to 46 ms. No lock wait logged | PASS: "All migrations have been successfully applied", seed "3 plans and 3 price rows present", `prisma migrate status` up to date, companies 3 before and after. Read on the copy: `platform_audit_logs` 5 rows (no hand-built index needed), stale `cancelledAt` count 0. Decision: every migration far under 5 s, release in the usual quiet window | agent, owner's go |
