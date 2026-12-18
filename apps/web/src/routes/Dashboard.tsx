@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, dayInZone, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue, type RoleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, dashboardQuerySchema, dayInZone, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useKnownAlertCounts } from '../auth/alertStore';
 import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -43,8 +43,9 @@ export function Dashboard() {
   const companyWide = session !== null && (COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role);
   const latest = useRef(0);
   // M23 T9 (ruling 10): the movers' window is in the address, not stored. The default is the last 30 company days,
-  // worked out here for the fields; the request names a window only when the address carries both days (a day the
-  // reader cleared sends neither, and the server's own 30 days apply).
+  // worked out here for the fields; the request names a window only when the address carries a valid one (both days,
+  // the start not after the end). Anything else (a cleared day, a reversed or garbled pair from a link) asks for the
+  // server's own 30 days and says so by the fields, so the "now" figures never give way to a 422 (final review I3).
   const timeZone = useCompanyTimeZone();
   const [params, setParams] = useSearchParams();
   const [today] = useState(() => dayInZone(new Date(), timeZone));
@@ -53,6 +54,11 @@ export function Dashboard() {
   const to = params.has('to') ? params.get('to')! : preset.to;
   const askFrom = params.get('from') ?? '';
   const askTo = params.get('to') ?? '';
+  const asked = useMemo(
+    () => ({ ...(askFrom ? { from: askFrom } : {}), ...(askTo ? { to: askTo } : {}) }),
+    [askFrom, askTo],
+  );
+  const windowValid = useMemo(() => dashboardQuerySchema.safeParse(asked).success, [asked]);
   const setWindow = (range: { from: string; to: string }) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -68,13 +74,13 @@ export function Dashboard() {
   useEffect(() => {
     if (!companyWide) return;
     const mine = ++latest.current;
-    api.getDashboard(askFrom && askTo ? { from: askFrom, to: askTo } : {}).then(
+    api.getDashboard(windowValid ? asked : {}).then(
       (result) => { if (mine === latest.current) { setData(result); setLoadError(null); } },
       (failure) => { if (mine === latest.current) setLoadError(forError(failure)); },
     );
     const ticket = latest;
     return () => { ticket.current++; };
-  }, [api, companyWide, forError, askFrom, askTo]);
+  }, [api, companyWide, forError, asked, windowValid]);
 
   if (!session) return null;
 
@@ -154,6 +160,7 @@ export function Dashboard() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <DateRangeFields idPrefix="dashboard" from={from} to={to} onChange={setWindow} fromLabel={t('common:dashboard.from')} toLabel={t('common:dashboard.to')} />
               </div>
+              {!windowValid && <p role="status" className="mt-3 text-sm text-ink-muted">{t('common:dashboard.invalidRange')}</p>}
             </Card>
             <div className="grid gap-4 lg:grid-cols-2">
               {(['topMovers', 'bottomMovers'] as const).map((k) => (

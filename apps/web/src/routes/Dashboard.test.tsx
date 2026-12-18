@@ -229,6 +229,7 @@ describe('Dashboard', () => {
     // The caption holds each date in a <bdi>, so match the paragraph's whole text.
     const caption = (text: string) => screen.findAllByText((_, el) => el?.tagName === 'P' && el.textContent === text);
     const at = (search: string) => <MemoryRouter initialEntries={[`/${search}`]}><Dashboard /></MemoryRouter>;
+    const INVALID_RANGE = 'Choose a valid period: both dates are needed and the start must not be after the end. Until then the lists show the default period.';
 
     it('asks for the chosen window and labels the movers with the window the server answers', async () => {
       await setLocale('en');
@@ -255,6 +256,29 @@ describe('Dashboard', () => {
       expect(dashboardPaths()).toEqual(['/dashboard']);
       expect(screen.getByLabelText('From')).toHaveValue('');
       expect(screen.getByLabelText('To')).toHaveValue('2026-12-10');
+      expect(screen.getByRole('status')).toHaveTextContent(INVALID_RANGE);
+    });
+
+    // Final review I3: a window the server would refuse (422) is never sent, so the "now" figures still show.
+    it.each([
+      ['a reversed window', '?from=2026-12-10&to=2026-12-01'],
+      ['a garbled window', '?from=x&to=y'],
+    ])('%s asks for the default and still shows the stock figures, with a note by the fields', async (_, search) => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      render(at(search));
+      expect(await screen.findByText('1,234,567.50')).toBeInTheDocument();
+      expect(dashboardPaths()).toEqual(['/dashboard']);
+      expect(screen.getByRole('status')).toHaveTextContent(INVALID_RANGE);
+    });
+
+    it('a valid window shows no note', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      answerWith(windowed);
+      render(at('?from=2026-12-01&to=2026-12-10'));
+      await caption('Issued from 2026-12-01 to 2026-12-10');
+      expect(screen.queryByText(INVALID_RANGE)).not.toBeInTheDocument();
     });
 
     it('the movers report link carries the window', async () => {

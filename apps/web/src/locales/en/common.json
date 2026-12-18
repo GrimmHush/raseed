@@ -31,6 +31,7 @@
     "from": "From",
     "to": "To",
     "moversRange": "Issued from {{from}} to {{to}}",
+    "invalidRange": "Choose a valid period: both dates are needed and the start must not be after the end. Until then the lists show the default period.",
     "noMovers": "No items to show",
     "chartItem": "Item",
     "chartIssued": "Issued",
