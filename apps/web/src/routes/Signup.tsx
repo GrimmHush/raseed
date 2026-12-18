@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { ERROR_CODES, signupSchema } from '@raseed/shared';
@@ -9,6 +9,8 @@ import { useErrorText } from '../auth/formErrors';
 import { AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { ErrorSummary } from '../components/ui/ErrorSummary';
+import { blurIntoSubmit, blurUpdate, useChangedFields } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { useTypedForm } from '../pwa/dirtyForm';
@@ -25,12 +27,15 @@ interface ShownVersions {
  */
 export const TERMS_READ_WAIT_MS = 5_000;
 
+/** The fields whose blur is checked (their `name`, which is also their id). */
+const BLUR_FIELDS = ['companyName', 'name', 'email', 'password'];
+
 export function Signup() {
   const { t, i18n } = useTranslation(['auth', 'common']);
   const { signup, loading } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<string, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   // M16-g (O2), M17c (T1, C3): the latest published Terms version (`GET /legal/terms/current/meta`). Null while none is
   // published, or while it cannot be read: no checkbox is rendered and nothing is sent (the server then refuses a
@@ -45,6 +50,10 @@ export function Signup() {
   const submittingRef = useRef(false);
   // M21 Task 8: typed input holds a waiting update until the next navigation.
   const markTyped = useTypedForm();
+  // M22 Task 2: blur checks only a field edited since its last check; a failed submit shows the summary and focuses it.
+  const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<string>();
+  const [summaryShown, setSummaryShown] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
   useEffect(() => {
     let live = true;
     const giveUp = setTimeout(() => {
@@ -79,9 +88,15 @@ export function Signup() {
     }
   }
 
-  async function submit(formElement: HTMLFormElement) {
-    setFormError(null);
+  /** Field errors from a submit: shown, summarised, and the summary takes focus. */
+  function failWith(errors: Record<string, string>) {
+    setFieldErrors(errors);
+    setSummaryShown(true);
+    setSubmitCount((n) => n + 1);
+  }
 
+  /** The one parse both submit and blur run, so a blur says what submit would. */
+  function parseForm(formElement: HTMLFormElement) {
     const form = new FormData(formElement);
     // The same schema the API enforces, so obvious mistakes cost no round trip
     // and the rules cannot drift between client and server.
@@ -97,23 +112,43 @@ export function Signup() {
         ? { acceptTerms: form.get('acceptTerms') === 'on', termsVersion: legalVersions.terms, privacyVersion: legalVersions.privacy }
         : {}),
     });
+    return { parsed, form };
+  }
+
+  function onBlur(event: FocusEvent<HTMLFormElement>) {
+    if (blurIntoSubmit(event)) return;
+    const field = (event.target as HTMLElement & { name?: string }).name ?? '';
+    // Only a field edited since its last check: tabbing past an untouched one says nothing, and a server error
+    // (DISPOSABLE_EMAIL) stays until the user changes that field.
+    if (!BLUR_FIELDS.includes(field) || !takeChanged(field)) return;
+    const { parsed } = parseForm(event.currentTarget);
+    const fresh = parsed.success ? {} : forIssues(parsed.error.issues);
+    setFieldErrors((current) => blurUpdate(current, field, fresh));
+  }
+
+  async function submit(formElement: HTMLFormElement) {
+    setFormError(null);
+
+    clearChanged();
+    setSummaryShown(false);
+    const { parsed, form } = parseForm(formElement);
 
     // An unticked box is refused here as the API would (422 TERMS_NOT_ACCEPTED), beside any other field's problem.
     const termsError: Record<string, string> =
       legalVersions && form.get('acceptTerms') !== 'on' ? { acceptTerms: forCode(ERROR_CODES.TERMS_NOT_ACCEPTED) } : {};
     if (!parsed.success || 'acceptTerms' in termsError) {
-      setFieldErrors({ ...(parsed.success ? {} : forIssues(parsed.error.issues)), ...termsError });
+      failWith({ ...(parsed.success ? {} : forIssues(parsed.error.issues)), ...termsError });
       return;
     }
 
     setFieldErrors({});
     try {
       await signup(parsed.data);
-      void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
+      void navigate('/', { replace: true }); // the data router's navigate returns a promise; nothing waits on it
     } catch (error) {
       // D-095: a throwaway domain is about the email field alone, so its text sits under that field.
       if (error instanceof ApiError && error.code === ERROR_CODES.DISPOSABLE_EMAIL) {
-        setFieldErrors({ email: forError(error) });
+        failWith({ email: forError(error) });
         return;
       }
       // M16-g: a version published while the form was open, or one the first read missed (it failed, or the 60 s cache
@@ -123,13 +158,21 @@ export function Signup() {
         const fresh = await fetchCurrentTerms({ fresh: true }).catch(() => null);
         if (fresh) {
           setLegalVersions({ terms: fresh.version, privacy: fresh.version });
-          setFieldErrors({ acceptTerms: forError(error) });
+          failWith({ acceptTerms: forError(error) });
           return;
         }
       }
       setFormError(forError(error));
     }
   }
+
+  // In form order, one entry per shown error; the field ids are the inputs' names.
+  const summary = summaryShown
+    ? ['companyName', 'name', 'email', 'password', 'acceptTerms'].flatMap((id) => {
+        const message = fieldErrors[id];
+        return message ? [{ fieldId: id, message }] : [];
+      })
+    : [];
 
   return (
     <AuthScreen
@@ -143,17 +186,27 @@ export function Signup() {
         </>
       }
     >
-      <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
-        <Field id="companyName" label={t('auth:signup.companyName')} error={fieldErrors['companyName']}>
+      <form
+        onSubmit={(e) => void onSubmit(e)}
+        onInput={(e) => {
+          markTyped();
+          markChanged((e.target as HTMLInputElement).name);
+        }}
+        onBlur={onBlur}
+        noValidate
+        className="space-y-4"
+      >
+        <ErrorSummary id="signup-errors" errors={summary} focusKey={submitCount} />
+        <Field id="companyName" label={t('auth:signup.companyName')} required error={fieldErrors['companyName']}>
           <Input name="companyName" autoComplete="organization" required />
         </Field>
-        <Field id="name" label={t('auth:signup.name')} error={fieldErrors['name']}>
+        <Field id="name" label={t('auth:signup.name')} required error={fieldErrors['name']}>
           <Input name="name" autoComplete="name" required />
         </Field>
-        <Field id="email" label={t('auth:signup.email')} error={fieldErrors['email']}>
+        <Field id="email" label={t('auth:signup.email')} required error={fieldErrors['email']}>
           <Input name="email" type="email" inputMode="email" autoComplete="email" ltr />
         </Field>
-        <Field id="password" label={t('auth:signup.password')} hint={t('auth:signup.passwordHint')} error={fieldErrors['password']}>
+        <Field id="password" label={t('auth:signup.password')} required hint={t('auth:signup.passwordHint')} error={fieldErrors['password']}>
           <Input name="password" type="password" autoComplete="new-password" required />
         </Field>
 

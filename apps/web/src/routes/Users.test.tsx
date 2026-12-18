@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import enErrors from '../locales/en/errors.json';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { Users } from './Users';
 
 // Real UUIDs: the shared schema requires homeProjectId to be one.
@@ -95,6 +95,27 @@ describe('Users', () => {
       await userEvent.setup().selectOptions(screen.getByLabelText('Project'), P2);
       expect(await screen.findByText('0 of 5 seats used')).toBeInTheDocument();
       expect(callsTo(mock, `/users?projectId=${P2}`)).toHaveLength(1);
+    });
+
+    // M22 Task 7: company-wide users carry a home project (D-015), so the users are asked for at once.
+    it('asks for the users before the project list answers', async () => {
+      const projects = deferred<Reply>();
+      const mock = manage([ME, AMINA], { used: 2, total: 3 }, { '/projects': () => projects.promise });
+      renderScreen();
+      await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(1));
+      projects.resolve(PROJECTS);
+      expect(await screen.findByText('2 of 3 seats used')).toBeInTheDocument();
+      expect(callsTo(mock, LIST)).toHaveLength(1);
+    });
+
+    it('shows a failed users read when there is no project at all', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT', null),
+        '/projects': reply(200, { projects: [], usage: { used: 0, max: 3 } }),
+        '/users': reply(500, { code: 'INTERNAL' }),
+      });
+      renderScreen();
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
     });
 
     it('treats seats: null as "no project yet", not as an error', async () => {
@@ -392,13 +413,42 @@ describe('Users', () => {
       expect(within(screen.getByText('Otieno Odhiambo').closest('li')!).getByText('Inactive')).toBeInTheDocument();
     });
 
-    it('deactivates a user through the API', async () => {
+    it('asks before deactivating and says what happens', async () => {
+      let finish: () => void = () => undefined;
       const mock = manage([ME, AMINA], { used: 2, total: 3 }, {
-        '/users/u2/deactivate': reply(201, { user: { ...AMINA, active: false }, reauthRequired: false }),
+        '/users/u2/deactivate': () => new Promise((resolve) => { finish = () => resolve(reply(201, { user: { ...AMINA, active: false }, reauthRequired: false })); }),
       });
       renderScreen();
-      await userEvent.setup().click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
-      await waitFor(() => expect(writes(mock, '/users/u2/deactivate')).toHaveLength(1));
+      const u = userEvent.setup();
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Deactivate Amina Wanjiru?' });
+      expect(dialog).toHaveTextContent('They are signed out and cannot sign in until you reactivate them. Their records stay.');
+      // Nothing is sent until the manager confirms; Cancel sends nothing either.
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(0);
+      await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(0);
+
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
+      const again = await screen.findByRole('dialog');
+      await u.click(within(again).getByRole('button', { name: 'Deactivate' }));
+      // Busy while the call runs: confirm shows it and Cancel cannot interrupt.
+      await waitFor(() => expect(within(again).getByRole('button', { name: 'Deactivate' })).toHaveAttribute('aria-busy', 'true'));
+      expect(within(again).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(1);
+      finish();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(1);
+    });
+
+    it('a refused deactivation closes the question and shows the error', async () => {
+      manage([ME, AMINA], { used: 2, total: 3 }, { '/users/u2/deactivate': reply(403, { code: 'FORBIDDEN' }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
+      await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 

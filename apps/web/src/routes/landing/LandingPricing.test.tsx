@@ -55,6 +55,35 @@ describe('LandingPricing', () => {
     expect(screen.queryByText('$75')).not.toBeInTheDocument();
   });
 
+  it('arrow keys switch monthly and annual', async () => {
+    stubPlans(SEED);
+    renderPricing();
+    await screen.findByText('$75');
+    const user = userEvent.setup();
+    expect(screen.getByRole('radiogroup', { name: 'Billing period' })).toBeInTheDocument();
+    screen.getByRole('radio', { name: 'Monthly' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'Annual' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Annual' })).toHaveFocus();
+    expect(screen.getByText('$750')).toBeInTheDocument();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toBeChecked();
+    expect(screen.getByText('$75')).toBeInTheDocument();
+  });
+
+  it('Home and End jump to the ends', async () => {
+    stubPlans(SEED);
+    renderPricing();
+    await screen.findByText('$75');
+    const user = userEvent.setup();
+    screen.getByRole('radio', { name: 'Monthly' }).focus();
+    await user.keyboard('{End}');
+    expect(screen.getByRole('radio', { name: 'Annual' })).toBeChecked();
+    await user.keyboard('{Home}');
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toHaveFocus();
+  });
+
   it('claims two months free only when it is true', async () => {
     stubPlans(SEED);
     const first = renderPricing();

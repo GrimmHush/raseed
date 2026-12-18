@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { TermsVersionMeta } from '@raseed/shared';
@@ -141,7 +141,7 @@ describe('Signup', () => {
     // Same zod schema as the API, so an obviously bad password costs no round trip.
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true'));
     expect(callsTo(api, '/auth/signup')).toHaveLength(0);
-    expect(screen.getByText('Please check the highlighted fields.')).toBeInTheDocument();
+    expect(screen.getAllByText('Please check the highlighted fields.').length).toBeGreaterThan(0);
     // The rule must not vanish at the moment the user has broken it.
     expect(screen.getByText('At least 12 characters')).toBeInTheDocument();
     expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
@@ -159,7 +159,7 @@ describe('Signup', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Enter an email address.')).toBeInTheDocument();
+    expect((await screen.findAllByText('Enter an email address.')).length).toBeGreaterThan(0);
     expect(callsTo(api, '/auth/signup')).toHaveLength(0);
   });
 
@@ -167,6 +167,109 @@ describe('Signup', () => {
     stubApi();
     renderSignup();
     expect(await screen.findByLabelText('البريد الإلكتروني')).toHaveAttribute('dir', 'ltr');
+  });
+
+  describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
+    it('marks the required fields', async () => {
+      stubApi();
+      await setLocale('en');
+      renderSignup();
+      for (const name of ['Company name', 'Your name', 'Email', 'Password']) {
+        expect(screen.getByLabelText(name)).toHaveAttribute('aria-required', 'true');
+      }
+      expect(screen.getAllByText('(required)')).toHaveLength(4);
+    });
+
+    it('validates the email on blur with the submit\'s message', async () => {
+      stubApi();
+      await setLocale('en');
+      renderSignup();
+      const u = userEvent.setup();
+      const email = screen.getByLabelText('Email');
+      await u.type(email, 'not-an-email');
+      expect(email).not.toHaveAttribute('aria-invalid');
+      await u.tab();
+      expect(email).toHaveAttribute('aria-invalid', 'true');
+      const blurText = screen.getByText(/./, { selector: '#email-error' }).textContent;
+      expect(blurText).toBeTruthy();
+      // The same text the submit gives (control).
+      await u.click(screen.getByRole('button', { name: 'Create account' }));
+      expect(document.getElementById('email-error')!.textContent).toBe(blurText);
+    });
+
+    it('a blur toward the submit button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+      stubApi();
+      await setLocale('en');
+      renderSignup();
+      const u = userEvent.setup();
+      const email = screen.getByLabelText('Email');
+      await u.type(email, 'not-an-email');
+      await u.tab();
+      expect(email).toHaveAttribute('aria-invalid', 'true');
+      await u.clear(email);
+      await u.type(email, 'amina@example.com');
+      fireEvent.focusOut(email, { relatedTarget: screen.getByRole('button', { name: 'Create account' }) });
+      expect(email).toHaveAttribute('aria-invalid', 'true');
+      // Control: the same blur anywhere else clears it.
+      fireEvent.focusOut(email, { relatedTarget: null });
+      await waitFor(() => expect(email).not.toHaveAttribute('aria-invalid'));
+    });
+
+    it('tabbing past an untouched field shows no error', async () => {
+      stubApi();
+      await setLocale('en');
+      renderSignup();
+      const u = userEvent.setup();
+      await u.click(screen.getByLabelText('Company name'));
+      await u.tab();
+      await u.tab();
+      await u.tab();
+      await u.tab();
+      expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+    });
+
+    it('keeps a DISPOSABLE_EMAIL error until the email changes', async () => {
+      stubApi({ '/auth/signup': reply(400, { code: 'DISPOSABLE_EMAIL' }) });
+      await setLocale('en');
+      renderSignup();
+      await fillValid('correct horse battery', 'x@mailinator.com');
+      await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+      const text = "Temporary email addresses can't be used. Enter an email you will keep.";
+      await waitFor(() => expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(text));
+
+      const u = userEvent.setup();
+      await u.click(screen.getByLabelText('Email'));
+      await u.tab();
+      expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(text);
+
+      await u.type(screen.getByLabelText('Email'), 'x');
+      await u.tab();
+      expect(screen.getByLabelText('Email')).not.toHaveAccessibleDescription(text);
+      expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('a failed submit shows the summary and focuses it', async () => {
+      const api = stubApi();
+      await setLocale('en');
+      renderSignup();
+      const u = userEvent.setup();
+      await u.type(screen.getByLabelText('Company name'), 'Nairobi Contractors');
+      await u.click(screen.getByRole('button', { name: 'Create account' }));
+      const heading = await screen.findByRole('heading', { name: 'Fix 3 problems before saving' });
+      await waitFor(() => expect(heading.parentElement).toHaveFocus());
+      expect(callsTo(api, '/auth/signup')).toHaveLength(0);
+      await u.click(within(heading.parentElement!).getByRole('link', { name: 'Enter an email address.' }));
+      expect(screen.getByLabelText('Email')).toHaveFocus();
+    });
+
+    it('renders the summary in Arabic', async () => {
+      stubApi();
+      await setLocale('ar');
+      renderSignup();
+      await userEvent.click(screen.getByRole('button', { name: 'إنشاء الحساب' }));
+      const heading = await screen.findByRole('heading', { name: 'أصلح 4 مشكلات قبل الحفظ' });
+      await waitFor(() => expect(heading.parentElement).toHaveFocus());
+    });
   });
 
   describe('Terms acceptance (O2, Ruling M16-g; M17c T1, C3)', () => {
@@ -221,7 +324,7 @@ describe('Signup', () => {
       expect(box).toBeRequired();
 
       await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
-      expect(await screen.findByText(/Tick the box to accept the Terms of Service/)).toBeInTheDocument();
+      expect((await screen.findAllByText(/Tick the box to accept the Terms of Service/)).length).toBeGreaterThan(0);
       expect(box).toHaveAttribute('aria-invalid', 'true');
       expect(callsTo(api, '/auth/signup')).toHaveLength(0);
 

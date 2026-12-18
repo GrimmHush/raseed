@@ -83,6 +83,21 @@ describe('CustomFieldsSettings', () => {
     expect(bodyOf(post)).toEqual({ entity: 'ITEM', key: 'colour', labelEn: 'Colour', type: 'SELECT', required: true, options: ['Red', 'Blue'] });
   });
 
+  it('links the options error to the options field', async () => {
+    const mock = open('MANAGEMENT', {});
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
+    const dialog = await screen.findByRole('dialog');
+    await u.type(within(dialog).getByLabelText('Key'), 'colour');
+    await u.type(within(dialog).getByLabelText('Label (English)'), 'Colour');
+    await u.selectOptions(within(dialog).getByLabelText('Type'), 'SELECT');
+    await u.click(within(dialog).getByRole('button', { name: 'Save field' }));
+    const options = within(dialog).getByLabelText('Options');
+    await waitFor(() => expect(options).toHaveAttribute('aria-invalid', 'true'));
+    expect(options).toHaveAccessibleDescription(/Enter at least one option; options must be different\./);
+    expect(callsTo(mock, '/custom-fields').filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+  });
+
   it('shows a taken key against the key field', async () => {
     open('MANAGEMENT', {
       '/custom-fields': () => reply(409, { code: 'CUSTOM_FIELD_KEY_TAKEN' }),

@@ -1,0 +1,89 @@
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { UNSAFE_DataRouterContext, useBlocker, type Path } from 'react-router-dom';
+import { useAuth } from '../auth/AuthProvider';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { isUnloadWarningSuppressed, useDirtyForm } from './dirtyForm';
+
+export { suppressUnloadWarning } from './dirtyForm';
+
+/**
+ * M22 Task 5 (checklist 01, "unsaved changes warning"): a form with unsaved input asks before the user leaves it, in
+ * the app (a link, the back button: React Router's blocker, in the page's own dialog) and on a tab close or reload
+ * (`beforeunload`, the browser's own prompt). Opt-in per form, signed in only:
+ *
+ *   const { allowLeave, guard } = useUnsavedChanges(dirty);
+ *   ... allowLeave(); void navigate('/next');   // the form's own navigation after a save is never blocked
+ *   return <>...{guard}</>;                       // rendered once, outside the <form>
+ *
+ * It also marks the form dirty for the update banner (useDirtyForm), so a Reload there still asks first.
+ */
+export function useUnsavedChanges(dirty: boolean): { allowLeave(): void; guard: ReactNode } {
+  useDirtyForm(dirty);
+  const { session } = useAuth();
+  const [allowed, setAllowed] = useState(false);
+  // Read at call time by the blocker and the unload listener: `allowLeave(); navigate()` run in one tick, before
+  // React commits the `allowed` state, and the router asks its blocker synchronously inside navigate().
+  const allowedRef = useRef(false);
+  const active = dirty && !allowed && session !== null;
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (allowedRef.current || isUnloadWarningSuppressed()) return;
+      event.preventDefault();
+      // Older browsers show the prompt only when returnValue is set.
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [active]);
+
+  const allowLeave = useCallback(() => {
+    allowedRef.current = true;
+    setAllowed(true);
+  }, []);
+
+  return { allowLeave, guard: <UnsavedChangesGuard when={active} leaveAllowed={allowedRef} /> };
+}
+
+/**
+ * Asks before an in-app navigation to another path while `when` holds. Renders nothing outside a data router, so a
+ * form under a test's MemoryRouter behaves as before. `leaveAllowed`, when given, is read at the moment of the
+ * navigation (see useUnsavedChanges).
+ */
+export function UnsavedChangesGuard({ when, leaveAllowed }: { when: boolean; leaveAllowed?: { readonly current: boolean } }) {
+  const dataRouter = useContext(UNSAFE_DataRouterContext);
+  return dataRouter ? <BlockerPrompt when={when} leaveAllowed={leaveAllowed} /> : null;
+}
+
+function BlockerPrompt({ when, leaveAllowed }: { when: boolean; leaveAllowed?: { readonly current: boolean } }) {
+  const { t } = useTranslation('common');
+  const whenRef = useRef(when);
+  // A layout effect, so the ref is current before any passive effect of the same commit navigates (RequireAuth's
+  // <Navigate to="/login"> when the session ends).
+  useLayoutEffect(() => {
+    whenRef.current = when;
+  }, [when]);
+  // A stable function that reads the refs when the router asks: the registered blocker is the last committed one.
+  // A new query is leaving too: /movements/new?retry=<id> and /movements/new are different forms (the entry form is
+  // keyed by the retried issue and remounts). Only a change of the hash alone stays.
+  const shouldBlock = useCallback(
+    ({ currentLocation, nextLocation }: { currentLocation: Path; nextLocation: Path }) =>
+      whenRef.current && !leaveAllowed?.current
+      && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
+    [leaveAllowed],
+  );
+  const blocker = useBlocker(shouldBlock);
+  if (blocker.state !== 'blocked') return null;
+  return (
+    <ConfirmDialog
+      title={t('unsaved.title')}
+      body={t('unsaved.body')}
+      confirm={t('unsaved.leave')}
+      confirmVariant="danger"
+      onCancel={() => blocker.reset()}
+      onConfirm={() => blocker.proceed()}
+    />
+  );
+}

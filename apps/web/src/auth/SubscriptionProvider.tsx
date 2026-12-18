@@ -36,6 +36,9 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const [trialVerification, setTrialVerification] = useState<TrialVerification>(null);
   const [mfaEnrolled, setMfaEnrolled] = useState<boolean | null>(null);
   const [offlineWritable, setOfflineWritable] = useState(true);
+  // M22 T15: the user whose /me read has settled (answered or failed) at least once. Derived below, so the first render
+  // with a new user is already unsettled.
+  const [settledFor, setSettledFor] = useState<string | null>(null);
   // authedFetch changes with every token refresh; the reads below must not restart on it.
   const fetchRef = useRef(authedFetch);
   fetchRef.current = authedFetch;
@@ -53,6 +56,9 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       setMfaEnrolled(typeof me?.mfaEnrolled === 'boolean' ? me.mfaEnrolled : null);
     } catch {
       // A failed read keeps what is known: a blip must not unlock or lock the screens.
+    } finally {
+      // Answered or failed, the latest read has settled (a superseded one leaves it to the newer read).
+      if (mine === live.current) setSettledFor(userId);
     }
   }, [userId, offline]);
 
@@ -99,6 +105,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   }, [offline, userId]);
 
   const writable = offline ? offlineWritable : subscription?.writable !== false;
+  const meSettled = !userId || offline || settledFor === userId;
 
   // M6-j: the print stylesheet hides the screen's content while the company may not write (index.css).
   useEffect(() => {
@@ -106,8 +113,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     return () => document.documentElement.removeAttribute('data-readonly');
   }, [writable]);
   const value = useMemo<SubscriptionValue>(
-    () => ({ subscription, timeZone, trialVerification, mfaEnrolled, writable, refetch }),
-    [subscription, timeZone, trialVerification, mfaEnrolled, writable, refetch],
+    () => ({ subscription, timeZone, trialVerification, mfaEnrolled, writable, meSettled, refetch }),
+    [subscription, timeZone, trialVerification, mfaEnrolled, writable, meSettled, refetch],
   );
   return <SubscriptionContext.Provider value={value}>{children}</SubscriptionContext.Provider>;
 }

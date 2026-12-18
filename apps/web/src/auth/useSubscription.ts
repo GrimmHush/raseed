@@ -15,6 +15,11 @@ export interface SubscriptionValue {
   mfaEnrolled?: boolean | null;
   /** False only in READ_ONLY and CANCELLED. True while unknown: the server decides (D-049). */
   writable: boolean;
+  /**
+   * M22 T15: the first GET /me for the current user has settled (answered or failed). True offline, with no user,
+   * and without a provider (a screen under test), so nothing waits on it there. Absent counts as settled.
+   */
+  meSettled?: boolean;
   /** Reads /me again (the provider does it on mount and on any SUBSCRIPTION_READ_ONLY answer). */
   refetch: () => Promise<void>;
 }
@@ -26,6 +31,7 @@ export const SubscriptionContext = createContext<SubscriptionValue>({
   trialVerification: null,
   mfaEnrolled: null,
   writable: true,
+  meSettled: true,
   refetch: async () => undefined,
 });
 

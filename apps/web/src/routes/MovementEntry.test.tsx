@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { AnnounceContext } from '../components/ui/LiveAnnouncer';
@@ -44,7 +44,7 @@ const sessionAs = (role: string) =>
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null, announce: (message: string) => void = () => undefined) {
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null, announce: (message: string) => void = () => undefined, dataRouter = false) {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
     '/projects': projects(project(P1, 'Westlands')),
@@ -54,6 +54,20 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { 
     [BALANCE]: stock('5'),
     ...handlers,
   });
+  if (dataRouter) {
+    // M22 Task 5: the leave guard needs a data router.
+    const router = createMemoryRouter(
+      [
+        { path: at?.path ?? '/movements/new', element: <MovementEntry mode={at?.mode} /> },
+        { path: '/transfers/new', element: <p>transfer screen</p> },
+        { path: '/transfers', element: <p>transfers list</p> },
+        { path: '/items/:id/card', element: <p>item card</p> },
+      ],
+      { initialEntries: [at ? { ...(typeof at.to === 'string' ? { pathname: at.to } : at.to), state: at.state } : '/movements/new'] },
+    );
+    render(<AnnounceContext.Provider value={announce}><AuthProvider><RouterProvider router={router} /></AuthProvider></AnnounceContext.Provider>);
+    return mock;
+  }
   render(
     <AnnounceContext.Provider value={announce}>
       <AuthProvider>
@@ -622,7 +636,7 @@ describe('MovementEntry', () => {
     setQty('4');
     await submit(u);
     expect(await screen.findByText('This field is required.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Gate *')).toHaveAccessibleDescription('This field is required.');
+    expect(screen.getByLabelText('Gate')).toHaveAccessibleDescription('This field is required.');
   });
   it('an over-plan issue offers Request approval, which posts kind ISSUE with the same body', async () => {
     const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];
@@ -1382,5 +1396,175 @@ describe('MovementEntry', () => {
         expect(screen.queryByText("That value is not in this project's list.")).not.toBeInTheDocument();
       });
     });
+  });
+  describe('required marks and blur validation (M22 Task 3)', () => {
+    it('marks the project, item, quantity and date as required', async () => {
+      open('STORES_MANAGER', { '/projects': projects(project(P1, 'Westlands'), project(P2, 'Karen')) });
+      await screen.findByRole('radiogroup', { name: 'Movement type' });
+      expect(screen.getByRole('combobox', { name: 'Find an item' })).toHaveAttribute('aria-required', 'true');
+      for (const name of [/^Quantity/, 'Project', 'Date']) {
+        expect(screen.getByLabelText(name)).toHaveAttribute('aria-required', 'true');
+      }
+      expect(screen.getByLabelText(/^Unit price/)).not.toHaveAttribute('aria-required');
+      expect(screen.getAllByText('(required)')).toHaveLength(4);
+    });
+
+    it('marks the reason of a return and of an adjustment as required', async () => {
+      const u = userEvent.setup();
+      open('STORES_MANAGER');
+      await u.click(await screen.findByRole('radio', { name: 'Return to supplier' }));
+      expect(screen.getByLabelText('Reason')).toHaveAttribute('aria-required', 'true');
+      expect(screen.getByLabelText('Note')).not.toHaveAttribute('aria-required');
+      await u.click(screen.getByRole('radio', { name: 'Adjustment' }));
+      expect(screen.getByLabelText('Reason')).toHaveAttribute('aria-required', 'true');
+    });
+
+    it('links the return reason error to its select', async () => {
+      const u = userEvent.setup();
+      open('STOREKEEPER');
+      await u.click(await screen.findByRole('radio', { name: 'Return to supplier' }));
+      await pickCement(u);
+      setQty('3');
+      await submit(u);
+      const reason = screen.getByLabelText('Reason');
+      await waitFor(() => expect(reason).toHaveAttribute('aria-invalid', 'true'));
+      expect(reason.getAttribute('aria-describedby')).toContain('movement-return-reason-error');
+      expect(reason).toHaveAccessibleDescription('Choose a reason.');
+    });
+
+    it("validates the quantity on blur with the submit's message, and not before it is edited", async () => {
+      const u = userEvent.setup();
+      open('STOREKEEPER');
+      await pickCement(u);
+      const qty = screen.getByLabelText(/^Quantity/);
+      // Tabbing through the untouched, empty field says nothing.
+      await u.click(qty);
+      await u.tab();
+      expect(qty).not.toHaveAttribute('aria-invalid');
+      await u.click(qty);
+      fireEvent.change(qty, { target: { value: '0' } });
+      expect(qty).not.toHaveAttribute('aria-invalid');
+      await u.tab();
+      await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
+      expect(qty).toHaveAccessibleDescription(/Enter a quantity greater than zero\./);
+      // The error does not pull the focus back to the field that was just left.
+      expect(qty).not.toHaveFocus();
+      // Fixing it and leaving clears it.
+      await u.click(qty);
+      fireEvent.change(qty, { target: { value: '4' } });
+      await u.tab();
+      await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
+    });
+
+    it('a blur toward the submit button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+      const u = userEvent.setup();
+      open('STOREKEEPER');
+      await pickCement(u);
+      const qty = screen.getByLabelText(/^Quantity/);
+      await u.click(qty);
+      fireEvent.change(qty, { target: { value: '0' } });
+      await u.tab();
+      await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
+      fireEvent.change(qty, { target: { value: '4' } });
+      fireEvent.focusOut(qty, { relatedTarget: screen.getByRole('button', { name: 'Record movement' }) });
+      expect(qty).toHaveAttribute('aria-invalid', 'true');
+      // Control: the same blur anywhere else clears it (the edit was not consumed by the guarded blur).
+      fireEvent.focusOut(qty, { relatedTarget: null });
+      await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
+    });
+  });
+});
+
+describe('MovementEntry unsaved changes (M22 Task 5)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('asks before leaving with unsaved input', async () => {
+    open('STOREKEEPER', {}, null, undefined, true);
+    const u = userEvent.setup();
+    await screen.findByLabelText(/^Quantity/);
+    setQty('4');
+    await u.click(screen.getByRole('link', { name: 'Transfer to another project' }));
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    expect(screen.queryByText('transfer screen')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByText('transfer screen')).toBeInTheDocument();
+  });
+
+  it('saves and moves on without asking', async () => {
+    open('STOREKEEPER', { '/movements/issue': created('ISSUE') }, null, undefined, true);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+    await pickCement(u);
+    setQty('4');
+    await submit(u);
+    await screen.findByRole('heading', { name: 'Movement recorded.' });
+    await u.click(screen.getByRole('link', { name: 'Open item card' }));
+    expect(await screen.findByText('item card')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('a correction opened prefilled and left untouched leaves without asking (brief defect: the quantity starts filled)', async () => {
+    const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
+    const at = { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' as const };
+    open('STOREKEEPER', { ['/catalog/items/' + I1]: reply(200, cement) }, at, undefined, true);
+    const u = userEvent.setup();
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('a correction with only the price changed asks (fix round 1: every field counts in a prefilled form)', async () => {
+    const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
+    const at = { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' as const };
+    open('STORES_MANAGER', { ['/catalog/items/' + I1]: reply(200, cement) }, at, undefined, true);
+    const u = userEvent.setup();
+    const price = await screen.findByLabelText('Unit price (KES)');
+    expect(price).toHaveValue('12');
+    fireEvent.change(price, { target: { value: '15' } });
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+  });
+
+  it('a new entry with only the type chosen leaves without asking: a choice, not typed input', async () => {
+    open('STOREKEEPER', {}, null, undefined, true);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('after a save and Record another, the form as the save left it leaves without asking', async () => {
+    open('STOREKEEPER', { '/movements/issue': created('ISSUE') }, null, undefined, true);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+    await pickCement(u);
+    setQty('4');
+    // Carried over to the next entry: without a new baseline at the save it would read as unsaved input.
+    fireEvent.change(screen.getByLabelText('Supervisor'), { target: { value: 'Omar' } });
+    await submit(u);
+    await recordAnother(u);
+    await screen.findByLabelText(/^Quantity/);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('a correction with a changed quantity asks', async () => {
+    const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
+    const at = { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' as const };
+    open('STOREKEEPER', { ['/catalog/items/' + I1]: reply(200, cement) }, at, undefined, true);
+    const u = userEvent.setup();
+    await screen.findByLabelText(/^Quantity/);
+    setQty('6');
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
   });
 });

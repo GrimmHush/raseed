@@ -93,11 +93,11 @@ function VerifyStep({ mfaToken, onRestart }: { mfaToken: string; onRestart: Plat
       {form.formError && <Alert>{form.formError}</Alert>}
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {useRecovery ? (
-          <Field key="recovery" id="recoveryCode" label={t('mfa.verify.recoveryCode')} error={form.fieldError}>
+          <Field key="recovery" id="recoveryCode" label={t('mfa.verify.recoveryCode')} error={form.fieldError} required>
             <RecoveryCodeInput value={form.value} onChange={form.setValue} />
           </Field>
         ) : (
-          <Field key="code" id="code" label={t('mfa.verify.code')} error={form.fieldError}>
+          <Field key="code" id="code" label={t('mfa.verify.code')} error={form.fieldError} required>
             <CodeInput value={form.value} onChange={form.setValue} />
           </Field>
         )}
@@ -164,7 +164,7 @@ function EnrollStep({ mfaToken, otpauthUri, secret, onRestart }: EnrollStepProps
       </div>
       {form.formError && <Alert>{form.formError}</Alert>}
       <form onSubmit={onSubmit} noValidate className="space-y-4">
-        <Field id="code" label={t('mfa.enroll.code')} hint={t('mfa.enroll.codeHint')} error={form.fieldError}>
+        <Field id="code" label={t('mfa.enroll.code')} hint={t('mfa.enroll.codeHint')} error={form.fieldError} required>
           <CodeInput value={form.value} onChange={form.setValue} />
         </Field>
         <Button type="submit" loading={form.busy} className="w-full">{t('mfa.enroll.submit')}</Button>

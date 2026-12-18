@@ -16,6 +16,11 @@
   "back": "Back to assets",
   "inactive": "Inactive",
   "deactivate": "Deactivate",
+  "deactivateConfirm": {
+    "title": "Deactivate {{name}}?",
+    "body": "It cannot be assigned until you reactivate it. It can still be returned, and its history stays.",
+    "confirm": "Deactivate"
+  },
   "reactivate": "Reactivate",
   "issueNotes": "Issue notes",
   "returnNotes": "Return notes",

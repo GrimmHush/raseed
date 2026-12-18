@@ -28,7 +28,8 @@ interface Props {
   busy: boolean;
   /** Each resolves true when the change was made, false when it was refused. */
   onUpdate: (user: User, changes: UserChanges) => Promise<boolean>;
-  onDeactivate: (user: User) => Promise<boolean>;
+  /** Asks to deactivate this user (the page confirms first, saying what happens). */
+  onAskDeactivate: (user: User) => void;
   onReactivate: (user: User) => Promise<boolean>;
   /** M8 Task 10 (R8): asks for a temporary password for this user (the page confirms first). */
   onResetPassword: (user: User) => void;
@@ -42,7 +43,7 @@ interface Props {
 }
 
 /** One user: name, role, contact, and for MANAGEMENT the edit / deactivate / reactivate controls. */
-export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate, onResetPassword, onResetMfa, showLastSignIn = false }: Props) {
+export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onAskDeactivate, onReactivate, onResetPassword, onResetMfa, showLastSignIn = false }: Props) {
   const { t } = useTranslation(['settings', 'common']);
   const { forIssues } = useErrorText();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -123,7 +124,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
                 className="min-h-11"
                 disabled={busy}
                 aria-label={t('settings:users.deactivateFor', { name: user.name })}
-                onClick={() => void act(onDeactivate)}
+                onClick={() => onAskDeactivate(user)}
               >
                 {t('settings:users.deactivate')}
               </Button>
@@ -132,7 +133,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
                 variant="ghost"
                 writes
                 className="min-h-11"
-                disabled={busy}
+                loading={busy}
                 aria-label={t('settings:users.reactivateFor', { name: user.name })}
                 onClick={() => void act(onReactivate)}
               >

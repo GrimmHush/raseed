@@ -77,7 +77,7 @@ describe('browser floor and manifest (M13, ruling M13-d)', () => {
     expect(pwaOptions.workbox!.cleanupOutdatedCaches).toBe(true);
   });
 
-  // English only: a static manifest has one language (known limit).
+  // The English manifest; the Arabic one is public/manifest-ar.webmanifest (M22 Task 14).
   it('manifest shortcuts open movement entry and incoming transfers', () => {
     const shortcuts = (pwaOptions.manifest as { shortcuts?: Array<{ url: string; icons: Array<{ src: string }> }> }).shortcuts!;
     expect(shortcuts.map((s) => s.url)).toEqual(['/movements/new', '/transfers?tab=incoming']);
@@ -108,6 +108,32 @@ describe('browser floor and manifest (M13, ruling M13-d)', () => {
       const property = utility.startsWith('min-') ? 'min-height' : utility.startsWith('max-') ? 'max-height' : 'height';
       expect(fallback, utility).toContain(`${selector} {\n    ${property}: ${value}vh;\n  }`);
     }
+  });
+});
+
+type Manifest = Record<string, unknown> & { shortcuts: Array<Record<string, unknown>> };
+const LANGUAGE_FIELDS = ['name', 'short_name', 'description', 'lang', 'dir'];
+function withoutLanguage(m: Manifest): unknown {
+  const rest = Object.fromEntries(Object.entries(m).filter(([k]) => !LANGUAGE_FIELDS.includes(k)));
+  return { ...rest, shortcuts: m.shortcuts.map(({ name: _name, ...s }) => s) };
+}
+
+describe('the Arabic manifest (M22 Task 14)', () => {
+  const arabic = JSON.parse(readFileSync(join(__dirname, '../../public/manifest-ar.webmanifest'), 'utf8')) as Manifest;
+
+  it('the Arabic manifest matches the English one except language fields', () => {
+    expect(withoutLanguage(arabic)).toEqual(withoutLanguage(pwaOptions.manifest as Manifest));
+    expect(arabic.short_name).toBe('رصيد');
+    expect(arabic.name).toBe('رصيد');
+    expect(arabic.lang).toBe('ar');
+    expect(arabic.dir).toBe('rtl');
+    expect(arabic.id).toBe('/');
+    expect(arabic.shortcuts.map((s) => s.name)).toEqual(['تسجيل حركة', 'التحويلات الواردة']);
+  });
+
+  it('precaches the Arabic manifest', () => {
+    expect(pwaOptions.workbox!.globPatterns![0]).toContain('webmanifest');
+    expect(statSync(join(__dirname, '../../public/manifest-ar.webmanifest')).isFile()).toBe(true);
   });
 });
 

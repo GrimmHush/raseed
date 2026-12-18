@@ -6,6 +6,7 @@ import { useApi, type AssetDetail as AssetDetailData, type Project } from '../ap
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AssetFormDialog, AssignDialog, InactiveBadge, ReturnDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
@@ -41,6 +42,8 @@ export function AssetDetail() {
 
   const [editing, setEditing] = useState(false);
   const [toggling, setToggling] = useState(false);
+  // M22 Task 6 (D-190): Deactivate asks first, saying what happens; Reactivate needs no question.
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
   const [toggleError, setToggleError] = useState<string | null>(null);
   // Only the latest read may set state: navigating from one asset to another must not let the first,
   // slower response replace the second (Assign and Return act on the asset on screen).
@@ -68,6 +71,7 @@ export function AssetDetail() {
     setReturning(null);
     setEditing(false);
     setToggling(false);
+    setConfirmingDeactivate(false);
     setToggleError(null);
   }, [id]);
   useEffect(() => { if (signedIn) void load(); }, [load, signedIn]);
@@ -92,6 +96,7 @@ export function AssetDetail() {
       setToggleError(forError(failure));
     } finally {
       setToggling(false);
+      setConfirmingDeactivate(false);
     }
   };
 
@@ -123,7 +128,7 @@ export function AssetDetail() {
               actions={canWrite && (
                 <>
                   <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
-                  <Button variant="ghost" writes className="min-h-11" loading={toggling} onClick={() => void setActive(!asset.active)}>
+                  <Button variant="ghost" writes className="min-h-11" loading={toggling} onClick={() => (asset.active ? setConfirmingDeactivate(true) : void setActive(true))}>
                     {t(asset.active ? 'assets:deactivate' : 'assets:reactivate')}
                   </Button>
                   {/* A deactivated asset refuses new assignments (ASSET_INACTIVE); it can still be returned and read. */}
@@ -218,6 +223,17 @@ export function AssetDetail() {
                 </TableWrap>
               )}
             </Card>
+            {confirmingDeactivate && (
+              <ConfirmDialog
+                title={t('assets:deactivateConfirm.title', { name: asset.name, interpolation: { escapeValue: false } })}
+                body={t('assets:deactivateConfirm.body')}
+                confirm={t('assets:deactivateConfirm.confirm')}
+                confirmVariant="danger"
+                busy={toggling}
+                onCancel={() => setConfirmingDeactivate(false)}
+                onConfirm={() => void setActive(false)}
+              />
+            )}
             {editing && (
               <AssetFormDialog
                 asset={asset}

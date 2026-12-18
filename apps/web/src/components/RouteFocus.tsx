@@ -10,7 +10,8 @@ export const ROUTE_FOCUS_TIMEOUT_MS = 3000;
  */
 export function focusMainHeading(): boolean {
   const heading = document.querySelector<HTMLElement>('main h1');
-  if (!heading) return false;
+  // M22 T15: the shell holds its content hidden on the first load; the wait goes on until it shows.
+  if (!heading || heading.closest('[hidden]')) return false;
   heading.tabIndex = -1;
   heading.focus();
   return document.activeElement === heading;
@@ -68,7 +69,8 @@ export function RouteFocus() {
       observer.disconnect();
       clearTimeout(timer);
     }
-    observer.observe(document.body, { childList: true, subtree: true });
+    // `hidden` too: the shell's first-load hold ends by removing it (M22 T15).
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
     return stop;
   }, [pathname]);
 

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { suppressUnloadWarning } from './dirtyForm';
 import { resetUpdateHandshake, startUpdateResponder } from './updateHandshake';
 
 /**
@@ -48,9 +49,14 @@ export function registerUpdates(): void {
   });
 }
 
-/** Activates the waiting worker and reloads the page. */
+/**
+ * Activates the waiting worker and reloads the page. The caller has already made sure no input is lost, or the user
+ * confirmed losing it (UpdateBanner, PublicPageUpdate), so the reload raises no second, browser-level prompt.
+ */
 export function applyUpdate(): Promise<void> {
-  return updateSW ? updateSW(true) : Promise.resolve();
+  if (!updateSW) return Promise.resolve();
+  suppressUnloadWarning();
+  return updateSW(true);
 }
 
 /**

@@ -11,6 +11,7 @@ import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
 import { CodeInput, QrImage, RecoveryCodes, SetupKey, useCodeForm, useQrDataUrl } from './MfaParts';
 import { MFA_SETTINGS_ANCHOR } from './MfaNudgeBanner';
+import { useShellSettled } from './shell/useShellSettled';
 import { Alert } from './ui/Alert';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -45,9 +46,11 @@ export function MfaSettings() {
   const shown = !!session && !session.user.mustChangePassword && !offline && mfaEnrolled != null;
 
   // The nudge links to `#two-step`: the router does not scroll to a hash, so the card does, once it is there.
+  // M22 T15: not while the shell holds the page on a cold load (a hidden element does not scroll); once it shows.
+  const pageShown = useShellSettled();
   useEffect(() => {
-    if (shown && hash === `#${MFA_SETTINGS_ANCHOR}`) anchorRef.current?.scrollIntoView?.({ block: 'start' });
-  }, [shown, hash]);
+    if (shown && pageShown && hash === `#${MFA_SETTINGS_ANCHOR}`) anchorRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [shown, pageShown, hash]);
 
   if (!session || session.user.mustChangePassword || offline || (mfaEnrolled == null && phase.kind === 'idle')) return null;
 
@@ -211,8 +214,8 @@ function usePasswordAndCode(onStale: (message: string) => void) {
 function PasswordField({ value, onChange, error, id }: { value: string; onChange: (v: string) => void; error?: string; id: string }) {
   const { t } = useTranslation('auth');
   return (
-    <Field id={id} label={t('mfa.settings.currentPassword')} error={error}>
-      <Input name="currentPassword" type="password" autoComplete="current-password" value={value} onChange={(e) => onChange(e.target.value)} required />
+    <Field id={id} label={t('mfa.settings.currentPassword')} error={error} required>
+      <Input name="currentPassword" type="password" autoComplete="current-password" value={value} onChange={(e) => onChange(e.target.value)} />
     </Field>
   );
 }
@@ -268,7 +271,7 @@ function SetupForm({ start, onCancel, onEnrolled, onStale }: {
       {form.formError && <Alert>{form.formError}</Alert>}
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <PasswordField id="mfa-setup-password" value={password} onChange={setPassword} error={passwordError} />
-        <Field id="mfa-setup-code" label={t('mfa.settings.code')} hint={t('mfa.settings.codeHint')} error={form.fieldError}>
+        <Field id="mfa-setup-code" label={t('mfa.settings.code')} hint={t('mfa.settings.codeHint')} error={form.fieldError} required>
           {/* eslint-disable-next-line jsx-a11y/no-autofocus -- turns CodeInput's autofocus OFF: the password comes first here */}
           <CodeInput value={form.value} onChange={form.setValue} autoFocus={false} />
         </Field>
@@ -299,7 +302,7 @@ function RegenerateForm({ onCancel, onCodes, onStale }: { onCancel: () => void; 
       </div>
       {form.formError && <Alert>{form.formError}</Alert>}
       <form onSubmit={onSubmit} noValidate className="space-y-4">
-        <Field id="mfa-regenerate-code" label={t('mfa.settings.code')} hint={t('mfa.settings.nextCode')} error={form.fieldError}>
+        <Field id="mfa-regenerate-code" label={t('mfa.settings.code')} hint={t('mfa.settings.nextCode')} error={form.fieldError} required>
           <CodeInput value={form.value} onChange={form.setValue} />
         </Field>
         <FormButtons submit={t('mfa.settings.regenerateSubmit')} busy={form.busy} onCancel={onCancel} />
@@ -330,7 +333,7 @@ function DisableForm({ onCancel, onDisabled, onStale }: { onCancel: () => void; 
       {form.formError && <Alert>{form.formError}</Alert>}
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <PasswordField id="mfa-disable-password" value={password} onChange={setPassword} error={passwordError} />
-        <Field id="mfa-disable-code" label={t('mfa.settings.code')} hint={t('mfa.settings.nextCode')} error={form.fieldError}>
+        <Field id="mfa-disable-code" label={t('mfa.settings.code')} hint={t('mfa.settings.nextCode')} error={form.fieldError} required>
           {/* eslint-disable-next-line jsx-a11y/no-autofocus -- turns CodeInput's autofocus OFF: the password comes first here */}
           <CodeInput value={form.value} onChange={form.setValue} autoFocus={false} />
         </Field>

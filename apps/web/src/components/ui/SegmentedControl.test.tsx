@@ -99,6 +99,36 @@ describe('SegmentedControl', () => {
     expect(radio('Alpha')).toHaveFocus();
   });
 
+  it('hides the label visually but keeps the group named', () => {
+    render(<SegmentedControl name="s" label="Kind" labelHidden value="A" onChange={() => undefined} options={OPTIONS} />);
+    expect(screen.getByRole('radiogroup', { name: 'Kind' })).toBeInTheDocument();
+    expect(screen.getByText('Kind')).toHaveClass('sr-only');
+  });
+
+  it('shows the label by default', () => {
+    render(<SegmentedControl name="s" label="Kind" value="A" onChange={() => undefined} options={OPTIONS} />);
+    expect(screen.getByText('Kind')).not.toHaveClass('sr-only');
+  });
+
+  it('the toggle variant keeps roving tabindex', async () => {
+    const u = userEvent.setup();
+    function Toggle() {
+      const [value, setValue] = useState('A');
+      return <SegmentedControl name="t" label="Kind" labelHidden variant="toggle" value={value} onChange={setValue} options={OPTIONS.slice(0, 2)} />;
+    }
+    render(<Toggle />);
+    expect(radio('Alpha')).toHaveAttribute('tabindex', '0');
+    expect(radio('Bravo')).toHaveAttribute('tabindex', '-1');
+    expect(radio('Alpha').className).toContain('bg-brand-700');
+    expect(radio('Bravo').className).toContain('text-ink-muted');
+    expect(radio('Alpha').className).toContain('min-h-11');
+    await u.tab();
+    await u.keyboard('{ArrowRight}');
+    expect(radio('Bravo')).toHaveFocus();
+    expect(radio('Bravo')).toHaveAttribute('tabindex', '0');
+    expect(radio('Alpha')).toHaveAttribute('tabindex', '-1');
+  });
+
   it('with no option checked, the first one is the tab stop', () => {
     render(<SegmentedControl name="s" label="Kind" value="Z" onChange={() => undefined} options={OPTIONS} />);
     expect(radio('Alpha')).toHaveAttribute('tabindex', '0');

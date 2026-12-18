@@ -9,6 +9,7 @@ import enErrors from '../locales/en/errors.json';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { sessionAs } from '../test/subscriptionFixtures';
 import { MfaSettings } from './MfaSettings';
+import { resetShellSettled, SHELL_SETTLE_CAP_MS, ShellSettleProvider } from './shell/useShellSettled';
 
 // jsdom has no canvas, which qrcode's browser build draws on: the encoder is stubbed (as in PlatformMfa.test.tsx), and
 // the browser e2e (e2e/tenant-mfa.spec.ts) proves the real PNG.
@@ -232,6 +233,23 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     open(false, {}, 'MANAGEMENT', '/account/password#two-step');
     await screen.findByTestId('mfa-settings');
     await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+  });
+
+  it('on a cold load the shell holds, it scrolls once the page shows, not into the hidden page (M22 T15)', async () => {
+    resetShellSettled();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    stubApi({ '/auth/refresh': sessionAs('MANAGEMENT'), '/me': me(false), '/legal/status': reply(200, null) });
+    // No AlertBanner here, so the alerts read never settles: the shell holds until the cap.
+    render(
+      <AuthProvider><SubscriptionProvider><ShellSettleProvider>
+        <MemoryRouter initialEntries={['/account/password#two-step']}><MfaSettings /></MemoryRouter>
+      </ShellSettleProvider></SubscriptionProvider></AuthProvider>,
+    );
+    await screen.findByTestId('mfa-settings');
+    expect(scroll).not.toHaveBeenCalled();
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1), { timeout: SHELL_SETTLE_CAP_MS + 1000 });
+    resetShellSettled();
   });
 
   it('renders in Arabic, the key and link left to right', async () => {

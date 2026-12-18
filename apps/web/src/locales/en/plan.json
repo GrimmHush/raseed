@@ -23,6 +23,7 @@
   "edit": "Edit",
   "delete": "Delete",
   "confirmDelete": "Confirm delete",
+  "deleteQuestion": "Delete the planned {{qty}} for this line? Movements are not affected; you can add the line again.",
   "save": "Save",
   "cancel": "Cancel",
   "emptyNext": "Add a line below for each item this project will use.",

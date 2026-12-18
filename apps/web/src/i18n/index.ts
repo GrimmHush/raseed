@@ -57,10 +57,21 @@ export function detectLocale(pathname: string = window.location.pathname): Local
   return Locale.EN;
 }
 
+/** The web app manifest for each UI language: one app identity (`id: "/"`), two names (M22 Task 14). */
+export const MANIFEST_HREF: Record<LocaleValue, string> = { en: '/manifest.webmanifest', ar: '/manifest-ar.webmanifest' };
+const IOS_TITLE: Record<LocaleValue, string> = { en: 'Raseed', ar: 'رصيد' };
+
+/** Points the manifest link and the iOS home-screen title at the language. Absent in a dev server: then nothing. */
+export function applyManifest(locale: LocaleValue): void {
+  document.head.querySelector('link[rel="manifest"]')?.setAttribute('href', MANIFEST_HREF[locale]);
+  document.head.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', IOS_TITLE[locale]);
+}
+
 export function applyDocumentDirection(locale: LocaleValue): void {
   const html = document.documentElement;
   html.lang = locale;
   html.dir = dirFor(locale);
+  applyManifest(locale);
 }
 
 export async function initI18n(): Promise<i18n> {

@@ -98,11 +98,11 @@ export function ResetPassword() {
       footer={loginLink}
     >
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
-        <Field id="newPassword" label={t('auth:resetPassword.new')} hint={t('auth:resetPassword.hint')} error={fieldErrors['newPassword']}>
-          <Input name="newPassword" type="password" autoComplete="new-password" required />
+        <Field id="newPassword" label={t('auth:resetPassword.new')} hint={t('auth:resetPassword.hint')} error={fieldErrors['newPassword']} required>
+          <Input name="newPassword" type="password" autoComplete="new-password" />
         </Field>
-        <Field id="confirmPassword" label={t('auth:resetPassword.confirm')} error={fieldErrors['confirmPassword']}>
-          <Input name="confirmPassword" type="password" autoComplete="new-password" required />
+        <Field id="confirmPassword" label={t('auth:resetPassword.confirm')} error={fieldErrors['confirmPassword']} required>
+          <Input name="confirmPassword" type="password" autoComplete="new-password" />
         </Field>
         <Button type="submit" loading={busy} className="w-full">{t('auth:resetPassword.submit')}</Button>
       </form>

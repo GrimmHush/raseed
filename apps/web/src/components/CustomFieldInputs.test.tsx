@@ -48,7 +48,7 @@ describe('CustomFieldInputs', () => {
 
   it('renders active definitions in sortOrder, a required select with its options and a required marker', async () => {
     open();
-    const gate = await screen.findByLabelText('Gate *');
+    const gate = await screen.findByLabelText('Gate');
     expect(gate.tagName).toBe('SELECT');
     expect(Array.from((gate as HTMLSelectElement).options).map((o) => o.text)).toEqual(['Choose…', 'North', 'South']);
     expect(screen.queryByLabelText(/Old one/)).not.toBeInTheDocument();
@@ -58,6 +58,17 @@ describe('CustomFieldInputs', () => {
     // Nothing is chosen for the user: the blank stays blank, so the server answers REQUIRED.
     expect(gate).toHaveValue('');
     expect(latest.gate).toBeUndefined();
+  });
+
+  it('marks a required custom field in text, not with an asterisk', async () => {
+    open();
+    const gate = await screen.findByLabelText('Gate');
+    expect(screen.queryByText(/\*/)).toBeNull();
+    expect(screen.getByText('(required)')).toBeInTheDocument();
+    expect(gate).toHaveAttribute('aria-required', 'true');
+    // Only the required definition carries the mark; the optional one stays plain.
+    expect(screen.getAllByText('(required)')).toHaveLength(1);
+    expect(screen.getByLabelText('Weight')).not.toHaveAttribute('aria-required');
   });
 
   it('a NUMBER typed with Arabic digits and separators is held as a plain decimal string', async () => {
@@ -72,14 +83,14 @@ describe('CustomFieldInputs', () => {
   it('shows the server reason for a key under its field', async () => {
     open([{ key: 'gate', reason: 'OPTION' }]);
     expect(await screen.findByText('Choose one of the listed options.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Gate *')).toHaveAccessibleDescription('Choose one of the listed options.');
+    expect(screen.getByLabelText('Gate')).toHaveAccessibleDescription('Choose one of the listed options.');
   });
 
   it('labels follow the language, falling back to the other', async () => {
     await setLocale('ar');
     open();
     expect(await screen.findByLabelText('الوزن')).toBeInTheDocument();
-    expect(screen.getByLabelText('Gate *')).toBeInTheDocument();
+    expect(screen.getByLabelText('Gate')).toBeInTheDocument();
   });
 });
 

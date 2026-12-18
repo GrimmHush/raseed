@@ -13,21 +13,38 @@ export function SignOutButton() {
   const { t } = useTranslation(['common', 'offline']);
   const { session, logout } = useAuth();
   const [queued, setQueued] = useState(0);
+  // M22 Task 6: busy while the queue is counted and while the sign-out call runs (the button stays "Log out" to a screen reader).
+  const [busy, setBusy] = useState(false);
 
   async function onClick() {
-    const n = session ? await countOutbox(session.user.id) : 0;
-    if (n > 0) setQueued(n);
-    else await logout();
+    setBusy(true);
+    try {
+      const n = session ? await countOutbox(session.user.id) : 0;
+      if (n > 0) setQueued(n);
+      else await logout();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmLogout() {
+    setQueued(0);
+    setBusy(true);
+    try {
+      await logout();
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <>
-      <Button variant="ghost" onClick={() => void onClick()}>{t('common:nav.logout')}</Button>
+      <Button variant="ghost" loading={busy} onClick={() => void onClick()}>{t('common:nav.logout')}</Button>
       {queued > 0 && (
         <SignOutWarning
           count={queued}
           onCancel={() => setQueued(0)}
-          onConfirm={() => { setQueued(0); void logout(); }}
+          onConfirm={() => void confirmLogout()}
         />
       )}
     </>

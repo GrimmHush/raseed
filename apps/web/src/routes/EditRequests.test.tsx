@@ -216,8 +216,27 @@ describe('EditRequests as a storekeeper', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel request' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument());
     expect(within(screen.getAllByTestId('edit-request')[0]!).getByText('Cancelled')).toBeInTheDocument();
+  });
+
+  it('asks before cancelling own request', async () => {
+    const mock = open('STOREKEEPER', {
+      '/edit-requests': reply(200, { items: [request('r1')], nextCursor: null }),
+      '/edit-requests/r1/cancel': reply(201, request('r1', { status: 'CANCELLED' })),
+    });
+    await screen.findAllByTestId('edit-request');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel this edit request?' });
+    expect(dialog).toHaveTextContent('The movement stays as recorded. You can send a new request.');
+    expect(callsTo(mock, '/edit-requests/r1/cancel')).toHaveLength(0);
+    // The dismiss button does not read "Cancel" beside "Cancel request".
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep request' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(callsTo(mock, '/edit-requests/r1/cancel')).toHaveLength(0);
+    expect(within(screen.getByTestId('edit-request')).getByText('Pending')).toBeInTheDocument();
   });
 });
 

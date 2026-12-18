@@ -85,11 +85,11 @@ export function LoginMfaStep({ mfaToken, onRestart }: Props) {
     >
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {useRecovery ? (
-          <Field key="recovery" id="recoveryCode" label={t('auth:mfa.verify.recoveryCode')} error={form.fieldError}>
+          <Field key="recovery" id="recoveryCode" label={t('auth:mfa.verify.recoveryCode')} error={form.fieldError} required>
             <RecoveryCodeInput value={form.value} onChange={form.setValue} />
           </Field>
         ) : (
-          <Field key="code" id="code" label={t('auth:mfa.verify.code')} error={form.fieldError}>
+          <Field key="code" id="code" label={t('auth:mfa.verify.code')} error={form.fieldError} required>
             <CodeInput value={form.value} onChange={form.setValue} />
           </Field>
         )}

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hasDirtyForm } from '../pwa/dirtyForm';
+import { hasDirtyForm, suppressUnloadWarning } from '../pwa/dirtyForm';
 import { applyUpdate, dismissUpdate, readUpdate, subscribeUpdate, useUpdateBannerHost } from '../pwa/updateStore';
 
 /** "New version available — Reload" (D-047). Reload is always the user's choice; a dirty form asks first. */
@@ -13,9 +13,13 @@ export function UpdateBanner() {
 
   function reload() {
     if (hasDirtyForm() && !window.confirm(t('update.confirmDirty'))) return;
-    // Required (M13-e) but no worker is waiting yet: skip-waiting would do nothing, so reload the page.
+    // Required (M13-e) but no worker is waiting yet: skip-waiting would do nothing, so reload the page. The user has
+    // confirmed (or nothing is unsaved), so the unsaved-changes beforeunload must not ask again, as applyUpdate ensures.
     if (needRefresh) void applyUpdate();
-    else window.location.reload();
+    else {
+      suppressUnloadWarning();
+      window.location.reload();
+    }
   }
 
   return (

@@ -5,6 +5,7 @@ import { formatInt, type BillingPlan, type LocaleValue } from '@raseed/shared';
 import { annualIsTenMonths } from '../../api/publicPlans';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { TRIAL_LINK } from './LandingTopBar';
 
 type Interval = 'monthly' | 'annual';
@@ -31,20 +32,15 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
         {plans && annualIsTenMonths(plans) && (
           <p className="mt-2 text-center text-sm text-ink-muted">{t('pricing.twoMonthsFree')}</p>
         )}
-        <div role="radiogroup" aria-label={t('pricing.intervalLabel')} className="mx-auto mt-5 flex w-fit rounded-control border border-slate-200 bg-white p-1">
-          {(['monthly', 'annual'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={interval === value}
-              onClick={() => setInterval(value)}
-              className={`min-h-11 rounded-control px-4 py-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${interval === value ? 'bg-brand-700 text-white' : 'text-ink-muted hover:bg-slate-100'}`}
-            >
-              {t(`pricing.${value}`)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          name="pricing-interval"
+          variant="toggle"
+          labelHidden
+          label={t('pricing.intervalLabel')}
+          value={interval}
+          onChange={(value) => setInterval(value as Interval)}
+          options={(['monthly', 'annual'] as const).map((value) => ({ value, label: t(`pricing.${value}`) }))}
+        />
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {rows.map(({ id, plan }) => {
             const popular = id === 'PROFESSIONAL';

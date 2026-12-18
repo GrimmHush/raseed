@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UpdateBanner } from '../components/UpdateBanner';
 import { initI18n, setLocale } from '../i18n';
-import { useDirtyForm } from './dirtyForm';
+import { isUnloadWarningSuppressed, resetUnloadWarning, useDirtyForm } from './dirtyForm';
 import { registerUpdates, requireUpdate, resetUpdateStore } from './updateStore';
 
 const hooks = vi.hoisted(() => ({
@@ -123,6 +123,7 @@ describe('UpdateBanner (D-047)', () => {
       const reload = vi.fn();
       beforeEach(() => {
         reload.mockClear();
+        resetUnloadWarning();
         vi.stubGlobal('location', { ...window.location, reload });
       });
       afterEach(() => vi.unstubAllGlobals());
@@ -140,6 +141,8 @@ describe('UpdateBanner (D-047)', () => {
         expect(confirm).toHaveBeenCalledTimes(1);
         expect(reload).toHaveBeenCalledTimes(1);
         expect(hooks.updateSW).not.toHaveBeenCalled();
+        // The user confirmed once: the unsaved-changes beforeunload prompt must not ask a second time (M22 M1).
+        expect(isUnloadWarningSuppressed()).toBe(true);
       });
 
       it('with no waiting worker and a dirty form, the guard blocks the reload', async () => {
@@ -153,6 +156,7 @@ describe('UpdateBanner (D-047)', () => {
         act(() => requireUpdate());
         await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
         expect(reload).not.toHaveBeenCalled();
+        expect(isUnloadWarningSuppressed()).toBe(false);
       });
 
       it('with a waiting worker, still goes through updateSW(true) and does not reload directly', async () => {

@@ -1,0 +1,54 @@
+import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+
+interface ErrorSummaryProps {
+  id: string;
+  errors: { fieldId: string; message: string }[];
+  /** Bump on each failed submit: the summary takes focus then, so a screen reader announces it. */
+  focusKey: number;
+}
+
+/**
+ * The list of a form's problems after a failed submit. Each link focuses its field without touching the URL
+ * (preventDefault: no history entry, so the router and any leave guard never see it).
+ */
+export function ErrorSummary({ id, errors, focusKey }: ErrorSummaryProps) {
+  const { t } = useTranslation('common');
+  const ref = useRef<HTMLDivElement>(null);
+  const hasErrors = errors.length > 0;
+  useEffect(() => {
+    // Only a submit (a changed key above 0) moves focus, never errors appearing later from a blur. The ref is null
+    // when there are no errors (nothing rendered).
+    if (focusKey > 0) ref.current?.focus();
+  }, [focusKey]);
+  if (!hasErrors) return null;
+  return (
+    <div
+      ref={ref}
+      id={id}
+      tabIndex={-1}
+      aria-labelledby={`${id}-title`}
+      className="rounded-card border border-danger-600 bg-danger-50 p-4"
+    >
+      <h2 id={`${id}-title`} className="text-sm font-semibold text-danger-700">
+        {t('form.errorSummary', { count: errors.length })}
+      </h2>
+      <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">
+        {errors.map((e) => (
+          <li key={e.fieldId}>
+            <a
+              href={`#${e.fieldId}`}
+              className="text-danger-700 underline"
+              onClick={(ev) => {
+                ev.preventDefault();
+                document.getElementById(e.fieldId)?.focus();
+              }}
+            >
+              {e.message}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

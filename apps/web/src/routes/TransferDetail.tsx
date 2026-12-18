@@ -25,7 +25,7 @@ import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/ca
 import { useOffline } from '../offline/OfflineProvider';
 import { listMine, onOutboxChange } from '../offline/outbox';
 import { readReference } from '../offline/reference';
-import { useDirtyForm } from '../pwa/dirtyForm';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { Page } from '../components/ui/Page';
 
 /** True while `typed` is a quantity strictly below `sent`: a comparison only, never a computed value. */
@@ -243,7 +243,9 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
   const [dateBad, setDateBad] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  useDirtyForm(view.lines.some((l) => qtys[l.id] !== l.sentQty));
+  // D-047 and M22 Task 5: an edited received quantity holds the update banner's Reload and asks before leaving. No
+  // allowLeave(): a receipt never navigates; it replaces this form with the result (onReceived, onQueued).
+  const { guard } = useUnsavedChanges(view.lines.some((l) => qtys[l.id] !== l.sentQty));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -336,6 +338,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
                 hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
                 error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
                 invalid={below}
+                required
               >
                 <Input
                   ltr
@@ -349,12 +352,13 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
             </div>
           );
         })}
-        <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined}>
+        <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined} required>
           <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
         </Field>
         <ReadOnlyReason />
         <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
       </form>
+      {guard}
     </Card>
   );
 }
@@ -412,7 +416,7 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
         <h2 id="cancel-transfer-title" className="text-lg font-bold text-ink">{t('transfers:cancel.title')}</h2>
         <p className="text-sm text-ink-muted">{t('transfers:cancel.body')}</p>
         {failure && <Alert>{failure}</Alert>}
-        <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined}>
+        <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined} required>
           <Input className="min-h-11" value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <ReadOnlyReason />

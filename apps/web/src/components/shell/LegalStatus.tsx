@@ -14,6 +14,11 @@ interface LegalStatusValue {
   noteBannerSeen: () => void;
   /** M17c Task 3: hides the terms banner at once and posts `POST /legal/banner-dismiss` (stored per user and version). */
   dismissBanner: () => void;
+  /**
+   * M22 T15: the first status read for this manager has settled (it can mount TermsNotice). True for every other role,
+   * offline, with no user, and without a provider.
+   */
+  settled: boolean;
 }
 
 const LegalStatusContext = createContext<LegalStatusValue>({
@@ -21,6 +26,7 @@ const LegalStatusContext = createContext<LegalStatusValue>({
   reload: async () => undefined,
   noteBannerSeen: () => undefined,
   dismissBanner: () => undefined,
+  settled: true,
 });
 
 /** `user|version` pairs whose banner impression this page load already posted. Module scope: one page load. */
@@ -78,6 +84,7 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
 
   const status = held && held.userId === userId && isManager && !offline ? held.status : null;
   const current = status?.current ?? null;
+  const settled = !userId || !isManager || offline || held?.userId === userId;
 
   const noteBannerSeen = useCallback(() => {
     if (!userId || current === null) return;
@@ -99,7 +106,10 @@ export function LegalStatusProvider({ children }: { children: ReactNode }) {
     postTermsBanner(authedFetch, 'dismiss').catch(() => undefined);
   }, [userId, current, authedFetch]);
 
-  const value = useMemo(() => ({ status, reload, noteBannerSeen, dismissBanner }), [status, reload, noteBannerSeen, dismissBanner]);
+  const value = useMemo(
+    () => ({ status, reload, noteBannerSeen, dismissBanner, settled }),
+    [status, reload, noteBannerSeen, dismissBanner, settled],
+  );
   return <LegalStatusContext.Provider value={value}>{children}</LegalStatusContext.Provider>;
 }
 

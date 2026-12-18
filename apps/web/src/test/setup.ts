@@ -29,3 +29,24 @@ if (typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototy
     this.dispatchEvent(new Event('close'));
   };
 }
+
+// M22 Task 5: a data router (createBrowserRouter, createMemoryRouter) builds a `Request` for every navigation, passing
+// an AbortController's signal. Under jsdom the controller is jsdom's while `Request` is Node's, which refuses a foreign
+// signal ("Expected signal to be an instance of AbortSignal"; an instanceof check passes, undici's brand check does
+// not). The app has no loaders or actions that could be aborted, so a signal Node refuses is dropped here.
+if (typeof Request !== 'undefined') {
+  const NodeRequest = Request;
+  globalThis.Request = class extends NodeRequest {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(input, init?.signal && !acceptsSignal(init.signal) ? { ...init, signal: undefined } : init);
+    }
+  };
+  function acceptsSignal(signal: AbortSignal): boolean {
+    try {
+      new NodeRequest('http://localhost/', { signal });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}

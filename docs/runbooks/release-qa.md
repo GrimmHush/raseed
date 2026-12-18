@@ -145,6 +145,32 @@ live, strike its section in the next close-out.
 - **M21 adds no migration and no API change**, so the timed rollback drill (section A) can run on this release: web and
   API are compatible both ways.
 
+### M22 checks (`docs/M22-CLOSEOUT.md` "Owed to you"; D-191)
+- **CLS on a cold load of the signed-in dashboard (Lighthouse, mobile).** The shell now holds the page and the banners
+  until the first `/me` and alerts read settle (cap 800 ms). Expect CLS under 0.1 and LCP no worse than the M12 figure
+  by more than the cap; record both, and tick checklist 03 "CLS under 0.1" only with the numbers. Look also for the
+  phone header's project chip popping in.
+- **The Arabic manifest and an installed app.** In Arabic, the page's manifest link is `/manifest-ar.webmanifest`.
+  An app installed before the release keeps its install-time name; whether Chrome picks up the new manifest for it is
+  unverified (D-191 item 6): note what you see. A fresh Arabic install shows «رصيد». On a first Arabic load the link
+  swaps only after JS runs.
+- **Fonts in Arabic and on Android.** In the network panel, the Arabic face is fetched only when Arabic text is on
+  screen. On an Android phone (no Arial), look for a visible jump when the web font lands; that is the known limit of
+  the metric-matched fallback line.
+- **Leave guard in the real app.** Type into the movement form, then tap a nav link: the question appears and Leave goes.
+  Save an item and a transfer: no question. Apply an update banner reload with a half-typed form: no browser prompt after
+  Reload.
+- **Required marks and the summary,** one form each in en and ar, with a screen reader if you have one: "required" is
+  read after the label, and the summary takes focus after a failed submit.
+- **Blur and the submit click.** On a desktop-width window, type an invalid value into a long form's field (item code,
+  quantity, transfer date), then fix it and click Save directly: the first click saves. In Safari on macOS the click
+  may still be lost (a known limit, D-191 item 14): note what you see.
+- **Arabic copy** added by M22 (the required mark, summary, leave question, four confirmations and the edit-request
+  dialog's «إبقاء الطلب», the list-remove sentence about free text, the plan-line sentence, the changed
+  `SESSION_REPLACED` and `SUBSCRIPTION_READ_ONLY` texts, the Arabic manifest names) is a draft awaiting the native read
+  (D-029).
+- **M22 adds no migration and no API change**, so the timed rollback drill (section A) can run on this release.
+
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
    `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**

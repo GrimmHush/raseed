@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/react';
-import { isValidElement, type ReactNode } from 'react';
-import { MemoryRouter, matchRoutes } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { Component, isValidElement, type ReactNode } from 'react';
+import { MemoryRouter, RouterProvider, createMemoryRouter, matchRoutes, type RouteObject } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { App, AppRoutes, OFFLINE_SCREENS, appRoutes, preloadOfflineRoutes } from './App';
+import { App, AppRoutes, OFFLINE_SCREENS, RethrowRouteError, appRoutes, preloadOfflineRoutes, rootRoutes } from './App';
 import { RequireAuth } from './auth/RequireAuth';
 import { AuthProvider } from './auth/AuthProvider';
 import { NAV_ENTRIES } from './components/AppNav';
@@ -11,6 +11,7 @@ import { initI18n, setLocale } from './i18n';
 import { db } from './offline/db';
 import { reply, stubApi } from './test/stubApi';
 import { HOME_H1 } from './test/roleHome';
+import { seedReference, seedSnapshot } from './test/offlineFixtures';
 
 /**
  * Nav links whose route a later task has not registered yet. Each task REMOVES its
@@ -422,10 +423,64 @@ describe('offline mode routes (D-046)', () => {
     window.history.pushState({}, '', '/');
   });
 
+  it('asks before a nav link leaves a typed movement, through the real App and its data router (M22 Task 5)', async () => {
+    await seedReference();
+    await seedSnapshot('STOREKEEPER');
+    window.history.pushState({}, '', '/movements/new');
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/^Quantity/), { target: { value: '4' } });
+    await userEvent.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByRole('heading', { name: 'Incoming transfers', level: 1 })).toBeInTheDocument();
+    window.history.pushState({}, '', '/');
+  });
+
   it('lets a transfer open', async () => {
     openOffline('/transfers/t1');
     // The header shows the snapshot's company once the session settled; the page itself is Task 5's.
     expect(await screen.findByText('Nairobi Contractors Ltd')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Needs a connection', level: 1 })).not.toBeInTheDocument();
+  });
+});
+
+/** Stands in for React's root: whatever reaches it is what the page's global error handler (Sentry) sees today. */
+class Outer extends Component<{ children: ReactNode }, { error: unknown }> {
+  override state: { error: unknown } = { error: null };
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+  override render() {
+    return this.state.error ? <p>reached the root: {String((this.state.error as Error).message)}</p> : this.props.children;
+  }
+}
+
+function Crash(): never {
+  throw new Error('render crash');
+}
+
+describe('a render crash under the data router (M22 Task 5)', () => {
+  const crashUnder = (route: RouteObject) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = createMemoryRouter([route], { initialEntries: ['/x'] });
+    render(<Outer><RouterProvider router={router} /></Outer>);
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('reaches the root as it did under BrowserRouter, not the router\'s own error screen', () => {
+    crashUnder({ path: '*', element: <Crash />, errorElement: <RethrowRouteError /> });
+    expect(screen.getByText('reached the root: render crash')).toBeInTheDocument();
+    expect(screen.queryByText('Unexpected Application Error!')).not.toBeInTheDocument();
+  });
+
+  it('is the error element of both root routes', () => {
+    expect(rootRoutes.map((r) => r.path)).toEqual(['/platform/*', '*']);
+    for (const route of rootRoutes) expect(isValidElement(route.errorElement) && route.errorElement.type).toBe(RethrowRouteError);
+  });
+
+  it('control: without the rethrow the router keeps the error to itself', () => {
+    crashUnder({ path: '*', element: <Crash /> });
+    expect(screen.getByText('Unexpected Application Error!')).toBeInTheDocument();
+    expect(screen.queryByText(/reached the root/)).not.toBeInTheDocument();
   });
 });

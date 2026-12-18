@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { COMPANY_ZONE } from '../test/timeZone';
 import { Plan } from './Plan';
 import { qu, quN } from '../test/qtyUnit';
@@ -142,6 +142,58 @@ describe('Plan', () => {
     expect(callsTo(mock, VS)).toHaveLength(0);
   });
 
+  // M22 Task 7: the plan is asked for at once from the home project, without waiting for the list.
+  it('asks for the plan before the project list answers', async () => {
+    const list = deferred<Reply>();
+    const mock = open('STORES_MANAGER', { '/projects': () => list.promise, [VS]: reply(200, { rows: [row({ planned: '7' })] }) }, '/plan', P1);
+    await waitFor(() => expect(callsTo(mock, VS)).toHaveLength(1));
+    list.resolve(reply(200, { projects: [project] }));
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
+    expect(callsTo(mock, VS)).toHaveLength(1);
+  });
+
+  it('a requested project the list does not hold shows no error, and falls back to home', async () => {
+    const X = '99999999-9999-4999-8999-999999999999';
+    const XVS = `/plans/vs-actual?projectId=${X}`;
+    const list = deferred<Reply>();
+    const mock = open(
+      'STORES_MANAGER',
+      { '/projects': () => list.promise, [XVS]: reply(403, { code: 'FORBIDDEN' }), [VS]: reply(200, { rows: [row({ planned: '7' })] }) },
+      `/plan?projectId=${X}`,
+      P1,
+    );
+    await waitFor(() => expect(callsTo(mock, XVS)).toHaveLength(1));
+    // The refusal has been answered; the list has not, so the id is unconfirmed and its error is not shown.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole('alert')).toBeNull();
+    list.resolve(reply(200, { projects: [project] }));
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('offers no add-line form for a project the list has not confirmed, and never shows its rows', async () => {
+    const X = '99999999-9999-4999-8999-999999999999';
+    const list = deferred<Reply>();
+    const mock = open(
+      'STORES_MANAGER',
+      {
+        '/projects': () => list.promise,
+        [`/plans/vs-actual?projectId=${X}`]: reply(200, { rows: [row({ planLineId: 'X1', planned: '999' })] }),
+        [VS]: reply(200, { rows: [row({ planned: '7' })] }),
+        [`/projects/${X}/lists`]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
+      },
+      `/plan?projectId=${X}`,
+      P1,
+    );
+    await waitFor(() => expect(callsTo(mock, `/plans/vs-actual?projectId=${X}`)).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole('button', { name: 'Add line' })).toBeNull();
+    list.resolve(reply(200, { projects: [project] }));
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
+    expect(screen.queryByText(quN('999', 'bag'))).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add line' })).toBeInTheDocument();
+  });
+
   it('with several projects and a home project, opens on the home project', async () => {
     const P2 = '22222222-2222-4222-8222-222222222222';
     const mock = open(
@@ -222,7 +274,10 @@ describe('Plan', () => {
     const select = await screen.findByLabelText('Project');
     await waitFor(() => expect(select.querySelectorAll('option').length).toBeGreaterThan(2));
     expect(select).toHaveValue('');
-    expect(mock.mock.calls.some(([url]) => String(url).includes('/plans/vs-actual'))).toBe(false);
+    // The id was asked for provisionally (the list had not answered); the list does not hold it, so nothing of it is shown.
+    expect(screen.queryByTestId('plan-row')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mock.mock.calls.some(([url]) => String(url).includes('/plans/vs-actual') && !String(url).includes('4444'))).toBe(false);
   });
 
   it('a late answer for the project that was left does not replace the one now chosen', async () => {
@@ -286,5 +341,23 @@ describe('Plan', () => {
     expect(await screen.findByText(quN('120', 'bag'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+  });
+
+  it('the delete confirmation says what happens', async () => {
+    const mock = open('STORES_MANAGER', {
+      [VS]: reply(200, { rows: [row()] }),
+      '/plans/L1': reply(204),
+    });
+    const u = userEvent.setup();
+    await screen.findByTestId('plan-row');
+    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    const question = screen.getByText(/^Delete the planned/);
+    expect(question.textContent).toBe(`Delete the planned ${qu('100', 'bag')} for this line? Movements are not affected; you can add the line again.`);
+    // The buttons keep their labels, and nothing is sent until the confirm.
+    expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(callsTo(mock, '/plans/L1')).toHaveLength(0);
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/^Delete the planned/)).not.toBeInTheDocument();
   });
 });

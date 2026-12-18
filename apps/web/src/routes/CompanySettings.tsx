@@ -147,7 +147,7 @@ export function CompanySettings() {
               {formError && <Alert>{formError}</Alert>}
               {stale && <StaleWriteAlert onReload={() => { setSaved(false); void load(); }} />}
               {saved && <p role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('settings:company.saved')}</p>}
-              <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone}>
+              <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone} required>
                 <Input ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
               </Field>
               <SelectField
@@ -160,7 +160,7 @@ export function CompanySettings() {
                 {CURRENCIES.map((code) => <option key={code} value={code}>{t(`common:currency.${code}`)}</option>)}
               </SelectField>
               {NUMBER_FIELDS.map((key) => (
-                <Field key={key} id={`company-${key}`} label={numberLabel(key)} error={errors[key]}>
+                <Field key={key} id={`company-${key}`} label={numberLabel(key)} error={errors[key]} required>
                   <Input ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
                 </Field>
               ))}

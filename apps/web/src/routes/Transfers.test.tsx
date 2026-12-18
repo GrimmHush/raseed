@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { callsTo, reply, stubApi } from '../test/stubApi';
+import { callsTo, deferred, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { Transfers } from './Transfers';
 
@@ -70,16 +70,57 @@ describe('Transfers list', () => {
   it('a storekeeper has Incoming and Outgoing tabs and no All tab', async () => {
     const mock = open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
     expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Incoming', 'Outgoing']);
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Outgoing' }));
+    expect(screen.getByRole('radiogroup', { name: 'Transfer direction' })).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').map((t) => t.textContent)).toEqual(['Incoming', 'Outgoing']);
+    await userEvent.setup().click(screen.getByRole('radio', { name: 'Outgoing' }));
     expect(await screen.findByText('No transfers here yet.')).toBeInTheDocument();
     expect(callsTo(mock, '/transfers?direction=outgoing')).toHaveLength(1);
+  });
+
+  it('arrow keys change the direction and reload the list', async () => {
+    const mock = open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
+    await screen.findByText('In transit', BADGE);
+    const user = userEvent.setup();
+    screen.getByRole('radio', { name: 'Incoming' }).focus();
+    await user.keyboard('{ArrowRight}');
+    const outgoing = screen.getByRole('radio', { name: 'Outgoing' });
+    expect(outgoing).toHaveAttribute('aria-checked', 'true');
+    expect(outgoing).toHaveFocus();
+    expect(await screen.findByText('No transfers here yet.')).toBeInTheDocument();
+    expect(callsTo(mock, '/transfers?direction=outgoing')).toHaveLength(1);
+  });
+
+  it('arrow keys follow the visual order in Arabic', async () => {
+    await setLocale('ar');
+    const mock = open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
+    const [incoming, outgoing] = await screen.findAllByRole('radio');
+    await waitFor(() => expect(callsTo(mock, '/transfers?direction=incoming')).toHaveLength(1));
+    const user = userEvent.setup();
+    incoming!.focus();
+    // In rtl the second option sits to the left of the first: Left goes forward, Right goes back.
+    await user.keyboard('{ArrowLeft}');
+    expect(outgoing).toHaveAttribute('aria-checked', 'true');
+    expect(outgoing).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(incoming).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('a slow answer for the previous direction does not replace the current list', async () => {
+    const slow = deferred<ReturnType<typeof page>>();
+    open('STOREKEEPER', { '/transfers?direction=incoming': () => slow.promise, '/transfers?direction=outgoing': page(row({ id: 'out', to: { id: 'p3', name: 'Embakasi' } })) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('radio', { name: 'Outgoing' }));
+    expect(await screen.findByText(/Embakasi/)).toBeInTheDocument();
+    slow.resolve(page(row({ id: 'in', to: { id: 'p4', name: 'Nakuru' } })));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText(/Nakuru/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Embakasi/)).toBeInTheDocument();
   });
 
   it('a company-wide role gets an All tab and a project filter', async () => {
     open('MANAGEMENT', { '/transfers': page(row()) });
     expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All', 'Incoming', 'Outgoing']);
+    expect(screen.getAllByRole('radio').map((t) => t.textContent)).toEqual(['All', 'Incoming', 'Outgoing']);
     expect(screen.getByLabelText('Project')).toBeInTheDocument();
     // Status and Project sit side by side from sm up.
     const filters = screen.getByTestId('transfer-filters');
@@ -106,7 +147,7 @@ describe('Transfers list', () => {
   it('?tab=incoming opens a company-wide role on Incoming', async () => {
     const mock = open('MANAGEMENT', { '/transfers?direction=incoming': page(row()), '/transfers': page() }, '/transfers?tab=incoming');
     expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Incoming' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('radio', { name: 'Incoming' })).toHaveAttribute('aria-checked', 'true');
     expect(callsTo(mock, '/transfers?direction=incoming')).toHaveLength(1);
   });
 

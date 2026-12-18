@@ -18,11 +18,10 @@ export function ReturnFields({ reason, note, onReason, onNote, reasonError, note
   const { t } = useTranslation('movements');
   return (
     <>
-      <SelectField id="movement-return-reason" label={t('entry.returnReason')} className="min-h-11" value={reason} onChange={(event) => onReason(event.target.value)}>
+      <SelectField id="movement-return-reason" label={t('entry.returnReason')} required error={reasonError} className="min-h-11" value={reason} onChange={(event) => onReason(event.target.value)}>
         <option value="">{t('entry.returnReasonPlaceholder')}</option>
         {Object.values(ReturnReason).map((value) => <option key={value} value={value}>{t(`entry.returnReasons.${value}`)}</option>)}
       </SelectField>
-      {reasonError && <p role="alert" className="text-xs font-medium text-danger-700">{reasonError}</p>}
       <Field id="movement-return-note" label={t('entry.returnNote')} error={noteError}>
         <Input className="min-h-11" value={note} onChange={(event) => onNote(event.target.value)} />
       </Field>

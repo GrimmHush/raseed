@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createItemSchema, CustomFieldEntity, ERROR_CODES, Role, updateItemSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
-import { customFieldIssues, itemFieldErrors, serverFields, useErrorText, type FieldErrors } from '../auth/formErrors';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
+import { customFieldIssues, itemFieldErrors, serverFields, useErrorText, type FieldErrors, type ShownField } from '../auth/formErrors';
 import { useAuth } from '../auth/AuthProvider';
 import { AppShell } from '../components/shell/AppShell';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
@@ -14,6 +15,8 @@ import { isStaleWrite, StaleWriteAlert } from '../components/StaleWriteAlert';
 import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
+import { ErrorSummary } from '../components/ui/ErrorSummary';
+import { blurIntoSubmit, blurUpdate, useChangedFields } from '../components/ui/formValidation';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -33,7 +36,26 @@ interface Values {
   active: boolean;
 }
 
+const FIELD_OF_ID_BY_KEY: Partial<Record<keyof Values, ShownField>> = {
+  code: 'code', nameEn: 'nameEn', nameAr: 'nameAr', categoryId: 'categoryId', unit: 'unit', minQty: 'minQty',
+};
+
+/** Whether two sets of custom values say the same; a key one side lacks reads as blank, as the inputs show it. */
+function sameCustomValues(a: Record<string, string>, b: Record<string, string>): boolean {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => (a[key] ?? '') === (b[key] ?? ''));
+}
+
 const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', tracksExpiry: false, active: true };
+
+/** The control ids whose blur is checked, and the error each one owns. */
+const FIELD_OF_ID: Record<string, ShownField> = {
+  'item-code': 'code',
+  'item-name-en': 'nameEn',
+  'item-name-ar': 'nameAr',
+  'item-category': 'categoryId',
+  'item-unit': 'unit',
+  'item-min-qty': 'minQty',
+};
 
 const fromItem = (item: Item): Values => ({
   code: item.code,
@@ -143,22 +165,36 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const [customValues, setCustomValues] = useState(initialCustom);
   const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
 
-  const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((v) => ({ ...v, [key]: value }));
+  // M22 Task 2: a failed submit shows the summary (focused by the counter); blur checks only a field the user changed.
+  const [summaryShown, setSummaryShown] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
+  const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<ShownField>();
+  // M22 Task 5: leaving with anything changed from what the form opened with asks first.
+  const dirty = (Object.keys(initial) as (keyof Values)[]).some((key) => values[key] !== initial[key]) || !sameCustomValues(customValues, initialCustom);
+  const { allowLeave, guard } = useUnsavedChanges(dirty);
+
+  const set = <K extends keyof Values>(key: K, value: Values[K]) => {
+    if (key in FIELD_OF_ID_BY_KEY) markChanged(FIELD_OF_ID_BY_KEY[key]!);
+    setValues((v) => ({ ...v, [key]: value }));
+  };
   const errorText = { names: t('catalog:form.namesRequired'), generic: forCode(ERROR_CODES.VALIDATION_FAILED) };
 
   /** Field errors if the failure names a field the form shows, else a form-level message: never nothing. */
   function showFailure(fields: { path: string; code: string }[], fallback: string) {
     const mapped = itemFieldErrors(fields, errorText);
-    if (Object.keys(mapped).length > 0) setErrors(mapped);
+    if (Object.keys(mapped).length > 0) failWith(mapped);
     else setFormError(fallback);
   }
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setErrors({});
-    setFormError(null);
-    setStale(false);
-    setCustomErrors([]);
+  /** Shows field errors from a submit and hands focus to the summary. */
+  function failWith(mapped: FieldErrors) {
+    setErrors(mapped);
+    setSummaryShown(true);
+    setSubmitCount((n) => n + 1);
+  }
+
+  /** The one parse both submit and blur run, so a blur says what submit would. */
+  function parseForm() {
     // Names go as typed. On create the schema reads blank as "not provided"; on update it reads blank as
     // "clear", which is how a wrong name is removed. Whether a name is the LAST one is the database's call.
     const customFields = customFieldsBody(customDefs ?? [], customValues, itemId ? 'update' : 'create', initialCustom);
@@ -175,20 +211,48 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       // An edit sends nothing while no value changed, else every active field's value (blank as null); a create leaves blanks out.
       ...(customFields ? { customFields } : {}),
     };
-    const parsed = itemId
+    return itemId
       ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }), version })
       : createItemSchema.safeParse({ ...body, code: values.code });
+  }
+
+  function issueFields(parsed: ReturnType<typeof parseForm>) {
+    return parsed.success ? [] : parsed.error.issues.map((i) => ({ path: String(i.path[0] ?? ''), code: i.code }));
+  }
+
+  function onBlur(event: FocusEvent<HTMLFormElement>) {
+    if (blurIntoSubmit(event)) return;
+    const field = FIELD_OF_ID[(event.target as HTMLElement).id];
+    // Only a field edited since its last check: tabbing past an untouched one says nothing, and a server error
+    // (ITEM_CODE_TAKEN) stays until the user changes that field.
+    if (!field || !takeChanged(field)) return;
+    const fresh = itemFieldErrors(issueFields(parseForm()), errorText);
+    setErrors((current) => {
+      const next = blurUpdate(current, field, fresh);
+      // The pair message is raised only on submit; a blur may only take it down, once this name is filled.
+      if ((field === 'nameEn' || field === 'nameAr') && values[field].trim() !== '') delete next.names;
+      return next;
+    });
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrors({});
+    setFormError(null);
+    setStale(false);
+    setCustomErrors([]);
+    clearChanged();
+    setSummaryShown(false);
+    const parsed = parseForm();
     if (!parsed.success) {
-      showFailure(
-        parsed.error.issues.map((i) => ({ path: String(i.path[0] ?? ''), code: i.code })),
-        forCode(ERROR_CODES.VALIDATION_FAILED),
-      );
+      showFailure(issueFields(parsed), forCode(ERROR_CODES.VALIDATION_FAILED));
       return;
     }
     setSaving(true);
     try {
       if (itemId) await api.updateItem(itemId, parsed.data as Parameters<typeof api.updateItem>[1]);
       else await api.createItem(parsed.data as Parameters<typeof api.createItem>[0]);
+      allowLeave();
       void navigate('/items');
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
@@ -200,7 +264,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
           // Show the code the item really has, not the one it was just refused for.
           set('code', initial.code);
         }
-        setErrors({ code: forError(error) });
+        failWith({ code: forError(error) });
       } else if (customFieldIssues(error).length > 0) {
         const issues = customFieldIssues(error);
         setCustomErrors(issues);
@@ -221,16 +285,30 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   // One message for the pair, so both inputs point at it rather than only sitting above it.
   const namesInvalid = Boolean(errors.names);
   const namesDescribedBy = errors.names ? 'item-names-error' : undefined;
-  const categoryHint = errors.categoryId ?? (categories.length === 0 ? t('catalog:form.noCategories') : undefined);
+  const categoryHint = categories.length === 0 ? t('catalog:form.noCategories') : undefined;
+  // In form order, one entry per shown error; the names pair links to its first input.
+  const summary = summaryShown
+    ? ([
+        ['item-code', errors.code],
+        // The pair's one message stands in for a name error on the same input (one link per input).
+        ['item-name-en', errors.names ?? errors.nameEn],
+        ['item-name-ar', errors.nameAr],
+        ['item-category', errors.categoryId],
+        ['item-unit', errors.unit],
+        ['item-min-qty', errors.minQty],
+      ] as const).flatMap(([fieldId, message]) => (message ? [{ fieldId, message }] : []))
+    : [];
 
   return (
     <Card>
-    <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
+    <form onSubmit={(event) => void onSubmit(event)} onBlur={onBlur} noValidate className="space-y-4">
+      <ErrorSummary id="item-form-errors" errors={summary} focusKey={submitCount} />
       {formError && <Alert>{formError}</Alert>}
       {stale && <StaleWriteAlert onReload={onReload} />}
       <Field
         id="item-code"
         label={t('catalog:form.code')}
+        required
         hint={codeLocked ? t('catalog:form.codeLocked') : t('catalog:form.codeHint')}
         error={errors.code}
       >
@@ -259,6 +337,8 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         id="item-category"
         label={t('catalog:form.category')}
         hint={categoryHint}
+        error={errors.categoryId}
+        required
         value={values.categoryId}
         onChange={(event) => set('categoryId', event.target.value)}
       >
@@ -268,7 +348,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         ))}
       </SelectField>
 
-      <Field id="item-unit" label={t('catalog:form.unit')} error={errors.unit}>
+      <Field id="item-unit" label={t('catalog:form.unit')} required error={errors.unit}>
         <Input value={values.unit} onChange={(event) => set('unit', event.target.value)} />
       </Field>
       <Field id="item-min-qty" label={t('catalog:form.minQty')} error={errors.minQty}>
@@ -321,6 +401,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         </Link>
       </div>
     </form>
+    {guard}
     </Card>
   );
 }

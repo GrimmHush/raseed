@@ -78,7 +78,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#0f766e',
-    // English only: a static manifest has one language (known limit).
+    // The English manifest. The Arabic one is public/manifest-ar.webmanifest (same id, start_url and icons); the
+    // <link rel="manifest"> is swapped with the UI language by applyManifest (src/i18n/index.ts).
     shortcuts: [
       { name: 'Record a movement', url: '/movements/new', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
       { name: 'Incoming transfers', url: '/transfers?tab=incoming', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },

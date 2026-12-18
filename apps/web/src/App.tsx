@@ -1,14 +1,15 @@
-import { Suspense, useEffect, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useRoutes, type RouteObject } from 'react-router-dom';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { createBrowserRouter, Navigate, RouterProvider, useRouteError, useRoutes, type RouteObject } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
 import { LegalStatusProvider } from './components/shell/LegalStatus';
-import { RequireAuth } from './auth/RequireAuth';
+import { NeedsConnection, RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { RouteFocus } from './components/RouteFocus';
 import { HomeProjectProvider } from './components/shell/HomeProject';
+import { ShellSettleProvider } from './components/shell/useShellSettled';
 import { LiveAnnouncer } from './components/ui/LiveAnnouncer';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import { lazyRoute } from './lazyRoute';
@@ -200,7 +201,8 @@ export function preloadOfflineRoutes(): void {
   if (offlinePreloaded) return;
   offlinePreloaded = true;
   const run = () => {
-    for (const screen of OFFLINE_SCREENS) void screen.preload().catch(() => {});
+    // NeedsConnection too: every other screen shows it offline (M22 T15 fix 1 made it a chunk of its own).
+    for (const screen of [...OFFLINE_SCREENS, NeedsConnection]) void screen.preload().catch(() => {});
   };
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run);
   else setTimeout(run, 1);
@@ -223,7 +225,10 @@ function TenantApp() {
             {/* The shell's project chip, read once per session here for the same reason (no pop-in per route). */}
             <LegalStatusProvider>
               <HomeProjectProvider>
-                <AppRoutes />
+                {/* M22 T15: the shell's first-load hold, here for the same reason (it must outlive the shell). */}
+                <ShellSettleProvider>
+                  <AppRoutes />
+                </ShellSettleProvider>
               </HomeProjectProvider>
             </LegalStatusProvider>
           </SubscriptionProvider>
@@ -233,15 +238,29 @@ function TenantApp() {
   );
 }
 
+/**
+ * A data router's root route catches a render error and shows React Router's own stack-trace screen, where
+ * BrowserRouter let it through. Rethrown, it reaches React's root as before M22: the page unmounts and the global
+ * error handler (Sentry's GlobalHandlers, observability/sentry.ts) reports it. ChunkErrorBoundary, inside each root
+ * route, still handles a chunk that failed to load.
+ */
+export function RethrowRouteError(): never {
+  throw useRouteError();
+}
+
+/**
+ * The two realms as data-router roots (M22 Task 5: the unsaved-changes blocker needs a data router). The tenant route
+ * table stays `appRoutes` under `useRoutes` inside TenantApp, so every screen behaves as it did under BrowserRouter.
+ */
+export const rootRoutes: RouteObject[] = [
+  // D-054: the platform console is its own realm (own login, in-memory token), so it mounts outside the tenant
+  // providers: no refresh call, no /me, no offline store.
+  { path: '/platform/*', element: <RouteChunks><PlatformApp /></RouteChunks>, errorElement: <RethrowRouteError /> },
+  { path: '*', element: <TenantApp />, errorElement: <RethrowRouteError /> },
+];
+
 export function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        {/* D-054: the platform console is its own realm (own login, in-memory token), so it mounts
-            outside the tenant providers: no refresh call, no /me, no offline store. */}
-        <Route path="/platform/*" element={<RouteChunks><PlatformApp /></RouteChunks>} />
-        <Route path="*" element={<TenantApp />} />
-      </Routes>
-    </BrowserRouter>
-  );
+  // Created on first render, not at import: the router reads the address bar when it is made (a test sets it first).
+  const [router] = useState(() => createBrowserRouter(rootRoutes));
+  return <RouterProvider router={router} />;
 }

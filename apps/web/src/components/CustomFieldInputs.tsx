@@ -106,13 +106,13 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
     <>
       {defs.map((def) => {
         const id = `custom-${def.key}`;
-        const label = fieldLabel(def, locale) + (def.required ? ' *' : '');
+        const label = fieldLabel(def, locale);
         const issue = errors.find((e) => e.key === def.key);
         const error = issue ? (i18n.exists(`common:customFields.reason.${issue.reason}`) ? t(`customFields.reason.${issue.reason}`) : t('customFields.reason.TYPE')) : undefined;
         const value = values[def.key] ?? '';
         if (def.type === CustomFieldType.SELECT) {
           return (
-            <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} hint={error} aria-required={def.required || undefined} onChange={(event) => set(def.key, event.target.value)}>
+            <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} hint={error} required={def.required} onChange={(event) => set(def.key, event.target.value)}>
               {/* Required too: a blank is the server's REQUIRED to answer, not a first option chosen for the user. */}
               <option value="">{t(def.required ? 'customFields.choose' : 'customFields.none')}</option>
               {def.options.map((option) => <option key={option} value={option}>{option}</option>)}
@@ -121,21 +121,21 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
         }
         if (def.type === CustomFieldType.DATE) {
           return (
-            <Field key={def.id} id={id} label={label} error={error}>
-              <Input ltr type="date" className="min-h-11" value={value} aria-required={def.required || undefined} onChange={(event) => set(def.key, event.target.value)} />
+            <Field key={def.id} id={id} label={label} error={error} required={def.required}>
+              <Input ltr type="date" className="min-h-11" value={value} onChange={(event) => set(def.key, event.target.value)} />
             </Field>
           );
         }
         if (def.type === CustomFieldType.NUMBER) {
           return (
-            <Field key={def.id} id={id} label={label} error={error}>
-              <Input ltr inputMode="decimal" className="min-h-11" value={value} aria-required={def.required || undefined} onChange={(event) => set(def.key, normaliseNumber(event.target.value))} />
+            <Field key={def.id} id={id} label={label} error={error} required={def.required}>
+              <Input ltr inputMode="decimal" className="min-h-11" value={value} onChange={(event) => set(def.key, normaliseNumber(event.target.value))} />
             </Field>
           );
         }
         return (
-          <Field key={def.id} id={id} label={label} error={error}>
-            <Input className="min-h-11" value={value} aria-required={def.required || undefined} onChange={(event) => set(def.key, event.target.value)} />
+          <Field key={def.id} id={id} label={label} error={error} required={def.required}>
+            <Input className="min-h-11" value={value} onChange={(event) => set(def.key, event.target.value)} />
           </Field>
         );
       })}

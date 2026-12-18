@@ -43,6 +43,8 @@ describe('Dashboard', () => {
       signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     });
   });
+  // useCompanyCurrency reads the real provider, which the useAuth spy does not reach: pin the company's currency here.
+  beforeEach(() => { vi.spyOn(auth, 'useCompanyCurrency').mockReturnValue('KES'); });
   afterEach(() => vi.restoreAllMocks());
 
   it('has one page heading', async () => {
@@ -111,6 +113,50 @@ describe('Dashboard', () => {
     const movers = screen.getAllByRole('link', { name: 'Open the movers report' });
     expect(movers).toHaveLength(2);
     for (const m of movers) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
+  });
+
+  // M22 Task 11: the company currency label follows the figure (D-190: KES only; the label is a translation).
+  it('shows the currency label on the stock value and in-transit tiles and on each project value', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    const main = within(screen.getByRole('main'));
+    const link = (name: RegExp) => main.getByRole('link', { name });
+    for (const name of [/^Total stock value/, /^In transit/, /^Site A/, /^Site B/]) {
+      expect(within(link(name)).getByTestId('stat-unit')).toHaveTextContent('KES');
+    }
+    expect(within(link(/^Open alerts/)).queryByTestId('stat-unit')).toBeNull();
+    expect(within(link(/^Projects/)).queryByTestId('stat-unit')).toBeNull();
+  });
+
+  // Decoy: the label follows the company's currency, not a constant (D-190 allows only KES to be charged today).
+  it('shows the label of the company currency, not a fixed one, in English and in Arabic', async () => {
+    vi.spyOn(auth, 'useCompanyCurrency').mockReturnValue('USD');
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    const en = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.getAllByTestId('stat-unit').map((u) => u.textContent)).toEqual(['USD', 'USD', 'USD', 'USD']);
+    en.unmount();
+    resetAlertBannerStore();
+    await setLocale('ar');
+    signIn('MANAGEMENT', 'ar');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.getAllByTestId('stat-unit').map((u) => u.textContent)).toEqual(['دولار', 'دولار', 'دولار', 'دولار']);
+  });
+
+  it('shows the currency label after the value in Arabic', async () => {
+    signIn('MANAGEMENT', 'ar');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    const value = await screen.findByText('1,234,567.50');
+    const unit = within(value.parentElement!).getByTestId('stat-unit');
+    expect(unit.tagName).toBe('BDI');
+    expect(unit).toHaveTextContent('شلن');
+    expect(value.compareDocumentPosition(unit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const projectUnit = within(screen.getByText('1,000.25').parentElement!).getByTestId('stat-unit');
+    expect(projectUnit).toHaveTextContent('شلن');
   });
 
   // M18 Task 9 (D-173), narrowed in M21: the checklist sits below the tiles; the stores manager sees its own two steps.

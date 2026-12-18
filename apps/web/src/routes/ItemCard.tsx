@@ -37,10 +37,32 @@ export function ItemCard() {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // A ref, not state: the body reads it when it mounts, which is after this effect and in whichever render the answers land in.
+  const prefetchRef = useRef<CardPrefetch | null>(null);
+  // Read when the load starts, not watched: a filter change rewrites the address and must not restart the load.
+  const [searchParams] = useSearchParams();
+  const searchRef = useRef(searchParams);
+  searchRef.current = searchParams;
+  // The text changes with the language; a read in flight is not restarted for it (a second ledger request would follow).
+  const forErrorRef = useRef(forError);
+  forErrorRef.current = forError;
+  const signedIn = session !== null;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !signedIn) return;
     let live = true;
+    // The ledger does not depend on the item or on the project list when the scope is known without them (M22 Task 7):
+    // it starts with them. The body takes this read over when its own first request is this very scope.
+    const scope = initialScope(sessionRef.current, searchRef.current);
+    if (scope) {
+      const promise = api.itemCard(id, scope);
+      promise.catch(() => undefined);
+      prefetchRef.current = { key: cardKey(id, scope), promise };
+    } else {
+      prefetchRef.current = null;
+    }
     void (async () => {
       try {
         const [found, list] = await Promise.all([api.getItem(id), api.listProjects()]);
@@ -49,11 +71,11 @@ export function ItemCard() {
         setProjects(list.projects);
         setLoadError(null);
       } catch (failure) {
-        if (live) setLoadError(forError(failure));
+        if (live) setLoadError(forErrorRef.current(failure));
       }
     })();
     return () => { live = false; };
-  }, [api, forError, id, attempt]);
+  }, [api, id, attempt, signedIn]);
 
   // The fetched item counts only while it is the one the route names (as on the item form).
   const current = item && item.id === id ? item : null;
@@ -76,13 +98,38 @@ export function ItemCard() {
         {/* Keyed on the item, so another item is another card and not this one with stale rows. */}
         {/* The role is known before the scope is chosen: the scope is picked once, from the role, when the body mounts. */}
         {loading && <LoadingStatus />}
-        {session && current && projects && <CardBody key={current.id} item={current} projects={projects} />}
+        {session && current && projects && <CardBody key={current.id} item={current} projects={projects} prefetch={prefetchRef.current ?? undefined} />}
       </Page>
     </AppShell>
   );
 }
 
-function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] }) {
+/** A ledger read started before the item and the project list answered, and the scope it was asked for. */
+type CardPrefetch = { key: string; promise: Promise<ItemCardData> };
+
+type CardScope = { projectId?: string; from?: string; to?: string };
+
+function cardKey(itemId: string, scope: CardScope): string {
+  return `${itemId}|${scope.projectId ?? ''}|${scope.from ?? ''}|${scope.to ?? ''}`;
+}
+
+/**
+ * The scope the card will open on, when it is known without the project list: the address's own, else the role's
+ * default (the consolidated card for a company-wide role, the home project for a scoped one, whose list holds that
+ * project alone). Null when there is none to ask for (a scoped role with no home project).
+ */
+function initialScope(session: ReturnType<typeof useAuth>['session'], params: URLSearchParams): CardScope | null {
+  if (!session) return null;
+  const requested = params.get('projectId');
+  const from = params.get('from') || undefined;
+  const to = params.get('to') || undefined;
+  if (requested) return { projectId: requested, from, to };
+  if ((COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role)) return { from, to };
+  const home = session.user.homeProjectId;
+  return home ? { projectId: home, from, to } : null;
+}
+
+function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Project[]; prefetch?: CardPrefetch }) {
   const { t, i18n } = useTranslation('movements');
   const { session } = useAuth();
   const timeZone = useCompanyTimeZone();
@@ -116,6 +163,9 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   const [loadingMore, setLoadingMore] = useState(false);
   const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const latest = useRef(0);
+  // Taken when the body mounts: a later prefetch (a retry of the page's load) is not this body's to replay.
+  const prefetchRef = useRef(prefetch);
+  const prefetchUsed = useRef(false);
   const pdf = useDownload();
   const xlsx = useDownload();
   const canWrite = useCanWrite();
@@ -162,7 +212,17 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
     setError(null);
     if (!canAsk) return;
     try {
-      const next = await api.itemCard(item.id, { projectId: pid, from: pFrom, to: pTo });
+      // The read started with the page is used once, when it is this very scope; any other scope reads afresh.
+      const scope = { projectId: pid, from: pFrom, to: pTo };
+      let request: Promise<ItemCardData>;
+      const early = prefetchRef.current;
+      if (early && !prefetchUsed.current && early.key === cardKey(item.id, scope)) {
+        prefetchUsed.current = true;
+        request = early.promise;
+      } else {
+        request = api.itemCard(item.id, scope);
+      }
+      const next = await request;
       if (run !== latest.current) return;
       setData(next);
       setError(null);

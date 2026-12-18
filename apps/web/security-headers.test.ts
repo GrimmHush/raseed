@@ -49,6 +49,14 @@ describe('security headers (M9 checklist 10)', () => {
   });
 });
 
+describe('Caddyfile: manifests (M22 Task 14)', () => {
+  it('revalidates both manifests', () => {
+    const line = /^\s*@revalidate path (.*)$/m.exec(caddyfile)?.[1]?.split(/\s+/) ?? [];
+    expect(line).toContain('/manifest.webmanifest');
+    expect(line).toContain('/manifest-ar.webmanifest');
+  });
+});
+
 /**
  * M15 Task 6 (D-122): the scheduled-job route is never served through the public web service. Checked against a real
  * Caddy 2.11.9 when written (case, `//` and `..` variants all 404); this keeps the block from being dropped or moved
@@ -136,5 +144,16 @@ describe('Caddyfile: indexing (M19-a, D-177)', () => {
 
   it('keeps the security block the first `header {` block', () => {
     expect(caddyHeaders()['Content-Security-Policy']).toBe(CONTENT_SECURITY_POLICY);
+  });
+});
+
+describe('Caddyfile: compression (checklist 03)', () => {
+  it('encodes zstd and gzip at the site level, so /api/* responses are compressed too', () => {
+    const at = caddyfile.search(/^[ \t]*encode zstd gzip[ \t]*$/m);
+    expect(at).toBeGreaterThan(-1);
+    const open = openBlocksAt(caddyfile, at);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatch(/^:\{\$PORT/);
+    expect(at).toBeLessThan(caddyfile.indexOf('handle_path /api/*'));
   });
 });

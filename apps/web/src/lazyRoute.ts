@@ -4,7 +4,8 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
  * Set while a reload made for a failed chunk is in flight; a second failure then surfaces instead.
  * Invariant: no lazyRoute renders beneath another lazyRoute, because this one global flag is cleared by any successful
  * route load. Loads that always run before a route's (the boot-time locale chunk) pass `clearsFlag: false`: if they
- * cleared it, a route chunk that is permanently broken would reload forever.
+ * cleared it, a route chunk that is permanently broken would reload forever. So does every lazy component that is not
+ * a route (RequireAuth's NeedsConnection, M22): only route loads clear the flag.
  */
 export const CHUNK_RELOAD_KEY = 'raseed.chunkReload';
 
@@ -74,12 +75,18 @@ type LazyRoute<T extends AnyComponent> = LazyExoticComponent<T> & { preload: () 
 /**
  * A lazy route component that reloads once on a failed chunk (loadOnce). `preload` fetches the chunk with no
  * reload. The named form checks `exportName` against the module, which may export more than the component.
+ * `options.clearsFlag` is passed to loadOnce: false for a lazy component that is not a route (see CHUNK_RELOAD_KEY).
  */
 export function lazyRoute<T extends AnyComponent>(load: () => Promise<{ default: T }>): LazyRoute<T>;
 export function lazyRoute<M, K extends keyof M & string>(
   load: () => Promise<M>,
   exportName: K,
+  options?: { clearsFlag?: boolean },
 ): LazyRoute<M[K] extends AnyComponent ? M[K] : never>;
-export function lazyRoute(load: () => Promise<Record<string, AnyComponent>>, exportName?: string): LazyRoute<AnyComponent> {
-  return Object.assign(lazy(() => loadOnce(load, exportName)), { preload: load });
+export function lazyRoute(
+  load: () => Promise<Record<string, AnyComponent>>,
+  exportName?: string,
+  options?: { clearsFlag?: boolean },
+): LazyRoute<AnyComponent> {
+  return Object.assign(lazy(() => loadOnce(load, exportName, options)), { preload: load });
 }

@@ -6,6 +6,7 @@ import { useApi, type EditRequestMovement, type EditRequestView, type Item } fro
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
@@ -270,6 +271,8 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
   const { forError } = useErrorText();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // M22 Task 6 (D-190): Cancel asks first, saying what happens.
+  const [confirming, setConfirming] = useState(false);
   const proposedItem = useProposedItem(request);
 
   async function cancel() {
@@ -277,9 +280,11 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
     setBusy(true);
     try {
       onChanged(await api.cancelEditRequest(request.id));
+      setConfirming(false);
     } catch (error) {
       setFailure(forError(error));
       setBusy(false);
+      setConfirming(false);
     }
   }
 
@@ -297,9 +302,21 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
       )}
       {failure && <Alert>{failure}</Alert>}
       {request.status === EditRequestStatus.PENDING && (
-        <Button variant="ghost" writes className="min-h-11" loading={busy} onClick={() => void cancel()}>
+        <Button variant="ghost" writes className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
           {t('movements:editRequests.cancel')}
         </Button>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={t('movements:editRequests.cancelConfirm.title')}
+          body={t('movements:editRequests.cancelConfirm.body')}
+          confirm={t('movements:editRequests.cancelConfirm.confirm')}
+          dismiss={t('movements:editRequests.cancelConfirm.keep')}
+          confirmVariant="danger"
+          busy={busy}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void cancel()}
+        />
       )}
     </li>
   );

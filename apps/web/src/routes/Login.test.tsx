@@ -41,6 +41,16 @@ describe('Login', () => {
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول', level: 1 })).toBeInTheDocument();
   });
 
+  it('marks both fields as required', async () => {
+    stubApi();
+    await setLocale('en');
+    renderLogin();
+    const identifier = await screen.findByLabelText('Email or phone');
+    expect(identifier).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('aria-required', 'true');
+    expect(screen.getAllByText('(required)')).toHaveLength(2);
+  });
+
   it('renders the English heading after switching language', async () => {
     stubApi();
     await setLocale('en');
@@ -207,7 +217,7 @@ describe('Login', () => {
   });
 
   it.each([
-    ['SESSION_REPLACED', 'This account was opened on another device.'],
+    ['SESSION_REPLACED', 'This account was opened on another device. Sign in again to use it here.'],
     ['ACCOUNT_INACTIVE', 'This account has been deactivated. Contact your manager.'],
     ['UNAUTHENTICATED', 'Please log in to continue.'],
   ] as const)('explains why the user was signed out (%s)', async (notice, text) => {

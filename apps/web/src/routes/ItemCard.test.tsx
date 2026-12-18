@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { FIRST_PENDING_ROW_ID } from '../components/CardTable';
-import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, fileReply, reply, spyOnSave, stubApi, type Reply } from '../test/stubApi';
 import { ItemCard } from './ItemCard';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -140,6 +140,45 @@ describe('ItemCard', () => {
     await screen.findByTestId('balance-qty');
     expect(screen.getByLabelText('Project')).toHaveValue('');
     expect(callsTo(mock, CARD)).toHaveLength(1);
+  });
+
+  // M22 Task 7: the three independent reads start together, not one after the other.
+  it('asks for the card once, before the item answers', async () => {
+    const item = deferred<Reply>();
+    const list = deferred<Reply>();
+    const mock = open('STORES_MANAGER', {
+      [`/catalog/items/${I1}`]: () => item.promise,
+      '/projects': () => list.promise,
+      [CARD]: card([row('m1')]),
+    });
+    await waitFor(() => expect(callsTo(mock, CARD)).toHaveLength(1));
+    item.resolve(reply(200, cement));
+    list.resolve(reply(200, { projects: [project(P1, 'Westlands'), project(P2, 'Karen')] }));
+    expect(await screen.findByTestId('balance-qty')).toHaveTextContent('100');
+    expect(callsTo(mock, CARD)).toHaveLength(1);
+  });
+
+  it('asks once for a scoped role too, on its home project', async () => {
+    const list = deferred<Reply>();
+    const mock = open('STOREKEEPER', { '/projects': () => list.promise, [CARD_P1]: card([row('m1')]) });
+    await waitFor(() => expect(callsTo(mock, CARD_P1)).toHaveLength(1));
+    list.resolve(reply(200, { projects: [project(P1, 'Westlands')] }));
+    await screen.findByTestId('balance-qty');
+    expect(callsTo(mock, CARD_P1)).toHaveLength(1);
+  });
+
+  it('reads afresh when the URL project is not offered', async () => {
+    const other = '99999999-9999-4999-8999-999999999999';
+    const mock = open(
+      'STORES_MANAGER',
+      { [`${CARD}?projectId=${other}`]: reply(403, { code: 'FORBIDDEN' }), [CARD]: card([row('m1')]) },
+      `${CARD}?projectId=${other}`,
+    );
+    await screen.findByTestId('balance-qty');
+    const cardCalls = mock.mock.calls.filter(([url]) => String(url).includes('/card'));
+    expect(cardCalls).toHaveLength(2);
+    expect(String(cardCalls[1]![0]).endsWith(CARD)).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('has one page heading', async () => {
@@ -540,8 +579,23 @@ describe('ItemCard', () => {
     });
   });
 
+  it('tells a scoped role with a home project the list does not hold what to do, with no balance and no alert', async () => {
+    const mock = open('STOREKEEPER', { '/projects': reply(200, { projects: [] }), [CARD_P1]: reply(403, { code: 'FORBIDDEN' }) });
+    expect(await screen.findByText('There is no project to show this card for. Ask a manager to assign you to one.')).toBeInTheDocument();
+    expect(screen.queryByTestId('balance-qty')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // One card request: the home project's, fetched beside the list (Task 7); its 403 is not shown, and no second one follows.
+    expect(callsTo(mock, CARD_P1)).toHaveLength(1);
+  });
+
   it('tells a scoped role with no project what to do, instead of an empty page', async () => {
-    const mock = open('STOREKEEPER', { '/projects': reply(200, { projects: [] }) });
+    // No home project, so there is no scope to ask for before the list answers either.
+    const noHome = reply(200, {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: null },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+    });
+    const mock = open('STOREKEEPER', { '/auth/refresh': noHome, '/projects': reply(200, { projects: [] }) });
     expect(await screen.findByText('There is no project to show this card for. Ask a manager to assign you to one.')).toBeInTheDocument();
     expect(mock.mock.calls.filter(([url]) => String(url).includes('/card'))).toHaveLength(0);
   });

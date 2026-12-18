@@ -60,7 +60,7 @@ export function Login() {
     setFieldErrors({});
     try {
       await login(parsed.data);
-      void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
+      void navigate('/', { replace: true }); // the data router's navigate returns a promise; nothing waits on it
     } catch (error) {
       const challenge = error instanceof ApiError && error.code === ERROR_CODES.MFA_REQUIRED
         ? mfaRequiredDetailsSchema.safeParse(error.details)
@@ -112,11 +112,11 @@ export function Login() {
     >
       <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
         {/* Email or a phone number (normalised to E.164 by the shared schema, M14-c): both read LTR. */}
-        <Field id="identifier" label={t('auth:login.identifier')} hint={isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']}>
-          <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr required />
+        <Field id="identifier" label={t('auth:login.identifier')} hint={isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']} required>
+          <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr />
         </Field>
-        <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']}>
-          <Input name="password" type="password" autoComplete="current-password" required />
+        <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']} required>
+          <Input name="password" type="password" autoComplete="current-password" />
         </Field>
 
         <p className="text-sm">
