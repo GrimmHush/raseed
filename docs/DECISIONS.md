@@ -79,8 +79,8 @@ platform `http`, region `us_west` (Better Stack reports `us-west-2a`), source id
 `s2989437.us-west-2a.betterstackdata.com`, logs retention 3 days (free plan). One test line with no tenant data was
 answered 202. `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are set on the Railway `api` service with
 `--skip-deploys`, so production did not restart; production runs M13, which has no shipper, so nothing ships until the
-M14 to M20 release deploys. The token is in the git-ignored `out/betterstack/raseed-api-source.txt`. The owner accepts
-Better Stack's DPA in the account BEFORE that release (decision 4 above stands). Transfer: the logs go
+M14 to M20 release deploys. The token is in the git-ignored `out/betterstack/raseed-api-source.txt`. The owner accepted
+Better Stack's DPA in the account on 2026-12-18, before that release (decision 4 above). Transfer: the logs go
 to the US; Better Stack's DPA says data may be processed "in the United States of America and other locations", with
 transfers relying on the DPF and the SCCs as fallback (`docs/privacy/subprocessors.md`). The Sentry EU-only rule
 (D-079) is unchanged and is not a precedent that binds Better Stack. Checklist 16 line 16 stays `[ ]` until a real API

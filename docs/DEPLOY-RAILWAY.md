@@ -200,7 +200,7 @@ list and the health check fails, so a misconfigured release never takes traffic.
 both variables are set; until then it writes to stdout only, as before. **State (2026-12-18): steps 1 to 3 are done.**
 The source `raseed-api` exists (region `us_west`; `europe` was refused, see D-188; 3 days' retention) and both variables
 are set on `api` with `--skip-deploys`, so nothing ships until the M14 to M20 release deploys; after it, only step 4
-remains (and accept Better Stack's DPA in the account before the release). The steps stay for a re-creation:
+remains (the owner accepted Better Stack's DPA in the account on 2026-12-18). The steps stay for a re-creation:
 1. In Better Stack, create a logs source named `raseed-api` with platform `http` (the first one was created through the
    Telemetry API with platform `http`). The data region is chosen here and cannot change later (the account offered only
    `us_west`). Record the region and the plan's log retention in

@@ -198,10 +198,10 @@ The questions as put:
 
 ### 2. Your actions
 
-Status 2026-12-18: steps 1 to 3 are done except the DPA acceptance; step 4 is after the release.
+Status 2026-12-18: steps 1 to 3 are done (the owner accepted the DPA the same day); step 4 is after the release.
 
-1. **Done, except the DPA:** the source `raseed-api` was created (region `us_west`, not `europe`; see §1). **Still
-   yours: accept Better Stack's DPA in the account (decision 4) BEFORE the M14 to M20 release.**
+1. **Done:** the owner accepted Better Stack's DPA in the account (decision 4, 2026-12-18), and the source `raseed-api`
+   was created (region `us_west`, not `europe`; see §1).
 2. **Done:** `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are set on the Railway `api` service with
    `--skip-deploys`. Production runs M13, which has no shipper, so nothing ships until the release deploys. Both or
    neither: the API refuses to boot with one alone.
@@ -219,7 +219,7 @@ Nothing. M20 changes no screen except that the landing's language toggle keeps t
 
 ### Operator steps
 
-- **Before the release:** accept Better Stack's DPA in the account. The two Better Stack variables are already set on
+- **Done 2026-12-18:** the owner accepted Better Stack's DPA in the account. The two Better Stack variables are already set on
   Railway `api` (2026-12-18, `--skip-deploys`; "Owed to you" §2), so logs ship as soon as the release deploys. The API
   boots without them if they are ever removed.
 - Nothing else: no migration, no new service, no ops-image change.

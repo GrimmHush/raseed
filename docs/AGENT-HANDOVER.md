@@ -16,7 +16,7 @@ from it.
 >   `BETTERSTACK_LOGS_TOKEN` are both set (optional; the API boots without them). It drops, never retries, and its
 >   own warning goes to stderr, never back through the logger. The platform sign-in "password accepted" and "signed in"
 >   log lines no longer carry `ip` (D-188). Sentry's fetch integration ignores the shipper URL.
-> - **Owed to the owner** (close-out "Owed to you"): accept Better Stack's DPA BEFORE the M14 to M20 release; then
+> - **Owed to the owner** (close-out "Owed to you"): the DPA was accepted by the owner on 2026-12-18; after the M14 to M20 release,
 >   checklist 16 line 16 is ticked with the date once the boot line is seen in the source. **2026-12-18:** Better Stack
 >   refused `europe` (the account offers only the US); the owner chose the US region. Source `raseed-api` exists
 >   (`us_west`, 3 days' retention), and its two variables are set on Railway `api` with `--skip-deploys`, so nothing

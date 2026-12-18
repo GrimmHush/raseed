@@ -93,7 +93,7 @@ live, strike its section in the next close-out.
   noindex` and `/` shows none; `www` answers 301 to the apex; submit `/sitemap.xml` in Google Search Console.
 
 ### M20 checks (`docs/M20-CLOSEOUT.md` "Owed to you" §2; D-188)
-- **Before the release: accept Better Stack's DPA in the account.** The Logs source `raseed-api` (US region `us_west`;
+- **Done 2026-12-18: the owner accepted Better Stack's DPA in the account.** The Logs source `raseed-api` (US region `us_west`;
   `europe` was refused) exists and `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are already set on the Railway
   `api` service (2026-12-18, `--skip-deploys`), so the release starts shipping. After the deploy, confirm the boot line
   `Raseed API listening on :3000 (production)` is in the `raseed-api` source, then tick checklist 16 line 16 with the

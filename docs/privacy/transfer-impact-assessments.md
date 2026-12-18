@@ -223,7 +223,7 @@ against the Kenyan clauses; date checked.
   in the US region (the only one the account offers); the content of a customer's records never leaves.
 - **Check against the Kenyan clauses.** Uptime: not a transfer of customer data. For the owner's own address, a DPA
   with SCCs exists; whether that needs any further check is **[counsel]**. Logs: a transfer of pseudonymous customer
-  data under the DPA (DPF, SCCs as the fallback); whether the free account is covered is **[owner]**, and whether the
+  data under the DPA (DPF, SCCs as the fallback); the owner accepted the DPA in the account on 2026-12-18, and whether the
   DPA meets s48 is **[counsel]**, as for the other providers.
 - **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); the DPA, schedule and pricing pages re-read 2026-12-16 (O5).
 
