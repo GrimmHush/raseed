@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useKnownAlertCounts } from '../auth/alertStore';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyCurrency } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { BarChart } from '../components/charts/BarChart';
@@ -31,6 +31,7 @@ export function Dashboard() {
   const { t, i18n } = useTranslation(['common']);
   const locale = i18n.language as LocaleValue;
   const { session } = useAuth();
+  const currency = useCompanyCurrency();
   const api = useApi();
   const { forError } = useErrorText();
   const [data, setData] = useState<DashboardResponse | null>(null);
@@ -66,10 +67,11 @@ export function Dashboard() {
       display: formatQtyUnit(m.issuedQty, m.unit, locale),
     }));
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
+  const currencyLabel = t(`common:currency.${currency}`);
 
   const provisional = data?.provisional ? t('common:dashboard.provisional') : undefined;
-  const tiles: { key: string; value: string; to?: string; tone?: 'default' | 'danger'; note?: string; noteTone?: 'warning' | 'danger'; noteTestId?: string }[] = [
-    { key: 'stockValue', value: data ? money(data.totalStockValue) : dash, to: companyWide ? valuationLink() : undefined, note: provisional, noteTestId: 'provisional-badge' },
+  const tiles: { key: string; value: string; unit?: string; to?: string; tone?: 'default' | 'danger'; note?: string; noteTone?: 'warning' | 'danger'; noteTestId?: string }[] = [
+    { key: 'stockValue', value: data ? money(data.totalStockValue) : dash, unit: data ? currencyLabel : undefined, to: companyWide ? valuationLink() : undefined, note: provisional, noteTestId: 'provisional-badge' },
     { key: 'projects', value: data ? formatInt(data.valueByProject.length, locale) : dash, to: companyWide ? '/settings/projects' : undefined },
     // Red only for urgent alerts (M21): a backlog of follow-ups is counted here but is not an emergency.
     {
@@ -81,7 +83,7 @@ export function Dashboard() {
       noteTone: 'danger',
       noteTestId: 'urgent-alerts',
     },
-    { key: 'inTransit', value: data ? money(data.inTransitValue) : dash, to: companyWide ? '/transfers?status=IN_TRANSIT' : undefined, note: provisional, noteTestId: 'provisional-badge' },
+    { key: 'inTransit', value: data ? money(data.inTransitValue) : dash, unit: data ? currencyLabel : undefined, to: companyWide ? '/transfers?status=IN_TRANSIT' : undefined, note: provisional, noteTestId: 'provisional-badge' },
   ];
 
   return (
@@ -97,6 +99,7 @@ export function Dashboard() {
               key={tile.key}
               label={t(`common:dashboard.${tile.key}`)}
               value={tile.value}
+              unit={tile.unit}
               to={tile.to}
               tone={tile.tone}
               note={tile.note}
@@ -117,7 +120,10 @@ export function Dashboard() {
                   <li key={p.projectId}>
                     <Link to={valuationLink(p.projectId)} className="flex min-h-11 items-center justify-between gap-3 py-1.5 hover:bg-surface hover:underline">
                       <bdi>{p.name}</bdi>
-                      <span className="tabular-nums">{money(p.value)}</span>
+                      <span className="tabular-nums">
+                        {money(p.value)}
+                        <bdi data-testid="stat-unit" className="ms-1 text-sm font-semibold text-ink-muted">{currencyLabel}</bdi>
+                      </span>
                     </Link>
                   </li>
                 ))}

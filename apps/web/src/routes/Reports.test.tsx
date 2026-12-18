@@ -250,6 +250,30 @@ describe('Reports', () => {
     expect(screen.getByText('Cumulative to date.')).toBeInTheDocument();
   });
 
+  it('money column headers carry the company currency', async () => {
+    open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+    const table = await screen.findByRole('table');
+    const valueHeader = within(table).getByRole('columnheader', { name: /^Value/ });
+    expect(valueHeader.textContent).toBe('Value (KES)');
+    const unit = valueHeader.querySelector('bdi')!;
+    expect(unit.textContent).toBe('(KES)');
+    expect(valueHeader.lastElementChild).toBe(unit);
+    for (const label of ['Code', 'Item', 'Quantity', 'Share', 'Day']) {
+      expect(within(table).getByRole('columnheader', { name: label }).querySelector('bdi')).toBeNull();
+    }
+    // Cells stay bare figures.
+    expect(within(within(table).getAllByRole('row')[1]!).getByText('864,150.00').querySelector('bdi')).toBeNull();
+  });
+
+  it('money column headers carry the company currency in Arabic', async () => {
+    await setLocale('ar');
+    open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ locale: 'ar' })) });
+    const table = await screen.findByRole('table');
+    const valueHeader = within(table).getByRole('columnheader', { name: /^Value/ });
+    expect(valueHeader.querySelector('bdi')!.textContent).toBe('(شلن)');
+    expect(within(table).getByRole('columnheader', { name: 'Quantity' }).querySelector('bdi')).toBeNull();
+  });
+
   it('follows the report\'s language (result.locale), not the UI\'s: item names and the totals label', async () => {
     // The UI is English; the report came back in Arabic, so names and the totals label are Arabic.
     open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ locale: 'ar' })) });

@@ -20,7 +20,7 @@ import {
   type RoleValue,
 } from '@raseed/shared';
 import { useApi, type Project, type ReportColumn, type ReportResult } from '../api/queries';
-import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
+import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { ensureLocale } from '../i18n';
 import { AppShell } from '../components/shell/AppShell';
@@ -275,6 +275,10 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
     if (!hasLocale) void ensureLocale(locale).then(() => setLoaded((n) => n + 1), () => undefined);
   }, [hasLocale, locale]);
   const totalLabel = useMemo(() => (hasLocale ? i18n.getFixedT(locale, 'reports')('total') : ''), [i18n, locale, hasLocale]);
+  // The money headers carry the company currency (D-190: a translated label, nothing converted), in the report's
+  // language like the column labels; the UI's own while that language's chunk is still loading.
+  const currency = useCompanyCurrency();
+  const currencyLabel = i18n.hasResourceBundle(locale, 'common') ? i18n.getFixedT(locale, 'common')(`currency.${currency}`) : i18n.t(`common:currency.${currency}`);
   // The label goes in the first text column the totals leave empty, as in the PDF and the workbook.
   const labelAt = totals ? columns.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined) : -1;
   // Printing turns windowing off, so the printout has every row (M18, D-176).
@@ -292,7 +296,12 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
       <table className={TABLE} aria-rowcount={windowed ? rows.length + 1 + (hasTotalsRow ? 1 : 0) : undefined}>
         <caption className="sr-only">{label}</caption>
         <thead className={windowed ? 'sticky top-0 z-10 bg-surface' : 'bg-surface'}>
-          <tr aria-rowindex={windowed ? 1 : undefined}>{columns.map((c) => <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{c.label}</th>)}</tr>
+          <tr aria-rowindex={windowed ? 1 : undefined}>{columns.map((c) => (
+            <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>
+              {c.label}
+              {c.kind === 'money' && <>{' '}<bdi className="text-ink-muted">({currencyLabel})</bdi></>}
+            </th>
+          ))}</tr>
         </thead>
         <tbody>
           {windowed && win.padTop > 0 && <tr aria-hidden="true" data-testid="window-pad-top" style={{ height: win.padTop }}><td colSpan={columns.length} className="p-0" /></tr>}

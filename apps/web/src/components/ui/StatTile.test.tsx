@@ -35,6 +35,19 @@ describe('StatTile', () => {
     expect(screen.getByTestId('n').firstElementChild!.className).toContain('text-danger-700');
   });
 
+  it('renders a unit after the value', () => {
+    render(<StatTile label="Stock value" value="10.00" unit="KES" />);
+    const unit = screen.getByTestId('stat-unit');
+    expect(unit.tagName).toBe('BDI');
+    expect(unit).toHaveTextContent('KES');
+    expect(screen.getByText('10.00').compareDocumentPosition(unit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('has no unit by default', () => {
+    render(<StatTile label="Items" value="40" />);
+    expect(screen.queryByTestId('stat-unit')).toBeNull();
+  });
+
   it('has no note by default', () => {
     render(<StatTile label="Items" value="40" />);
     expect(screen.queryByText('Provisional')).toBeNull();
