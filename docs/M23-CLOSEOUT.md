@@ -21,7 +21,8 @@ read and unique picker ids. Global search moves to **M23-b** (D-192 ruling 3).
 - **Branch:** `m23-tables-and-lists`, cut from master after M22 merged (PR #49). Pull request #50.
 - **Process:** subagent-driven, with one fresh implementer and one fresh reviewer per task. Reviews found something in
   Tasks 1, 2, 6, 10, 11 and 13, and each had a fix round. Two test-only CI fixes were checked by the controller. The
-  whole-branch final review is the controller's next step.
+  whole-branch final review found one critical (a CI strict-mode failure), four important and seven minor issues to
+  fix; one fix wave fixed them (the table's last row, and "Deferred" below for what was left).
 
 **Status:** built on the branch, not merged, not released.
 
@@ -30,8 +31,8 @@ read and unique picker ids. Global search moves to **M23-b** (D-192 ruling 3).
 - **Two API changes, both additive and opt-in** (`docs/API-CHANGELOG.md` "M23"). `CLIENT_LEVEL` stays 2.
   - `GET /dashboard?from=&to=` sets the movers window. The answer always carries `moversFrom` and `moversTo`.
   - `GET /imports?limit=&cursor=` pages import history.
-- **What else changed.** `packages/shared` gains `dashboardQuerySchema`, the two echoed dashboard fields and
-  `importJobPageSchema`. There is no migration, no new route, no new error code and no new dependency.
+- **What else changed.** `packages/shared` gains `dashboardQuerySchema`, the two echoed dashboard fields (typed
+  optional, as an older API omits them; this API always sends both) and `importJobPageSchema`. There is no migration, no new route, no new error code and no new dependency.
 - **The timed rollback drill** (`docs/runbooks/release-qa.md`) can run on this release; web and API are compatible both
   ways.
   - **An older web on the new API** sends no new keys, so it gets today's answers. The dashboard answer carries two
@@ -64,7 +65,8 @@ read and unique picker ids. Global search moves to **M23-b** (D-192 ruling 3).
 | 12 | `ItemForm` says what is wrong with each field | `itemFieldErrors` `forIssue` (`auth/formErrors.ts`), `specificItemError` (`ItemForm.tsx`), `catalog:form.errors.*`; `ItemForm.test.tsx` "specific messages (M23 Task 12)", `formErrors.test.tsx` | `dd50d82f` |
 | 13 | Movement entry lists its problems in a summary that takes focus | `ErrorSummary` (`fieldId` optional), `MovementEntry.tsx` (`movement-form-errors`), `customFieldReasonText`; `MovementEntry.test.tsx`, `ErrorSummary.test.tsx` | `fbdbeee0`, `57594477` |
 | 14 | `TransferNew` reads destinations with the project list; one id per line's picker | `TransferNew.tsx` (`prefetched`), `ItemPicker` `inputId`; `TransferNew.test.tsx`, `ItemPicker.test.tsx` | `2c565a25` |
-| 15 | Checklist notes, D-192, this file, the handover and release-qa entries | docs only | this commit |
+| 15 | Checklist notes, D-192, this file, the handover and release-qa entries | docs only | `55e9dcee`, `0c71ce21` |
+| Final | The final review's fix wave: C1 m4a's strict-mode selector; I1 a stacked table's header row is not displayed below `sm`; I2 the audit log's entity box keeps a draft and commits after 300 ms or on blur; I3 the dashboard sends only a valid movers window, else the default and a status note; M-a and M-b the dashboard echo tests and optional type; m1 chip focus waits for the removal; m2 presets keep the mount day; m3 the hook's one-path JSDoc; the docs | `e2e/m4a-flow.spec.ts`, `table.ts` (`STACK_THEAD`), `AuditLog.tsx` (`useEntityDraft`), `Dashboard.tsx`, `common:dashboard.invalidRange`, `FilterChips.tsx`, `DateRangeFields.tsx` (`today`); `table.test.ts`, `AuditLog.test.tsx`, `Dashboard.test.tsx`, `FilterChips.test.tsx`, `DateRangeFields.test.tsx`, `e2e/m1-flow.spec.ts`, `e2e/a11y.spec.ts` | `2623e220`, `ea4ca704`, `d5182861`, `e7efb4d9`, `0156ec09`, `6efd2466`, this commit |
 
 ## Implementer checks, answered
 
@@ -101,7 +103,9 @@ read and unique picker ids. Global search moves to **M23-b** (D-192 ruling 3).
 Ticked (`[x]` with a dated M23 note):
 - **01:** bottom navigation; sortable columns, sticky header and end-aligned numbers; filters that persist, as chips;
   cards on phones; the date range; inline validation on blur with specific messages.
-- **02:** sortable headers use `aria-sort`; the error summary on submit for long forms.
+- **02:** sortable headers use `aria-sort`; the error summary on submit for long forms; the mobile card view keeps
+  label/value pairs readable (ticked by the final review's I1: below `sm` the header row is not displayed, so no header
+  names a dropped column, and each card cell names itself; `table.test.ts`, `e2e/a11y.spec.ts`).
 - **03:** no waterfalls.
 
 `Amended (D-192)`: 01 "Pagination or virtualization for long lists" and 03 "Paginated or cursor-based fetching". Import
@@ -109,12 +113,6 @@ history is paged; users, projects and alerts stay unpaged under ruling 11.
 
 Left open, with a dated note:
 - **01 global search:** M23-b, ruling 3.
-- **02 "Mobile card view keeps label/value pairs readable by screen readers":** PARTIAL.
-  - Built: explicit roles and the generated `data-label` (Tasks 3 to 5).
-  - The problem: below `sm`, cells hidden with `STACK_HIDE` leave the accessibility tree while the sr-only header row
-    keeps every column. A reader that announces column headers can name the wrong column.
-  - What closes it: the owner's screen-reader pass, or header cells that hide with their columns (D-192 item 14). The
-    brief listed this line for a tick; it was left open because the code does not prove the whole line.
 
 Also noted, in passing:
 - 01 "Submit button reachable with the thumb": the submit bar now sits above the bottom bar.
@@ -130,77 +128,57 @@ update them, so adding M23's change to a stale figure would mislead. A recount b
   - the bottom bar at the viewport's foot;
   - the submit bar above it;
   - both boxes unchanged after a blur.
+- **`e2e/m1-flow.spec.ts`, final review I1.** The item card step runs at 360 px, where the ledger's header row is not
+  displayed, so the Project column header is read from the DOM (`thead th`), not by role.
+- **`e2e/m4a-flow.spec.ts`, final review C1.** The gate's error is matched exactly, and the summary's entry by its link
+  name ("البوابة: هذا الحقل مطلوب."). A standard field's summary entry repeats its hint text, so `getByText` on a
+  movement error string needs `exact` or a scope.
 - **`e2e/a11y.spec.ts`:**
-  - a new test, "sticky table headers and asset cards, as the browser computes them (M23)";
+  - a new test, "sticky table headers and asset cards, as the browser computes them (M23)"; since the final review it
+    also reads `display: none` on the Assets header at 360 px;
   - `outOfView()`'s bottom-bar case;
   - `offlineReadyLanded()`, used before the first scan of both signed-in fresh contexts.
 - **API e2e:** `apps/api/test/dashboard.e2e-spec.ts` "the movers window" and the import-history paging tests in
   `apps/api/test/imports-upload.e2e-spec.ts`.
 - **Run by CI, not locally.**
-  - CI run 50368966874 at `4a76118c`: 120 of 121 Playwright tests passed. The failure was the stores manager's
+  - CI run 50368966874 at `4a76118c`: 1 failed, 120 passed (Playwright). The failure was the stores manager's
     heading-order race, fixed by `b384fa00`.
+  - CI run 50372464227: 1 failed, 132 passed (Playwright). The failure was `e2e/m4a-flow.spec.ts`'s strict-mode match
+    of the gate's error, which the new movement summary repeats; fixed by `2623e220` (final review C1).
   - The API e2e for Tasks 9 and 10 passed in the green run at `096fa2a0`.
 - **No e2e changed for:** the top bar's record link (`m1-flow` now finds the bottom bar's link at 360 px), the summary
   on movement entry, or the transfer picker ids (e2e selects by label).
 
 ## Deferred (not blocking)
 
-Minors the task reviews found, **deferred at task review, for the final review** (not yet triaged):
+The final review triaged every minor the task reviews deferred. Fixed in the fix wave: T9's echo tests and optional
+type (M-a, M-b), T3 and T5's header and hidden-cell mismatch (I1, whose `table.test.ts` case uses word-boundary
+matches), and the review's own m1 to m3. Left, one line each with the reason:
 
-- **Kit (T1, T3):**
-  - Check by eye that the inactive sort icon (`opacity-60`) meets 3:1 non-text contrast (release QA).
-  - The audit-log header tint is `surface`, not `slate-50`, from `sm` up.
-  - An opened details row sits under a `divide-y` rule.
-  - The sr-only header's column count does not match the hidden cells (the 02 line above).
-  - `table.test.ts` asserts substrings only.
-- **Plan (T4):**
-  - The Arabic sort test selects the first header button; it should select by label.
-  - There is no post-reload order assertion.
-  - `SORT_KINDS` is a `Record<string, …>` with a `?? 'text'` fallback.
-- **Cards (T5):**
-  - The running-quantity tint has no padding below `sm`.
-  - A test selects cells by content regex.
-  - `toContain('hidden')` is loose (T3 and `ImportHistory` too).
-  - A suggested mutation: drop `STACK_HIDE` on the empty In or Out cell.
-- **Filters (T6, T7, T8):**
-  - The "restore of only empty values is spent" test does not discriminate the clearing effect.
-  - The item card preset test uses the real clock near Nairobi midnight.
-  - "The card stores nothing" is weak.
-  - There is no one-sided-window chip test on Reports.
-  - The `/from|to=/` regex is loose.
-  - The project chip shows the raw id until `/projects` answers.
-  - A screen mounted offline does not restore after reconnecting (D-192 item 14).
-  - The `AuditLog` test regex alternation is loose.
-  - `useTranslation('common')` is called twice.
-  - No test covers Transfers' "Clear all" keeping the direction.
-- **Dashboard (T9):**
-  - The caption and link tests should answer days other than those requested.
-  - The e2e edge pins should sit at the exact end, end plus 1 ms, and the `from` edge.
-  - `moversFrom` and `moversTo` are typed required, but an older API answers without them.
-  - Accepted, not deferred: no cap on the window (as reports), and the partial address (R3).
-- **Imports (T10):**
-  - The cursor helpers are imported from `audit.service.ts`, which makes three consumers; move them to a common
-    `cursor.ts`.
-  - There is no e2e for a `createdAt` tie.
-- **Bottom bar (T11):**
-  - The submit bar's print offset (`inset-block-end: var(--bottom-nav)`) is not reset for print.
-  - `BottomNav.test.tsx` reads `src/index.css` relative to the working directory (it works under `pnpm --filter`).
-  - Watch in CI: an Arabic two-line label against the 57.5 px bound.
-  - Parked: the `act()` warnings (D-192 item 13).
-- **Item form (T12):**
-  - A `describe` block is over-indented.
-  - The limits in the messages (50, 120, 30, 3) are literals that could drift from `catalog.ts`; interpolate `{{max}}`.
-- **Movement entry (T13):**
-  - A Latin custom-field label in an Arabic summary is not in a `<bdi>`.
-  - The desktop post-submit blur shift in Safari (D-192 item 14, for the owner).
-  - From the re-review: no test pins the summary retiring on save, queue or over-plan.
-  - From the re-review: clearing `refusedTags` is not pinned on its own.
-  - From the re-review: the label could optionally be wrapped in U+2068 and U+2069.
-- **Transfer form (T14):**
-  - The `'none'` link branch is dead; simplify it or comment it.
-  - StrictMode prefetches twice (development only).
-  - The unhandled-rejection test is not mutation-checked.
-  - A test name does not match what it tests.
+- **T1:** the inactive sort icon's `opacity-60` against 3:1 non-text contrast: a release-QA check by eye.
+- **T2:** M1, the scratch-report note about a transient failure: parked (D-192 item 13).
+- **T3:** the audit-log header tint (`surface`, not `slate-50`) and the details row under a `divide-y` rule: cosmetic.
+- **T4:** the Arabic sort test takes the first header button; no post-reload order assertion (the plan's sort is
+  component state, ruling 5); `SORT_KINDS` typing: test and typing polish, behaviour pinned elsewhere.
+- **T5:** the running-quantity tint's padding below `sm`, a cell found by content regex, `toContain('hidden')` in
+  `CardTable.test.tsx` and `ImportHistory.test.tsx`, and the `STACK_HIDE` mutation: the mutation's reason went with the
+  hidden header row (I1); the rest is cosmetic or test style.
+- **T6:** the empty-restore test does not discriminate: the restore is discriminated by the main I3 test.
+- **T7:** the item card preset test on the real clock, the weak "stores nothing", a loose regex: covered by
+  `DateRangeFields.test.tsx`'s pinned-clock cases.
+- **T8:** the raw project id chip until `/projects` answers, and no restore after an offline mount reconnects (ruling 8,
+  D-192 item 14); the regex, the duplicate `useTranslation`, the Clear-all test: test or code style.
+- **T9:** the e2e edge pins at end, end plus 1 ms and `from`: the 23:59 pins guard the whole `to` day.
+- **T10:** moving the cursor helpers to a common `cursor.ts`: a refactor for its third consumer; the `createdAt`-tie e2e:
+  the query breaks ties on `id`.
+- **T11:** the submit bar's print offset: its rule is `max-width: 639.98px`, and print widths are wider, so it never
+  applies; `BottomNav.test.tsx`'s working-directory CSS path; the Arabic two-line label (watched in CI); `act()`
+  warnings (parked, D-192 item 13).
+- **T12:** an over-indented `describe` and literal limits in the messages: style; the limits match `catalog.ts` today.
+- **T13:** a Latin label without `<bdi>` in the summary (plain strings), the Safari post-submit shift (owner, D-192 item
+  14), and the retirement, `refusedTags` and isolate tests: the paths were traced and are correct.
+- **T14:** the dead `'none'` branch, StrictMode's double prefetch (development only), the unchecked rejection test and a
+  test-name mismatch: no behaviour at stake.
 
 ## Gates
 
@@ -223,8 +201,9 @@ Minors the task reviews found, **deferred at task review, for the final review**
    - the movement-entry summary taking focus (ruling 12).
 2. **A post-submit blur on desktop Safari can still move Submit** (D-192 item 14). Offered, not built: say whether it
    matters.
-3. **Checklist 02, the card view and screen readers.** It stays open on the header and hidden-cell mismatch. Your
-   screen-reader pass (the `[owner]` line in 02), or a code fix in M23's final wave, closes it.
+3. **Phones do not sort the plan.** The final review's I1 hides a stacked table's header row below `sm`, sort buttons
+   included, so the plan sorts from `sm` up (a phone turned sideways). Checklist 02's card line is ticked on that code;
+   your screen-reader pass (the `[owner]` line in 02) still applies.
 
 ### 2. Your actions
 

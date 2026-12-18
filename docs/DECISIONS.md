@@ -67,8 +67,9 @@ close-out's "Deferred to M23" added four debts:
    - While the drawer is open the bar is `aria-hidden` and `inert`.
    - The bar is left off paper. Task 11's review (I1) found it printed over every page, because print widths are below
      `lg`. A `@media print` rule in `index.css` hides `.bottom-nav` and releases `.bottom-nav-space`'s padding
-     (`BottomNav.test.tsx` `is left off a printed page, with the room kept for it`). The submit bar's print offset is
-     not reset yet (deferred to the final review).
+     (`BottomNav.test.tsx` `is left off a printed page, with the room kept for it`). The submit bar's print offset
+     (`inset-block-end: var(--bottom-nav)`) is left as it is (final review): its rule is `max-width: 639.98px`, and
+     print widths are wider, so it never applies on paper.
    - *Alternative:* the storekeeper only, as the checklist words it. *Cost if wrong:* the other roles get a bar they did
      not ask for; removing it for a role is one line in `BOTTOM_NAV`.
 2. **The bottom bar and movement entry's sticky submit share the foot of the screen.**
@@ -116,6 +117,12 @@ close-out's "Deferred to M23" added four debts:
      generated content. Other fields show from `sm` up.
    - Reports stay a named, keyboard-scrollable table at every width: they are documents with exports, and windowing needs
      one row height.
+   - Below `sm` a stacked table's header row is not displayed (`STACK_THEAD` is `hidden sm:table-header-group`, final
+     review I1). An sr-only header kept the columns a card drops, so a reader could name the wrong one, and the plan's
+     sort buttons took the focus while invisible (WCAG 2.4.7). Each card cell names itself: a `data-label`, the row
+     header, a named button, or the item list's quantity with its unit. **So a phone held upright does not sort the
+     plan**; it sorts from `sm` up, a phone turned sideways. Pinned in `table.test.ts` `a stacked header is not displayed
+     below sm, never merely visually hidden` and `e2e/a11y.spec.ts`'s computed-style test.
    - *Alternative:* cards for every table, reports included. *Cost if wrong:* an accountant on an upright phone does not
      see unit cost and value on the ledger; landscape or the PDF shows them.
 8. **Filters persist per user per screen** in `localStorage` under `raseed.filters.<userId>.<screen>`.
@@ -127,14 +134,20 @@ close-out's "Deferred to M23" added four debts:
    - **Dates are never persisted**, because a stored absolute window goes stale.
    - The item card shows chips but persists nothing.
    - Offline (`enabled: !offline` on Transfers), stored filters are neither applied nor written.
-   - Chips are `components/ui/FilterChips.tsx`; values sit in `<bdi>`.
+   - Chips are `components/ui/FilterChips.tsx`; values sit in `<bdi>`. After a removal, focus moves only once the
+     removal has reached the chips, so a render before the router's transition lands does not spend it (final review m1).
+   - The audit log's entity box keeps its own text and writes the address 300 ms after the last keystroke and on blur,
+     taking the address's value only when it changes from elsewhere (final review I2: a box driven only by the address
+     could drop characters or move the caret while each keystroke's navigation committed).
    - *Alternative:* keep filters across sign-out, or persist a preset name. *Cost if wrong:* a user re-picks filters
      after signing in again, or re-picks a period.
 9. **Date-range presets** (`components/ui/DateRangeFields.tsx`).
    - The presets are Last 7 days, Last 30 days, Last 90 days and This month. Custom shows only while the dates match no
      preset.
    - "All dates" is offered only where an empty range is allowed (item card, audit log).
-   - Days are company-zone days (D-024).
+   - Days are company-zone days (D-024). `DateRangeFields` freezes today at mount, or takes the screen's frozen day
+     (Reports, the dashboard), so a default window still reads as its preset after the company's midnight (final review
+     m2).
    - Defaults are unchanged: reports and the dashboard's movers the last 30 days, the item card and the audit log none.
      Reports now take their default from `presetRange('last30')`.
    - *Alternative:* two free date fields with no presets. *Cost if wrong:* a user wants another preset, which is one
@@ -143,7 +156,11 @@ close-out's "Deferred to M23" added four debts:
     - Stock value, value by project, in transit and open alerts stay "now" figures.
     - The range lives in the address (`/?from=&to=`) and is not persisted.
     - The answer echoes the window it used (`moversFrom`, `moversTo`), and the caption and the movers link use that
-      echo.
+      echo. The shared type has them optional, as an older API omits them (final review M-b).
+    - The web sends a window only when `dashboardQuerySchema` accepts it. A cleared day, or a reversed or garbled pair
+      from a link, asks for the server's default, and a status note by the fields says so
+      (`common:dashboard.invalidRange`), so a 422 never replaces the "now" figures (final review I3; `Dashboard.test.tsx`
+      `a reversed window asks for the default and still shows the stock figures, with a note by the fields`).
     - *Alternative:* apply the range to every figure. That would be a valuation-at-a-date report, a different feature.
       *Cost if wrong:* a manager expects past stock values from the range; that is new report work.
 11. **Lists that stay unpaged:** users (bounded by seats), projects (bounded by the plan and, at pilot size, by use) and
@@ -184,7 +201,8 @@ close-out's "Deferred to M23" added four debts:
   is used only for text. A fixture value of 1,000 or more makes a formatted-string sort fail.
 - **R2.** `Catalog` adopts `STACK_TD`, `STACK_TABLE`, `STACK_THEAD` and `STACK_TBODY` only, and keeps its own row class.
 - **R3.** The dashboard computes its default window locally with `presetRange('last30', today)` and sends `from` and
-  `to` only when both are set. One cleared date sends neither.
+  `to` only when both are set. One cleared date sends neither. The final review (I3) narrowed it: only a window
+  `dashboardQuerySchema` accepts is sent.
 - **R4.** No computed-style check is run locally; R7 moves that proof to CI.
 - **R5.** Stored filters restore only when the address carries none of the screen's persisted keys. A partial address
   (the app shortcut `?tab=incoming`) suppresses restoring the others. Accepted.
@@ -196,7 +214,7 @@ close-out's "Deferred to M23" added four debts:
   - Its addendum checks that the Assets `thead` computes `sticky` at 640 px.
   - The existing 320 px axe pass already covers Assets and the audit log.
 
-**13. The controller's rulings during the build** (the ledger's 13 `Ruling:` lines, in order):
+**13. The controller's rulings during the build** (the ledger's 15 `Ruling:` lines, in order):
 
 - R7 adds the Playwright step to Task 11, because jsdom cannot prove CSS. Cost: a flaky geometry check, fixed forward.
 - Task 2's minor M1 is parked. It is a scratch-report note about a transient failure during a concurrent kit edit.
@@ -214,7 +232,7 @@ close-out's "Deferred to M23" added four debts:
 - `outOfView()` in `e2e/a11y.spec.ts` also excuses, at 320 px, a node whose box meets `.bottom-nav`'s rectangle.
   - Reason: a fixed opaque bar overlaps scrolled text by design, and axe reports that text as incomplete.
   - The review confirmed the excuse is scoped to the bar's rectangle. It never covers the bar's own text, and since the
-    Task 11 fix round never anything inside `.entry-submit-bar`, so Submit sliding under the bar still fails.
+    Task 11 fix round never excuses anything inside `.entry-submit-bar`, so Submit sliding under the bar still fails.
   - Cost if wrong: an overlap regression under the bar goes unseen.
 - Task 11's minor M4 is parked: `act()` warnings from the alert store in `AppShell.test.tsx`, the same class as the
   existing `AlertBanner` and `AppNavLinks` warnings. Cost: noisy output.
@@ -226,6 +244,11 @@ close-out's "Deferred to M23" added four debts:
   - `offlineReadyLanded()` waits for the service worker's "ready to work offline" status before the stores manager's
     first scan, mirroring the documented storekeeper fix.
   - Nothing about the verdict was relaxed. Cost: one more CI round.
+- Task 15's review was folded into the final whole-branch review, as in M22: the docs-only diff was read against the code
+  there. Cost: a wrong tick is caught there or by the owner.
+- The final review's `STACK_THEAD` fix (hidden below `sm`) is taken in the fix wave, and checklist 02's card line is
+  ticked on that code. It fixes a real 2.4.7 defect; phones lose the plan's sort (ruling 7: landscape is `sm`). Cost:
+  a phone user held upright cannot sort the plan.
 
 **Implementer deviations, accepted:**
 
@@ -253,10 +276,9 @@ close-out's "Deferred to M23" added four debts:
 - **The project chip shows the raw id until `/projects` answers** (Task 8 review).
 - **A Latin custom-field label inside an Arabic summary is not in a `<bdi>`.** Summary entries are plain strings
   (Task 13).
-- **Below `sm`, cells hidden with `STACK_HIDE` leave the accessibility tree, while the sr-only header row keeps every
-  column.** A screen reader that announces column headers can name the wrong column for a card cell. Each labelled cell
-  still reads its own label through `data-label`. Checklist 02 "Mobile card view keeps label/value pairs readable"
-  stays open on this (Task 3 review minor; the owner's screen-reader pass and the final review decide).
+- **Resolved by the final review (I1): the sr-only header row no longer outlives the hidden cells.** Below `sm` the
+  header row is not displayed (ruling 7), so no header names a column the card dropped. Checklist 02 "Mobile card view
+  keeps label/value pairs readable" is ticked on that code; the owner's screen-reader pass still applies.
 
 **Consequences.**
 - A screen that remembers filters uses `usePersistedFilters` with module-constant keys, and never stores dates.
