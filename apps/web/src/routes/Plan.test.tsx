@@ -287,4 +287,22 @@ describe('Plan', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
   });
+
+  it('the delete confirmation says what happens', async () => {
+    const mock = open('STORES_MANAGER', {
+      [VS]: reply(200, { rows: [row()] }),
+      '/plans/L1': reply(204),
+    });
+    const u = userEvent.setup();
+    await screen.findByTestId('plan-row');
+    await u.click(screen.getByRole('button', { name: 'Delete' }));
+    const question = screen.getByText(/^Delete the planned/);
+    expect(question.textContent).toBe(`Delete the planned ${qu('100', 'bag')} for this line? Movements are not affected; you can add the line again.`);
+    // The buttons keep their labels, and nothing is sent until the confirm.
+    expect(screen.getByRole('button', { name: 'Confirm delete' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(callsTo(mock, '/plans/L1')).toHaveLength(0);
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText(/^Delete the planned/)).not.toBeInTheDocument();
+  });
 });

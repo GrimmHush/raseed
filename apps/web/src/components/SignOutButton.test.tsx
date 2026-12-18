@@ -75,4 +75,40 @@ describe('SignOutButton', () => {
     expect(screen.getByTestId('state')).toHaveTextContent('in');
     expect(callsTo(api, '/auth/logout')).toHaveLength(0);
   });
+
+  it('is busy while signing out', async () => {
+    let finish: () => void = () => undefined;
+    const api = stubApi({
+      '/auth/refresh': reply(200, session),
+      '/auth/logout': () => new Promise((resolve) => { finish = () => resolve(reply(204)); }),
+    });
+    render(<AuthProvider><State /><SignOutButton /></AuthProvider>);
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('in'));
+    await waitFor(async () => expect(await readSnapshot()).not.toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    await waitFor(() => expect(callsTo(api, '/auth/logout')).toHaveLength(1));
+    const button = screen.getByRole('button', { name: 'Log out' });
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toBeDisabled();
+    finish();
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Log out' })).not.toHaveAttribute('aria-busy'));
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeEnabled();
+  });
+
+  it('is busy while counting the queue', async () => {
+    await signedIn();
+    // The count is a read of the outbox: hold it open to see the button while it runs.
+    let release: (n: number) => void = () => undefined;
+    const count = vi.spyOn(db.outbox, 'where').mockImplementation((() => ({
+      equals: () => ({ count: () => new Promise<number>((resolve) => { release = resolve; }) }),
+    })) as never);
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    expect(screen.getByRole('button', { name: 'Log out' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeDisabled();
+    count.mockRestore();
+    release(1);
+    await screen.findByRole('dialog');
+    expect(screen.getByRole('button', { name: 'Log out' })).not.toHaveAttribute('aria-busy');
+  });
 });

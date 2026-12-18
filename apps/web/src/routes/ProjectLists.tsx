@@ -6,6 +6,7 @@ import { useApi, type Project, type ProjectLists as Lists } from '../api/queries
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -89,6 +90,9 @@ function KindSection({ projectId, kind, lists, onChanged }: {
   const [valueError, setValueError] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // M22 Task 6 (D-190): the entry the manager asked to remove, until confirmed or cancelled; `removingBusy` while it runs.
+  const [removing, setRemoving] = useState<{ id: string; value: string } | null>(null);
+  const [removingBusy, setRemovingBusy] = useState(false);
   const entries = lists[kind];
 
   async function onAdd(event: FormEvent<HTMLFormElement>) {
@@ -114,11 +118,15 @@ function KindSection({ projectId, kind, lists, onChanged }: {
 
   async function onRemove(id: string) {
     setError(null);
+    setRemovingBusy(true);
     try {
       await api.removeProjectListEntry(projectId, id);
       await onChanged();
     } catch (failure) {
       setError(forError(failure));
+    } finally {
+      setRemovingBusy(false);
+      setRemoving(null);
     }
   }
 
@@ -137,7 +145,7 @@ function KindSection({ projectId, kind, lists, onChanged }: {
                 writes
                 className="min-h-11"
                 aria-label={t('lists.remove', { value: entry.value, interpolation: { escapeValue: false } })}
-                onClick={() => void onRemove(entry.id)}
+                onClick={() => setRemoving({ id: entry.id, value: entry.value })}
               >
                 {t('lists.removeShort')}
               </Button>
@@ -153,6 +161,17 @@ function KindSection({ projectId, kind, lists, onChanged }: {
         </div>
         <Button type="submit" writes loading={saving} className="mt-7 min-h-11">{t('lists.add')}</Button>
       </form>
+      {removing && (
+        <ConfirmDialog
+          title={t('lists.removeConfirm.title', { value: removing.value, list: t(`lists.${kind}`), interpolation: { escapeValue: false } })}
+          body={t('lists.removeConfirm.body')}
+          confirm={t('lists.removeConfirm.confirm')}
+          confirmVariant="danger"
+          busy={removingBusy}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => void onRemove(removing.id)}
+        />
+      )}
     </Card>
   );
 }

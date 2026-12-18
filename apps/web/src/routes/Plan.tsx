@@ -30,7 +30,8 @@ const EMPTY_LISTS: ProjectLists = { BLOCK: [], FLOOR: [], ELEMENT: [] };
 
 /** One row's controls for a stores manager: change the planned quantity, or delete the line. */
 function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () => Promise<void> }) {
-  const { t } = useTranslation('plan');
+  const { t, i18n } = useTranslation('plan');
+  const locale = i18n.language as LocaleValue;
   const api = useApi();
   const { forError, forIssues } = useErrorText();
   const [editing, setEditing] = useState(false);
@@ -93,6 +94,7 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
       <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('edit')}</Button>
       {confirming ? (
         <>
+          <p className="basis-full text-sm text-ink-muted">{t('deleteQuestion', { qty: formatQtyUnit(row.planned, row.item.unit, locale) })}</p>
           <Button writes className="min-h-11" loading={busy} onClick={() => void run(() => api.deletePlanLine(row.planLineId))}>{t('confirmDelete')}</Button>
           <Button variant="ghost" disabled={busy} className="min-h-11" onClick={() => setConfirming(false)}>{t('cancel')}</Button>
         </>

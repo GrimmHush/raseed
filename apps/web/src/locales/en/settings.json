@@ -58,6 +58,11 @@
     "inactive": "Inactive",
     "edit": "Edit",
     "deactivate": "Deactivate",
+    "deactivateConfirm": {
+      "title": "Deactivate {{name}}?",
+      "body": "They are signed out and cannot sign in until you reactivate them. Their records stay.",
+      "confirm": "Deactivate"
+    },
     "reactivate": "Reactivate",
     "roleLabel": "Role",
     "editRole": "Role of {{name}}",
@@ -233,7 +238,12 @@
     "newValue": "New value",
     "add": "Add",
     "remove": "Remove {{value}}",
-    "removeShort": "Remove"
+    "removeShort": "Remove",
+    "removeConfirm": {
+      "title": "Remove {{value}} from the {{list}} list?",
+      "body": "It is no longer offered for new entries. Movements already tagged with it keep it, and you can add it again.",
+      "confirm": "Remove"
+    }
   },
   "customFields": {
     "title": "Custom fields",

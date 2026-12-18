@@ -211,6 +211,11 @@
     "approve": "موافقة",
     "reject": "رفض",
     "cancel": "سحب الطلب",
+    "cancelConfirm": {
+      "title": "سحب طلب التعديل هذا؟",
+      "body": "تبقى الحركة كما سُجّلت. ويمكنك إرسال طلب جديد.",
+      "confirm": "سحب الطلب"
+    },
     "decisionNote": "ملاحظة",
     "status": { "PENDING": "معلق", "APPROVED": "تمت الموافقة", "REJECTED": "مرفوض", "CANCELLED": "ملغى" }
   }

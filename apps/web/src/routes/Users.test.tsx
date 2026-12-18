@@ -392,13 +392,42 @@ describe('Users', () => {
       expect(within(screen.getByText('Otieno Odhiambo').closest('li')!).getByText('Inactive')).toBeInTheDocument();
     });
 
-    it('deactivates a user through the API', async () => {
+    it('asks before deactivating and says what happens', async () => {
+      let finish: () => void = () => undefined;
       const mock = manage([ME, AMINA], { used: 2, total: 3 }, {
-        '/users/u2/deactivate': reply(201, { user: { ...AMINA, active: false }, reauthRequired: false }),
+        '/users/u2/deactivate': () => new Promise((resolve) => { finish = () => resolve(reply(201, { user: { ...AMINA, active: false }, reauthRequired: false })); }),
       });
       renderScreen();
-      await userEvent.setup().click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
-      await waitFor(() => expect(writes(mock, '/users/u2/deactivate')).toHaveLength(1));
+      const u = userEvent.setup();
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Deactivate Amina Wanjiru?' });
+      expect(dialog).toHaveTextContent('They are signed out and cannot sign in until you reactivate them. Their records stay.');
+      // Nothing is sent until the manager confirms; Cancel sends nothing either.
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(0);
+      await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(0);
+
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
+      const again = await screen.findByRole('dialog');
+      await u.click(within(again).getByRole('button', { name: 'Deactivate' }));
+      // Busy while the call runs: confirm shows it and Cancel cannot interrupt.
+      await waitFor(() => expect(within(again).getByRole('button', { name: 'Deactivate' })).toHaveAttribute('aria-busy', 'true'));
+      expect(within(again).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(1);
+      finish();
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(writes(mock, '/users/u2/deactivate')).toHaveLength(1);
+    });
+
+    it('a refused deactivation closes the question and shows the error', async () => {
+      manage([ME, AMINA], { used: 2, total: 3 }, { '/users/u2/deactivate': reply(403, { code: 'FORBIDDEN' }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
+      await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
   });
 

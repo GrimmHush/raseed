@@ -93,6 +93,38 @@ describe('ProjectLists', () => {
     const mock = renderScreen({ [`${LISTS}/b1`]: reply(204) });
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'Remove Block A' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(callsTo(mock, `${LISTS}/b1`).filter(([, i]) => i?.method === 'DELETE')).toHaveLength(1));
+  });
+
+  it('asks before removing a value and shows it busy', async () => {
+    let finish: () => void = () => undefined;
+    const mock = renderScreen({ [`${LISTS}/b1`]: () => new Promise((resolve) => { finish = () => resolve(reply(204)); }) });
+    const u = userEvent.setup();
+    const deletes = () => callsTo(mock, `${LISTS}/b1`).filter(([, i]) => i?.method === 'DELETE');
+    await u.click(await screen.findByRole('button', { name: 'Remove Block A' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Block A from the Blocks list?' });
+    expect(dialog).toHaveTextContent('It is no longer offered for new entries. Movements already tagged with it keep it, and you can add it again.');
+    expect(deletes()).toHaveLength(0);
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(deletes()).toHaveLength(0);
+
+    await u.click(screen.getByRole('button', { name: 'Remove Block A' }));
+    const again = await screen.findByRole('dialog');
+    await u.click(within(again).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(within(again).getByRole('button', { name: 'Remove' })).toHaveAttribute('aria-busy', 'true'));
+    expect(deletes()).toHaveLength(1);
+    finish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a failed removal closes the question and shows the error', async () => {
+    renderScreen({ [`${LISTS}/b1`]: reply(403, { code: 'FORBIDDEN' }) });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Remove Block A' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

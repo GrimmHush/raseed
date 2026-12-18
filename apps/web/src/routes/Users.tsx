@@ -48,6 +48,8 @@ export function Users() {
   // M8 Task 10 (R8): the user whose password the manager asked to reset, until confirmed or cancelled.
   const [resetting, setResetting] = useState<User | null>(null);
   const resetOpenerRef = useRef<HTMLElement | null>(null);
+  // M22 Task 6 (D-190): the user the manager asked to deactivate, until confirmed or cancelled.
+  const [deactivating, setDeactivating] = useState<User | null>(null);
   // M14 (O1, D-110): the user whose two-step sign-in the manager asked to reset, until confirmed or cancelled.
   const [resettingMfa, setResettingMfa] = useState<User | null>(null);
   const [mfaResetName, setMfaResetName] = useState<string | null>(null);
@@ -282,7 +284,7 @@ export function Users() {
                       showLastSignIn={canManage}
                       busy={busyId === u.id}
                       onUpdate={(target, changes: UserChanges) => act(target, () => api.updateUser(target.id, changes))}
-                      onDeactivate={(target) => act(target, () => api.deactivateUser(target.id))}
+                      onAskDeactivate={setDeactivating}
                       onReactivate={(target) => act(target, () => api.reactivateUser(target.id))}
                       onResetPassword={(target) => {
                         resetOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -326,6 +328,17 @@ export function Users() {
           confirm={t('settings:users.reset.confirm')}
           onCancel={() => setResetting(null)}
           onConfirm={() => void resetPassword(resetting)}
+        />
+      )}
+      {deactivating && (
+        <ConfirmDialog
+          title={t('settings:users.deactivateConfirm.title', { name: deactivating.name, interpolation: { escapeValue: false } })}
+          body={t('settings:users.deactivateConfirm.body')}
+          confirm={t('settings:users.deactivateConfirm.confirm')}
+          confirmVariant="danger"
+          busy={busyId === deactivating.id}
+          onCancel={() => setDeactivating(null)}
+          onConfirm={() => void act(deactivating, () => api.deactivateUser(deactivating.id)).then(() => setDeactivating(null))}
         />
       )}
       {resettingMfa && (

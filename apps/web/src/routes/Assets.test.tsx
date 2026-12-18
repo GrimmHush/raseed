@@ -167,6 +167,7 @@ describe('Assets', () => {
     expect(await screen.findByRole('button', { name: 'Assign' })).toBeInTheDocument();
     expect(screen.queryByText('Inactive')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Deactivate' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
     expect(await screen.findByText('Inactive')).toBeInTheDocument();
     const patch = callsTo(mock, `/assets/${A1}`).find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH');
     expect(bodyOf(patch)).toEqual({ active: false });
@@ -218,8 +219,35 @@ describe('Assets', () => {
     });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
+  });
+
+  it('asks before deactivating an asset', async () => {
+    const mock = openDetail('STORES_MANAGER', {
+      [`/assets/${A1}`]: (init) => (init.method === 'PATCH' ? reply(200, asset({ active: false })) : reply(200, detail([]))),
+    });
+    const user = userEvent.setup();
+    const patches = () => callsTo(mock, `/assets/${A1}`).filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH');
+    await user.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Deactivate .+\?$/ });
+    expect(dialog).toHaveTextContent('It cannot be assigned until you reactivate it. It can still be returned, and its history stays.');
+    expect(patches()).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(patches()).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
+  });
+
+  it('reactivates without asking', async () => {
+    const mock = openDetail('STORES_MANAGER', {
+      [`/assets/${A1}`]: (init) => (init.method === 'PATCH' ? reply(200, asset({ active: true })) : reply(200, detail([], { active: false }))),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Reactivate' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, `/assets/${A1}`).filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toHaveLength(1));
   });
 
   it('history shows the issue notes and the return notes separately', async () => {
