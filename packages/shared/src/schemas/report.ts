@@ -120,9 +120,12 @@ export interface DashboardResponse {
   provisional: boolean;
   /** M18 Task 9 (D-173): the dashboard setup checklist's facts. */
   setup: DashboardSetup;
-  /** M23 Task 9: the company days (first and last, both included) the movers cover. Absent from an older API. */
-  moversFrom: string;
-  moversTo: string;
+  /**
+   * M23 Task 9: the company days (first and last, both included) the movers cover. This API always sends both; they
+   * are optional because an older API does not, and the web reads them only when present.
+   */
+  moversFrom?: string;
+  moversTo?: string;
 }
 
 /**

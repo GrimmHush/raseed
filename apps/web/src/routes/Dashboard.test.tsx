@@ -231,13 +231,15 @@ describe('Dashboard', () => {
     const at = (search: string) => <MemoryRouter initialEntries={[`/${search}`]}><Dashboard /></MemoryRouter>;
     const INVALID_RANGE = 'Choose a valid period: both dates are needed and the start must not be after the end. Until then the lists show the default period.';
 
+    // The answer echoes other days than were asked (12-01 to 12-10 for 12-02 to 12-09), so the caption and the link
+    // can only be right by reading the echo, never the request (final review M-a).
     it('asks for the chosen window and labels the movers with the window the server answers', async () => {
       await setLocale('en');
       signIn('MANAGEMENT', 'en');
       answerWith(windowed);
-      render(at('?from=2026-12-01&to=2026-12-10'));
+      render(at('?from=2026-12-02&to=2026-12-09'));
       expect(await caption('Issued from 2026-12-01 to 2026-12-10')).toHaveLength(2);
-      expect(dashboardPaths()).toEqual(['/dashboard?from=2026-12-01&to=2026-12-10']);
+      expect(dashboardPaths()).toEqual(['/dashboard?from=2026-12-02&to=2026-12-09']);
     });
 
     it('asks for nothing when the address names no window, so the server applies its own 30 days', async () => {
@@ -281,11 +283,11 @@ describe('Dashboard', () => {
       expect(screen.queryByText(INVALID_RANGE)).not.toBeInTheDocument();
     });
 
-    it('the movers report link carries the window', async () => {
+    it('the movers report link carries the window the server answers', async () => {
       await setLocale('en');
       signIn('MANAGEMENT', 'en');
       answerWith(windowed);
-      render(at('?from=2026-12-01&to=2026-12-10'));
+      render(at('?from=2026-12-02&to=2026-12-09'));
       await caption('Issued from 2026-12-01 to 2026-12-10');
       for (const m of screen.getAllByRole('link', { name: 'Open the movers report' })) {
         expect(m).toHaveAttribute('href', '/reports?report=MOVERS&from=2026-12-01&to=2026-12-10');
