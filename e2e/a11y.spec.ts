@@ -431,7 +431,10 @@ const tableRegion = (page: Page, copy: Copy, name = '') =>
  * Returns the types' names.
  */
 async function eachMovementType(page: Page, copy: Copy, screen: string): Promise<string[]> {
-  const radios = page.getByRole('radiogroup', { name: copy.movements.entry.type, exact: true }).getByRole('radio');
+  // Two groups for a stores manager (the types, then Corrections); `or` keeps the page's own order.
+  const radios = page.getByRole('radiogroup', { name: copy.movements.entry.type, exact: true })
+    .or(page.getByRole('radiogroup', { name: copy.movements.entry.corrections, exact: true }))
+    .getByRole('radio');
   const names: string[] = [];
   for (let i = 0; i < (await radios.count()); i += 1) {
     const radio = radios.nth(i);

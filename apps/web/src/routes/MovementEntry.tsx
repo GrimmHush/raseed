@@ -45,7 +45,7 @@ import {
   type MovementPrefill,
 } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
+import { Button, buttonClass } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -822,15 +822,20 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   }
 
   const errorText = (key: keyof EntryErrors) => (errors[key] ? t(`movements:entry.errors.${key}`) : undefined);
+  // Daily use first. A correction (Adjustment, Opening balance) is rarer and stores-manager only: its own group.
   const typeOptions: string[] = prefill
     ? [type]
-    : [
-        MovementType.RECEIPT,
-        MovementType.ISSUE,
-        MovementType.RETURN_FROM_SITE,
-        MovementType.RETURN_TO_SUPPLIER,
-        ...(role === Role.STORES_MANAGER ? [MovementType.ADJUSTMENT, MovementType.OPENING_BALANCE] : []),
-      ];
+    : [MovementType.ISSUE, MovementType.RECEIPT, MovementType.RETURN_FROM_SITE, MovementType.RETURN_TO_SUPPLIER];
+  const correctionOptions: string[] = !prefill && role === Role.STORES_MANAGER ? [MovementType.ADJUSTMENT, MovementType.OPENING_BALANCE] : [];
+  const typeOption = (option: string) => ({ value: option, label: t(`movements:types.${option}`) });
+  const onTypeChange = (value: string) => {
+    if (value === type) return;
+    setType(value as EntryType);
+    setPrice('');
+    setSourceId('');
+    setErrors({});
+    edited();
+  };
   const warningId = 'movement-over-issue';
   const availableId = 'movement-available';
   const today = dayInZone(new Date(), timeZone);
@@ -909,26 +914,31 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
       {editing && (
         <>
-          <div className="space-y-2">
-            <SegmentedControl
-              name="movement-type"
-              label={t('movements:entry.type')}
-              value={type}
-              options={typeOptions.map((option) => ({ value: option, label: t(`movements:types.${option}`) }))}
-              onChange={(value) => {
-                if (value === type) return;
-                setType(value as EntryType);
-                setPrice('');
-                setSourceId('');
-                setErrors({});
-                edited();
-              }}
-            />
-            {/* A transfer is not a movement this form records: it has its own screen. A prefilled entry keeps its type. */}
-            {!prefill && (
-              <Link to="/transfers/new" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline">
-                {t('movements:entry.transfer')}
-              </Link>
+          <div className="space-y-3">
+            {/* A transfer is not a movement this form records: it has its own screen, so it sits beside the types as a link. */}
+            <div className="flex flex-wrap items-end gap-3">
+              <SegmentedControl
+                name="movement-type"
+                label={t('movements:entry.type')}
+                value={type}
+                options={typeOptions.map(typeOption)}
+                onChange={onTypeChange}
+              />
+              {!prefill && (
+                <Link to="/transfers/new" className={`${buttonClass('secondary', 'md')} inline-flex items-center`}>
+                  {t('movements:entry.transfer')}
+                </Link>
+              )}
+            </div>
+            {correctionOptions.length > 0 && (
+              // Shares the one `value`: exactly one option is checked across both groups; arrows stay inside each.
+              <SegmentedControl
+                name="movement-correction-type"
+                label={t('movements:entry.corrections')}
+                value={type}
+                options={correctionOptions.map(typeOption)}
+                onChange={onTypeChange}
+              />
             )}
           </div>
 

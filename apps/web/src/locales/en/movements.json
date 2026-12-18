@@ -61,7 +61,8 @@
       "supervisor": "Supervisor",
       "none": "Not specified"
     },
-    "transfer": "Transfer",
+    "transfer": "Transfer to another project",
+    "corrections": "Corrections",
     "returnReason": "Reason",
     "returnReasonPlaceholder": "Choose a reason",
     "returnReasons": {

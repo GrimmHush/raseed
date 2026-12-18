@@ -25,6 +25,11 @@ const VARIANTS = {
 /** md meets the 44px target (WCAG 2.5.5); sm stays compact under a mouse and grows to 44px on a touch screen. */
 const SIZES = { sm: 'min-h-8 coarse:min-h-11 px-3 py-1.5 text-sm', md: 'min-h-11 px-4 py-2.5 text-sm' } as const;
 
+/** The button's look as classes, for a link that must read as a button (navigation stays a link, not a button). */
+export function buttonClass(variant: keyof typeof VARIANTS = 'secondary', size: keyof typeof SIZES = 'md'): string {
+  return `rounded-control font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 ${SIZES[size]} ${VARIANTS[variant]}`;
+}
+
 export function Button({
   variant = 'primary',
   size = 'md',
@@ -37,14 +42,13 @@ export function Button({
   ...props
 }: ButtonProps) {
   const canWrite = useCanWrite();
-  const styles = VARIANTS[variant];
   return (
     <button
       type={type}
       // aria-busy rather than swapping the label, so the accessible name is stable.
       aria-busy={loading || undefined}
       disabled={loading || disabled || (writes && !canWrite)}
-      className={`rounded-control font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 ${SIZES[size]} ${styles} ${className}`}
+      className={`${buttonClass(variant, size)} ${className}`}
       {...props}
     >
       {children}

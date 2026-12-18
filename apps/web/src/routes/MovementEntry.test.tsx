@@ -87,6 +87,8 @@ const para = (match: string | RegExp) => (_content: string, el: Element | null) 
 const optionsOf = (el: HTMLElement) => Array.from(el.querySelectorAll('option')).map((o) => o.textContent);
 /** The movement types offered, in order, as the radiogroup names them. */
 const typesOffered = async () => within(await screen.findByRole('radiogroup', { name: 'Movement type' })).getAllByRole('radio').map((r) => r.textContent);
+/** The Corrections group's options, in order (stores manager only). */
+const correctionsOffered = async () => within(await screen.findByRole('radiogroup', { name: 'Corrections' })).getAllByRole('radio').map((r) => r.textContent);
 /** Leaves the confirmation of a save for the cleared form. */
 const recordAnother = async (u: ReturnType<typeof userEvent.setup>) => u.click(await screen.findByRole('button', { name: 'Record another' }));
 
@@ -136,8 +138,8 @@ describe('MovementEntry', () => {
       open('STOREKEEPER');
       const group = await screen.findByRole('radiogroup', { name: 'Movement type' });
       expect(within(group).getByRole('radio', { name: 'Receipt' })).toBeChecked();
-      expect(within(group).queryByRole('radio', { name: 'Transfer' })).not.toBeInTheDocument();
-      const transfer = screen.getByRole('link', { name: 'Transfer' });
+      expect(within(group).queryByRole('radio', { name: 'Transfer to another project' })).not.toBeInTheDocument();
+      const transfer = screen.getByRole('link', { name: 'Transfer to another project' });
       expect(transfer).toHaveAttribute('href', '/transfers/new');
       const u = userEvent.setup();
       await u.click(within(group).getByRole('radio', { name: 'Issue' }));
@@ -380,13 +382,51 @@ describe('MovementEntry', () => {
 
   it('a storekeeper sees Return from site and Return to supplier and no Adjustment or Opening balance', async () => {
     open('STOREKEEPER');
-    expect(await typesOffered()).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier']);
+    expect(await typesOffered()).toEqual(['Issue', 'Receipt', 'Return from site', 'Return to supplier']);
+    expect(screen.queryByRole('radiogroup', { name: 'Corrections' })).not.toBeInTheDocument();
   });
 
-  it('a stores manager sees Adjustment and Opening balance as well', async () => {
+  it('a stores manager sees Adjustment and Opening balance as well, in their own Corrections group', async () => {
     // The control for the test above: without it, "STOREKEEPER sees two" passes if nobody ever sees three.
     open('STORES_MANAGER');
-    expect(await typesOffered()).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier', 'Adjustment', 'Opening balance']);
+    expect(await typesOffered()).toEqual(['Issue', 'Receipt', 'Return from site', 'Return to supplier']);
+    expect(await correctionsOffered()).toEqual(['Adjustment', 'Opening balance']);
+  });
+
+  it('exactly one type is checked across both groups, arrows stay inside a group, and Transfer is a link, not a radio', async () => {
+    open('STORES_MANAGER');
+    const u = userEvent.setup();
+    const main = await screen.findByRole('radiogroup', { name: 'Movement type' });
+    const corrections = screen.getByRole('radiogroup', { name: 'Corrections' });
+    const checked = () => screen.getAllByRole('radio').filter((r) => r.getAttribute('aria-checked') === 'true').map((r) => r.textContent);
+    // The default is unchanged: Receipt.
+    expect(checked()).toEqual(['Receipt']);
+    await u.click(within(corrections).getByRole('radio', { name: 'Adjustment' }));
+    expect(checked()).toEqual(['Adjustment']);
+    // Each group still has a tab stop; option ids are unique across the two.
+    const ids = screen.getAllByRole('radio').map((r) => r.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // End in Corrections wraps within Corrections, never into the main group.
+    within(corrections).getByRole('radio', { name: 'Adjustment' }).focus();
+    await u.keyboard('{ArrowRight}');
+    expect(checked()).toEqual(['Opening balance']);
+    await u.keyboard('{ArrowRight}');
+    expect(checked()).toEqual(['Adjustment']);
+    await u.click(within(main).getByRole('radio', { name: 'Issue' }));
+    expect(checked()).toEqual(['Issue']);
+    expect(within(main).queryByRole('radio', { name: /Transfer/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /Transfer/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Transfer to another project' })).toHaveAttribute('href', '/transfers/new');
+  });
+
+  it('renders both groups and the Transfer link in Arabic', async () => {
+    await setLocale('ar');
+    open('STORES_MANAGER');
+    const main = await screen.findByRole('radiogroup', { name: 'نوع الحركة' });
+    const corrections = screen.getByRole('radiogroup', { name: 'التصحيحات' });
+    expect(within(main).getAllByRole('radio')).toHaveLength(4);
+    expect(within(corrections).getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'تحويل إلى مشروع آخر' })).toHaveAttribute('href', '/transfers/new');
   });
 
   it('shows the available quantity for the picked item and project', async () => {
@@ -802,7 +842,7 @@ describe('MovementEntry', () => {
     expect(await screen.findByLabelText(/^Quantity/)).toHaveAttribute('inputmode', 'decimal');
     expect(screen.getByRole('button', { name: 'Record movement' }).className).toContain('min-h-11');
     for (const option of await screen.findAllByRole('radio')) expect(option.className).toContain('min-h-11');
-    expect(screen.getByRole('link', { name: 'Transfer' }).className).toContain('min-h-11');
+    expect(screen.getByRole('link', { name: 'Transfer to another project' }).className).toContain('min-h-11');
   });
 
   it('puts a server 422 against the quantity field', async () => {
@@ -929,7 +969,7 @@ describe('MovementEntry', () => {
 
     it('sends the user to the transfer screen when Transfer is chosen', async () => {
       open('STOREKEEPER');
-      await userEvent.setup().click(await screen.findByRole('link', { name: 'Transfer' }));
+      await userEvent.setup().click(await screen.findByRole('link', { name: 'Transfer to another project' }));
       expect(await screen.findByText('transfer screen')).toBeInTheDocument();
     });
 
@@ -975,7 +1015,7 @@ describe('MovementEntry', () => {
       // The type is locked: the only option offered is the corrected movement's own, and there is no way to Transfer.
       expect(await typesOffered()).toEqual(['Receipt']);
       expect(screen.getByRole('radio', { name: 'Receipt' })).toBeChecked();
-      expect(screen.queryByRole('link', { name: 'Transfer' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Transfer to another project' })).not.toBeInTheDocument();
       expect(screen.getByLabelText('Project')).toBeDisabled();
       await screen.findByText(/CEM-01/);
       setQty('9');
