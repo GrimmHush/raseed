@@ -21,10 +21,10 @@ row parses, names a runbook that exists, and is one event.
    M19-g).
 2. In Google Calendar, create a calendar of its own named "Raseed operations" (Settings, "Add calendar", "Create new
    calendar"), then "Import" the file into **that** calendar. Set its default notifications (the calendar's settings)
-   if you want more than the 09:00 alert: Google ignores alerts inside an imported file.
+   if you want more than the 09:00 alert: Google may not keep alerts from an imported file (other calendar apps do).
 3. **After this file changes,** run `pnpm ops:calendar` again, delete the "Raseed operations" calendar and import the
-   new file into a fresh one. Google's import adds events rather than updating them by id, so importing over the old
-   calendar would duplicate every reminder.
+   new file into a fresh one. Google's import may add events rather than update them by their id, so importing over
+   the old calendar could duplicate every reminder.
 
 Cadences: `daily`; `weekly` (Mondays); `monthly` (the first working day, Monday to Friday, of each month); `quarterly`
 (every three months from the first date); `yearly`; `once`. `first` is the first occurrence. No scheduled GitHub

@@ -55,15 +55,17 @@ a spike (`docs/runbooks/monitoring.md`).
    week's `api` log as in `docs/SLO.md` step 2, then keep the batches with a rejection and group them by company:
 
    ```bash
-   # the owner runs the export; the rest reads the file. Lines may be pino JSON or an export wrapping it in "message".
+   # the owner runs the export; the rest reads the file. A line may be the pino JSON itself, an export wrapping it as a
+   # string in "message", or an export with the fields at the top and the text in "message": all three are read.
    jq -cR 'fromjson? | select(type=="object") | ((.message | strings | fromjson?) // .)
-     | select(type=="object" and .msg=="sync batch" and (.rejected // 0) > 0)' out/logs/api-week.ndjson \
+     | select(type=="object" and (.msg // .message) == "sync batch" and (.rejected // 0) > 0)' out/logs/api-week.ndjson \
      > out/logs/sync-rejections.ndjson
    jq -s 'group_by(.companyId) | map({companyId: .[0].companyId, batches: length,
      rejected: (map(.rejected) | add), users: (map(.userId) | unique | length)}) | sort_by(-.rejected)' \
      out/logs/sync-rejections.ndjson
    ```
 
+   This filter has not yet been run on a real export: on the first run, check a few lines of the file by hand.
    One company with many rejections across several users is a pattern (a role, a setting, a bad import); one user is
    `docs/runbooks/stuck-sync.md`. The rejection codes themselves are on the user's phone: the "Report a problem"
    message (Help & support) carries the last failure code and the request ids (D-167).

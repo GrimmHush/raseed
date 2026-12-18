@@ -30,8 +30,17 @@ Needs Docker on the workstation. Takes about 30 minutes.
    ```
 
    The report is `out/zap/zap-report.html` (git-ignored). `MSYS_NO_PATHCONV=1` is for Git Bash on Windows.
-3. **Stop the stack:** `docker compose -f docker-compose.staging.yml -p raseed-staging-smoke down -v`. This is the
-   smoke project only; never touch the retired `raseed-staging` project (`docs/AGENT-HANDOVER.md` section 4).
+3. **Stop the stack.** `docker-compose.staging.yml` needs the run's generated secrets just to parse, and they are gone
+   with the smoke run's shell, so remove the smoke project's containers, volume and network by name:
+
+   ```bash
+   docker ps -aq --filter label=com.docker.compose.project=raseed-staging-smoke | xargs -r docker rm -f
+   docker volume rm raseed-staging-smoke_staging-pgdata
+   docker network rm raseed-staging-smoke_default
+   ```
+
+   These are the smoke project's only (`scripts/staging-smoke.sh` header). Never touch the retired `raseed-staging`
+   project or its volume (`docs/AGENT-HANDOVER.md` section 4).
 4. **Compare with M14.** Every FAIL is a finding to fix. For each WARN, find its id in the M14 table
    (`docs/M14-CLOSEOUT.md` "ZAP baseline"): 10049 cacheable content (intended), 10063 Permissions-Policy (fixed in
    M14), 10109 modern web application (informational), 90004 Cross-Origin-Embedder-Policy (not adopted). A WARN that is

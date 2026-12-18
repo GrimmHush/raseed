@@ -110,8 +110,8 @@ redeploy follows within the retry window. Check: the endpoint's recent deliverie
 
 The same value must be on `api` (which checks the bearer) and on `backup` (which sends it). Generate
 `openssl rand -hex 32`, then set it on both services **back to back**, right after a cron run has finished (the cron
-runs at `:30` every 6 hours, `docker/ops/railway.backup.json`): set it on `api` and redeploy, then on `backup` (the
-next cron run picks it up; no redeploy needed for a cron service, but a "Deploy" press applies the staged change). A
+runs at `:30` every 6 hours, `docker/ops/railway.backup.json`): set it on `api` and redeploy, then on `backup` and
+press Deploy there too, so the staged change is applied before the next cron run (`docs/DEPLOY-RAILWAY.md` section 11). A
 run between the two answers 401 to every job call, so the `reconcile` heartbeat gets `/fail`
 (`docs/runbooks/monitoring.md` "Scheduled jobs"); the next run with matching values pings it green again. The token is
 never typed on a command line: pipe it (`printf '%s' "$NEW" | railway variable set JOBS_TOKEN --stdin --service api`,
@@ -129,8 +129,8 @@ The `synthetic` service signs in as a dedicated user of the synthetic tenant eve
 
 ## Heartbeat URLs (`BACKUP_`, `RECONCILE_`, `DB_SIZE_` and `SYNTHETIC_HEARTBEAT_URL`)
 
-A heartbeat URL is a secret in practice: anyone holding it can ping the heartbeat green and hide a failure. Better Stack
-has no "rotate" for a heartbeat: create a new heartbeat with the same period and grace (`docs/runbooks/monitoring.md`,
+A heartbeat URL is a secret in practice: anyone holding it can ping the heartbeat green and hide a failure. Unless
+Better Stack offers a way to regenerate a heartbeat's URL (not checked when this was written), create a new heartbeat with the same period and grace (`docs/runbooks/monitoring.md`,
 the heartbeat table), set its URL on the service (`backup` or `synthetic`), press Deploy, confirm the next run pings the
 new one, then delete the old heartbeat. If the free plan has no spare slot, delete the old one first and accept a gap of
 one run. Rotate on suspicion only (a URL in a log, a screenshot or a commit).
@@ -145,9 +145,10 @@ admin.
 ## The operator's command-line logins (`gh`, `railway`)
 
 The owner's machine holds a `gh` token (the repository, and a push to `release` deploys) and the Railway CLI login
-(every variable, `railway ssh`). On suspicion, or when a machine is lost: `gh auth logout` and revoke the token
-(GitHub, Settings, Applications and Developer settings), then `gh auth login`; `railway logout`, then revoke the session
-in Railway (Account, Sessions or Tokens), then `railway login`. On a new machine, log in fresh; never copy the token
+(every variable, `railway ssh`). On suspicion, or when a machine is lost: `gh auth logout` and revoke the token in
+GitHub's settings (the authorized OAuth app or the personal access token, whichever `gh auth status` names), then
+`gh auth login`; `railway logout`, then revoke the session or token in the Railway account settings, then
+`railway login`. The menu names change: look for the token or session list in each provider's account settings. On a new machine, log in fresh; never copy the token
 files.
 
 ## Sentry
