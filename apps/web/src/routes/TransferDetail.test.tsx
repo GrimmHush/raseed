@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -32,8 +32,20 @@ const session = reply(200, {
   company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
 });
 
-function open(handlers: Parameters<typeof stubApi>[0]) {
+function open(handlers: Parameters<typeof stubApi>[0], dataRouter = false) {
   const mock = stubApi({ '/auth/refresh': session, ...handlers });
+  if (dataRouter) {
+    // M22 Task 5: the leave guard needs a data router.
+    const router = createMemoryRouter(
+      [
+        { path: '/transfers/:id', element: <TransferDetail /> },
+        { path: '/transfers', element: <p>transfers list</p> },
+      ],
+      { initialEntries: ['/transfers/t1'] },
+    );
+    render(<StrictMode><AuthProvider><RouterProvider router={router} /></AuthProvider></StrictMode>);
+    return mock;
+  }
   render(
     <StrictMode>
       <AuthProvider>
@@ -163,5 +175,39 @@ describe('TransferDetail dates (D-024)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('TransferDetail unsaved changes (M22 Task 5)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const back = () => screen.getByRole('link', { name: 'All transfers' });
+
+  it('asks before leaving with unsaved input', async () => {
+    const u = userEvent.setup();
+    open({ '/transfers/t1': get(view()) }, true);
+    fireEvent.change(await screen.findByLabelText(/Received quantity for/), { target: { value: '6' } });
+    await u.click(back());
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    expect(screen.queryByText('transfers list')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+  });
+
+  // A receipt does not navigate (brief defect: there is no post-save route); it replaces the form with the result.
+  it('saves and moves on without asking: after receiving, the back link just goes', async () => {
+    const u = userEvent.setup();
+    open({ '/transfers/t1': get(view()), '/transfers/t1/receive': reply(201, received) }, true);
+    fireEvent.change(await screen.findByLabelText(/Received quantity for/), { target: { value: '6' } });
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument());
+    await u.click(back());
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

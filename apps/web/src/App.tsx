@@ -1,5 +1,5 @@
-import { Suspense, useEffect, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useRoutes, type RouteObject } from 'react-router-dom';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { createBrowserRouter, Navigate, RouterProvider, useRouteError, useRoutes, type RouteObject } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
@@ -233,15 +233,29 @@ function TenantApp() {
   );
 }
 
+/**
+ * A data router's root route catches a render error and shows React Router's own stack-trace screen, where
+ * BrowserRouter let it through. Rethrown, it reaches React's root as before M22: the page unmounts and the global
+ * error handler (Sentry's GlobalHandlers, observability/sentry.ts) reports it. ChunkErrorBoundary, inside each root
+ * route, still handles a chunk that failed to load.
+ */
+export function RethrowRouteError(): never {
+  throw useRouteError();
+}
+
+/**
+ * The two realms as data-router roots (M22 Task 5: the unsaved-changes blocker needs a data router). The tenant route
+ * table stays `appRoutes` under `useRoutes` inside TenantApp, so every screen behaves as it did under BrowserRouter.
+ */
+export const rootRoutes: RouteObject[] = [
+  // D-054: the platform console is its own realm (own login, in-memory token), so it mounts outside the tenant
+  // providers: no refresh call, no /me, no offline store.
+  { path: '/platform/*', element: <RouteChunks><PlatformApp /></RouteChunks>, errorElement: <RethrowRouteError /> },
+  { path: '*', element: <TenantApp />, errorElement: <RethrowRouteError /> },
+];
+
 export function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        {/* D-054: the platform console is its own realm (own login, in-memory token), so it mounts
-            outside the tenant providers: no refresh call, no /me, no offline store. */}
-        <Route path="/platform/*" element={<RouteChunks><PlatformApp /></RouteChunks>} />
-        <Route path="*" element={<TenantApp />} />
-      </Routes>
-    </BrowserRouter>
-  );
+  // Created on first render, not at import: the router reads the address bar when it is made (a test sets it first).
+  const [router] = useState(() => createBrowserRouter(rootRoutes));
+  return <RouterProvider router={router} />;
 }

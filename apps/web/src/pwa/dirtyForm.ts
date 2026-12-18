@@ -12,6 +12,27 @@ export function hasDirtyForm(): boolean {
   return dirtyForms > 0;
 }
 
+/**
+ * M22 Task 5: set when the user has already confirmed losing their input (UpdateBanner's Reload, through
+ * `applyUpdate`), so the unsaved-changes `beforeunload` listener (pwa/unsavedChanges.tsx) does not ask a second time.
+ * Here, not in unsavedChanges.tsx, so updateStore.ts takes no dependency on the router or the session. Never cleared
+ * outside tests: the page is about to reload.
+ */
+let unloadWarningSuppressed = false;
+
+export function suppressUnloadWarning(): void {
+  unloadWarningSuppressed = true;
+}
+
+export function isUnloadWarningSuppressed(): boolean {
+  return unloadWarningSuppressed;
+}
+
+/** For tests. */
+export function resetUnloadWarning(): void {
+  unloadWarningSuppressed = false;
+}
+
 /** Marks the calling form dirty while `dirty` holds, and clears the mark on unmount. */
 export function useDirtyForm(dirty: boolean): void {
   useEffect(() => {

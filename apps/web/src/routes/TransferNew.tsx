@@ -19,6 +19,7 @@ import { useChangedFields } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 
@@ -141,6 +142,11 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<FormField>();
   // Not derived from `projects`: a storekeeper's own project list holds only the home project.
   const [destinations, setDestinations] = useState<TransferProjectRef[]>([]);
+  // M22 Task 5: leaving with a header field changed from how the form opened, or a line begun, asks first.
+  const [opened] = useState(() => ({ fromId, date }));
+  const dirty = fromId !== opened.fromId || toId !== '' || date !== opened.date || docNo !== '' || note !== ''
+    || lines.some((l) => l.item !== null || l.qty !== '');
+  const { allowLeave, guard } = useUnsavedChanges(dirty);
   const [destinationsLoaded, setDestinationsLoaded] = useState(false);
 
   useEffect(() => {
@@ -223,6 +229,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
         ...(note.trim() ? { note: note.trim() } : {}),
         lines: lines.map((l) => ({ itemId: l.item!.id, qty: l.qty.trim() })),
       });
+      allowLeave();
       void navigate(`/transfers/${created.id}`);
     } catch (failure) {
       const mapped = toErrors(serverFields(failure), lines);
@@ -253,6 +260,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
     : [];
 
   return (
+    <>
     <form onSubmit={(event) => void onSubmit(event)} onBlur={onBlur} noValidate className="space-y-5">
       <ErrorSummary id="transfer-form-errors" errors={summary} focusKey={submitCount} />
       {formError && <Alert>{formError}</Alert>}
@@ -325,6 +333,8 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
       <ReadOnlyReason />
       <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:new.submit')}</Button>
     </form>
+    {guard}
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useNavigate } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
 import { STALE_TEXT, staleBody } from '../test/staleText';
@@ -687,5 +687,60 @@ describe('ItemForm stale saves (O8, D-128)', () => {
     // The item form was rebuilt from the new version; the minimum table was not, and was not read again.
     expect(screen.getByLabelText('Minimum for Westlands')).toHaveValue('12');
     expect(minReads).toBe(1);
+  });
+});
+
+/** M22 Task 5: the leave guard needs a data router, which the MemoryRouter tests above do not have. */
+describe('ItemForm unsaved changes (M22 Task 5)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  function openInDataRouter(handlers: Parameters<typeof stubApi>[0]) {
+    const mock = stubApi({ '/auth/refresh': session, '/catalog/categories': CATEGORIES, ...handlers });
+    const router = createMemoryRouter(
+      [
+        { path: '/items/new', element: <ItemForm /> },
+        { path: '/items', element: <p>Items list</p> },
+      ],
+      { initialEntries: ['/items/new'] },
+    );
+    render(<AuthProvider><RouterProvider router={router} /></AuthProvider>);
+    return mock;
+  }
+
+  it('asks before leaving with unsaved input', async () => {
+    openInDataRouter({});
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('Item code'), 'cem-01');
+    await u.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    expect(screen.queryByText('Items list')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByText('Items list')).toBeInTheDocument();
+  });
+
+  it('does not ask when nothing was changed', async () => {
+    openInDataRouter({});
+    await screen.findByLabelText('Item code');
+    await userEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    expect(await screen.findByText('Items list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('saves and moves on without asking', async () => {
+    const mock = openInDataRouter({ '/catalog/items': reply(201, item()) });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('Item code'), 'cem-01');
+    await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+    await u.type(screen.getByLabelText('Unit'), 'bag');
+    await u.selectOptions(await screen.findByLabelText('Category'), CAT);
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Items list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(callsTo(mock, '/catalog/items')).toHaveLength(1);
   });
 });

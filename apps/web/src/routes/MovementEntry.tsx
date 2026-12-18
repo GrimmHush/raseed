@@ -57,7 +57,7 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
 import { isNetworkFailure, itemFromCache, projectFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
-import { useDirtyForm } from '../pwa/dirtyForm';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { earlyBalanceCheck, getIssue, IssueGoneError } from '../offline/outbox';
 import { movementTags } from './movementTags';
 import { displayName } from '../components/itemName';
@@ -404,7 +404,11 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [approvalReason, setApprovalReason] = useState('');
   const [approvalReasonError, setApprovalReasonError] = useState(false);
   const attempted = useRef<IssueBody | null>(null);
-  useDirtyForm(qty !== '' && !confirmation && !done && !queued);
+  // D-047 and M22 Task 5: the update banner and the leave guard ask while the form holds input not yet saved. Measured
+  // against the quantity the form opened with: a correction, an edit request and an Edit and retry open prefilled,
+  // and leaving one untouched loses nothing. A typed reason for a change counts too (a void request has no quantity).
+  const [openedQty] = useState(qty);
+  const { allowLeave, guard } = useUnsavedChanges((qty !== openedQty || changeReason !== '') && !confirmation && !done && !queued);
 
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.
@@ -667,6 +671,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         // B3 Edit and retry: always queued under a new id, replacing the issue in the same transaction; then back to /sync.
         if (await queue(built.type, built.body, id, true, retry.issueId)) {
           remember(built.body.projectId);
+          allowLeave();
           void navigate('/sync', { state: { notice: 'requeued' } });
         }
         return;
@@ -903,6 +908,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   }
 
   return (
+    <>
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
       {formError && <Alert>{formError}</Alert>}
       {syncFirst && (
@@ -1103,5 +1109,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         </Button>
       </div>
     </form>
+    {guard}
+    </>
   );
 }

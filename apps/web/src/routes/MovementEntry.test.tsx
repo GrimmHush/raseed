@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { AnnounceContext } from '../components/ui/LiveAnnouncer';
@@ -44,7 +44,7 @@ const sessionAs = (role: string) =>
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null, announce: (message: string) => void = () => undefined) {
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null, announce: (message: string) => void = () => undefined, dataRouter = false) {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
     '/projects': projects(project(P1, 'Westlands')),
@@ -54,6 +54,20 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { 
     [BALANCE]: stock('5'),
     ...handlers,
   });
+  if (dataRouter) {
+    // M22 Task 5: the leave guard needs a data router.
+    const router = createMemoryRouter(
+      [
+        { path: at?.path ?? '/movements/new', element: <MovementEntry mode={at?.mode} /> },
+        { path: '/transfers/new', element: <p>transfer screen</p> },
+        { path: '/transfers', element: <p>transfers list</p> },
+        { path: '/items/:id/card', element: <p>item card</p> },
+      ],
+      { initialEntries: [at ? { ...(typeof at.to === 'string' ? { pathname: at.to } : at.to), state: at.state } : '/movements/new'] },
+    );
+    render(<AnnounceContext.Provider value={announce}><AuthProvider><RouterProvider router={router} /></AuthProvider></AnnounceContext.Provider>);
+    return mock;
+  }
   render(
     <AnnounceContext.Provider value={announce}>
       <AuthProvider>
@@ -1441,5 +1455,61 @@ describe('MovementEntry', () => {
       await u.tab();
       await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
     });
+  });
+});
+
+describe('MovementEntry unsaved changes (M22 Task 5)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('asks before leaving with unsaved input', async () => {
+    open('STOREKEEPER', {}, null, undefined, true);
+    const u = userEvent.setup();
+    await screen.findByLabelText(/^Quantity/);
+    setQty('4');
+    await u.click(screen.getByRole('link', { name: 'Transfer to another project' }));
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    expect(screen.queryByText('transfer screen')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByText('transfer screen')).toBeInTheDocument();
+  });
+
+  it('saves and moves on without asking', async () => {
+    open('STOREKEEPER', { '/movements/issue': created('ISSUE') }, null, undefined, true);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+    await pickCement(u);
+    setQty('4');
+    await submit(u);
+    await screen.findByRole('heading', { name: 'Movement recorded.' });
+    await u.click(screen.getByRole('link', { name: 'Open item card' }));
+    expect(await screen.findByText('item card')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('a correction opened prefilled and left untouched leaves without asking (brief defect: the quantity starts filled)', async () => {
+    const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
+    const at = { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' as const };
+    open('STOREKEEPER', { ['/catalog/items/' + I1]: reply(200, cement) }, at, undefined, true);
+    const u = userEvent.setup();
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('a correction with a changed quantity asks', async () => {
+    const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
+    const at = { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' as const };
+    open('STOREKEEPER', { ['/catalog/items/' + I1]: reply(200, cement) }, at, undefined, true);
+    const u = userEvent.setup();
+    await screen.findByLabelText(/^Quantity/);
+    setQty('6');
+    await u.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
   });
 });

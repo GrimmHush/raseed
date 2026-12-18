@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createItemSchema, CustomFieldEntity, ERROR_CODES, Role, updateItemSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
+import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { customFieldIssues, itemFieldErrors, serverFields, useErrorText, type FieldErrors, type ShownField } from '../auth/formErrors';
 import { useAuth } from '../auth/AuthProvider';
 import { AppShell } from '../components/shell/AppShell';
@@ -38,6 +39,11 @@ interface Values {
 const FIELD_OF_ID_BY_KEY: Partial<Record<keyof Values, ShownField>> = {
   code: 'code', nameEn: 'nameEn', nameAr: 'nameAr', categoryId: 'categoryId', unit: 'unit', minQty: 'minQty',
 };
+
+/** Whether two sets of custom values say the same; a key one side lacks reads as blank, as the inputs show it. */
+function sameCustomValues(a: Record<string, string>, b: Record<string, string>): boolean {
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => (a[key] ?? '') === (b[key] ?? ''));
+}
 
 const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', tracksExpiry: false, active: true };
 
@@ -163,6 +169,9 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const [summaryShown, setSummaryShown] = useState(false);
   const [submitCount, setSubmitCount] = useState(0);
   const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<ShownField>();
+  // M22 Task 5: leaving with anything changed from what the form opened with asks first.
+  const dirty = (Object.keys(initial) as (keyof Values)[]).some((key) => values[key] !== initial[key]) || !sameCustomValues(customValues, initialCustom);
+  const { allowLeave, guard } = useUnsavedChanges(dirty);
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) => {
     if (key in FIELD_OF_ID_BY_KEY) markChanged(FIELD_OF_ID_BY_KEY[key]!);
@@ -242,6 +251,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     try {
       if (itemId) await api.updateItem(itemId, parsed.data as Parameters<typeof api.updateItem>[1]);
       else await api.createItem(parsed.data as Parameters<typeof api.createItem>[0]);
+      allowLeave();
       void navigate('/items');
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
@@ -390,6 +400,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         </Link>
       </div>
     </form>
+    {guard}
     </Card>
   );
 }

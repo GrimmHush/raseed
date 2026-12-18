@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -30,7 +30,7 @@ const session = (role: string) =>
     company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, dataRouter = false) {
   const mock = stubApi({
     '/auth/refresh': session(role),
     '/projects': reply(200, { projects: role === 'STOREKEEPER' ? [project(P1, 'Westlands')] : [project(P1, 'Westlands'), project(P2, 'Karen'), project(P3, 'Kilimani')] }),
@@ -42,6 +42,19 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
     [`/stock/balance?itemId=${I1}&projectId=${P1}`]: reply(200, { qty: '25', avgCost: '10', value: '250', provisional: false }),
     ...handlers,
   });
+  if (dataRouter) {
+    // M22 Task 5: the leave guard needs a data router.
+    const router = createMemoryRouter(
+      [
+        { path: '/transfers/new', element: <TransferNew /> },
+        { path: '/transfers/:id', element: <p>detail screen</p> },
+        { path: '/transfers', element: <p>transfers list</p> },
+      ],
+      { initialEntries: ['/transfers/new'] },
+    );
+    render(<AuthProvider><RouterProvider router={router} /></AuthProvider>);
+    return mock;
+  }
   render(
     <AuthProvider>
       <MemoryRouter initialEntries={['/transfers/new']}>
@@ -287,5 +300,47 @@ describe('TransferNew date bounds (D-024)', () => {
     await waitFor(() => expect(date).toHaveAttribute('min', NAIROBI_DAY));
     expect(date).toHaveAttribute('max', NAIROBI_DAY);
     expect(date).toHaveValue(NAIROBI_DAY);
+  });
+});
+
+describe('TransferNew unsaved changes (M22 Task 5)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks before leaving with unsaved input', async () => {
+    const u = userEvent.setup();
+    open('STOREKEEPER', {}, true);
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.click(screen.getByRole('link', { name: 'All transfers' }));
+    // Control: untouched, the back link just goes.
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    cleanup();
+
+    open('STOREKEEPER', {}, true);
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.selectOptions(await screen.findByLabelText('To project'), P2);
+    await u.click(screen.getByRole('link', { name: 'All transfers' }));
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    expect(screen.queryByText('transfers list')).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByText('transfers list')).toBeInTheDocument();
+  });
+
+  it('saves and moves on without asking', async () => {
+    const u = userEvent.setup();
+    open('STOREKEEPER', { '/transfers': reply(201, { id: 'new-id' }) }, true);
+    const to = await screen.findByLabelText('To project');
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.selectOptions(to, P2);
+    await pickCement(u);
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
+    await u.click(screen.getByRole('button', { name: 'Dispatch' }));
+    expect(await screen.findByText('detail screen')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
