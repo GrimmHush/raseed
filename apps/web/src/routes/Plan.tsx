@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+/* Explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { createPlanLineSchema, formatPercent, formatQty, formatQtyUnit, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
@@ -20,12 +22,19 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { cellLabel } from '../components/ui/cellLabel';
+import { nextSort, sortRows, type SortKind, type SortState } from '../components/ui/sorting';
+import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
+import {
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH,
+} from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
 import { Page } from '../components/ui/Page';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
+/** The sortable columns and what each compares as; numbers and text sort on the raw value, never the shown string. */
+const SORT_KINDS: Record<string, SortKind> = { item: 'text', block: 'text', element: 'text', planned: 'number', issued: 'number', returned: 'number', actual: 'number', remaining: 'number', pctUsed: 'number' };
 const EMPTY_LISTS: ProjectLists = { BLOCK: [], FLOOR: [], ELEMENT: [] };
 
 /** One row's controls for a stores manager: change the planned quantity, or delete the line. */
@@ -212,6 +221,9 @@ export function Plan() {
   // not shown until the list confirms the id (a stale ?projectId= must not raise an alert the fallback answers).
   const [listError, setListError] = useState<string | null>(null);
   const [planError, setPlanError] = useState<{ projectId: string; message: string } | null>(null);
+  // The sort belongs to the project it was chosen on: another project (picked or defaulted) starts unsorted.
+  const [sortChoice, setSortChoice] = useState<{ projectId: string; sort: SortState } | null>(null);
+  const announceSort = useSortAnnouncer();
 
   // Set once the user picks a project themselves: from then on no default may change the selection.
   const userChose = useRef(false);
@@ -265,9 +277,25 @@ export function Plan() {
   }, [api, forError, projectId]);
   useEffect(() => { void load(); }, [load]);
 
-  if (!session) return null;
   // Rows count only for the project now chosen: a seeded project the list replaced leaves none behind.
   const rows = loaded && loaded.projectId === projectId ? loaded.rows : null;
+  const sort = sortChoice?.projectId === projectId ? sortChoice.sort : null;
+  const shown = useMemo(
+    () => (rows === null ? null : sortRows(rows, sort, (r, key) => {
+      const kind = SORT_KINDS[key] ?? 'text';
+      if (key === 'item') return { value: displayName(r.item, locale), kind };
+      if (key === 'block' || key === 'element') return { value: r[key], kind };
+      return { value: r[key as 'planned' | 'issued' | 'returned' | 'actual' | 'remaining' | 'pctUsed'], kind };
+    }, locale)),
+    [rows, sort, locale],
+  );
+  const sortBy = (key: string) => {
+    const next = nextSort(sort, key);
+    setSortChoice({ projectId, sort: next });
+    announceSort(t(`plan:${key}`), next.dir);
+  };
+
+  if (!session) return null;
   const confirmedProject = projects?.some((p) => p.id === projectId) ?? false;
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
   // Rows are asked for only once a project is chosen; with none chosen nothing is in flight.
@@ -324,44 +352,53 @@ export function Plan() {
         {projects && rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} body={t(canEdit ? 'plan:emptyNext' : 'plan:emptyAsk')} /></Card>}
         {projects && rows && rows.length > 0 && (
           <Card className="!p-0">
-            <TableWrap label={t('plan:title')}>
-              <table className={TABLE}>
+            <TableWrap label={t('plan:title')} sticky>
+              <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
                 <caption className="sr-only">{t('plan:title')}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className={TH}>{t('plan:item')}</th>
-                    <th scope="col" className={TH}>{t('plan:block')}</th>
-                    <th scope="col" className={TH}>{t('plan:element')}</th>
-                    <th scope="col" className={TH_NUM}>{t('plan:planned')}</th>
-                    <th scope="col" className={TH_NUM}>{t('plan:issued')}</th>
-                    <th scope="col" className={TH_NUM}>{t('plan:returned')}</th>
-                    <th scope="col" className={TH_NUM}>{t('plan:actual')}</th>
-                    <th scope="col" className={TH_NUM}>{t('plan:remaining')}</th>
-                    <th scope="col" className={TH_NUM}>{t('plan:pctUsed')}</th>
-                    {canEdit && <th scope="col" className={TH}><span className="sr-only">{t('plan:actions')}</span></th>}
+                <thead role="rowgroup" className={STACK_THEAD_STICKY}>
+                  <tr role="row">
+                    <SortableTh role="columnheader" label={t('plan:item')} sortKey="item" sort={sort} onSort={sortBy} />
+                    <SortableTh role="columnheader" label={t('plan:block')} sortKey="block" sort={sort} onSort={sortBy} />
+                    <SortableTh role="columnheader" label={t('plan:element')} sortKey="element" sort={sort} onSort={sortBy} />
+                    <SortableTh role="columnheader" label={t('plan:planned')} sortKey="planned" sort={sort} onSort={sortBy} align="end" />
+                    <SortableTh role="columnheader" label={t('plan:issued')} sortKey="issued" sort={sort} onSort={sortBy} align="end" />
+                    <SortableTh role="columnheader" label={t('plan:returned')} sortKey="returned" sort={sort} onSort={sortBy} align="end" />
+                    <SortableTh role="columnheader" label={t('plan:actual')} sortKey="actual" sort={sort} onSort={sortBy} align="end" />
+                    <SortableTh role="columnheader" label={t('plan:remaining')} sortKey="remaining" sort={sort} onSort={sortBy} align="end" />
+                    <SortableTh role="columnheader" label={t('plan:pctUsed')} sortKey="pctUsed" sort={sort} onSort={sortBy} align="end" />
+                    {canEdit && <th role="columnheader" scope="col" className={TH}><span className="sr-only">{t('plan:actions')}</span></th>}
                   </tr>
                 </thead>
-                <tbody>
-                  {rows.map((row) => (
+                <tbody role="rowgroup" className={STACK_TBODY}>
+                  {(shown ?? []).map((row) => (
                     <tr
+                      role="row"
                       key={row.planLineId}
                       data-testid="plan-row"
                       data-overrun={row.overrun ? 'true' : 'false'}
-                      className={row.overrun ? 'bg-danger-50 font-semibold text-danger-700' : undefined}
+                      className={`${STACK_TR}${row.overrun ? ' bg-danger-50 font-semibold text-danger-700' : ''}`}
                     >
-                      <th scope="row" className={`${TD} text-start align-top font-medium`}>
+                      <th role="rowheader" scope="row" className={`${STACK_TD} ${STACK_FULL} text-start align-top font-medium`}>
                         <bdi className="font-mono">{row.item.code}</bdi> <bdi>{displayName(row.item, locale)}</bdi>
                         {row.overrun && <span className="ms-2"><Badge tone="danger">{t('plan:overrun')}</Badge></span>}
+                        {/* The card has no block or element cells; their values sit under the name there. */}
+                        {(row.block || row.element) && (
+                          <span className="block text-xs font-normal text-ink-muted sm:hidden">
+                            {row.block && <bdi>{row.block}</bdi>}
+                            {row.block && row.element && ' · '}
+                            {row.element && <bdi>{row.element}</bdi>}
+                          </span>
+                        )}
                       </th>
-                      <td className={`${TD} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
-                      <td className={`${TD} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatQtyUnit(row.planned, row.item.unit, locale)}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatQty(row.issued, locale)}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatQty(row.returned, locale)}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatQty(row.actual, locale)}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatQty(row.remaining, locale)}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatPercent(row.pctUsed, locale)}</td>
-                      {canEdit && <td className={`${TD} align-top`}><LineActions row={row} onChanged={load} /></td>}
+                      <td role="cell" className={`${STACK_TD} ${STACK_HIDE} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
+                      <td role="cell" className={`${STACK_TD} ${STACK_HIDE} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:planned'), t)}>{formatQtyUnit(row.planned, row.item.unit, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatQty(row.issued, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatQty(row.returned, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:actual'), t)}>{formatQty(row.actual, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:remaining'), t)}>{formatQty(row.remaining, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatPercent(row.pctUsed, locale)}</td>
+                      {canEdit && <td role="cell" className={`${STACK_TD} ${STACK_FULL} align-top`}><LineActions row={row} onChanged={load} /></td>}
                     </tr>
                   ))}
                 </tbody>

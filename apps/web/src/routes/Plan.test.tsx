@@ -343,6 +343,109 @@ describe('Plan', () => {
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
   });
 
+  describe('sorting and cards', () => {
+    const three = () => [
+      row({ planLineId: 'A', remaining: '1000', planned: '2000' }),
+      row({ planLineId: 'B', remaining: '9', planned: '30' }),
+      row({ planLineId: 'C', remaining: '250', planned: '400' }),
+    ];
+    const remainingCells = () => screen.getAllByTestId('plan-row').map((r) => within(r).getAllByRole('cell')[6]!.textContent);
+
+    it('sorts plan lines by remaining and marks the header', async () => {
+      open('ACCOUNTANT', { [VS]: reply(200, { rows: three() }) });
+      await screen.findAllByTestId('plan-row');
+      const u = userEvent.setup();
+      expect(remainingCells()).toEqual(['1,000', '9', '250']);
+      await u.click(screen.getByRole('button', { name: 'Remaining' }));
+      expect(screen.getByRole('columnheader', { name: 'Remaining' })).toHaveAttribute('aria-sort', 'ascending');
+      // Compared as numbers on the raw value: 9 < 250 < 1,000 (a formatted-string sort would put 1,000 first).
+      expect(remainingCells()).toEqual(['9', '250', '1,000']);
+      await u.click(screen.getByRole('button', { name: 'Remaining' }));
+      expect(screen.getByRole('columnheader', { name: 'Remaining' })).toHaveAttribute('aria-sort', 'descending');
+      expect(remainingCells()).toEqual(['1,000', '250', '9']);
+      expect(screen.getByRole('columnheader', { name: 'Planned' })).not.toHaveAttribute('aria-sort');
+    });
+
+    it("sorts items by their name in the reader's language", async () => {
+      const named = (id: string, nameEn: string, nameAr: string) => row({ planLineId: id, item: { id, code: id, nameEn, nameAr, unit: 'bag' } });
+      // English order is Brick, Cable, Zinc; Arabic order is أسمنت (alef), باب (ba), ضوء (dad).
+      const lines = [named('1', 'Zinc', 'أسمنت'), named('2', 'Brick', 'ضوء'), named('3', 'Cable', 'باب')];
+      open('ACCOUNTANT', { [VS]: reply(200, { rows: lines }) });
+      await screen.findAllByTestId('plan-row');
+      const u = userEvent.setup();
+      const names = () => screen.getAllByTestId('plan-row').map((r) => within(r).getByRole('rowheader').textContent);
+      await u.click(screen.getByRole('button', { name: 'Item' }));
+      expect(names().map((n) => n!.replace(/^\d /, '').trim())).toEqual(['Brick', 'Cable', 'Zinc']);
+      cleanup();
+      await setLocale('ar');
+      open('ACCOUNTANT', { [VS]: reply(200, { rows: lines }) });
+      await screen.findAllByTestId('plan-row');
+      await userEvent.setup().click(screen.getAllByRole('button').find((b) => b.closest('th'))!);
+      expect(names().map((n) => n!.replace(/^\d /, '').trim())).toEqual(['أسمنت', 'باب', 'ضوء']);
+    });
+
+    it('changing the project clears the sort', async () => {
+      const P2 = '22222222-2222-4222-8222-222222222222';
+      open(
+        'ACCOUNTANT',
+        {
+          '/projects': reply(200, { projects: [project, { ...project, id: P2, name: 'Karen' }] }),
+          [VS]: reply(200, { rows: three() }),
+          [`/plans/vs-actual?projectId=${P2}`]: reply(200, { rows: three() }),
+        },
+        '/plan',
+        P1,
+      );
+      await screen.findAllByTestId('plan-row');
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: 'Remaining' }));
+      expect(remainingCells()).toEqual(['9', '250', '1,000']);
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      await waitFor(() => expect(remainingCells()).toEqual(['1,000', '9', '250']));
+      expect(screen.getByRole('columnheader', { name: 'Remaining' })).not.toHaveAttribute('aria-sort');
+    });
+
+    it("a row's edit and delete still work after sorting", async () => {
+      const mock = open('STORES_MANAGER', {
+        [VS]: reply(200, { rows: three() }),
+        '/plans/C': reply(200, {}),
+        '/plans/B': reply(204),
+      });
+      await screen.findAllByTestId('plan-row');
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: 'Remaining' }));
+      // Sorted: B (9), C (250), A (1,000). Edit the second line: C.
+      const second = screen.getAllByTestId('plan-row')[1]!;
+      await u.click(within(second).getByRole('button', { name: 'Edit' }));
+      const input = within(second).getByLabelText('Planned');
+      await u.clear(input);
+      await u.type(input, '410');
+      await u.click(within(second).getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(callsTo(mock, '/plans/C')).toHaveLength(1));
+      expect(callsTo(mock, '/plans/C')[0]![1]?.method).toBe('PATCH');
+      expect(bodyOf(callsTo(mock, '/plans/C')[0])).toEqual({ plannedQty: '410' });
+      // Delete the first sorted line: B.
+      const first = screen.getAllByTestId('plan-row')[0]!;
+      await u.click(within(first).getByRole('button', { name: 'Delete' }));
+      await u.click(within(first).getByRole('button', { name: 'Confirm delete' }));
+      await waitFor(() => expect(callsTo(mock, '/plans/B')).toHaveLength(1));
+      expect(callsTo(mock, '/plans/B')[0]![1]?.method).toBe('DELETE');
+    });
+
+    it('each row labels planned, actual and remaining for the card view', async () => {
+      open('ACCOUNTANT', { [VS]: reply(200, { rows: [row({ block: 'Block A' })] }) });
+      const cells = within(await screen.findByTestId('plan-row')).getAllByRole('cell');
+      // cells: block, element, planned, issued, returned, actual, remaining, % used.
+      expect(cells[2]).toHaveAttribute('data-label', 'Planned:');
+      expect(cells[5]).toHaveAttribute('data-label', 'Actual:');
+      expect(cells[6]).toHaveAttribute('data-label', 'Remaining:');
+      expect(cells[0]).not.toHaveAttribute('data-label');
+      // The card shows the block under the name; the cell keeps its own text for the table.
+      expect(within(screen.getByRole('rowheader')).getByText('Block A')).toBeInTheDocument();
+      expect(cells[0]).toHaveTextContent('Block A');
+    });
+  });
+
   it('the delete confirmation says what happens', async () => {
     const mock = open('STORES_MANAGER', {
       [VS]: reply(200, { rows: [row()] }),
