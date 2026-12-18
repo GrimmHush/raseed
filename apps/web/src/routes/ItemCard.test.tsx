@@ -579,6 +579,14 @@ describe('ItemCard', () => {
     });
   });
 
+  it('tells a scoped role with a home project the list does not hold what to do, with no balance and no alert', async () => {
+    const mock = open('STOREKEEPER', { '/projects': reply(200, { projects: [] }), [CARD_P1]: reply(403, { code: 'FORBIDDEN' }) });
+    expect(await screen.findByText('There is no project to show this card for. Ask a manager to assign you to one.')).toBeInTheDocument();
+    expect(screen.queryByTestId('balance-qty')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(mock).toBeDefined();
+  });
+
   it('tells a scoped role with no project what to do, instead of an empty page', async () => {
     // No home project, so there is no scope to ask for before the list answers either.
     const noHome = reply(200, {

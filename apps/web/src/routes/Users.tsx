@@ -137,7 +137,7 @@ export function Users() {
   const seatsFull = seats !== null && seats.used >= seats.total;
   const selected = projects?.find((p) => p.id === projectId);
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
-  const confirmedUsersError = usersError && projects?.some((p) => p.id === usersError.projectId) ? usersError.message : null;
+  const confirmedUsersError = usersError && projects !== null && (usersError.projectId === '' || projects.some((p) => p.id === usersError.projectId)) ? usersError.message : null;
   const loadError = listError ?? confirmedUsersError;
   // The users are shown with the list of projects (their rows name them), so both are waited for.
   const loading = (data === null || projects === null) && loadError === null;

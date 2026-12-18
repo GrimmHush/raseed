@@ -171,6 +171,29 @@ describe('Plan', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('offers no add-line form for a project the list has not confirmed, and never shows its rows', async () => {
+    const X = '99999999-9999-4999-8999-999999999999';
+    const list = deferred<Reply>();
+    const mock = open(
+      'STORES_MANAGER',
+      {
+        '/projects': () => list.promise,
+        [`/plans/vs-actual?projectId=${X}`]: reply(200, { rows: [row({ planLineId: 'X1', planned: '999' })] }),
+        [VS]: reply(200, { rows: [row({ planned: '7' })] }),
+        [`/projects/${X}/lists`]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
+      },
+      `/plan?projectId=${X}`,
+      P1,
+    );
+    await waitFor(() => expect(callsTo(mock, `/plans/vs-actual?projectId=${X}`)).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole('button', { name: 'Add line' })).toBeNull();
+    list.resolve(reply(200, { projects: [project] }));
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
+    expect(screen.queryByText(quN('999', 'bag'))).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add line' })).toBeInTheDocument();
+  });
+
   it('with several projects and a home project, opens on the home project', async () => {
     const P2 = '22222222-2222-4222-8222-222222222222';
     const mock = open(

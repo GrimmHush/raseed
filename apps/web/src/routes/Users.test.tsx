@@ -108,6 +108,16 @@ describe('Users', () => {
       expect(callsTo(mock, LIST)).toHaveLength(1);
     });
 
+    it('shows a failed users read when there is no project at all', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT', null),
+        '/projects': reply(200, { projects: [], usage: { used: 0, max: 3 } }),
+        '/users': reply(500, { code: 'INTERNAL' }),
+      });
+      renderScreen();
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+    });
+
     it('treats seats: null as "no project yet", not as an error', async () => {
       // A MANAGEMENT user with no home project, before any project exists: every new company.
       stubApi({

@@ -207,7 +207,7 @@ export function Plan() {
   // The plan is asked for at once, from the id the list is expected to confirm (M22 Task 7): the list and the plan are
   // independent reads. An id the list does not hold is replaced by today's default when the list arrives.
   const [projectId, setProjectId] = useState(() => requestedProjectId ?? homeProjectId ?? '');
-  const [rows, setRows] = useState<PlanVsActualRow[] | null>(null);
+  const [loaded, setLoaded] = useState<{ projectId: string; rows: PlanVsActualRow[] } | null>(null);
   // The list's own failure, and the plan read's failure with the project it belongs to: a provisional id's failure is
   // not shown until the list confirms the id (a stale ?projectId= must not raise an alert the fallback answers).
   const [listError, setListError] = useState<string | null>(null);
@@ -249,23 +249,26 @@ export function Plan() {
   const load = useCallback(async () => {
     const run = ++latest.current;
     if (!projectId) {
-      setRows(null);
+      setLoaded(null);
       return;
     }
     try {
       const result = await api.planVsActual(projectId);
       if (run !== latest.current) return;
-      setRows(result.rows);
+      setLoaded({ projectId, rows: result.rows });
       setPlanError(null);
     } catch (failure) {
       if (run !== latest.current) return;
-      setRows(null);
+      setLoaded(null);
       setPlanError({ projectId, message: forError(failure) });
     }
   }, [api, forError, projectId]);
   useEffect(() => { void load(); }, [load]);
 
   if (!session) return null;
+  // Rows count only for the project now chosen: a seeded project the list replaced leaves none behind.
+  const rows = loaded && loaded.projectId === projectId ? loaded.rows : null;
+  const confirmedProject = projects?.some((p) => p.id === projectId) ?? false;
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
   // Rows are asked for only once a project is chosen; with none chosen nothing is in flight.
   const confirmedPlanError = planError && projects?.some((p) => p.id === planError.projectId) ? planError.message : null;
@@ -295,7 +298,7 @@ export function Plan() {
             userChose.current = true;
             // Re-picking the project already shown changes nothing, so no read would follow a cleared table.
             if (event.target.value === projectId) return;
-            setRows(null);
+            setLoaded(null);
             setPlanError(null);
             setProjectId(event.target.value);
           }}>
@@ -367,7 +370,7 @@ export function Plan() {
           </Card>
         )}
 
-        {canEdit && projectId && <AddLine projectId={projectId} onAdded={load} />}
+        {canEdit && projectId && confirmedProject && <AddLine projectId={projectId} onAdded={load} />}
       </Page>
     </AppShell>
   );
