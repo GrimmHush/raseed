@@ -93,6 +93,39 @@ describe('ItemCard', () => {
     expect(callsTo(mock, CARD)).toHaveLength(0);
   });
 
+  it('opens with a header block: code, both names, unit, minimum quantity and the balance figures', async () => {
+    open('STORES_MANAGER', {
+      [`/catalog/items/${I1}`]: reply(200, { ...cement, minQty: '25' }),
+      [CARD]: card([row('m1')]),
+    });
+    const qty = await screen.findByTestId('balance-qty');
+    expect(screen.getByText('CEM-01')).toBeInTheDocument();
+    expect(screen.getByText('Cement')).toBeInTheDocument();
+    expect(screen.getByText('أسمنت')).toBeInTheDocument();
+    expect(screen.getByText('Unit').nextSibling).toHaveTextContent('bag');
+    expect(screen.getByTestId('card-min-qty')).toHaveTextContent('25');
+    // The balance is in the same card as the identity, not a separate band of tiles.
+    const header = qty.closest('section[aria-label="Balance"]')!.parentElement!;
+    expect(within(header).getByText('CEM-01')).toBeInTheDocument();
+    expect(within(header).getByTestId('balance-value')).toHaveTextContent('70,000');
+    expect(within(header).getByTestId('balance-avg')).toBeInTheDocument();
+  });
+
+  it('shows a dash, not a zero, for an item with no minimum', async () => {
+    open('STORES_MANAGER', { [CARD]: card([row('m1')]) });
+    await screen.findByTestId('balance-qty');
+    expect(screen.getByTestId('card-min-qty')).toHaveTextContent('—');
+  });
+
+  it('renders the header block in Arabic', async () => {
+    await setLocale('ar');
+    open('STORES_MANAGER', { [`/catalog/items/${I1}`]: reply(200, { ...cement, minQty: '25' }), [CARD]: card([row('m1')]) });
+    await screen.findByTestId('balance-qty');
+    expect(screen.getByText('الوحدة')).toBeInTheDocument();
+    expect(screen.getByText('الحد الأدنى للكمية')).toBeInTheDocument();
+    expect(screen.getByTestId('card-min-qty')).toHaveTextContent('25');
+  });
+
   it('a filter the reader changes is written to the address', async () => {
     open('STORES_MANAGER', { [CARD]: card([row('m1')]), [CARD_P1]: card([row('m1')]), [`${CARD}?projectId=${P1}&from=2026-11-01`]: card([row('m1')]) });
     await screen.findByTestId('balance-qty');

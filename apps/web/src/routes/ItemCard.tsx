@@ -145,6 +145,10 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
     [projects, session],
   );
 
+  // The other name too, when the item has both: a bin card carries both languages.
+  const shown = displayName(item, locale);
+  const otherName = [item.nameEn, item.nameAr].find((n) => n && n !== shown) ?? null;
+
   const canAsk = companyWide || projectId !== '';
   // Days, as the date inputs hold them: the API resolves them in the company's timezone (D-024).
   const params = { projectId: projectId || undefined, from: from || undefined, to: to || undefined };
@@ -190,12 +194,37 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
 
   return (
     <div className="space-y-6">
-      <Card className="space-y-3">
+      {/* The head of a paper bin card: who the item is, how it is counted, and where its balance stands. */}
+      <Card className="space-y-4">
         <div>
           <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
-          <bdi className="block text-lg text-ink-muted">{displayName(item, locale)}</bdi>
+          <bdi className="block text-lg font-semibold text-ink">{displayName(item, locale)}</bdi>
+          {otherName && <bdi className="block text-md text-ink-muted">{otherName}</bdi>}
         </div>
+        <dl className="flex flex-wrap gap-x-8 gap-y-2 text-md">
+          <div>
+            <dt className="text-xs font-semibold text-ink-muted">{t('card.unit')}</dt>
+            <dd className="text-ink"><bdi>{item.unit}</bdi></dd>
+          </div>
+          <div>
+            <dt className="text-xs font-semibold text-ink-muted">{t('card.minQty')}</dt>
+            <dd className="tabular-nums text-ink" data-testid="card-min-qty">{item.minQty === null ? DASH : formatQty(item.minQty, locale)}</dd>
+          </div>
+        </dl>
         <CustomFieldList entity={CustomFieldEntity.ITEM} values={item.customFields} />
+        {data && (
+          <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3">
+            <Figure label={t('card.qtyOnHand')} testId="balance-qty" value={formatQty(data.balance.qty, locale)} unit={item.unit} />
+            <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t(`common:currency.${currency}`)} />
+            <Figure label={t('card.avgCost')} testId="balance-avg" value={formatMoney(data.balance.avgCost, locale)} />
+            {from && (
+              <>
+                <Figure label={t('card.openingQty')} testId="opening-qty" value={formatQty(data.openingBalance.qty, locale)} />
+                <Figure label={t('card.openingValue')} testId="opening-value" value={formatMoney(data.openingBalance.value, locale)} />
+              </>
+            )}
+          </section>
+        )}
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
@@ -249,18 +278,6 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       {canAsk && data === null && error === null && <LoadingStatus />}
       {data && (
         <>
-          <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Figure label={t('card.qtyOnHand')} testId="balance-qty" value={formatQty(data.balance.qty, locale)} unit={item.unit} />
-            <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t(`common:currency.${currency}`)} />
-            <Figure label={t('card.avgCost')} testId="balance-avg" value={formatMoney(data.balance.avgCost, locale)} />
-            {from && (
-              <>
-                <Figure label={t('card.openingQty')} testId="opening-qty" value={formatQty(data.openingBalance.qty, locale)} />
-                <Figure label={t('card.openingValue')} testId="opening-value" value={formatMoney(data.openingBalance.value, locale)} />
-              </>
-            )}
-          </section>
-
           {data.pricePendingCount > 0 && (
             <div className="space-y-1 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
               <p role="status">
@@ -315,12 +332,12 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
 /** The testid element holds the figure alone: a spec asserting "90" must not have to strip a unit from "90 bag". */
 function Figure({ label, value, testId, unit }: { label: string; value: string; testId: string; unit?: string }) {
   return (
-    <Card>
+    <div>
       <p className="text-xs font-semibold text-ink-muted">{label}</p>
-      <p className="text-lg font-bold text-ink">
+      <p className="text-xl font-bold text-ink">
         <span data-testid={testId} className="tabular-nums">{value}</span>
         {unit && <bdi className="ms-1 text-sm font-semibold text-ink-muted">{unit}</bdi>}
       </p>
-    </Card>
+    </div>
   );
 }

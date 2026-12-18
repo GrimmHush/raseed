@@ -126,6 +126,8 @@
     "project": "Project",
     "place": "Location",
     "allProjects": "All projects",
+    "unit": "Unit",
+    "minQty": "Minimum quantity",
     "from": "From",
     "to": "To",
     "balance": "Balance",

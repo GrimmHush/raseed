@@ -9,6 +9,7 @@ import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { TableWrap } from './ui/TableWrap';
+import { TABLE, TD, TD_NUM, TH, TH_NUM } from './ui/table';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
 
 const DASH = '—';
@@ -98,11 +99,17 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const { t } = useTranslation('movements');
   const [pricing, setPricing] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
-  const th = 'whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-slate-600';
-  const td = 'px-3 py-2 text-start align-top tabular-nums';
-  // Figures line up on their last digit. Logical `end`, so in Arabic they sit on the left with the reading order.
-  const thNum = 'whitespace-nowrap px-3 py-2 text-end text-xs font-semibold text-slate-600';
-  const tdNum = 'px-3 py-2 text-end align-top tabular-nums';
+  // The shared table classes (figures line up on their last digit; logical `end`, so in Arabic they sit on the left
+  // with the reading order). The date never wraps, and the running quantity, the figure a bin card is read for, is
+  // set apart: heavier, on the brand tint, header and cells alike.
+  const th = TH;
+  const td = `${TD} text-start align-top tabular-nums`;
+  // TH_NUM names both directions (start, then end); a column states one.
+  const thNum = TH_NUM.replace(' text-start', '');
+  const tdNum = `${TD_NUM} align-top`;
+  const tdDate = `${td} whitespace-nowrap`;
+  const thRun = `${thNum} bg-brand-50`;
+  const tdRun = `${tdNum} bg-brand-50 font-semibold`;
 
   const offersPrice = (row: CardRow): boolean =>
     needsPrice(row) && canEnterPrice !== undefined && onPriceSettled !== undefined && canEnterPrice(row);
@@ -117,8 +124,8 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const columns = 8 + (projectName ? 1 : 0) + (tagged ? 1 : 0) + (actions ? 1 : 0);
 
   return (
-    <TableWrap label={t('card.ledger')} className="rounded-xl border border-slate-200 bg-white">
-      <table className="w-full min-w-[40rem] text-sm">
+    <TableWrap label={t('card.ledger')} className="rounded-card border border-slate-200 bg-white shadow-card">
+      <table className={TABLE}>
         <caption className="sr-only">{t('card.ledger')}</caption>
         <thead className="bg-slate-50">
           <tr>
@@ -130,12 +137,12 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
             <th scope="col" className={thNum}>{t('card.out')}</th>
             <th scope="col" className={thNum}>{t('card.unitCost')}</th>
             <th scope="col" className={thNum}>{t('card.total')}</th>
-            <th scope="col" className={thNum}>{t('card.runningQty')}</th>
+            <th scope="col" className={thRun}>{t('card.runningQty')}</th>
             <th scope="col" className={thNum}>{t('card.runningValue')}</th>
             {actions && <th scope="col" className={th}>{t('card.actions')}</th>}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody>
           {rows.map((row) => {
             const qty = formatQty(row.qty, locale);
             const offer = offersPrice(row);
@@ -147,9 +154,9 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 // Focusable only programmatically, for the notice's own control: it is a row, not a
                 // stop on the way to the save button.
                 tabIndex={row.id === anchor ? -1 : undefined}
-                className={row.voided ? 'text-slate-600 line-through' : 'text-slate-800'}
+                className={row.voided ? 'text-ink-subtle line-through' : 'text-ink'}
               >
-                <td className={td}>{dayInZone(row.occurredAt, timeZone)}</td>
+                <td className={tdDate}>{dayInZone(row.occurredAt, timeZone)}</td>
                 {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
                 {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>
@@ -164,12 +171,12 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                     </span>
                     {row.voided && row.voidReason && (
                       // Inline-block: the row's line-through stops at it, and the reason is what the strike-through needs.
-                      <span className="inline-block text-xs text-slate-600 no-underline">
+                      <span className="inline-block text-xs text-ink-muted no-underline">
                         {t('card.voidReason')}: <bdi>{row.voidReason}</bdi>
                       </span>
                     )}
                     {row.transferId && (
-                      <Link to={`/transfers/${row.transferId}`} className="inline-flex min-h-11 items-center text-xs font-semibold text-brand-700 underline">
+                      <Link to={`/transfers/${row.transferId}`} className="inline-flex min-h-8 items-center text-xs font-semibold text-brand-700 underline coarse:min-h-11">
                         {t('card.viewTransfer')}
                       </Link>
                     )}
@@ -181,18 +188,18 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 <td className={tdNum} data-cell={row.direction === 'OUT' ? 'qty' : undefined}>{row.direction === 'OUT' ? qty : ''}</td>
                 <td className={tdNum}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>
                 <td className={tdNum}>{row.totalValue === null ? DASH : formatMoney(row.totalValue, locale)}</td>
-                <td className={tdNum} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
+                <td className={tdRun} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
                 <td className={tdNum} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
                 {actions && (
                   <td className={td}>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1" data-testid="row-actions">
                     {offer && !open && (
-                      <Button variant="ghost" className="min-h-11 whitespace-nowrap px-2" onClick={() => setPricing(row.id)}>
+                      <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setPricing(row.id)}>
                         {t('card.price.action')}
                       </Button>
                     )}
                     {row.actions.void && (
-                      <Button variant="ghost" className="min-h-11 whitespace-nowrap px-2" onClick={() => setVoiding(row.id)}>
+                      <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setVoiding(row.id)}>
                         {t('card.rowActions.void')}
                       </Button>
                     )}
@@ -200,7 +207,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                       <Link
                         to={`/movements/${row.id}/correct`}
                         state={{ movement: prefillOf(row, itemId) }}
-                        className="flex min-h-11 items-center whitespace-nowrap rounded-lg px-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                        className="flex min-h-8 items-center whitespace-nowrap rounded-control px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 coarse:min-h-11"
                       >
                         {t('card.rowActions.correct')}
                       </Link>
@@ -209,7 +216,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                       <Link
                         to={`/movements/${row.id}/request-edit`}
                         state={{ movement: prefillOf(row, itemId) }}
-                        className="flex min-h-11 items-center whitespace-nowrap rounded-lg px-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                        className="flex min-h-8 items-center whitespace-nowrap rounded-control px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 coarse:min-h-11"
                       >
                         {t('card.rowActions.requestEdit')}
                       </Link>
