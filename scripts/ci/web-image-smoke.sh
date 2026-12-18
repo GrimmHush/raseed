@@ -2,7 +2,7 @@
 # M19 (amendment A2, D-177, D-185): Caddy's real indexing behaviour in the production web image, in one place.
 #
 #   bash scripts/ci/web-image-smoke.sh --image raseed-web:ci     # CI's `images` job: runs the image, checks, removes it
-#   bash scripts/ci/web-image-smoke.sh --url http://localhost:8080   # scripts/staging-smoke.sh section 4b: checks only
+#   bash scripts/ci/web-image-smoke.sh --url http://localhost:8080   # scripts/staging-smoke.sh section 5: checks only
 #
 # The rule it checks is the one apps/web/src/seo/site.ts models (INDEXABLE_PATHS, CRAWLER_FILES, robotsTag, where a
 # trailing /* is a prefix) and apps/web/Caddyfile implements: on Host raseedstock.com every response carries

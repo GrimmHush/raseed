@@ -96,6 +96,11 @@ const IMPORT_DB_TYPE = "import type { SyncIssue } from '../offline/db';\nexport 
 const dexieInComponent = lints.add(WEB, 'src/components/AppNav.tsx', IMPORT_DEXIE);
 const dbInAuth = lints.add(WEB, 'src/auth/deviceId.ts', IMPORT_DB);
 const dbTypeInRoute = lints.add(WEB, 'src/routes/SyncIssues.tsx', IMPORT_DB_TYPE);
+// M20 T4: the other spellings of the same module (an explicit extension, the index of a directory) are refused too.
+const dbSpellings = ['../offline/db.ts', '../offline/db.js', '../offline/db/index', '@/offline/db.ts'].map(
+  (spec) => [spec, lints.add(WEB, 'src/auth/deviceId.ts', IMPORT_DB.replace('../offline/db', spec))] as const,
+);
+const dbTypeTsInRoute = lints.add(WEB, 'src/routes/SyncIssues.tsx', IMPORT_DB_TYPE.replace('../offline/db', '../offline/db.ts'));
 const dexieInOffline = lints.add(WEB, 'src/offline/cache.ts', IMPORT_DEXIE);
 const dbInOffline = lints.add(WEB, 'src/offline/cache.ts', IMPORT_DB.replace('../offline/db', './db'));
 const dexieInTest = lints.add(WEB, 'src/offline/session.test.ts', IMPORT_DEXIE);
@@ -185,8 +190,13 @@ describe('the offline store is reached only through src/offline (M19)', () => {
     expect(hits(dbInAuth, OFFLINE_RULE, OFFLINE_BAN)).toBe(true);
   });
 
+  it('refuses a value import of offline/db.ts, offline/db.js and offline/db/index too', () => {
+    expect(dbSpellings.map(([spec, lint]) => [spec, hits(lint, OFFLINE_RULE, OFFLINE_BAN)])).toEqual(dbSpellings.map(([spec]) => [spec, true]));
+  });
+
   it('allows a type import of offline/db', () => {
     expect(dbTypeInRoute.messages(OFFLINE_RULE)).toEqual([]);
+    expect(dbTypeTsInRoute.messages(OFFLINE_RULE)).toEqual([]);
   });
 
   it('allows both inside src/offline, in test files and in src/test helpers', () => {

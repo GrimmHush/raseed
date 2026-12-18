@@ -173,7 +173,7 @@ log).
 9. **CI (M19-h, amendment A2).** `ci.yml` `check` runs `pnpm ops:test` (`node --test "scripts/ops/*.test.mjs"`), so a
    later script test joins with no workflow edit; `docs/operations-calendar.md` is in `TEST_READ_DOCS`. The `images` job
    runs the built web image with no API and checks Caddy's indexing behaviour (`scripts/ci/web-image-smoke.sh`, D-177);
-   `staging-smoke.sh` section 4b calls the same script, so the expectations live in one place.
+   `staging-smoke.sh` section 5 calls the same script, so the expectations live in one place.
 
 **Consequences.** Editing `docs/operations-calendar.md` is a code change for CI (the calendar test reads it). The owner
 re-runs `pnpm ops:calendar` and re-imports after each edit. Every line in the logs is the owner's act; the cadence lines
@@ -270,7 +270,7 @@ and three web files outside `src/offline` reached the offline store directly (`H
    only through src/offline (M19)" pins it from both sides.
 
 **Consequences.** A new component that needs offline data goes through a function in `src/offline`. Known gaps
-(deferred): the pattern `**/offline/db` does not match an `offline/db.ts` or `offline/db/index` spelling or a dynamic
+(deferred; the `offline/db.ts`, `offline/db.js` and `offline/db/index` spellings were closed in M20 T4): the pattern `**/offline/db` did not match those spellings, and still does not match a dynamic
 `import()`, and the guard test's allow cases would pass without the block (only the refuse case discriminates). The
 Arabic strings are owed a native read (D-029). Cost if wrong: none to users; a looser guard than it looks.
 
@@ -476,7 +476,7 @@ app subdomain. D-175 keeps everything on `raseedstock.com`.
   `security-headers.test.ts` pins that the Caddyfile lines are built from the same constants, and Caddy's real
   behaviour is checked by `scripts/ci/web-image-smoke.sh`, which CI's `images` job runs against the built web image
   on every run (step "web image serves the indexing rule", first green at M19 CP4). `scripts/staging-smoke.sh`
-  section 4b calls the same script and adds the one check that needs the API: noindex on `/api/*`
+  section 5 calls the same script and adds the one check that needs the API: noindex on `/api/*`
   (`/api/health`). (Update, M19 close-out: this bullet first said the staging-smoke curls, run by the controller,
   were the proof; T6 moved them into CI.)
 - **No static canonical** in `index.html` (M19-b): one shell serves every route, so the landing sets canonical,

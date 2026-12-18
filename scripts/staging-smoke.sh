@@ -151,7 +151,7 @@ code=$(curl -sS -o /dev/null -D "$WORK/h" -w '%{http_code}' "$WEB$asset")
 header "$WORK/h" cache-control | grep -q 'immutable' || fail "GET $asset cache-control '$(header "$WORK/h" cache-control)'"
 pass "GET $asset 200, cache-control immutable"
 
-# ---- 4b. indexing on one origin (M19-a, D-177) ----
+# ---- 5. indexing on one origin (M19-a, D-177) ----
 # Caddy's real behaviour for the rule apps/web/src/seo/site.ts models: every response is noindex except the
 # indexable pages, and every host but raseedstock.com is noindex whole. The checks live in one script that CI's
 # `images` job also runs against the bare web image (amendment A2, D-185); /api/* needs the API, so it is checked here.
@@ -161,7 +161,7 @@ curl -sS -o /dev/null -D "$WORK/h" -H 'Host: raseedstock.com' "$WEB/api/health"
 [ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET /api/health on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
 pass "noindex on /api/health (raseedstock.com)"
 
-# ---- 5. tools in the image, then the pilot ----
+# ---- 6. tools in the image, then the pilot ----
 step "compiled scripts in the API image"
 "${COMPOSE[@]}" run --rm --no-deps -T api node dist/scripts/load-pilot.js --help >"$WORK/help.txt"
 grep -q '^Usage:' "$WORK/help.txt" || fail "node dist/scripts/load-pilot.js --help printed no usage"
@@ -178,7 +178,7 @@ step "pilot:load through the web origin ($WEB/api)"
 PILOT_PLATFORM_ENROL=1 pnpm --filter @raseed/api pilot:load --url "$WEB/api" --company "$PILOT_COMPANY"
 pass "pilot loaded through $WEB/api"
 
-# ---- 6. client IP through Caddy (TRUST_PROXY=2; curl plays Railway's edge) ----
+# ---- 7. client IP through Caddy (TRUST_PROXY=2; curl plays Railway's edge) ----
 step "the audit row records the edge's client address"
 device="staging-smoke-$(secret 4 hex)"
 code=$(curl -sS -o "$WORK/login.json" -w '%{http_code}' -X POST "$WEB/api/auth/login" \
@@ -200,7 +200,7 @@ db_ip=$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -tAc \
 [ "$db_ip" = "$EDGE_IP" ] || fail "audit_logs.ip is '$db_ip' in the database"
 pass "audit_logs.ip = $EDGE_IP (psql)"
 
-# ---- 7. an Arabic PDF (Chromium in the API image) ----
+# ---- 8. an Arabic PDF (Chromium in the API image) ----
 step "an Arabic item-card PDF"
 curl -sS -f -o "$WORK/items.json" "${auth[@]}" "$WEB/api/catalog/items?limit=1"
 item=$(json "$WORK/items.json" 'j.items[0]?.id ?? ""')
@@ -217,7 +217,7 @@ arabic=$(pnpm --silent --filter @raseed/api exec tsx -e "import { readFileSync }
 [ "${arabic:-0}" -gt 20 ] || fail "card.pdf carries $arabic Arabic letters"
 pass "card.pdf text has $arabic Arabic letters"
 
-# ---- 8. a client-forged X-Forwarded-For entry is ignored ----
+# ---- 9. a client-forged X-Forwarded-For entry is ignored ----
 step "a forged X-Forwarded-For prefix does not reach the audit row"
 # What the edge forwards when a client sends its own header: the forged value, then the real address.
 code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$WEB/api/me/locale" "${auth[@]}" \
