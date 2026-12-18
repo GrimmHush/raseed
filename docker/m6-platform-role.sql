@@ -1,5 +1,5 @@
 -- M6 (D-055): creates the fourth login role, raseed_platform, on an EXISTING volume.
--- A fresh volume gets it from docker/init-db.sql; CI creates it in ci.yml. Keep all three in step.
+-- A fresh volume gets it from docker/init-db.sql; CI creates it in scripts/ci/create-roles.sh. Keep all three in step.
 --
 -- DEVELOPMENT VOLUMES ONLY. The password below is the published dev password, and the CONNECT grants
 -- name only raseed_dev and raseed_test. Production does NOT run this file: there the role gets a real

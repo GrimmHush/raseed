@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { dec, type RoleValue } from '@raseed/shared';
+import { ACTIVATION, dec, type DashboardSetup, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -24,6 +24,7 @@ interface Dashboard {
   openAlertsCount: number;
   inTransitValue: string;
   provisional: boolean;
+  setup: DashboardSetup;
 }
 
 /** GET /dashboard (D-034, HANDOVER 8.3). */
@@ -191,5 +192,61 @@ describe('dashboard', () => {
 
     // 4 x 10.5 = 42.00 and 3 x 3.333 = 9.999 -> 10.00 (each line rounded to money like a short value): 52.00.
     expect((await dash()).inTransitValue).toBe(dec('42').plus('10').toString());
+  });
+
+  // M18 Task 9 (D-173): the setup checklist's facts. Both company-wide roles read the same object.
+  describe('setup', () => {
+    it('starts from the fixture: projects and users counted only as far as their steps read, nothing else done', async () => {
+      // Two projects and four active users, capped at 1 and 2 (the steps read `>= 1` and `> 1`).
+      const expected: DashboardSetup = { companySaved: false, projects: 1, users: 2, items: 0, firstReceipt: false, storekeeperMovements: 0 };
+      expect((await dash(founder.token)).setup).toEqual(expected);
+      expect((await dash(sm.token)).setup).toEqual(expected);
+      // Deactivated users are not counted: with everyone but the founder deactivated, the founder alone is no team.
+      await ctx.owner.user.updateMany({ where: { companyId, id: { not: founder.id } }, data: { active: false } });
+      expect((await dash(founder.token)).setup.users).toBe(1);
+    });
+
+    it('counts the company saved after a save that changes nothing (no COMPANY_UPDATED row is written)', async () => {
+      await http().patch('/company').set('authorization', `Bearer ${founder.token}`).send({ version: 0 }).expect(200);
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'COMPANY_UPDATED' } })).toBe(0);
+      expect((await dash()).setup.companySaved).toBe(true);
+    });
+
+    it('counts the company saved from a COMPANY_UPDATED row alone (a save from before D-128 left version 0)', async () => {
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).version).toBe(0);
+      await ctx.owner.auditLog.create({
+        data: { companyId, actorId: founder.id, action: 'COMPANY_UPDATED', entity: 'Company', entityId: companyId, before: { timezone: 'UTC' }, after: { timezone: 'Africa/Nairobi' } } as never,
+      });
+      expect((await dash()).setup.companySaved).toBe(true);
+    });
+
+    it('counts items, and a first receipt only while one is not voided', async () => {
+      const a = await newItem('A-1', 'Alpha', 'ألفا');
+      expect((await dash()).setup).toMatchObject({ items: 1, firstReceipt: false });
+      const mistaken = (await receipt(projectA, a, '5', '1', ago(HOUR))).body.id as string;
+      expect((await dash()).setup.firstReceipt).toBe(true);
+      await post(`/movements/${mistaken}/void`, { reason: 'Entered twice' }, sm.token).expect(201);
+      expect((await dash()).setup.firstReceipt).toBe(false);
+      await receipt(projectA, a, '5', '1', ago(HOUR));
+      expect((await dash()).setup.firstReceipt).toBe(true);
+    });
+
+    it("counts the storekeepers' movements together, outside the activation window, up to the threshold", async () => {
+      const a = await newItem('A-1', 'Alpha', 'ألفا');
+      await receipt(projectA, a, '1000', '1', ago(DAY));
+      const keeper2 = await newUser('STOREKEEPER', projectA);
+      const skIssue = (token: string) => post('/movements/issue', { projectId: projectA, itemId: a, qty: '1', occurredAt: ago(HOUR) }, token).expect(201);
+      await skIssue(sk.token);
+      await skIssue(keeper2.token);
+      // The stores manager's issue and receipt are not a storekeeper's.
+      await issue(projectA, a, '1', ago(HOUR));
+      expect((await dash()).setup.storekeeperMovements).toBe(2);
+      for (let i = 2; i < ACTIVATION.movements + 3; i += 1) await skIssue(i % 2 ? sk.token : keeper2.token);
+      // Signed up four days ago (set after the writes, so no age-based gate sees it): every movement is outside the
+      // 72-hour window, and the checklist still counts them (unwindowed). Thirteen recorded; the answer stops at the
+      // threshold, all the step shows.
+      await ctx.owner.company.update({ where: { id: companyId }, data: { createdAt: new Date(Date.now() - 4 * DAY) } });
+      expect((await dash()).setup.storekeeperMovements).toBe(ACTIVATION.movements);
+    });
   });
 });

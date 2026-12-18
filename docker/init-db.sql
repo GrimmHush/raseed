@@ -1,4 +1,4 @@
--- KEEP IN STEP with the "Create database roles" step in .github/workflows/ci.yml:
+-- KEEP IN STEP with scripts/ci/create-roles.sh (the "Create database roles" step of .github/workflows/ci.yml):
 -- a GitHub service container does not run this script, so CI repeats it.
 
 -- This script runs once, as the bootstrap superuser `raseed` (POSTGRES_USER).

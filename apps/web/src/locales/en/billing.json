@@ -172,12 +172,25 @@
     "confirmLabel": "Type “{{name}}” to confirm",
     "button": "Cancel subscription",
     "scheduled": "Cancels on {{date}}; full access until then",
-    "undo": "Undo cancellation"
+    "undo": "Undo cancellation",
+    "reasonLegend": "Why are you cancelling? (optional)",
+    "reasons": {
+      "TOO_EXPENSIVE": "Too expensive",
+      "MISSING_FEATURE": "A feature we need is missing",
+      "TOO_HARD": "Too hard to use",
+      "PROJECT_FINISHED": "Our project has finished",
+      "SWITCHED_TOOL": "Moving to another tool",
+      "OTHER": "Other"
+    },
+    "noReason": "Prefer not to say",
+    "noteLabel": "Anything else you want to tell us? (optional)",
+    "noteHint": "Up to {{max}} characters. Please do not include personal details, such as names or phone numbers: this note is kept with the cancellation record."
   },
   "unavailable": {
     "CANCEL_SCHEDULED": "Your subscription is set to cancel. Undo the cancellation first, then try again.",
     "CANCEL_NOT_SCHEDULED": "There is no scheduled cancellation to undo. Refresh the billing page.",
-    "RENEWAL_PENDING": "Your renewal has not started yet. You can add seats, projects or a plan change once the new period begins."
+    "RENEWAL_PENDING": "Your renewal has not started yet. You can add seats, projects or a plan change once the new period begins.",
+    "REFUND_ENDED_ACCESS": "This cancellation came with a refund that ends your access early, so it cannot be undone. To keep using Raseed, subscribe again by paying for a new period on this page."
   },
   "export": {
     "title": "Data export",

@@ -269,6 +269,7 @@ function SetupForm({ start, onCancel, onEnrolled, onStale }: {
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <PasswordField id="mfa-setup-password" value={password} onChange={setPassword} error={passwordError} />
         <Field id="mfa-setup-code" label={t('mfa.settings.code')} hint={t('mfa.settings.codeHint')} error={form.fieldError}>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- turns CodeInput's autofocus OFF: the password comes first here */}
           <CodeInput value={form.value} onChange={form.setValue} autoFocus={false} />
         </Field>
         <FormButtons submit={t('mfa.settings.confirm')} busy={form.busy} onCancel={onCancel} />
@@ -330,6 +331,7 @@ function DisableForm({ onCancel, onDisabled, onStale }: { onCancel: () => void; 
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         <PasswordField id="mfa-disable-password" value={password} onChange={setPassword} error={passwordError} />
         <Field id="mfa-disable-code" label={t('mfa.settings.code')} hint={t('mfa.settings.nextCode')} error={form.fieldError}>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- turns CodeInput's autofocus OFF: the password comes first here */}
           <CodeInput value={form.value} onChange={form.setValue} autoFocus={false} />
         </Field>
         <FormButtons submit={t('mfa.settings.disableSubmit')} busy={form.busy} onCancel={onCancel} />

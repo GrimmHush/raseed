@@ -6,7 +6,7 @@ import {
   type SignupInput,
 } from '@raseed/shared';
 import {
-  ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, isGatewayError, withTimeout, type FetchOptions,
+  ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, clearRecentRequestIds, isGatewayError, withTimeout, type FetchOptions,
 } from '../api/client';
 import { setLocale } from '../i18n';
 import { pingServer } from '../offline/connectivity';
@@ -170,11 +170,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const currentSession = useRef<Session | null>(null);
   const generation = useRef(0);
   /** Every replacement of the session goes through here; in-place edits (the flag, company settings) do not. */
+  /** Final review Minor 4 (D-167): the user whose requests the recent request ids are. */
+  const idsUser = useRef<string | null>(null);
   const acceptAs = useCallback((next: Session | null) => {
     // The same object twice (two callers sharing one single-flight refresh) is one session, one generation.
     if (next !== currentSession.current) {
       currentSession.current = next;
       generation.current += 1;
+    }
+    // Final review Minor 4 (D-167): another user's session (a sign-in in another tab, adopted by a token refresh: the
+    // USER_CHANGED case) must not quote this user's requests in a problem report. The same user's keeps them.
+    if (next) {
+      if (idsUser.current !== null && idsUser.current !== next.user.id) clearRecentRequestIds();
+      idsUser.current = next.user.id;
     }
     setSession(next);
   }, []);
@@ -562,6 +570,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setOffline(false);
       // D-046: the snapshot and reference cache go, the outbox stays (the warning is SignOutButton's).
       void clearSessionData();
+      // M18 T10 review M1 (D-167): the next user's problem report must not quote this user's requests.
+      clearRecentRequestIds();
       // A deliberate logout needs no "please log in" notice; a replaced session still does.
       setNotice((current) => (current === ERROR_CODES.UNAUTHENTICATED ? null : current));
     }

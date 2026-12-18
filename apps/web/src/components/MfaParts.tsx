@@ -52,6 +52,7 @@ type WiredInput = { value: string; onChange: (v: string) => void } & Omit<Compon
 export function CodeInput({ value, onChange, ...wired }: WiredInput) {
   return (
     <Input
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the code is the one input its step exists for; a caller passes autoFocus={false} where it is not
       autoFocus
       {...wired}
       name={wired.name ?? 'code'}
@@ -69,6 +70,7 @@ export function CodeInput({ value, onChange, ...wired }: WiredInput) {
 export function RecoveryCodeInput({ value, onChange, ...wired }: WiredInput) {
   return (
     <Input
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the recovery code is the one input its step exists for
       autoFocus
       {...wired}
       name="recoveryCode"
@@ -200,6 +202,7 @@ export function RecoveryCodeSpent({ remaining, onContinue, text }: { remaining: 
         <p className="text-sm text-slate-600">{text.remaining}</p>
       </div>
       {remaining <= FEW_RECOVERY_CODES && <Alert tone="warning">{text.low}</Alert>}
+      {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the screen's only action, shown in place of the sign-in form */}
       <Button onClick={onContinue} className="w-full" autoFocus>{text.continue}</Button>
     </>
   );

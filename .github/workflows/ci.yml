@@ -3,13 +3,20 @@ name: CI
 # CI runs once per change, on its pull request. A merge to master does not run it again: the PR's run
 # already tested that change, and nothing deploys from master. Railway deploys from the `release`
 # branch, which is fast-forwarded to a tested master commit (docs/OPERATIONS.md, "Releasing").
-# Docs-only pull requests skip CI. workflow_dispatch allows a manual run of any branch.
+# workflow_dispatch allows a manual run of any branch.
+#
+# M18 (D-165): every pull request runs this workflow; there is no paths-ignore, so the `gate` check always reports.
+#   - `changes` diffs the PR against its base and sets two outputs (scripts/ci/changes.mjs):
+#     `code` (anything but docs-only paths: docs/**, out/** and *.md outside apps/, packages/ and e2e/, minus the
+#     docs a test reads) and `migrations` (apps/api/prisma/**, the upgrade fixture, apps/api/package.json,
+#     packages/shared/**, pnpm-lock.yaml, scripts/ci/**, scripts/lib/pg-compare.sh or this file). workflow_dispatch
+#     sets both to true.
+#   - check, e2e, browser, build and images run when `code` is true; `upgrade` (upgrade from the `release` branch with
+#     data, plus the drift check) runs when `migrations` is true. A docs-only PR runs only `changes` and `gate`.
+#   - `gate` always runs and fails unless every job it needs succeeded, or was skipped because its output was false
+#     (scripts/ci/gate.mjs). With gitleaks (secrets.yml), it is what master requires (docs/OPERATIONS.md section 8).
 on:
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - 'out/**'
   workflow_dispatch:
 
 concurrency:
@@ -17,8 +24,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      migrations: ${{ steps.filter.outputs.migrations }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 1 }
+      # The two trees only, no history: after the 2026-12-17 rewrite nothing may assume a merge-base. HEAD is the PR's
+      # merge commit, whose tree is the base plus the PR's change. --no-renames lists both sides of a move, so a code
+      # file moved into docs/ still counts as code.
+      - name: Classify the changed paths
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            printf 'code=true\nmigrations=true\n' | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git diff --no-renames --name-only "$BASE_SHA" HEAD >"$RUNNER_TEMP/changed.txt"
+          sed 's/^/  /' "$RUNNER_TEMP/changed.txt"
+          node scripts/ci/changes.mjs "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+
   check:
     name: lint, typecheck, unit tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -47,6 +85,8 @@ jobs:
       # docs/ERROR-CODES.md is generated (scripts/error-code-table.mjs); this fails when it is stale.
       - run: pnpm docs:errors:test
       - run: pnpm test:e2e:guard
+      # The CI helpers (D-165): the drift allow-list compare, the path classifier and the gate's rule.
+      - run: node --test scripts/ci/ci-scripts.test.mjs
       # One package's suite at a time, as the root `pnpm test` (final review I2): jest and vitest side by side each
       # take every core, and async tests starve past their timeout.
       # M16-o: coverage is report-only (no thresholds). The api (jest) and shared (vitest) unit suites run with coverage and the
@@ -71,6 +111,8 @@ jobs:
 
   e2e:
     name: API e2e against Postgres
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -92,90 +134,15 @@ jobs:
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
 
-      # The compose init script does not run for a GitHub service container,
-      # so create the non-owner roles and their grants here. Keep in step
-      # with docker/init-db.sql.
-      # Five roles, mirroring docker/init-db.sql. `raseed` is POSTGRES_USER and
-      # therefore a superuser, so it is used only to provision and for test
-      # fixtures -- never to serve requests, and never to own the schema, because
-      # a superuser bypasses RLS unconditionally and FORCE cannot reach it.
+      # The compose init script does not run for a GitHub service container, so create the roles here
+      # (scripts/ci/create-roles.sh; keep in step with docker/init-db.sql).
       - name: Create database roles
         env: { PGPASSWORD: raseed_ci }
-        run: |
-          psql -h localhost -U raseed -d raseed_test <<'SQL'
-          -- Owns the schema and runs migrations. NOT a superuser, so FORCE ROW
-          -- LEVEL SECURITY actually binds it. CREATEDB is required because
-          -- `prisma migrate dev` provisions a shadow database; it is neither
-          -- SUPERUSER nor BYPASSRLS, so it does not reintroduce the problem.
-          CREATE ROLE raseed_owner WITH LOGIN PASSWORD 'raseed_owner_ci' NOSUPERUSER NOBYPASSRLS CREATEDB NOCREATEROLE;
-          -- Serves application requests, under RLS.
-          CREATE ROLE raseed_app   WITH LOGIN PASSWORD 'raseed_app_ci'   NOBYPASSRLS;
-          -- Pre-authentication only: login's identifier lookup and signup's
-          -- company creation. Its reach comes from explicit grants in the
-          -- migration, NOT from default privileges -- see below.
-          CREATE ROLE raseed_auth  WITH LOGIN PASSWORD 'raseed_auth_ci'  NOBYPASSRLS;
-          -- Platform administration and payment webhooks (D-055): cross-tenant
-          -- reads of the billing tables through explicit platform_directory
-          -- policies. Like raseed_auth, its reach comes from the migration's
-          -- explicit grants, never from default privileges.
-          CREATE ROLE raseed_platform WITH LOGIN PASSWORD 'raseed_platform_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+        run: bash scripts/ci/create-roles.sh raseed_test
 
-          ALTER SCHEMA public OWNER TO raseed_owner;
-          GRANT USAGE ON SCHEMA public TO raseed_app, raseed_auth, raseed_platform;
-
-          -- FOR ROLE raseed_owner, because that is the role that will create the
-          -- tables. Declaring these for `raseed` would silently grant nothing.
-          -- raseed_app only: raseed_auth and raseed_platform deliberately receive
-          -- no default privileges, so a tenant table added in a later milestone
-          -- does not hand DML to a role that can see across tenants.
-          ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-            GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
-
-          -- M13-a: the role backstops of docker/init-db.sql (runInTenant's per-transaction
-          -- statement_timeout overrides them). Keep in step with that file.
-          ALTER ROLE raseed_app SET statement_timeout = '30s';
-          ALTER ROLE raseed_auth SET statement_timeout = '10s';
-          ALTER ROLE raseed_platform SET statement_timeout = '120s';
-          ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
-          ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
-          ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
-          SQL
-
-      # Every db:* script runs through `dotenv-cli -e ../../.env`, so CI needs
-      # the file to exist -- dotenv-cli errors on a missing one. .env.test is not
-      # written: only the db:*:test scripts read it and CI does not run them. This
-      # file is the single source of DB URLs and secrets; the job has no env block. Writing it
-      # here also means CI exercises the same code path developers use, rather
-      # than a parallel env-var-only path that could drift.
+      # The .env every db:* script and the suite read (scripts/ci/write-env.sh explains why a file).
       - name: Write .env
-        run: |
-          cat > .env <<'ENV'
-          NODE_ENV=test
-          PORT=3000
-          TRUST_PROXY=0
-          DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
-          MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
-          AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
-          PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
-          ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=15"
-          TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
-          TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
-          TEST_PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
-          TEST_ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          JWT_ACCESS_SECRET=ci-access-secret-0123456789abcdefghijklmn
-          JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
-          PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
-          PLATFORM_MFA_KEY=cmFzZWVkLWRldi1vbmx5LW1mYS1rZXktMDAwMDAwMDA=
-          TENANT_MFA_KEY=cmFzZWVkLWRldi1vbmx5LXRlbmFudC1tZmEta2V5LTA=
-          CORS_ORIGINS=http://localhost:5173
-          PUBLIC_WEB_URL=http://localhost:5173
-          MAIL_FROM=no-reply@raseed.local
-          PAYMENT_PROVIDER=fake
-          FAKE_PAYMENT_SECRET=ci-fake-payment-secret-0123456789abcdef
-          ENV
+        run: bash scripts/ci/write-env.sh .env
 
       # db:seed is NOT optional: PrismaService refuses to boot without the
       # BASIC plan row, because subscriptions.planId has a foreign key into
@@ -226,6 +193,8 @@ jobs:
 
   browser:
     name: browser e2e (Playwright)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -247,90 +216,15 @@ jobs:
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
 
-      # The compose init script does not run for a GitHub service container,
-      # so create the non-owner roles and their grants here. Keep in step
-      # with docker/init-db.sql.
-      # Five roles, mirroring docker/init-db.sql. `raseed` is POSTGRES_USER and
-      # therefore a superuser, so it is used only to provision and for test
-      # fixtures -- never to serve requests, and never to own the schema, because
-      # a superuser bypasses RLS unconditionally and FORCE cannot reach it.
+      # The compose init script does not run for a GitHub service container, so create the roles here
+      # (scripts/ci/create-roles.sh; keep in step with docker/init-db.sql).
       - name: Create database roles
         env: { PGPASSWORD: raseed_ci }
-        run: |
-          psql -h localhost -U raseed -d raseed_test <<'SQL'
-          -- Owns the schema and runs migrations. NOT a superuser, so FORCE ROW
-          -- LEVEL SECURITY actually binds it. CREATEDB is required because
-          -- `prisma migrate dev` provisions a shadow database; it is neither
-          -- SUPERUSER nor BYPASSRLS, so it does not reintroduce the problem.
-          CREATE ROLE raseed_owner WITH LOGIN PASSWORD 'raseed_owner_ci' NOSUPERUSER NOBYPASSRLS CREATEDB NOCREATEROLE;
-          -- Serves application requests, under RLS.
-          CREATE ROLE raseed_app   WITH LOGIN PASSWORD 'raseed_app_ci'   NOBYPASSRLS;
-          -- Pre-authentication only: login's identifier lookup and signup's
-          -- company creation. Its reach comes from explicit grants in the
-          -- migration, NOT from default privileges -- see below.
-          CREATE ROLE raseed_auth  WITH LOGIN PASSWORD 'raseed_auth_ci'  NOBYPASSRLS;
-          -- Platform administration and payment webhooks (D-055): cross-tenant
-          -- reads of the billing tables through explicit platform_directory
-          -- policies. Like raseed_auth, its reach comes from the migration's
-          -- explicit grants, never from default privileges.
-          CREATE ROLE raseed_platform WITH LOGIN PASSWORD 'raseed_platform_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+        run: bash scripts/ci/create-roles.sh raseed_test
 
-          ALTER SCHEMA public OWNER TO raseed_owner;
-          GRANT USAGE ON SCHEMA public TO raseed_app, raseed_auth, raseed_platform;
-
-          -- FOR ROLE raseed_owner, because that is the role that will create the
-          -- tables. Declaring these for `raseed` would silently grant nothing.
-          -- raseed_app only: raseed_auth and raseed_platform deliberately receive
-          -- no default privileges, so a tenant table added in a later milestone
-          -- does not hand DML to a role that can see across tenants.
-          ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-            GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
-
-          -- M13-a: the role backstops of docker/init-db.sql (runInTenant's per-transaction
-          -- statement_timeout overrides them). Keep in step with that file.
-          ALTER ROLE raseed_app SET statement_timeout = '30s';
-          ALTER ROLE raseed_auth SET statement_timeout = '10s';
-          ALTER ROLE raseed_platform SET statement_timeout = '120s';
-          ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
-          ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
-          ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
-          SQL
-
-      # Every db:* script runs through `dotenv-cli -e ../../.env`, so CI needs
-      # the file to exist -- dotenv-cli errors on a missing one. .env.test is not
-      # written: only the db:*:test scripts read it and CI does not run them. This
-      # file is the single source of DB URLs and secrets; the job has no env block. Writing it
-      # here also means CI exercises the same code path developers use, rather
-      # than a parallel env-var-only path that could drift.
+      # The .env every db:* script and the suite read (scripts/ci/write-env.sh explains why a file).
       - name: Write .env
-        run: |
-          cat > .env <<'ENV'
-          NODE_ENV=test
-          PORT=3000
-          TRUST_PROXY=0
-          DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
-          MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
-          AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
-          PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
-          ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=15"
-          TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
-          TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
-          TEST_PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
-          TEST_ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          JWT_ACCESS_SECRET=ci-access-secret-0123456789abcdefghijklmn
-          JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
-          PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
-          PLATFORM_MFA_KEY=cmFzZWVkLWRldi1vbmx5LW1mYS1rZXktMDAwMDAwMDA=
-          TENANT_MFA_KEY=cmFzZWVkLWRldi1vbmx5LXRlbmFudC1tZmEta2V5LTA=
-          CORS_ORIGINS=http://localhost:5173
-          PUBLIC_WEB_URL=http://localhost:5173
-          MAIL_FROM=no-reply@raseed.local
-          PAYMENT_PROVIDER=fake
-          FAKE_PAYMENT_SECRET=ci-fake-payment-secret-0123456789abcdef
-          ENV
+        run: bash scripts/ci/write-env.sh .env
 
       # db:seed is NOT optional: PrismaService refuses to boot without the
       # BASIC plan row, because subscriptions.planId has a foreign key into
@@ -383,6 +277,8 @@ jobs:
 
   build:
     name: production build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -406,6 +302,8 @@ jobs:
   # out of CI on purpose: its timings mean nothing on shared runners.
   images:
     name: production images (build only)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -418,3 +316,67 @@ jobs:
         run: docker build -f docker/ops/Dockerfile -t raseed-ops:ci .
       - name: Image sizes
         run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '
+
+  # Ruling M18-f (D-165; O6: no staging, so this replaces a staging upgrade): this checkout's migrations upgrade a
+  # database the `release` branch's migrations built, with data in it (apps/api/test/fixtures/upgrade), to exactly the
+  # schema a fresh deploy builds; and the drift between the migrations and schema.prisma is D-144's eight plans columns
+  # only. Reads release's apps/api/prisma tree; never installs or runs release's code. The steps are in
+  # scripts/ci/upgrade-from-release.sh. When `release` moves, the fixture is rewritten against its schema
+  # (docs/runbooks/release-qa.md section A).
+  upgrade:
+    name: upgrade from release (migrations)
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: raseed
+          POSTGRES_PASSWORD: raseed_ci
+          POSTGRES_DB: raseed_upgrade
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U raseed -d raseed_upgrade"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 1 }
+      - uses: pnpm/action-setup@v6
+        with: { version: 9.12.0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24.17.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      # Two databases on one server, so role names match and schema_snapshot compares like with like: raseed_upgrade
+      # (release, the fixture, then HEAD) and raseed_fresh (HEAD only).
+      - name: Create database roles
+        env: { PGPASSWORD: raseed_ci }
+        run: |
+          psql -h localhost -U raseed -d raseed_upgrade -v ON_ERROR_STOP=1 -X -c 'CREATE DATABASE raseed_fresh'
+          bash scripts/ci/create-roles.sh raseed_upgrade raseed_fresh
+      # db:generate runs through dotenv-cli, which errors on a missing file; generate never opens a connection.
+      - run: cp .env.example .env
+      # The seed imports @raseed/shared from packages/shared/dist, and needs this checkout's Prisma client.
+      - run: pnpm --filter @raseed/shared build
+      - run: pnpm --filter @raseed/api db:generate
+      - name: Upgrade release to HEAD, compare with a fresh deploy, check the drift
+        run: bash scripts/ci/upgrade-from-release.sh
+
+  # With gitleaks, the check to require on master once branch protection is on (an owner item tied to the GitHub plan).
+  # Always runs, also when the jobs it needs were skipped or failed; scripts/ci/gate.mjs decides.
+  gate:
+    name: gate
+    if: always()
+    needs: [changes, check, e2e, browser, build, images, upgrade]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: scripts/ci
+      - name: Every needed job passed, or was skipped because its filter was false
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/gate.mjs

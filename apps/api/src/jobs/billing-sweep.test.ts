@@ -1,7 +1,11 @@
-import { DAY_MS } from '@raseed/shared';
-import { nextPeriodStartFrom } from '../billing/billing-notices.service';
+import { DAY_MS, resolveSubscription } from '@raseed/shared';
+import { NOTICE_RETRY_MS, nextPeriodStartFrom, type BillingNoticesService } from '../billing/billing-notices.service';
 import { PRICE_NOTICE_MS, type PlanPriceRow } from '../billing/pricing';
-import { dueReminders, priceRowsToNotice } from './billing-sweep';
+import type { SubscriptionService } from '../billing/subscription.service';
+import { Clock } from '../common/clock';
+import type { PrismaService } from '../prisma/prisma.service';
+import { tenantStorage } from '../tenancy/tenant-context';
+import { BillingSweepJob, dueReminders, priceRowsToNotice } from './billing-sweep';
 
 const NOW = new Date('2027-03-10T09:00:00.000Z');
 const at = (ms: number) => new Date(NOW.getTime() + ms);
@@ -189,5 +193,57 @@ describe('nextPeriodStartFrom', () => {
     expect(nextPeriodStartFrom({ interval: 'MONTHLY', status: 'TRIALING', trialEndsAt: late, periodEndsAt: null }, from)).toEqual(late);
     expect(nextPeriodStartFrom({ interval: 'MONTHLY', status: 'TRIALING', trialEndsAt: new Date('2027-04-01T00:00:00.000Z'), periodEndsAt: null }, from)).toEqual(from);
     expect(nextPeriodStartFrom({ interval: 'MONTHLY', status: 'READ_ONLY', trialEndsAt: null, periodEndsAt: new Date('2027-03-01T00:00:00.000Z') }, from)).toEqual(from);
+  });
+});
+
+/**
+ * M18 T3 (audit-carry B1; owner ruling 2026-12-17, D-166): `runCompany` reserves the PRICE_CHANGE notice, and retries
+ * an unsent one, for a company with a scheduled cancel exactly as for one without: holding it would let a renewal paid
+ * during the cancel keep the old price for its whole period. Stubbed database, real job.
+ */
+describe('BillingSweepJob.runCompany: a scheduled cancel still gets its price notice (B1, owner ruling)', () => {
+  const RISE = row('rise', at(40 * DAY_MS), 12_000);
+  const HELD = { id: 'unsent-notice', kind: 'PRICE_CHANGE', key: RISE.id, planPriceId: RISE.id };
+  const clock = new (class extends Clock {
+    override now() {
+      return NOW;
+    }
+  })();
+
+  async function run(cancelsAt: Date | null) {
+    // ACTIVE with 20 days left: no renewal reminder is due either way, so every reservation is a price notice.
+    const stored = { id: 's-1', planId: 'BASIC', interval: 'MONTHLY', status: 'ACTIVE' as const, trialEndsAt: null, periodEndsAt: at(20 * DAY_MS), graceEndsAt: null, cancelsAt };
+    const current = { ...stored, ...resolveSubscription(stored, NOW) };
+    const db = {
+      company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi', createdAt: BORN }) },
+      planPrice: { findMany: jest.fn().mockResolvedValue([BASE, RISE]) },
+      // sentPriceNotices (sentAt not null): none sent; the stale pick-up: the held notice, reserved over an hour ago.
+      billingNotice: {
+        findMany: jest.fn().mockImplementation(({ where }: { where: { sentAt: unknown } }) =>
+          Promise.resolve(where.sentAt === null ? [{ ...HELD, reservedAt: new Date(NOW.getTime() - NOTICE_RETRY_MS - 1) }] : []),
+        ),
+      },
+      payment: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const reserve = jest.fn().mockResolvedValue(null); // the held row already holds the key: ON CONFLICT reserves nothing
+    const deliver = jest.fn().mockResolvedValue(new Map());
+    const job = new BillingSweepJob(
+      { db } as unknown as PrismaService,
+      clock,
+      { current: async () => current } as unknown as SubscriptionService,
+      { reserve, deliver } as unknown as BillingNoticesService,
+    );
+    const result = await tenantStorage.run({ companyId: 'c-1', requestId: 'req-1' } as never, () => job.runCompany('c-1', {} as never));
+    await result.afterCommit?.();
+    return { reserve, deliver, result };
+  }
+
+  it.each([
+    ['scheduled', at(20 * DAY_MS)],
+    ['not scheduled', null],
+  ])('%s: the rise is reserved and the unsent notice is retried', async (_label, cancelsAt) => {
+    const { reserve, deliver } = await run(cancelsAt);
+    expect(reserve).toHaveBeenCalledWith({ kind: 'PRICE_CHANGE', key: RISE.id, capDay: null, planPriceId: RISE.id });
+    expect(deliver).toHaveBeenCalledWith('c-1', [HELD.id], 'req-1');
   });
 });

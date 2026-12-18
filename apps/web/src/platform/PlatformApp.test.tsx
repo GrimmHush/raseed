@@ -2,11 +2,21 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { exportAllowed, type SubscriptionStatusValue } from '@raseed/shared';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, callsToPath, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { App } from '../App';
 import { PlatformApp } from './PlatformApp';
+import { clearRecentRequestIds, recentRequestIds } from '../api/client';
 import { getPlatformToken, resetPlatformSession, setPlatformSession } from './platformClient';
+
+// M18 T3 (audit-carry B3): the real shared `exportAllowed`, spied on, so a test can show the detail page calls it.
+const sharedExport = vi.hoisted(() => ({ actual: null as null | ((status: SubscriptionStatusValue) => boolean) }));
+vi.mock('@raseed/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@raseed/shared')>();
+  sharedExport.actual = actual.exportAllowed;
+  return { ...actual, exportAllowed: vi.fn(actual.exportAllowed) };
+});
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
 const INVOICE = '22222222-2222-4222-8222-222222222222';
@@ -128,6 +138,38 @@ describe('PlatformApp', () => {
       renderAt('/platform');
       expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
       expect(getPlatformToken()).toBeNull();
+    });
+
+    // Final review Minor 4 (D-167): Sign out is deliberate, so the request ids go; a 401 keeps them (control).
+    it('Sign out clears the request ids a problem report would quote', async () => {
+      clearRecentRequestIds();
+      const RID = '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f72';
+      signedIn();
+      stubApi({
+        '/platform/companies': { ...list(row()), headers: new Headers({ 'x-request-id': RID }) },
+        '/platform/payment-events/unmatched': reply(200, { events: [] }),
+      });
+      renderAt('/platform');
+      expect(await screen.findByText('Acme Builders')).toBeInTheDocument();
+      expect(recentRequestIds()).toContain(RID);
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
+      expect(getPlatformToken()).toBeNull();
+      expect(recentRequestIds()).toEqual([]);
+    });
+
+    it('control: a 401 forgets the token but keeps the request ids (D-167)', async () => {
+      clearRecentRequestIds();
+      const RID = '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f73';
+      signedIn();
+      stubApi({
+        '/platform/companies': { ...reply(401, { code: 'UNAUTHENTICATED' }), headers: new Headers({ 'x-request-id': RID }) },
+        '/platform/payment-events/unmatched': reply(401, { code: 'UNAUTHENTICATED' }),
+      });
+      renderAt('/platform');
+      expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
+      expect(getPlatformToken()).toBeNull();
+      expect(recentRequestIds()).toContain(RID);
     });
 
     it('does not start the tenant session: no refresh and no /me call', async () => {
@@ -365,6 +407,27 @@ describe('PlatformApp', () => {
       renderAt(`/platform/companies/${COMPANY}`);
       await screen.findByRole('heading', { name: 'Data export' });
       expect(screen.queryByRole('button', { name: 'Download export' })).not.toBeInTheDocument();
+    });
+
+    // M18 T3 (audit-carry B3): the download and reset follow the shared rule the API applies, not a copy of it.
+    it('offers the download exactly when the shared exportAllowed says so', async () => {
+      const spy = vi.mocked(exportAllowed);
+      try {
+        spy.mockImplementation(() => false);
+        signedIn();
+        stubDetail(row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false }));
+        const view = renderAt(`/platform/companies/${COMPANY}`);
+        await screen.findByRole('heading', { name: 'Data export' });
+        expect(spy).toHaveBeenCalledWith('CANCELLED');
+        expect(screen.queryByRole('button', { name: 'Download export' })).not.toBeInTheDocument();
+        view.unmount();
+        spy.mockImplementation(() => true);
+        stubDetail(row({ status: 'ACTIVE', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false }));
+        renderAt(`/platform/companies/${COMPANY}`);
+        expect(await screen.findByRole('button', { name: 'Download export' })).toBeInTheDocument();
+      } finally {
+        spy.mockImplementation(sharedExport.actual!);
+      }
     });
 
     it('sets the country (upper-cased) and clears it (M15, C18): PUT /platform/companies/:id/country', async () => {

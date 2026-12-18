@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
-import { addInterval, DAY_MS, dayInZone, invoiceSchema, jobRunResultSchema } from '@raseed/shared';
+import { addInterval, DAY_MS, dayInZone, invoiceSchema, jobRunResultSchema, Role } from '@raseed/shared';
 import { PrismaClient, type SubscriptionStatus } from '@prisma/client';
 import { BillingNoticesService } from '../src/billing/billing-notices.service';
 import { BillingService } from '../src/billing/billing.service';
@@ -263,6 +263,65 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       await ctx.owner.subscription.update({ where: { companyId: id }, data: { cancelsAt: at(DAY_MS), cancelledAt: T0 } });
       await ctx.app.get(BillingNoticesService).deliver(id, [reserved!.id]);
       expect(sent()).toEqual([]);
+    });
+
+    describe('M18 (audit-carry B1; owner ruling 2026-12-17, D-166): a scheduled cancel still gets the price notice, without the renewal date', () => {
+      /** The routes' service calls, as the company's manager makes them (POST /billing/cancel, /billing/checkout, pay). */
+      const asManager = async <T>(companyId: string, fn: () => Promise<T>) => {
+        const manager = await ctx.owner.user.findFirstOrThrow({ where: { companyId, role: 'MANAGEMENT' } });
+        return ctx.app.get(PrismaService).runInTenant({ companyId, userId: manager.id, role: Role.MANAGEMENT, homeProjectId: null }, fn);
+      };
+      const billing = () => ctx.app.get(BillingService);
+      /** Effective 30 days and 30 minutes from T0: a notice sent at T0 lets it reach the company on its own date. */
+      const RISE_FROM = at(30 * DAY_MS + 30 * 60_000);
+      const RENEW_LINE = 'Your subscription is set to end; if you renew, the new price applies.';
+
+      it('the notice goes out while scheduled, with the renewal line and no expected date; a renewal paid during the cancel for a period after the 30 days pays the new price', async () => {
+        // The paid period ends after the rise's date, so the renewal's period starts where the new price applies.
+        const id = await company('sched', { status: 'ACTIVE', periodEndsAt: at(35 * DAY_MS) }, [{ locale: 'en', email: 'm@sched.test' }]);
+        await asManager(id, () => billing().cancel());
+        expect(await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: id } })).toMatchObject({ cancelsAt: at(35 * DAY_MS) });
+        const rise = await addPrice(RISE_FROM, 12_000);
+        await sweep();
+        const [mail, ...more] = fake.sent;
+        expect(more).toEqual([]);
+        expect(mail).toMatchObject({ to: 'm@sched.test', subject: 'A change to your Raseed price' });
+        expect(mail!.text).toContain(RENEW_LINE);
+        expect(mail!.text).not.toContain('expected to be');
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', planPriceId: rise.id, sentAt: T0, recipients: 1 })]);
+        expect(await priceAt(id, RISE_FROM)).toBe(12_000);
+
+        // The customer renews instead of leaving: the new period starts at 35 days, past the rise, at the new price.
+        ctx.clock.set(at(HOUR_MS));
+        const inv = await asManager(id, () => billing().checkout({ planId: 'BASIC', interval: 'MONTHLY' }));
+        expect(inv.amountKes).toBe(12_000);
+        const paid = await asManager(id, () => billing().applyPayment(inv.id, { amountKes: inv.amountKes, method: 'BANK_TRANSFER', paidAt: at(HOUR_MS) }));
+        expect(paid.outcome).toBe('APPLIED');
+        expect(await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: id } })).toMatchObject({ cancelsAt: null, cancelledAt: null, periodEndsAt: addInterval(at(35 * DAY_MS), 'MONTHLY') });
+      });
+
+      it('a notice reserved before the cancel and not yet sent is retried while scheduled, and the retry drops the date (positive control: the unscheduled copy names it)', async () => {
+        const id = await company('retrysched', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'm@retrysched.test' }]);
+        const plain = await company('plain', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'm@plain.test' }]);
+        const rise = await addPrice(RISE_FROM, 12_000);
+        const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+        await sweep();
+        failing.mockRestore();
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', planPriceId: rise.id, sentAt: null })]);
+        await asManager(id, () => billing().cancel());
+        ctx.clock.set(at(2 * HOUR_MS));
+        await sweep();
+        const to = (addr: string) => fake.sent.find((m) => m.to === addr)!;
+        expect(to('m@retrysched.test').text).toContain(RENEW_LINE);
+        expect(to('m@retrysched.test').text).not.toContain('expected to be');
+        expect(to('m@plain.test').text).toContain("For you, that's expected to be ");
+        expect(to('m@plain.test').text).not.toContain(RENEW_LINE);
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', sentAt: at(2 * HOUR_MS), recipients: 1 })]);
+        expect(await notices(plain)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', sentAt: at(2 * HOUR_MS), recipients: 1 })]);
+        // The rise reaches the company 30 days after this send, as for any company.
+        expect(await priceAt(id, at(30 * DAY_MS + 2 * HOUR_MS - 1))).toBe(10_000);
+        expect(await priceAt(id, at(30 * DAY_MS + 2 * HOUR_MS))).toBe(12_000);
+      });
     });
 
     it('after cancelsAt the company is CANCELLED: no grace-day or read-only email, ever', async () => {

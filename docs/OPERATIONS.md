@@ -246,18 +246,44 @@ one update per batch. Each update brings one set of migrations and one "new vers
   - the web app rebuilds on `apps/web/**`, `packages/**` and the same root files.
 
   A docs-only release deploys nothing.
-- **CI runs once per change**, on the pull request, and docs-only pull requests skip it
-  (`.github/workflows/ci.yml`). Its jobs take about 15 minutes per run against GitHub's free private-repo
-  minutes. Run it by hand from the Actions tab (`workflow_dispatch`) when needed.
+- **CI runs once per change**, on the pull request (`.github/workflows/ci.yml`). Its jobs take about 15 minutes
+  per run against GitHub's free private-repo minutes. Run it by hand from the Actions tab (`workflow_dispatch`)
+  when needed; that runs every job.
+- **How to read the checks (M18, D-165).** Every pull request runs `changes` and `gate`. The other jobs run only
+  when the change needs them:
+
+  | Job | Runs when | What it proves |
+  |---|---|---|
+  | `changes` | always | Classifies the changed paths (`scripts/ci/changes.mjs`): `code` is anything but `docs/**`, `out/**` and `*.md` outside `apps/`, `packages/` and `e2e/`; the docs a test reads (`TEST_READ_DOCS`) count as code. `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`, `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` or `ci.yml` |
+  | `check`, `e2e`, `browser`, `build`, `images` | `code` | Lint, types, unit tests, the API and browser suites, the build and the images |
+  | `upgrade` | `migrations` | Release's migrations, the fixture data, then this branch's migrations, give the same schema as a fresh deploy; the drift is D-144's eight `plans` columns only |
+  | `gate` | always | Fails unless each job above passed, or was skipped because its flag was false (`scripts/ci/gate.mjs`) |
+
+  - **`gate` is the one `ci.yml` check to look at.** Once branch protection is on (an owner item, tied to the GitHub
+    plan), `master` requires two checks: `gate` and `gitleaks` (from `secrets.yml`). A docs-only pull request shows `changes` and `gate` green and the rest
+    skipped; that is a pass. A skipped job with its flag true is a failure, and `gate` says which.
+  - **`upgrade` failed?** Its log names the step.
+    - Step 2: a release migration was edited. Never edit a shipped migration: restore it and fix forward (D-141).
+    - Step 4: the fixture no longer loads on the release schema. Rewrite it (below).
+    - Step 5: a migration failed on real data, or the fixture's rows did not come through
+      (`release-fixture-check.sql` names the backfill).
+    - Step 6: the upgraded schema differs from a fresh one. The printed SQL or `schema_snapshot` diff shows what.
+    - Step 7: `schema.prisma` and the migrations disagree. Write the missing migration. If D-144's contract half has
+      just dropped the eight `plans` columns, empty `scripts/ci/drift-allow.txt` in the same pull request.
+  - **When `release` moves**, the fixture (`apps/api/test/fixtures/upgrade/release-fixture.sql`) must be rewritten
+    against the new release schema (`docs/runbooks/release-qa.md` §A, "Gates", item 1).
 
 To release:
 
 1. Check that every PR merged since the last release was green, and list the migrations they bring:
    `git diff --stat origin/release origin/master -- apps/api/prisma/migrations`.
 2. Run `bash scripts/staging-smoke.sh` if the images changed (`docs/DEPLOY-RAILWAY.md` section 10).
-3. If the release carries a migration, take the section 2 dump first.
+3. If the release carries a migration, rehearse it on a restored copy first (`docs/runbooks/release-rehearsal.md`),
+   and take the section 2 dump just before the push.
 4. Move the branch forward. It must be a fast-forward, never a force push:
-   `git fetch origin && git push origin origin/master:release`.
+   `git fetch origin && git push origin origin/master:release`. Then tag it `release-YYYY-MM-DD`
+   (`docs/runbooks/release-qa.md` item 16 has the commands). The first time, tag the live M13 release before this
+   push (`release-qa.md` §A, "M18 checks").
 5. Railway builds the changed services, and the api's pre-deploy runs the migrations. Then check
    `curl -s https://raseedstock.com/api/health` and sign in.
 6. **Rolling back:** redeploy the previous deployment in Railway (`docs/DEPLOY-RAILWAY.md` section 9).

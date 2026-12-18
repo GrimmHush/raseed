@@ -51,7 +51,7 @@ export class PrismaService implements OnModuleInit {
    *
    * PrismaModule is @Global(), so this field is in reach of every module that
    * injects PrismaService. The thing that stops another call site is the
-   * `no-restricted-syntax` rule in the root .eslintrc.cjs, which fails the build
+   * `no-restricted-syntax` rule in the shared lint config (eslint-shared.cjs), which fails the build
    * on any read of this name outside src/auth/auth.service.ts and
    * src/auth/pg-throttler.storage.ts -- including the
    * three shapes just listed. The four exemptions in THIS file are the ones the
@@ -73,7 +73,7 @@ export class PrismaService implements OnModuleInit {
    * no tenant context and no tenancy extension.
    *
    * The same discipline as `unsafeCrossTenantAuth` above, for the same reasons: an alarming name
-   * unique in this codebase, banned by property name in the root .eslintrc.cjs everywhere except
+   * unique in this codebase, banned by property name in eslint-shared.cjs everywhere except
    * src/platform/platform-directory.service.ts (the sole consumer), and four line-level
    * exemptions here that the declaring class cannot avoid: construct, connect, check,
    * disconnect.
@@ -308,8 +308,9 @@ export class PrismaService implements OnModuleInit {
    * (`isDeadlock`: 40P01 / P2034) is rolled back and `fn` runs again from the start, in a new transaction. Any other
    * error is thrown at once. Pass it only where `fn` has NO effect outside its transaction (no email, no provider or
    * other HTTP call, no write on another connection, no outer state a second run would double): everything such a
-   * caller does outside is done after this returns, so it happens once, for the run that committed. The routes held
-   * by TenantTransactionInterceptor do not use it: retrying there would re-run the handler.
+   * caller does outside is done after this returns, so it happens once, for the run that committed. A route held by
+   * TenantTransactionInterceptor opts in with `@RetryOnDeadlock()` (M18, D-171): there `fn` is the session check and the
+   * whole handler, so the same rule binds the handler, and what it does after the commit goes through `AfterCommitEffect`.
    */
   async runInTenant<T>(
     partial: Omit<TenantContext, 'db'>,

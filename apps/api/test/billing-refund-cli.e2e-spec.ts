@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import request from 'supertest';
-import { addCalendarMonths, DAY_MS, Role, type RefundEndAccess, type RefundReason } from '@raseed/shared';
+import { addCalendarMonths, DAY_MS, ERROR_CODES, Role, type RefundEndAccess, type RefundReason } from '@raseed/shared';
 import { AuditService } from '../src/audit/audit.service';
 import { BillingService } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -382,7 +382,7 @@ describe('billing:refund (M17c)', () => {
         expect(await sub()).toMatchObject({ periodEndsAt: addCalendarMonths(p.start, 2), cancelsAt: addCalendarMonths(p.start, 2) });
       });
 
-      it('C1: after a month-end refund, an undo of the cancel and a renewal checkout cannot bring the refunded months back', async () => {
+      it('C1 and O4 (M18-i): after a month-end refund the undo is refused REFUND_ENDED_ACCESS, and a renewal cannot bring the refunded months back; a later cancel can be undone (control)', async () => {
         const http = () => request(ctx.app.getHttpServer());
         const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`);
         const billing = ctx.app.get(BillingService);
@@ -406,13 +406,86 @@ describe('billing:refund (M17c)', () => {
         const cut = addCalendarMonths(start, 2);
         expect(await sub()).toMatchObject({ periodEndsAt: cut, cancelsAt: cut });
 
-        // Undo: the cancel goes, the paid time still ends at the cut.
-        await auth(http().post('/billing/cancel/undo')).expect(200);
-        expect(await sub()).toMatchObject({ periodEndsAt: cut, cancelsAt: null });
-        // A renewal is a new paid year that starts at the cut: the refunded months are paid again, never free.
+        // O4: the refund ended access, so the cancel stands. The refund row's `at` is the run's clock, the same instant
+        // as the cancel it kept (the clock is 50 days ahead of the database's now()).
+        expect((await refunds())[0]!.at).toEqual(ctx.clock.now());
+        const refusedUndo = await auth(http().post('/billing/cancel/undo')).send({}).expect(409);
+        expect(refusedUndo.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'REFUND_ENDED_ACCESS' } });
+        expect(await sub()).toMatchObject({ periodEndsAt: cut, cancelsAt: cut });
+        expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'SUBSCRIPTION_CANCEL_UNDONE' } })).toBe(0);
+        // A renewal (open while the cancel is scheduled) is a new paid year that starts at the cut: the refunded months
+        // are paid again, never free. It ends the cancel, its date included (B2).
         const second = await checkoutAndPay();
         expect(second.amountKes).toBe(first.amountKes);
-        expect(await sub()).toMatchObject({ periodStartsAt: cut, periodEndsAt: addCalendarMonths(cut, 12), cancelsAt: null });
+        expect(await sub()).toMatchObject({ periodStartsAt: cut, periodEndsAt: addCalendarMonths(cut, 12), cancelsAt: null, cancelledAt: null });
+        // Control: a cancel made after the renewal is not the one the refund ended access with; its undo goes through.
+        ctx.clock.set(new Date(ctx.clock.now().getTime() + 1000));
+        await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        await auth(http().post('/billing/cancel/undo')).send({}).expect(200);
+        expect(await sub()).toMatchObject({ cancelsAt: null, cancelledAt: null, periodEndsAt: addCalendarMonths(cut, 12) });
+      });
+
+      it('O4 (M18-i): a month-end refund that records the cancel itself (none was scheduled) refuses the undo too', async () => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL');
+        const now = new Date();
+        await exec({ reason: 'FORGOT_TO_CANCEL', endAccess: 'MONTH_END', expectKes: 100_000 }, { now });
+        const cut = addCalendarMonths(p.start, 2);
+        expect(await sub()).toMatchObject({ cancelsAt: cut, cancelledAt: now });
+        expect((await refunds())[0]).toMatchObject({ endAccess: 'MONTH_END', at: now });
+        const res = await request(ctx.app.getHttpServer()).post('/billing/cancel/undo').set('Authorization', `Bearer ${token}`).send({}).expect(409);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'REFUND_ENDED_ACCESS' } });
+        expect(await sub()).toMatchObject({ cancelsAt: cut, cancelledAt: now });
+      });
+
+      it('O4 fails closed (owner ruling): a scheduled cancel with no cancel date on record is bound by any month-end refund', async () => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL');
+        await exec({ reason: 'FORGOT_TO_CANCEL', endAccess: 'MONTH_END', expectKes: 100_000 });
+        // A row the refund CLI never leaves (it always records the date), written by hand: with no cancel date to
+        // compare against, the refund binds.
+        await ctx.owner.subscription.update({ where: { companyId }, data: { cancelledAt: null } });
+        const res = await request(ctx.app.getHttpServer()).post('/billing/cancel/undo').set('Authorization', `Bearer ${token}`).send({}).expect(409);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'REFUND_ENDED_ACCESS' } });
+        expect(await sub()).toMatchObject({ cancelsAt: addCalendarMonths(p.start, 2) });
+      });
+
+      it.each(['PERIOD_END', 'NONE'] as const)('O4 control: a %s refund does not end access early, so the undo stays open', async (endAccess) => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL', new Date(Date.now() - DAY_MS));
+        await exec({ reason: 'NOT_AS_PROMISED', amountKes: 5_000, note: 'outage', endAccess, expectKes: 5_000 });
+        await request(ctx.app.getHttpServer()).post('/billing/cancel/undo').set('Authorization', `Bearer ${token}`).send({}).expect(200);
+        expect(await sub()).toMatchObject({ cancelsAt: null, cancelledAt: null });
+      });
+
+      it('B2 (M18): cancel, renew, then --end-access now stores now as the cancel date, not the date the renewal left behind', async () => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL');
+        // A pre-M18 renewal cleared cancelsAt but kept the earlier cancel's date.
+        const stale = new Date(Date.now() - 30 * DAY_MS);
+        await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt: null, cancelledAt: stale } });
+        const now = new Date();
+        await exec({ reason: 'NOT_AS_PROMISED', amountKes: 100_000, note: 'never worked', endAccess: 'NOW', expectKes: 100_000 }, { now });
+        expect(await sub()).toMatchObject({ periodEndsAt: now, cancelsAt: now, cancelledAt: now });
+      });
+
+      it('C3 (M18, D-162 N5): the add-on list leaves out payments refunded in full and unapplied ones; one refunded in part stays', async () => {
+        const p = await paidPeriod(fortyDaysAgo(), 'ANNUAL', 120_000);
+        await activeOn([p], 'ANNUAL');
+        const addOn = async (kind: 'EXTRA_SEAT' | 'EXTRA_PROJECT', amountKes: number, daysAgo: number) => {
+          const paidAt = new Date(Date.now() - daysAgo * DAY_MS);
+          const inv = await ctx.owner.invoice.create({ data: { companyId, number: nextNumber++, kind, status: 'PAID', amountKes, paidAt, effect: {}, description: kind } });
+          return ctx.owner.payment.create({ data: { companyId, invoiceId: inv.id, amountKes, method: 'MPESA', paidAt } });
+        };
+        const refundedInFull = await addOn('EXTRA_SEAT', 700, 9);
+        const refundedInPart = await addOn('EXTRA_SEAT', 700, 8);
+        const unapplied = await addOn('EXTRA_PROJECT', 5_000, 7);
+        const live = await addOn('EXTRA_PROJECT', 5_000, 6);
+        await ctx.owner.paymentRefund.create({ data: { companyId, paymentId: refundedInFull.id, amountKes: 700, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'test' } });
+        await ctx.owner.paymentRefund.create({ data: { companyId, paymentId: refundedInPart.id, amountKes: 300, reason: 'WRONG_PLAN', endAccess: 'NONE', recordedBy: 'test' } });
+        await ctx.owner.auditLog.create({ data: { companyId, action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: unapplied.id, after: { reason: 'SUBSCRIPTION_CHANGED' } } });
+        const dry = await run({ reason: 'FORGOT_TO_CANCEL' });
+        expect(dry.notIncluded.map((x) => x.paymentId)).toEqual([refundedInPart.id, live.id]);
       });
 
       it('I1: with a year prepaid after the year in progress, now and month-end on the year in progress wait for the prepaid refund (both orders)', async () => {

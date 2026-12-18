@@ -49,13 +49,29 @@ WHERE "createdAt" > now() - interval '7 days'
 GROUP BY 1 ORDER BY 2 DESC;
 ```
 
-**Offline commands applied per hour, last 48 h** (sync is landing entries; rejects are in the logs, see above):
+**Idempotent commands applied per hour, last 48 h** (every write the client sent with a `clientCommandId`, online
+POSTs included, so this is NOT the offline share; rejects are in the logs, see above):
 
 ```sql
 SELECT date_trunc('hour', "appliedAt") AS hour, type, count(*) AS applied
 FROM sync_commands
 WHERE "appliedAt" > now() - interval '48 hours'
 GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+**Movements through the offline queue per day, last 14 days** (M18, D-170: the one marker of "came through
+`/sync/commands`" is the audit row's `requestId` of the form `<request>:<command>`, `sync.service.ts`). The console's
+Metrics page shows the same share per week (`docs/analytics-events.md`, "Via the offline queue"); this query is for a
+day-level look. It counts MOVEMENT_CREATED rows only; a received transfer's TRANSFER_IN lines are counted by the rollup
+through their TRANSFER_RECEIVED row:
+
+```sql
+SELECT date_trunc('day', a."at") AS day,
+       count(*) FILTER (WHERE a."requestId" LIKE '%:%') AS via_queue,
+       count(*) AS all_created
+FROM audit_logs a
+WHERE a.action = 'MOVEMENT_CREATED' AND a."at" > now() - interval '14 days'
+GROUP BY 1 ORDER BY 1;
 ```
 
 **Failed payment attempts per day, by source and reason, last 30 days** (checkout failures):
@@ -79,3 +95,16 @@ WHERE o."attemptId" IS NULL AND a."createdAt" < now() - interval '1 hour'
 ORDER BY a."createdAt" DESC;
 ```
 (A succeeded payment also has no outcome row, so check each row against the invoice before acting.)
+
+**Cancellation reasons, last 90 days** (why companies leave; M18, owner answer O7, D-168). Reason codes only: never
+select `after->>'note'` for a report. The note is the manager's free text, kept in the append-only audit row (owner
+answer Q1 = A), and is read only for a specific company when the owner needs it. A cancel from a client older than M18
+has no reason and counts as `(none)`.
+
+```sql
+SELECT COALESCE(after->>'reason', '(none)') AS reason, count(*) AS cancels,
+       count(*) FILTER (WHERE after ? 'note') AS with_note
+FROM audit_logs
+WHERE action = 'SUBSCRIPTION_CANCELLED' AND at > now() - interval '90 days'
+GROUP BY 1 ORDER BY 2 DESC;
+```

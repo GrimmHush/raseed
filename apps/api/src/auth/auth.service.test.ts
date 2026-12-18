@@ -5,7 +5,7 @@ import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AccountLockedException, type AccountLockService } from './account-lock.service';
-import { AuthService, SHUTDOWN_DRAIN_MS } from './auth.service';
+import { AuthService, EmailChangeMailError, emailChangeErrorClass, SHUTDOWN_DRAIN_MS } from './auth.service';
 import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
@@ -524,6 +524,16 @@ describe('M16 L26 (M16-i): a failed email send logs the error class only', () =>
   });
 });
 
+/** What `fn` throws, or undefined when it returns. */
+function thrownBy(fn: () => void): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
 describe('M17 final review M2: an email change sends the old-address notice first, each send on its own', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -548,13 +558,52 @@ describe('M17 final review M2: an email change sends the old-address notice firs
       throw new TypeError('bad url for new@example.co.ke');
     });
     const send = await service.prepareEmailChangeMail(db as never, target);
-    // Rethrown after both sends were tried, so the callers still see the failure (the CLI's mailFailed).
-    expect(() => send!({ requestId: 'req-1' })).toThrow(TypeError);
+    // Thrown after both sends were tried, so the callers still see the failure, naming the send that failed (M18,
+    // carry D2: the CLI says the notice went out and the link did not).
+    const thrown = thrownBy(() => send!({ requestId: 'req-1' }));
+    expect(thrown).toBeInstanceOf(EmailChangeMailError);
+    expect(thrown).toMatchObject({ failed: ['verification'], errorClasses: ['TypeError'], sent: ['notice'] });
+    expect(String((thrown as Error).message)).not.toContain('@');
+    expect(emailChangeErrorClass(thrown)).toBe('verification TypeError');
     expect(sent).toEqual(['old@example.co.ke']);
     expect(error).toHaveBeenCalledTimes(1);
     const logged = error.mock.calls[0]!.map(String).join(' ');
     expect(logged).not.toContain('@');
     expect(logged).toContain('TypeError');
+  });
+
+  it('M18 (carry D2): a throw building the old-address notice names the notice only; the link still goes', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, sent } = await prepared();
+    jest.spyOn(service as unknown as { verifyLink: (t: string) => string }, 'verifyLink').mockReturnValue('https://x.test/verify-email?token=t');
+    const deliver = service.deliver.bind(service);
+    jest.spyOn(service, 'deliver').mockImplementation((provider, msg, kind, userId, meta) => {
+      if (kind === 'email changed notice') throw new RangeError(`no template for ${msg.to}`);
+      deliver(provider, msg, kind, userId, meta);
+    });
+    const send = await service.prepareEmailChangeMail(db as never, target);
+    const thrown = thrownBy(() => send!({ requestId: 'req-1' }));
+    expect(thrown).toMatchObject({ failed: ['notice'], errorClasses: ['RangeError'], sent: ['verification'] });
+    expect(sent).toEqual(['new@example.co.ke']);
+  });
+
+  it('M18 (carry D2): both throw: both named, in send order', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { service, sent } = await prepared();
+    jest.spyOn(service as unknown as { verifyLink: (t: string) => string }, 'verifyLink').mockReturnValue('https://x.test/verify-email?token=t');
+    jest.spyOn(service, 'deliver').mockImplementation((_provider, _msg, kind) => {
+      throw kind === 'email changed notice' ? new RangeError('x') : new TypeError('y');
+    });
+    const send = await service.prepareEmailChangeMail(db as never, target);
+    const thrown = thrownBy(() => send!({ requestId: 'req-1' }));
+    expect(thrown).toMatchObject({ failed: ['notice', 'verification'], errorClasses: ['RangeError', 'TypeError'], sent: [] });
+    expect(emailChangeErrorClass(thrown)).toBe('notice RangeError, verification TypeError');
+    expect(sent).toEqual([]);
+  });
+
+  it('M18 (carry D2): any other error logs as its class', () => {
+    expect(emailChangeErrorClass(new TypeError('a@b.c'))).toBe('TypeError');
+    expect(emailChangeErrorClass('a@b.c')).toBe('error');
   });
 
   it('control: both sends, the old-address notice first', async () => {

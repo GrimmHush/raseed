@@ -17,6 +17,7 @@ import type {
   BillingQuote,
   BillingQuoteQuery,
   BillingSummary,
+  CancelInput,
   CheckoutInput,
   ExtraProjectsPurchaseInput,
   ExtraProjectsSetInput,
@@ -545,7 +546,8 @@ export function createApi(fetcher: Fetcher) {
     billingBuyExtraProjects: (qty: number) => fetcher<Invoice>('/billing/extra-projects', json('POST', { qty } satisfies ExtraProjectsPurchaseInput)),
     billingSetExtraProjects: (extraProjects: number) => fetcher<{ extraProjects: number }>('/billing/extra-projects', json('PUT', { extraProjects } satisfies ExtraProjectsSetInput)),
     billingChangePlan: (input: PlanChangeInput) => fetcher<BillingSummary>('/billing/plan', json('POST', input)),
-    billingCancel: () => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true })),
+    /** M18 (O7, D-168): the optional reason code and note ride along with the confirmation. */
+    billingCancel: (why: Omit<CancelInput, 'confirm'> = {}) => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true, ...why } satisfies CancelInput)),
     /** M17-e: undo a scheduled cancel while it has not taken effect. */
     billingUndoCancel: () => fetcher<BillingSummary>('/billing/cancel/undo', json('POST', {})),
     billingRequestExport: () => fetcher<BillingSummary>('/billing/export-request', json('POST', {})),

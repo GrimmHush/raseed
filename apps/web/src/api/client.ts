@@ -139,6 +139,35 @@ function noteSave(path: string, method: string | undefined): void {
   markEngaged();
 }
 
+/** How many request ids "Report a problem" carries (M18 Task 10, D-167). */
+export const RECENT_REQUEST_IDS = 5;
+/** The API's request id is a UUID (`request-id.middleware.ts` `assignRequestId`); anything else is never kept. */
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let recentIds: readonly string[] = [];
+
+/**
+ * M18 Task 10 (D-167): the ids of the last few API answers, newest first, for "Report a problem" to quote so support can
+ * find the server log. Every answer counts, success or error. A deliberate sign-out, the platform console's Sign out and
+ * a tenant session accepted for another user clear them (clearRecentRequestIds); a session the server ended (a 401)
+ * keeps them, because that 401 is often the one worth quoting. Ids only, never a path, body or header.
+ */
+export function recentRequestIds(): readonly string[] {
+  return recentIds;
+}
+
+/**
+ * M18 T10 review M1 and final review Minor 4: called by a deliberate sign-out (AuthProvider `logout`), by AuthProvider
+ * `acceptAs` when another user's session is accepted, and by `signOutPlatform`, so the next user's report starts empty.
+ */
+export function clearRecentRequestIds(): void {
+  recentIds = [];
+}
+
+function noteRequestId(id: string | null | undefined): void {
+  if (!id || !REQUEST_ID.test(id)) return;
+  recentIds = Object.freeze([id, ...recentIds.filter((kept) => kept !== id)].slice(0, RECENT_REQUEST_IDS));
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
   let response: Response;
   try {
@@ -161,6 +190,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
   }
 
   checkClientLevel(response);
+  noteRequestId(response.headers.get('x-request-id'));
 
   if (response.ok) noteSave(path, init.method);
 
@@ -174,6 +204,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
     const code = body.code ?? ERROR_CODES.INTERNAL;
     if (code === ERROR_CODES.SUBSCRIPTION_READ_ONLY) notifySubscriptionReadOnly();
     const requestId = typeof body.requestId === 'string' && body.requestId !== '' ? body.requestId : (response.headers.get('x-request-id') ?? undefined);
+    // The body's id is the one the user is shown; it leads the list even when the header named another.
+    noteRequestId(requestId);
     const error = new ApiError(code, response.status, body.details, requestId);
     // M15 (C9): an unexpected server failure is reported once, here, tagged with its request id so the web event and the
     // API's own report meet. A gateway 502/503/504 is not: it is the same doubt as being offline (isGatewayError).

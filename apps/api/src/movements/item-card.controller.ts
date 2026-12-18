@@ -14,8 +14,6 @@ import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
-import { PrismaService } from '../prisma/prisma.service';
-import { callerLocale } from '../reports/caller-locale';
 import { renderExcel } from '../reports/excel.renderer';
 import type { DeferredFile } from '../reports/pdf/after-commit';
 import type { PrintableReport } from '../reports/pdf/report.template';
@@ -36,7 +34,6 @@ export class ItemCardController {
     private readonly card: ItemCardService,
     private readonly pdf: PdfRenderer,
     private readonly limits: ReportLimits,
-    private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
 
@@ -88,7 +85,7 @@ export class ItemCardController {
     query: ItemCardQuery,
     format: 'pdf' | 'xlsx',
   ): Promise<{ report: PrintableReport; fileName: string; currency: CurrencyValue }> {
-    const { report, itemCode } = await this.card.printable(itemId, query, await callerLocale(this.prisma), this.limits.maxRows());
+    const { report, itemCode, timezone, currency } = await this.card.printable(itemId, query, this.limits.maxRows());
     const { from, to, projectId, projectName } = report.filters;
     await this.audit.record({
       action: 'ITEM_CARD_EXPORTED' satisfies AuditActionCode,
@@ -96,10 +93,9 @@ export class ItemCardController {
       entityId: itemId,
       after: { itemId, format, filters: { from, to, projectId } },
     });
-    const { timezone, currency } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true, currency: true } });
     const day = dayInZone(report.generatedAt, timezone);
     const fileName = exportFileName(`item-card-${asciiPart(itemCode, 'item')}`, projectName, projectId, day, format);
-    return { report, fileName, currency: currency as CurrencyValue };
+    return { report, fileName, currency };
   }
 
   @Get('items/:itemId/card')

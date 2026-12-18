@@ -56,6 +56,11 @@ outcome in the table at the end of this file.
 4. **Incidents.** Read the incident notes in `docs/incidents/` dated last month (`docs/runbooks/incident.md`).
 5. **Business signals** (optional): the queries in `docs/runbooks/business-metrics.md` (movements per hour, sync
    rejections, failed payments, job findings).
+   **Product metrics (M18, D-172; audit-22 owner question 6):** the same meeting is the monthly review with the business
+   partner. Open the console's Metrics page (`/platform/metrics`, last 12 weeks) and read signups, activation, trial to
+   paid, active companies and storekeepers, MRR and its movement, and the cancel reasons (definitions in
+   `docs/analytics-events.md`). Write the month's totals in the Action column: a deleted company's rows go with it, so
+   the log keeps the platform totals. Who the partner is and the day are the owner's to name.
 6. **Decide.**
    - **Budget spent** (availability under 99.5%, or a p95 over target): the next month's work starts with
      reliability. Fix what spent it, from the incident notes and the report, before new features.

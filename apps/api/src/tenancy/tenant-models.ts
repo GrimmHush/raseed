@@ -45,6 +45,9 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   TermsEmailSend: 'companyId',
   // M17c (P5, P9, C8): refunds, each tied to the payment it refunds (insert-only).
   PaymentRefund: 'companyId',
+  // M18 (T7, M18-c, D-170): the metrics-rollup job's count-only weekly rows and milestone dates.
+  CompanyActivityWeek: 'companyId',
+  CompanyMilestone: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

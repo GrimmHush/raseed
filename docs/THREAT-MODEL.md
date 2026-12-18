@@ -82,9 +82,11 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
 - **Limits under one lock.** `entitlements/entitlements.service.ts:lockCompany` (`FOR NO KEY UPDATE`, D-114) before
   every limit check. Test: `apps/api/test/users.e2e-spec.ts` "10 parallel adds at seat 2 of 3 give exactly 1 success".
 - **Cross-tenant clients are named and fenced.** Only `prisma/prisma.service.ts:unsafeCrossTenantAuth` (pre-auth and
-  the throttle store) and `unsafeCrossTenantPlatform` (the platform directory) cross tenants; the root `.eslintrc.cjs`
-  `crossTenantSelectors` bans them outside their files. Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`,
-  `Prisma.raw`) is banned under `apps/api/src` by `apps/api/.eslintrc.cjs`.
+  the throttle store) and `unsafeCrossTenantPlatform` (the platform directory) cross tenants; `eslint-shared.cjs`
+  `crossTenantSelectors` bans them in every package's `eslint.config.mjs` outside their files (ESLint 9 flat config,
+  D-164). Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`, `Prisma.raw`) is banned under `apps/api/src` by
+  `apps/api/eslint.config.mjs`, and no controller may import `PrismaService` (D-169). `apps/api/test/lint-guards.test.ts`
+  pins each guard from both sides.
 - **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` and `billing:refund` CLIs run
   tenant work through
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
@@ -120,7 +122,8 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   `billing/billing.service.ts:BillingService.undoCancel`) is MANAGEMENT only (role matrix), takes an empty strict body,
   runs under the company lock, and changes only the caller's own company's subscription (RLS): it clears `cancelsAt`
   and `cancelledAt` while `now < cancelsAt`, audited `SUBSCRIPTION_CANCEL_UNDONE`, and refuses every other state
-  (`CANCEL_NOT_SCHEDULED`). It is not exempt from the read-only gate, so once the cancel has taken effect it cannot
+  (`CANCEL_NOT_SCHEDULED`), and a cancel a refund ended access with (`REFUND_ENDED_ACCESS`, M18, D-166: a
+  `payment_refunds` row `NOW`/`MONTH_END` at or after `cancelledAt`, read under RLS). It is not exempt from the read-only gate, so once the cancel has taken effect it cannot
   bring a company back without a payment (403 `SUBSCRIPTION_READ_ONLY`). Tests: `apps/api/test/billing.e2e-spec.ts`
   "M17-e: …", "Review Focus 1: at cancelsAt the company is CANCELLED …"; the route is in
   `apps/api/test/fixtures/role-matrix.ts` and `tenancy-generated.e2e-spec.ts`.
@@ -622,6 +625,7 @@ from the API (the cron never holds the key).
 | R | A finding cannot be traced to the company and ledger it is about. |
 | T/D | Paystack's list is unreachable, partial or forged in transit, so money taken reads as reconciled (or a flood of false findings). |
 | I | The list's contents (another integration's references, amounts) leak into logs or Sentry, or one company's payments into another's findings. |
+| I | The metrics rollup (M18) copies business values, names or a cancellation note into rows the platform role can read across tenants. |
 
 **Controls.**
 - **The token, and nothing else.** `jobs/jobs-token.guard.ts:JobsTokenGuard`: `JOBS_TOKEN` unset → 404 `NOT_FOUND`
@@ -681,6 +685,35 @@ from the API (the cron never holds the key).
   MANAGEMENT users after the commit, with no link (`apps/api/test/terms-notice.e2e-spec.ts`). The `backup` cron calls
   it on every run, after `billing-sweep` (`docker/ops/backup.sh` `run_jobs`, `scripts/ops-job-test.sh` step 8). Two
   overlapping runs can re-send an unsent row more than an hour old, as for the sweep's exempt notices below.
+- **The cancellation email is sent once per committed cancel (M18, D-168, M18-g).** `POST /billing/cancel` reads the
+  company's own active MANAGEMENT users with an email under RLS in the request's transaction and answers an
+  `AfterCommitEffect`; `AfterCommitInterceptor` sends only after that transaction committed, so a refused, rolled-back
+  or deadlock-retried cancel never sends twice or early. No link, no amount, no support address; log lines and the
+  Sentry event carry the company and user ids and the error class, never an address. The cancel's optional note (free
+  text, at most 300 characters) is stored only in the append-only audit row and is never emailed or logged.
+- **The metrics rollup carries counts, enums, dates, a plan id and a refunded-KES sum; never free text (M18 Task 7, D-170; O1, M18-a, M18-c).** `jobs/metrics-rollup.ts:MetricsRollupJob`
+  runs per company in its own `runInTenant(systemTenantContext(…))` as `raseed_app` under RLS, like every job, and
+  upserts two tenant tables: `company_activity_weeks` (per company-zone week: counts, the resolved subscription status,
+  plan id and interval, extra seats, refunded KES and a cancel reason CODE) and `company_milestones` (four dates). It
+  reads movements, users' current role, projects, `payment_refunds` and the audit rows' `action`, `entity`, `entityId`,
+  `requestId` and, for SUBSCRIPTION_CANCELLED only, `after->>'reason'`; it never reads a note, a name, a quantity or a
+  price, and a stored reason outside CANCEL_REASONS becomes null (a CHECK on the column refuses free text). It writes
+  nothing else, sends nothing and logs nothing per company. `raseed_platform` reads the two tables across tenants
+  through `platform_directory` FOR SELECT policies and a table-wide SELECT (every column is a count, an enum, a date, a plan id or a refunded-KES sum; never free text),
+  as it reads `companies`; it still cannot read movements, users or audit rows, and it writes neither table.
+  `raseed_app` has SELECT, INSERT and UPDATE on them (no DELETE: rows go with the company). The migration asserts the
+  ACLs. Tests: `apps/api/test/metrics-rollup.e2e-spec.ts` ("catalog: each table holds exactly its count, enum and date
+  columns", "cancelReason: the reason code from the SUBSCRIPTION_CANCELLED row, never the note", "JOBS_SKIP_COMPANY_IDS:
+  the synthetic tenant gets no rows"), `platform-role.e2e-spec.ts` (thirteen tables; reads both, writes neither),
+  `rls.e2e-spec.ts` "M18 metrics rollups". The cron calls it on the 00 UTC run, last (`docker/ops/backup.sh`).
+- **The platform metrics answer totals only (M18 Task 8, D-172).** `GET /platform/metrics` is behind
+  `@PlatformAuth()` (a tenant token is 401) and reads through four new `PlatformDirectoryService` calls (31 to 34 of
+  34): companies' id, `createdAt` and `timezone` (never the name), `company_milestones`, the ids of companies with a
+  PAID SUBSCRIPTION invoice (never an amount), and `company_activity_weeks`, plus the price list (call 21). The answer
+  (`platformMetricsSchema`, strict) is weekly counts, codes and ratios, with no company id or name and no user. They are
+  aggregates; with one reporting company they equal its figures (MRR included). `JOBS_SKIP_COMPANY_IDS` is left out of every number. Viewing it writes no platform audit row (it
+  shows no company's detail). Tests: `apps/api/test/platform-metrics.e2e-spec.ts` ("carries counts and codes only",
+  "is the platform realm only", the skip and its control), `src/platform/platform-metrics.test.ts`.
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).
@@ -874,3 +907,35 @@ request log does), and an operator with database access can do the same in SQL.
   person access again, a manager creates a new user. Residual: a row reused before M17 is refused the same way (it is
   still named by its audit row), so its new person can no longer be given a temporary password or a corrected contact
   there; the manager creates a new user for them.
+
+## 12. The in-app problem report (Help & support)
+
+Added in M18 Task 10 (owner answers O3 and Q4, ruling M18-e, D-167). No new realm, route, outbound call or secret: the
+dialog reads only what the page already holds, and the user sends the report themselves.
+
+**What it is.** `apps/web/src/components/SupportDialog.tsx`, from the sidebar and drawer foot and from every sign-in
+screen (`AuthScreen`), signed out and offline too. "Report a problem" shows a plain-text block
+(`apps/web/src/support/diagnostic.ts:buildDiagnostic`) that the user copies or opens in their own mail app
+(`mailto:`). WhatsApp, when its number is set, is a bare `https://wa.me/<digits>` link with no prefilled text (D-147).
+The address and number are build-time values (`VITE_SUPPORT_EMAIL`, `VITE_SUPPORT_WHATSAPP`), public by design;
+`apps/web/src/support/supportConfig.ts:readSupportConfig` drops a malformed one, so a value cannot add a recipient or a
+header to the `mailto:` link. The links are navigations, so the CSP is unchanged.
+
+**What the block holds.** The release, the time, the user id and company id, the role, the language, the online state,
+the queued-entry count, the last sync failure's code (`other` unless it has a code's shape), and the last 5 API request ids
+(`apps/web/src/api/client.ts:recentRequestIds`, UUID-shaped values only, from every answer including a 401). It never
+holds an access token, a cookie, a name, an email, a phone, a password or a request or response body: each field is
+picked by name, and nothing is spread. Tests: `apps/web/src/support/diagnostic.test.ts` (a session holding decoys of
+each, and a real 401 through `apiFetch` with a bearer), `apps/web/src/components/SupportDialog.test.tsx`.
+
+**Residual risk.**
+- The ids let support find the user's server log lines; that is the point. A deliberate sign-out clears them
+  (`client.ts:clearRecentRequestIds`, from `AuthProvider` `logout`; test "a deliberate sign-out clears the request
+  ids …" in `AuthProvider.test.tsx`). So do a tenant session accepted for another user in the same page load
+  (`AuthProvider` `acceptAs`; test "a refresh that adopts …") and the platform console's Sign out
+  (`platformClient.ts:signOutPlatform`; test "Sign out clears the request ids …" in `PlatformApp.test.tsx`). A session
+  the server ended (a 401) keeps them, so the 401 can be quoted: a report made on that page by the next person on a
+  shared device, before another tenant user signs in, can quote the previous user's last requests (ids only, read by
+  Raseed's own support).
+- What the user types around the block, and whatever they send on WhatsApp, is theirs to choose; the dialog asks them
+  not to send passwords or company records there.

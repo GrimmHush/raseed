@@ -139,4 +139,21 @@ describe('PlanPricesService (M15, D-117)', () => {
     expect(after.get('BASIC')).toMatchObject({ priceId: 'basic-rise', monthlyPriceKes: 12_000, effectiveForCompanyFrom: at('2027-01-15T00:00:00.000Z') });
     expect(after.get('PROFESSIONAL')?.monthlyPriceKes).toBe(18_000);
   });
+
+  it('publicPlans (GET /public/plans, moved from the controller in M18 T5) lists the plans rows at the public prices, cheapest first, and leaves out a plan with no price', async () => {
+    const plan = (id: string, maxProjects: number) => ({ id, maxProjects, seatsPerProject: 5 });
+    const planFindMany = jest.fn(async () => [plan('PROFESSIONAL', 5), plan('BASIC', 1), plan('ENTERPRISE', 20)]);
+    const priceFindMany = jest.fn(async (args: { where: { effectiveFrom: { lte: Date } } }) =>
+      ROWS.filter((r) => r.effectiveFrom.getTime() <= args.where.effectiveFrom.lte.getTime()).sort(
+        (a, b) => b.effectiveFrom.getTime() - a.effectiveFrom.getTime(),
+      ),
+    );
+    const service = new PlanPricesService({ raw: { plan: { findMany: planFindMany }, planPrice: { findMany: priceFindMany } } } as unknown as PrismaService);
+    const plans = await service.publicPlans(at('2027-01-15T00:00:00.000Z'));
+    expect(plans.map((p) => [p.id, p.monthlyPriceKes, p.maxProjects])).toEqual([
+      ['BASIC', 12_000, 1],
+      ['PROFESSIONAL', 18_000, 5],
+    ]);
+    expect(priceFindMany.mock.calls[0]?.[0]).toMatchObject({ where: { effectiveFrom: { lte: at('2027-01-15T00:00:00.000Z') } } });
+  });
 });

@@ -68,7 +68,6 @@ function env(name: string): string {
 
 async function main(): Promise<void> {
   const a = args(process.argv.slice(2));
-  // eslint-disable-next-line no-console
   const print = (line: string) => console.log(line);
   if (a['help']) return print(HELP);
   if (!a['company']) throw new Error('--company is required (see --help)');
@@ -100,7 +99,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((e: unknown) => {
-  // eslint-disable-next-line no-console
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

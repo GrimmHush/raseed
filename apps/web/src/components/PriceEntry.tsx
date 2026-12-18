@@ -83,6 +83,7 @@ export function PriceEntry({
             what the field shows is already the Western digits section 12 requires. */}
         <Input
           ltr
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- opened by an explicit click (above)
           autoFocus
           className="min-h-11"
           inputMode="decimal"

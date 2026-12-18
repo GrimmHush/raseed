@@ -3,6 +3,7 @@ import { ERROR_CODES, Role, updateCompanySchema, type UpdateCompanyInput } from 
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { CompanyService } from './company.service';
 
 /**
@@ -41,6 +42,7 @@ export class CompanyController {
   /** Company settings are MANAGEMENT's (HANDOVER section 4). */
   @Patch()
   @Roles(Role.MANAGEMENT)
+  @RetryOnDeadlock()
   update(@Body(new UpdateCompanyPipe()) body: UpdateCompanyInput) {
     return this.company.update(body);
   }

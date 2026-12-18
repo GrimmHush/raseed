@@ -380,6 +380,39 @@ async function dialog(page: Page, screen: string, open: () => Promise<void>, clo
 
 type Copy = (typeof COPY)['en'];
 
+/**
+ * M18 Task 10 (D-167): Help & support in each of its modes (the channels, Report a problem, Suggest an improvement),
+ * each scanned. A mode switch unmounts the button that had focus, so focus must land on the new mode's title (review
+ * I1, WCAG 2.4.3). Escape closes it.
+ */
+async function supportModes(page: Page, copy: Copy, screen: string, open: () => Promise<void>): Promise<void> {
+  const s = copy.common.support;
+  const title = page.getByTestId('support-dialog-title');
+  await open();
+  const channels = page.getByRole('dialog', { name: s.title });
+  await expect(channels).toBeVisible();
+  await settle(page);
+  await axe(page, `${screen}-support`);
+
+  await channels.getByRole('button', { name: s.report, exact: true }).click();
+  const report = page.getByRole('dialog', { name: s.reportTitle });
+  await expect(report.getByTestId('support-diagnostic')).toContainText('Raseed problem report');
+  await expect(title).toBeFocused();
+  await settle(page);
+  await axe(page, `${screen}-support-report`);
+
+  await report.getByRole('button', { name: s.back, exact: true }).click();
+  await expect(title).toBeFocused();
+  await page.getByRole('dialog', { name: s.title }).getByRole('button', { name: s.suggest, exact: true }).click();
+  await expect(page.getByRole('dialog', { name: s.suggestTitle })).toBeVisible();
+  await expect(title).toBeFocused();
+  await settle(page);
+  await axe(page, `${screen}-support-suggest`);
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
 async function signIn(page: Page, copy: Copy, who: Credentials, home: string): Promise<void> {
   await page.goto('/login');
   await page.getByLabel(copy.auth.login.identifier, { exact: true }).fill(who.email);
@@ -503,6 +536,12 @@ for (const lang of ['en', 'ar'] as const) {
       await visit(page, `signup-${lang}`, { url: /\/signup$/, h1: auth.signup.title, loaded: page.getByLabel(auth.signup.companyName, { exact: true }) });
     });
 
+    test('Help & support, signed out (M18 Task 10)', async () => {
+      await page.goto('/login');
+      await expect(page.getByRole('heading', { level: 1, name: auth.login.title })).toBeVisible();
+      await supportModes(page, copy, `login-${lang}`, () => page.getByRole('button', { name: common.support.open, exact: true }).click());
+    });
+
     // ---- MANAGEMENT -------------------------------------------------------------------------------------------------
 
     test('dashboard with the unverified-trial banner and the movers chart', async () => {
@@ -512,6 +551,9 @@ for (const lang of ['en', 'ar'] as const) {
       const banner = page.getByTestId('verification-banner');
       await expect(banner).toHaveAttribute('data-variant', 'available');
       await expect(banner.getByRole('button', { name: auth.verifyBanner.resend })).toBeVisible();
+      // M18 Task 9: the seeded company has not saved its settings and its storekeeper has fewer than ten movements, so
+      // the setup checklist (management's links and text) is on the page this scan judges.
+      await expect(page.getByTestId('setup-checklist').getByRole('link', { name: common.dashboard.setup.company.action })).toBeVisible();
       await visit(page, `dashboard-${lang}`, {
         url: /\/$/,
         h1: common.dashboard.title,
@@ -528,6 +570,27 @@ for (const lang of ['en', 'ar'] as const) {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await page.setViewportSize(DESKTOP);
+    });
+
+    test('Help & support, signed in, from the sidebar and from the drawer (M18 Task 10)', async () => {
+      await page.goto('/');
+      await expect(page.getByRole('heading', { level: 1, name: common.dashboard.title })).toBeVisible();
+      // At the desktop size the drawer's copy is not mounted: this is the sidebar's.
+      await supportModes(page, copy, `dashboard-${lang}`, () => page.getByRole('button', { name: common.support.open, exact: true }).click());
+      // Review M3: opened from the drawer (which closes), focus goes back to the menu button when the dialog closes.
+      await page.setViewportSize({ width: 375, height: 740 });
+      try {
+        const menu = page.getByRole('button', { name: common.nav.open });
+        await menu.click();
+        await page.getByRole('dialog', { name: common.nav.label }).getByRole('button', { name: common.support.open, exact: true }).click();
+        await expect(page.getByRole('dialog', { name: common.support.title })).toBeVisible();
+        await expect(page.getByRole('dialog')).toHaveCount(1);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(menu).toBeFocused();
+      } finally {
+        await page.setViewportSize(DESKTOP);
+      }
     });
 
     test('dashboard with the two-step sign-in reminder (M14, O1)', async () => {
@@ -740,6 +803,12 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
+      // M18 Task 9: the stores manager's dashboard, with the setup checklist's item and receipt links (owner answer Q2).
+      await visit(page, `dashboard-setup-stores-manager-${lang}`, {
+        url: /\/$/,
+        h1: common.dashboard.title,
+        loaded: page.getByTestId('setup-checklist').getByRole('link', { name: common.dashboard.setup.receipt.action }),
+      });
       await page.goto('/movements/new');
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
@@ -922,8 +991,8 @@ for (const lang of ['en', 'ar'] as const) {
 // ---- The platform console ---------------------------------------------------------------------------------------
 
 test.describe.serial('accessibility (axe) of the platform console', () => {
-  test('companies, a company and the audit trail, in Arabic then English', async ({ page }) => {
-    // Six screens three ways, and the companies table grows with every company the test database has seen.
+  test('companies, a company, the audit trail and the metrics, in Arabic then English', async ({ page }) => {
+    // Eight screens three ways, and the companies table grows with every company the test database has seen.
     test.slow();
     const email = process.env.E2E_PLATFORM_A11Y_ADMIN_EMAIL;
     if (!email) throw new Error('E2E_PLATFORM_A11Y_ADMIN_EMAIL is set by e2e/global-setup.ts; run through playwright.config.ts');
@@ -947,6 +1016,15 @@ test.describe.serial('accessibility (axe) of the platform console', () => {
       await visit(page, `platform-company-${lang}`, { url: /\/platform\/companies\/[0-9a-f-]+$/, h1: name, loaded: page.getByRole('heading', { level: 2 }), gradient: false });
       await page.getByRole('link', { name: platform.nav.audit, exact: true }).click();
       await visit(page, `platform-audit-${lang}`, { url: /\/platform\/audit$/, h1: platform.audit.title, loaded: tableRegion(page, COPY[lang]), gradient: false });
+      // M18 Task 8 (D-172): the metrics. The week table is always drawn (a week the rollup has not reached shows a dash),
+      // so it is the loaded marker even on a database where the rollup job never ran.
+      await page.getByRole('link', { name: platform.nav.metrics, exact: true }).click();
+      await visit(page, `platform-metrics-${lang}`, {
+        url: /\/platform\/metrics$/,
+        h1: platform.metrics.title,
+        loaded: tableRegion(page, COPY[lang], platform.metrics.weeksTitle),
+        gradient: false,
+      });
     }
   });
 });

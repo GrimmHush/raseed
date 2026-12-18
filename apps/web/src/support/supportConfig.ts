@@ -1,0 +1,58 @@
+/**
+ * Where the in-app support dialog points (M18 Task 10, owner answers O3 and Q4, ruling M18-e, D-167).
+ *
+ * Both values are build-time web variables (Dockerfile ARGs, as VITE_SENTRY_DSN is), not an API call: the dialog must
+ * work signed out and offline. The owner sets them on the Railway `web` service, and a change reaches a phone with the
+ * next PWA update.
+ */
+
+/** General enquiries (an ImprovMX alias, forwarded to the owner). The landing footer shows it; support falls back to it (Q4). */
+export const CONTACT_EMAIL = 'info@raseedstock.com';
+
+export interface SupportConfig {
+  /** The address the dialog shows and mails to: VITE_SUPPORT_EMAIL, else CONTACT_EMAIL. */
+  email: string;
+  /** VITE_SUPPORT_WHATSAPP as E.164 digits (country code first, no `+`); null hides WhatsApp (Q4). */
+  whatsapp: string | null;
+}
+
+/**
+ * E.164: a country code that does not start with 0, then up to 15 digits in all. Digits only, so nothing else can reach
+ * the wa.me link.
+ */
+const WHATSAPP_DIGITS = /^[1-9]\d{6,14}$/;
+
+/**
+ * A plain address. No `?`, `&`, `%`, `,`, `;`, quotes or white space, so the value cannot add a recipient or a
+ * header to the `mailto:` link it is put in.
+ */
+const EMAIL = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
+/**
+ * Reads the two variables. A malformed value counts as unset: a typo in a Railway variable must never put a broken or
+ * foreign link in front of a customer. Spaces are trimmed, and a leading `+` on the number is allowed and dropped.
+ */
+export function readSupportConfig(env: Record<string, unknown>): SupportConfig {
+  const rawEmail = typeof env.VITE_SUPPORT_EMAIL === 'string' ? env.VITE_SUPPORT_EMAIL.trim() : '';
+  const rawWhatsapp = typeof env.VITE_SUPPORT_WHATSAPP === 'string' ? env.VITE_SUPPORT_WHATSAPP.trim().replace(/^\+/, '') : '';
+  return {
+    email: EMAIL.test(rawEmail) ? rawEmail : CONTACT_EMAIL,
+    whatsapp: WHATSAPP_DIGITS.test(rawWhatsapp) ? rawWhatsapp : null,
+  };
+}
+
+/** This build's support channels. */
+export function supportConfig(): SupportConfig {
+  return readSupportConfig(import.meta.env);
+}
+
+/** The chat link: the number alone, never a prefilled message (D-147: customer data stays off WhatsApp). */
+export function whatsappLink(digits: string): string {
+  return `https://wa.me/${digits}`;
+}
+
+/** A `mailto:` link with the subject and body encoded, so no text in them can add a header. */
+export function mailtoLink(email: string, subject: string, body?: string): string {
+  const query = [`subject=${encodeURIComponent(subject)}`, ...(body ? [`body=${encodeURIComponent(body)}`] : [])].join('&');
+  return `mailto:${email}?${query}`;
+}

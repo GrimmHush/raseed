@@ -30,6 +30,49 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M18 (branch `m18-checklists-19-22`, not released)
+
+Additive only; `CLIENT_LEVEL` stays 2.
+
+**New routes**
+- `GET /platform/metrics` (platform admin realm only; a tenant token or none is 401): query `?weeks=1..26`, default 12
+  (`platformMetricsQuerySchema`; anything else is 422 `VALIDATION_FAILED`). It answers `platformMetricsSchema`
+  (`packages/shared/src/schemas/platform.ts`): one row per week, oldest first, the last being the week in progress, with the signup cohort (`signups`,
+  `activated`, `activationPending`, `activationRate`, `paid`, `trialToPaidRate`, `medianHoursToFirstMovement`), the
+  rollup's activity numbers, MRR at list price and its movement, and the cancel reason counts. Counts, codes and
+  ratios only, never a company id or name; it writes no platform audit row (owner answer O1, D-172). Definitions are
+  in `docs/analytics-events.md`.
+
+**Changed behaviour of existing routes**
+- A tenant transaction on these 17 routes is re-run once on a deadlock instead of answering 500 (`@RetryOnDeadlock()`,
+  D-171, amending D-157's "not retried" list): `POST /billing/checkout`, `/billing/upgrade`, `/billing/extra-seats`,
+  `/billing/extra-projects`, `PUT /billing/extra-projects`, `POST /billing/plan`, `/billing/cancel`,
+  `/billing/cancel/undo`, `/billing/export-request`, `POST /projects`, `PATCH /projects/:id`,
+  `POST /projects/:id/archive`, `POST /users`, `POST /users/:id/deactivate`, `/users/:id/reactivate`,
+  `PATCH /company` and `POST /custom-fields`. A second deadlock still answers 500. The answer is the committed
+  attempt's: `POST /users` answers the temporary password that was stored, and the cancellation email goes once.
+- `POST /billing/cancel/undo` is refused `BILLING_ACTION_UNAVAILABLE { reason: 'REFUND_ENDED_ACCESS' }` (409) when the
+  scheduled cancel is one a refund ended access with: a `billing:refund` run with `--end-access now` or `month-end`
+  recorded at or after the cancel's date (owner answer O4, D-166). A new `details.reason` value, not a new code; an
+  older client shows the generic billing-unavailable message. A renewal checkout stays allowed.
+- A paid renewal now clears `subscription.cancelledAt` as well as `cancelsAt` (the billing summary and the platform
+  company detail read `null` after it; D-166).
+- `POST /billing/cancel` accepts two optional body keys (owner answer O7, D-168): `reason`, one of `TOO_EXPENSIVE`,
+  `MISSING_FEATURE`, `TOO_HARD`, `PROJECT_FINISHED`, `SWITCHED_TOOL`, `OTHER` (`CANCEL_REASONS`), and `note`, trimmed,
+  1 to 300 characters. The body stays strict, so an unknown reason, a longer or blank note, or any other key is 422
+  `VALIDATION_FAILED`; an older client's `{ confirm: true }` still cancels. Both are stored in the
+  SUBSCRIPTION_CANCELLED audit row's `after`, only when given. The answer is unchanged (the billing summary); after the
+  cancel commits, each active manager with an email gets a cancellation email in their own language, and the answer
+  waits for that send (a failed send does not change it).
+- `GET /dashboard` answers a new key, `setup` (`DashboardSetup` in `packages/shared/src/schemas/report.ts`; D-173):
+  `companySaved` (boolean), `projects` (0 or 1), `users` (active, 0 to 2), `items` (0 or 1), `firstReceipt` (boolean:
+  a RECEIPT that is not voided) and `storekeeperMovements` (the company's storekeepers together, `activationMovementWhere` unwindowed,
+  capped at `ACTIVATION.movements`). An added key: an older client ignores it, and the new web shows no checklist when
+  it is missing. Roles unchanged (MANAGEMENT and STORES_MANAGER).
+- **Job route:** `POST /jobs/:job` accepts the new job name `metrics-rollup` (`JOB_NAMES`; called by the cron on its
+  00 UTC run; D-170). It writes the count-only `company_activity_weeks` and `company_milestones` rows and answers the
+  usual job result (`findings` always 0). Not a client route.
+
 ### M17 (branch `m17-carryover`, not released)
 
 Additive only; `CLIENT_LEVEL` stays 2.

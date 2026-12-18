@@ -6,7 +6,30 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-16, M13 released; M14, M15 and M16 merged, not released; M17 in progress)
+## 1. Where the build stands (updated 2026-12-17, M13 released; M14 to M17c merged, not released; M18 built on a branch, not merged)
+
+> **Update 2026-12-17 (M18 built; supersedes everything below where they differ):**
+> - **M18 (checklists 19–22 and the M17 carry list) is built and reviewed** on branch `m18-checklists-19-22`, draft PR
+>   #38, **not merged and not released**. Plan: `docs/superpowers/plans/2026-12-17-m18-checklists-19-22.md`. Record:
+>   `docs/M18-CLOSEOUT.md`, decisions D-163 to D-176. Its "Owed to you" list is the owner's queue.
+> - **M17 (PR #35) and M17b plus M17c (PR #36) are merged**, after M14 to M16. Nothing after M13 is released.
+> - **History was rewritten on 2026-12-17** to remove the pilot originals (D-163; Task 0, PR #37). Every SHA quoted in
+>   older docs is stale.
+>   - master is `24d1f37` after the rewrite.
+>   - `release` is `bccc4f9`: M13, force-pushed and redeployed on the owner's word, the same tree minus `docs/source/`.
+>   - No release tag exists yet. `release-2026-12-13` is pushed once, before the next release.
+> - **The repository is public by the owner's choice,** because Actions would not run on the private repository with
+>   the account's failed payment. The owner makes it private again when the work is done.
+> - **CI** (`ci.yml`) runs on every pull request (D-165).
+>   - Only a pull request whose whole diff is docs runs `changes` and `gate` alone, in about 2 minutes. `changes`
+>     diffs the PR's base against its merge commit, so a docs-only push to a PR that already holds code (PR #38's
+>     close-out, CP8) is a full run.
+>   - A code change runs everything: about 15 minutes elapsed, about 30 billable minutes across the jobs. A
+>     migration change adds `upgrade`.
+>   - Read the `gate` check (`docs/OPERATIONS.md` §8).
+> - **Next:** CP8 (the M18 close-out commits) is local only and held for the owner's word: do not push it without
+>   that word. Then the owner's items in `docs/M18-CLOSEOUT.md`, the merge, and the M14 to M18 release (after the
+>   release rehearsal), each on the owner's word. Checklists 23 and 24 are not started.
 
 > **Update 2026-12-16 (M17 started):** M17 is in progress on branch `m17-carryover`; plan
 > `docs/superpowers/plans/2026-12-16-m17-carryover.md`. The owner's answers O1–O4: cancellation at the end of the paid
@@ -123,8 +146,9 @@ controller's final gate comes next, then the PR.
 - **Tools on the owner's machine:** Railway CLI (logged in; `railway api` for GraphQL, `railway cron`,
   `railway tcp-proxy`), Sentry CLI (`~/.local/bin/sentry.exe`, logged in to `raseed-5y`), Resend CLI, `gh`
   (with the `workflow` scope), the Hostinger MCP plugin (destructive operations need the owner's go).
-- **CI** runs on pull requests only and skips docs-only PRs; about 15 minutes per run against the free
-  private-repo minutes. **Batch work into milestone-sized PRs.**
+- **CI** runs on pull requests only, on every one: since M18 (D-165) a docs-only PR runs `changes` and `gate`
+  (about 2 minutes), and a code PR the full suite (about 30 billable minutes, which count against the private-repo
+  allowance once the repository is private again). **Batch work into milestone-sized PRs**, and push at checkpoints.
 
 ### Where the secrets live (the owner has NO password manager; files under git-ignored `out/`)
 
@@ -250,10 +274,12 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-093, each with its consequences |
-| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M11-CLOSEOUT.md` |
+| Every design decision, newest first | `docs/DECISIONS.md`, each with its consequences. Commit SHAs in docs written before the history rewrite on 2026-12-17 are stale (D-163): cite symbols and paths |
+| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … the newest `docs/M*-CLOSEOUT.md` |
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
-| Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
+| Deploying to Railway | `docs/DEPLOY-RAILWAY.md`; every service, account and variable in `docs/INFRASTRUCTURE.md` |
+| Releasing | `docs/runbooks/release-qa.md`, and `docs/runbooks/release-rehearsal.md` for migrations onto real data |
+| Arabic and English terms (draft, pending native review) | `docs/glossary-ar-en.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |
 | Client source workbooks | Not in the repository (D-163): kept locally, git-ignored, in `out/pilot-original/` (or `docs/source/`, also git-ignored); the tests use `apps/api/test/fixtures/pilot-synthetic/` |
 
@@ -277,6 +303,9 @@ and "What is deferred" sections.
 ## 4. Rules that are easy to break
 
 - **Never run `pnpm dev`, or any API watcher.** Build and test only.
+- **Never point a command at a non-local database URL.** Agents work against `localhost` only (the dev and test
+  databases, or a throwaway container). Production, Railway's TCP proxy and any copy you did not create are the
+  owner's; a production query in a runbook is for the owner to run.
 - **Migrations:**
   - Write them with `prisma migrate diff` plus hand-written SQL, and apply them with
     `pnpm --filter @raseed/api db:deploy:test` and `db:deploy`.
@@ -308,6 +337,11 @@ and "What is deferred" sections.
   - Every string needs en and ar text, with Western digits.
   - Arabic plurals take six forms.
   - CSS uses logical properties only. `pnpm lint:rtl` enforces this, and `pnpm lint` includes it.
+- **Lint guards are architecture (M18, D-164, D-169).** ESLint 9 flat config: one `eslint.config.mjs` per package and
+  one at the root, sharing `eslint-shared.cjs`. Keep `files` globs package-relative. A cross-tenant exemption is per
+  name (`crossTenantSelectors([name])`), never `'off'`. No controller imports `PrismaService` (health and jobs
+  excepted): move the call into a service. `apps/api/test/lint-guards.test.ts` pins each guard from both sides; a new
+  guard gets a case there.
 - **A new dependency is reviewed before it is added** (M14, audit-10 item 34). Check, and say in
   the commit or the review brief:
   - is it maintained (recent releases, open issues answered) and widely used (weekly downloads);
@@ -331,11 +365,15 @@ and "What is deferred" sections.
   `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
   `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
   `run_jobs`): `billing-sweep`, `terms-notice` (M17, D-151, reworked in M17c, D-161; sends nothing while no `terms_versions` row exists),
-  `paystack-reconcile` (daily) and `ledger-reconcile`, in that order (D-122, D-124, D-125, FR-M6).
+  `paystack-reconcile` (daily), `ledger-reconcile` and `metrics-rollup` (daily; M18, D-170), in that order (D-122, D-124,
+  D-125, FR-M6).
 - **A deadlock retry only where nothing leaves the transaction before the commit** (M17-n, D-157). Pass
   `runInTenant(..., { retryOnDeadlock: 1 })` only when the body sends no mail, calls no provider and writes on no other
-  connection before `runInTenant` returns; the whole body runs again. Routes whose company lock is taken inside the
-  `TenantTransactionInterceptor`'s transaction are not retried (a retry would re-run the handler).
+  connection before `runInTenant` returns; the whole body runs again. A route whose company lock is taken inside the
+  `TenantTransactionInterceptor`'s transaction opts in with `@RetryOnDeadlock()` (M18, D-171): the retry re-runs the
+  session check and the whole handler, so add it only after reading the handler for outside effects (an email goes
+  through `AfterCommitEffect`), and add the route to `RETRY_REVIEWED` in `test/deadlock-retry.e2e-spec.ts`, whose
+  meta-test fails otherwise. Never on the class, never global.
 - **A scheduled cancel is `subscriptions."cancelsAt"`, read in `resolveSubscription`** (`packages/shared/src/subscription.ts`,
   M17-d, D-148): at or after it the company resolves CANCELLED with no grace. It is the only scheduled-state column:
   a future "pause" or other scheduled change gets its own column, never this one. Code that builds a
@@ -358,12 +396,10 @@ and "What is deferred" sections.
 - **Single active device per user:** an API login for a user ends that user's browser session.
   Browser tests must use different users for side traffic.
 - **Windows Smart App Control must stay off,** because it blocks Prisma's engine binaries.
-- **The client's staging stack is live (D-062).** Never run `docker compose ... down -v` against
-  project `raseed-staging`, never delete `out/staging/`, and never `staging-down.sh --destroy`
-  without the owner. `scripts/staging-smoke.sh` runs as its own project (`raseed-staging-smoke`),
-  but it needs port 8080. Stop staging first (`bash scripts/staging-down.sh`), then restart it
-  (`bash scripts/staging-up.sh`), which gives a new URL for the client. Never write a
-  `trycloudflare.com` URL into a committed file: it changes per run.
+- **The client's local staging stack is retired** (2026-12-10; no staging since, owner answer O6, D-175). Its
+  stopped project `raseed-staging`, its volume and `out/staging/` are kept: never `docker compose ... down -v` it,
+  delete `out/staging/` or run `staging-down.sh --destroy` without the owner. `scripts/staging-smoke.sh` runs as its
+  own project (`raseed-staging-smoke`) on port 8080. Never write a `trycloudflare.com` URL into a committed file.
 - **Scripts write only under `out/`** (git-ignored), never into the originals' folder. The pilot scripts
   are `pnpm --filter @raseed/api pilot:migrate` and `pilot:load`.
 - **No customer workbook is ever committed** (D-163). The originals live, git-ignored, in `out/pilot-original/`
@@ -386,31 +422,28 @@ and "What is deferred" sections.
 
 ## 5. Running the suites
 
+**The owner's rule: a test that CI runs is never run locally.** Push and read CI's `gate` check
+(`docs/OPERATIONS.md` §8). Locally, run only:
+
 ```bash
-pnpm install
-pnpm db:up
-pnpm --filter @raseed/api exec playwright-core install chromium   # the API prints PDFs
-pnpm lint && pnpm typecheck && pnpm build && pnpm test
-NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @raseed/api test:e2e   # run alone; heavy
-pnpm test:e2e:guard
-pnpm test:e2e:browser                     # builds and serves the production bundle
-pnpm --filter @raseed/api test:perf       # opt-in, not in CI: the §13 performance targets
+pnpm lint && pnpm typecheck                # the root gate before each commit
+pnpm --filter <package> exec jest <file>   # or vitest: one focused unit file you changed, needing no database
+node --test <script>.test.mjs              # one script test you changed
 ```
 
-The production stack, outside CI:
+What CI does not run stays a local or owner job:
 
 ```bash
-bash scripts/staging-smoke.sh             # throwaway stack on :8080; stop staging first
+bash scripts/ops-job-test.sh              # when docker/ops/ or scripts/*.sh change
+pnpm --filter @raseed/api test:perf       # opt-in: the §13 performance targets
+bash scripts/staging-smoke.sh             # the production images on :8080, before an image change
 bash scripts/backup-restore-drill.sh      # dump, restore twice, compare counts, RLS and ACLs
-bash scripts/staging-up.sh                # client staging behind a quick tunnel (docs/OPERATIONS.md §9)
-bash scripts/staging-down.sh              # stop it, data kept
 ```
 
-- **Check the full CI workflow, not a remembered gate list.** Before you push, read
-  `.github/workflows/ci.yml` and run its steps. Twice a step that the usual gate list missed was
-  red: `lint:rtl` once, and once a build-mode difference in `apps/web/scripts/check-sw.mjs`.
-- **The full api e2e can exhaust local memory.** If it is stopped, push and let CI run it. CI is
-  the authority.
+- **Never run locally:** the API e2e suite, the browser suite, docker image builds in place of CI's `images` job, or
+  gitleaks. A local run costs the workstation's memory and proves nothing CI does not.
+- **Read the full CI workflow, not a remembered gate list,** when you change what it runs:
+  `.github/workflows/ci.yml` and `scripts/ci/`. CI is the authority.
 - **Pushing workflow files needs the gh `workflow` scope.** The user runs
   `! gh auth refresh -h github.com -s workflow`.
 - **CI's e2e jobs need `connection_limit=10`** on the app DB URLs, and each job has a 20-minute

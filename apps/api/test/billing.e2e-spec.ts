@@ -16,6 +16,9 @@ import {
   type RoleValue,
 } from '@raseed/shared';
 import { BillingService, type PaymentInput } from '../src/billing/billing.service';
+import { EmailRegistry } from '../src/email/email.registry';
+import { FakeEmailProvider } from '../src/email/fake.provider';
+import { cancellationEmail } from '../src/email/templates';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -844,10 +847,11 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const renewal = await checkout('BASIC');
       expect(await pay(renewal.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
       const extended = addInterval(periodEndsAt, 'MONTHLY');
-      expect(await sub()).toMatchObject({ status: 'ACTIVE', cancelsAt: null, periodEndsAt: extended });
+      // M18 (B2): the renewal clears the cancel's date too, audited as cancelsAt is.
+      expect(await sub()).toMatchObject({ status: 'ACTIVE', cancelsAt: null, cancelledAt: null, periodEndsAt: extended });
       const [renewed] = await audits('SUBSCRIPTION_RENEWED');
-      expect(renewed!.before).toMatchObject({ cancelsAt: periodEndsAt.toISOString() });
-      expect(renewed!.after).toMatchObject({ cancelsAt: null });
+      expect(renewed!.before).toMatchObject({ cancelsAt: periodEndsAt.toISOString(), cancelledAt: T0.toISOString() });
+      expect(renewed!.after).toMatchObject({ cancelsAt: null, cancelledAt: null });
       // Past the old end the company is still ACTIVE.
       ctx.clock.set(new Date(periodEndsAt.getTime() + DAY_MS));
       expect((await auth(http().get('/billing/summary')).expect(200)).body.subscription).toMatchObject({ status: 'ACTIVE', cancelsAt: null });
@@ -874,6 +878,100 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
         const out = await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
         expect({ daysAgo, sub: billingSummarySchema.parse(out.body).subscription }).toMatchObject({ daysAgo, sub: { status: 'CANCELLED', cancelsAt: null } });
       }
+    });
+
+    describe('M18 churn reasons and the cancellation email (O7, Q1 = A, M18-a, M18-g, D-168)', () => {
+      const fake = () => {
+        const provider = ctx.app.get(EmailRegistry).provider();
+        if (!(provider instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+        return provider;
+      };
+      const SUBJECTS = new Set(['en', 'ar'].flatMap((l) => [cancellationEmail(l, { endsOn: '2027-01-01' }).subject, cancellationEmail(l, { endsOn: null }).subject]));
+      /** The cancellation emails in the fake outbox, by recipient. */
+      const cancellationMails = () => fake().sent.filter((m) => SUBJECTS.has(m.subject));
+
+      /** Besides the founder (en): an ar manager; and two who get nothing: an inactive manager and one with no email. */
+      const addManagers = async () => {
+        const manager = (name: string, data: { email: string | null; locale: string; active: boolean }) =>
+          ctx.owner.user.create({ data: { companyId, role: Role.MANAGEMENT, name, passwordHash: 'not-a-real-hash', sessionVersion: 1, ...data } });
+        await manager('Arabic manager', { email: 'ar.manager@billing.test', locale: 'ar', active: true });
+        await manager('Former manager', { email: 'former.manager@billing.test', locale: 'en', active: false });
+        await manager('Phone-only manager', { email: null, locale: 'en', active: true });
+      };
+      const companyDay = async (at: Date) => dayInZone(at, (await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).timezone);
+
+      it('a scheduled cancel stores the reason and the trimmed note in the audit row, and emails each active manager with an email once, in their own locale, with the end date', async () => {
+        const periodEndsAt = new Date(T0.getTime() + 15 * DAY_MS);
+        await setActive('BASIC', periodEndsAt);
+        await addManagers();
+        fake().sent.length = 0;
+        const res = await auth(http().post('/billing/cancel')).send({ confirm: true, reason: 'TOO_EXPENSIVE', note: '  Too much for one site.  ' }).expect(200);
+        // The answer is the summary, as before (the effect is unwrapped after the commit).
+        expect(billingSummarySchema.parse(res.body).subscription).toMatchObject({ status: 'ACTIVE', cancelsAt: periodEndsAt.toISOString() });
+        const [cancelled, ...more] = await audits('SUBSCRIPTION_CANCELLED');
+        expect(more).toEqual([]);
+        expect(cancelled!.after).toEqual({
+          status: 'ACTIVE',
+          cancelledAt: T0.toISOString(),
+          cancelsAt: periodEndsAt.toISOString(),
+          reason: 'TOO_EXPENSIVE',
+          note: 'Too much for one site.',
+        });
+        const endsOn = await companyDay(periodEndsAt);
+        const mails = cancellationMails().map((m) => ({ to: m.to, subject: m.subject }));
+        expect(mails.sort((a, b) => a.to.localeCompare(b.to))).toEqual([
+          { to: 'ar.manager@billing.test', subject: cancellationEmail('ar', { endsOn }).subject },
+          { to: 'founder@billing.test', subject: cancellationEmail('en', { endsOn }).subject },
+        ]);
+        expect(cancellationMails().find((m) => m.to === 'founder@billing.test')!.text).toContain(`until ${endsOn}`);
+        expect(cancellationMails().find((m) => m.to === 'ar.manager@billing.test')!.html).toContain('lang="ar" dir="rtl"');
+        // The note stays in the audit row: no mail carries it.
+        expect(fake().sent.length).toBeGreaterThan(0);
+        for (const m of fake().sent) expect({ to: m.to, hasNote: `${m.subject}${m.text}${m.html}`.includes('Too much for one site') }).toEqual({ to: m.to, hasNote: false });
+      });
+
+      it('an immediate cancel stores the reason and note and emails "today"; a second cancel, refused ALREADY_CANCELLED, sends nothing', async () => {
+        // TRIALING (the fixture's signup): no paid time left, so CANCELLED at once.
+        await addManagers();
+        fake().sent.length = 0;
+        await auth(http().post('/billing/cancel')).send({ confirm: true, reason: 'PROJECT_FINISHED', note: 'Site handed over.' }).expect(200);
+        expect((await audits('SUBSCRIPTION_CANCELLED'))[0]!.after).toEqual({
+          status: 'CANCELLED',
+          cancelledAt: T0.toISOString(),
+          reason: 'PROJECT_FINISHED',
+          note: 'Site handed over.',
+        });
+        expect(cancellationMails().map((m) => m.subject).sort()).toEqual(
+          [cancellationEmail('ar', { endsOn: null }).subject, cancellationEmail('en', { endsOn: null }).subject].sort(),
+        );
+
+        fake().sent.length = 0;
+        const again = await auth(http().post('/billing/cancel')).send({ confirm: true, reason: 'OTHER', note: 'again' }).expect(409);
+        expect(again.body.details).toMatchObject({ reason: 'ALREADY_CANCELLED' });
+        expect(fake().sent).toEqual([]);
+        expect(await audits('SUBSCRIPTION_CANCELLED')).toHaveLength(1);
+      });
+
+      it('an older client\'s { confirm: true } still cancels, with no reason or note keys; an unknown reason, a 301-character note or an extra key is refused before anything is written or sent', async () => {
+        await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS));
+        fake().sent.length = 0;
+        for (const body of [
+          { confirm: true, reason: 'BORED' },
+          { confirm: true, note: 'x'.repeat(301) },
+          { confirm: true, note: '   ' },
+          { confirm: true, why: 'x' },
+        ]) {
+          await auth(http().post('/billing/cancel')).send(body).expect(422);
+        }
+        expect(await audits('SUBSCRIPTION_CANCELLED')).toEqual([]);
+        expect(fake().sent).toEqual([]);
+        expect((await sub()).cancelsAt).toBeNull();
+
+        await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        const after = (await audits('SUBSCRIPTION_CANCELLED'))[0]!.after as Record<string, unknown>;
+        expect(Object.keys(after).sort()).toEqual(['cancelledAt', 'cancelsAt', 'status']);
+        expect(cancellationMails().map((m) => m.to)).toEqual(['founder@billing.test']);
+      });
     });
 
     it('M17-q: while a cancel is scheduled, upgrade, extra-seat and extra-project quotes and purchases are CANCEL_SCHEDULED; the renewal quote is allowed', async () => {
@@ -985,7 +1083,8 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       ctx.clock.advance(DAY_MS);
       const inv = await checkout('BASIC');
       expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
-      expect(await sub()).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });
+      // M18 (B2): a renewal from CANCELLED clears the cancel date as well.
+      expect(await sub()).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false, cancelledAt: null });
       const [renewed] = await audits('SUBSCRIPTION_RENEWED');
       expect(renewed!.before).toMatchObject({ status: 'CANCELLED', exportRequestedAt: requestedAt.toISOString(), exportUsed: true });
       expect(renewed!.after).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });

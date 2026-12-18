@@ -27,6 +27,7 @@ in again (`apps/web/src/platform/platformClient.ts`).
 | `raseed.recent.<userId>.<projectId>` | The item picker's recent items | At sign-out | `apps/web/src/components/recentItems.ts`; `apps/web/src/offline/localUserState.ts` |
 | `raseed.tags.<userId>.<projectId>` | The block, floor and element of the last issue | At sign-out | `apps/web/src/routes/movementTags.ts`; `localUserState.ts` |
 | `raseed.mfaNudgeDismissed.<userId>` | When the "turn on two-step sign-in" reminder was dismissed (a time only) | Kept, so the dismissal lasts its 30 days | `localUserState.ts` (`MFA_NUDGE_PREFIX`); D-110 |
+| `raseed.setupChecklistDismissed.<userId>` | The dashboard's setup checklist was hidden by this user (the value is `1`, nothing else) | Kept, so it stays hidden after the next sign-in | `apps/web/src/components/SetupChecklist.tsx` (`SETUP_DISMISS_PREFIX`); M18, D-173 |
 | `raseed.graceBannerDismissed.<companyId>.<day>` | The grace banner was dismissed that day | Kept | `apps/web/src/components/SubscriptionBanner.tsx` |
 | `raseed.installDismissedAt` | When the install prompt was dismissed | Kept | `apps/web/src/pwa/installStore.ts` |
 | `raseed.syncLease` | Which browser tab runs sync (a lock between tabs) | Overwritten while the app runs | `apps/web/src/offline/sync.ts` (`LEASE_KEY`) |
@@ -64,6 +65,8 @@ no API data is cached there.
   signed-out `/` of the same app (`docs/LANDING-REDESIGN-CLOSEOUT.md`).
 - So no consent banner is needed under the current design (checklist 15 line 49). Re-open this if a product analytics
   tool is added (checklist 22).
+- The usage metrics of the platform console (M18, D-170 and D-172) are first-party counts computed on the server from
+  rows the database already holds (`docs/analytics-events.md`). They put nothing on a device and send no event.
 
 ## What stays on a device after sign-out
 

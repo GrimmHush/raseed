@@ -4,7 +4,8 @@ import { z } from 'zod';
  * M15 (C17, A1, D-122): the scheduled jobs the `backup` cron runs through `POST /jobs/:job`, over Railway's private
  * network with the bearer `JOBS_TOKEN`. Not a client route: no web code calls it.
  */
-export const JOB_NAMES = ['ledger-reconcile', 'paystack-reconcile', 'billing-sweep', 'terms-notice'] as const;
+/** M18 (T7, D-170): `metrics-rollup` writes the count-only weekly rollups the platform metrics read (daily, the 00 UTC run). */
+export const JOB_NAMES = ['ledger-reconcile', 'paystack-reconcile', 'billing-sweep', 'terms-notice', 'metrics-rollup'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const jobNameSchema = z.enum(JOB_NAMES);
 

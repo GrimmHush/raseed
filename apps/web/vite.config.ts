@@ -122,7 +122,7 @@ export default defineConfig({
   // sourceMappingURL comment, and the maps are deleted after upload.
   // M13 (ruling M13-d): the browser floor, as in package.json browserslist. Safari 15.4 is the owner's iOS floor;
   // Firefox 98 is native <dialog> (ruling F-2). APIs newer than the floor are kept out by the lint guard
-  // (eslint-browser-floor.cjs): esbuild lowers syntax to this target, never library calls.
+  // (eslint-shared.cjs BROWSER_FLOOR_RULES): esbuild lowers syntax to this target, never library calls.
   build: { sourcemap: uploadMaps ? 'hidden' : false, target: ['chrome92', 'edge92', 'firefox98', 'safari15.4', 'ios15.4'] },
   server: {
     port: 5173,

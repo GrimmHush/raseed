@@ -1,4 +1,4 @@
-import { accountLockedEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
+import { accountLockedEmail, cancellationEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
 
 /** O2 (D-109): the email a user gets when the per-account sign-in lock trips. */
@@ -122,6 +122,8 @@ describe('billing emails (D-125)', () => {
     readOnlyEmail(locale),
     priceChangeEmail(locale, priceFacts({ monthly: { old: 10_000, new: 12_000 }, annual: { old: 100_000, new: 120_000 } })),
     paymentReceivedEmail(locale, { invoiceNumber: 'INV-000042', amountKes: 12_000, paidAt: '2027-03-04' }),
+    cancellationEmail(locale, { endsOn: '2027-03-31' }),
+    cancellationEmail(locale, { endsOn: null }),
   ];
 
   it('each template has an English and an Arabic version, in its direction, with Western digits and no link', () => {
@@ -138,10 +140,39 @@ describe('billing emails (D-125)', () => {
     }
     // Any locale but en is Arabic, as every other template.
     expect(all('fr').map((m) => m.subject)).toEqual(all('ar').map((m) => m.subject));
-    // Seven distinct subjects per language: no two kinds read alike (the terms notice, which carries a link, is tested
+    // Nine distinct subjects per language: no two kinds read alike (the terms notice, which carries a link, is tested
     // on its own below; its subject is checked distinct there).
-    expect(new Set(all('en').map((m) => m.subject)).size).toBe(7);
-    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(7);
+    expect(new Set(all('en').map((m) => m.subject)).size).toBe(9);
+    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(9);
+  });
+
+  it('M18 (D-168): the cancellation email gives the end date and how to undo before it, or says today and how to subscribe again; data kept; Help & support, no address', () => {
+    const scheduled = { en: cancellationEmail('en', { endsOn: '2027-03-31' }), ar: cancellationEmail('ar', { endsOn: '2027-03-31' }) };
+    const now = { en: cancellationEmail('en', { endsOn: null }), ar: cancellationEmail('ar', { endsOn: null }) };
+    expect(scheduled.en.text).toContain('fully usable until 2027-03-31');
+    expect(scheduled.en.text).toContain('Before 2027-03-31, sign in, open Billing and choose Undo cancellation.');
+    expect(scheduled.ar.text).toContain('2027-03-31');
+    expect(scheduled.ar.text).toContain('«التراجع عن الإلغاء»');
+    // The date is isolated left to right inside the Arabic HTML.
+    expect(scheduled.ar.html).toContain('<span dir="ltr">2027-03-31</span>');
+    expect(now.en.text).toContain('cancelled today');
+    expect(now.en.text).not.toMatch(/Undo/);
+    expect(now.en.text).toContain('open Billing and choose a plan');
+    expect(now.ar.text).toContain('اليوم');
+    expect(now.ar.text).not.toContain('التراجع');
+    for (const mail of [scheduled.en, now.en]) {
+      expect(mail.text).toContain('Your data is kept and never deleted.');
+      expect(mail.text).toContain('Help & support');
+    }
+    for (const mail of [scheduled.ar, now.ar]) {
+      expect(mail.text).toContain('بياناتك محفوظة ولا تُحذف أبدًا.');
+      expect(mail.text).toContain('«المساعدة والدعم»');
+    }
+    // No support address or link (the app's dialog carries them), and no digit in either subject.
+    for (const mail of [scheduled.en, scheduled.ar, now.en, now.ar]) {
+      expect(`${mail.subject}${mail.text}${mail.html}`).not.toMatch(/@|https?:\/\/|<a |wa\.me/);
+      expect(mail.subject).not.toMatch(/\d/);
+    }
   });
 
   it('trial ending and renewal due name the date; renewal says 7 days or tomorrow', () => {
@@ -189,6 +220,19 @@ describe('billing emails (D-125)', () => {
     expect(ar.text).toContain('يسري السعر الجديد من أول تجديد لاشتراكك في 2027-03-15 أو بعده. ومن المتوقع أن يكون ذلك بالنسبة لك في 2027-04-01. يعرض التطبيق دائمًا تاريخك الدقيق.');
     expect(ar.html).toContain('<span dir="ltr">2027-03-15</span>');
     expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');
+  });
+
+  it('M18 (owner ruling on B1): with a cancel scheduled, no expected renewal date, and a line that a renewal pays the new price', () => {
+    const facts = priceFacts({ monthly: { old: 10_000, new: 12_000 }, priceDate: '2027-03-15', reachesYouOn: null });
+    const en = priceChangeEmail('en', facts);
+    expect(en.text).toContain(
+      'The new price applies from your first renewal on or after 2027-03-15. Your subscription is set to end; if you renew, the new price applies. The app will always show your exact date.',
+    );
+    expect(en.text).not.toContain('expected to be');
+    const ar = priceChangeEmail('ar', facts);
+    expect(ar.text).toContain('يسري السعر الجديد من أول تجديد لاشتراكك في 2027-03-15 أو بعده. اشتراكك مُعدّ للانتهاء؛ وإذا جدّدته فسيسري عليك السعر الجديد. يعرض التطبيق دائمًا تاريخك الدقيق.');
+    expect(ar.text).not.toContain('ومن المتوقع');
+    expect(ar.html).toContain('<span dir="ltr">2027-03-15</span>');
   });
 
   it('a seat-only rise lists the seat price and says the plan price stays (fix round 1)', () => {

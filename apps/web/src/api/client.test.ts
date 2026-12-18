@@ -1,7 +1,9 @@
 import { CLIENT_LEVEL } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readInstall, resetInstallStore, capture } from '../pwa/installStore';
-import { ApiError, apiFetch, resetClientLevelForTests, withTimeout } from './client';
+import {
+  ApiError, apiFetch, recentRequestIds, RECENT_REQUEST_IDS, resetClientLevelForTests, clearRecentRequestIds, withTimeout,
+} from './client';
 import { reportError } from '../observability/sentry';
 
 vi.mock('../observability/sentry', () => ({ reportError: vi.fn() }));
@@ -251,5 +253,47 @@ describe('ApiError.requestId', () => {
     await failure(answer(409, { code: 'SEAT_LIMIT', requestId: RID }));
     await failure(answer(502, undefined));
     expect(reportError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('recentRequestIds (M18 Task 10, D-167)', () => {
+  const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  const reply = (status: number, headers: Record<string, string>, body: unknown = {}) =>
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: status < 400, status, json: async () => body, headers: new Headers(headers) }));
+  beforeEach(() => clearRecentRequestIds());
+
+  it('keeps the x-request-id of every answer, success too, newest first, the last five', async () => {
+    for (let n = 1; n <= RECENT_REQUEST_IDS + 2; n += 1) {
+      reply(200, { 'x-request-id': id(n) });
+      await apiFetch('/me');
+    }
+    expect(RECENT_REQUEST_IDS).toBe(5);
+    expect(recentRequestIds()).toEqual([id(7), id(6), id(5), id(4), id(3)]);
+  });
+
+  it('keeps an error body\'s id, ahead of a different header id, and lists a repeat once', async () => {
+    reply(200, { 'x-request-id': id(1) });
+    await apiFetch('/me');
+    reply(409, { 'x-request-id': id(2) }, { code: 'SEAT_LIMIT', requestId: id(3) });
+    await apiFetch('/users', { method: 'POST' }).catch(() => undefined);
+    reply(200, { 'x-request-id': id(1) });
+    await apiFetch('/me');
+    expect(recentRequestIds()).toEqual([id(1), id(3), id(2)]);
+  });
+
+  it('keeps nothing that is not an API request id (a proxy header, a stray value, a network failure)', async () => {
+    reply(502, { 'x-request-id': 'Bearer secret-token' });
+    await apiFetch('/me').catch(() => undefined);
+    reply(409, {}, { code: 'SEAT_LIMIT', requestId: 'someone@example.com' });
+    await apiFetch('/me').catch(() => undefined);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await apiFetch('/me').catch(() => undefined);
+    expect(recentRequestIds()).toEqual([]);
+  });
+
+  it('is read-only to callers', async () => {
+    reply(200, { 'x-request-id': id(1) });
+    await apiFetch('/me');
+    expect(() => (recentRequestIds() as string[]).push('x')).toThrow();
   });
 });

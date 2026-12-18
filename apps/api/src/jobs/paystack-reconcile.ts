@@ -326,6 +326,8 @@ export class PaystackReconcileJob implements JobRunner {
           ],
         },
         select: { id: true, providerRef: true, amountKes: true, paidAt: true, provider: true, providerEventId: true },
+        // Findings and log lines follow this order, so it is fixed (paid time, then reference) rather than left to the plan.
+        orderBy: [{ paidAt: 'asc' }, { providerRef: 'asc' }],
       });
       const webhookRefs = [...new Set(rows.filter((p) => p.providerEventId !== null && p.providerRef !== null).map((p) => p.providerRef!))];
       const started = new Map(

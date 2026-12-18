@@ -77,10 +77,15 @@ Always record the real reason.
   - In every mode, a prepaid period not yet started whose refunds now reach its price (the payment, or the invoice
     when the payment was larger) stops counting as paid: the paid time is pulled back to its start. If another prepaid period follows it, refund that later one first.
   - When access changes, any open invoice is voided (`INVOICE_VOIDED`, reason `REFUNDED`).
-  - A manager can undo a scheduled cancel in the app. Undoing does not bring back time a refund removed: the paid time
-    still ends at the cut, except the standard 5 grace days if they undo and do not renew (D-162 N6): after a
-    `month-end` refund and an undo, the company is in GRACE for up to 5 days from the cut, then read-only. A renewal
-    after it starts at the cut, so the refunded months are paid for again.
+  - A manager can undo a scheduled cancel in the app, **except** one a `now` or `month-end` refund ended access with
+    (owner answer O4, M18, D-166; this replaces D-162 N6's 5 grace days). The app refuses that undo with
+    "This cancellation came with a refund that ends your access early…" (`REFUND_ENDED_ACCESS`). The customer can
+    subscribe again: a renewal checkout stays open, and the new period starts at the cut, so the refunded months are
+    paid for again. A cancel made after that renewal can be undone as usual. A `period-end` or `none` refund does not
+    block the undo.
+  - **Run `billing:refund` on a machine with a synced clock** (NTP on, M18, D-166). The refund row's time is the
+    machine's clock, and the app compares it with the customer's cancel time: a clock running behind by more than the
+    gap between the cancel and the refund would let the customer undo a cancel the refund ended.
 - **A year prepaid after the year in progress: refund the prepaid year first.** `month-end` and `now` on the year in
   progress are refused while a later prepaid period is paid and not refunded in full (the message names its payment).
   The order:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billingQuoteQuerySchema, cancelSchema, extraSeatsPurchaseSchema, formatInvoiceNumber, paymentMethodsFor } from './billing';
+import { billingQuoteQuerySchema, CANCEL_NOTE_MAX, CANCEL_REASONS, cancelSchema, extraSeatsPurchaseSchema, formatInvoiceNumber, paymentMethodsFor } from './billing';
 import { platformCompanyCountrySchema } from './platform';
 
 describe('billing schemas (D-050, D-051)', () => {
@@ -31,6 +31,20 @@ describe('billing schemas (D-050, D-051)', () => {
     expect(cancelSchema.safeParse({ confirm: true }).success).toBe(true);
     expect(cancelSchema.safeParse({ confirm: false }).success).toBe(false);
     expect(cancelSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('M18 (O7, M18-a): a cancel may carry a reason code and a short note; an older client\'s body still passes', () => {
+    expect(cancelSchema.parse({ confirm: true })).toEqual({ confirm: true });
+    expect(cancelSchema.parse({ confirm: true, reason: 'OTHER', note: 'x' })).toEqual({ confirm: true, reason: 'OTHER', note: 'x' });
+    for (const reason of CANCEL_REASONS) expect(cancelSchema.safeParse({ confirm: true, reason }).success).toBe(true);
+    // Trimmed before the length check.
+    expect(cancelSchema.parse({ confirm: true, note: '  moving on  ' }).note).toBe('moving on');
+    expect(cancelSchema.safeParse({ confirm: true, note: 'x'.repeat(CANCEL_NOTE_MAX) }).success).toBe(true);
+    expect(cancelSchema.safeParse({ confirm: true, reason: 'BORED' }).success).toBe(false);
+    expect(cancelSchema.safeParse({ confirm: true, note: 'x'.repeat(CANCEL_NOTE_MAX + 1) }).success).toBe(false);
+    expect(cancelSchema.safeParse({ confirm: true, note: '   ' }).success).toBe(false);
+    expect(cancelSchema.safeParse({ confirm: true, why: 'x' }).success).toBe(false);
+    expect(cancelSchema.safeParse({ reason: 'OTHER' }).success).toBe(false);
   });
 });
 

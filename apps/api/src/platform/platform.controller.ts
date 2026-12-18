@@ -6,6 +6,7 @@ import {
   platformAuditQuerySchema,
   platformCompanyCountrySchema,
   platformManualPaymentSchema,
+  platformMetricsQuerySchema,
   platformResolvePaymentSchema,
   platformSetupFeeSchema,
   type PageQuery,
@@ -13,6 +14,7 @@ import {
   type PlatformAuditQuery,
   type PlatformCompanyCountryInput,
   type PlatformManualPaymentInput,
+  type PlatformMetricsQuery,
   type PlatformResolvePaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
@@ -57,6 +59,15 @@ export class PlatformController {
   @Get('audit')
   audit(@Query(new ZodValidationPipe(platformAuditQuerySchema)) query: PlatformAuditQuery) {
     return this.platform.listAudit(query);
+  }
+
+  /**
+   * M18 Task 8 (D-172): the platform metrics, `?weeks=` 1 to 26 (default 12), the last being the week in progress.
+   * Counts and codes only; no platform audit row (aggregate, no company's detail).
+   */
+  @Get('metrics')
+  metrics(@Query(new ZodValidationPipe(platformMetricsQuerySchema)) query: PlatformMetricsQuery) {
+    return this.platform.metrics(query);
   }
 
   /** A bank transfer (or other) against one invoice, through applyPayment. 200 with APPLIED or UNAPPLIED. */

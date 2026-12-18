@@ -10,6 +10,7 @@ import { LanguageToggle } from '../LanguageToggle';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
 import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
+import { SupportDialog } from '../SupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
 import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
@@ -32,6 +33,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // M18 Task 10: held here, not in the drawer, whose content unmounts as it closes.
+  const [supportOpen, setSupportOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
@@ -41,6 +44,31 @@ export function AppShell({ children }: { children: ReactNode }) {
   function closeDrawer() {
     setDrawerOpen(false);
   }
+
+  /** Where Help & support was opened from: from the drawer, focus goes back to the menu button when it closes. */
+  const supportFromDrawer = useRef(false);
+  function openSupport() {
+    supportFromDrawer.current = false;
+    setSupportOpen(true);
+  }
+  /** The drawer closes and the dialog opens over the page. */
+  function openSupportFromDrawer() {
+    supportFromDrawer.current = true;
+    setDrawerOpen(false);
+    setSupportOpen(true);
+  }
+
+  // T10 review M3: the drawer button that opened the dialog is gone with the drawer, so the dialog alone would send
+  // focus to the h1. Opened from the drawer, it goes back to the menu button, as the drawer's own close does. A parent's
+  // effect, so it runs after the dialog's unmount cleanup.
+  const supportWasOpen = useRef(false);
+  useEffect(() => {
+    if (supportWasOpen.current && !supportOpen && supportFromDrawer.current) {
+      supportFromDrawer.current = false;
+      menuRef.current?.focus();
+    }
+    supportWasOpen.current = supportOpen;
+  }, [supportOpen]);
 
   // Focus goes back to the menu button only once the modal <dialog> has really closed: while it is modal
   // everything outside it is inert and a focus() is ignored. MobileDrawer's effect (a child's, so it runs
@@ -91,7 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         {t('skipToContent')}
       </a>
-      <Sidebar />
+      <Sidebar onSupport={openSupport} />
       <div ref={contentRef} className="flex min-w-0 flex-1 flex-col">
         {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
             together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
@@ -156,7 +184,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AlertBanner />
         {children}
       </div>
-      <MobileDrawer open={drawerOpen} onClose={closeDrawer} />
+      <MobileDrawer open={drawerOpen} onClose={closeDrawer} onSupport={openSupportFromDrawer} />
+      {/* After the drawer: its effect closes the drawer first, so the dialog takes the menu button as its opener. */}
+      {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
     </div>
   );
 }

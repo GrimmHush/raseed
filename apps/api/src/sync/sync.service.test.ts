@@ -10,6 +10,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import type { MovementsService } from '../movements/movements.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { TransfersService } from '../transfers/transfers.service';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import type { SyncCommandLedger } from './sync-command-ledger.service';
 import { NO_TRANSFER_NAMED, namedResult, PayloadRejected, rejectionOf, rolesOf, SyncService } from './sync.service';
 
@@ -215,5 +216,43 @@ describe('SyncService.run: an auth-aborted batch is still logged (M17 T10a)', ()
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+describe('SyncService.run: a session failure inside the loop aborts the batch (M18, carry T-sync)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('the first command APPLIED, the second\'s verifyCommitting throws: rethrown, the third never runs, and the line is { applied: 1, aborted: true }', async () => {
+    const failure = new Error('session replaced mid-batch');
+    const verifyCommitting = jest.spyOn(TenantSessionCheck, 'verifyCommitting').mockRejectedValue(failure);
+    const runInTenant = jest
+      .fn()
+      .mockResolvedValueOnce(undefined) // the session check before the loop
+      .mockResolvedValueOnce({ duplicate: false, resultId: 'r1' }) // the first command, applied
+      .mockImplementationOnce((_context: unknown, fn: (db: unknown) => Promise<unknown>) => fn({})); // the second: its own check throws
+    const service = new SyncService(
+      { runInTenant } as unknown as PrismaService,
+      {} as SyncCommandLedger,
+      {} as MovementsService,
+      {} as TransfersService,
+      new Reflector(),
+      {} as SubscriptionService,
+    );
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const auth = { sub: '10000000-0000-4000-8000-000000000001', cid: '20000000-0000-4000-8000-000000000001', role: 'STOREKEEPER', did: 'device-a' } as unknown as AccessPayload;
+    const commands = [
+      { id: 'a0000000-0000-4000-8000-000000000001', type: 'RECEIPT', payload: {} },
+      { id: 'a0000000-0000-4000-8000-000000000002', type: 'RECEIPT', payload: {} },
+      { id: 'a0000000-0000-4000-8000-000000000003', type: 'RECEIPT', payload: {} },
+    ] as unknown as SyncCommand[];
+
+    // The session failure itself is rethrown (the request answers 401), not swallowed as a stopped batch.
+    await expect(service.run(commands, { requestId: 'req-1' } as unknown as Request, auth)).rejects.toBe(failure);
+    expect(verifyCommitting).toHaveBeenCalledTimes(1);
+    expect(runInTenant).toHaveBeenCalledTimes(3);
+    expect(error).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]![0]).toEqual({ msg: 'sync batch', applied: 1, rejected: 0, duplicate: 0, companyId: auth.cid, userId: auth.sub, aborted: true });
   });
 });

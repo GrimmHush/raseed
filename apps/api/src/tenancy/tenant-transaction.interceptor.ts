@@ -8,7 +8,7 @@ import { SubscriptionService } from '../billing/subscription.service';
 import { ContinuedUseService } from '../legal/continued-use.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantSessionCheck } from './tenant-session-check';
-import { MANUAL_TENANT_TX_KEY, TENANT_TX_TIMEOUT_KEY } from './transaction-timeout.decorator';
+import { MANUAL_TENANT_TX_KEY, RETRY_ON_DEADLOCK_KEY, TENANT_TX_TIMEOUT_KEY } from './transaction-timeout.decorator';
 
 @Injectable()
 export class TenantTransactionInterceptor implements NestInterceptor {
@@ -61,11 +61,20 @@ export class TenantTransactionInterceptor implements NestInterceptor {
       );
     }
     const timeoutMs = this.reflector.getAllAndOverride<number | undefined>(TENANT_TX_TIMEOUT_KEY, targets);
+    // M18 (M18-d, D-171): a deadlocked attempt is rolled back and run again once, the session check and the handler
+    // included, in a new transaction. Only the attempt that commits returns, so AfterCommitInterceptor (outer) sees one
+    // value and runs its effect once. Opt-in per route, after its handler was checked for outside effects.
+    const retryOnDeadlock = this.reflector.getAllAndOverride<boolean | undefined>(RETRY_ON_DEADLOCK_KEY, targets) === true;
+    const txOptions = {
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(retryOnDeadlock ? { retryOnDeadlock: 1 } : {}),
+    };
 
     return from(
       (async () => {
         // M17c (T6, C5): set once the session check passed, so continued use is recorded for this request whatever
         // the handler then does, after the request's transaction settled (ContinuedUseService explains why).
+        // M18 (D-171): a deadlock retry runs the check again; this stays set and the record still runs once.
         let sessionValid = false;
         try {
           const outcome = await this.prisma.runInTenant(
@@ -80,7 +89,7 @@ export class TenantTransactionInterceptor implements NestInterceptor {
               // defaultValue: a 204 handler emits a value, but be safe on empty streams.
               return { value: await firstValueFrom(next.handle(), { defaultValue: undefined }) };
             },
-            timeoutMs === undefined ? undefined : { timeoutMs },
+            Object.keys(txOptions).length === 0 ? undefined : txOptions,
           );
           if ('refusal' in outcome) throw outcome.refusal;
           return outcome.value;

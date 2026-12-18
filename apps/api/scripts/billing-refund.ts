@@ -74,11 +74,12 @@ import { logToStderr } from './privacy-user-export';
  * - a prepaid period not yet started whose payment is now refunded in full stops counting as paid, in every mode: its
  *   start is dropped and `periodEndsAt` (and a later `cancelsAt`) pulled back to it. It must be the last period (a
  *   later prepaid period is refunded first);
- * - `now`: `periodEndsAt` and `cancelsAt` become now (CANCELLED from now), `cancelledAt` kept or set, the period in
- *   progress the only one left;
+ * - `now`: `periodEndsAt` and `cancelsAt` become now (CANCELLED from now), `cancelledAt` kept when a cancel is
+ *   scheduled and not yet in effect, else now (M18, B2), the period in progress the only one left;
  * - `month-end` (fix round 1, C1): the same at the end of the last started month of the period in progress
  *   (`addCalendarMonths(start, unusedWholeMonths(start, end, now).used)`), the cut the unused months are counted from,
- *   so an undo of the cancel or a renewal (which starts at `periodEndsAt`) never brings the refunded months back;
+ *   so a renewal (which starts at `periodEndsAt`) never brings the refunded months back, and an undo of the cancel is
+ *   refused (`REFUND_ENDED_ACCESS`, M18 O4, D-166);
  * - `period-end`: a cancel at the end of the paid time (`cancelsAt = periodEndsAt`, `cancelledAt = now`), as
  *   `POST /billing/cancel` schedules it, unless one is scheduled;
  * - `none`: nothing else changes (a goodwill refund while the customer keeps using the system);
@@ -427,16 +428,20 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
       );
     }
 
-    // M1: the add-ons paid within this period are not included; each is refunded by its own --payment.
-    const notIncluded = period
-      ? (
-          await db.payment.findMany({
-            where: { companyId: company, id: { not: payment.id }, paidAt: { gte: period.start, lt: period.paidEnd }, invoice: { kind: { in: [...ADD_ON_KINDS] } } },
-            orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
-            select: { id: true, amountKes: true, paidAt: true, invoice: { select: { number: true, kind: true } } },
-          })
-        ).map((x) => ({ paymentId: x.id, invoiceNumber: x.invoice.number, kind: x.invoice.kind, amountKes: x.amountKes, paidAt: x.paidAt }))
-      : [];
+    // M1: the add-ons paid within this period are not included; each is refunded by its own --payment. M18 (C3, D-162
+    // N5): one already refunded in full, or never applied (PAYMENT_UNAPPLIED), has nothing left to refund here.
+    let notIncluded: RefundResult['notIncluded'] = [];
+    if (period) {
+      const addOns = await db.payment.findMany({
+        where: { companyId: company, id: { not: payment.id }, paidAt: { gte: period.start, lt: period.paidEnd }, invoice: { kind: { in: [...ADD_ON_KINDS] } } },
+        orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, amountKes: true, paidAt: true, invoice: { select: { number: true, kind: true } }, refunds: { select: { amountKes: true } } },
+      });
+      const unapplied = await unappliedOf(addOns.map((x) => x.id));
+      notIncluded = addOns
+        .filter((x) => !unapplied.has(x.id) && x.refunds.reduce((n, r) => n + r.amountKes, 0) < x.amountKes)
+        .map((x) => ({ paymentId: x.id, invoiceNumber: x.invoice.number, kind: x.invoice.kind, amountKes: x.amountKes, paidAt: x.paidAt }));
+    }
 
     // 5. The subscription after the refund (only planned in a dry run).
     const before: SubscriptionChange = {
@@ -485,7 +490,9 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
         const cut = args.endAccess === 'NOW' ? now : monthEnd(inProgress);
         next.periodEndsAt = cut;
         next.cancelsAt = cut;
-        next.cancelledAt = sub.cancelledAt ?? now;
+        // M18 (B2): the scheduled cancel's own date only while that schedule is live (the TERMS_CHANGE check above reads
+        // the same); otherwise this run records the cancel now. A date a renewal left behind is never carried over.
+        next.cancelledAt = sub.cancelsAt !== null && sub.cancelsAt.getTime() > now.getTime() ? (sub.cancelledAt ?? now) : now;
         next.periodStartsAt = inProgress.start;
         next.earlierPeriodStarts = [];
         next.interval = periodInterval(inProgress.start) ?? next.interval;
@@ -576,6 +583,10 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
         endAccess: args.endAccess!,
         providerRef: args.paystackRef ?? null,
         recordedBy,
+        // M18-i: the same clock as the `cancelledAt` this run writes, so `BillingService.undoCancel` can tell the
+        // cancel this refund ended access with (`at >= cancelledAt`) from an earlier one. The column default is the
+        // database's now(), which a test clock (or a slow run) would put before `cancelledAt`.
+        at: now,
       },
       select: { id: true },
     });

@@ -80,6 +80,35 @@ export interface AuthRequestMeta {
   userAgent?: string;
 }
 
+/** M18 (carry D2): the two sends of an email change: the notice to the old address and the link to the new one. */
+export type EmailChangeSend = 'notice' | 'verification';
+
+/**
+ * M18 (carry D2): thrown by the closure `prepareEmailChangeMail` returns when a send failed, after every send was
+ * tried. `failed` names the sends that did not go out, in send order; `errorClasses` holds each one's error class, at
+ * the same index; `sent` names the sends given to the provider (none is tried without an old address or a link). Its
+ * message names sends only, never an address, so a caller may log it.
+ */
+export class EmailChangeMailError extends Error {
+  constructor(
+    readonly failed: readonly EmailChangeSend[],
+    readonly errorClasses: readonly string[],
+    readonly sent: readonly EmailChangeSend[],
+  ) {
+    super(`email-change mail not sent: ${failed.join(', ')}`);
+    this.name = 'EmailChangeMailError';
+  }
+}
+
+/**
+ * What to log for a failed email-change send: the error class (M16-i, a message may quote an address). For an
+ * EmailChangeMailError, each failed send with its class, e.g. "verification TypeError".
+ */
+export function emailChangeErrorClass(error: unknown): string {
+  if (error instanceof EmailChangeMailError) return error.failed.map((send, i) => `${send} ${error.errorClasses[i]}`).join(', ');
+  return error instanceof Error ? error.name : 'error';
+}
+
 /** The account a sign-in attempt names: what login's lookup returns, without the company. */
 export type LoginCandidate = Pick<User, 'id' | 'companyId' | 'role' | 'homeProjectId' | 'email' | 'locale' | 'active'>;
 
@@ -211,7 +240,7 @@ export class AuthService {
    *
    * This file is one of the TWO places that name may be read (the other is
    * src/auth/pg-throttler.storage.ts, the rate-limit store, on its own table only;
-   * Ruling M10-h): apps/api/.eslintrc.cjs disables its `no-restricted-syntax` ban
+   * Ruling M10-h): apps/api/eslint.config.mjs lifts its `no-restricted-syntax` ban
    * in those two files and nowhere else, and the rule matches the property name
    * wherever it appears, so no amount of aliasing or destructuring gets another
    * call site past `pnpm lint` in a third file.
@@ -1243,7 +1272,7 @@ export class AuthService {
   async prepareEmailChangeMail(
     db: TenantContext['db'],
     target: { id: string; companyId: string; locale: string; active: boolean; email: string; oldEmail: string | null },
-  ): Promise<((meta: AuthRequestMeta) => void) | null> {
+  ): Promise<((meta: AuthRequestMeta) => EmailChangeSend[]) | null> {
     const provider = this.email.provider();
     const token = provider && target.active ? randomBytes(RESET_TOKEN_BYTES).toString('base64url') : null;
     await this.replaceVerificationLinks(db, target, token);
@@ -1255,35 +1284,39 @@ export class AuthService {
     const { name: companyName } = await db.company.findUniqueOrThrow({ where: { id: target.companyId }, select: { name: true } });
     // Final review M2: the old-address notice (anti-takeover) goes first, and each send is on its own, so a throw
     // building one message never drops the other. Each failure is logged like `deliver` (its kind and error class,
-    // never an address); the first is then rethrown, so the callers' own handling still sees that mail failed (the
-    // CLI reports `mailFailed`).
+    // never an address); then an EmailChangeMailError naming the failed sends is thrown (M18, carry D2), so the
+    // callers' own handling still sees that mail failed, and the CLI can say which send went out. With none failed it
+    // answers the sends handed to the provider (T11 review M2: no old address, no notice).
     return (meta) => {
-      const failures: unknown[] = [];
-      const sendOne = (kind: string, send: () => void): void => {
+      const failed: EmailChangeSend[] = [];
+      const errorClasses: string[] = [];
+      const sent: EmailChangeSend[] = [];
+      const sendOne = (which: EmailChangeSend, kind: string, send: () => void): void => {
         try {
           send();
+          sent.push(which);
         } catch (error) {
-          this.logger.error(
-            `[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${target.id} was not sent`,
-            error instanceof Error ? error.name : 'error',
-          );
-          failures.push(error);
+          const errorClass = error instanceof Error ? error.name : 'error';
+          this.logger.error(`[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${target.id} was not sent`, errorClass);
+          failed.push(which);
+          errorClasses.push(errorClass);
         }
       };
       const oldEmail = target.oldEmail;
       if (oldEmail !== null) {
-        sendOne('email changed notice', () => {
+        sendOne('notice', 'email changed notice', () => {
           const notice = emailChangedNoticeEmail(target.locale, companyName);
           this.deliver(provider, { to: oldEmail, ...notice }, 'email changed notice', target.id, meta);
         });
       }
       if (token !== null) {
-        sendOne('email verification', () => {
+        sendOne('verification', 'email verification', () => {
           const content = verifyEmailEmail(target.locale, this.verifyLink(token), { companyName });
           this.deliver(provider, { to: target.email, ...content }, 'email verification', target.id, meta);
         });
       }
-      if (failures.length > 0) throw failures[0];
+      if (failed.length > 0) throw new EmailChangeMailError(failed, errorClasses, sent);
+      return sent;
     };
   }
 

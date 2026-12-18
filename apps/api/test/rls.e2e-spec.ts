@@ -829,6 +829,55 @@ describe('Postgres Row Level Security', () => {
     });
   });
 
+  describe('M18 metrics rollups (T7, M18-a, M18-c)', () => {
+    const asApp = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+
+    afterAll(async () => {
+      for (const table of ['company_activity_weeks', 'company_milestones']) {
+        await admin.$executeRawUnsafe(`DELETE FROM ${table} WHERE "companyId" IN ($1::uuid, $2::uuid)`, companyA, companyB);
+      }
+    });
+
+    it('the app role inserts and updates its own company rows, never deletes, and sees no other company', async () => {
+      await asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO company_activity_weeks ("companyId", "weekStart", movements, "cancelReason", "computedAt")
+                                                   VALUES (${companyA}::uuid, '2027-03-08', 1, 'OTHER', now())`);
+      await asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO company_milestones ("companyId", "activatedAt") VALUES (${companyA}::uuid, now())`);
+      expect(await asApp(companyA, (tx) => tx.$executeRaw`UPDATE company_activity_weeks SET movements = 2`)).toBe(1);
+      expect(await asApp(companyA, (tx) => tx.$executeRaw`UPDATE company_milestones SET "firstMovementAt" = now()`)).toBe(1);
+      for (const sql of [`DELETE FROM company_activity_weeks`, `DELETE FROM company_milestones`]) {
+        await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);
+      }
+      for (const table of ['company_activity_weeks', 'company_milestones']) {
+        expect(await asApp(companyB, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT 1 FROM ${table}`))).toHaveLength(0);
+        // A row for another company is refused by the policy's WITH CHECK.
+        await expect(
+          asApp(companyB, (tx) =>
+            table === 'company_milestones'
+              ? tx.$executeRaw`INSERT INTO company_milestones ("companyId") VALUES (${companyA}::uuid)`
+              : tx.$executeRaw`INSERT INTO company_activity_weeks ("companyId", "weekStart", "computedAt") VALUES (${companyA}::uuid, '2027-03-15', now())`,
+          ),
+        ).rejects.toThrow(/row-level security/i);
+      }
+    });
+
+    it('cancelReason holds a CANCEL_REASONS code or null, never free text (M18-a)', async () => {
+      await expect(
+        asApp(companyB, (tx) => tx.$executeRaw`INSERT INTO company_activity_weeks ("companyId", "weekStart", "cancelReason", "computedAt")
+                                               VALUES (${companyB}::uuid, '2027-03-08', 'We moved to paper', now())`),
+      ).rejects.toThrow(/company_activity_weeks_cancel_reason_check/);
+      await expect(
+        asApp(companyB, (tx) => tx.$executeRaw`INSERT INTO company_activity_weeks ("companyId", "weekStart", movements, "computedAt")
+                                               VALUES (${companyB}::uuid, '2027-03-08', -1, now())`),
+      ).rejects.toThrow(/company_activity_weeks_counts_check/);
+      await asApp(companyB, (tx) => tx.$executeRaw`INSERT INTO company_activity_weeks ("companyId", "weekStart", "cancelReason", "computedAt")
+                                                   VALUES (${companyB}::uuid, '2027-03-08', NULL, now())`);
+    });
+  });
+
   describe('coverage guard: every tenant table must be protected', () => {
     // Derived from the live catalog, never hardcoded, so it also catches tables
     // that do not exist yet: a future migration that adds a table with a

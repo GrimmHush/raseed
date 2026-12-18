@@ -8,11 +8,12 @@ import { PlatformDirectoryService } from '../src/platform/platform-directory.ser
  * invoices, payments and payment_attempts ACROSS tenants through explicit platform_directory
  * policies, reads plans, reads and appends to plan_prices (D-117), and reads and writes the platform-global payment_events and
  * platform_admins, and reads and appends to platform_audit_logs (M10 Task 5). M17c: it reads and appends to terms_versions
- * (the legal:publish CLI, C3) and reads terms_email_sends across tenants (the Resend webhook's lookup, C4). It writes no
- * tenant table and holds nothing on any other table.
+ * (the legal:publish CLI, C3) and reads terms_email_sends across tenants (the Resend webhook's lookup, C4). M18 (T7, M18-c):
+ * it reads the two count-only metrics rollups, company_activity_weeks and company_milestones, across tenants. It writes no
+ * tenant table and holds nothing on any other table: thirteen tables in all.
  *
  * The role is opened here on its own URL rather than through PrismaService, whose field for it
- * may be named only in src/platform/platform-directory.service.ts (root .eslintrc.cjs).
+ * may be named only in src/platform/platform-directory.service.ts (eslint-shared.cjs, apps/api/eslint.config.mjs).
  */
 const platformUrl = process.env.TEST_PLATFORM_DATABASE_URL as string;
 
@@ -271,7 +272,29 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
-    it('holds no table-wide privilege outside its eleven tables (catalog; terms_email_sends is three columns)', async () => {
+    it('M18 (M18-c): reads company_activity_weeks and company_milestones in every company, and writes neither', async () => {
+      for (const key of ['a', 'b'] as const) {
+        await ctx.owner.companyActivityWeek.create({ data: { companyId: ids[key], weekStart: new Date('2027-03-08T00:00:00Z'), movements: key === 'a' ? 1 : 2, computedAt: new Date() } });
+        await ctx.owner.companyMilestone.create({ data: { companyId: ids[key], firstMovementAt: new Date() } });
+      }
+      const weeks = await platform.$queryRaw<{ companyId: string; movements: number }[]>`
+        SELECT "companyId"::text AS "companyId", movements FROM company_activity_weeks ORDER BY movements`;
+      expect(weeks).toEqual([{ companyId: ids.a, movements: 1 }, { companyId: ids.b, movements: 2 }]);
+      const milestones = await platform.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM company_milestones`;
+      expect(milestones[0]?.n).toBe(2);
+      for (const sql of [
+        `UPDATE company_activity_weeks SET movements = 0`,
+        `DELETE FROM company_activity_weeks`,
+        `INSERT INTO company_activity_weeks ("companyId", "weekStart", "computedAt") VALUES ('${ids.a}', '2027-03-15', now())`,
+        `UPDATE company_milestones SET "activatedAt" = now()`,
+        `DELETE FROM company_milestones`,
+      ]) {
+        const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
+        expect({ sql, code: refusal.code }).toEqual({ sql, code: '42501' });
+      }
+    });
+
+    it('holds no table-wide privilege outside its thirteen tables (catalog; terms_email_sends is three columns)', async () => {
       const rows = await ctx.owner.$queryRaw<{ relname: string }[]>`
         SELECT c.relname::text AS relname
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -283,7 +306,21 @@ describe('raseed_platform (D-055)', () => {
             OR has_table_privilege('raseed_platform', c.oid, 'TRUNCATE'))
         ORDER BY 1`;
       expect(rows.map((r) => r.relname)).toEqual(
-        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plan_prices', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions', 'terms_versions'],
+        [
+          'companies',
+          'company_activity_weeks',
+          'company_milestones',
+          'invoices',
+          'payment_attempts',
+          'payment_events',
+          'payments',
+          'plan_prices',
+          'plans',
+          'platform_admins',
+          'platform_audit_logs',
+          'subscriptions',
+          'terms_versions',
+        ],
       );
     });
 

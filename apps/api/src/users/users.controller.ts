@@ -17,7 +17,7 @@ import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
-import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
+import { ManualTenantTransaction, RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { UsersService } from './users.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
@@ -51,6 +51,7 @@ export class UsersController {
 
   @Post()
   @Roles(Role.MANAGEMENT)
+  @RetryOnDeadlock()
   create(@Body(new CreateUserPipe()) body: CreateUserInput) {
     return this.users.create(body);
   }
@@ -83,6 +84,7 @@ export class UsersController {
   @Post(':id/deactivate')
   @Roles(Role.MANAGEMENT)
   @HttpCode(201)
+  @RetryOnDeadlock()
   deactivate(@Param('id', idParam) id: string) {
     return this.users.deactivate(id);
   }
@@ -130,6 +132,7 @@ export class UsersController {
   @Post(':id/reactivate')
   @Roles(Role.MANAGEMENT)
   @HttpCode(201)
+  @RetryOnDeadlock()
   reactivate(@Param('id', idParam) id: string) {
     return this.users.reactivate(id);
   }

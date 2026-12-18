@@ -192,6 +192,30 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect({ status: bad.status, stdout: bad.stdout }).toEqual({ status: 1, stdout: '' });
       expect(bad.stderr).toContain('invalid input');
     }, 120_000);
+    it('M18 (D-168): the export carries the reason and note of the cancels the user made, picked by name; not a colleague\'s note, not a note key on another action', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'px-cn');
+      const target = a.ids.user!;
+      const row = (actorId: string, action: string, after: Record<string, unknown>) =>
+        ctx.owner.auditLog.create({ data: { companyId: a.companyId, actorId, action, entity: 'Subscription', entityId: 'sub', after: after as object } });
+      const withNote = await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'ACTIVE', cancelsAt: '2027-04-01T00:00:00.000Z', reason: 'TOO_EXPENSIVE', note: 'Mine: too dear for us.' });
+      const noNote = await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', cancelledAt: '2027-03-01T00:00:00.000Z' });
+      // Decoys: a colleague's note (not the user's row at all), and a `note` key on another action of the user.
+      await row(a.ids.founder!, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', reason: 'OTHER', note: 'Colleague note.' });
+      const undone = await row(target, 'SUBSCRIPTION_CANCEL_UNDONE', { cancelsAt: null, note: 'Not a cancel note.' });
+
+      const run = runCli('privacy-user-export', [target]);
+      expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+      const rows = (JSON.parse(run.stdout) as ExportOut).tenantUser.auditLogs;
+      const exported = (id: string) => rows.find((r) => r.id === id);
+      expect(exported(withNote.id)!.cancellation).toEqual({ reason: 'TOO_EXPENSIVE', note: 'Mine: too dear for us.' });
+      expect(exported(noNote.id)!.cancellation).toEqual({ reason: null, note: null });
+      // By name only: no other key of `after` (the dates, the status) and no `after` itself.
+      for (const r of [exported(withNote.id)!, exported(noNote.id)!]) expect(r).not.toHaveProperty('after');
+      expect(run.stdout).not.toContain('2027-04-01T00:00:00.000Z');
+      expect(exported(undone.id)).not.toHaveProperty('cancellation');
+      for (const decoy of ['Colleague note.', 'Not a cancel note.']) expect({ decoy, found: run.stdout.includes(decoy) }).toEqual({ decoy, found: false });
+    }, 240_000);
+
     it('M17c: the export carries the user\'s terms acceptances (with the IP kept as proof), banner state and sends, and nothing of a colleague', async () => {
       const a = await buildTenantFixture(ctx.app, ctx, 'pt-a');
       const target = a.ids.storesManagerUser!;
@@ -341,6 +365,30 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect((await ctx.owner.termsAcceptance.findFirstOrThrow({ where: { userId: a.ids.storekeeperP1User! } })).ip).toBe('198.51.100.5');
       expect(await ctx.owner.termsBannerState.count({ where: { userId: target } })).toBe(1);
       expect(await ctx.owner.termsEmailSend.count({ where: { userId: target } })).toBe(1);
+    }, 300_000);
+
+    it('M18 (Q1 = A, D-168): the user\'s cancellation notes in the audit trail are counted by the dry run and never changed by --execute', async () => {
+      const a = await buildTenantFixture(ctx.app, ctx, 'pa-cn');
+      const target = a.ids.user!;
+      const NOTE = 'We finished the site in Thika.';
+      const row = (actorId: string, action: string, after: Record<string, unknown>) =>
+        ctx.owner.auditLog.create({ data: { companyId: a.companyId, actorId, action, entity: 'Subscription', entityId: 'sub', after: after as object } });
+      const counted = await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', reason: 'PROJECT_FINISHED', note: NOTE });
+      // Decoys: their cancel with no note, a colleague's note, and a `note` key on another action.
+      await row(target, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', reason: 'OTHER' });
+      await row(a.ids.founder!, 'SUBSCRIPTION_CANCELLED', { status: 'CANCELLED', note: 'colleague note' });
+      await row(target, 'SUBSCRIPTION_CANCEL_UNDONE', { cancelsAt: null, note: 'not a cancel' });
+
+      expect((await planAnonymise(owner, a.companyId, target, { execute: false, companyDeletedNext: false }, new Date())).cancelNotes).toBe(1);
+      const dry = runCli('privacy-anonymise-user', [target]);
+      expect({ status: dry.status, stderr: dry.status === 0 ? '' : dry.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(dry.stdout).toContain('cancellation notes they wrote in the audit trail (kept: append-only, not changed): 1');
+      expect(dry.stdout).not.toContain(NOTE);
+
+      const run = runCli('privacy-anonymise-user', [target, '--execute']);
+      expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(run.stdout).toContain('cancellation notes they wrote in the audit trail (kept: append-only, not changed): 1');
+      expect((await ctx.owner.auditLog.findUniqueOrThrow({ where: { id: counted.id } })).after).toEqual({ status: 'CANCELLED', reason: 'PROJECT_FINISHED', note: NOTE });
     }, 300_000);
 
     it('refuses the signup owner without --company-deleted-next and the last active MANAGEMENT of a company in use; a refusal writes nothing', async () => {
@@ -504,7 +552,9 @@ describe('privacy CLIs (M16 Task 4)', () => {
         'movements.reason 1, movements.returnNote 1, movements.customFields 1, transfers.note 1, transfers.cancelReason 1, ' +
         'edit_requests.reason 1, edit_requests.proposed 1, edit_requests.decisionNote 1, asset_assignments.notes 1, asset_assignments.returnNotes 1';
       expect(dry.stdout).toContain(`text they wrote -> ${P} or NULL (would change): ${counts}`);
-      expect(dry.stdout).toContain(`import jobs they created (kept: the company's spreadsheet): 1 (${a.ids.importJob})`);
+      // D1 (M18): one attribution for jobs and their movements: the job another user uploaded and the target committed
+      // is the target's too, oldest first.
+      expect(dry.stdout).toContain(`import jobs they uploaded or committed (kept: the company's spreadsheet): 2 (${a.ids.importJob}, ${committed.id})`);
       expect(dry.stdout).toContain('movements written by imports they uploaded or committed (kept: the company\'s spreadsheet): 2');
       expect(dry.stdout).toContain('their former name in others\' text (counted, not changed): movements.supervisor 1, asset_assignments.personName 1');
       for (const text of ['target adjustment reason', 'target note', 'target cf', 'target proposed', 'other cancel reason', targetName, targetName.toUpperCase()]) {
@@ -557,7 +607,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
           'asset_assignments.notes': 1,
           'asset_assignments.returnNotes': 1,
         },
-        importJobs: 1,
+        importJobs: 2,
         importMovements: 2,
         nameMatches: { 'movements.supervisor': 1, 'asset_assignments.personName': 1 },
       });

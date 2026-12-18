@@ -30,5 +30,5 @@ export interface JobCompanyResult {
   afterCommit?: () => void | Promise<void>;
 }
 
-/** The injection token of the registered runners (`JobsModule`): ledger-reconcile, paystack-reconcile, billing-sweep, terms-notice. */
+/** The injection token of the registered runners (`JobsModule`): ledger-reconcile, paystack-reconcile, billing-sweep, terms-notice, metrics-rollup. */
 export const JOB_RUNNERS = Symbol('JOB_RUNNERS');

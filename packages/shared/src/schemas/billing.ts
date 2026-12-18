@@ -62,8 +62,27 @@ export type ExtraProjectsSetInput = z.infer<typeof extraProjectsSetSchema>;
 export const planChangeSchema = z.object({ planId }).strict();
 export type PlanChangeInput = z.infer<typeof planChangeSchema>;
 
-/** `POST /billing/cancel` (D-051): immediate; the body must say so. */
-export const cancelSchema = z.object({ confirm: z.literal(true) }).strict();
+/**
+ * M18 (owner answer O7, ruling M18-a, D-168): why a company cancels, asked on the cancel card. Codes only; the platform
+ * metrics count them. Append-only: a stored code is never renamed (it lives in the append-only audit trail).
+ */
+export const CANCEL_REASONS = ['TOO_EXPENSIVE', 'MISSING_FEATURE', 'TOO_HARD', 'PROJECT_FINISHED', 'SWITCHED_TOOL', 'OTHER'] as const;
+export type CancelReason = (typeof CANCEL_REASONS)[number];
+/** The longest cancellation note (owner answer Q1 = A): it is kept for good in the append-only audit row. */
+export const CANCEL_NOTE_MAX = 300;
+
+/**
+ * `POST /billing/cancel` (D-051): the body must confirm. M18 (O7, M18-a): an optional reason code and an optional short
+ * note (trimmed, 1 to 300 characters), both stored in the SUBSCRIPTION_CANCELLED audit row's `after`. An older client's
+ * `{ confirm: true }` still passes.
+ */
+export const cancelSchema = z
+  .object({
+    confirm: z.literal(true),
+    reason: z.enum(CANCEL_REASONS).optional(),
+    note: z.string().trim().min(1).max(CANCEL_NOTE_MAX).optional(),
+  })
+  .strict();
 export type CancelInput = z.infer<typeof cancelSchema>;
 
 /**

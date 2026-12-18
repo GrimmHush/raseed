@@ -45,6 +45,7 @@ export function LoginMfaStep({ mfaToken, onRestart }: Props) {
         alerts={remaining <= FEW_RECOVERY_CODES && <Alert tone="warning">{t('auth:mfa.recoveryUsed.low')}</Alert>}
         footer={null}
       >
+        {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the screen's only action, shown in place of the sign-in form */}
         <Button onClick={() => void finish(spent)} className="w-full" autoFocus>{t('auth:mfa.recoveryUsed.continue')}</Button>
       </AuthScreen>
     );

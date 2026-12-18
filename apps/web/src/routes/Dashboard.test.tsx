@@ -5,6 +5,7 @@ import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
 import { qu, quN } from '../test/qtyUnit';
+import { ACTIVATION } from '@raseed/shared';
 
 const session = {
   accessToken: 't',
@@ -79,6 +80,23 @@ describe('Dashboard', () => {
     const movers = screen.getAllByRole('link', { name: 'Open the movers report' });
     expect(movers).toHaveLength(2);
     for (const m of movers) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
+  });
+
+  // M18 Task 9 (D-173): the setup checklist comes from the dashboard answer's `setup`, above the figures.
+  it('shows the setup checklist from the answer, and not once every step is done', async () => {
+    await setLocale('en');
+    signIn('STORES_MANAGER', 'en');
+    const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: true, storekeeperMovements: 4 };
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup } : { alerts: [], counts: {} }));
+    const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    const card = await screen.findByTestId('setup-checklist');
+    expect(card).toHaveTextContent('4 of 6 done');
+    view.unmount();
+    const done = { ...setup, companySaved: true, storekeeperMovements: ACTIVATION.movements };
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup: done } : { alerts: [], counts: {} }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.queryByTestId('setup-checklist')).toBeNull();
   });
 
   it('greets the user by name in Arabic', async () => {

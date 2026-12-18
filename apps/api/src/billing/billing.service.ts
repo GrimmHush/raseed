@@ -5,6 +5,7 @@ import {
   cancelScheduled,
   dayInZone,
   ERROR_CODES,
+  exportAllowed,
   EXTRA_PROJECTS_MAX,
   formatInvoiceNumber,
   InvoiceKind,
@@ -12,9 +13,11 @@ import {
   paymentMethodsFor,
   planCancel,
   ProjectStatus,
+  renewedTimes,
   subscriptionWritable,
   type BillingIntervalValue,
   type BillingQuoteQuery,
+  type CancelInput,
   type CheckoutInput,
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
@@ -32,12 +35,12 @@ import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { callerLocale } from '../reports/caller-locale';
 import { invoiceReport } from '../reports/pdf/invoice.view';
 import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
-import { exportAllowed } from './export-eligibility';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
 import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
@@ -312,12 +315,15 @@ export class BillingService {
    * C20 (D-131): the invoice as the PDF prints it (`invoiceReport`), read in the request's tenant transaction, so RLS
    * scopes every read: another company's id is `notFound('invoice')`, exactly as `getInvoice` answers a random one.
    * The paid period is the one the payment applied, from the SUBSCRIPTION_RENEWED row that names this invoice; the
-   * payment is the one the INVOICE_PAID row names (an invoice may also carry short, unapplied payments).
+   * payment is the one the INVOICE_PAID row names (an invoice may also carry short, unapplied payments). Printed in the
+   * caller's stored language (`callerLocale`, M18 T5: read here, so the controller holds no Prisma client) unless
+   * `locale` is given (scripts/render-report-samples.ts prints both languages for one user).
    */
-  async printableInvoice(id: string, locale: LocaleValue): Promise<{ report: PrintableReport; number: number; day: string }> {
+  async printableInvoice(id: string, locale?: LocaleValue): Promise<{ report: PrintableReport; number: number; day: string }> {
     const db = this.prisma.db;
     const row = await db.invoice.findFirst({ where: { id } });
     if (!row) throw DomainException.notFound('invoice');
+    const language = locale ?? (await callerLocale(this.prisma));
     const paid = row.status === 'PAID';
     const [renewed, paidRow, company] = await Promise.all([
       paid && row.kind === InvoiceKind.SUBSCRIPTION
@@ -352,7 +358,7 @@ export class BillingService {
       },
       company,
       payment ? { method: payment.method as PaymentMethodValue, providerRef: payment.providerRef, paidAt: payment.paidAt } : null,
-      locale,
+      language,
       now.toISOString(),
     );
     return { report, number: row.number, day: dayInZone(now, company.timezone) };
@@ -504,12 +510,21 @@ export class BillingService {
    * access until then, and from `cancelsAt` `SubscriptionService.current()` resolves and writes CANCELLED. TRIALING,
    * GRACE and READ_ONLY (no paid time left): CANCELLED now, as before. Already CANCELLED or already scheduled:
    * `ALREADY_CANCELLED`. Data is kept and read-only once CANCELLED; a later checkout restores ACTIVE.
+   *
+   * M18 (owner answers O7 and Q1 = A, ruling M18-a, D-168): the body's optional `reason` code and `note` go in the
+   * SUBSCRIPTION_CANCELLED row's `after`, each only when given (an older client's row is unchanged). The audit trail is
+   * append-only, so the note is kept for good; privacy:anonymise-user counts it, never changes it.
+   *
+   * M18 (ruling M18-g): answers the summary and `notify`, the cancellation email to each manager, which the route runs
+   * once after the commit (`AfterCommitEffect`). Nothing here sends: the recipients are read in this transaction and
+   * `notify` only calls the provider. A refused cancel throws first, so it sends nothing.
    */
-  async cancel() {
+  async cancel(input: Pick<CancelInput, 'reason' | 'note'> = {}): Promise<{ summary: Awaited<ReturnType<BillingService['summary']>>; notify: () => Promise<void> }> {
     const sub = await this.locked();
     const now = this.clock.now();
     const plan = planCancel(sub, now);
     if (plan.kind === 'refuse') throw unavailable(sub.status, plan.reason);
+    const why = { ...(input.reason !== undefined ? { reason: input.reason } : {}), ...(input.note !== undefined ? { note: input.note } : {}) };
     if (plan.kind === 'schedule') {
       await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: plan.cancelsAt, cancelledAt: now } });
       await this.audit.record({
@@ -517,7 +532,7 @@ export class BillingService {
         entity: 'Subscription',
         entityId: sub.id,
         before: { status: sub.status },
-        after: { status: sub.status, cancelledAt: now.toISOString(), cancelsAt: plan.cancelsAt.toISOString() },
+        after: { status: sub.status, cancelledAt: now.toISOString(), cancelsAt: plan.cancelsAt.toISOString(), ...why },
       });
     } else {
       await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: now } });
@@ -526,21 +541,39 @@ export class BillingService {
         entity: 'Subscription',
         entityId: sub.id,
         before: { status: sub.status },
-        after: { status: 'CANCELLED', cancelledAt: now.toISOString() },
+        after: { status: 'CANCELLED', cancelledAt: now.toISOString(), ...why },
       });
     }
     await this.voidOpenInvoices({ kinds: Object.values(InvoiceKind), reason: 'CANCELLED' });
-    return this.summary();
+    const notify = await this.notices.prepareCancellation(this.prisma.db, {
+      subscriptionId: sub.id,
+      cancelledAt: now,
+      endsAt: plan.kind === 'schedule' ? plan.cancelsAt : null,
+    });
+    return { summary: await this.summary(), notify };
   }
 
   /**
    * `POST /billing/cancel/undo` (M17-e): while a scheduled cancel has not taken effect (`now < cancelsAt`), clears
    * `cancelsAt` and `cancelledAt` and audits `SUBSCRIPTION_CANCEL_UNDONE`. Otherwise `BILLING_ACTION_UNAVAILABLE
    * { reason: 'CANCEL_NOT_SCHEDULED' }`. The invoices the cancel voided stay void.
+   *
+   * M18 (owner answer O4, ruling M18-i, D-166): refused `REFUND_ENDED_ACCESS` when this cancel is one a refund ended
+   * access with: a `payment_refunds` row with `endAccess` `NOW` or `MONTH_END` recorded at or after `cancelledAt`. The
+   * months were paid back, so the cancel stands; the customer can subscribe again (a renewal checkout stays open). A
+   * refund before the cancel's own date belongs to an earlier cancel that a renewal ended (a renewal clears
+   * `cancelledAt`, B2), so it does not bind this one. `billing:refund` writes its row's `at` and `cancelledAt` from
+   * one clock (`billing-refund.ts`). With no `cancelledAt` on record the check fails closed: any such refund binds.
    */
   async undoCancel() {
     const sub = await this.locked();
     if (!canUndoCancel(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_NOT_SCHEDULED');
+    // Fails closed (owner ruling, 2026-12-17): a schedule with no cancel date on record is bound by any such refund.
+    const cut = await this.prisma.db.paymentRefund.findFirst({
+      where: { endAccess: { in: ['NOW', 'MONTH_END'] }, at: { gte: sub.cancelledAt ?? new Date(0) } },
+      select: { id: true },
+    });
+    if (cut) throw unavailable(sub.status, 'REFUND_ENDED_ACCESS');
     await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: null, cancelledAt: null } });
     await this.audit.record({
       action: 'SUBSCRIPTION_CANCEL_UNDONE',
@@ -861,19 +894,18 @@ export class BillingService {
           run: async (actorId, by) => {
             await db.subscription.updateMany({
               where: { id: sub.id },
-              data: {
-                status: 'ACTIVE',
-                planId: plan.id,
-                interval: effect.interval,
-                periodStartsAt: period.start,
-                earlierPeriodStarts,
-                periodEndsAt: period.end,
-                graceEndsAt: null,
-                // M17-e/M17-q: a paid renewal ends any cancel, scheduled or already taken effect (else a lapsed
-                // schedule would resolve CANCELLED again after paying).
-                cancelsAt: null,
-                ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
-              },
+              // `renewedTimes` (shared, the transition table's "pay renewal"): ACTIVE, the new period, no grace, and no
+              // cancel. M17-e/M17-q: `cancelsAt` cleared, else a lapsed schedule would resolve CANCELLED again after
+              // paying; M18 (B2): `cancelledAt` too, else a later refund would store the pre-renewal cancel date.
+              data: renewedTimes(
+                {
+                  planId: plan.id,
+                  interval: effect.interval,
+                  earlierPeriodStarts,
+                  ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
+                },
+                period,
+              ),
             });
             await this.audit.record({
               action: 'SUBSCRIPTION_RENEWED',
@@ -886,6 +918,7 @@ export class BillingService {
                 interval: sub.interval,
                 periodEndsAt: sub.periodEndsAt?.toISOString() ?? null,
                 ...(sub.cancelsAt ? { cancelsAt: sub.cancelsAt.toISOString() } : {}),
+                ...(sub.cancelledAt ? { cancelledAt: sub.cancelledAt.toISOString() } : {}),
                 ...(resetsExport ? { exportRequestedAt: sub.exportRequestedAt?.toISOString() ?? null, exportUsed: sub.exportUsed } : {}),
               },
               after: {
@@ -896,6 +929,7 @@ export class BillingService {
                 periodEndsAt: period.end.toISOString(),
                 invoiceId: invoice.id,
                 ...(sub.cancelsAt ? { cancelsAt: null } : {}),
+                ...(sub.cancelledAt ? { cancelledAt: null } : {}),
                 ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}),
                 ...by,
               },

@@ -30,9 +30,14 @@ ARG RAILWAY_GIT_COMMIT_SHA=""
 ARG SENTRY_AUTH_TOKEN=""
 ARG SENTRY_ORG=""
 ARG SENTRY_PROJECT=""
+# Support channels (M18 Task 10, D-167): optional and public, baked into the bundle. Empty or malformed means the
+# dialog shows info@raseedstock.com and no WhatsApp (src/support/supportConfig.ts). WhatsApp is E.164 digits.
+ARG VITE_SUPPORT_EMAIL=""
+ARG VITE_SUPPORT_WHATSAPP=""
 # typecheck + vite build + the service-worker and no-source-map checks (scripts/check-*.mjs)
 RUN VITE_SENTRY_DSN="$VITE_SENTRY_DSN" VITE_SENTRY_ENVIRONMENT="$VITE_SENTRY_ENVIRONMENT" \
     VITE_RELEASE="$RAILWAY_GIT_COMMIT_SHA" \
+    VITE_SUPPORT_EMAIL="$VITE_SUPPORT_EMAIL" VITE_SUPPORT_WHATSAPP="$VITE_SUPPORT_WHATSAPP" \
     SENTRY_ORG="$SENTRY_ORG" SENTRY_PROJECT="$SENTRY_PROJECT" \
     pnpm --filter @raseed/web build && test -f apps/web/dist/index.html && test -f apps/web/dist/sw.js
 

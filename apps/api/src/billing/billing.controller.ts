@@ -14,6 +14,7 @@ import {
   Role,
   upgradeSchema,
   type BillingQuoteQuery,
+  type CancelInput,
   type CheckoutInput,
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
@@ -29,12 +30,10 @@ import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
-import { PrismaService } from '../prisma/prisma.service';
-import { callerLocale } from '../reports/caller-locale';
-import type { DeferredFile } from '../reports/pdf/after-commit';
+import { AfterCommitEffect, type DeferredFile } from '../reports/pdf/after-commit';
 import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
-import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
+import { ManualTenantTransaction, RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { BillingService } from './billing.service';
 import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
@@ -52,6 +51,10 @@ const emptyBody = new ZodValidationPipe(z.object({}).strict());
  * the service refuses a raise there with the same `SUBSCRIPTION_READ_ONLY`. Upgrade, extra seats, the
  * extra-project purchase and the plan change are `write`: they mean something only while the company is writable.
  * The invoice PDF (D-131, P-b) is a file route that is NOT `@SubscriptionExport()`: a lapsed company downloads its invoices.
+ *
+ * M18 (D-171): every route here that takes the company lock (`BillingService.locked()`) in the request's transaction is
+ * `@RetryOnDeadlock()`. Each was read for effects outside the transaction: none has one (cancel's email is an
+ * `AfterCommitEffect`, run once after the commit).
  */
 @Controller('billing')
 @Roles(Role.MANAGEMENT)
@@ -61,7 +64,6 @@ export class BillingController {
     private readonly payments: PaymentsService,
     private readonly subscriptions: SubscriptionService,
     private readonly pdf: PdfRenderer,
-    private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
 
@@ -100,7 +102,7 @@ export class BillingController {
   @AllowWhenReadOnly()
   @TenantRateLimit(EXPORT_THROTTLER)
   async invoicePdf(@Param('id', idParam) id: string): Promise<DeferredFile> {
-    const { report, number, day } = await this.billing.printableInvoice(id, await callerLocale(this.prisma));
+    const { report, number, day } = await this.billing.printableInvoice(id);
     await this.audit.record({ action: 'INVOICE_DOWNLOADED' satisfies AuditActionCode, entity: 'Invoice', entityId: id, after: { invoiceId: id, number } });
     return this.pdf.prepare(report, exportFileName(`invoice-${formatInvoiceNumber(number)}`, null, null, day, 'pdf'));
   }
@@ -112,6 +114,7 @@ export class BillingController {
 
   @Post('checkout')
   @AllowWhenReadOnly()
+  @RetryOnDeadlock()
   checkout(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput) {
     return this.billing.checkout(body);
   }
@@ -155,17 +158,20 @@ export class BillingController {
   }
 
   @Post('upgrade')
+  @RetryOnDeadlock()
   upgrade(@Body(new ZodValidationPipe(upgradeSchema)) body: UpgradeInput) {
     return this.billing.upgrade(body);
   }
 
   @Post('extra-seats')
+  @RetryOnDeadlock()
   extraSeats(@Body(new ZodValidationPipe(extraSeatsPurchaseSchema)) body: ExtraSeatsPurchaseInput) {
     return this.billing.purchaseExtraSeats(body);
   }
 
   /** M8 R4: an EXTRA_PROJECT invoice (ACTIVE only). */
   @Post('extra-projects')
+  @RetryOnDeadlock()
   extraProjects(@Body(new ZodValidationPipe(extraProjectsPurchaseSchema)) body: ExtraProjectsPurchaseInput) {
     return this.billing.purchaseExtraProjects(body);
   }
@@ -176,30 +182,40 @@ export class BillingController {
    */
   @Put('extra-projects')
   @AllowWhenReadOnly()
+  @RetryOnDeadlock()
   setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
     return this.billing.setExtraProjects(body);
   }
 
   @Post('plan')
   @HttpCode(200)
+  @RetryOnDeadlock()
   changePlan(@Body(new ZodValidationPipe(planChangeSchema)) body: PlanChangeInput) {
     return this.billing.changePlan(body);
   }
 
+  /**
+   * M18 (O7, M18-a, M18-g, D-168): the body may carry a reason code and a short note. The answer is the summary; the
+   * cancellation email goes to each manager once the transaction has committed (`AfterCommitEffect`), so a refused or
+   * rolled-back cancel sends nothing, and the response waits for the send.
+   */
   @Post('cancel')
   @HttpCode(200)
   @AllowWhenReadOnly()
-  cancel(@Body(new ZodValidationPipe(cancelSchema)) _body: unknown) {
-    return this.billing.cancel();
+  @RetryOnDeadlock()
+  async cancel(@Body(new ZodValidationPipe(cancelSchema)) body: CancelInput) {
+    const { summary, notify } = await this.billing.cancel({ reason: body.reason, note: body.note });
+    return new AfterCommitEffect(summary, notify);
   }
 
   /**
    * M17-e: undo a scheduled cancel while it has not taken effect. `write` (no `@AllowWhenReadOnly()`): once the cancel
    * has taken effect the company is CANCELLED and the read-only gate refuses first; the service answers
-   * `CANCEL_NOT_SCHEDULED` for every other state.
+   * `CANCEL_NOT_SCHEDULED` for every other state, and `REFUND_ENDED_ACCESS` when a refund ended access (M18, O4).
    */
   @Post('cancel/undo')
   @HttpCode(200)
+  @RetryOnDeadlock()
   undoCancel(@Body(emptyBody) _body: unknown) {
     return this.billing.undoCancel();
   }
@@ -207,6 +223,7 @@ export class BillingController {
   @Post('export-request')
   @HttpCode(200)
   @AllowWhenReadOnly()
+  @RetryOnDeadlock()
   exportRequest(@Body(emptyBody) _body: unknown) {
     return this.billing.requestExport();
   }

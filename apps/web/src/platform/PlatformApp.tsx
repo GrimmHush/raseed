@@ -8,9 +8,10 @@ import { Button } from '../components/ui/Button';
 import { setLocale } from '../i18n';
 import { CompanyDetail } from './CompanyDetail';
 import { Companies } from './Companies';
+import { Metrics } from './Metrics';
 import { PlatformAudit } from './PlatformAudit';
 import { PlatformLogin } from './PlatformLogin';
-import { resetPlatformSession, usePlatformAdmin } from './platformClient';
+import { signOutPlatform, usePlatformAdmin } from './platformClient';
 
 /** The language toggle without the tenant one's /me/locale call: the platform realm has no tenant session. */
 export function PlatformLanguageToggle() {
@@ -41,14 +42,15 @@ function Shell({ children }: { children: ReactNode }) {
             <span className="text-lg font-bold text-brand-700">{t('common:app.name')}</span>
             <span className="text-sm text-slate-500">{t('platform:nav.title')}</span>
           </div>
-          <nav className="flex items-center gap-3 text-sm font-semibold">
+          <nav className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
             <Link to="/platform" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.companies')}</Link>
             <Link to="/platform/audit" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.audit')}</Link>
+            <Link to="/platform/metrics" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.metrics')}</Link>
           </nav>
           <div className="flex items-center gap-2">
             {admin && <span className="truncate text-sm text-slate-500"><bdi>{admin.name}</bdi></span>}
             <PlatformLanguageToggle />
-            <Button variant="ghost" onClick={resetPlatformSession}>{t('platform:nav.signOut')}</Button>
+            <Button variant="ghost" onClick={signOutPlatform}>{t('platform:nav.signOut')}</Button>
           </div>
         </div>
       </header>
@@ -77,6 +79,7 @@ export function PlatformApp() {
         <Route path="" element={<RequirePlatform><Companies /></RequirePlatform>} />
         <Route path="companies/:id" element={<RequirePlatform><CompanyDetail /></RequirePlatform>} />
         <Route path="audit" element={<RequirePlatform><PlatformAudit /></RequirePlatform>} />
+        <Route path="metrics" element={<RequirePlatform><Metrics /></RequirePlatform>} />
         <Route path="*" element={<Navigate to="/platform" replace />} />
       </Routes>
     </LiveAnnouncer>

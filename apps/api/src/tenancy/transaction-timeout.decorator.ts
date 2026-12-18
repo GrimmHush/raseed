@@ -23,3 +23,19 @@ export const TenantTransactionTimeout = (ms: number) => SetMetadata(TENANT_TX_TI
  * body. The handler's own `verify` stays the second line; it passes no options, so it refuses them too.
  */
 export const ManualTenantTransaction = () => SetMetadata(MANUAL_TENANT_TX_KEY, true);
+
+export const RETRY_ON_DEADLOCK_KEY = 'retryOnDeadlock';
+
+/**
+ * M18 (ruling M18-d, D-171): the request transaction is run again, once, when it dies of a deadlock (40P01 / P2034).
+ * TenantTransactionInterceptor passes `{ retryOnDeadlock: 1 }` to `PrismaService.runInTenant`, so the retried attempt is a
+ * fresh transaction that runs the session check and the WHOLE handler (its pipes included) again; only the committed
+ * attempt's value reaches AfterCommitInterceptor, so an `AfterCommitEffect` or a `DeferredFile` still runs once.
+ *
+ * Opt-in, per route, and only after the handler was read in full: it may have NO effect outside its transaction before it
+ * returns (no email, no provider or other HTTP call, no write on another connection, no process state a second run would
+ * double). Anything to do after the commit goes through `AfterCommitEffect`. Every route carrying it is listed in
+ * `RETRY_REVIEWED` (`test/deadlock-retry.e2e-spec.ts`), whose meta-test fails on an unlisted one. Meaningless on a
+ * `@ManualTenantTransaction()` route, whose service opens its own transactions (and passes the option itself).
+ */
+export const RetryOnDeadlock = () => SetMetadata(RETRY_ON_DEADLOCK_KEY, true);

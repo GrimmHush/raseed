@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
-import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
+import { addInterval, dayInZone, DEFAULT_TIMEZONE, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { getEnv } from '../config/env';
@@ -10,6 +10,7 @@ import { isRetryableSend, type EmailMessage, type EmailProvider } from '../email
 import { EmailRegistry } from '../email/email.registry';
 import type { EmailContent, PriceChangeFacts } from '../email/templates';
 import {
+  cancellationEmail,
   graceDayEmail,
   paymentReceivedEmail,
   priceChangeEmail,
@@ -60,10 +61,16 @@ export interface NoticeReservation {
 /** What one delivery did, per notice: the recipients it reached, or null when nothing was marked sent. */
 export type DeliveryResult = Map<string, number | null>;
 
+/**
+ * What a notice failure is reported as (ErrorReportContext.kind, M18 carry O3): a notice row's kind, the cancellation
+ * email (no row, M18-g), or `delivery` when the failure came before the rows were read.
+ */
+export type NoticeFailureKind = BillingNoticeKind | 'CANCELLATION' | 'delivery';
+
 /** A notice ready to send: its row id, kind, and the email for one locale. */
 interface Prepared {
   id: string;
-  kind: string;
+  kind: BillingNoticeKind;
   content: (locale: string) => EmailContent;
 }
 
@@ -73,6 +80,22 @@ export interface Recipient {
   email: string;
   locale: string;
 }
+
+/**
+ * The recipients of a company-wide billing email (O6; the lockout email is the precedent): every active MANAGEMENT user
+ * with an email, each with their own `users.locale`, in id order. The one query for it (`prepare`, `prepareCancellation`).
+ */
+export async function managerRecipients(db: TenantDb): Promise<Recipient[]> {
+  const users = await db.user.findMany({
+    where: { role: 'MANAGEMENT', active: true, email: { not: null } },
+    select: { id: true, email: true, locale: true },
+    orderBy: { id: 'asc' },
+  });
+  return users.filter((u): u is Recipient => u.email !== null);
+}
+
+/** M18 (D-168): the most cancellation emails in flight at once; the cancel's answer waits for them. */
+export const CANCELLATION_SEND_CONCURRENCY = 2;
 
 /** M17c (c1, M5): a FAILED terms send is retried at most this many times (so at most 4 attempts per manager and version). */
 export const TERMS_SEND_MAX_RETRIES = 3;
@@ -137,7 +160,7 @@ export class BillingNoticesService {
         }),
       );
     } catch (err) {
-      this.failed(companyId, `TERMS_CHANGE send log version=${version}`, err, requestId);
+      this.failed(companyId, 'TERMS_CHANGE', `TERMS_CHANGE send log version=${version}`, err, requestId);
     }
   }
 
@@ -220,7 +243,7 @@ export class BillingNoticesService {
         }
         await this.stampTermsSend(companyId, requestId, r.id, version, sent);
       }
-      if (lastError) this.failed(companyId, `TERMS_CHANGE version=${version}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
+      if (lastError) this.failed(companyId, 'TERMS_CHANGE', `TERMS_CHANGE version=${version}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
       if (reached > 0) {
         await this.prisma.runInTenant(systemTenantContext(companyId, requestId), (db) =>
           db.billingNotice.updateMany({ where: { id: noticeId, sentAt: null }, data: { sentAt, recipients: reached } }),
@@ -228,7 +251,7 @@ export class BillingNoticesService {
       }
       this.logger.log(`terms notice company=${companyId} version=${version} claimed=${recipients.length} reached=${reached}`);
     } catch (err) {
-      this.failed(companyId, `TERMS_CHANGE delivery version=${version}`, err, requestId);
+      this.failed(companyId, 'TERMS_CHANGE', `TERMS_CHANGE delivery version=${version}`, err, requestId);
     }
   }
 
@@ -282,7 +305,7 @@ export class BillingNoticesService {
       });
       if (ids.length > 0) await this.deliver(companyId, ids, requestId);
     } catch (err) {
-      this.failed(companyId, 'receipt', err, requestId);
+      this.failed(companyId, 'PAYMENT_RECEIVED', 'receipt', err, requestId);
     }
   }
 
@@ -328,7 +351,7 @@ export class BillingNoticesService {
           if (reached === 0) {
             // Nothing stamped: an exempt kind is retried by the sweep after NOTICE_RETRY_MS, a capped one never.
             // A send failure: the error class only (M16-i), a provider's message may quote the recipient address.
-            this.failed(companyId, `${n.kind} notice=${n.id}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
+            this.failed(companyId, n.kind, `${n.kind} notice=${n.id}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
             outcome.set(n.id, null);
           } else {
             if (lastError) this.logger.warn(`billing notice partly sent company=${companyId} kind=${n.kind} notice=${n.id} reached=${reached} of=${read.recipients.length}`);
@@ -349,7 +372,7 @@ export class BillingNoticesService {
         if (recipients !== null) this.logger.log(`billing notice sent company=${companyId} kind=${n.kind} notice=${n.id} recipients=${recipients}`);
       }
     } catch (err) {
-      this.failed(companyId, 'delivery', err, requestId);
+      this.failed(companyId, 'delivery', 'delivery', err, requestId);
     }
     return result;
   }
@@ -362,11 +385,7 @@ export class BillingNoticesService {
     const sub = await db.subscription.findFirst({
       select: { planId: true, interval: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true, cancelsAt: true },
     });
-    const users = await db.user.findMany({
-      where: { role: 'MANAGEMENT', active: true, email: { not: null } },
-      select: { id: true, email: true, locale: true },
-      orderBy: { id: 'asc' },
-    });
+    const recipients = await managerRecipients(db);
     if (!company) return { notices: [], recipients: [] };
     // The effective status at the send (D-048): the stored one may lag for a company nobody opened.
     const effective = sub ? { ...sub, ...resolveSubscription(sub, sentAt) } : null;
@@ -410,7 +429,12 @@ export class BillingNoticesService {
           }
           const facts = await this.priceChangeFacts(db, row.planPriceId, effective, company, sentAt);
           if (!facts) this.unbuildable(row, 'price row deleted');
-          else notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, priceDate: day(facts.from), reachesYouOn: day(facts.reaches) }) });
+          else {
+            // M18 (owner ruling on B1, D-166): sent even while a cancel is scheduled, so a renewal paid during it is priced
+            // after the 30 days like anyone's; but without the "expected renewal" date, which that company is not having.
+            const reachesYouOn = effective.cancelsAt ? null : day(facts.reaches);
+            notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, priceDate: day(facts.from), reachesYouOn }) });
+          }
           break;
         }
         case 'PAYMENT_RECEIVED': {
@@ -429,7 +453,54 @@ export class BillingNoticesService {
           break;
       }
     }
-    return { notices, recipients: users.filter((u): u is Recipient => u.email !== null) };
+    return { notices, recipients };
+  }
+
+  /**
+   * M18 (audit-21 item 21, ruling M18-g, D-168): the cancellation email, which has no `billing_notices` row (its kind
+   * CHECK lists the kinds; a new one would need a migration). In the cancel's own tenant transaction this reads the
+   * recipients (`managerRecipients`) and the company's zone, and answers the send, which the route runs once after the
+   * commit (`AfterCommitEffect`). The send touches no database, so a transaction run again after a deadlock (T6) builds a
+   * new one and only the committed attempt's is run. `endsAt` is the scheduled end (`cancelsAt`), or null for a cancel
+   * that took effect at once.
+   *
+   * The send never throws. Each manager's email, in their own locale, goes through `sendWithRetry` (FR-M3, checklist 16:
+   * a 429 or a 5xx is retried once after a short pause, with the same idempotency key), at most
+   * CANCELLATION_SEND_CONCURRENCY at a time. A send that still fails is logged and reported by its error class only
+   * (as `failed`): the in-app banner still shows the end. The provider's idempotency key is the cancel's own (subscription, `cancelledAt`,
+   * manager), so the same cancel's email to one manager is one message. No provider configured: nothing is sent.
+   */
+  async prepareCancellation(db: TenantDb, cancel: { subscriptionId: string; cancelledAt: Date; endsAt: Date | null }): Promise<() => Promise<void>> {
+    const { companyId, requestId } = currentTenant();
+    const provider = this.email.provider();
+    if (!provider) {
+      this.logger.warn(`cancellation email company=${companyId}: EMAIL_PROVIDER is unset; no email sent`);
+      return async () => undefined;
+    }
+    const company = await db.company.findFirst({ select: { timezone: true } });
+    const recipients = await managerRecipients(db);
+    const endsOn = cancel.endsAt ? dayInZone(cancel.endsAt, company?.timezone ?? DEFAULT_TIMEZONE) : null;
+    return async () => {
+      if (recipients.length === 0) this.logger.warn(`cancellation email company=${companyId}: no active manager with an email`);
+      let reached = 0;
+      let next = 0;
+      // A small pool: at most CANCELLATION_SEND_CONCURRENCY sends in flight, each taking the next manager in id order.
+      const worker = async (): Promise<void> => {
+        while (next < recipients.length) {
+          const r = recipients[next++]!;
+          try {
+            const content = cancellationEmail(r.locale, { endsOn });
+            const idempotencyKey = `cancellation:${cancel.subscriptionId}:${cancel.cancelledAt.toISOString()}:${r.id}`;
+            await this.sendWithRetry(provider, { to: r.email, ...content, idempotencyKey });
+            reached += 1;
+          } catch (err) {
+            this.failed(companyId, 'CANCELLATION', `CANCELLATION user=${r.id}`, err, requestId, err instanceof Error ? err.name : 'error');
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(CANCELLATION_SEND_CONCURRENCY, recipients.length) }, worker));
+      this.logger.log(`cancellation email company=${companyId} recipients=${reached} of=${recipients.length}`);
+    };
   }
 
   /**
@@ -477,12 +548,17 @@ export class BillingNoticesService {
     this.logger.warn(`billing notice left unsent company=${row.companyId} kind=${row.kind} notice=${row.id} reason=${why}`);
   }
 
-  private failed(companyId: string, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
+  /**
+   * Logs and reports a notice that was not sent. `kind` (M18, carry O3) is the notice kind being sent (a
+   * `billing_notices.kind`, TERMS_CHANGE or CANCELLATION), or `delivery` when the failure came before the rows, and so
+   * their kinds, were read; it becomes the report's `kind` tag, so Sentry groups the failures by kind.
+   */
+  private failed(companyId: string, kind: NoticeFailureKind, what: string, err: unknown, requestId?: string, trace: string = safeTrace(err)): void {
     this.logger.error(`billing notice not sent company=${companyId} ${what}`, trace);
     // M17 T7b: Sentry gets a fresh Error with the class name, not the provider's error: its message may quote the
     // recipient, and `beforeSend` scrubbing is the second line of defence, not the first (the log line's M16-i rule).
     const className = err instanceof Error ? err.name : 'error';
-    getErrorReporter().report(new Error(`billing notice not sent: ${className}`), { companyId, ...(requestId ? { requestId } : {}) });
+    getErrorReporter().report(new Error(`billing notice not sent: ${className}`), { companyId, ...(requestId ? { requestId } : {}), kind });
   }
 }
 

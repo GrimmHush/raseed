@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CANCEL_REASONS, exportAllowed, type SubscriptionStatusValue } from '@raseed/shared';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -9,6 +10,16 @@ import { bodyOf, callsTo, deferred, fileReply, reply, spyOnSave, stubApi } from 
 import { CANCELLED, READ_ONLY, sub, meReply, sessionAs } from '../test/subscriptionFixtures';
 import { AppRoutes } from '../App';
 import { Billing } from './Billing';
+import arBilling from '../locales/ar/billing.json';
+import enBilling from '../locales/en/billing.json';
+
+// M18 T3 (audit-carry B3): the real shared `exportAllowed`, spied on, so a test can show the export card calls it.
+const sharedExport = vi.hoisted(() => ({ actual: null as null | ((status: SubscriptionStatusValue) => boolean) }));
+vi.mock('@raseed/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@raseed/shared')>();
+  sharedExport.actual = actual.exportAllowed;
+  return { ...actual, exportAllowed: vi.fn(actual.exportAllowed) };
+});
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -242,6 +253,12 @@ describe('Billing', () => {
     open(PRO_ACTIVE, {}, {}, [invoice()]);
     await screen.findByRole('table', { name: 'الباقات' });
     expect(screen.getByText('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.')).toBeInTheDocument();
+    // M18 (carry T-ar): the pay panel's refund rule is the Arabic copy, compared with the locale file's own value (not a
+    // literal), so the owner's edit of the Arabic text does not churn this test.
+    expect(screen.queryByText(arBilling.refundRule)).not.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole('button', { name: arBilling.invoices.payLabel.replace('{{number}}', 'INV-000007') }));
+    expect(screen.getByText(arBilling.refundRule)).toBeInTheDocument();
+    expect(screen.queryByText(REFUND_RULE)).not.toBeInTheDocument();
   });
 
   it('hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen', async () => {
@@ -383,6 +400,49 @@ describe('Billing', () => {
       expect(screen.getByRole('button', { name: 'Undo cancellation' })).toBeEnabled();
     });
 
+    it('M18 (O7, D-168): the chosen reason and the trimmed note go with the cancel; the note keeps its no-personal-details hint and 300 cap', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
+      const u = userEvent.setup();
+      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+      const reasons = within(screen.getByRole('group', { name: 'Why are you cancelling? (optional)' })).getAllByRole('radio');
+      // The six codes, then "Prefer not to say" (no code), which is where the group starts.
+      expect(reasons.map((r) => (r as HTMLInputElement).value)).toEqual([...CANCEL_REASONS, '']);
+      expect(screen.getByRole('radio', { name: 'Prefer not to say' })).toBeChecked();
+      await u.click(screen.getByRole('radio', { name: 'Moving to another tool' }));
+      const note = screen.getByLabelText('Anything else you want to tell us? (optional)');
+      expect(note).toHaveAttribute('maxLength', '300');
+      expect(note).toHaveAccessibleDescription(/Please do not include personal details/);
+      await u.type(note, '  Our head office chose one tool.  ');
+      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+      await u.click(button);
+      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true, reason: 'SWITCHED_TOOL', note: 'Our head office chose one tool.' });
+    });
+
+    it('M18 (T4 review): a reason picked and then "Prefer not to say" sends no reason', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
+      const u = userEvent.setup();
+      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+      await u.click(screen.getByRole('radio', { name: 'Too expensive' }));
+      await u.click(screen.getByRole('radio', { name: 'Prefer not to say' }));
+      expect(screen.getByRole('radio', { name: 'Too expensive' })).not.toBeChecked();
+      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+      await u.click(button);
+      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
+    });
+
+    it('M18: a blank note is not sent (the API refuses an empty one)', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
+      const u = userEvent.setup();
+      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+      await u.type(screen.getByLabelText('Anything else you want to tell us? (optional)'), '   ');
+      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+      await u.click(button);
+      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
+    });
+
     it('scheduled: Undo posts /billing/cancel/undo and the cancel card returns', async () => {
       const mock = open(PRO_ACTIVE, { '/billing/cancel/undo': reply(200, summaryOf(PRO_ACTIVE)) }, SCHEDULED);
       const u = userEvent.setup();
@@ -410,6 +470,17 @@ describe('Billing', () => {
       open(PRO_ACTIVE, { '/billing/cancel/undo': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'CANCEL_NOT_SCHEDULED' } }) }, SCHEDULED);
       await userEvent.setup().click(await screen.findByRole('button', { name: 'Undo cancellation' }));
       expect(await screen.findByText('There is no scheduled cancellation to undo. Refresh the billing page.')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['en', 'Undo cancellation', enBilling.unavailable.REFUND_ENDED_ACCESS],
+      ['ar', 'التراجع عن الإلغاء', arBilling.unavailable.REFUND_ENDED_ACCESS],
+    ])('O4 (M18-i): an undo refused REFUND_ENDED_ACCESS reads its own copy (%s), and the button stays', async (locale, undo, copy) => {
+      await setLocale(locale as 'en' | 'ar');
+      open(PRO_ACTIVE, { '/billing/cancel/undo': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { status: 'ACTIVE', reason: 'REFUND_ENDED_ACCESS' } }) }, SCHEDULED);
+      await userEvent.setup().click(await screen.findByRole('button', { name: undo }));
+      expect(await screen.findByText(copy)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: undo })).toBeInTheDocument();
     });
 
     it('M17-q: an upgrade quote refused CANCEL_SCHEDULED says to undo first', async () => {
@@ -442,6 +513,24 @@ describe('Billing', () => {
       expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('يُلغى الاشتراك في 2026-12-30، ويبقى لك الوصول الكامل حتى ذلك الحين');
       expect(screen.getByRole('button', { name: 'التراجع عن الإلغاء' })).toBeInTheDocument();
     });
+  });
+
+  // M18 T3 (audit-carry B3): the card follows the shared rule the API applies, not a copy of it.
+  it('the export card is shown exactly when the shared exportAllowed says so', async () => {
+    const spy = vi.mocked(exportAllowed);
+    try {
+      spy.mockImplementation(() => false);
+      open(CANCELLED);
+      await screen.findByTestId('billing-status');
+      expect(spy).toHaveBeenCalledWith('CANCELLED');
+      expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
+      cleanup();
+      spy.mockImplementation(() => true);
+      open(PRO_ACTIVE);
+      expect(await screen.findByRole('button', { name: 'Request data export' })).toBeInTheDocument();
+    } finally {
+      spy.mockImplementation(sharedExport.actual!);
+    }
   });
 
   it('the data export is offered only when CANCELLED and not yet requested', async () => {

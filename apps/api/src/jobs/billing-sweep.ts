@@ -121,7 +121,8 @@ export function priceRowsToNotice(
  * - a PRICE_CHANGE notice per row `priceRowsToNotice` returns, keyed by the price row id (`planPriceId` set);
  * - and picks up the exempt notices reserved over NOTICE_RETRY_MS ago and still unsent that are still true (a price
  *   row still needing a notice on the current plan; a receipt whose payment exists).
- * Skipped for a CANCELLED company (and its stale price notices), but its stale receipts are still retried. The emails
+ * Skipped for a CANCELLED company (and its stale price notices), but its stale receipts are still retried. A company
+ * with a scheduled cancel gets its price notices, without the expected renewal date (M18, D-166). The emails
  * go out from `afterCommit`, after the transaction committed (`BillingNoticesService.deliver`). Findings are always 0: a failed send is logged and
  * reported to Sentry, never counted against the reconcile heartbeat.
  */
@@ -153,6 +154,8 @@ export class BillingSweepJob implements JobRunner {
           break;
         }
       }
+      // M18 (owner ruling on B1, D-166): a company with a scheduled cancel gets its price notice too, so a renewal it
+      // pays during the cancel is priced like anyone's; `BillingNoticesService.prepare` drops the expected-renewal date.
       const rows = await db.planPrice.findMany({ where: { planId: sub.planId } });
       const sent = await sentPriceNotices(db, rows.map((r) => r.id));
       const needed = priceRowsToNotice(rows, company, sent, now);

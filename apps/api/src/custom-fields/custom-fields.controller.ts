@@ -11,6 +11,7 @@ import {
 import { z } from 'zod';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { CustomFieldsService } from './custom-fields.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
@@ -28,6 +29,7 @@ export class CustomFieldsController {
 
   @Post()
   @Roles(Role.MANAGEMENT)
+  @RetryOnDeadlock()
   create(@Body(new ZodValidationPipe(createFieldDefinitionSchema)) body: CreateFieldDefinitionInput) {
     return this.fields.create(body);
   }

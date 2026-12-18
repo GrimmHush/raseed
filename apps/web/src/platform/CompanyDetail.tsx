@@ -5,8 +5,8 @@ import {
   DEFAULT_TIMEZONE,
   InvoiceStatus,
   SETUP_FEE_SUGGESTIONS_KES,
-  SubscriptionStatus,
   dayInZone,
+  exportAllowed,
   formatInt,
   platformCompanyCountrySchema,
   platformManualPaymentSchema,
@@ -255,7 +255,8 @@ function ExportBox({ company, onDone }: { company: PlatformCompanyRow; onDone: (
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The API exports only a READ_ONLY or CANCELLED company (D-051, M17-f); a resubscribed one keeps no stale offer (M1).
-  const lapsed = company.status === SubscriptionStatus.CANCELLED || company.status === SubscriptionStatus.READ_ONLY;
+  // The same shared rule the API applies (`exportAllowed`, M18 T3, audit-carry B3).
+  const lapsed = company.status !== null && exportAllowed(company.status);
   const canExport = lapsed && company.exportRequestedAt !== null && !company.exportUsed;
   const canReset = company.exportUsed && lapsed;
 

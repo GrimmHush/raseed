@@ -5,6 +5,684 @@ Format: **D-NNN — Title** / Date / Status / Context / Decision / Consequences.
 
 Open questions from `HANDOVER.md` section 18 are tracked at the bottom until answered.
 
+**Commit SHAs in entries written before the history rewrite on 2026-12-17 are stale.** History was rewritten that day
+to remove the pilot originals (D-163), so every older SHA quoted here, in the close-outs and in the plans no longer resolves on GitHub.
+Find the change by its symbol, file or commit subject instead.
+
+---
+
+## D-176 — Windowed report tables: row count, scroll coalescing, a measured row height, and print (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (the M18 plan's Task 14, optional; `audit-carry.md` W1). Web only: `useWindowedRows.ts`
+(`useWindowedRows`, `usePrinting`) and `Reports.tsx` `ReportTable`.
+
+**Context.** M17-o windows a report over 200 rows (D-158's Reports line). W1 found four gaps: the table did not say how
+many rows it has, every scroll event re-rendered, the arithmetic assumed every row is exactly 44 px, and a browser
+print showed only the rendered rows. The audit offered two fixes for the row height and two for print.
+
+**Decision.**
+- **Row count.** While windowed, the `<table>` carries `aria-rowcount` = header + data rows + the totals row when it
+  renders, and the header row, each data row and the totals row carry `aria-rowindex` (1, 2…, last). Unwindowed,
+  neither is set: every row is in the DOM.
+- **Scroll.** `onScroll` keeps the last position and schedules at most one `requestAnimationFrame`; the frame sets the
+  state, and a pending frame is cancelled on unmount.
+- **Row height: measured once, not observed.** `ROW_HEIGHT` (44) stays the pinned minimum and the first estimate. The
+  hook measures the first rendered data row's `getBoundingClientRect().height` once, the first time it is above 0, and
+  uses it for the window and the spacers from then on. Browser zoom cannot drift it: zoom scales CSS pixels, so a row
+  stays 44 CSS px. What can is a larger default font size or a minimum font size setting, which grows every row alike;
+  cells stay on one line (`whitespace-nowrap`), so one measurement covers it. Not chosen: a `ResizeObserver` (the plan
+  says once; a font setting changed after the first measurement is not followed), and pinning cell heights with
+  `overflow:hidden` (it would clip text under a large font).
+- **Print.** `usePrinting` listens for `beforeprint` and `afterprint`. While printing, windowing is paused
+  (`useWindowedRows`' `paused`): every row, no spacers, no row count, no scroll box height. `beforeprint` updates with
+  `flushSync`, because the browser lays the page out for print as soon as the listeners return. The pause keeps the
+  reader's scroll position; when it ends the box's `scrollTop`, which fell to 0 while the box had no height limit, is
+  put back and the window read from it. A table that stops being windowed for good (a shorter report) drops the
+  position instead.
+  - **Not for a read-only company.** Its `main` is left off the printout (D-054, `index.css` `html[data-readonly]`), so
+    `beforeprint` renders nothing there.
+  - **No `matchMedia('print')` fallback.** It was considered and not added: current browsers fire both
+    `beforeprint` and `afterprint` (Safari since 13).
+
+**Consequences.**
+- Printing a 5,000-row report renders all 5,000 rows first, so the print dialog opens late on a slow phone. The PDF
+  download stays the way to share a long report.
+- A font size setting changed after the first measurement is not followed until the report is opened again.
+- After printing, the reader is back at the row they were reading (M18 review m2).
+- jsdom lays nothing out, so the unit tests stub the row's box; the real drift and print behaviour are not covered by a
+  browser spec (`apps/web/src/components/useWindowedRows.test.tsx`, `apps/web/src/routes/Reports.test.tsx`).
+
+## D-175 — Where M18 meets checklists 19 and 20 differently from their wording, on purpose (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O6 and O8; the M18 plan's Task 12; the M18 audits' classifications, `audit-19.md`
+rows 13 and 33 and `audit-20.md` rows 1 to 4, 9, 13, 19 to 21, 24, 26, 28 and 34). Written in M18 Task 12, docs only.
+The M18 close-out lists them for the owner to reverse. Three calls have no owner or controller ruling yet and are
+marked **pending owner confirmation**; the close-out puts them to the owner.
+
+**Context.** As in M15 (D-132) and M16 (D-145), checklists 19 and 20 ask for some things Raseed does another way. Each
+item below keeps the line's wording in its checklist; the M18 close-out (Task 13) ticks it "Amended" or
+"NOT-BY-DECISION" with this entry cited.
+
+**Decision.**
+- **No domain events (checklist 19, "Domain events trigger alerts and replays").** There is nothing for an event to
+  trigger. Alerts are derived on read and never stored (D-027: no alerts table). A valuation replay runs inside the
+  posting transaction, under the item's ledger lock, because the negative-stock check needs the replayed positions
+  before the commit (D-016) and a recomputation replays the whole ledger (D-012). An event handled after the commit
+  would break both. There is no event emitter in `apps/api/src`.
+- **Lighthouse stays manual (checklist 20, "Bundle size and Lighthouse budgets").** The JS budget is gated in every
+  build (`apps/web/scripts/check-bundle-size.mjs`, D-098). Lighthouse is run by hand against a local stack
+  (`scripts/perf/lighthouse.mjs`, M12) when a release changes the landing or the app shell, because timings on shared
+  CI runners are noise, as `ci.yml` already says of `test:perf`.
+- **Releases go through the `release` branch, not "deploy on merge to main" (checklist 20).** Railway deploys `release`,
+  which the owner fast-forwards to a tested `master` commit, one batch per release (`docs/OPERATIONS.md` §8, since
+  2026-12-10), so testers get one update and one set of migrations at a time. "After CI passes" is the `gate` check
+  (D-165) plus `docs/runbooks/release-qa.md` §A item 1. Each release is tagged `release-YYYY-MM-DD` (release-qa item
+  16), with a one-time tag for the release that was live when tags started. Release notes stay hand-written in the
+  close-outs and `docs/API-CHANGELOG.md`; nothing generates them from commit messages (**pending owner
+  confirmation**: audit-20 row 21 suggested a `scripts/release-notes.mjs`).
+- **No staging environment (owner answer O6, "Staging: not now"; checklist 20 rows on staging, PR previews and the
+  staging rollback).** The local staging stack was retired on 2026-12-10, and the owner chose no Railway one for now. In its place:
+  CI's `upgrade` job on every migration change (D-165); `docs/runbooks/release-rehearsal.md`, which applies a release's
+  migrations to a restored copy of the newest production backup and times them; `scripts/staging-smoke.sh` for image
+  changes; and a timed rollback drill on production, on a release whose web and API are compatible both ways
+  (release-qa §C, "Once: a timed rollback drill"; **pending owner confirmation**: that it runs on production at all,
+  and that its scope, `web` only on a compatible release, excludes the M14 to M18 release). Manual QA runs on production in a non-customer company (release-qa §D).
+- **The Railway services are `api`, `web`, Postgres, `backup` and `synthetic` (checklist 20, "API, web, Postgres, Redis
+  or queue, worker for jobs and PDF").** No Redis and no queue: scheduled work is the `backup` cron calling
+  `POST /jobs/<job>` (D-122, D-145), and the rate-limit store is a table (D-111). No PDF worker: Chromium renders in the
+  `api` container, one render per company at a time (D-033, D-111). `docs/INFRASTRUCTURE.md` is the inventory.
+- **No `app.` or `api.` subdomain (checklist 20, "Custom domains"; **pending owner confirmation**).** `raseedstock.com` and `www` serve the PWA, whose
+  signed-out `/` is the marketing page, and the API has no public domain: the browser calls `/api` on the web origin
+  (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
+- **The checklist-20 note "email is unset on staging and Railway until a domain is verified" is out of date:** Resend
+  has sent from `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3).
+- **The Arabic glossary is a draft (checklist 19, `docs/glossary-ar-en.md`).** An agent built it from the shipped locale
+  files and marked it "pending native review"; it lists the Arabic terms used two ways today. The business partner's
+  read is owed (D-029: welcome, not blocking).
+- **No Prettier and no pre-commit hooks (owner answer O8; checklist 19).** CI is the one gate, and every lint run is
+  `--max-warnings 0` (D-164).
+
+**Consequences.**
+- A broken release is found by the owner's release-qa pass on production, not on a staging copy first. The upgrade job
+  and the rehearsal cover the riskiest part, the migrations; the UI is covered by the browser suite in CI.
+- Lighthouse regressions are seen only when someone runs it. The bundle budget catches the commonest cause.
+- **Deferred:** a `node --test` that diffs the variables `config/env.ts`, the Dockerfile `ARG`s and the ops scripts read
+  against `docs/INFRASTRUCTURE.md` (audit-20 T3, optional). Until it exists, that file's section 4 asks each pull
+  request that adds a variable to list it there.
+
+---
+
+## D-174 — CLI and ops output says what happened (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (M18 Task 11; audit-carry D1, D2, T-log, O1, O2, O3, T-sync, T-seed, T-ar, T-loc).
+
+**Context.** Several operator outputs and error reports said less, or something other, than what the code did. Each
+fix below has a test that fails without it.
+
+**Decision.**
+- **D1: one attribution for import jobs.** `privacy:anonymise-user` counts a job the user uploaded **or committed**
+  (`createdById OR committedById`), as it already counted those jobs' movements. The dry run reads "import jobs they
+  uploaded or committed", and `USER_ANONYMISED.after.importJobs` follows. Rows written before M18 counted uploads only;
+  the trail is append-only (D-136), so they are not rewritten. **Deferred:** a job the user only *reversed*
+  (`import_jobs."reversedById"`) is not counted, though `privacy:user-export` lists it (`as: ['reversed']`). The count
+  keeps the movement count's attribution (upload or commit); a third role is a separate change to both counts, made if
+  counsel asks for every job a person touched.
+- **D2: the email-change sends report which failed.** The closure `AuthService.prepareEmailChangeMail` returns still
+  tries both sends. When one fails it throws `EmailChangeMailError`, not the first error, with three fields: `failed`
+  (`'notice' | 'verification'`, in send order), `errorClasses` (at the same index) and `sent`. Its message names the
+  sends only, never an address. `emailChangeErrorClass` gives the logged class, e.g. "verification TypeError". It is used
+  by `UsersService.update` (its line still contains the root class) and by `tenant:correct-email`. With no failure the
+  closure answers the sends it made (`sent`), so a manager with no old address is told of the link alone (T11 review
+  M2). That CLI prints what was given to the provider and what was not (`formatResult`). When the fault does not say
+  which send failed, no send is claimed. "Given" means handed to the provider: the sends are not awaited (`deliver`),
+  so a provider refusal after the handover appears only in the log ("… email for user … was not sent"), never in the
+  printout.
+- **O2: a stopped `valuation:recompute` leads with its stop.** The partial report's first line is "STOPPED at item X:
+  checked K of N ledger(s)". K counts the ledgers whose item's transaction committed (`RecomputeReport.checked`). The
+  "N ledger(s) checked" header belongs to a finished run only.
+- **O3: error reports carry a `kind` tag.** `ErrorReportContext.kind`, a short code and never free text, becomes the
+  `kind` tag in `sentryReporter`. A billing notice failure passes the kind it was sending: the notice row's kind,
+  `TERMS_CHANGE`, `PAYMENT_RECEIVED` or `CANCELLATION`. It passes `delivery` when the failure came before the rows were
+  read. Sentry then groups notice failures by kind. The billing seam types it `NoticeFailureKind`; the reporter keeps
+  `string`, so `common/` does not import from `billing/`.
+- **T-seed:** `seed-demo.ts` exports `run(env, load = loadDeps)`. The guard runs before the e2e helpers load.
+- **O1, T-sync, T-ar, T-loc:** a comment fix (the shutdown budget: the HTTP drain, then max(PDF close, sign-in drain +
+  Prisma close), then the Sentry flush), plus tests of existing behaviour.
+
+**Consequences.**
+- An `importJobs` count in an older `USER_ANONYMISED` row may be lower than a new dry run's for the same person.
+- A caller that matched the email-change error by its original class must now read `errorClasses`. No caller did.
+
+---
+
+## D-173 — The dashboard setup checklist: its facts, and who gets a link (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (M18 Task 9; audit-21 items 3 and 6; owner answers O2, Q2 and Q3; ruling M18-b). Builds on D-170.
+
+**Context.** A new company lands on an empty dashboard with no path through setup. The plan asked for a checklist
+card fed by `GET /dashboard`, with each step done from data the app already writes, and Q2 settled who sees what:
+both company-wide roles see every step, with a link only where the role may act.
+
+**Decision.**
+- **`GET /dashboard` answers `setup`** (`DashboardService.setup`, `DashboardSetup` in shared):
+  - `companySaved`: `companies.version > 0`, or a `COMPANY_UPDATED` audit row. The plan named only the audit row, but
+    `CompanyService.update` writes it only when a field changed, so a founder who saved the defaults could never finish
+    the step. Every save bumps `version` (D-128); the audit row covers a save made before D-128.
+  - `projects` and `items`: every row, counted only to 1 (`take: 1`). `users`: active users, the founder included,
+    counted only to 2; the step is done at more than one.
+  - `firstReceipt`: a RECEIPT with `voided = false`; a voided receipt was a mistake, not a first receipt. Imported
+    receipts count.
+  - `storekeeperMovements`: `activationMovementWhere(companyCreatedAt, { windowed: false })`, the one activation
+    definition (M18-b), so the company's storekeepers together (Q3) and with no 72-hour window: it is progress, not the
+    metric. The count stops at `ACTIVATION.movements` (Prisma `count` with `take`): it runs on every dashboard visit,
+    and the step shows nothing above the threshold.
+- **The card** (`apps/web/src/components/SetupChecklist.tsx`, above the figures on `Dashboard.tsx`). Six steps, in
+  the order D-015 forces (a project before the team). Q2 overrides the plan's T9 table on the project and team rows:
+  the plan gave the stores manager links there, but `POST /projects` and `POST /users` are MANAGEMENT's alone
+  (`Projects.tsx`, `Users.tsx`), so the stores manager is told who does the step (T9 review I1):
+
+  | Step | MANAGEMENT | STORES_MANAGER |
+  |---|---|---|
+  | Company settings | link `/settings/company` | text: management saves them |
+  | First project | link `/settings/projects` | text: management creates projects |
+  | Team (users > 1) | link `/settings/users`; text until a project exists (D-015) | text: management adds the team |
+  | Items | text, plus a link to the read-only `/items` | links `/items/new` and `/imports/guide` |
+  | First receipt | text | link `/movements/new` (it opens on RECEIPT; no `?type=` is needed) |
+  | Storekeepers record `ACTIVATION.movements` | text with the count | text with the count |
+
+  Each step says "Done:" or "To do:" in text (screen readers), not only by its icon. The card hides once every step is
+  done. "Hide this list" stores `raseed.setupChecklistDismissed.<userId>` = `1` in localStorage, kept at sign-out like
+  the two-step reminder's key (no server state), and moves focus to the page's h1. The threshold is never restated:
+  the API, the card and the copy interpolate `ACTIVATION.movements`; Arabic uses the six plural forms.
+- Link copy avoids most of the navigation's link names ("Users", "Record movement" and their Arabic), which some
+  browser tests find without `exact`. Not all: the Arabic `items.view` ("فتح قائمة الأصناف") contains `nav.items`
+  ("الأصناف"). That is safe because every locator for `nav.items` is `exact` or scoped to the navigation.
+
+**Consequences.**
+- More reads per dashboard visit: three counts, a capped count and up to two `findFirst`s, each within the one company (RLS).
+- A company whose storekeepers recorded ten movements after its first three days finishes the checklist but is not
+  ACTIVATED in the metrics (D-170's window). That is intended: the checklist shows progress, the metric measures
+  activation.
+- A step done once can come undone (the only receipt voided, the second user deactivated); the card then comes back
+  unless the user dismissed it.
+- The storekeeper count uses each author's current role (M18-b), so promoting a storekeeper lowers it and can bring
+  the card back. The checklist has no latch; only the metric's `activatedAt` does.
+- A company with no storekeepers can never finish the storekeeper step; its users can only dismiss the card.
+
+## D-172 — The platform metrics: `GET /platform/metrics` and the console Metrics page, at list price (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (M18 Task 8; owner answer O1; rulings M18-a, M18-b and M18-c). Builds on D-170.
+
+**Context.** The T7 rollups (`company_activity_weeks`, `company_milestones`) hold counts, codes and snapshots per company.
+The console needed weekly totals:
+- signups and activation;
+- trial to paid;
+- activity and the offline-queue share;
+- MRR and its movement;
+- cancel reasons.
+
+All of it is read as `raseed_platform`, without recomputing anything from movements or audit rows. The plan named
+`PlanPricesService` for MRR. Its company price (`companyPricesAt`) needs a tenant context and the company's
+`billing_notices`, which the platform role cannot read.
+
+**Decision.**
+- **Four new cross-tenant reads** in `PlatformDirectoryService`, calls 31 to 34 of 34:
+  - `listMetricsCompanies`: id, `createdAt` and `timezone`, never the name;
+  - `listMetricsMilestones`;
+  - `listPaidSubscriptionCompanies`: ids of companies with a PAID SUBSCRIPTION invoice, never an amount;
+  - `listActivityWeeks`.
+  The route also uses `listPlanPrices` (call 21).
+- **One pure function** does the arithmetic: `computeMetrics` (`apps/api/src/platform/platform-metrics.ts`). `PlatformService.metrics` only reads and hands over.
+- **The route** is `GET /platform/metrics?weeks=1..26` (default 12, `platformMetricsQuerySchema`). It answers `platformMetricsSchema`: counts, codes and ratios only, no company id or name. They are aggregates; with one reporting company they equal its figures. It writes no platform audit row.
+- **Weeks** are each company's own-zone Monday, as the rollup keys them. The report anchors "this week" in `Africa/Nairobi` (`METRICS_ANCHOR_ZONE`).
+- **Rollup numbers are null, not 0,** for a week no company has a row for.
+- **MRR is at list price.**
+  - Only ACTIVE and GRACE rows count.
+  - Each is priced at the plan's newest `plan_prices` row at the week's end, plus `extraSeats`, by `subscriptionAmount`; an annual plan is divided by 12.
+  - Extra projects are not included: the rollup has no column for them.
+  - New, expansion, contraction and churn are worked out company by company against the week before. A company with no earlier row counts as new only if it signed up since the start of the week before (`computeMetrics`, `previousWeekFrom`).
+- **Trial to paid** means a PAID SUBSCRIPTION invoice, not a `payments` row: an unapplied payment is a row too.
+- **JOBS_SKIP_COMPANY_IDS** is dropped inside `computeMetrics`, from the companies and the rollup rows (milestones and paid ids are read only for the companies kept), so a synthetic row written before the id was listed still does not count.
+- **The console page** (`apps/web/src/platform/Metrics.tsx`) has:
+  - a KPI row for the last full week;
+  - a 12-week table, newest first, always drawn (a week not counted shows a dash, with "Not counted" for screen readers);
+  - the cancel reasons summed as company-weeks.
+  It uses no chart library and writes Western digits.
+- **Definitions, exclusions and the audit-action mapping** are in `docs/analytics-events.md`.
+
+**Consequences.**
+- **A list-price rise shows as expansion** for every company on the plan in the week it takes effect, before each company's notice has run. That is the cost of not reading `billing_notices` across tenants. Fixing it needs either a priced column in the rollup (a migration) or the job's own per-company price.
+- **The first week with rollup rows shows no new MRR** for companies older than it: their week before is unknown.
+- **The cohort numbers rise as a cohort ages.** Read `activationPending`, and trial to paid, with that in mind.
+- **A deleted company leaves every past week**, because its rollup rows cascade with it. The monthly review (`docs/SLO.md`) records the totals.
+- **Tests:**
+  - `src/platform/platform-metrics.test.ts` (the arithmetic, each skip input, the schema);
+  - `test/platform-metrics.e2e-spec.ts` (the reads, the realm, the skip, 422, no audit row);
+  - `Metrics.test.tsx`;
+  - the a11y scans `platform-metrics-{ar,en}`;
+  - the role-matrix row.
+
+## D-171 — Opt-in deadlock retry on the interceptor-held lock routes: `@RetryOnDeadlock()` (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (controller ruling M18-d; audit-carry R1 and C11). Built in M18 Task 6. **Amends D-157** (its
+"Not retried, by ruling" list).
+
+**Context.** D-157 left every route whose company lock is taken inside the transaction `TenantTransactionInterceptor`
+holds answering 500 on a deadlock: a retry there re-runs the handler, which is unsafe only for a handler with an effect
+outside its transaction. In Nest 10.4, `CallHandler.handle()` is a `defer` that runs the pipes and the handler again on
+each subscription, bound to the async context it is called in, so a `next.handle()` inside the retried transaction
+function re-runs them inside the new attempt's `tenantStorage` context.
+
+**Decision.**
+- `@RetryOnDeadlock()` (`RETRY_ON_DEADLOCK_KEY`, `apps/api/src/tenancy/transaction-timeout.decorator.ts`), opt-in per
+  route on the handler, never on a class and never global. `TenantTransactionInterceptor` then passes
+  `{ retryOnDeadlock: 1 }` (with the route's timeout, if any) to `runInTenant`: each attempt is a fresh transaction that
+  runs `verifyCommitting` and the whole handler; `continuedUse.record` still runs once, in the `finally`. The retry sits
+  inside `AfterCommitInterceptor`, so only the committed attempt's value reaches it: an `AfterCommitEffect` (D-168) or a
+  `DeferredFile` runs once, and never for a rolled-back attempt. Meaningless on a `@ManualTenantTransaction()` route.
+- **Opted in**, each handler read in full (including the five the audit had checked by grep only: project create, edit and
+  archive, company update, custom-field create); none sends mail, calls a provider or HTTP, writes on another connection
+  or keeps process state before it returns:
+  - billing (`BillingService.locked()`): `POST /billing/checkout`, `/upgrade`, `/extra-seats`, `/extra-projects`,
+    `PUT /billing/extra-projects`, `POST /billing/plan`, `/cancel` (its email is the committed attempt's
+    `AfterCommitEffect`), `/cancel/undo` (re-reads `payment_refunds` per attempt), `/export-request`;
+  - `POST /projects` (`assertCanAddProject`), `PATCH /projects/:id` (`assertExtraSeatsFit` when `extraSeats` is sent),
+    `POST /projects/:id/archive` (the company lock, then the project row);
+  - `POST /users` (`assertCanAddSeat`; the temporary password is made per attempt and only the committed one is stored
+    and answered), `POST /users/:id/deactivate` and `/reactivate` (`UsersService.apply`);
+  - `PATCH /company` (its lock when the currency is sent), `POST /custom-fields`.
+- **Guard:** `RETRY_REVIEWED` in `apps/api/test/deadlock-retry.e2e-spec.ts` lists those 17; a meta-test compares it with
+  every route carrying the flag (`route-inventory.ts` `flag`), so a route that opts in without review fails CI.
+- **Proof:** a unit test (`tenant-transaction.interceptor.test.ts`, no database) runs both real interceptors over the real
+  `runInTenant` loop: a deadlock on attempt 1 re-runs the check, the pipe and the handler in a new context, and the
+  effect runs once; unflagged, a 500 and no effect. The e2e forces a real Postgres deadlock: first through a probe route
+  (two runs, two transaction ids, one committed row; unflagged, a 500 and none), then once per lock path, each asserting
+  the single retry warning and every effect once (one row, one audit, one email for cancel).
+
+**Consequences.** A deadlock on these routes now costs one re-run instead of a 500; a second deadlock still answers 500.
+The re-run is immediate, with no backoff (D-157's clamp): Postgres has already broken the deadlock by aborting this
+transaction, so the other one holds or has released its locks and a fresh attempt is not racing the same cycle.
+Backoff would only lengthen the request.
+A new interceptor-held lock route answers 500 on a deadlock until it is reviewed and listed. The handover §4 bullet says
+so.
+`isDeadlock` (`apps/api/src/prisma/deadlock.ts`) also matches P2034's serialization failure (40001) and a message
+regex, not only 40P01. That is harmless while every transaction runs at READ COMMITTED (D-132); if one ever raises its
+isolation level, revisit which errors these 17 routes retry.
+
+## D-170 — Product metrics from our own database: two count-only rollup tables, one activation definition (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O1, O2 and Q3; controller rulings M18-a, M18-b and M18-c; audit-22 T1). Built in M18
+Task 7. The platform read and the console page are Task 8.
+
+**Context.** Checklist 22 asks for product metrics. The owner chose no third-party tool (O1): every number comes from
+rows the company already has, so no subprocessor, client event, consent banner or CSP change. The platform role
+(`raseed_platform`, D-055) cannot read movements, users or audit rows, and must not: audit `after` JSON holds prices,
+quantities and names. The stored subscription status is written lazily, and tenant deletion and renewals overwrite
+history, so a weekly snapshot is needed.
+
+**Decision.**
+- **Two tenant tables** (`20261218100000_m18_metrics_rollup`, the milestone's only migration, expand-only):
+  `company_activity_weeks` (PK `companyId, weekStart`; `weekStart` is the Monday in the company's zone, D-024) and
+  `company_milestones` (PK `companyId`). Counts, enums, dates, a plan id and a refunded-KES sum; never free text. A
+  catalog test pins the columns. Each has the
+  tenant-table recipe (RLS forced, `tenant_isolation`, REVOKE then GRANT SELECT, INSERT, UPDATE to `raseed_app`, nothing
+  to `raseed_auth`) plus a `platform_directory` FOR SELECT policy and a table-wide `GRANT SELECT` to `raseed_platform`,
+  which now holds privileges on thirteen tables. Rows cascade with the company.
+- **The job** `metrics-rollup` (`apps/api/src/jobs/metrics-rollup.ts`, a `JobRunner`) runs per company under RLS and
+  upserts the current and the previous week, so it is idempotent and a missed day is caught up; older weeks are never
+  backfilled, and a week that ended before the company's signup gets no row. The cron calls it once a day, on the 00 UTC run, last (`docker/ops/backup.sh` `run_jobs`). A failed call
+  fails the reconcile heartbeat like any job's; its findings are not counted.
+- **What a week counts.** Counted movements are those not VOID, not imported, not a correction's replacement and not
+  written for an edit request (`COUNTED_MOVEMENT_WHERE`; a voided original and both transfer legs count), by server
+  `createdAt`. From them: `movements`, `activeProjects`, `activeUsers` (users who recorded one) and
+  `activeStorekeepers` (of those, current role STOREKEEPER). `movementsViaQueue` is the ones whose MOVEMENT_CREATED
+  audit row, or for a TRANSFER_IN its transfer's TRANSFER_RECEIVED row, has a `requestId` of the form
+  `<request>:<command>` (`sync.service.ts`): through the offline queue, which neither `clientCommandId` nor
+  `sync_commands` can tell, since online PWA posts carry a command id too. `transfersDispatched`, `transfersReceived`,
+  `importsCommitted`, `reportsExported` (REPORT_EXPORTED and ITEM_CARD_EXPORTED) and `cancellations` count the week's
+  audit rows; a cancel undone the same week still counts. `refundedKes` sums `payment_refunds`. `cancelReason` is the
+  latest SUBSCRIPTION_CANCELLED row's reason **code** (M18-a: the note is never read), null when that row has none or
+  holds anything outside CANCEL_REASONS (a CHECK on the column).
+- **The snapshot** (`status`, `planId`, `interval`, `extraSeats` on ACTIVE projects, the sum billing charges) is taken at
+  the job's clock, with the status resolved through `resolveSubscription` (never `SubscriptionService.current()`, which
+  writes through and audits). It is refreshed only while the week is in progress; an ended week keeps the snapshot of
+  its last run (taken within a day of its end), and only its counts are refreshed. A previous week first written by a
+  run takes that run's snapshot.
+- **Activation (O2, Q3, M18-b) has one definition**, `activationMovementWhere(companyCreatedAt, { windowed })` in
+  `apps/api/src/metrics/activation.ts`, with the thresholds in `ACTIVATION` (`packages/shared/src/activation.ts`):
+  counted movements whose creator's **current** role is STOREKEEPER (the storekeepers together) and, windowed, whose
+  server `createdAt` is in `[companies.createdAt, +72 h)`. `company_milestones.activatedAt` is the 10th such movement's
+  `createdAt`, and it latches: written once, never recomputed, so a later role change cannot un-activate a company.
+  The other milestones (first project, first USER_CREATED audit row, first counted movement) are recomputed each run.
+
+**Consequences.**
+- The platform sees per-company counts and codes, never a name, quantity, price or note. A metric that needs anything
+  else needs a new column here, reviewed like a grant.
+- An offline entry synced after the 72 hours misses the activation window (server time); a storekeeper promoted before
+  the job runs no longer counts. Each is a one-line change in `activationMovementWhere`.
+- Metric history dies with a deleted tenant (audit-22 owner question 5); the monthly review keeps the platform totals.
+- **The job runs last, on purpose** (review M4): ledger-reconcile matters more. A long ledger-reconcile can use up the
+  cron's deadline before it. A missed day is recomputed by the next run, but each run covers only the current and the
+  previous week, so more than about 7 missed days in a row loses a week's counts for good. A reconcile `/fail` that
+  repeats for days is the signal (`docs/runbooks/monitoring.md`).
+- **Promotion gap** (accepted under M18-b; for Task 8's docs): a storekeeper promoted after their 10th in-window movement
+  but before the next run is never activated, because the role is read when the job runs, not when the movement was
+  made. Promotions in a company's first 72 hours are rare; the latch protects every later change.
+- **Later, if the weekly counts get slow:** a `movements ("companyId", "createdAt")` index. Today the week query reads
+  a company's movements through `("companyId", ...)` indexes that do not lead with `createdAt` (review M5).
+- Weeks before a company's first run are not backfilled beyond the previous week (to be said in
+  `docs/analytics-events.md`, Task 8).
+- **A new cancel reason code needs a migration**: `company_activity_weeks_cancel_reason_check` lists the codes and the
+  column is `VARCHAR(20)`. The catalog test in `metrics-rollup.e2e-spec.ts` fails until the migration is written.
+
+---
+
+## D-169 — No controller imports PrismaService; a lint rule keeps it so (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (controller scope ruling T5; audit-19 row 11, task B). Built in M18 Task 5.
+
+**Context.** Four controllers still queried the database themselves: `MeController` (the `GET /me` read, the
+`PATCH /me/locale` update, and the client handed to `AuthService.trialVerification`), `ItemCardController` (the company's
+zone and currency, and `callerLocale`), `PublicController` (`plans` read through the unscoped client) and
+`BillingController` (`callerLocale` for the invoice PDF). Nothing stopped a fifth. T6 then adds a deadlock retry that
+re-runs handlers, which is easier to review when a handler is a thin call into a service.
+
+**Decision.**
+- The queries move, unchanged in order, select and audit row: `MeService` (new, `me/me.service.ts`: `me`,
+  `setLocale`), `ItemCardService.printable` (reads the locale, zone and currency itself and returns the last two),
+  `PlanPricesService.publicPlans(now)`, and `BillingService.printableInvoice` (reads the locale itself; an explicit
+  `locale` is still accepted for `scripts/render-report-samples.ts`, which prints both languages for one user). No
+  route, decorator or transaction boundary changes.
+- `apps/api/eslint.config.mjs` refuses `**/prisma/prisma.service` in `src/**/*.controller.ts` with
+  `no-restricted-imports` (type-only imports included). Exempt: `src/health/**` (the readiness probe's own query) and
+  `src/jobs/**` (the job trigger). `no-restricted-imports`, not `no-restricted-syntax`, so the per-file cross-tenant
+  selectors are never replaced. `test/lint-guards.test.ts` pins both sides, and each side was shown to fail with its
+  half of the rule removed.
+
+**Consequences.** The rule matches the import specifier, with or without an explicit extension
+(`**/prisma/prisma.service` and `**/prisma/prisma.service.*`; the second was added in the T5 review, because NodeNext also
+compiles `'../prisma/prisma.service.js'`). It does not see:
+- a client reached without the import (`currentTenant().db`, or a client a service returns);
+- a dynamic `import()` of the service;
+- an inline type, `import('../prisma/prisma.service').PrismaService`;
+- `new PrismaClient()` from `@prisma/client`.
+
+Review must catch these. A new controller that needs the database adds a service method.
+
+---
+
+## D-168 — Why a company cancels: a reason code and a kept note in the audit row; the cancellation email after the commit (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O7 and Q1 = A, 2026-12-17; controller rulings M18-a and M18-g, amended in the T4
+review). Built in M18 Task 4 (audit-21 items 21 and 26). The cancel card also offers "Prefer not to say", which sends no
+reason (not a code).
+
+**Context.** A cancel recorded nothing about why (audit-21 item 26), and the managers got no email saying what a cancel
+means (item 21). The owner asked for a reason list plus an optional short note, with no migration (O7). `audit_logs` is
+FORCE RLS with SELECT and INSERT policies only, so no role can change a row: a note stored there can never be cleared,
+an erasure request included. The owner chose to keep it there anyway (Q1 = A), as D-136 and D-155 keep the audit trail's
+other copies. A `CANCELLATION` kind in `billing_notices` would need a migration (`billing_notices_kind_check`), and T6 will
+re-run `POST /billing/cancel` after a deadlock, so the email cannot be sent from inside the handler's transaction.
+
+**Decision.**
+- **Body.** `cancelSchema` (strict, `confirm: true` still required) gains an optional `reason`, one of
+  `CANCEL_REASONS` (`TOO_EXPENSIVE`, `MISSING_FEATURE`, `TOO_HARD`, `PROJECT_FINISHED`, `SWITCHED_TOOL`, `OTHER`;
+  append-only), and an optional `note`, trimmed, 1 to `CANCEL_NOTE_MAX` (300) characters. Anything else is 422.
+- **Storage.** `BillingService.cancel` adds `reason` and `note` to the SUBSCRIPTION_CANCELLED row's `after`, each only
+  when given, so an older client's row is as before. No new audit action and no migration. The note is **kept for good**;
+  the cancel card asks for no personal details. `privacy:anonymise-user` counts the user's notes
+  (`AnonymisePlan.cancelNotes`, by `actorId`) and never changes them; `docs/privacy/data-inventory.md` and
+  `docs/runbooks/privacy-requests.md` say so. `privacy:user-export` gives the user the reason and note of each cancel
+  they made (`cancellation: { reason, note }`, picked from `after` by name, never the rest of it; T4 review, controller
+  ruling): the one exception to its "ids and dates only" for rows the user made, because this free text is the one copy
+  that can never be erased. Reports count reason codes only (`docs/runbooks/business-metrics.md`; the T7
+  rollup carries codes, never the note).
+- **Email (M18-g, amended in the T4 review).** `AfterCommitEffect` (`reports/pdf/after-commit.ts`): a handler answers `new AfterCommitEffect(value,
+  effect)`, and `AfterCommitInterceptor`, outside the tenant transaction, runs `effect` once after the commit, logs a
+  failure by its error class and answers `value`. Only the committed attempt's answer reaches it, so a re-run after a
+  deadlock sends once, and a refused or rolled-back cancel sends nothing. In the transaction,
+  `BillingNoticesService.prepareCancellation` reads the recipients (`managerRecipients`: active MANAGEMENT users with an
+  email, each in their own `users.locale`; now also the query `prepare` uses) and the company's zone; the effect only
+  calls the provider. M18-g said "not retried"; the checklist-16 entry "billing emails retry once on 429/5xx" wins
+  (controller ruling, T4 review), so each manager's email goes through `sendWithRetry` (one retry after at most 2 s,
+  the same idempotency key, per cancel and manager), at most `CANCELLATION_SEND_CONCURRENCY` (2) at a time. A send that
+  still fails is logged and reported (Sentry, class only). The response waits for the sends: up to about 22 s (two
+  10-second Resend timeouts and the pause) per pair of managers, inside the web's 60 s for up to four managers in a full
+  provider outage.
+- **Copy** (`cancellationEmail`, en and ar): a scheduled cancel names the company-zone end date and says to choose "Undo
+  cancellation" in Billing before it; an immediate one says the account is read-only today and how to subscribe again.
+  Both say the data is kept, and point to Help & support in the app (no address in the email; M18-e is web-only).
+
+**Consequences.**
+- A Resend outage loses that cancel's email; the in-app banner still shows the end date. A company with five or more
+  managers can see the cancel's answer outrun the web's 60 s timeout during such an outage; the cancel has still
+  committed, and a reload shows it.
+- If counsel later requires audit copies to be cleared (D-136's open question 6), the cancellation note joins it.
+- `AfterCommitEffect` is the seam for any later "send after the commit" route answer.
+
+---
+
+## D-167 — In-app Help & support: build-time support channels and a client-only problem report (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answers O3 and Q4, 2026-12-17; controller ruling M18-e). Built in M18 Task 10 (audit-21
+items 13, 15, 16, 25 and 30).
+
+**Context.** The app said "Contact support" and gave no channel (audit-21 item 13). Support had no way to match a user's
+trouble to the server log: the API's request id reached the user only inside one error message (D-127). The owner wants
+a support dialog with "Report a problem" that copies the app version and recent request ids, with the WhatsApp number
+and support email set later and email only until then (O3); until the email is set, the dialog shows the existing
+`info@raseedstock.com`, and WhatsApp stays hidden (Q4).
+
+**Decision.**
+- **Config is build-time web env (M18-e).** `VITE_SUPPORT_EMAIL` and `VITE_SUPPORT_WHATSAPP` (E.164 digits), Docker
+  `ARG`s on the `web` service as `VITE_SENTRY_DSN` is (`docs/DEPLOY-RAILWAY.md` §4). Not an API endpoint: the dialog
+  must work signed out and offline, and an endpoint would add a route, a throttle bucket and SW caching.
+  `apps/web/src/support/supportConfig.ts:readSupportConfig` treats a malformed value as unset (an email with `?`, `&`,
+  `%`, a comma or a space; a number that is not 7 to 15 digits), so a typo shows the fallback, never a broken link.
+  `CONTACT_EMAIL` moved there from `LandingFooter.tsx`, which imports it.
+- **The dialog** (`apps/web/src/components/SupportDialog.tsx`) is reached from "Help & support" at the foot of the
+  sidebar and the drawer (every role, beside Terms, outside the role-filtered nav) and below every `AuthScreen` card. It
+  has three modes: the channels; "Report a problem"; "Suggest an improvement" (a `mailto:` with a subject, audit-21 item
+  25). WhatsApp is a bare `https://wa.me/<digits>` link, never with prefilled text (D-147).
+- **The report is client-only.** `apps/web/src/support/diagnostic.ts:buildDiagnostic` builds a plain-text block from
+  named fields: release (`VITE_RELEASE`), time, user id, company id, role, language, online state, queued-entry count,
+  last sync failure code (only if it has a code's shape, `^[A-Z0-9_]{1,64}$`, else `other`) and the last 5 request
+  ids. The user copies it, or "Send by email" opens their mail app with
+  it in the body. Nothing is sent by the app. Labels stay in English in both languages, so support can search them.
+- **Request ids.** `apps/web/src/api/client.ts:recentRequestIds` keeps the ids of the last 5 API answers, newest first,
+  from the `x-request-id` header of every answer and an error body's `requestId`. Only UUID-shaped values are kept (the
+  API's own format, `request-id.middleware.ts:assignRequestId`). A deliberate sign-out clears the list
+  (`clearRecentRequestIds`, in `AuthProvider` `logout`'s `finally`; T10 review M1), so the next user's report starts
+  empty. A session the server ended (a 401) does not go through `logout`, and its ids stay, so that 401 can be quoted.
+  Final review Minor 4: a tenant session accepted for a different tenant user than the last one in this page load (a
+  token refresh adopting a sign-in from another tab, the `USER_CHANGED` case, or a later sign-in; `AuthProvider`
+  `acceptAs`) and the platform console's Sign out (`platformClient.ts:signOutPlatform`) clear them too; a platform 401
+  keeps them, and a tenant sign-in after one does not clear them (`acceptAs` knows tenant users only).
+- **Focus.** A mode switch moves focus to the new mode's title (WCAG 2.4.3); opened from the drawer, focus returns to
+  the menu button on close. The block is captioned by a visible `<figcaption>`, not an `aria-label` on the `<pre>`.
+- **Support hours are not shown.** audit-21 item 17 is still the owner's to decide.
+
+**Consequences.**
+- No server change, route, error code, dependency or CSP change (`mailto:` and `wa.me` are navigations). The dialog
+  ships in the initial bundle (179.01 KB of 200 KB gzip after this change).
+- Changing a support value needs a web rebuild, and a phone sees it only after the PWA update prompt.
+- `docs/THREAT-MODEL.md` §12 records what the block holds. A report made on a shared device after another user's
+  session was ended by the server (a 401, same page load, no deliberate sign-out), before anyone else signs in, can
+  quote that user's last request ids; they are ids only, read by Raseed's own support.
+- The owner sets `VITE_SUPPORT_EMAIL` (for example `support@raseedstock.com`, created as `info@` was) and a WhatsApp
+  Business number on Railway when ready.
+
+---
+
+## D-166 — Billing state hygiene: a dateless price notice during a scheduled cancel, a renewal clears the cancel date, one export rule, and no undo after a refund ended access (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answer O4 and the owner's rulings on the T3 review, 2026-12-17; controller rulings M18-h and
+M18-i, M18-h's B1 part reversed by the owner). Built in M18 Task 3 (audit-carry
+B1, B2, B3, T-tx, C3, C4). **Replaces D-162 N6** ("an undo after a `month-end` refund gives the standard 5 grace days");
+D-162 is not edited.
+
+**Context.** The M17 carry list held five billing loose ends. A company with a scheduled cancel still got PRICE_CHANGE
+emails telling it what its "expected renewal" would cost (B1, D-148's deferred minor). A renewal cleared `cancelsAt` but
+kept `cancelledAt`, so `billing:refund --end-access now|month-end` later stored the pre-renewal cancel date (B2). The web
+restated the API's export rule in two places (B3). `billing:refund`'s "not included" add-on list showed add-ons already
+refunded or never applied (C3, D-162 N5). And a customer refunded to the end of the month could undo the cancel and get 5
+grace days the refund had paid back (C4, D-162 N6).
+
+**Decision.**
+- **B1 (owner ruling on the T3 review, reversing M18-h's hold).** The notice is still sent to a company with a
+  scheduled cancel. M18-h first held it until an undo or a renewal; the review found that a renewal paid during the hold
+  was then priced at the old rate for its whole period, because a rise applies only 30 days after its notice is sent
+  (up to a year for an annual plan). So `BillingSweepJob.runCompany` is unchanged, and `BillingNoticesService.prepare`
+  builds the email without the "expected renewal" date when `cancelsAt` is set (`PriceChangeFacts.reachesYouOn: null`).
+  In its place, en and ar say the subscription is set to end and that a renewal pays the new price
+  (`email/templates.ts:priceChangeEmail`).
+- **B2 and T-tx.** A shared `renewedTimes(row, period)` (`packages/shared/src/subscription.ts`) is the renewal's columns:
+  ACTIVE, the period, no grace, `cancelsAt` and `cancelledAt` null. The SUBSCRIPTION effect writes it (audited
+  `cancelledAt` before/after when it was set) and the transition table calls it. `billing-refund.ts` keeps
+  `cancelledAt` only while a scheduled cancel is live (`cancelsAt > now`), else writes now. **No data migration** (M18-h):
+  a stale `cancelledAt` already on a non-cancelled row stays; `docs/runbooks/release-qa.md` gains a read-only count
+  of such rows before the release (M18 Task 12).
+- **B3.** `exportAllowed` moves to shared; the API (`requestExport`, `exportCompany`, `resetExport`), the web export
+  card (`Billing.tsx`) and the platform detail (`CompanyDetail.tsx`) call it. `apps/api/src/billing/export-eligibility.ts`
+  is deleted.
+- **C3.** The add-on list leaves out a payment whose refunds reach its amount and one with a `PAYMENT_UNAPPLIED` row.
+- **O4 (M18-i).** `BillingService.undoCancel` refuses `BILLING_ACTION_UNAVAILABLE { reason: 'REFUND_ENDED_ACCESS' }`
+  (409, no new code) when a `payment_refunds` row has `endAccess IN ('NOW','MONTH_END')` and `at >= cancelledAt`.
+  It fails closed: with no `cancelledAt` on record, any such refund binds (owner ruling, review M1).
+  `payment_refunds` has no cut-date column, so the time order binds the refusal to the cancel the refund kept or
+  recorded; a cancel made after a renewal (which clears `cancelledAt`) is a new one and can be undone. The refund CLI now
+  writes `at` from the same `now` as `cancelledAt` (before, the database default `now()`, which a test clock or a slow
+  run puts on the other side of `cancelledAt`). The web keeps the Undo button and shows the reason's en and ar copy.
+- **No operator-attested cancel date on `billing:refund`** (M18-h): a cancel requested before `effectiveAt` but recorded
+  after it is refunded by hand (`NOT_AS_PROMISED` or a custom goodwill amount with `--note`).
+
+**Consequences.**
+- A customer whose cancel came with a `now` or `month-end` refund leaves at the cut unless they pay a new period; there
+  is no grace after it. Cost if wrong: one wasted click on Undo, with copy that says to subscribe again.
+- A company with a scheduled cancel hears of a price rise like any other, and a renewal it pays later is priced from
+  that notice's 30 days, never at a stale price for a whole period.
+- **Refund rows written before M18 took `at` from the database's `now()`**, not from the run's clock, so their order
+  against the `cancelledAt` that run wrote is approximate (milliseconds to seconds, and the operator machine's clock
+  skew). The refunds runbook asks for a machine with a synced clock (owner ruling, review M2 and M3).
+- A stale `cancelledAt` on production rows from before M18 survives (likely none: no paying tenants).
+- Tests: `packages/shared/src/subscription.test.ts`, `subscription-transitions.test.ts`; `apps/api/src/jobs/billing-sweep.test.ts`,
+  `billing/billing-notices.service.test.ts` and `email/templates.test.ts` (each with the unscheduled copy as a control);
+  e2e in `billing-sweep.e2e-spec.ts` ("M18 (audit-carry B1; owner ruling …)"), `billing.e2e-spec.ts` (Review Focus 2, M1) and `billing-refund-cli.e2e-spec.ts` (C1 and
+  O4, B2, C3); web `Billing.test.tsx` and `PlatformApp.test.tsx`.
+
+---
+
+## D-165 — CI always reports one `gate` check, and upgrades a release-built database with data on every migration change; D-141's deferral reversed (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answer O6, 2026-12-17; ruling M18-f). Built in M18 Task 2. **Reverses D-141's "the CI
+'upgrade with data' job is deferred"**; D-141 is not edited.
+
+**Context.** `ci.yml` skipped docs-only pull requests with `paths-ignore`, so no check reported on them, and branch
+protection could not require a check that sometimes never appears (checklist 20, audit-20 rows 11–12). CI applied the
+migrations only to an empty database, so a migration that fails on real rows, or a backfill that silently touches
+nothing, was first seen by production. The owner chose no staging environment (O6): a CI upgrade job and a local
+rehearsal runbook replace it. History was rewritten on 2026-12-17, so `master` and `release` may share no ancestry.
+
+**Decision.**
+- **No `paths-ignore`.** A `changes` job diffs the PR's merge commit against its base SHA (two trees, depth 1,
+  `--no-renames`) and sets `code` and `migrations` (`scripts/ci/changes.mjs`).
+  - `code` is anything but docs-only paths. Docs-only is `docs/**`, `out/**`, and `*.md` outside `apps/`, `packages/`
+    and `e2e/`. The `docs/` files a test reads (`TEST_READ_DOCS`) count as code, and a guard test in
+    `scripts/ci/ci-scripts.test.mjs` scans the test sources for doc reads and file snapshots, so a new one fails
+    until it is listed.
+  - `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`,
+    `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` and `ci.yml`.
+  `workflow_dispatch` sets both. `check`, `e2e`, `browser`, `build` and `images` run on `code`; `upgrade` on
+  `migrations`. A docs-only PR costs two short jobs.
+- **`gate`** (`if: always()`, needs every job) passes only if `changes` succeeded with both outputs exactly
+  `true`/`false`, and each job succeeded or was skipped with its flag false (`scripts/ci/gate.mjs`). A failed,
+  cancelled or wrongly skipped job fails it, and so does any job in `needs` the gate does not know. A test checks
+  that `ci.yml`'s jobs, `gate.needs` and the gate's lists are the same set. `master` should require two checks:
+  `gate` and `gitleaks` (`secrets.yml`). Turning branch protection on is an owner item tied to the GitHub plan, not
+  done here.
+- **`upgrade`** (`scripts/ci/upgrade-from-release.sh`) reads `release`'s `apps/api/prisma` tree only
+  (`git fetch --depth=1` and `git archive`; no merge-base) and never runs release's code. The steps are numbered as
+  the script prints them:
+  1. `release` is fetched and its `apps/api/prisma` tree extracted;
+  2. every release migration file is byte-identical at HEAD (git blob ids);
+  3. release's migrations go on with this checkout's Prisma CLI (`migrate deploy --schema <release copy>`);
+  4. `apps/api/test/fixtures/upgrade/release-fixture.sql` is loaded as `raseed_owner`, tenant set per company. It
+     covers two companies (one CANCELLED) and a row in every table a later migration alters, backfills or constrains;
+  5. HEAD's `migrate deploy` and seed run on the upgraded database, and `release-fixture-check.sql` asserts that the
+     rows came through each backfill (examples: plan prices copied from the release `plans` row, a future period
+     start, the country) (5a); HEAD's `migrate deploy` and seed run on an empty database too (5b).
+  6. The upgraded database must equal the fresh HEAD deploy on the same server, by `prisma migrate diff --from-url
+     --to-url --exit-code` (6a) and by `schema_snapshot` (policies, grants, triggers, functions) (6b).
+  7. **Drift:** `migrate diff --from-url <fresh> --to-schema-datamodel` is parsed. Its `plans` `DROP COLUMN` names
+     must equal `scripts/ci/drift-allow.txt` (D-144's eight), and any other statement fails. It is a set compare, so
+     whitespace and column order cannot fail it.
+- **The role and `.env` steps are scripts** (`scripts/ci/create-roles.sh`, `scripts/ci/write-env.sh`), shared by
+  `e2e`, `browser` and `upgrade`. Role creation is cluster-wide and runs once; the schema owner, USAGE grants and
+  default privileges are per database, so they are applied to each database named. `.gitleaks.toml` allowlists the MFA
+  test keys in `write-env.sh` as it did in `ci.yml`.
+
+**Consequences.**
+- A docs-only PR is green in about 2 minutes; a migration PR adds about 5 minutes for `upgrade`.
+- **The fixture is tied to `release`.** It is written against the release schema (M13 today). After each release it
+  is rewritten against the new one (`docs/runbooks/release-qa.md` §A item 1). Left stale, it can fail to load, or pass
+  while leaving the tables the release added empty.
+- The drift is read from a database the migrations built, not from `--from-migrations` with a shadow database, to
+  avoid a shadow reset and its lost per-schema default privileges. The input is the same: the migrations as applied.
+- When D-144's contract half lands, the same PR empties `drift-allow.txt`, or `upgrade` fails at step 7.
+
+## D-164 — ESLint 9.39 with flat config, one config per package; jsx-a11y added; ESLint 10 later (M18)
+
+**Date:** 2026-12-17
+**Status:** Decided (owner answer O5, 2026-12-17). Built in M18 Task 1.
+
+**Context.** ESLint 8 is end-of-life, and the repo ran 8.57.1 with legacy `.eslintrc.cjs` files (root, `apps/api`,
+`apps/web`, `packages/shared`, `e2e`) plus `eslint-browser-floor.cjs` (checklist 19 rows 20–21). ESLint 10 is out,
+but `eslint-plugin-react` 7.37.5 and `eslint-plugin-jsx-a11y` 6.10.2, the newest of each, declare peers only up to
+`^9`. The lint config carries architectural guards: the per-name cross-tenant client bans (D-003, D-055), the raw-SQL
+ban, the valuation float ban (D-118), the browser floor (D-102) and `react/jsx-no-literals` (checklist 06).
+
+**Decision.**
+- **ESLint 9.39.5**, with `@eslint/js` 9.39.5, `globals` 17.15.0 and `eslint-plugin-jsx-a11y` 6.10.2 (pinned; MIT;
+  none runs an install script). The existing `@typescript-eslint/*` 8.75.0 and react plugins stay, through their flat
+  configs.
+- **One `eslint.config.mjs` per package** (`apps/api`, `apps/web`, `packages/shared`) and one at the root for
+  `lint:root` (e2e/ and the Playwright configs). Flat config resolves a `files` glob against the directory of the
+  config in use, so the package-relative globs (`src/valuation/**`, `src/money.ts`) keep working only this way.
+  `eslint-shared.cjs` holds what they share: `baseConfig`, `CROSS_TENANT_FIELDS`, `crossTenantSelectors(allowed)`,
+  `NO_FLOAT_ARITHMETIC`, the browser floor (absorbing `eslint-browser-floor.cjs`) and the typed promise rules.
+  A cross-tenant exemption is still per name: the exempt file re-declares the rule with `crossTenantSelectors([name])`,
+  never `'off'`.
+- **Characterization first.** `apps/api/test/lint-guards.test.ts` pins every guard above from both sides (refused
+  where it should be, allowed where it is exempt). It was committed green on ESLint 8, each case shown RED with its
+  rule removed, and passes unchanged on 9.39. ESLint 9 loads its config with a native `import()`, which jest 29's vm
+  refuses, so both lint suites run ESLint in a child `node` process (`test/helpers/lint-text.ts`).
+- **What changed in effect.** ESLint 9's `eslint:recommended` drops `no-extra-semi`, `no-mixed-spaces-and-tabs` and
+  `no-inner-declarations` and adds `no-constant-binary-expression`, `no-empty-static-block` and
+  `no-unused-private-class-members`; every other resolved rule is unchanged for the 21 files compared (`--print-config`
+  before and after). `apps/web` now
+  also lints `vite.config.ts`, `security-headers.ts`, `sentry-dsn.ts` and `tailwind.config.ts` (Node globals, no
+  browser floor). jsx-a11y `recommended` runs on `apps/web/src/**/*.tsx`; its 11 findings, at 10 sites, were deliberate
+  patterns, each now an `eslint-disable-next-line` with its reason (autofocus on a step's single input, the combobox options
+  the search box drives, the drawer's backdrop click, the focusable table scroll region). Unused disable directives
+  are reported and fail `--max-warnings 0`; the seven stale ones were removed.
+
+**Consequences.**
+- ESLint 10 is a follow-up once `eslint-plugin-react` and `jsx-a11y` declare it (or with a reviewed
+  `peerDependencyRules` override). On flat config it is a small step.
+- No Prettier and no pre-commit hooks (O8): CI stays the gate.
+
 ---
 
 ## D-163 — The repository was public; the pilot originals leave git, and the tests use a synthetic fixture (M18)
@@ -45,7 +723,8 @@ incident note is `docs/incidents/2026-12-17-public-repository.md`.
 After the rewrite every SHA changes: open branches and local clones are re-cloned or rebased, and commit SHAs quoted
 in older docs no longer resolve. A real re-load or reconcile needs the originals from `out/pilot-original/`, which
 exist only on the workstation that holds them. The incident note's action items add a repository-visibility check to
-the quarterly access review and to release QA (not yet in those runbooks).
+the quarterly access review and to release QA (added in M18 Task 12: `access-review.md` step 6,
+`release-qa.md` §A "M18 checks").
 
 ## D-162 — Refunds are payment rows: one payment, capped, access a separate choice (M17c)
 
@@ -468,7 +1147,8 @@ that breaks old files bumps `IMPORT_TEMPLATE_VERSION`.
 
 **Date:** 2026-12-16
 **Status:** Decided (ruling M17-n; Task 12 controller ruling). Built in `257790c`. **Amends D-132** (its bullet "A
-deadlock (`40P01`) is retried once only on the payment webhook") **and D-052** (the webhook's own retry).
+deadlock (`40P01`) is retried once only on the payment webhook") **and D-052** (the webhook's own retry). **Amended by
+D-171 (M18):** the interceptor-held routes below now retry through `@RetryOnDeadlock()`.
 
 **Context.** Audit 11f: outside the webhook, a deadlock answered 500. A generic retry is safe only where the
 transaction's body has no effect outside it before it commits.
@@ -482,18 +1162,20 @@ transaction's body has no effect outside it before it commits.
 - **Opted in** (each checked: mail, provider calls and the platform trail happen after `runInTenant` returns): the
   payment webhook (its hand-made retry removed), `POST /billing/invoices/:id/pay`,
   `POST /platform/companies/:id/payments`, `POST /platform/companies/:id/setup-fee` and `PATCH /users/:id`.
-- **Not retried, by ruling:** every route whose company lock is taken inside the transaction the
-  `TenantTransactionInterceptor` holds, for example: project create and archive; the project extra-seats edit
-  (`PATCH /projects/:id` with `extraSeats`, `ProjectsService.update`, through `assertExtraSeatsFit`); user create and reactivation (the
-  seat checks in `EntitlementsService`); company update; custom-field create; terms acceptance; and every
-  `BillingService.locked()` caller (checkout, upgrade, plan change, extra seats, extra projects bought or set, cancel,
-  undo, the export request). A retry there re-runs the handler, which is unsafe
-  without idempotency work. They still answer 500 on a deadlock; carried to M18.
+- **Not retried, by ruling (until D-171):** every route whose company lock is taken inside the transaction the
+  `TenantTransactionInterceptor` holds: project create and archive; the project extra-seats edit
+  (`PATCH /projects/:id` with `extraSeats`, `ProjectsService.update`, through `assertExtraSeatsFit`); user create,
+  deactivation and reactivation (`UsersService.apply` and the seat checks in `EntitlementsService`); company update;
+  custom-field create; and every `BillingService.locked()` caller (checkout, upgrade, plan change, extra seats, extra
+  projects bought or set, cancel, undo, the export request). A retry there re-runs the handler. They answered 500 on a
+  deadlock; M18 (D-171) opts each in with `@RetryOnDeadlock()` after reading it for outside effects. (The "terms
+  acceptance" route this list once named was removed in M17c, D-161.)
 - **Proof:** `apps/api/test/deadlock-retry.e2e-spec.ts` forces a real deadlock per opted-in route and shows each
   answer, with each opt-in removed, turn into a 500.
 
 **Consequences.** A new caller passes the option only when its body has no outside effect before the commit (the
-JSDoc says so). Checklists 04 and 11 keep their retry lines open for the interceptor-held routes.
+JSDoc says so). Checklists 04 and 11 keep their retry lines open for the interceptor-held routes. (**Amended by
+D-171, M18:** those routes are retried now, and both lines are ticked Amended in the M18 close-out.)
 
 ## D-156 — Item-minimum versions come from a global sequence (M17)
 
@@ -594,7 +1276,8 @@ wrote.
   `POST /users/:id/reactivate` or `POST /users/:id/reset-password`. The guard fires when the field is in the request.
   Role, home project, language and deactivation stay allowed. `GET /users` marks such rows `deIdentified`, and the web
   hides Reactivate and the contact fields on them; Reset password is still shown and refused with the text (hiding it
-  is a deferred minor). A row a manager reused before M17 is refused the same way: the manager creates a new user.
+  is a deferred minor). **Amended (M18 Task 12, D-175):** done in the M17 fix wave (M1): `UserRow.tsx` hides Reset
+  password on a de-identified row too. A row a manager reused before M17 is refused the same way: the manager creates a new user.
   Test: `test/users.e2e-spec.ts` "a de-identified user".
 - **Email change (M17-k).** It moves the user's `sessionVersion` (their sessions end) and answers
   `reauthRequired: true` (carry E2). A fault building or sending the emails after the commit is logged by class and
@@ -704,6 +1387,11 @@ only") **and D-053** (the platform export and its reset, "refuse unless CANCELLE
 
 **Consequences.** A platform serve racing a renewal can leave an ACTIVE company with `exportUsed` set (a deferred
 minor, the pattern is older).
+
+**Amended (M18 Task 12, D-175):** that race is closed. Since the M17 final review (M4) `exportCompany` refuses
+without `exportRequestedAt` (`EXPORT_NOT_REQUESTED`) and sets `exportUsed` by compare-and-set on "not used and still
+requested", and a renewal clears the request, so a serve racing a renewal loses (`platform/platform.service.ts`).
+`export-eligibility.ts` no longer exists: `exportAllowed` is in `packages/shared/src/subscription.ts` (D-166).
 
 ## D-148 — Cancelling runs to the end of the paid period, with undo; the refund rule at checkout; the VAT line (M17)
 
@@ -1165,8 +1853,8 @@ except SQL.
 **Date:** 2026-12-15
 **Status:** Decided (owner ruling O3, 2026-12-15). Built in Task 18 (`87abc33`). **Amended by D-163 (M18,
 2026-12-17):** the repository had been public since 2026-11-19, not private; it was made private on 2026-12-17 and then public again for CI (see D-163), `docs/source/` is no
-longer tracked, the tests use a synthetic fixture, and history is to be rewritten after the M18 merge to remove
-`docs/source/`.
+longer tracked, the tests use a synthetic fixture, and history was rewritten on 2026-12-17 (after M18 Task 0 merged)
+to remove `docs/source/`.
 
 **Context.** The committed pilot workbook `docs/source/_MASTER_CONSOLIDATED_SYSTEM_FINANCI.xlsx` held real first
 names in the Supervisor column of `Consolidated_Transactions_Log`, and three e2e specs read it.

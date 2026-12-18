@@ -68,8 +68,8 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | 23 | No OpenAPI spec | 12 | Low priority while the only client is the PWA and schemas are shared. Useful if integrations come. **Still not built, by decision in M15** (ruling C8, D-127): no OpenAPI and no `/v1` until an outside integration is committed. M15 built the groundwork instead: a shared strict error schema checked on every e2e error answer (D-127) and shared strict response schemas for the main resources (D-129). |
 | 24 | No `security.txt` | 10 | Five-minute fix once the domain (Q7) exists. **Done in M11** (not yet merged; `a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` with the support line as contact, and a CI reminder before it expires on 2027-12-11. |
 | 25 | No Android install prompt or iOS install guide | 05 | Helps storekeepers get the app onto their home screens. **Addressed in M13** (not yet merged; `0d8ccd5`, `581659f`, D-104): an install banner after the first successful write (every tenant role, 30-day dismissal, never on platform screens) and a text guide for iOS Safari, in both languages. Unit-tested with synthetic events only: **real-device checks on Android Chrome and iOS Safari are owed (owner).** |
-| 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. |
-| 27 | No product analytics | 22 | Activation and conversion metrics matter once there is more than one tenant. |
+| 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. **ESLint done in M18** (branch `m18-checklists-19-22`, not yet merged; D-164): ESLint 9.39 with flat config, one `eslint.config.mjs` per package plus `eslint-shared.cjs`, every lint guard pinned by `apps/api/test/lint-guards.test.ts`. ESLint 10 waits for `eslint-plugin-react` and `jsx-a11y` to declare it. React, NestJS, Prisma and Vite are still open. |
+| 27 | No product analytics | 22 | Activation and conversion metrics matter once there is more than one tenant. **Built in M18** (not yet merged; D-170, D-172): no third-party tool (owner answer O1); a nightly count-only rollup and the platform console's Metrics page, defined in `docs/analytics-events.md`. Signups by source and the sync issue rate are not built. |
 | 28 | Native Arabic review of strings from M4a to M7 | 06 | Welcome, not blocking (D-029). |
 
 ### Added 2026-12-10: business partner's feedback on the Arabic manual
@@ -111,7 +111,7 @@ Branch `m13-checklists-04-07` (not yet merged), record in `docs/M13-CLOSEOUT.md`
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 04 Backend and database performance | 22 | 13 | k6 or Artillery (a dependency-free runner instead, deferred); production role timeouts and `log_min_duration_statement` (owner); item card windowing and background replay, `occurredAt`-forward replay (deferred, gap 22); deadlock retry, queue and dead-letter, application cache (deferred); capacity estimate; foreign keys outside `movements` not audited; EXPLAIN not captured for every report and list |
+| 04 Backend and database performance | 22 | 13 | k6 or Artillery (a dependency-free runner instead, deferred); production role timeouts and `log_min_duration_statement` (owner); item card windowing and background replay, `occurredAt`-forward replay (deferred, gap 22); deadlock retry (ticked Amended in M18, D-171, re-counted below), queue and dead-letter, application cache (deferred); capacity estimate; foreign keys outside `movements` not audited; EXPLAIN not captured for every report and list |
 | 05 Devices, browsers and PWA install | 15 | 13 | the device and browser matrix, 360 px and landscape, keyboard, sunlight, splash, installed airplane-mode launch, a shipped test update, Edge on a laptop (all owner); a static manifest keeps `lang` `en` and Latin names |
 | 06 Internationalization and RTL | 32 | 12 | native Arabic review and the glossary (partner); `:lang(ar)` size and line height (deferred); about 18 label:value splits hidden by the `:` allow-list and the Arabic trial and billing `projectsCount` plurals (known gaps); Arabic PDFs not read by a person; thousands separators, currency placement and horizontal animations not checked; 360/1440 screenshot matrix |
 | 07 Offline-first and sync | 35 | 2 | the iOS next-day test and the airplane-mode screen recording (owner) |
@@ -132,7 +132,7 @@ Branch `m15-checklists-11-14` (not yet merged), record in `docs/M15-CLOSEOUT.md`
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 11 Data integrity and financial correctness | 36 | 4 | Q6 return cost (owner, C6); the deadlock retry outside the webhook and report-to-item-card links (deferred; built in M17, D-157 and D-158, the retry line still open for the interceptor-held routes); the reconciliation run on production pilot data (owner) |
+| 11 Data integrity and financial correctness | 36 | 4 | Q6 return cost (owner, C6); the deadlock retry outside the webhook and report-to-item-card links (deferred; built in M17, D-157 and D-158; the retry line was left open for the interceptor-held routes until M18 opted them in, D-171, re-counted in M18 below); the reconciliation run on production pilot data (owner) |
 | 12 API design | 21 | 3 | OpenAPI and its coverage test (not built by decision, C8, D-127, gap 23); the API changelog (deferred; re-counted in M17, below) |
 | 13 Billing and subscriptions | 36 | 16 | the transition table and its test, "2 months free" derived from prices (deferred); the in-app webhook replay (no ruling; the Paystack dashboard replays); merchant account and sandbox run, signature scheme, currency and USD, Egypt and Turkey cards, eTIMS, VAT, refunds, retention (owner, gaps 16 and 32); reactivation text (not built) (re-counted in M17, below) |
 | 14 Imports, exports and reports | 31 | 7 | template dropdowns, template version, planned counts in the preview, the pilot reconciliation script, web report windowing and the 5,000-row PDF timing, the error screenshots (deferred) (re-counted in M17, below) |
@@ -226,7 +226,8 @@ D-entry). Lines it changed:
   the pilot reconciliation script is built and its real run is owed;
 - checklists 15 and 16: as above (D-146, D-147, D-148, D-151 to D-155);
 - checklists 04 and 11: the deadlock retry is built where nothing leaves the transaction before the commit (D-157);
-  the interceptor-held lock routes are carried to M18, so both lines stay open.
+  the interceptor-held lock routes are carried to M18, so both lines stay open. (Closed in M18, D-171: both lines are
+  ticked Amended, re-counted below.)
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
@@ -236,6 +237,27 @@ D-entry). Lines it changed:
 
 Not in M17 (ruling M17-a to M17-c): the `plans` `DROP COLUMN` (its own PR once an M16+ container is live); the
 screenshots and the D-142 deferrals (M18); checklists 19 to 24 (M18+).
+
+### Checklists 19 to 22 (M18, 2026-12-17)
+
+Branch `m18-checklists-19-22` (PR #38, not yet merged), record in `docs/M18-CLOSEOUT.md`, decisions D-163 to D-176.
+- Each checklist is ticked item by item with an evidence pointer (a file, a test, a CI run id or a D-number).
+- Lines a decision meets differently keep their wording and are ticked "Amended" with the D-entry (D-175 collects the
+  checklist 19 and 20 ones; D-170 and D-172 the analytics ones). N/A lines are ticked with their reason.
+- "Not built by decision" lines stay open with their D-entry. Three D-175 calls are **pending owner confirmation**
+  (release notes hand-written, the rollback drill's scope on production, no `app.`/`api.` subdomains); their lines stay
+  open until the owner confirms.
+- What is left is marked **[owner]**, or Deferred (M18 close-out).
+- Re-counted in M18: checklists 04 and 11, whose deadlock-retry lines are ticked Amended (D-171: the 17
+  interceptor-held lock routes re-run once). 04 is now 23 ticked and 12 open; 11 is 37 ticked and 3 open.
+- Gaps 26 (ESLint) and 27 (product analytics) are updated above.
+
+| Checklist | Ticked | Left open | Main open items |
+|---|---|---|---|
+| 19 Code quality and architecture | 26 | 11 | `exactOptionalPropertyTypes`, shared response types, feature folders, the offline-module leaks, the shared permission matrix (optional T15, dropped), knip (deferred); import rules (no plugin); domain events and Prettier (not built by decision, D-175); the glossary's native read and the fresh-clone run (owner) |
+| 20 DevOps, CI/CD and environments | 15 | 20 | branch protection and limited production access, the release tag, the rollback drill, the production-size rehearsal, the SW update check at a release, maintenance window, resource review, cost, usage alerts (owner); staging, its config and seeding, previews, deploy on merge (not built by decision, D-175); release notes, subdomains, the staging rollback (D-175, pending owner confirmation); the lock check on new migrations; feature flags (deferred) |
+| 21 Onboarding, support and customer success | 9 | 21 | the WhatsApp number, support hours, inbox, coverage for new markets, videos, role guides, sales summary, pilot contact, the request log, the unaided signup run, sent-message screenshots (owner); phone verification; demo data, contextual help, help center, "What's new", maintenance notices, the manual refresh, the setup-service runbook (deferred); welcome, invite and payment-failed emails |
+| 22 Product analytics | 17 | 4 | signups by source and the sync issue rate (deferred); the monthly review and the production Metrics screenshot (owner) |
 
 ## Open owner and client decisions (not code)
 
