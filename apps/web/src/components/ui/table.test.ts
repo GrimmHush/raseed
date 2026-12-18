@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { TABLE, TABLE_SCROLL_Y, TABLE_WRAP, TD, TD_NUM, THEAD_STICKY } from './table';
+import {
+  STACK_LABEL, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_SCROLL_Y, TABLE_WRAP, TD, TD_NUM, THEAD_STICKY,
+} from './table';
 
 describe('table classes', () => {
   it('sets the text colour on the table, so a cell colour such as text-danger-700 is not overridden', () => {
@@ -21,5 +23,21 @@ describe('table classes', () => {
 
   it('TABLE_SCROLL_Y names the class index.css defines', () => {
     expect(TABLE_SCROLL_Y).toBe('table-scroll-y');
+  });
+
+  it('stacked rows are flex below sm and table rows from sm', () => {
+    expect(STACK_TR).toMatch(/(^| )flex( |$)/);
+    expect(STACK_TR).toContain('sm:table-row');
+  });
+
+  it('the label is generated content, gone from sm up', () => {
+    expect(STACK_LABEL).toContain('before:content-[attr(data-label)]');
+    expect(STACK_LABEL).toContain('sm:before:content-none');
+  });
+
+  it('a stacked header sticks through sm:sticky', () => {
+    expect(STACK_THEAD_STICKY).toContain('sm:sticky');
+    expect(STACK_THEAD_STICKY).toContain('sm:top-0');
+    expect(STACK_THEAD_STICKY).toMatch(/\bsm:bg-/);
   });
 });

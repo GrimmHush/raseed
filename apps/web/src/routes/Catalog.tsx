@@ -23,7 +23,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { Page } from '../components/ui/Page';
-import { TABLE, TABLE_WRAP, TH, TH_NUM } from '../components/ui/table';
+import { STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD, TABLE, TABLE_WRAP, TH, TH_NUM } from '../components/ui/table';
 
 const SEARCH_DELAY_MS = 300;
 
@@ -32,8 +32,6 @@ interface StockView {
   qtyById: Map<string, string>;
   lowByItemId: Map<string, number>;
 }
-/** A cell: padded and ruled from sm up; below sm the row is a padded stack and the cell adds nothing. */
-const TD_CELL = 'sm:border-b sm:border-slate-100 sm:px-3 sm:py-2';
 const DASH = '\u2014';
 
 /** Every role may read the catalog (the movement picker needs it); only a stores manager sees the controls that change it. */
@@ -175,8 +173,8 @@ export function Catalog() {
         ) : (
           <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
             {/* One table at every width: from sm up it is a grid, below sm each row stacks (code and name, quantity, actions). */}
-            <table role="table" aria-label={t('catalog:listLabel')} className={`${TABLE} block sm:table`}>
-              <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
+            <table role="table" aria-label={t('catalog:listLabel')} className={`${TABLE} ${STACK_TABLE}`}>
+              <thead role="rowgroup" className={STACK_THEAD}>
                 <tr role="row">
                   <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.code')}</th>
                   <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.name')}</th>
@@ -185,20 +183,20 @@ export function Catalog() {
                   <th role="columnheader" scope="col" className={TH}><span className="sr-only">{t('catalog:columns.actions')}</span></th>
                 </tr>
               </thead>
-              <tbody role="rowgroup" className="block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0">
+              <tbody role="rowgroup" className={STACK_TBODY}>
                 {page.items.map((item) => {
                   const qty = stock && stock !== 'failed' ? (stock.qtyById.get(item.id) ?? '0') : null;
                   const lowIn = stock && stock !== 'failed' ? (stock.lowByItemId.get(item.id) ?? 0) : 0;
                   return (
                     <tr role="row" key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
-                      <td role="cell" className={`${TD_CELL} basis-full sm:basis-auto`}>
+                      <td role="cell" className={`${STACK_TD} basis-full sm:basis-auto`}>
                         <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
                       </td>
-                      <td role="cell" className={`${TD_CELL} min-w-0 basis-full sm:basis-auto`}>
+                      <td role="cell" className={`${STACK_TD} min-w-0 basis-full sm:basis-auto`}>
                         <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
                       </td>
-                      <td role="cell" className={`${TD_CELL} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
-                      <td role="cell" className={`${TD_CELL} ms-auto tabular-nums sm:ms-0 sm:text-end`}>
+                      <td role="cell" className={`${STACK_TD} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
+                      <td role="cell" className={`${STACK_TD} ms-auto tabular-nums sm:ms-0 sm:text-end`}>
                         {qty === null ? (
                           <>
                             <span aria-hidden="true">{DASH}</span>
@@ -216,7 +214,7 @@ export function Catalog() {
                           </span>
                         )}
                       </td>
-                      <td role="cell" className={`${TD_CELL} basis-full sm:basis-auto`}>
+                      <td role="cell" className={`${STACK_TD} basis-full sm:basis-auto`}>
                         <div className="flex items-center gap-3 sm:justify-end">
                           {!item.active && (
                             <Badge tone="neutral">{t('catalog:inactive')}</Badge>

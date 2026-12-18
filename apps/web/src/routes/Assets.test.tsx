@@ -103,6 +103,42 @@ describe('Assets', () => {
     expect(screen.getByTestId('asset-row').textContent).toContain('10');
   });
 
+  it('each asset row keeps table roles and its cells carry labels for the card view', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, page([asset()])) });
+    await screen.findByTestId('asset-row');
+    const rows = screen.getAllByRole('row');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[1]!).getByRole('rowheader')).toHaveTextContent('Concrete mixer');
+    const assigned = within(rows[1]!).getAllByRole('cell')[2]!;
+    expect(assigned).toHaveAttribute('data-label', 'Assigned:');
+    // The label is generated content: the cell's text is the figure alone, at every width.
+    expect(assigned).toHaveTextContent(/^2,000$/);
+    expect(within(rows[1]!).getAllByRole('cell')[1]).toHaveAttribute('data-label', 'Total:');
+    expect(within(rows[1]!).getAllByRole('cell')[0]).not.toHaveAttribute('data-label');
+  });
+
+  it('the card leaves category and unit price to wider screens', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, page([asset()])) });
+    const cells = within(await screen.findByTestId('asset-row')).getAllByRole('cell');
+    // category, total, assigned, lost, available, unit price, value
+    for (const index of [0, 3, 5, 6]) expect(cells[index]).toHaveClass('hidden', 'sm:table-cell');
+    for (const index of [1, 2, 4]) expect(cells[index]).not.toHaveClass('hidden');
+  });
+
+  it('a list with no available figure shows lost in the card instead', async () => {
+    openList('STOREKEEPER', { '/assets': reply(200, page([asset({ availableQty: null, value: null })])) });
+    const cells = within(await screen.findByTestId('asset-row')).getAllByRole('cell');
+    expect(cells[3]).toHaveAttribute('data-label', 'Lost:');
+    expect(cells[3]).not.toHaveClass('hidden');
+  });
+
+  it('the header sticks inside its box', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, page([asset()])) });
+    await screen.findByTestId('asset-row');
+    expect(screen.getAllByRole('rowgroup')[0]).toHaveClass('sm:sticky');
+    expect(screen.getByRole('region', { name: /Assets/ })).toHaveClass('table-scroll-y');
+  });
+
   it('SM assigns; ASSET_INSUFFICIENT_QTY translated with the available figure', async () => {
     let attempt = 0;
     const mock = openDetail('STORES_MANAGER', {

@@ -17,3 +17,24 @@ export const TH_END = `${TH_BASE} text-end`;
 export const THEAD_STICKY = 'sticky top-0 z-10 bg-surface';
 /** The bounded vertical scroll box of a long table: a plain class in index.css, from `sm` up. */
 export const TABLE_SCROLL_Y = 'table-scroll-y';
+
+/*
+ * Tables that stack as cards below `sm` (the item list's M21 pattern). Each stacked table sets explicit ARIA roles
+ * (display:block drops table semantics in Safari) and a cell's label is generated content (STACK_LABEL), never a text
+ * node, so a cell's text is the same at every width.
+ */
+export const STACK_TABLE = 'block sm:table';
+export const STACK_THEAD = 'sr-only sm:not-sr-only sm:table-header-group';
+/** A bare `sticky` loses to `sm:not-sr-only` (position: static inside the sm block), so the header sticks through `sm:sticky`. */
+export const STACK_THEAD_STICKY = `${STACK_THEAD} sm:sticky sm:top-0 sm:z-10 sm:bg-surface`;
+export const STACK_TBODY = 'block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0';
+export const STACK_TR = 'flex flex-wrap items-baseline gap-x-4 gap-y-1 p-4 sm:table-row sm:p-0';
+/** A cell: padded and ruled from sm up; below sm the row is a padded stack and the cell adds nothing. */
+export const STACK_TD = 'sm:border-b sm:border-slate-100 sm:px-3 sm:py-2';
+export const STACK_TD_NUM = `${STACK_TD} tabular-nums sm:text-end`;
+/** A cell that takes its own line in the card. */
+export const STACK_FULL = 'basis-full sm:basis-auto';
+/** A cell the card leaves out. */
+export const STACK_HIDE = 'hidden sm:table-cell';
+/** The card's label for a cell (its `data-label`, see cellLabel): generated content, gone from `sm` up where the header names the cell. */
+export const STACK_LABEL = 'before:me-1 before:text-xs before:text-ink-muted before:content-[attr(data-label)] sm:before:content-none';

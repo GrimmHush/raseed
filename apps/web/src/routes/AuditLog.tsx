@@ -1,3 +1,5 @@
+/* Explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayInZone, zonedDayBounds } from '@raseed/shared';
@@ -10,7 +12,10 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TH } from '../components/ui/table';
+import { cellLabel } from '../components/ui/cellLabel';
+import {
+  STACK_FULL, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TH,
+} from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
@@ -100,7 +105,8 @@ export function AuditLog() {
       return next;
     });
 
-  const td = `${TD} align-top`;
+  const td = `${STACK_TD} align-top`;
+  const labelled = `${td} ${STACK_LABEL}`;
   const filtered = entity.trim() !== '' || action !== '' || from !== '' || to !== '';
 
   return (
@@ -146,29 +152,29 @@ export function AuditLog() {
           </Card>
         )}
         {rows && rows.length > 0 && (
-          <TableWrap label={t('settings:audit.title')} className="rounded-card border border-slate-200 bg-white shadow-card">
-            <table className={TABLE}>
+          <TableWrap label={t('settings:audit.title')} sticky className="rounded-card border border-slate-200 bg-white shadow-card">
+            <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
               <caption className="sr-only">{t('settings:audit.title')}</caption>
-              <thead className="bg-slate-50">
-                <tr>
-                  <th scope="col" className={TH}>{t('settings:audit.col.time')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.actor')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.action')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.entity')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.details')}</th>
+              <thead role="rowgroup" className={STACK_THEAD_STICKY}>
+                <tr role="row">
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.time')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.actor')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.action')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.entity')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.details')}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className={STACK_TBODY}>
                 {rows.map((row) => {
                   const expanded = open.has(row.id);
                   return (
                     <Fragment key={row.id}>
-                      <tr>
-                        <td className={td}><bdi>{dayInZone(row.at, timeZone)}</bdi></td>
-                        <td className={td}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
-                        <td className={td}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
-                        <td className={td}><bdi>{row.entity}</bdi></td>
-                        <td className={td}>
+                      <tr role="row" className={STACK_TR}>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.time'), t)}><bdi>{dayInZone(row.at, timeZone)}</bdi></td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.actor'), t)}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.action'), t)}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.entity'), t)}><bdi>{row.entity}</bdi></td>
+                        <td role="cell" className={`${td} ${STACK_FULL}`}>
                           <button
                             type="button"
                             aria-expanded={expanded}
@@ -180,8 +186,8 @@ export function AuditLog() {
                         </td>
                       </tr>
                       {expanded && (
-                        <tr>
-                          <td colSpan={5} className="bg-slate-50 px-3 py-3">
+                        <tr role="row" className="block sm:table-row">
+                          <td role="cell" colSpan={5} className="block bg-slate-50 px-4 py-3 sm:table-cell sm:px-3">
                             <Origin row={row} />
                             <div className="grid gap-3 sm:grid-cols-2">
                               {(['before', 'after'] as const).map((side) => (

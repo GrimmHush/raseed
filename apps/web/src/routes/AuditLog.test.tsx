@@ -75,6 +75,27 @@ describe('Audit log', () => {
     expect(screen.getByText(/"name": "Zed"/)).toBeInTheDocument();
   });
 
+  it('each row keeps table roles and labels its time, actor, action and entity', async () => {
+    open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [row('a1')], nextCursor: null }) });
+    await screen.findByText('User created');
+    const rows = screen.getAllByRole('row');
+    const cells = within(rows[1]!).getAllByRole('cell');
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Time:', 'Actor:', 'Action:', 'Entity:', null]);
+    expect(cells[1]).toHaveTextContent(/^Amina$/);
+    expect(cells[4]).toHaveClass('basis-full');
+    expect(screen.getAllByRole('rowgroup')[0]).toHaveClass('sm:sticky');
+  });
+
+  it('the details toggle opens a row that spans the card', async () => {
+    open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [row('a1')], nextCursor: null }) });
+    await screen.findByText('User created');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show changes' }));
+    const rows = screen.getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[2]!).getByRole('cell')).toHaveAttribute('colspan', '5');
+    expect(screen.getByRole('button', { name: 'Hide changes' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it.each([
     ['en', 'System', 'Platform admin'],
     ['ar', 'النظام', 'مسؤول المنصة'],

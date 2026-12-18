@@ -1,3 +1,5 @@
+/* Explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -14,7 +16,10 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { cellLabel } from '../components/ui/cellLabel';
+import {
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, TH_NUM,
+} from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
 
@@ -112,35 +117,39 @@ export function Assets() {
         )}
         {assets && assets.length > 0 && (
           <Card className="!p-0">
-            <TableWrap label={t('assets:title')}>
-              <table className={TABLE}>
+            {/* Explicit roles: display:block on table parts drops their semantics in Safari (as on the item list, M21). */}
+            <TableWrap label={t('assets:title')} sticky>
+              <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
                 <caption className="sr-only">{t('assets:title')}</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" className={TH}>{t('assets:name')}</th>
-                    <th scope="col" className={TH}>{t('assets:category')}</th>
-                    <th scope="col" className={TH_NUM}>{t('assets:total')}</th>
-                    <th scope="col" className={TH_NUM}>{t('assets:assigned')}</th>
-                    <th scope="col" className={TH_NUM}>{t('assets:lost')}</th>
-                    {fullFigures && <th scope="col" className={TH_NUM}>{t('assets:available')}</th>}
-                    <th scope="col" className={TH_NUM}>{t('assets:unitPrice')}</th>
-                    {fullFigures && <th scope="col" className={TH_NUM}>{t('assets:value')}</th>}
+                <thead role="rowgroup" className={STACK_THEAD_STICKY}>
+                  <tr role="row">
+                    <th role="columnheader" scope="col" className={TH}>{t('assets:name')}</th>
+                    <th role="columnheader" scope="col" className={TH}>{t('assets:category')}</th>
+                    <th role="columnheader" scope="col" className={TH_NUM}>{t('assets:total')}</th>
+                    <th role="columnheader" scope="col" className={TH_NUM}>{t('assets:assigned')}</th>
+                    <th role="columnheader" scope="col" className={TH_NUM}>{t('assets:lost')}</th>
+                    {fullFigures && <th role="columnheader" scope="col" className={TH_NUM}>{t('assets:available')}</th>}
+                    <th role="columnheader" scope="col" className={TH_NUM}>{t('assets:unitPrice')}</th>
+                    {fullFigures && <th role="columnheader" scope="col" className={TH_NUM}>{t('assets:value')}</th>}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup" className={STACK_TBODY}>
                   {assets.map((a) => (
-                    <tr key={a.id} data-testid="asset-row">
-                      <th scope="row" className={`${TD} text-start font-medium`}>
+                    <tr role="row" key={a.id} data-testid="asset-row" className={STACK_TR}>
+                      <th role="rowheader" scope="row" className={`${STACK_TD} ${STACK_FULL} text-start font-medium`}>
                         <Link className="text-brand-700 underline" to={`/assets/${a.id}`}><bdi>{a.name}</bdi></Link>
                         {!a.active && <> <InactiveBadge /></>}
                       </th>
-                      <td className={TD}>{a.category ? <bdi>{a.category}</bdi> : ''}</td>
-                      <td className={TD_NUM}>{formatInt(a.totalQty, locale)}</td>
-                      <td className={TD_NUM}>{formatInt(a.outstandingQty, locale)}</td>
-                      <td className={TD_NUM}>{formatInt(a.lostQty, locale)}</td>
-                      {fullFigures && <td className={TD_NUM}>{a.availableQty !== null ? formatInt(a.availableQty, locale) : ''}</td>}
-                      <td className={TD_NUM}>{formatMoney(a.unitPrice, locale)}</td>
-                      {fullFigures && <td className={TD_NUM}>{a.value !== null ? formatMoney(a.value, locale) : ''}</td>}
+                      <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}>{a.category ? <bdi>{a.category}</bdi> : ''}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:total'), t)}>{formatInt(a.totalQty, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:assigned'), t)}>{formatInt(a.outstandingQty, locale)}</td>
+                      {/* The card shows lost only when it has no available figure to show instead. */}
+                      <td role="cell" className={fullFigures ? `${STACK_TD_NUM} ${STACK_HIDE}` : `${STACK_TD_NUM} ${STACK_LABEL}`} {...(fullFigures ? {} : cellLabel(t('assets:lost'), t))}>{formatInt(a.lostQty, locale)}</td>
+                      {fullFigures && (
+                        <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:available'), t)}>{a.availableQty !== null ? formatInt(a.availableQty, locale) : ''}</td>
+                      )}
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}>{formatMoney(a.unitPrice, locale)}</td>
+                      {fullFigures && <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}>{a.value !== null ? formatMoney(a.value, locale) : ''}</td>}
                     </tr>
                   ))}
                 </tbody>
