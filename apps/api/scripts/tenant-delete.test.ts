@@ -1,6 +1,6 @@
 import { DAY_MS, GRACE_DAYS } from '@raseed/shared';
 import type { PrismaClient } from '@prisma/client';
-import { addUtcMonths, dryRun, executeDeletion, exportState, parseArgs, parseRegisterDate, reapplyDeletion, retentionVerdict, USAGE, type RetentionSubscription } from './tenant-delete';
+import { addUtcMonths, dryRun, executeDeletion, exportState, parseArgs, parseRegisterDate, reapplyDeletion, retentionVerdict, USAGE, writeBillingExport, type BillingExport, type RetentionSubscription } from './tenant-delete';
 
 /** M16 Task 3 (O1, M16-f): the retention verdict and the argument parser, without a database. */
 const at = (iso: string) => new Date(iso);
@@ -276,5 +276,50 @@ describe('carry D1: the skip list matches whatever the case', () => {
     expect((await dryRun(owner, companyId, now, skip)).skip).toBe(true);
     // Control: a different id is not skipped.
     expect((await dryRun(owner, companyId, now, ['0b0e1d7e-4444-4444-8444-444444444444'])).skip).toBe(false);
+  });
+});
+
+describe('writeBillingExport (M19 T5, ruling M19-f, D-181)', () => {
+  const company = '11111111-1111-4111-8111-111111111111';
+  const data: BillingExport = {
+    format: 'raseed-billing-export/1',
+    exportedAt: '2026-12-18T10:00:00.000Z',
+    company: { id: company, name: 'Acme Ltd' },
+    invoices: [{ id: 'i1' }, { id: 'i2' }, { id: 'i3' }],
+    payments: [{ id: 'p1' }, { id: 'p2' }],
+    refunds: [{ id: 'r1' }],
+  };
+
+  it('writes BILLING_EXPORT_SERVED (counts only) before the JSON, then the JSON once', async () => {
+    const events: string[] = [];
+    const entries: unknown[] = [];
+    const directory = {
+      recordPlatformAuditStrict: async (entry: unknown) => {
+        events.push('audit');
+        entries.push(entry);
+      },
+    };
+    const out: string[] = [];
+    await writeBillingExport(data, company, {
+      directory,
+      out: (s) => {
+        events.push('out');
+        out.push(s);
+      },
+    });
+    expect(events).toEqual(['audit', 'out']);
+    expect(entries).toEqual([
+      { platformAdminId: null, action: 'BILLING_EXPORT_SERVED', companyId: company, details: { via: 'cli', invoices: 3, payments: 2, refunds: 1 } },
+    ]);
+    expect(JSON.stringify(entries)).not.toContain('Acme');
+    expect(out).toHaveLength(1);
+    expect(JSON.parse(out[0]!)).toEqual(data);
+  });
+
+  it('Review Focus 5: a failed audit write rejects and nothing reaches stdout', async () => {
+    const out = jest.fn();
+    const directory = { recordPlatformAuditStrict: async () => Promise.reject(new Error('platform db down')) };
+    await expect(writeBillingExport(data, company, { directory, out })).rejects.toThrow('platform db down');
+    expect(out).not.toHaveBeenCalled();
   });
 });

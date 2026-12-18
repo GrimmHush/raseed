@@ -28,8 +28,9 @@
 # through the trap before them, so they are skipped that run.
 #   JOBS_URL                  the API's private URL, e.g. http://api.railway.internal:3000 (no /api prefix)
 #   JOBS_TOKEN                the API's JOBS_TOKEN; never printed
-#   RECONCILE_HEARTBEAT_URL   optional; pinged when every job call succeeded and the two reconciliations found
-#                             nothing, <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
+#   RECONCILE_HEARTBEAT_URL   optional; pinged when every job call succeeded and the two reconciliations,
+#                             billing-sweep and terms-notice found nothing (a failed company counts: M19, D-181),
+#                             <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
 #   JOBS_HOUR_UTC             optional, default the UTC hour when the script STARTS (read before the dump, so a
 #                             backup that runs past the hour still makes the 00 run's Paystack check; FR-M6);
 #                             paystack-reconcile and metrics-rollup run only at 00
@@ -170,7 +171,11 @@ run_job() {
 # reconcile heartbeat and is retried 6 hours later), then metrics-rollup once a day (the 00 UTC run; M18 Task 7, D-170:
 # last, because it is for the platform metrics only, and each run recomputes the current and previous week, so a day it
 # misses is caught up the next day; its findings are not counted, but a failed call fails the reconcile heartbeat like
-# any job's). Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
+# any job's). Findings counted: both reconciliations', and (M19 T5, D-181) billing-sweep's and terms-notice's. Those two
+# never report a finding of their own (billing-sweep.ts and terms-notice.ts return `findings: 0`), so any finding of
+# theirs is a company that threw in JobsController (`job <name> failed company=...`, counted there as 1): a reminder or
+# notice that did not go out must not ping success. Pings RECONCILE_HEARTBEAT_URL when every call succeeded and no
+# counted job found anything, <url>/fail otherwise.
 run_jobs() {
   local xtrace="" hour="" name="" failed=0 findings=0
   # The token must never reach a trace.
@@ -191,7 +196,7 @@ run_jobs() {
   [ "$hour" != 00 ] || jobs+=(metrics-rollup)
   for name in "${jobs[@]}"; do
     if run_job "$name"; then
-      case $name in ledger-reconcile | paystack-reconcile) findings=$((findings + JOB_FINDINGS)) ;; esac
+      case $name in ledger-reconcile | paystack-reconcile | billing-sweep | terms-notice) findings=$((findings + JOB_FINDINGS)) ;; esac
     else
       failed=1
     fi
@@ -200,7 +205,7 @@ run_jobs() {
     say "jobs: done, nothing found"
     reconcile_ping ""
   else
-    printf 'jobs: FAILED (a job call failed: %s; reconciliation findings: %s)\n' "$([ "$failed" = 1 ] && echo yes || echo no)" "$findings" >&2
+    printf 'jobs: FAILED (a job call failed: %s; findings: %s)\n' "$([ "$failed" = 1 ] && echo yes || echo no)" "$findings" >&2
     reconcile_ping /fail
   fi
   [ -z "$xtrace" ] || set -x

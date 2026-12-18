@@ -302,6 +302,17 @@ export const PLATFORM_AUDIT_ACTIONS = [
   // M19 (T4, D-180): a subscription changed by the billing:override CLI (HANDOVER item 15); `details: { via, by, reason,
   // ops, voidedInvoices }`. Null admin id; the tenant's own SUBSCRIPTION_OVERRIDDEN row carries no reason or operator.
   'SUBSCRIPTION_OVERRIDDEN',
+  // M19 (T5, audit-24 row 30, ruling M19-f, D-181): four operator CLIs that wrote no row. Null admin id (the CLI has no
+  // signed-in admin); `details` hold ids and counts only, never an email or a name. Written through
+  // `recordPlatformAuditStrict`; for the two exports BEFORE anything reaches stdout, so an export with no row is never served.
+  // platform:create-admin; `details: { via, targetAdminId }`.
+  'PLATFORM_ADMIN_CREATED',
+  // tenant:delete billing-export; `details: { via, invoices, payments, refunds }` (counts).
+  'BILLING_EXPORT_SERVED',
+  // privacy:user-export; `details: { via, companyId, targetUserId, targetAdminId }` (null where the person is not one).
+  'PERSONAL_DATA_EXPORTED',
+  // valuation:recompute --execute; `details: { via, companyId, itemId, ledgers, changedMovements, stopped }`.
+  'VALUATION_RECOMPUTED',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

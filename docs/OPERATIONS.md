@@ -179,6 +179,17 @@ status.
 A trial extension, a plan set by hand or a period end is the operator CLI `billing:override` (dry run by default; not a
 payment): [runbooks/subscription-override.md](runbooks/subscription-override.md).
 
+**Where the operator CLIs are audited** (audit-24 row 30, D-181). The tenant-only CLIs (`privacy:anonymise-user`,
+`billing:refund`, `tenant:reset-mfa`, `tenant:correct-email`) write their row in the company's own audit log with
+`via: 'cli'`: the company's audit report shows it, and the console's platform trail does not. These write to the
+platform trail (`/platform/audit`), with no admin (the CLI has no signed-in admin) and ids and counts only, never an
+email or a name: `platform:create-admin` (`PLATFORM_ADMIN_CREATED`), `tenant:delete billing-export`
+(`BILLING_EXPORT_SERVED`), `privacy:user-export` (`PERSONAL_DATA_EXPORTED`), `valuation:recompute --execute`
+(`VALUATION_RECOMPUTED`; a dry run writes none), plus the earlier `tenant:delete --execute` (`COMPANY_DELETED`),
+`legal:publish`, `billing:set-price` and `billing:override` (also in the company's log). The write is strict: if it
+fails, the command exits 1. The two exports write it before any JSON reaches stdout, so a failed write prints nothing
+there; a created admin or a committed recompute stays, and the command says the row is missing.
+
 ## 6. Logs
 
 The API logs JSON to stdout, one object per line (Railway's log viewer; D-078). Set `LOG_LEVEL` to change

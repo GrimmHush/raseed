@@ -359,10 +359,16 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(json.refunds.map((r: { id: string }) => r.id).sort()).toEqual(refunds.map((r) => r.id).sort());
     expect(json.refunds[0]).toMatchObject({ paymentId: refunds[0]!.paymentId, amountKes: refunds[0]!.amountKes, reason: refunds[0]!.reason, recordedBy: refunds[0]!.recordedBy });
     expect(await snapshotTenant(ctx, a.companyId)).toEqual(before);
+    // M19 (T5, D-181): one BILLING_EXPORT_SERVED platform row, counts only; the refusal below adds none.
+    const served = () => ctx.owner.platformAuditLog.findMany({ where: { action: 'BILLING_EXPORT_SERVED' }, select: { platformAdminId: true, companyId: true, details: true } });
+    expect(await served()).toEqual([
+      { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', invoices: invoices.length, payments: payments.length, refunds: refunds.length } },
+    ]);
 
     const unknown = runCli(['billing-export', randomUUID()]);
     expect({ status: unknown.status, stdout: unknown.stdout }).toEqual({ status: 1, stdout: '' });
     expect(unknown.stderr).toMatch(/refusing: no company/);
+    expect(await served()).toHaveLength(1);
   }, 300_000);
 
   it('--help and a bad argument print the usage, which states the counsel hold', () => {

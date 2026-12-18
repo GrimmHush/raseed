@@ -46,10 +46,16 @@ describe('valuation:recompute CLI (M16 Task 12)', () => {
     expect(dry.stdout).toContain('stored   qty none');
     expect(dry.stdout).toContain('2 ledger(s) drifted. DRY RUN: nothing was changed.');
     expect(await balances(a.companyId)).toEqual(corruptA);
+    const recomputed = () => ctx.owner.platformAuditLog.findMany({ where: { action: 'VALUATION_RECOMPUTED' }, orderBy: { at: 'asc' }, select: { platformAdminId: true, companyId: true, details: true } });
+    expect(await recomputed()).toEqual([]); // M19 (D-181): the dry run writes no row
 
     const run = runCli(['--company', a.companyId, '--execute']);
     expect(run.status).toBe(0);
     expect(run.stdout).toContain('recomputed 2 ledger(s) of 2 drifted');
+    // M19 (T5, D-181): --execute is in the platform trail; only balances were corrupted, so no movement's cost moved.
+    expect(await recomputed()).toEqual([
+      { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', companyId: a.companyId, itemId: null, ledgers: 2, changedMovements: 0, stopped: false } },
+    ]);
     expect(await balances(a.companyId)).toEqual(healthyA);
     expect(await balances(b.companyId)).toEqual(corruptB);
 

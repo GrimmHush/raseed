@@ -11,6 +11,49 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-181 — A failed company fails the reconcile heartbeat; four operator CLIs write a platform audit row (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 5, ruling M19-f; audit-24 §0.4, §0.5, rows 4, 7 and 30). `docker/ops/backup.sh`
+`run_jobs`, `scripts/ops-job-test.sh` step 8 (`scripts/lib/ops-stub.mjs` modes `sweepfail`, `termsfail`,
+`metricsfail`), `PLATFORM_AUDIT_ACTIONS`, `apps/api/scripts/{create-platform-admin,privacy-user-export,tenant-delete,
+valuation-recompute}.ts`, `docs/runbooks/monitoring.md`, `docs/OPERATIONS.md` §5, `docs/THREAT-MODEL.md` §10.
+
+**Context.** `JobsController` counts a company whose run threw as one finding (`job <name> failed company=…`), but
+`run_jobs` added only the two reconciliations' findings, so a `billing-sweep` or `terms-notice` run in which companies
+failed still pinged the `reconcile` heartbeat's success: reminders, price notices or Terms emails that did not go out
+raised no alert. Separately, four operator CLIs act on production data with no audit row anywhere: `platform:create-admin`
+(a new console account), `tenant:delete billing-export` and `privacy:user-export` (data leaves the platform), and
+`valuation:recompute --execute` (rewrites balances and movement costs; `ValuationService` writes no audit).
+
+**Decision.**
+- **`run_jobs` counts `billing-sweep` and `terms-notice` findings** with the reconciliations'. Their own findings are
+  always 0 (`billing-sweep.ts`, `terms-notice.ts`), so any finding is a failed company. `metrics-rollup` findings stay
+  uncounted (D-170). The `FAILED` line reads `findings: N`.
+- **Four platform actions**, null admin id, ids and counts only (never an email or a name):
+  `PLATFORM_ADMIN_CREATED` `{ via, targetAdminId }`; `BILLING_EXPORT_SERVED` `{ via, invoices, payments, refunds }` with
+  the company id; `PERSONAL_DATA_EXPORTED` `{ via, companyId, targetUserId, targetAdminId }` (null where the person is
+  not a tenant user or not a platform admin; one email can be both); `VALUATION_RECOMPUTED` `{ via, companyId, itemId,
+  ledgers, changedMovements, stopped }` (`ledgers`: drifted ledgers rewritten; `changedMovements`: movements whose
+  stored unit cost or value changed, counted as a before/after of the item's movements in every project inside each
+  item's transaction, so the transfer cascade is included; `stopped`: the run failed part-way and the row covers the
+  items that committed).
+- **Strict, and before data leaves** (M19-f). Each is written through `recordPlatformAuditStrict`. The two exports
+  write it after the read and BEFORE anything reaches stdout (`writeUserExport`, `writeBillingExport`): a failed write
+  prints nothing there and exits 1, so no export is served unrecorded. A refusal (unknown company or person) writes no
+  row. For `create-admin` and `--execute` the change has committed when the row is written: a failed write exits 1
+  and says so. The dry run writes none. stdout of the exports stays the JSON alone (ruling M16-c); `billing-export`
+  now boots `PrismaService` for the platform role, with Nest's log routed to stderr.
+- **The console's GET routes stay unaudited** apart from `COMPANY_VIEWED`: the lists (companies, audit, metrics) show
+  no one person's data (audit-24 row 30).
+
+**Consequences.** The heartbeat change is live only after the release that carries it. The tenant-only CLIs
+(`privacy:anonymise-user`, `billing:refund`, `tenant:reset-mfa`, `tenant:correct-email`) are still audited in the
+company's own log only, as `OPERATIONS.md` §5 now says. An admin created, or a recompute committed, with its platform
+row missing is possible and announced (exit 1), as for `billing:override`.
+
+---
+
 ## D-180 — The subscription override is an operator CLI, not a payment (M19)
 
 **Date:** 2026-12-18

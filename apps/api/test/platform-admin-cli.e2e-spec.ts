@@ -192,6 +192,10 @@ describe('platform:admin and --password-stdin (M11 Task 7)', () => {
       expect(ok.stdout + ok.stderr).not.toContain(pw);
       const row = await admin('piped@cli.test');
       expect(await new PasswordService().verify(row.passwordHash, pw)).toBe(true);
+      // M19 (T5, D-181): the creation is in the platform trail, by id (never the email or the name).
+      expect(await ctx.owner.platformAuditLog.findMany({ where: { action: 'PLATFORM_ADMIN_CREATED' }, select: { platformAdminId: true, companyId: true, details: true } })).toEqual([
+        { platformAdminId: null, companyId: null, details: { via: 'cli', targetAdminId: row.id } },
+      ]);
       // The environment variable still works as the fallback.
       const env = runCli('create-platform-admin', ['--email', 'env@cli.test', '--name', 'Env'], { env: childEnv({ PLATFORM_ADMIN_PASSWORD: pw, BREACHED_PASSWORD_CHECK: 'off' }) });
       expect(env.status).toBe(0);

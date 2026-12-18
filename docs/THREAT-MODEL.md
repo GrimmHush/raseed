@@ -790,6 +790,13 @@ the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
   (the skip list, the setting, the 1-row delete and the audit row, `reapplied: true`, stay; test: "--reapply-register
   deletes a restored company whatever its state, but never a skip-listed one").
 - **Nothing on the container's disk (M16-c).** `billing-export` streams JSON to stdout; the CLI writes no file.
+- **The billing export is recorded (M19, D-181).** Before the JSON reaches stdout, `billing-export` writes a
+  `BILLING_EXPORT_SERVED` platform audit row (company id, counts of invoices, payments and refunds; no name) through
+  `PlatformDirectoryService.recordPlatformAuditStrict` on `raseed_platform`, which this command now also connects as
+  (its insert-only grant on `platform_audit_logs`; the read stays the owner's). A failed write prints nothing on stdout
+  and exits 1 (test: "Review Focus 5: a failed audit write rejects and nothing reaches stdout"). `privacy:user-export`
+  (`PERSONAL_DATA_EXPORTED`, ids only), `platform:create-admin` (`PLATFORM_ADMIN_CREATED`) and `valuation:recompute
+  --execute` (`VALUATION_RECOMPUTED`, counts) write the same way.
 
 **Residual risk.**
 - **Counsel hold.** Whether Raseed must keep its own invoices and payments in the database is open (audit-15 question
