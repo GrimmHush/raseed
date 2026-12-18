@@ -12,7 +12,7 @@
   "noResults": "No items match your search.",
   "inactive": "Inactive",
   "loadMore": "Load more",
-  "columns": { "item": "Item" },
+  "columns": { "code": "Code", "name": "Name", "unit": "Unit", "actions": "Actions" },
   "onHand": {
     "all": "On hand, all projects",
     "project": "On hand, {{project}}",

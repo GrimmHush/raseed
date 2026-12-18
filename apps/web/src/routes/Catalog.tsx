@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { AlertType, COMPANY_WIDE_ROLES, formatQty, ReportId, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
-import { useApi, type ItemPage } from '../api/queries';
+import { useApi, type AlertRow, type ItemPage } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -21,6 +21,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { Page } from '../components/ui/Page';
+import { TABLE, TABLE_WRAP, TH, TH_NUM } from '../components/ui/table';
 
 const SEARCH_DELAY_MS = 300;
 
@@ -29,6 +30,8 @@ interface StockView {
   qtyByCode: Map<string, string>;
   lowByItemId: Map<string, number>;
 }
+/** A cell: padded and ruled from sm up; below sm the row is a padded stack and the cell adds nothing. */
+const TD_CELL = 'sm:border-b sm:border-slate-100 sm:px-3 sm:py-2';
 const DASH = '\u2014';
 
 /** Every role may read the catalog (the movement picker needs it); only a stores manager sees the controls that change it. */
@@ -73,7 +76,8 @@ export function Catalog() {
   useEffect(() => {
     if (!signedIn) return undefined;
     let current = true;
-    Promise.all([api.getReport(ReportId.STOCK_ON_HAND), api.listAlerts()]).then(
+    // A failed alerts read only means no Low marks; a failed report is what hides the quantities.
+    Promise.all([api.getReport(ReportId.STOCK_ON_HAND), api.listAlerts().catch(() => ({ alerts: [] as AlertRow[] }))]).then(
       ([report, alerts]) => {
         if (!current) return;
         const qtyByCode = new Map<string, string>();
@@ -164,67 +168,77 @@ export function Catalog() {
             )}
           </Card>
         ) : (
-          <div className="overflow-hidden rounded-card border border-slate-200 bg-white shadow-card">
-            {/* Column heads for sm and up; the list rows carry the same words for a screen reader. */}
-            <div aria-hidden="true" className="hidden items-center gap-3 border-b border-slate-200 px-4 py-2 text-xs font-semibold text-ink-muted sm:flex">
-              <span className="min-w-0 flex-1">{t('catalog:columns.item')}</span>
-              <span className="w-40 shrink-0 text-end">{onHandHeader}</span>
-              <span className="w-44 shrink-0" />
-            </div>
-            <ul aria-label={t('catalog:listLabel')} className="divide-y divide-slate-200">
-              {page.items.map((item) => {
-                const qty = stock && stock !== 'failed' ? (stock.qtyByCode.get(item.code) ?? '0') : null;
-                const lowIn = stock && stock !== 'failed' ? (stock.lowByItemId.get(item.id) ?? 0) : 0;
-                return (
-                  <li key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:flex-nowrap">
-                    <div className="min-w-0 flex-1 basis-40">
-                      <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
-                      <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1 sm:w-40">
-                      <span className="tabular-nums text-ink">
-                        <span className="sr-only">{onHandHeader}: </span>
+          <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
+            {/* One table at every width: from sm up it is a grid, below sm each row stacks (code and name, quantity, actions). */}
+            <table aria-label={t('catalog:listLabel')} className={`${TABLE} block sm:table`}>
+              <thead className="sr-only sm:not-sr-only sm:table-header-group">
+                <tr>
+                  <th scope="col" className={TH}>{t('catalog:columns.code')}</th>
+                  <th scope="col" className={TH}>{t('catalog:columns.name')}</th>
+                  <th scope="col" className={TH}>{t('catalog:columns.unit')}</th>
+                  <th scope="col" className={TH_NUM}>{onHandHeader}</th>
+                  <th scope="col" className={TH}><span className="sr-only">{t('catalog:columns.actions')}</span></th>
+                </tr>
+              </thead>
+              <tbody className="block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0">
+                {page.items.map((item) => {
+                  const qty = stock && stock !== 'failed' ? (stock.qtyByCode.get(item.code) ?? '0') : null;
+                  const lowIn = stock && stock !== 'failed' ? (stock.lowByItemId.get(item.id) ?? 0) : 0;
+                  return (
+                    <tr key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
+                      <td className={`${TD_CELL} basis-full sm:basis-auto`}>
+                        <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
+                      </td>
+                      <td className={`${TD_CELL} min-w-0 basis-full sm:basis-auto`}>
+                        <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
+                      </td>
+                      <td className={`${TD_CELL} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
+                      <td className={`${TD_CELL} ms-auto tabular-nums sm:ms-0 sm:text-end`}>
                         {qty === null ? (
                           <>
                             <span aria-hidden="true">{DASH}</span>
                             <span className="sr-only">{t('catalog:notAvailable')}</span>
                           </>
                         ) : (
-                          <bdi>{formatQty(qty, locale)}{'\u00A0'}<bdi className="text-ink-muted">{item.unit}</bdi></bdi>
+                          <bdi>{formatQty(qty, locale)}<span className="sm:hidden">{'\u00A0'}{item.unit}</span></bdi>
                         )}
-                      </span>
-                      {lowIn > 0 && (
-                        <Badge tone="danger">
-                          {t('catalog:low')}
-                          {companyWide && <span className="sr-only">{`: ${t('catalog:lowIn', { count: lowIn })}`}</span>}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex w-full shrink-0 items-center gap-3 sm:w-44 sm:justify-end">
-                      {!item.active && (
-                        <Badge tone="neutral">{t('catalog:inactive')}</Badge>
-                      )}
-                      <Link
-                        to={`/items/${item.id}/card`}
-                        aria-label={t('catalog:cardLabel', { code: item.code })}
-                        className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
-                      >
-                        {t('catalog:card')}
-                      </Link>
-                      {canEdit && (
-                        <WriteLink
-                          to={`/items/${item.id}/edit`}
-                          aria-label={t('catalog:editLabel', { code: item.code })}
-                          className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
-                        >
-                          {t('catalog:edit')}
-                        </WriteLink>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                        {lowIn > 0 && (
+                          <span className="ms-2">
+                            <Badge tone="danger">
+                              {t('catalog:low')}
+                              {companyWide && <span className="sr-only">{`: ${t('catalog:lowIn', { count: lowIn })}`}</span>}
+                            </Badge>
+                          </span>
+                        )}
+                      </td>
+                      <td className={`${TD_CELL} basis-full sm:basis-auto`}>
+                        <div className="flex items-center gap-3 sm:justify-end">
+                          {!item.active && (
+                            <Badge tone="neutral">{t('catalog:inactive')}</Badge>
+                          )}
+                          <Link
+                            to={`/items/${item.id}/card`}
+                            aria-label={t('catalog:cardLabel', { code: item.code })}
+                            className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
+                          >
+                            {t('catalog:card')}
+                          </Link>
+                          {canEdit && (
+                            <WriteLink
+                              to={`/items/${item.id}/edit`}
+                              aria-label={t('catalog:editLabel', { code: item.code })}
+                              className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
+                            >
+                              {t('catalog:edit')}
+                            </WriteLink>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         ))}
 

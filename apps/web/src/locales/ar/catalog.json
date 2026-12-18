@@ -12,7 +12,7 @@
   "noResults": "لا توجد أصناف مطابقة لبحثك.",
   "inactive": "غير نشط",
   "loadMore": "عرض المزيد",
-  "columns": { "item": "الصنف" },
+  "columns": { "code": "الرمز", "name": "الاسم", "unit": "الوحدة", "actions": "الإجراءات" },
   "onHand": {
     "all": "الرصيد، كل المشاريع",
     "project": "الرصيد، {{project}}",

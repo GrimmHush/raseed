@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
 import { callsTo, reply, stubApi } from '../test/stubApi';
+import * as HomeProject from '../components/shell/HomeProject';
 import { Catalog } from './Catalog';
 
 const CAT = '33333333-3333-4333-8333-333333333333';
@@ -117,7 +118,7 @@ describe('Catalog', () => {
     it('shows nameAr in Arabic and falls back to nameEn when it is missing', async () => {
       await setLocale('ar');
       open('STORES_MANAGER', { '/catalog/items': MIXED });
-      const list = await screen.findByRole('list', { name: 'الأصناف' });
+      const list = await screen.findByRole('table', { name: 'الأصناف' });
       expect(within(list).getByText('أسمنت')).toBeInTheDocument();
       expect(within(list).queryByText('Cement')).not.toBeInTheDocument();
       // Rebar has no Arabic name: it must still be legible, not blank.
@@ -127,7 +128,7 @@ describe('Catalog', () => {
 
     it('shows nameEn in English and falls back to nameAr when it is missing', async () => {
       open('STORES_MANAGER', { '/catalog/items': MIXED });
-      const list = await screen.findByRole('list', { name: 'Items' });
+      const list = await screen.findByRole('table', { name: 'Items' });
       expect(within(list).getByText('Cement')).toBeInTheDocument();
       expect(within(list).queryByText('أسمنت')).not.toBeInTheDocument();
       expect(within(list).getByText('Rebar')).toBeInTheDocument();
@@ -283,31 +284,41 @@ describe('Catalog', () => {
   describe('stock on hand (M21 task 3)', () => {
     it('joins quantities by code with the unit, and shows 0 for an item with no stock row', async () => {
       open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '1234.5')]) });
-      const list = await screen.findByRole('list', { name: 'Items' });
-      await waitFor(() => expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('1,234.5'));
-      const rows = within(list).getAllByRole('listitem');
+      const list = await screen.findByRole('table', { name: 'Items' });
+      await waitFor(() => expect(within(list).getAllByRole('row').slice(1)[0]).toHaveTextContent('1,234.5'));
+      const rows = within(list).getAllByRole('row').slice(1);
       expect(rows[0]).toHaveTextContent('bag');
-      expect(rows[1]).toHaveTextContent('On hand, all projects: 0');
+      expect(rows[1]).toHaveTextContent('0');
+      expect(rows[1]).not.toHaveTextContent('not available');
+      expect(screen.getByRole('columnheader', { name: 'On hand, all projects' })).toBeInTheDocument();
       expect(screen.queryByText('Stock figures are not available right now.')).toBeNull();
     });
 
     it('shows a dash with "not available" while stock loads, and the list does not wait', async () => {
       open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': () => new Promise(() => undefined) });
-      const list = await screen.findByRole('list', { name: 'Items' });
-      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('not available');
-      expect(within(list).getAllByRole('listitem')[0]).not.toHaveTextContent(/: 0/);
+      const list = await screen.findByRole('table', { name: 'Items' });
+      expect(within(list).getAllByRole('row').slice(1)[0]).toHaveTextContent('not available');
+      expect(within(list).getAllByRole('row').slice(1)[0]).not.toHaveTextContent(/: 0/);
     });
 
     it('a failed report shows dashes and one muted note, never 0', async () => {
       open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': reply(500, { code: 'INTERNAL' }) });
       expect(await screen.findByText('Stock figures are not available right now.')).toBeInTheDocument();
-      const rows = within(await screen.findByRole('list', { name: 'Items' })).getAllByRole('listitem');
-      for (const row of rows) { expect(row).toHaveTextContent('not available'); expect(row).not.toHaveTextContent(/On hand, all projects: 0/); }
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
+      for (const row of rows) { expect(row).toHaveTextContent('not available'); expect(row).not.toHaveTextContent(/\d\s*bag/); }
     });
 
-    it('a failed alerts read also shows the dashes and the note (stock and Low load as one)', async () => {
-      open('MANAGEMENT', { '/catalog/items': MIXED, '/alerts': reply(500, { code: 'INTERNAL' }) });
-      expect(await screen.findByText('Stock figures are not available right now.')).toBeInTheDocument();
+    it('a failed alerts read keeps the quantities and only drops the Low marks', async () => {
+      open('MANAGEMENT', {
+        '/catalog/items': MIXED,
+        '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '2')]),
+        '/alerts': reply(500, { code: 'INTERNAL' }),
+      });
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
+      await waitFor(() => expect(rows[0]).toHaveTextContent('2'));
+      expect(rows[0]).not.toHaveTextContent('not available');
+      expect(rows[0]).not.toHaveTextContent('Low');
+      expect(screen.queryByText('Stock figures are not available right now.')).toBeNull();
     });
 
     it('marks an item Low when a MIN_QTY alert names it, with the project count for company-wide roles', async () => {
@@ -316,7 +327,7 @@ describe('Catalog', () => {
         '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '2')]),
         '/alerts': reply(200, { alerts: [minAlert('i1', 'p1'), minAlert('i1', 'p2'), minAlert('i1', 'p2'), { type: 'PRICE_PENDING', projectId: 'p1', projectName: 'P', itemId: 'i2' }], counts: {} }),
       });
-      const rows = within(await screen.findByRole('list', { name: 'Items' })).getAllByRole('listitem');
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
       await waitFor(() => expect(rows[0]).toHaveTextContent('Low'));
       expect(rows[0]).toHaveTextContent('below minimum in 2 projects');
       expect(rows[1]).not.toHaveTextContent('Low');
@@ -335,8 +346,16 @@ describe('Catalog', () => {
 
     it('a scoped role sees its own project in the heading of the figure', async () => {
       open('STOREKEEPER', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '5')]) }, '44444444-4444-4444-8444-444444444444');
-      const rows = within(await screen.findByRole('list', { name: 'Items' })).getAllByRole('listitem');
-      await waitFor(() => expect(rows[0]).toHaveTextContent('On hand, your project: 5'));
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
+      await waitFor(() => expect(rows[0]).toHaveTextContent('5'));
+      expect(screen.getByRole('columnheader', { name: 'On hand, your project' })).toBeInTheDocument();
+    });
+
+    it('a scoped role with a known home project sees its name in the column head', async () => {
+      const pid = '44444444-4444-4444-8444-444444444444';
+      open('STOREKEEPER', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([]) }, pid);
+      vi.spyOn(HomeProject, 'useHomeProjectName').mockReturnValue('Westlands');
+      expect(await screen.findByRole('columnheader', { name: 'On hand, Westlands' })).toBeInTheDocument();
     });
 
     it('renders in Arabic with Arabic copy', async () => {
@@ -346,9 +365,9 @@ describe('Catalog', () => {
         '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '3')]),
         '/alerts': reply(200, { alerts: [minAlert('i1', 'p1')], counts: {} }),
       });
-      const rows = within(await screen.findByRole('list', { name: 'الأصناف' })).getAllByRole('listitem');
+      const rows = within(await screen.findByRole('table', { name: 'الأصناف' })).getAllByRole('row').slice(1);
       await waitFor(() => expect(rows[0]).toHaveTextContent('منخفض'));
-      expect(rows[0]).toHaveTextContent('الرصيد، كل المشاريع');
+      expect(screen.getByRole('columnheader', { name: 'الرصيد، كل المشاريع' })).toBeInTheDocument();
       expect(rows[0]).toHaveTextContent('أقل من الحد الأدنى في مشروع واحد');
     });
   });

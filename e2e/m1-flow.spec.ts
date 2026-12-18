@@ -210,7 +210,7 @@ for (const lang of ['en', 'ar'] as const) {
         await page.getByLabel(catalog.form.category, { exact: true }).selectOption({ label: CATEGORY[lang] });
         await page.getByLabel(catalog.form.unit, { exact: true }).fill(UNIT);
         await page.getByRole('button', { name: common.actions.save }).click();
-        await expect(page.getByRole('list', { name: catalog.listLabel })).toContainText(ITEM_CODE);
+        await expect(page.getByRole('table', { name: catalog.listLabel })).toContainText(ITEM_CODE);
       });
 
       await test.step('the three movements are entered on the mobile screen', async () => {
