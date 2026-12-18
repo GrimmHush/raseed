@@ -372,6 +372,16 @@ production access can grant time without a second approver; the audit rows are t
 lack its platform row, and the command says so. Tests: `apps/api/scripts/billing-override.test.ts` (each refusal, the
 trial and period arithmetic, the command line, the exit path) and `apps/api/test/billing-override-cli.e2e-spec.ts` (CI).
 
+**Update, 2026-12-18 (M20, ruling M20-a; M19 final review M6).** An override period shows in MRR at list price; MRR is
+an estimate, not revenue. The override writes only the `subscriptions` columns (`status`, `periodEndsAt`, `planId`,
+`trialEndsAt`, `graceEndsAt`, `cancelsAt`, the export flags): no column or row says "the current period was granted,
+not paid", and the tenant `SUBSCRIPTION_OVERRIDDEN` audit row cannot stand in for one (it does not say whether a later
+payment superseded it, and a plan override grants no period). Adding a marker needs a migration, which M20 does not
+carry, so the rollup and `GET /platform/metrics` are unchanged. A trial extension is already outside MRR (TRIALING is
+not in `MRR_STATUSES`); a period extension of a company that has paid counts at list price like any ACTIVE company,
+and a plan override counts at the new plan's list price. A marker is a candidate for a later milestone if the owner
+wants MRR to be paid-only.
+
 ---
 
 ## D-179 — Landing content, brand wording and price evidence (M19)
