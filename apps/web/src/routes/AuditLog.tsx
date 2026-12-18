@@ -62,11 +62,14 @@ const ENTITY_COMMIT_DELAY_MS = 300;
  * The entity box's own text. Typing never writes the address directly: the router commits a navigation in a
  * transition, and an input driven only by the address can drop characters or move the caret on a slow device or
  * mid-composition (IME). The text is committed after a pause and on blur, one address write each, and is replaced
- * only when the address changes from elsewhere (a chip, Clear filters, a restore), never by the echo of its own write.
+ * only when the address changes from elsewhere (a chip, Clear filters, a restore), never by the echo of its own write,
+ * even one that lands after a newer write (each write is remembered until its echo, or a later one's, is seen).
  */
 function useEntityDraft(entity: string, commit: (value: string) => void) {
   const [draft, setDraft] = useState(entity);
   const committed = useRef(entity);
+  /** This box's writes whose echo has not been seen yet, oldest first. */
+  const inFlight = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitRef = useRef(commit);
   commitRef.current = commit;
@@ -78,12 +81,20 @@ function useEntityDraft(entity: string, commit: (value: string) => void) {
     cancel();
     if (value === committed.current) return;
     committed.current = value;
+    inFlight.current.push(value);
     commitRef.current(value);
   };
   useEffect(() => {
+    const own = inFlight.current.indexOf(entity);
+    if (own !== -1) {
+      // An echo of this box's own write (perhaps an older one, late): it and anything older are spent.
+      inFlight.current = inFlight.current.slice(own + 1);
+      return;
+    }
     if (entity === committed.current) return;
     cancel();
     committed.current = entity;
+    inFlight.current = [];
     setDraft(entity);
   }, [entity, cancel]);
   // A pause still running when the screen goes is dropped: leaving must not write the address it left.

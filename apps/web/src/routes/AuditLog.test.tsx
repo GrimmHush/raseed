@@ -230,22 +230,29 @@ describe('Audit log remembered filters and chips (M23)', () => {
   const pause = () => act(() => new Promise<void>((r) => { setTimeout(r, 400); }));
 
   // M23 final review I2: the box keeps its own text and writes the address once per pause, not on every keystroke.
-  it('typing keeps every character and the caret, and asks once per pause', async () => {
-    const mock = open('MANAGEMENT', { '/audit-logs': none });
+  it('typing keeps every character and the caret', async () => {
+    open('MANAGEMENT', { '/audit-logs': none });
     const box = await screen.findByLabelText<HTMLInputElement>('Entity');
     await screen.findByTestId('empty-state');
-    const user = userEvent.setup();
-    await user.type(box, 'Item');
+    await userEvent.setup().type(box, 'Item');
     expect(box).toHaveValue('Item');
     expect(box.selectionStart).toBe(4);
+    await pause();
+    expect(box).toHaveValue('Item');
+  });
+
+  // Synchronous keystrokes, so a slow runner cannot open a pause between them: the count is exact.
+  it('asks once per pause, never for a part-typed word', async () => {
+    const mock = open('MANAGEMENT', { '/audit-logs': none });
+    const box = await screen.findByLabelText('Entity');
+    await screen.findByTestId('empty-state');
+    for (const typed of ['I', 'It', 'Ite', 'Item']) fireEvent.change(box, { target: { value: typed } });
     // Still inside the pause: nothing written, nothing asked.
     expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
     await pause();
     expect(screen.getByTestId('search')).toHaveTextContent('?entity=Item');
     await waitFor(() => expect(callsTo(mock, '/audit-logs?entity=Item')).toHaveLength(1));
-    // No request for a part-typed word ('I', 'It', 'Ite').
     expect(callsToPath(mock, '/audit-logs').map(([url]) => String(url).replace(/^.*\/audit-logs/, ''))).toEqual(['', '?entity=Item']);
-    expect(box).toHaveValue('Item');
   });
 
   it('a blur writes the address at once, and the pause does not write it again', async () => {
