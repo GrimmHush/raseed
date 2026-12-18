@@ -56,7 +56,7 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   // globIgnores: the opt-in bundle report (ANALYZE=1) lands in dist and must never be precached or served offline.
   workbox: {
     navigateFallback: 'index.html',
-    navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
+    navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//, /^\/(robots\.txt|sitemap\.xml|favicon\.ico)$/],
     sourcemap: false,
     cleanupOutdatedCaches: true,
     // guide/**: the import guide's screenshots (about 1.1 MB) belong to an online screen and are never precached (R5).

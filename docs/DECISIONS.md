@@ -11,6 +11,46 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-177 — One origin: the landing is indexable, the app is not (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 1, rulings M19-a, M19-b, M19-d; audit-23 rows 4, 20, 30; owner question
+Q-origin, answered "the recommendation stands unless they object"). The Caddyfile, `apps/web/src/seo/site.ts`,
+`public/robots.txt`, `public/sitemap.xml`, `index.html`, `scripts/staging-smoke.sh`.
+
+**Context.** Checklist 23 wants the marketing page in Google and the signed-in app kept out, and proposed a separate
+app subdomain. D-175 keeps everything on `raseedstock.com`.
+
+**Decision.**
+- **One origin.** No app subdomain. The Caddyfile sends `X-Robots-Tag: noindex` on every response except the
+  indexable pages, at the site level (not inside `handle`), so the matchers see the original path, not `/index.html`.
+- **Indexable list:** `/`, `/ar`, `/terms`, `/terms/*` (one further segment), `/login`, `/signup`. The ledger said
+  `/signin`; the app has no such route, `/login` is the real one, so that is what is listed. `robots.txt` and
+  `sitemap.xml` are exempt too, so a crawler reads them plainly. `/assets/*`, `/icons/*`, `/guide/*` and
+  `/favicon.ico` carry noindex: they are not pages, and Google still fetches them to render, which noindex does not block.
+- **Other hosts.** `www.raseedstock.com` redirects 301 to the apex with its path and query. Any other host, the
+  Railway domain included (R4), stays reachable but is noindex whole.
+- **`robots.txt` disallows nothing.** Google's renderer obeys robots.txt for the page's own fetches, so a disallowed
+  `/api/` would leave the crawled landing without its prices and structured data, and a disallowed path's
+  `noindex` is never seen. Keeping the app out is the header's job.
+- **`robotsTag` is the spec model only.** No runtime code calls it. `seo.test.ts` pins its table,
+  `security-headers.test.ts` pins that the Caddyfile lines are built from the same constants, and Caddy's real
+  behaviour is checked by the curl block in `scripts/staging-smoke.sh` (section 4b), run by the controller.
+- **No static canonical** in `index.html` (M19-b): one shell serves every route, so the landing sets canonical,
+  hreflang and JSON-LD at runtime (T2).
+- **Favicon and social image use existing assets** (M19-d): `<link rel="icon">` is `/icons/icon-192.png`,
+  `/favicon.ico` answers a plain 404, `og:image` is `/icons/icon-512.png` with `twitter:card` `summary`. A designed
+  1200x630 image is an owner item.
+- **The service worker** does not answer `/robots.txt`, `/sitemap.xml` or `/favicon.ico` with the shell
+  (`navigateFallbackDenylist`).
+
+**Consequences.** The owner's DNS note: `www` already resolves to Railway (`docs/DEPLOY-RAILWAY.md` §4), so no DNS
+change; the `www` domain must stay attached to the `web` service or the redirect disappears. After release the owner
+submits the sitemap in Search Console. Until the `images` job runs the same curls (planned with the T6 `ci.yml`
+edit), the controller's local smoke run is the only proof of Caddy's behaviour.
+
+---
+
 ## D-176 — Windowed report tables: row count, scroll coalescing, a measured row height, and print (M18)
 
 **Date:** 2026-12-17

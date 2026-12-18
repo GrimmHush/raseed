@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import caddyfile from './Caddyfile?raw';
 import indexHtml from './index.html?raw';
+import { CANONICAL_HOST, CANONICAL_ORIGIN, CRAWLER_FILES, INDEXABLE_PATHS } from './src/seo/site';
 import { CONTENT_SECURITY_POLICY, PERMISSIONS_POLICY, SECURITY_HEADERS } from './security-headers';
 
 /** The `header { ... }` block of the document handler: name -> value, as written in the Caddyfile. */
@@ -65,5 +66,43 @@ describe('Caddyfile: /api/jobs is blocked (D-122)', () => {
     expect(block).toBeGreaterThan(-1);
     expect(proxy).toBeGreaterThan(-1);
     expect(block).toBeLessThan(proxy);
+  });
+});
+
+/**
+ * M19 T1 (M19-a, D-177): one origin, so the landing is indexable and the app is not. The lines are built from
+ * src/seo/site.ts so the Caddyfile cannot drift from the spec model that seo.test.ts pins. Caddy's real behaviour is
+ * checked by the curl block in scripts/staging-smoke.sh.
+ */
+describe('Caddyfile: indexing (M19-a, D-177)', () => {
+  const lines = caddyfile.split(/\r?\n/).map((l) => l.trim());
+  const firstHandle = caddyfile.search(/^\s*handle(_path)?\b/m);
+  const www = `www.${CANONICAL_HOST}`;
+  const siteLevel = [
+    `@wwwHost host ${www}`,
+    `redir @wwwHost ${CANONICAL_ORIGIN}{uri} 301`,
+    `@notApex not host ${CANONICAL_HOST}`,
+    'header @notApex X-Robots-Tag "noindex"',
+    `@noindexPath not path ${[...INDEXABLE_PATHS, ...CRAWLER_FILES].join(' ')}`,
+    'header @noindexPath X-Robots-Tag "noindex"',
+  ];
+
+  it.each(siteLevel)('has the line "%s", before the first handle', (line) => {
+    expect(lines).toContain(line);
+    expect(caddyfile.indexOf(line)).toBeLessThan(firstHandle);
+  });
+
+  it('serves robots.txt, sitemap.xml and favicon.ico as plain files, never the shell', () => {
+    expect(lines).toContain('@seoFiles path /robots.txt /sitemap.xml /favicon.ico');
+    const start = caddyfile.indexOf('handle @seoFiles {');
+    expect(start).toBeGreaterThan(-1);
+    const block = caddyfile.slice(start, caddyfile.indexOf('\n\t}', start));
+    expect(block).toMatch(/\bfile_server\b/);
+    expect(block).not.toMatch(/try_files/);
+    expect(start).toBeLessThan(caddyfile.indexOf('\thandle {'));
+  });
+
+  it('keeps the security block the first `header {` block', () => {
+    expect(caddyHeaders()['Content-Security-Policy']).toBe(CONTENT_SECURITY_POLICY);
   });
 });

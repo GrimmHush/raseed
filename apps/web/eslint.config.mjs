@@ -10,7 +10,8 @@ import shared from '../../eslint-shared.cjs';
 const { baseConfig, browserFloor, TS_FILES, TYPED_PROMISE_RULES } = shared;
 
 /** The root .ts files the tsconfig includes: build and server config, run by Node, not the browser. */
-const NODE_FILES = ['vite.config.ts', 'security-headers.ts', 'sentry-dsn.ts', 'tailwind.config.ts'];
+const NODE_FILES = ['vite.config.ts', 'security-headers.ts', 'sentry-dsn.ts', 'tailwind.config.ts',
+  'security-headers.test.ts', 'security-txt.test.ts', 'sentry-dsn.test.ts', 'vitest.config.ts'];
 
 export default [
   ...baseConfig({ tsconfigRootDir: import.meta.dirname, globals: globals.browser }),

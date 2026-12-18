@@ -41,6 +41,10 @@ describe('VitePWA options (D-047)', () => {
     expect(w.navigateFallback).toBe('index.html');
     expect(w.navigateFallbackDenylist!.some((re) => re.test('/api/x'))).toBe(true);
     expect(w.navigateFallbackDenylist!.some((re) => re.test('/items'))).toBe(false);
+    // Crawler files are plain files (M19-d): the service worker must not answer them with the shell.
+    for (const file of ['/robots.txt', '/sitemap.xml', '/favicon.ico']) {
+      expect(w.navigateFallbackDenylist!.some((re) => re.test(file))).toBe(true);
+    }
     // The platform console is a normal online page: the shell must still answer /platform and /platform/login.
     expect(w.navigateFallbackDenylist!.some((re) => re.test('/platform'))).toBe(false);
     expect(w.navigateFallbackDenylist!.some((re) => re.test('/platform/login'))).toBe(false);

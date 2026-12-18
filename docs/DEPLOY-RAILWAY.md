@@ -256,6 +256,13 @@ create; do the same for `www`. Each name needs two records at the DNS host: one 
 | `_railway-verify` | TXT | `railway-verify=…` |
 | `_railway-verify.www` | TXT | `railway-verify=…` |
 
+**The `www` domain must stay attached to the `web` service** (M19, D-177). The web Caddyfile answers
+`www.raseedstock.com` with a 301 to `https://raseedstock.com` (path and query kept), so a search engine sees one
+origin; if `www` is detached, it stops resolving instead of redirecting. No DNS change was needed: `www` already
+resolves to Railway through the CNAME above. (Implementer check: the table above lists it; the live DNS was not
+queried from here, so confirm `www` still resolves after the release.) The Railway-issued domain
+(`web-production-….up.railway.app`) stays reachable, but every response on it carries `X-Robots-Tag: noindex`.
+
 Hostinger supports ALIAS at the root, so no move to Cloudflare was needed. Remove the parking `A` record
 first. Railway issues the HTTPS certificates itself once the records resolve, which took minutes.
 
