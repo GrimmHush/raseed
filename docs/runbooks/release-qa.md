@@ -7,7 +7,7 @@ cites the document that owns it. When the two disagree, that document wins: fix 
 Releasing is the owner's word only. The release branch `release` is what Railway deploys
 (`git push origin origin/master:release`, after the milestone's PR is merged).
 
-**Pending today (2026-12-18):** M14 to M18 are merged and M19 is merged (PR #40); none is released (`release` =
+**Released 2026-12-18 (M14 to M20, tag `release-2026-12-18`); strike the M14 to M20 sections in the next close-out. Still after it: item 21 (jobs, after the 12:30 UTC cron run), item 22 (the hour-stamped backup and `db-size`), the refresh-cookie screenshot from item 23 (the owner's, from DevTools), item 24 (iss/aud strict about 2027-01-17), and rewriting the upgrade fixture for the new release (item 1).** Before the release it read: **Pending today (2026-12-18):** M14 to M18 are merged and M19 is merged (PR #40); none is released (`release` =
 M13). Their prerequisites stack, so a release that carries M19 must also do every M14 to M18 item below. Once a milestone is
 live, strike its section in the next close-out.
 
@@ -259,6 +259,11 @@ run `billing:set-price` between a partial deploy and that check.
     - a live CSP walk through the app;
     - a screenshot of the refresh cookie's attributes;
     - one live forgot-password email reaching an inbox.
+    - **Done 2026-12-18 after the M14 to M20 release:**
+      - **Before the walk:** refresh with no cookie 401; HTTP to HTTPS 301; `www` 301 with the path and query kept. securityheaders.com grade **A+** (the owner); the verification and forgot-password emails reached the owner's inbox (the owner).
+      - **Live CSP walk** (Claude in the owner's Chrome, as a STORES_MANAGER; the app reported build `a0d8dad3`): every sidebar page, the account, sync, import guide, new item, new transfer and item card pages, the Help & support and Report a problem dialogs, and the Arabic switch and back. A `securitypolicyviolation` listener recorded **no violations**; a full reload loaded all 42 requests with 200, including the fonts, the service worker script and Sentry's ingest. Not walked: the admin-only settings (billing, company, custom fields, audit: a stores manager is sent to the dashboard) and the PDF and Excel downloads. Walk those as an admin on the next release.
+      - **Refresh cookie:** page scripts see no cookie (`document.cookie` and `cookieStore` are empty), so it is HttpOnly; the session survived a reload through `__Host-raseed_refresh`, which Chrome stores only when it is Secure, Path=/ and has no Domain. SameSite=Lax is pinned by `apps/api/src/auth/refresh-cookie.test.ts`. The DevTools screenshot is the owner's to take.
+    - **Item 20 done 2026-12-18:** production Postgres `SHOW TimeZone` = `Etc/UTC`; the API's boot line also reports all three sessions in UTC.
 24. **Dated follow-up** (M14): 30 days after the M14 release, make the refresh token's `iss`/`aud` strict and stop
     reading the legacy `raseed_rt` cookie (D-108).
 

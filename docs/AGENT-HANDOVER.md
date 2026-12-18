@@ -6,7 +6,12 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M19 merged, M20 built, none released; M19 merged as PR #40)
+## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
+
+> **Update 2026-12-18 (release; supersedes everything below where they differ):** **Released 2026-12-18 at about 10:00 UTC** (the owner's "merge it and release"): `release` moved from `bccc4f98` (M13, tag `release-2026-12-13`) to `a0d8dad3` (M14 to M20, tag `release-2026-12-18`).
+> Checked after the deploy: the 20 migrations and the seed, health 200, refresh without a cookie 401, http to https, `www` 301,
+> noindex on app paths only, the status link in the web bundle, only the baseline plan-price rows, the Better Stack monitors up,
+> and the API's logs in the `raseed-api` source. Still owed: `docs/runbooks/release-qa.md` items 21 to 24 and the upgrade fixture.
 
 > **Update 2026-12-18 (M20 built; supersedes the "M20 candidate" bullet below):**
 > - **M20 (API log shipping to Better Stack Logs, and the M19 carries) is built on `m20-log-shipping-and-carries`;
