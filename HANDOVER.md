@@ -203,6 +203,8 @@ Use integer minor units or Prisma `Decimal` for money and quantities. Never JS f
 - Derived: available qty (in main store), qty assigned out, total value, full history log per asset.
 
 ### 7.8 Alerts (all shown in red, top of screen + alerts page)
+> *Note 2026-12-18 (M21, owner's yes): alerts are now tiered by severity and only the urgent tier is red; see D-189 in `docs/DECISIONS.md`. The text of this section is kept as written.*
+
 - Item at or below min qty (per project).
 - Expiry: receipts with `expiryDate` within N days (setting, default 30) where the item still has stock, and expired stock.
 - Planned qty fully issued / exceeded.

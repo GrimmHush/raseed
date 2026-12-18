@@ -123,6 +123,21 @@ live, strike its section in the next close-out.
   `Raseed API listening on :3000 (production)` is in the `raseed-api` source, then tick checklist 16 line 16 with the
   date. The API boots without the variables if they are removed. M20 adds no migration and changes no ops image.
 
+### M21 checks (`docs/M21-CLOSEOUT.md` "Owed to you"; D-189)
+- **Phone-width screenshots, en and ar, at 390 px:** dashboard, item list, item card, movement entry, alerts and the
+  landing. The M21 review saw desktop only. Run `e2e/capture-screens.ts` in CI (`playwright.screens.config.ts`) or ask the
+  owner for them; look for: the item list's stacked rows (code, name, quantity and unit, Low mark), the item card's
+  actions row wrapping without covering figures, the Corrections group and the Transfer button on movement entry, the
+  banner's two phrases, the landing hero CTA on one line. Record who looked, and when.
+- **`curl -I https://raseedstock.com/favicon.ico` answers 200** with an icon content type (it was 404 before M21).
+- **The stale-landing check (D-189 item 8).** In a browser that has the previous release's service worker (open the
+  landing once before the deploy), deploy, then reload the landing once: the new landing shows (four-column feature grid,
+  the item-card preview). In a second tab of the same browser keep a signed-in session with a half-typed movement: it is
+  **not** reloaded. A browser with an older worker than the previous release needs every tab closed once before the fix
+  reaches it; that is expected, not a failure.
+- **M21 adds no migration and no API change**, so the timed rollback drill (section A) can run on this release: web and
+  API are compatible both ways.
+
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
    `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**

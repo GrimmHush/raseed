@@ -11,6 +11,118 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-189 — M21: a UX pass inside the kit: alert tiers, stock on the item list, one place for movements, and public pages that update (M21)
+
+**Date:** 2026-12-18
+**Status:** Decided (owner rulings of 2026-12-18 in the M21 plan header: a UX pass inside the existing kit, alerts tiered
+by severity, the setup checklist per role; controller rulings in the SDD ledger). The M21 plan's Tasks 1 to 9;
+`docs/M21-CLOSEOUT.md`. Amends **HANDOVER §7.8** (the alerts line) and **D-047** (the update prompt), and supersedes part
+of **D-173** (who sees which checklist step). Web only: no API, schema, migration or dependency change.
+
+**Context.** A live review of production as a stores manager (2026-12-18) found: the red banner read "248 alerts need
+attention" for 2 shortages and 246 prices to enter, so red meant nothing; data screens sat in one narrow width and the item
+card's ledger wrapped every movement onto three or four lines; the item list showed no stock; the dashboard led with
+chores a stores manager could not do; movement entry wrapped its six types onto two rows with Transfer as a stray link. A
+second look at the signed-out pages found a landing that kept serving an old release after a deploy, a 404 for
+`/favicon.ico`, and a landing grid with a hole in it.
+
+**Decision.**
+1. **Alert tiers (amends HANDOVER §7.8, "all shown in red").** `components/alertSeverity.ts` maps every `AlertType` to a
+   tier in an exhaustive `Record` (a new type without a tier is a type error):
+   **urgent** = `MIN_QTY`, `EXPIRED`, `PLAN_EXCEEDED`, `TRANSFER_OVERDUE`, `TRANSFER_SHORT`; **attention** = `EXPIRY_SOON`,
+   `PLAN_REACHED`; **follow-up** = `PRICE_PENDING`, `EDIT_REQUESTS_PENDING`. A row type this build does not know (a newer
+   server) counts as attention: shown and counted, never claimed urgent (`severityOfRow`).
+   - **Banner (`AlertBanner`).** Urgent above zero: the red `bg-danger-700` bar says "{{count}} urgent alerts" and, when
+     other tiers are open, a separate "{{count}} more to check" (two phrases, never one sentence built from two plurals;
+     Arabic keeps its six plural forms). Only attention open: an amber `bg-warning-50` bar that counts the attention tier alone. Only follow-ups: no bar
+     (they stay on the alerts page and in the nav count). The live announcement follows the **urgent** count rising.
+     A failed read keeps the last known per-tier counts; with none known the muted "unknown" marker stays (unknown is
+     not none).
+   - **Nav and tile.** The Alerts entry in the navigation (`AppNav`: sidebar and drawer) shows the total as a `Badge` (red when urgent > 0,
+     otherwise info) with the count in its accessible name, from the store the banner
+     fills (no second fetch). The dashboard "Open alerts" tile keeps the total as its value, goes red only when urgent > 0,
+     and says "{{count}} urgent" in its note; until the alerts read lands it is neither red nor "0 urgent".
+   - **Alerts page.** Groups follow urgent, to check, follow-ups, each under an `h2`; rows take the tier's tone; within a
+     group each project shows its first five rows and "Show all {{count}}". Severity is in text (the heading), not colour
+     alone.
+   - **Why amend rather than keep "all red".** Red that a backlog of 246 price entries sets off stops meaning "act now",
+     and the banner is the one place every role sees. The owner agreed on 2026-12-18. Acknowledging alerts stays deferred
+     (D-027: a derived alert has no identity to acknowledge).
+2. **Page widths.** `components/ui/Page.tsx` renders the one `<main id="main">` with three widths: **data** (`max-w-7xl`:
+   ItemCard, Catalog, Reports, Plan, Assets, AssetDetail, AuditLog, Imports, Users, Projects), **reading** (`max-w-5xl`:
+   Dashboard, Alerts, EditRequests, ImportGuide, NeedsConnection, Billing, Transfers, TransferDetail, SyncIssues,
+   CustomFieldsSettings, ProjectLists) and **form** (`max-w-xl`: MovementEntry, TransferNew, ItemForm, ChangePassword,
+   CompanySettings, FakeCheckout). `Terms` keeps its own markup. A new text size `text-md` (15 px, 24 px line) is used by
+   tables, nav links, `StatTile` labels and the page subtitle. The header's "Password and sign-in" link is icon-only at
+   every width with its text as the accessible name.
+3. **Stock on the item list, from the report, not the API.** `Catalog` joins `GET /catalog/items` with the JSON of
+   `GET /reports/STOCK_ON_HAND` (no project, so the API scopes it to the caller) on `code`, and marks an item Low when a
+   `MIN_QTY` alert from `GET /alerts` names its `itemId`. **No API change** because the report already carries `code`,
+   `unit` and `qty` for the caller's scope, an API change would break the "web and API compatible both ways" property that
+   lets the rollback drill run on this release, and a new `qty` field on the list would be a second place to compute stock
+   (the figures stay the report's, as the plan screen and the card do). The cost: one extra read per page visit (not per
+   "load more"), and `ReportsController.json` writes no audit row and has no throttle of its own; it runs `stockLines`
+   for the caller's scope, which is acceptable at pilot size (hundreds of items) and is the thing to watch if a company
+   has tens of thousands. The list never waits for the report. While it loads, after it fails or offline, the column shows
+   "—" with a hidden "not available" and one muted line; an item with no stock row shows 0 only once the report loaded.
+   A failed alerts read hides only the Low marks. From `sm` up the list is a real table (explicit table roles); below it,
+   stacked rows. The alerts are also read by the banner, so `/alerts` is fetched twice on this page (deferred).
+4. **The item card as a stock card.** A header block carries code, both names, unit, minimum quantity and the balance
+   figures; the ledger's Running qty column is emphasised, dates do not wrap, and each row's actions sit in one wrapping
+   row. A voided row strikes through its figures and its type badge and keeps its reason (closes the checklist 01 line).
+   The category name is not on the header: the card's response does not carry it, and a second fetch was not worth it.
+5. **The setup checklist per role (supersedes part of D-173).** D-173's table stays for MANAGEMENT. The stores manager no
+   longer sees every step: only the ones it can act on (items, first receipt), counted on their own ("N of M" counts the
+   steps shown), and the card hides when those are done. The owner's ruling of 2026-12-18; D-173's Q2 ("both company-wide
+   roles see every step") no longer holds. On the dashboard the order is the four tiles, then the checklist, then value by
+   project and the movers; "Provisional" moved into the stock value and in-transit tiles as a `StatTile` `note`
+   (`data-testid="provisional-badge"` kept).
+6. **Movement entry.** The types are ordered by daily use: Issue, Receipt, Return from site, Return to supplier. For a
+   stores manager a second labelled group, "Corrections", holds Adjustment and Opening balance (each its own
+   `SegmentedControl`, one shared value, so exactly one option is checked; arrow keys stay inside a group, so a stores
+   manager has two tab stops). **Receipt is still the default selection**, and a prefilled correction or edit form is
+   unchanged. **Transfer is a button-styled `Link`** to `/transfers/new` beside the group ("Transfer to another project"),
+   not a radio option: it opens its own screen, and a radio that navigates away breaks the one-value contract.
+7. **Plan and Transfers.** Plan with no `?projectId=` opens on the user's home project when the project list holds it,
+   else on the only project; otherwise it keeps "Choose a project" and says in an `EmptyState` what the page shows and
+   to pick one. Transfers' Status and Project filters sit side by side from `sm` up (`sm:grid-cols-2`).
+8. **Signed-out pages apply a waiting update (amends D-047).** D-047 said "nothing reloads automatically" and only
+   `AppShell` mounts `UpdateBanner`, so the landing, `/ar`, `/login`, `/signup` and the other public pages ran the old
+   bundle until every tab closed (seen live: the new worker waiting while the page ran the M13 bundle).
+   `pwa/PublicPageUpdate.tsx`, mounted once in `TenantApp`, now applies a waiting worker by itself, only when the session
+   has settled signed out, the page shows no banner and holds no typed input (`dirtyForm`); typed input defers the apply to
+   the next navigation. Signed-in screens keep the banner, unchanged. Because vite-plugin-pwa reloads **every** open tab
+   of the site when the worker takes control, the asking tab first runs a BroadcastChannel handshake
+   (`pwa/updateHandshake.ts`, channel `raseed-update`): it asks "may I apply?" and applies only if no tab answers "hold"
+   within 400 ms. Every tab answers, including the platform console's. **Hold is the default:** a tab holds until it has
+   reported a settled signed-out session, and holds while it shows the banner or has a dirty form. With no
+   `BroadcastChannel` the other tabs cannot be checked, so the update is never applied automatically. Known limits:
+   (a) a frozen or discarded background tab, or one whose main thread is busy for more than 400 ms, counts as silent, so
+   a long-abandoned typed entry in such a tab can still be reloaded; (b) the fix reaches a browser only from the release
+   after the one that ships it, so old tabs must close once before it works; (c) the `/platform` sign-in page gets no
+   automatic apply (it is outside `TenantApp`). Entries already saved to the outbox survive any reload (D-047, D-046).
+9. **`/favicon.ico`.** Browsers ask for it whatever the `<link rel="icon">` says. `apps/web/scripts/make-icons.mjs` now
+   writes `public/favicon.ico` (PNG-in-ICO) beside the other icons; the navigate-fallback denylist is unchanged.
+10. **The landing (sits with D-179).** The feature grid is four columns from `lg` (two from `sm`), so D-179's eight cards
+    fill two even rows. The hero preview (`routes/landing/LandingPreview.tsx`) shows the product's item card, built from
+    kit components and sample figures, instead of abstract bars. This stays inside D-179's R1 ("Screenshots stay the CSS
+    preview"): it is still HTML and CSS, `aria-hidden`, with no fetch and no screenshot to go stale; only what it
+    depicts changed, and real screenshots still wait for the owner's art. The hero button reads "Start your free trial"
+    (it wrapped to two lines on a phone) and "7 days with a verified email" moved to the small line beneath it, so the
+    claim D-179's pricing and trial evidence rests on is still on the page, in both languages. D-179's other wording
+    (brand rule, setup "on request", status link) is untouched.
+
+**Consequences.**
+- A release of M21 changes only the web bundle. It has no migration and no API change, so it is the first since M13
+  whose web and API are compatible both ways, and the timed rollback drill (`docs/runbooks/release-qa.md`) can run on it.
+- The first release containing item 8 does not fix the browsers that already hold an older worker: they need the next
+  release, or every tab closed once.
+- The banner and the nav count now answer different questions from the alerts page total; the page still lists every
+  alert, so nothing is hidden, only ranked.
+- Phone-width screenshots are owed before release (the review saw desktop only): `docs/M21-CLOSEOUT.md`.
+
+---
+
 ## D-188 — The API ships its log lines to Better Stack Logs with its own small sink; drop, never retry (M20)
 
 **Date:** 2026-12-18
@@ -675,6 +787,7 @@ fix below has a test that fails without it.
 
 **Date:** 2026-12-17
 **Status:** Decided (M18 Task 9; audit-21 items 3 and 6; owner answers O2, Q2 and Q3; ruling M18-b). Builds on D-170.
+**Amended by D-189 (M21):** the stores manager now sees only the steps it can act on; the table below holds for MANAGEMENT.
 
 **Context.** A new company lands on an empty dashboard with no path through setup. The plan asked for a checklist
 card fed by `GET /dashboard`, with each step done from data the app already writes, and Q2 settled who sees what:
@@ -6694,7 +6807,7 @@ guard's shared `assertConstrained`.
 ## D-047 — Service worker, caching and the update prompt
 
 **Date:** 2026-12-04
-**Status:** Decided (M5, Task 6.)
+**Status:** Decided (M5, Task 6.) **Amended by D-189** (M21: signed-out pages apply a waiting update automatically, after asking the other tabs).
 
 **Context.** The app has to open offline, and a new deploy must reach phones without ever throwing away a half-typed entry.
 
