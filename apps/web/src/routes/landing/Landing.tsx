@@ -25,12 +25,13 @@ export function Landing() {
 
   const { plans, failed } = usePublicPlans();
   const { pathname } = useLocation();
+  const arabicPath = isArabicLandingPath(pathname);
   // Canonical follows the path, not the language: a stored Arabic choice at / still canonicalises to / (M19-c).
   useHead({
     title: t('landing:meta.title'),
     description: t('landing:meta.description'),
-    canonicalPath: isArabicLandingPath(pathname) ? '/ar' : '/',
-    jsonLd: plans ? softwareApplicationJsonLd(plans, isArabicLandingPath(pathname) ? 'ar' : 'en') : null,
+    canonicalPath: arabicPath ? '/ar' : '/',
+    jsonLd: plans ? softwareApplicationJsonLd(plans, arabicPath ? 'ar' : 'en') : null,
   });
 
   return (

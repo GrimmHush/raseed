@@ -305,6 +305,12 @@ describe('Landing language toggle and the /ar spellings (M20 T2)', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/ar#pricing'));
   });
 
+  it('lands on exactly /ar, with no stray #, when the toggle is pressed at / with no hash', async () => {
+    renderWithLocation('/');
+    await userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /Switch to/ }));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/ar'));
+  });
+
   it('goes back to /#pricing from /ar#pricing', async () => {
     await setLocale('ar');
     renderWithLocation('/ar#pricing');
