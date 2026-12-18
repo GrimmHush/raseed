@@ -1,5 +1,6 @@
 import { liveQuery } from 'dexie';
 import { dec, type SyncReference } from '@raseed/shared';
+import { balanceQty } from './balanceIndex';
 import { db } from './db';
 import { queueLocalWrite, readSnapshot } from './session';
 
@@ -119,6 +120,6 @@ export function isReferenceStale(reference: CachedReference | null, now: number 
 
 /** The cached available qty of one ledger. A ledger with no row holds zero (D-045). */
 export function cachedBalance(reference: CachedReference, projectId: string, itemId: string): string {
-  const row = reference.data.balances.find((b) => b.projectId === projectId && b.itemId === itemId);
-  return row ? dec(row.qty).toString() : '0';
+  const qty = balanceQty(reference, projectId, itemId);
+  return qty === undefined ? '0' : dec(qty).toString();
 }
