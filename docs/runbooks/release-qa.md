@@ -7,7 +7,7 @@ cites the document that owns it. When the two disagree, that document wins: fix 
 Releasing is the owner's word only. The release branch `release` is what Railway deploys
 (`git push origin origin/master:release`, after the milestone's PR is merged).
 
-**Pending today (2026-12-18):** M14 to M18 are merged and M19 is on its branch (PR #40); none is released (`release` =
+**Pending today (2026-12-18):** M14 to M18 are merged and M19 is merged (PR #40); none is released (`release` =
 M13). Their prerequisites stack, so a release that carries M19 must also do every M14 to M18 item below. Once a milestone is
 live, strike its section in the next close-out.
 
@@ -70,19 +70,24 @@ live, strike its section in the next close-out.
 
 ### M19 checks (`docs/M19-CLOSEOUT.md` "Owed to you" §6; D-177, D-181)
 - **`bash scripts/ops-job-test.sh` with Docker up.** M19 changed `docker/ops/backup.sh` `run_jobs` (a failed company
-  in `billing-sweep` or `terms-notice` fails the reconcile heartbeat) and the script's step 8 cases; neither has run
-  yet. Log the result in the release's close-out.
+  in `billing-sweep` or `terms-notice` fails the reconcile heartbeat) and the script's step 8 cases. **DONE
+  2026-12-18, on master (the M19 merge): exit 0**, "PASS: ops image (backup, restore, offsite drill, extraction,
+  synthetic, scheduled jobs, database-size alert)", with the `jobs-sweepfail`, `jobs-termsfail` and `jobs-metricsfail`
+  cases passing. Re-run it, and log the result in the release's close-out, only if `docker/ops/` or `scripts/*.sh`
+  change before the release.
 - **Item 2's `staging-smoke.sh` also checks `/api/health` for `X-Robots-Tag: noindex`**, the one indexing line CI's
-  image smoke cannot check. M19 adds no migration.
+  image smoke cannot check. **DONE 2026-12-18, on master: exit 0**, "PASS: staging smoke test", its indexing section
+  included (noindex on the app paths, 200 and no tag on the landing pages and crawler files, `www` 301 to the apex,
+  `/api/health` noindex). Re-run it before the release only if an image changed since. M19 adds no migration.
 - **On the Railway `web` service, before its build:** `VITE_STATUS_URL=https://raseed.betteruptime.com`, and
   `VITE_SUPPORT_WHATSAPP` / `VITE_SUPPORT_EMAIL` once chosen. Keep the `www` domain attached to `web` (the 301 lives
   in its Caddyfile).
-- **Before the release, the owner's one check (answered 2026-12-18; the `www` redirect stays):** on the phone where
-  the app was installed, open the app and read its address. The 301 is site-level, so it also redirects `/api/*` and
-  `sw.js` on `www`: an app installed from `www.raseedstock.com` would keep its cached shell, fail to sync (an API POST
-  gets a cross-origin 301), never update its service worker, and keep queued offline movements in `www`'s storage,
-  which the apex cannot read. If the address shows `www`, sync first if anything is queued, uninstall, and reinstall
-  from `https://raseedstock.com`. There are no pilot users otherwise.
+- **The owner's installed-app check: DONE 2026-12-18 (the `www` redirect stays).** The owner read the installed app's
+  address: `raseedstock.com` (the apex). The 301 is site-level, so it also redirects `/api/*` and `sw.js` on `www`: an
+  app installed from `www.raseedstock.com` would keep its cached shell, fail to sync (an API POST gets a cross-origin
+  301), never update its service worker, and keep queued offline movements in `www`'s storage, which the apex cannot
+  read. If any other device turns out to have `www` in its address, sync first if anything is queued, uninstall, and
+  reinstall from `https://raseedstock.com`. There are no pilot users otherwise.
 - **After the deploy:** `curl -sI https://raseedstock.com/` (no Host override) shows no `x-robots-tag` (if it does,
   Railway presents a different host and the landing is noindexed), and `curl -sI -H 'Host: raseedstock.com' https://raseedstock.com/items` shows `x-robots-tag:
   noindex` and `/` shows none; `www` answers 301 to the apex; submit `/sitemap.xml` in Google Search Console.

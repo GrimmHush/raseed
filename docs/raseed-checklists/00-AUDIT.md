@@ -273,7 +273,8 @@ D-177 to D-187.
   confirmed schedule but stays open as a cadence line until a first rotation is logged (D-185), per amendment A6.
 - **Checklist 24's cadence lines** stay open until a cycle has run and been logged (D-185); each carries its calendar
   row, runbook and log. Only the restore drill (run 2026-12-11) is ticked. The daily job lines also wait on the M14 to
-  M18 release and on the Docker run of `scripts/ops-job-test.sh`.
+  M19 release. The Docker run of `scripts/ops-job-test.sh` passed on 2026-12-18 (exit 0), so it no longer holds any
+  line; no tick changed.
 - **Checklist 23's pilot gate ("All `[v1]` items verified for pilot")** stays open: owner answer Q-gate (D-187) counts
   01:18, 08:27 and 10:28 as met, and six owner lines remain (01:10, 08:76, 09:40, 09:65, 11:54, 16:16).
 - **Re-counted in M19:** 01 (01:14 ticked Amended, D-187): 40 ticked, 23 open. 08 (08:64 ticked Amended, D-187): 42 and
@@ -285,7 +286,7 @@ D-177 to D-187.
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
 | 23 Marketing site and launch | 15 | 15 | the `[v1]` pilot gate (six owner lines); help center (deferred) and the status link's variable; real screenshots (not built by decision, R1); legal pages (counsel, R5); trademarks, Turkish, testimonials, target searches, pilot period, live Paystack, phone alerts, launch plan, sales summary (owner); a manual Lighthouse run of the released landing |
-| 24 Ongoing operations and maintenance | 4 | 29 | every cadence line until its first logged cycle (D-185); the daily jobs (live only from the release; `ops-job-test.sh` not run); secret rotation (R8 confirmed; open until a first rotation is logged); the `.ics` import and the operations-log lines (owner); help center (nothing to update); ODPC (only once registered) |
+| 24 Ongoing operations and maintenance | 4 | 29 | every cadence line until its first logged cycle (D-185); the daily jobs (live only from the release; `ops-job-test.sh` passed 2026-12-18); secret rotation (R8 confirmed; open until a first rotation is logged); the `.ics` import and the operations-log lines (owner); help center (nothing to update); ODPC (only once registered) |
 
 ## Open owner and client decisions (not code)
 

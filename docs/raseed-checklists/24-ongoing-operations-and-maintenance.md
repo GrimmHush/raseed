@@ -10,7 +10,7 @@ M19 note (D-185): every cadence below has a row in `docs/operations-calendar.md`
 - [ ] Balance reconciliation job clean
   - M19: `LedgerReconcileJob`, the same `reconcile` heartbeat; not live until the release. Calendar `daily-check`.
 - [ ] Subscription state transitions ran
-  - M19 (D-181): `run_jobs` now counts `billing-sweep` and `terms-notice` findings, so a company whose sweep throws fails the `reconcile` heartbeat (`metrics-rollup` stays uncounted, D-170). **Open:** not live until the release, and the Docker proof `bash scripts/ops-job-test.sh` (its `jobs-sweepfail`, `jobs-termsfail` and `jobs-metricsfail` cases) has not run. It is a release gate in `docs/M19-CLOSEOUT.md`.
+  - M19 (D-181): `run_jobs` now counts `billing-sweep` and `terms-notice` findings, so a company whose sweep throws fails the `reconcile` heartbeat (`metrics-rollup` stays uncounted, D-170). **Docker proof passed 2026-12-18:** `bash scripts/ops-job-test.sh` on master exited 0, including "jobs-sweepfail: a failed company in billing-sweep (findings 1): reconcile /fail, backup OK, exit 0", "jobs-termsfail: a failed company in terms-notice (findings 1): reconcile /fail, backup OK, exit 0" and "jobs-metricsfail: a metrics-rollup finding is not counted (D-170): reconcile OK, exit 0" (`scripts/ops-job-test.sh`, `docker/ops/backup.sh` `run_jobs`). **Still open, for another reason:** it is a daily cadence line, ticked only once a cycle has run and been logged (D-185), and the jobs are not live on production until the M14 to M19 release.
 - [ ] Error tracking reviewed for new issues
   - M19: Sentry "New issue" and spike alerts email the owner (`monitoring.md`); the daily triage is `ops-review.md` "Daily" (public-repo rule: no customer data in an issue). Open as a cadence line.
 

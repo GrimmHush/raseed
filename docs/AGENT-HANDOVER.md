@@ -6,15 +6,24 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released; M19 built, PR #40 approved for merge)
+## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M19 merged, not released; M19 merged as PR #40)
 
-> **Update 2026-12-18 (M19 built; supersedes everything below where they differ):**
-> - **M19 (checklists 23 and 24, the M18 carry list, the open `[v1]` sweep) is built; PR #40 is approved for merge by
->   the owner (2026-12-18); not released.** Branch `m19-checklists-23-24`, cut from master `9806aaeb`. Plan:
->   `docs/superpowers/plans/2026-12-18-m19-checklists-23-24.md`. Record: `docs/M19-CLOSEOUT.md`, decisions D-177 to
->   D-187. The owner answered every pending question on 2026-12-18 (close-out "Owed to you" §1, "Answered by the
->   owner"), the two `CLAUDE.md` lines included. Still the owner's: check the installed app's address (reinstall from
->   the apex if it shows `www`), and set up the Better Stack Logs drain after the release.
+> **Update 2026-12-18 (M19 merged; supersedes everything below where they differ):**
+> - **M19 (checklists 23 and 24, the M18 carry list, the open `[v1]` sweep) is merged to master (PR #40); not
+>   released.** Plan: `docs/superpowers/plans/2026-12-18-m19-checklists-23-24.md`. Record: `docs/M19-CLOSEOUT.md`,
+>   decisions D-177 to D-187. The owner answered every pending question on 2026-12-18 (close-out "Owed to you" §1,
+>   "Answered by the owner"), the two `CLAUDE.md` lines included.
+>   - **The two Docker release gates passed on master on 2026-12-18:** `bash scripts/ops-job-test.sh` (exit 0, with the
+>     `jobs-sweepfail`, `jobs-termsfail` and `jobs-metricsfail` cases) and `bash scripts/staging-smoke.sh` (exit 0,
+>     its indexing section included). Results: close-out §6.
+>   - **The installed-app check is done:** the owner's installed app is on `raseedstock.com` (the apex), so the `www`
+>     redirect is safe.
+>   - **Still to do before the release:** the gates from `docs/M18-CLOSEOUT.md` §6 and `docs/runbooks/release-qa.md`:
+>     the release rehearsal, the `release-2026-12-13` tag push, and the M14 to M17 Railway settings.
+>   - **M20 candidate (a code task): the log drain (checklist 16, line 16-17).** Railway has no log-drain setting, so
+>     the API sends its logs straight to Better Stack Logs over HTTPS, with a source token in an env var on the Railway
+>     `api` service (a new row in `docs/INFRASTRUCTURE.md`, pinned by `env-doc.test.ts`). The owner creates the Better
+>     Stack source and pastes the token. This replaces "the owner sets up the drain after the release".
 > - **What changed for agents:**
 >   - One origin for search (D-177): Caddy sends `X-Robots-Tag: noindex` on every non-landing path and every non-apex
 >     host. The indexable list lives in `apps/web/src/seo/site.ts` and is mirrored in the Caddyfile, `sitemap.xml` and
@@ -29,8 +38,8 @@ from it.
 >     row in `docs/INFRASTRUCTURE.md` (pinned by `env-doc.test.ts`).
 >   - Recurring operations: `docs/operations-calendar.md` (D-185). Editing it, or `docs/INFRASTRUCTURE.md`, is a code
 >     change for CI (`TEST_READ_DOCS`).
-> - **Release gates M19 adds:** `bash scripts/ops-job-test.sh` and `bash scripts/staging-smoke.sh` with Docker up (never
->   run in M19); see release-qa "M19 checks". M19 adds no migration.
+> - **Release gates M19 adds:** `bash scripts/ops-job-test.sh` and `bash scripts/staging-smoke.sh` with Docker up (not
+>   run during M19; both passed on master 2026-12-18); see release-qa "M19 checks". M19 adds no migration.
 > - **CI:** 4 of the 8-run budget used with CP5; CP1 red (the `check-sw` denylist), CP2+3 and CP4 green.
 
 > **Update 2026-12-18 (M18 merged; supersedes everything below where they differ):**
