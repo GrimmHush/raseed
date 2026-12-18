@@ -366,7 +366,8 @@ bash scripts/staging-down.sh --destroy   # also delete the database and out/stag
   `X-Forwarded-For: 198.51.100.9` recorded: at `TRUST_PROXY=1` the Docker gateway `172.19.0.1`; at `2`
   the workstation's public IP; at `3` the forged value. Every start repeats this check with the
   platform admin (its own realm, never handed to the client, so no tenant session is touched and a
-  password the client changes does not matter), reading the address from the API's sign-in log line.
+  password the client changes does not matter), reading the address from the API's sign-in log line. Since M20
+  (D-188) that line no longer carries the address, so the probe reports "skipped".
   A forged result exits 1 with the value to use; a too-low result (Docker, Cloudflare or private
   address) is repeated as a `!!` line under the final banner; a probe that cannot run prints
   `TRUST_PROXY check skipped: <reason>` and the start goes on. `STAGING_TRUST_PROXY=<n>` overrides the

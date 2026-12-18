@@ -150,8 +150,9 @@ export class PlatformService {
     // Ruling R10: the password alone no longer ends the sign-in, so its success does NOT give the reserved attempt
     // back. The budget is cleared only when a full token is issued, so password and code guesses share it.
     const stage: PlatformMfaStage = admin.totpEnabledAt ? 'verify' : 'enroll';
-    // No `ip` (M20, D-188): log lines go to Better Stack too. The address is recorded in the platform audit rows
-    // (PLATFORM_SIGNED_IN, PLATFORM_MFA_FAILED). scripts/staging-up.sh's advisory TRUST_PROXY probe read it here; it now reports "skipped".
+    // No `ip` (M20, D-188, as D-063 foresaw): log lines go to Better Stack too. A completed sign-in and every failure keep
+    // the address in their platform audit rows; a correct password abandoned at the MFA step now leaves none.
+    // scripts/staging-up.sh's advisory TRUST_PROXY probe read it here; it now reports "skipped".
     this.logger.log({ msg: 'platform admin password accepted', platformAdminId: admin.id, stage, requestId: meta.requestId });
     return {
       status: stage === 'verify' ? 'MFA_REQUIRED' : 'MFA_ENROLL_REQUIRED',

@@ -50,7 +50,7 @@ receives them (`docs/analytics-events.md`).
 
 - Plans confirmed by the owner (2026-12-15): Sentry Developer (free, 30 days); Railway Hobby (7 days of logs).
 - Read in a browser and record the date (the pages refused automated fetches on 2026-12-16): Paystack's merchant privacy policy, terms and BCRs, with its retention period and transfer mechanism. Ask, if it matters: Better Stack's monitor and heartbeat retention (not public), and Paystack's retention if its pages state none.
-- **Better Stack Logs (M20, D-188):** create the `api` source (region: see the M20 close-out), record its region and the plan's log retention here and in `docs/INFRASTRUCTURE.md` §2, and confirm Better Stack's DPA covers the account before setting the two variables: from then on Better Stack receives user and company ids and user-agents.
+- **Better Stack Logs (M20, D-188):** create the `raseed-api` logs source (region: see the M20 close-out), record its region and the plan's log retention here and in `docs/INFRASTRUCTURE.md` §2, and confirm Better Stack's DPA covers the account before setting the two variables: from then on Better Stack receives user and company ids and user-agents.
 - **Accept Sentry's DPA** in the account (Legal & Compliance settings) and record the date: it is not automatic.
 - Cloudflare's, Sentry's and Better Stack's facts above were read 2026-12-16 through an automated fetch (an extraction, not a verbatim copy); re-check them against the live pages before relying on them.
 - Record GitHub's data protection terms for this account with the date.

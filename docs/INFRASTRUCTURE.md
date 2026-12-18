@@ -50,7 +50,7 @@ each quarter. Where the local copies of secrets are kept: `docs/AGENT-HANDOVER.m
 | ImprovMX | Inbound mail: `info@` and `security@raseedstock.com` forward to the owner's mailbox | The ImprovMX login | `access-review.md` |
 | Hostinger | DNS for `raseedstock.com` (the domain's records, mail included) | The Hostinger login | `access-review.md`; the MX gotcha in `docs/DEPLOY-RAILWAY.md` §3 |
 
-**Better Stack Logs retention** (M20, D-188): the retention of the `api` log source is a setting of the owner's Better
+**Better Stack Logs retention** (M20, D-188): the retention of the `raseed-api` log source is a setting of the owner's Better
 Stack plan, not of the code: **[owner]** days, data region **[owner]** (see the M20 close-out). Only `api` ships; `backup`
 and `synthetic` stay on Railway's log view.
 

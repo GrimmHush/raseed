@@ -279,7 +279,8 @@ section 6 gives the shape.
 (their lines are few, and their failures page through the heartbeats). Retention is the Better Stack plan's
 (`docs/INFRASTRUCTURE.md` §2).
 
-- **Where to search.** Better Stack, Telemetry, the `api` source, Live tail or Explore. Each line keeps its JSON keys:
+- **Where to search.** In Better Stack, the `raseed-api` source (its live tail and search; the menu names were not
+  checked when this was written). Each line keeps its JSON keys:
   `level` (`info`, `warn`, `error`), `message` (a copy of pino's `msg`), `dt` (pino's `time`), and on a request line
   `reqId`, `method`, `path` (no query string), `route`, `statusCode`, `responseTime`, `userAgent`, `companyId`,
   `userId`. Start from a request id a user reports (`reqId`, the `x-request-id` header and every error body carry it),

@@ -48,8 +48,12 @@ source token, `dt` as the timestamp and `message` as the text; 202 means accepte
 9. **Leaks are fixed at the call site, never filtered in the shipper.** The `Logger` call sites were checked in M20:
    ids, counts, references and error classes only, except the platform admin sign-in lines (`platform.service.ts`,
    "platform admin password accepted" and "platform admin signed in"), which carried `ip`. D-087 kept that field only
-   for `scripts/staging-up.sh`'s advisory `TRUST_PROXY` probe; the local staging stack is retired (D-175) and the
-   address is in `platform_audit_logs`, so the field is removed. That probe now reports "skipped".
+   for `scripts/staging-up.sh`'s advisory `TRUST_PROXY` probe, and D-063 already said to drop it once the platform
+   audit table existed; the local staging stack is retired (D-175), so the field is removed. That probe now reports
+   "skipped", as D-063 foresaw. The trade-off: a completed sign-in and every failure keep the address in
+   `platform_audit_logs`, but a correct password abandoned at the second-factor step (no audit row on that success)
+   now leaves no address anywhere; the admin id and request id remain in the log line. Adding an audit row for that
+   step is the owner's call (M20 close-out).
 10. **Retention and region are the owner's.** The retention is the Better Stack plan's setting, and the source's data
     region is chosen at creation and cannot change: both **[owner]**, recorded in `docs/INFRASTRUCTURE.md` §2 once the
     source exists (region: see the M20 close-out).

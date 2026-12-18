@@ -1031,8 +1031,9 @@ returns a shipper (both `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` set)
 
 **Controls.**
 - **What a line holds.** The line shape is a whitelist (`buildPinoHttpOptions`; `pino-options.test.ts`, D-078); the
-  Nest `Logger` call sites were checked in M20 and the two platform sign-in lines lost their `ip` field (the address
-  stays in `platform_audit_logs`, D-087). A leak is fixed at the call site, never filtered in the shipper (D-188).
+  Nest `Logger` call sites were checked in M20 and the two platform sign-in lines lost their `ip` field (`platform_audit_logs`
+  keeps it for a completed sign-in and every failure, D-087; a correct password abandoned at the second-factor step no
+  longer leaves an address anywhere: a residual risk below). A leak is fixed at the call site, never filtered in the shipper (D-188).
 - **The token.** https only, no credentials, query or hash in the URL (`config/env.ts` `checkBetterStackUrl`); the
   token has no whitespace; both or neither (`env.test.ts`). Neither value is echoed in a boot error. The warning
   holds counts only, never the token, a line or an error message (`log-shipper.test.ts` "a failed batch is dropped
@@ -1052,5 +1053,7 @@ returns a shipper (both `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` set)
   (`docs/privacy/transfer-impact-assessments.md` "Better Stack").
 - A line written while Better Stack is unreachable may be missing there; Railway's log view still has it (D-188:
   drop, never retry).
+- A correct platform password abandoned at the second-factor step leaves no address: the success of the password
+  step has no audit row, and its log line no longer carries `ip` (D-188 item 9). The admin id and request id remain.
 - A future `Logger` call that interpolates personal data would be shipped too; the review of each new call site is
   the control (checklist 16 line 14).

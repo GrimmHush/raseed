@@ -137,8 +137,8 @@ one run. Rotate on suspicion only (a URL in a log, a screenshot or a commit).
 
 ## Better Stack Logs source token (`BETTERSTACK_LOGS_TOKEN`, D-188)
 
-The source token lets anyone holding it write lines into the `api` log source (it cannot read them). Better Stack
-shows the token on the source's page; if it offers no way to regenerate it (not checked when this was written), create
+The source token lets anyone holding it write lines into the `raseed-api` log source (whether it can also read them
+was not checked). Better Stack shows the token on the source's page; if it offers no way to regenerate it (not checked when this was written), create
 a new source with the same region and retention, set its ingesting host and token on `api` (`BETTERSTACK_LOGS_URL`,
 `BETTERSTACK_LOGS_TOKEN`, both at once: one without the other refuses to boot), redeploy, confirm a new line arrives in
 the new source, then delete the old source (its lines go with it, so wait out the retention if the history matters).
