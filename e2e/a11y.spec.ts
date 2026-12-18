@@ -430,6 +430,17 @@ async function signIn(page: Page, copy: Copy, who: Credentials, home: string): P
   await expect(page.getByRole('heading', { level: 1, name: home })).toBeVisible();
 }
 
+/**
+ * A fresh context installs the service worker on its first document, and the shell's "ready to work offline" status
+ * lands above <main> whenever precaching ends. Landing mid-scan, it moves the h1 and axe cannot place the headings
+ * (heading-order: "Unable to determine previous heading"). Call this before the first scan of a fresh context's first
+ * signed-in page: the status lands first, and the scan then includes it.
+ */
+async function offlineReadyLanded(page: Page, copy: Copy): Promise<void> {
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await expect(page.getByRole('status').filter({ hasText: copy.common.update.offlineReady })).toBeVisible();
+}
+
 /** "Table: <name>" regions (TableWrap), by the start of their name. */
 const tableRegion = (page: Page, copy: Copy, name = '') =>
   page.getByRole('region', { name: new RegExp(`^${escape(fill(copy.common.tableRegion, { name }))}`) });
@@ -845,6 +856,7 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
+      await offlineReadyLanded(page, copy);
       // The stores manager's dashboard. D-189 item 5: a stores manager sees only the items and first-receipt steps, and
       // the seeded company has both, so there is no checklist; the scan waits on the movers chart instead (management's
       // scan above covers the checklist's markup). The movement entry is then opened by URL, as before.
@@ -983,11 +995,7 @@ for (const lang of ['en', 'ar'] as const) {
       page = await newPage(browser);
       // D-100: a storekeeper lands on Record.
       await signIn(page, copy, seeded.storekeeper, movements.entry.title);
-      // A fresh context installs the service worker on this first document, and its "ready to work offline" status
-      // lands above <main> whenever precaching ends. Landing mid-scan, it moved the h1 and axe could not place it
-      // (heading-order: "Unable to determine previous heading"). Let it land first; the scan then includes it.
-      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-      await expect(page.getByRole('status').filter({ hasText: common.update.offlineReady })).toBeVisible();
+      await offlineReadyLanded(page, copy);
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `keeper-movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
       const offered = await eachMovementType(page, copy, `keeper-movement-entry-${lang}`);
