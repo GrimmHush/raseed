@@ -213,6 +213,7 @@
       "PAYMENT_UNAPPLIED_RESOLVED": "تسوية دفعة غير مطبّقة",
       "COMPANY_DELETED": "حذف الشركة",
       "TERMS_VERSION_PUBLISHED": "نشر إصدار من الشروط",
+      "SUBSCRIPTION_OVERRIDDEN": "تعديل الاشتراك من قِبل المشغّل",
       "PLATFORM_MFA_ENROLLED": "إعداد التحقق بخطوتين",
       "PLATFORM_MFA_FAILED": "فشل التحقق بخطوتين",
       "PLATFORM_RECOVERY_CODE_USED": "استخدام رمز استرداد",

@@ -180,6 +180,7 @@
       "SUBSCRIPTION_CANCELLED": "Subscription cancelled",
       "SUBSCRIPTION_CANCEL_UNDONE": "Cancellation undone",
       "SUBSCRIPTION_REFUND_RECORDED": "Refund recorded",
+      "SUBSCRIPTION_OVERRIDDEN": "Subscription overridden by the operator",
       "INVOICE_CREATED": "Invoice created",
       "INVOICE_VOIDED": "Invoice voided",
       "INVOICE_PAID": "Invoice paid",

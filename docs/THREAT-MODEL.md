@@ -87,7 +87,8 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
   D-164). Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`, `Prisma.raw`) is banned under `apps/api/src` by
   `apps/api/eslint.config.mjs`, and no controller may import `PrismaService` (D-169). `apps/api/test/lint-guards.test.ts`
   pins each guard from both sides.
-- **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` and `billing:refund` CLIs run
+- **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa`, `billing:refund` and `billing:override`
+  (section 13) CLIs run
   tenant work through
   `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
   app role under RLS. There are no in-process background jobs; a future one must do the same
@@ -939,3 +940,54 @@ each, and a real 401 through `apiFetch` with a bearer), `apps/web/src/components
   Raseed's own support).
 - What the user types around the block, and whatever they send on WhatsApp, is theirs to choose; the dialog asks them
   not to send passwords or company records there.
+
+## 13. Subscription override (the billing:override CLI)
+
+Added in M19 Task 4 (HANDOVER item 15, checklist 24 "plan override, extend trial"; rulings M19-e, M19-f; D-180). No
+new realm, route, outbound call or secret, and no new cross-tenant call site.
+
+**Assets.** A company's subscription row (status, plan, trial end, period end, grace end, scheduled cancel); its open
+invoices; the money paths that read the row (renewal pricing, `billing:refund`, the trial-to-paid metric); the tenant
+and platform audit trails.
+
+**Entry points.** `apps/api/scripts/billing-override.ts` (`pnpm --filter @raseed/api billing:override`, in the image
+`node dist/scripts/billing-override.js`), run by an operator with production database access after the checks in
+`docs/runbooks/subscription-override.md`. It runs as the app role (`raseed_app`, under RLS) inside
+`runInTenant(systemTenantContext(companyId))`, and writes its platform row through
+`PlatformDirectoryService.recordPlatformAuditStrict` (cross-tenant call 10, insert only).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| E | An operator grants paid time with no payment, or revives a cancelled company, bypassing the payment path. |
+| T | The override races a payment, a cancel or a plan change and one of them is lost, or a downgrade lands over usage that does not fit. |
+| T | Granted time is later refunded as if paid, or changes the next renewal's price basis. |
+| R | An override leaves no trace, or a trace only the operator can read. |
+| I | The reason names a person, and the append-only audit keeps it for good; or the tenant's managers read the operator's note. |
+
+**Controls.**
+- **Rules before any write (`planOverride`, pure, `apps/api/scripts/billing-override.test.ts`).** A company stored or
+  resolved CANCELLED (a scheduled cancel past its date included) is refused: reactivation is a recorded payment. A trial
+  only for a never-paid company, at most 90 days ahead; a period end only for a paid company, at most 400 days ahead,
+  never earlier than the current end without `--allow-shorten`; a plan must differ and must fit. A refusal writes
+  nothing, in a dry run as well; the dry run is the default.
+- **The company lock.** `EntitlementsService.lockCompany()` (FOR NO KEY UPDATE, as every billing write takes it) before
+  the read; `downgradeFit` under the same lock; the update is a compare-and-set on the columns read, so a concurrent
+  write refuses the run instead of being overwritten.
+- **Not a payment (M19-e).** No invoice, payment or SUBSCRIPTION_RENEWED row is written. `billing:refund` counts a
+  period's unused months only to its paid end (`paidUntil` in `scripts/billing-refund.ts`), so granted time is never
+  offered back (`apps/api/test/billing-override-cli.e2e-spec.ts` "refund after --period-ends"). Open invoices are voided
+  on a plan or period change (reason OVERRIDDEN), as a cancel voids them, so a quote priced on the old terms is not paid.
+- **Both logs (M19-f).** The tenant `SUBSCRIPTION_OVERRIDDEN` row is written in the override's own transaction, so it
+  commits with the change. The platform row (`details: { via, by, reason, ops, voidedInvoices }`) is written after the
+  commit by the strict write; if it fails the command exits 1 and says the change committed without it.
+- **The reason.** 10 to 300 characters; the usage and the runbook say "no personal details": it is a permanent copy in
+  the append-only platform audit. The tenant row carries only `{ via: 'cli', ops }` beside the columns, because the
+  customer's managers read it on the audit screen.
+
+**Residual risk.**
+- An operator with production access can grant time; the control is the audit trail, not a second approver.
+- A committed override can lack its platform row when the platform write fails; the command says so, the tenant row
+  always exists, and the runbook says how to record it by hand.
+- A reason that names a person anyway cannot be erased from the platform audit (append-only by grant and trigger).

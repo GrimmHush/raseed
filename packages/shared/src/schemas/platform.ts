@@ -299,6 +299,9 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'COMPANY_DELETED',
   // M17c (C3): a Terms version published by the legal:publish CLI; `details: { via, version, effectiveAt, isMaterial }`.
   'TERMS_VERSION_PUBLISHED',
+  // M19 (T4, D-180): a subscription changed by the billing:override CLI (HANDOVER item 15); `details: { via, by, reason,
+  // ops, voidedInvoices }`. Null admin id; the tenant's own SUBSCRIPTION_OVERRIDDEN row carries no reason or operator.
+  'SUBSCRIPTION_OVERRIDDEN',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

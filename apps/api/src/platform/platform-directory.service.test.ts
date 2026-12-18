@@ -55,6 +55,33 @@ describe('PlatformDirectoryService.recordPlatformAudit (M10 Task 5)', () => {
   });
 });
 
+describe('PlatformDirectoryService.recordPlatformAuditStrict (M19 T4, M19-f)', () => {
+  const OVERRIDDEN = 'SUBSCRIPTION_OVERRIDDEN' as const;
+
+  it('rethrows a failed insert and logs nothing: the CLI reports it', async () => {
+    const create = jest.fn().mockRejectedValue(new Error('audit store down'));
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    const directory = new PlatformDirectoryService(prisma);
+    const error = jest.spyOn((directory as unknown as { logger: { error: (o: unknown) => void } }).logger, 'error').mockImplementation(() => undefined);
+    await expect(directory.recordPlatformAuditStrict({ platformAdminId: null, action: OVERRIDDEN, companyId: 'c' })).rejects.toThrow('audit store down');
+    expect(error).not.toHaveBeenCalled();
+    // The lenient write over the same failing store: logged, resolved.
+    await expect(directory.recordPlatformAudit({ platformAdminId: null, action: OVERRIDDEN, companyId: 'c' })).resolves.toBeUndefined();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ msg: 'platform audit write failed', action: OVERRIDDEN }));
+  });
+
+  it('writes the same row as the lenient write', async () => {
+    const create = jest.fn().mockResolvedValue({ id: 'x' });
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    const details = { via: 'cli', by: 'op', reason: 'goodwill after the outage', ops: [], voidedInvoices: 0 };
+    await new PlatformDirectoryService(prisma).recordPlatformAuditStrict({ platformAdminId: null, action: OVERRIDDEN, companyId: 'c', details });
+    expect((create.mock.calls[0]![0] as { data: object }).data).toEqual({
+      platformAdminId: null, action: OVERRIDDEN, companyId: 'c', details, ip: null, requestId: null,
+    });
+  });
+});
+
 describe('PlatformDirectoryService.findAttemptOwners (M15 Task 8, D-124)', () => {
   it('selects the reference and the company only, by provider and reference; none asked → no query', async () => {
     const findMany = jest.fn().mockResolvedValue([{ providerRef: 'rsd_a_1', companyId: 'c1' }]);
