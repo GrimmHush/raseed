@@ -65,6 +65,10 @@ close-out's "Deferred to M23" added four debts:
    - Alerts carries the open count through `AlertsCountBadge` (`AppNav.tsx`), from the store the sidebar reads.
    - The top bar's own "Record movement" link (`topbar-record-movement`) is gone, so a phone shows one link of that name.
    - While the drawer is open the bar is `aria-hidden` and `inert`.
+   - The bar is left off paper. Task 11's review (I1) found it printed over every page, because print widths are below
+     `lg`. A `@media print` rule in `index.css` hides `.bottom-nav` and releases `.bottom-nav-space`'s padding
+     (`BottomNav.test.tsx` `is left off a printed page, with the room kept for it`). The submit bar's print offset is
+     not reset yet (deferred to the final review).
    - *Alternative:* the storekeeper only, as the checklist words it. *Cost if wrong:* the other roles get a bar they did
      not ask for; removing it for a role is one line in `BOTTOM_NAV`.
 2. **The bottom bar and movement entry's sticky submit share the foot of the screen.**
