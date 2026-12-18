@@ -321,7 +321,9 @@ for (const lang of ['en', 'ar'] as const) {
         // The day is the company's (D-024): a new company's zone is Africa/Nairobi, whatever the
         // machine's. en-CA formats as YYYY-MM-DD.
         const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-        await expect(page.getByRole('row').nth(1).getByRole('cell').first()).toHaveText(today);
+        // The first row with cells: at this width the header row is not displayed, so it is not counted (final review I1).
+        const firstRow = page.getByRole('row').filter({ has: page.getByRole('cell') }).first();
+        await expect(firstRow.getByRole('cell').first()).toHaveText(today);
       });
 
       await test.step('the stores manager prices it late and the whole ledger is revalued', async () => {
