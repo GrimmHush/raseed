@@ -9,7 +9,8 @@ import { useAuth } from './AuthProvider';
  * The routes' Suspense and ChunkErrorBoundary (RouteChunks) cover it, and preloadOfflineRoutes fetches it with the
  * offline screens, so going offline never waits on the network for it.
  */
-export const NeedsConnection = lazyRoute(() => import('../routes/NeedsConnection'), 'NeedsConnection');
+// Not a route: its load must not clear the chunk-reload flag (CHUNK_RELOAD_KEY), so `clearsFlag: false`.
+export const NeedsConnection = lazyRoute(() => import('../routes/NeedsConnection'), 'NeedsConnection', { clearsFlag: false });
 
 export const CHANGE_PASSWORD_PATH = '/account/password';
 

@@ -1,3 +1,5 @@
+import { render, screen } from '@testing-library/react';
+import { createElement, Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHUNK_RELOAD_KEY, ChunkLoadError, chunkReload, lazyRoute, loadOnce } from './lazyRoute';
 
@@ -25,6 +27,29 @@ describe('lazyRoute preload', () => {
     expect(await state(preloading)).toBe('rejected');
     await expect(preloading).rejects.toBeInstanceOf(TypeError);
     expect(reload).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
+  });
+});
+
+describe('lazyRoute clearsFlag', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  const Loaded = () => createElement('p', null, 'loaded');
+  const show = (Route: ReturnType<typeof lazyRoute>) =>
+    render(createElement(Suspense, { fallback: null }, createElement(Route)));
+
+  it('a clearsFlag: false load (a lazy non-route, NeedsConnection) leaves the flag set', async () => {
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, '1');
+    show(lazyRoute(() => Promise.resolve({ Loaded }), 'Loaded', { clearsFlag: false }));
+    expect(await screen.findByText('loaded')).toBeInTheDocument();
+    expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBe('1');
+  });
+
+  it('a route load (the default) clears it', async () => {
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, '1');
+    show(lazyRoute(() => Promise.resolve({ Loaded }), 'Loaded'));
+    expect(await screen.findByText('loaded')).toBeInTheDocument();
     expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
   });
 });
