@@ -138,6 +138,94 @@ describe('Reports', () => {
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`?report=STOCK_VALUATION&projectId=${P1}`));
   });
 
+  describe('remembered filters and chips (M23)', () => {
+    const STORE = 'raseed.filters.u.reports';
+    const NOW = '2026-11-20T09:00:00.000Z';
+    const returnsDefault = '/reports/RETURNS?from=2026-10-22&to=2026-11-20';
+    const returns = reply(200, result({ id: 'RETURNS', title: 'Returns' }));
+
+    it('opening Reports from the navigation restores the last report and project, and asks once', async () => {
+      localStorage.setItem(STORE, JSON.stringify({ report: 'STOCK_VALUATION', projectId: P2 }));
+      const mock = open('MANAGEMENT', null, {
+        [`/reports/STOCK_VALUATION?projectId=${P2}`]: reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+      });
+      expect(await screen.findByRole('table', { name: /Stock valuation/ })).toBeInTheDocument();
+      expect(screen.getByLabelText('Report')).toHaveValue('STOCK_VALUATION');
+      expect(urlsWith(mock, '/reports/')).toHaveLength(1);
+      expect(callsTo(mock, `/reports/STOCK_VALUATION?projectId=${P2}`)).toHaveLength(1);
+    });
+
+    it('dates are not restored: the default 30 days apply', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(NOW));
+      localStorage.setItem(STORE, JSON.stringify({ report: 'RETURNS', from: '2026-01-01', to: '2026-01-31' }));
+      const mock = open('MANAGEMENT', null, { [returnsDefault]: returns });
+      await screen.findByRole('region', { name: 'Returns' });
+      expect(callsTo(mock, returnsDefault)).toHaveLength(1);
+      expect(screen.getByLabelText('From')).toHaveValue('2026-10-22');
+    });
+
+    it("a link's report wins over the stored one", async () => {
+      localStorage.setItem(STORE, JSON.stringify({ report: 'STOCK_VALUATION', projectId: P2 }));
+      const mock = open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) }, '/reports?report=STOCK_ON_HAND');
+      await screen.findByRole('table', { name: /Stock on hand/ });
+      expect(screen.getByLabelText('Report')).toHaveValue('STOCK_ON_HAND');
+      expect(urlsWith(mock, 'STOCK_VALUATION')).toHaveLength(0);
+      expect(urlsWith(mock, P2)).toHaveLength(0);
+    });
+
+    it("a scoped role's stored project is never sent", async () => {
+      localStorage.setItem(STORE, JSON.stringify({ report: 'STOCK_ON_HAND', projectId: P2 }));
+      const mock = open('STOREKEEPER', P1, { [`/reports/STOCK_ON_HAND?projectId=${P1}`]: reply(200, result()) });
+      await screen.findByRole('table', { name: /Stock on hand/ });
+      expect(callsTo(mock, `/reports/STOCK_ON_HAND?projectId=${P1}`)).toHaveLength(1);
+      expect(urlsWith(mock, P2)).toHaveLength(0);
+    });
+
+    it('the period chip removes the window and goes back to the last 30 days', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(NOW));
+      const mock = open('MANAGEMENT', null, {
+        [returnsDefault]: returns,
+        '/reports/RETURNS?from=2026-10-01&to=2026-10-31': returns,
+      }, '/reports?report=RETURNS&from=2026-10-01&to=2026-10-31');
+      await screen.findByRole('region', { name: 'Returns' });
+      expect(screen.getByLabelText('Period')).toHaveValue('custom');
+      fireEvent.click(screen.getByRole('button', { name: /Remove filter Period: .*2026-10-01\sto\s2026-10-31/ }));
+      await waitFor(() => expect(callsTo(mock, returnsDefault)).toHaveLength(1));
+      expect(screen.getByTestId('search').textContent).not.toMatch(/from|to=/);
+      expect(screen.getByLabelText('Period')).toHaveValue('last30');
+      expect(screen.queryByRole('list', { name: 'Active filters' })).not.toBeInTheDocument();
+    });
+
+    it('the project chip goes back to all projects', async () => {
+      const mock = open('MANAGEMENT', null, {
+        [`/reports/STOCK_VALUATION?projectId=${P1}`]: reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+        '/reports/STOCK_VALUATION': reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+      }, `/reports?report=STOCK_VALUATION&projectId=${P1}`);
+      await screen.findByRole('table', { name: /Stock valuation/ });
+      fireEvent.click(await screen.findByRole('button', { name: /Remove filter Project: .*Westlands/ }));
+      await waitFor(() => expect(callsTo(mock, '/reports/STOCK_VALUATION')).not.toHaveLength(0));
+      await waitFor(() => expect(screen.getByLabelText('Project')).toHaveValue(''));
+      expect(screen.getByTestId('search')).toHaveTextContent('?report=STOCK_VALUATION');
+      expect(screen.getByTestId('search').textContent).not.toContain('projectId');
+      expect(JSON.parse(localStorage.getItem(STORE)!)).toEqual({ report: 'STOCK_VALUATION' });
+    });
+
+    it('Last 7 days writes from and to in one change', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(NOW));
+      const mock = open('MANAGEMENT', null, {
+        [returnsDefault]: returns,
+        '/reports/RETURNS?from=2026-11-14&to=2026-11-20': returns,
+      }, '/reports?report=RETURNS');
+      await screen.findByRole('region', { name: 'Returns' });
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last7' } });
+      await waitFor(() => expect(callsTo(mock, '/reports/RETURNS?from=2026-11-14&to=2026-11-20')).toHaveLength(1));
+      expect(screen.getByTestId('search')).toHaveTextContent('from=2026-11-14&to=2026-11-20');
+    });
+  });
+
   it('a scoped role keeps its home project and a report it may run, whatever the link says (D-031)', async () => {
     const mock = open('STOREKEEPER', P1, {
       [`/reports/STOCK_ON_HAND?projectId=${P1}`]: reply(200, result()),

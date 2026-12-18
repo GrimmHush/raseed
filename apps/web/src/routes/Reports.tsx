@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  addDays,
   COMPANY_WIDE_ROLES,
   dayInZone,
   formatInt,
@@ -26,13 +25,14 @@ import { ensureLocale } from '../i18n';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
+import { usePersistedFilters } from '../components/usePersistedFilters';
 import { WINDOW_THRESHOLD, usePrinting, useWindowedRows } from '../components/useWindowedRows';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { Field } from '../components/ui/Field';
-import { Input } from '../components/ui/Input';
+import { DateRangeFields, periodChipText, presetRange } from '../components/ui/DateRangeFields';
+import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
@@ -45,8 +45,8 @@ import { Page } from '../components/ui/Page';
  *  the first rendered row once and uses that instead when it differs, e.g. under a larger root font (M18, D-176). */
 const ROW_HEIGHT = 44;
 
-/** The default window of a period report: the last 30 company days, today included. */
-const DEFAULT_WINDOW_DAYS = 29;
+/** The filters a report remembers per user (M23); the window and the sort live in the address only. */
+const PERSISTED = ['report', 'projectId'] as const;
 
 const isNumeric = (kind: ReportColumn['kind']) => kind === 'qty' || kind === 'money' || kind === 'percent' || kind === 'int';
 
@@ -96,6 +96,7 @@ export function Reports() {
 
 function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: string | null }) {
   const { t } = useTranslation(['reports', 'common']);
+  const { t: tc } = useTranslation('common');
   const api = useApi();
   const { forError } = useErrorText();
   const timeZone = useCompanyTimeZone();
@@ -109,28 +110,30 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   // figure, a bookmark) opens the same report. A report the role may not run opens the first one it may; a scoped
   // role's projectId is never read from the address (D-031: it always names its home project).
   const [params, setParams] = useSearchParams();
-  const requested = params.get('report');
+  const persisted = usePersistedFilters('reports', PERSISTED);
+  const requested = persisted.values.report;
   const id: ReportIdValue = requested !== null && (available as readonly string[]).includes(requested) ? (requested as ReportIdValue) : available[0]!;
   // Company days (D-024): today in the company's zone, not the device's. The default window, when the address names none.
-  const [defaultTo] = useState(() => dayInZone(new Date(), timeZone));
-  const [defaultFrom] = useState(() => addDays(dayInZone(new Date(), timeZone), -DEFAULT_WINDOW_DAYS));
+  const [today] = useState(() => dayInZone(new Date(), timeZone));
+  const { from: defaultFrom, to: defaultTo } = presetRange('last30', today);
   // `has`, not a truthy read: a day the reader cleared stays cleared rather than snapping back to the default.
   const to = params.has('to') ? params.get('to')! : defaultTo;
   const from = params.has('from') ? params.get('from')! : defaultFrom;
-  const chosenProject = companyWide ? (params.get('projectId') ?? '') : '';
+  const chosenProject = companyWide ? (persisted.values.projectId ?? '') : '';
 
-  /** A filter change rewrites the address in place: the back button leaves the screen, not undoes a filter. */
-  const setParam = (key: 'report' | 'projectId' | 'from' | 'to', value: string) =>
+  /** The window is written as one pair, so a preset is one change; a cleared day is kept as `from=`. */
+  const setWindow = (range: { from: string; to: string }) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
-      // A cleared day is kept as `from=`; "all projects" is the absence of a projectId.
-      if (value === '' && key === 'projectId') next.delete(key);
-      else next.set(key, value);
-      // A sort belongs to one report: choosing another starts unsorted.
-      if (key === 'report') {
-        next.delete('sort');
-        next.delete('dir');
-      }
+      next.set('from', range.from);
+      next.set('to', range.to);
+      return next;
+    }, { replace: true });
+  const clearWindow = () =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('from');
+      next.delete('to');
       return next;
     }, { replace: true });
   const writeSort = (state: SortState) =>
@@ -198,33 +201,42 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
     return () => { live = false; };
   }, [api, forError, clearDownload, id, query, canAsk, valid, attempt]);
 
+  // The filters in force: the project (company-wide roles) and a window other than the default 30 days. The report
+  // itself is the screen's subject, not a filter.
+  const chips: FilterChip[] = [];
+  if (companyWide && !wholeCompany && chosenProject !== '') {
+    chips.push({
+      key: 'project',
+      label: t('reports:project'),
+      value: projects.find((p) => p.id === chosenProject)?.name ?? chosenProject,
+      onRemove: () => persisted.set('projectId', null),
+    });
+  }
+  const periodText = period && (from !== defaultFrom || to !== defaultTo) ? periodChipText(tc, from, to) : null;
+  if (periodText !== null) chips.push({ key: 'period', label: t('common:range.label'), value: periodText, onRemove: clearWindow });
+
   const file = (format: 'pdf' | 'xlsx') => void download.run(() => api.downloadReport(id, format, query));
 
   return (
     <div className="space-y-6">
       <Card>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setParam('report', event.target.value)}>
+          <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => persisted.setMany({ report: event.target.value }, { drop: ['sort', 'dir'] })}>
             {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}
           </SelectField>
           {companyWide && !wholeCompany && (
-            <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setParam('projectId', event.target.value)}>
+            <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => persisted.set('projectId', event.target.value === '' ? null : event.target.value)}>
               <option value="">{t('reports:allProjects')}</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </SelectField>
           )}
           {period && (
-            <>
-              <Field id="report-from" label={t('reports:from')}>
-                <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setParam('from', event.target.value)} />
-              </Field>
-              <Field id="report-to" label={t('reports:to')}>
-                <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setParam('to', event.target.value)} />
-              </Field>
-            </>
+            <DateRangeFields idPrefix="report" from={from} to={to} onChange={setWindow} fromLabel={t('reports:from')} toLabel={t('reports:to')} />
           )}
         </div>
       </Card>
+
+      <FilterChips label={t('common:filters.label')} chips={chips} emptyFocusId="report-id" />
 
       {/* C5 (D-118): why a valuation's value can differ by cents from the movements' values. Once the valuation is
           shown with its own note (the same sentence, printed on its PDF too), the note says it: not twice. */}
