@@ -28,6 +28,7 @@ import type {
   PaymentAttemptStatus,
   PlanChangeInput,
   UpgradeInput,
+  DashboardQuery,
   DashboardResponse,
   AssetConditionValue,
   HideableIssueField,
@@ -612,7 +613,7 @@ export function createApi(fetcher: Fetcher) {
     approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
     rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
-    getDashboard: () => fetcher<DashboardResponse>('/dashboard'),
+    getDashboard: (params: DashboardQuery = {}) => fetcher<DashboardResponse>(`/dashboard${qs({ ...params })}`),
     listAlerts: () => fetcher<AlertsResult>('/alerts'),
     /** M15 Task 13 (C12, D-129): one keyset page, newest first; `nextCursor` is null on the last. */
     listAssetPage: (params: PageParams) => fetcher<AssetPage>(`/assets${qs({ ...params })}`),

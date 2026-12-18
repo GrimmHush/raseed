@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ACTIVATION, dec, type DashboardSetup, type RoleValue } from '@raseed/shared';
+import { ACTIVATION, addDays, apiErrorSchema, dayInZone, dec, zonedDayBounds, type DashboardSetup, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -25,6 +25,8 @@ interface Dashboard {
   inTransitValue: string;
   provisional: boolean;
   setup: DashboardSetup;
+  moversFrom?: string;
+  moversTo?: string;
 }
 
 /** GET /dashboard (D-034, HANDOVER 8.3). */
@@ -146,6 +148,72 @@ describe('dashboard', () => {
     expect(d.bottomMovers.map((m) => m.code)).toEqual(['IDLE', 'I-01', 'I-02']);
     expect(d.bottomMovers[0]).toMatchObject({ issuedQty: '0' });
     expect(d.bottomMovers[1]).toMatchObject({ issuedQty: '1' });
+  });
+
+  // M23 T9 (ruling 10): an opt-in movers window, in company days (the test company is in Africa/Nairobi).
+  describe('the movers window', () => {
+    const TZ = 'Africa/Nairobi';
+    const today = () => dayInZone(new Date(), TZ);
+    const movers = async (query: string) => ((await get(`/dashboard${query}`, sm.token).expect(200)).body as Dashboard);
+    const issuedOf = (d: Dashboard, itemId: string) => d.topMovers.find((m) => m.itemId === itemId)?.issuedQty;
+
+    it('with no query the movers cover the last 30 days and the answer says so', async () => {
+      const before = today();
+      const d = await dash();
+      const after = today();
+      expect([addDays(before, -29), addDays(after, -29)]).toContain(d.moversFrom);
+      expect([before, after]).toContain(d.moversTo);
+    });
+
+    it('with from and to the movers count only issues in that window', async () => {
+      const a = await newItem('W-1', 'Windowed', 'نافذة');
+      await receipt(projectA, a, '1000', '1', ago(60 * DAY));
+      await issue(projectA, a, '7', ago(40 * DAY));
+      await issue(projectA, a, '2');
+      // By default the 40-day-old issue is outside the 30 days.
+      expect(issuedOf(await dash(), a)).toBe('2');
+      const wide = await movers(`?from=${addDays(today(), -45)}&to=${today()}`);
+      expect(issuedOf(wide, a)).toBe('9');
+      expect(wide).toMatchObject({ moversFrom: addDays(today(), -45), moversTo: today() });
+      // A window that holds only the old issue.
+      const old = await movers(`?from=${addDays(today(), -45)}&to=${addDays(today(), -35)}`);
+      expect(issuedOf(old, a)).toBe('7');
+      // The window leaves the other figures alone.
+      expect(old.totalStockValue).toBe((await dash()).totalStockValue);
+    });
+
+    it('an issue at 23:59 company time on the to day is counted, one a minute later is not', async () => {
+      const a = await newItem('W-2', 'Edge', 'حافة');
+      await receipt(projectA, a, '100', '1', ago(60 * DAY));
+      const to = addDays(today(), -5);
+      const { end } = zonedDayBounds(to, TZ);
+      await issue(projectA, a, '4', new Date(end.getTime() - 30_000).toISOString()); // 23:59:29 on the to day
+      await issue(projectA, a, '9', new Date(end.getTime() + 30_000).toISOString()); // 00:00:29 the next day
+      const d = await movers(`?from=${addDays(to, -2)}&to=${to}`);
+      expect(issuedOf(d, a)).toBe('4');
+    });
+
+    it('from without to is 422 VALIDATION_FAILED on to, and to without from on from', async () => {
+      const noTo = await get('/dashboard?from=2026-01-01', sm.token).expect(422);
+      expect(apiErrorSchema.parse(noTo.body).code).toBe('VALIDATION_FAILED');
+      expect(noTo.body.details.fields).toEqual([{ path: 'to', code: 'custom' }]);
+      const noFrom = await get('/dashboard?to=2026-01-01', sm.token).expect(422);
+      expect(apiErrorSchema.parse(noFrom.body).code).toBe('VALIDATION_FAILED');
+      expect(noFrom.body.details.fields).toEqual([{ path: 'from', code: 'custom' }]);
+    });
+
+    it('from after to is 422, and so is an impossible day', async () => {
+      const res = await get('/dashboard?from=2026-02-01&to=2026-01-01', sm.token).expect(422);
+      expect(apiErrorSchema.parse(res.body).code).toBe('VALIDATION_FAILED');
+      expect(res.body.details.fields).toEqual([{ path: 'from', code: 'custom' }]);
+      const bad = await get('/dashboard?from=2026-02-30&to=2026-03-01', sm.token).expect(422);
+      expect(apiErrorSchema.parse(bad.body).code).toBe('VALIDATION_FAILED');
+    });
+
+    it('a scoped role is still refused, with or without a window', async () => {
+      await get('/dashboard?from=2026-01-01&to=2026-01-31', sk.token).expect(403);
+      await get('/dashboard?from=2026-01-01&to=2026-01-31', acc.token).expect(403);
+    });
   });
 
   it('bottom movers never repeat a top mover: three stocked items all in the top leave the bottom empty', async () => {

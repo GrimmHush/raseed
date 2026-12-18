@@ -30,6 +30,17 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M23 (branch `m23-tables-and-lists`, not released)
+
+Additive only; `CLIENT_LEVEL` stays 2.
+
+- `GET /dashboard` accepts optional `from` and `to` (company days, `YYYY-MM-DD`, both or neither, `from` not after
+  `to`) for the movers window; the answer gains `moversFrom` and `moversTo`, the first and last company day it used
+  (the `to` day is included whole). With neither key the answer is as before (the last 30 company days, today
+  included) plus the two echoed days. Only the movers use the window; the stock value, value by project, in-transit
+  value and open-alert figures stay "now" figures. One day without the other, `from` after `to` or an impossible day
+  is `422 VALIDATION_FAILED` with `details.fields`. Roles are unchanged (MANAGEMENT and STORES_MANAGER).
+
 ### M19 (branch `m19-checklists-23-24`, not released)
 
 Additive only; `CLIENT_LEVEL` stays 2. No new route, error code, request or response schema.
