@@ -133,7 +133,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
                 variant="ghost"
                 writes
                 className="min-h-11"
-                disabled={busy}
+                loading={busy}
                 aria-label={t('settings:users.reactivateFor', { name: user.name })}
                 onClick={() => void act(onReactivate)}
               >
