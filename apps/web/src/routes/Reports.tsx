@@ -231,7 +231,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
             </SelectField>
           )}
           {period && (
-            <DateRangeFields idPrefix="report" from={from} to={to} onChange={setWindow} fromLabel={t('reports:from')} toLabel={t('reports:to')} />
+            <DateRangeFields idPrefix="report" today={today} from={from} to={to} onChange={setWindow} fromLabel={t('reports:from')} toLabel={t('reports:to')} />
           )}
         </div>
       </Card>

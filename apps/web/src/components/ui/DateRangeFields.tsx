@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addDays, dayInZone } from '@raseed/shared';
 import { useCompanyTimeZone } from '../../auth/AuthProvider';
@@ -54,12 +55,21 @@ interface DateRangeFieldsProps {
   toLabel: string;
   /** Offers "All dates" (an empty range) where the screen allows one. */
   allowAll?: boolean;
+  /**
+   * The company day the presets end on. A screen whose default window is a preset passes the day it froze at mount,
+   * so its default still reads as that preset after the company's midnight; without it, the day this mounted.
+   */
+  today?: string;
 }
 
 /** A period preset and the two date inputs. The preset is derived from the dates; it keeps no state of its own. */
-export function DateRangeFields({ idPrefix, from, to, onChange, fromLabel, toLabel, allowAll = false }: DateRangeFieldsProps) {
+export function DateRangeFields({ idPrefix, from, to, onChange, fromLabel, toLabel, allowAll = false, today: todayProp }: DateRangeFieldsProps) {
   const { t } = useTranslation('common');
-  const today = dayInZone(new Date(), useCompanyTimeZone());
+  const timeZone = useCompanyTimeZone();
+  // Frozen at mount, not read each render: across the company's midnight a re-render would otherwise move every
+  // preset by a day, and the screen's default window would show as "Custom" (final review m2).
+  const [mountDay] = useState(() => dayInZone(new Date(), timeZone));
+  const today = todayProp ?? mountDay;
   const preset = presetOf(from, to, today, allowAll);
   return (
     <>

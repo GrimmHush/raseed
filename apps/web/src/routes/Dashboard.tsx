@@ -158,7 +158,7 @@ export function Dashboard() {
             </Card>
             <Card>
               <div className="grid gap-3 sm:grid-cols-3">
-                <DateRangeFields idPrefix="dashboard" from={from} to={to} onChange={setWindow} fromLabel={t('common:dashboard.from')} toLabel={t('common:dashboard.to')} />
+                <DateRangeFields idPrefix="dashboard" today={today} from={from} to={to} onChange={setWindow} fromLabel={t('common:dashboard.from')} toLabel={t('common:dashboard.to')} />
               </div>
               {!windowValid && <p role="status" className="mt-3 text-sm text-ink-muted">{t('common:dashboard.invalidRange')}</p>}
             </Card>

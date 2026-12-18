@@ -41,6 +41,12 @@ export interface PersistedFilters<K extends string> {
  * screen's first request is the right one) and an effect then writes them into the address once. Only `keys` are
  * stored, never dates. With `enabled: false` (offline) nothing is restored and nothing is written.
  * Pass a module-constant `keys` array (it is an effect dependency).
+ *
+ * `set` and `setMany` build the next address from the last one this hook wrote or rendered, not from React Router's
+ * functional update, so they do not see a write made elsewhere (a screen's own date or sort `setParams`) until the
+ * next render. Two writes in one event, one through here and one elsewhere, can therefore undo each other: route every
+ * address write a screen makes in one event through one path (`setMany` with `drop` clears dates or sort in the same
+ * write).
  */
 export function usePersistedFilters<K extends string>(
   screen: string,

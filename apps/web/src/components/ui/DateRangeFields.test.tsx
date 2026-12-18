@@ -41,6 +41,25 @@ describe('DateRangeFields', () => {
     expect(onChange).toHaveBeenCalledWith({ from, to });
   });
 
+  // Final review m2: the day is frozen at mount, as the screens freeze their default window.
+  it('a re-render after the company midnight keeps the preset of the day it mounted', () => {
+    vi.setSystemTime(new Date('2026-12-18T20:30:00Z')); // 23:30 in Nairobi, 18 December
+    const props = { idPrefix: 'x', onChange: vi.fn(), fromLabel: 'From', toLabel: 'To' };
+    const { rerender } = render(<DateRangeFields {...props} from="2026-11-19" to="2026-12-18" />);
+    expect(preset()).toBe('last30');
+    vi.setSystemTime(new Date('2026-12-18T21:30:00Z')); // 00:30 in Nairobi, 19 December
+    rerender(<DateRangeFields {...props} from="2026-11-19" to="2026-12-18" />);
+    expect(preset()).toBe('last30');
+  });
+
+  it('a screen can name the day the presets end on', async () => {
+    const onChange = vi.fn();
+    render(<DateRangeFields idPrefix="x" today="2026-12-10" from="2026-12-04" to="2026-12-10" onChange={onChange} fromLabel="From" toLabel="To" />);
+    expect(preset()).toBe('last7');
+    await userEvent.selectOptions(screen.getByLabelText('Period'), 'last30');
+    expect(onChange).toHaveBeenCalledWith({ from: '2026-11-11', to: '2026-12-10' });
+  });
+
   it('This month starts on the 1st', () => {
     expect(presetRange('thisMonth', '2026-12-18')).toEqual({ from: '2026-12-01', to: '2026-12-18' });
     fields('2026-12-01', '2026-12-18');

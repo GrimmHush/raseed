@@ -27,19 +27,22 @@ interface FilterChipsProps {
 export function FilterChips({ label, chips, emptyFocusId, onClearAll }: FilterChipsProps) {
   const { t } = useTranslation('common');
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  // The chip to focus once the parent has re-rendered without the removed one; `null` means the empty-focus target.
-  const pending = useRef<{ key: string | null } | null>(null);
+  // Where focus goes once the removal has reached `chips`: `key` is the chip to focus, `null` the empty-focus target.
+  // A removal can land renders later (a router transition commits the address in its own time), so the decision waits
+  // until a removed chip is gone from `chips`; a render in between must not spend it (final review m1). Clear all
+  // counts as landed once any of its chips is gone (one address write), so a chip it leaves cannot hold it open.
+  const pending = useRef<{ removed: string[]; key: string | null } | null>(null);
 
   useEffect(() => {
     const target = pending.current;
     if (target === null) return;
+    if (target.removed.every((key) => chips.some((chip) => chip.key === key))) return;
+    pending.current = null;
     if (target.key === null) {
-      pending.current = null;
       if (chips.length > 0) return; // the removal left chips: focus stays where the user put it
       document.getElementById(emptyFocusId)?.focus();
       return;
     }
-    pending.current = null;
     buttons.current.get(target.key)?.focus();
   });
 
@@ -47,8 +50,10 @@ export function FilterChips({ label, chips, emptyFocusId, onClearAll }: FilterCh
 
   function remove(index: number) {
     const neighbour = chips[index + 1] ?? chips[index - 1];
-    pending.current = { key: neighbour ? neighbour.key : null };
-    chips[index]?.onRemove();
+    const removed = chips[index];
+    if (!removed) return;
+    pending.current = { removed: [removed.key], key: neighbour ? neighbour.key : null };
+    removed.onRemove();
   }
 
   return (
@@ -78,7 +83,7 @@ export function FilterChips({ label, chips, emptyFocusId, onClearAll }: FilterCh
         <button
           type="button"
           onClick={() => {
-            pending.current = { key: null };
+            pending.current = { removed: chips.map((chip) => chip.key), key: null };
             onClearAll();
           }}
           className="min-h-11 rounded-control px-3 text-sm font-semibold text-brand-700 underline outline-none focus-visible:ring-2 focus-visible:ring-brand-600"
