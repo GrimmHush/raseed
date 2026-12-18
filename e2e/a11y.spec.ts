@@ -63,7 +63,7 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 // tints between (an active nav item's bg-black/20), and fails below 4.5:1 (3:1 for large text). Every axe
 // `incomplete` must be that bgGradient case, so a new kind of unjudged content fails too, with one exception at 320 px
 // only (outOfView() below): text axe cannot see because it is scrolled out of a table's scroll box or sits under the
-// sticky entry bar, each confirmed from the page's geometry; the same text is judged at the desktop size. The pairs
+// sticky entry bar or the fixed bottom bar (M23), each confirmed from the page's geometry; the same text is judged at the desktop size. The pairs
 // and their ratios are recorded in docs/raseed-checklists/02-accessibility.md.
 //
 // Ruling R10 (M12 Task 4): axe's color-contrast rule skips most Arabic text, so the ar scans judge far fewer nodes
@@ -195,14 +195,14 @@ async function settle(page: Page): Promise<void> {
 }
 
 /**
- * At 320 px only: the text axe cannot judge because it is out of view, not because of its colours. Two cases, each
+ * At 320 px only: the text axe cannot judge because it is out of view, not because of its colours. Three cases, each
  * checked on the page rather than trusted from axe's reason:
  *  - a cell scrolled out of a table's horizontal scroll box (TableWrap, a focusable region that scrolls sideways):
  *    axe reports it partially obscured, or too short to sample once clipped (elmPartiallyObscured, shortTextContent);
  *  - a movement-entry field the sticky submit bar covers as the form scrolls under it (bgOverlap);
  *  - text the bottom bar covers (M23: fixed at the foot of every screen below lg, so whatever reaches the foot of the
- *    viewport lies under it), whatever axe's reason, unless the text is the bar's own.
- * The same nodes are judged at the desktop size, where neither happens. Anything else axe could not judge still fails.
+ *    viewport lies under it), for any of the three reasons above, unless the text is the bar's own.
+ * The same nodes are judged at the desktop size, where none of these happens. Anything else axe could not judge still fails.
  */
 async function outOfView(page: Page, nodes: { id: string; target: string; why: string }[]): Promise<Set<string>> {
   const asked = nodes.filter((n) => n.id === 'color-contrast' && /^(elmPartiallyObscured|shortTextContent|bgOverlap)$/.test(n.why));
