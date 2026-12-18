@@ -17,9 +17,10 @@ export function ErrorSummary({ id, errors, focusKey }: ErrorSummaryProps) {
   const ref = useRef<HTMLDivElement>(null);
   const hasErrors = errors.length > 0;
   useEffect(() => {
-    // Not on mount with focusKey 0: only a submit (a changed key) moves focus.
-    if (focusKey > 0 && hasErrors) ref.current?.focus();
-  }, [focusKey, hasErrors]);
+    // Only a submit (a changed key above 0) moves focus, never errors appearing later from a blur. The ref is null
+    // when there are no errors (nothing rendered).
+    if (focusKey > 0) ref.current?.focus();
+  }, [focusKey]);
   if (!hasErrors) return null;
   return (
     <div

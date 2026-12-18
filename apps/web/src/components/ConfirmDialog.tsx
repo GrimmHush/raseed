@@ -18,7 +18,8 @@ export function ConfirmDialog({ title, body, confirm, busy, confirmVariant = 'pr
   return (
     <Dialog
       open
-      onClose={onCancel}
+      // Escape must not cancel a running action, as the disabled Cancel button does not.
+      onClose={busy ? () => {} : onCancel}
       title={title}
       footer={
         <>

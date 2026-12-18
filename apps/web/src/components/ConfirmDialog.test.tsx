@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -9,6 +9,17 @@ beforeAll(async () => {
 });
 
 describe('ConfirmDialog', () => {
+  it('does not cancel on Escape while busy, and does when idle', () => {
+    const onCancel = vi.fn();
+    const { rerender } = render(<ConfirmDialog title="Discard?" body="Gone." confirm="Discard" busy onCancel={onCancel} onConfirm={vi.fn()} />);
+    const dialog = document.querySelector('dialog')!;
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(onCancel).not.toHaveBeenCalled();
+    rerender(<ConfirmDialog title="Discard?" body="Gone." confirm="Discard" onCancel={onCancel} onConfirm={vi.fn()} />);
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it('disables cancel and shows the confirm busy while busy', () => {
     render(<ConfirmDialog title="Discard?" body="Gone." confirm="Discard" busy onCancel={vi.fn()} onConfirm={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();

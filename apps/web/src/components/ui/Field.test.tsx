@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initI18n, setLocale } from '../../i18n';
 import { Field } from './Field';
@@ -61,7 +61,7 @@ describe('Field', () => {
   });
 
   it('marks a required field in text beside the label, not in its name', async () => {
-    await setLocale('en');
+    await act(() => setLocale('en'));
     render(<Field id="code" label="Code" required><Input name="code" /></Field>);
     const input = screen.getByRole('textbox', { name: 'Code' });
     expect(input).toHaveAttribute('aria-required', 'true');
@@ -74,11 +74,11 @@ describe('Field', () => {
   });
 
   it('marks a required field in Arabic', async () => {
-    await setLocale('ar');
+    await act(() => setLocale('ar'));
     render(<Field id="code" label="الرمز" required><Input name="code" /></Field>);
     expect(screen.getByText('(مطلوب)')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'الرمز' })).toHaveAttribute('aria-required', 'true');
-    await setLocale('en');
+    await act(() => setLocale('en'));
   });
 
   it('shows no mark when the field is not required', () => {
