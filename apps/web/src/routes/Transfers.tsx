@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, dayInZone, Role, TransferStatus, type TransferStatusValue } from '@raseed/shared';
@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { Alert } from '../components/ui/Alert';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -95,7 +96,10 @@ export function Transfers() {
   }, [api, companyWide, offline]);
 
   const direction = tab === 'all' ? undefined : tab;
+  // Latest wins: an answer for a direction the reader has left (or an older request) must not replace the list.
+  const latest = useRef(0);
   const load = useCallback(async (after?: string) => {
+    const ticket = ++latest.current;
     try {
       const page = await read(
         () => api.listTransfers({
@@ -107,10 +111,12 @@ export function Transfers() {
         // The cache holds no outgoing transfers, and has no next page to append.
         (reference) => (!after && (offline || direction !== 'outgoing') ? cachedIncoming(reference, offline ? '' : projectId, status) : null),
       );
+      if (ticket !== latest.current) return;
       setRows((current) => (after && current ? [...current, ...page.items] : page.items));
       setCursor(page.nextCursor);
       setError(null);
     } catch (failure) {
+      if (ticket !== latest.current) return;
       setError(forError(failure));
     }
   }, [api, forError, direction, status, projectId, read, offline]);
@@ -140,20 +146,16 @@ export function Transfers() {
         />
 
         {offline && <p className="text-sm text-ink-muted">{t('offline:transfers.offlineNote')}</p>}
-        {tabs.length > 0 && <div role="tablist" aria-label={t('transfers:tabs.label')} className="flex gap-1 border-b border-slate-200">
-          {tabs.map((option) => (
-            <button
-              key={option}
-              type="button"
-              role="tab"
-              aria-selected={tab === option}
-              onClick={() => setTab(option)}
-              className={`min-h-11 border-b-2 px-4 text-sm font-semibold ${tab === option ? 'border-brand-700 text-brand-700' : 'border-transparent text-ink-muted hover:text-ink'}`}
-            >
-              {t(`transfers:tabs.${option}`)}
-            </button>
-          ))}
-        </div>}
+        {tabs.length > 0 && (
+          <SegmentedControl
+            name="transfer-direction"
+            label={t('transfers:tabs.label')}
+            labelHidden
+            value={tab}
+            onChange={(value) => setTab(value as Tab)}
+            options={tabs.map((option) => ({ value: option, label: t(`transfers:tabs.${option}`) }))}
+          />
+        )}
 
         {!offline && (
           <div data-testid="transfer-filters" className="grid gap-4 sm:grid-cols-2">
