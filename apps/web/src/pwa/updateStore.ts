@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { resetUpdateHandshake, startUpdateResponder } from './updateHandshake';
 
 /**
  * Service-worker update state (D-047). The worker is registered in `prompt` mode: on a signed-in screen a new
  * version waits until the user chooses Reload in the banner. The one exception (M21 Task 8): a signed-out page,
- * where no banner is mounted, applies it by itself when no form holds typed input (pwa/PublicPageUpdate.tsx).
+ * where no banner is mounted, applies it by itself when no form holds typed input and no other tab objects
+ * (pwa/PublicPageUpdate.tsx, pwa/updateHandshake.ts).
  */
 export interface UpdateState {
   needRefresh: boolean;
@@ -34,8 +36,9 @@ export function readUpdate(): UpdateState {
   return state;
 }
 
-/** Called once from main.tsx. */
+/** Called once from main.tsx. Also starts this tab's answer to another tab's "may I apply?" (updateHandshake.ts). */
 export function registerUpdates(): void {
+  startUpdateResponder(hasUpdateBanner);
   updateSW = registerSW({
     onNeedRefresh: () => set({ needRefresh: true }),
     onOfflineReady: () => set({ offlineReady: true }),
@@ -81,6 +84,7 @@ export function dismissUpdate(): void {
 
 /** For tests. */
 export function resetUpdateStore(): void {
+  resetUpdateHandshake();
   updateSW = null;
   registration = undefined;
   state = { needRefresh: false, offlineReady: false, required: false };
