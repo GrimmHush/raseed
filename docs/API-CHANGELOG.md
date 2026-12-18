@@ -34,6 +34,9 @@ Routes are written without the `/api` prefix the web origin adds.
 
 Additive only; `CLIENT_LEVEL` stays 2.
 
+- `GET /imports` accepts the opt-in `limit` (1 to 100) and `cursor` (D-129); with either it answers
+  `{ imports, nextCursor }`, newest first by `(createdAt, id)`; with neither, the bare array of the 50 newest as before.
+  A malformed cursor is `422 VALIDATION_FAILED` on `cursor`. Roles are unchanged (STORES_MANAGER).
 - `GET /dashboard` accepts optional `from` and `to` (company days, `YYYY-MM-DD`, both or neither, `from` not after
   `to`) for the movers window; the answer gains `moversFrom` and `moversTo`, the first and last company day it used
   (the `to` day is included whole). With neither key the answer is as before (the last 30 company days, today

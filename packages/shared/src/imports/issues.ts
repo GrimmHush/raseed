@@ -7,6 +7,7 @@ import {
   type ImportKindValue,
   type ImportStatusValue,
 } from '../enums';
+import { nextCursorSchema } from '../schemas/paging';
 
 const codeEnum = z.enum(Object.values(ImportIssueCode) as [ImportIssueCodeValue, ...ImportIssueCodeValue[]]);
 const kindEnum = z.enum(Object.values(ImportKind) as [ImportKindValue, ...ImportKindValue[]]);
@@ -60,6 +61,10 @@ export const importJobListItemSchema = importJobDtoSchema.omit({ issues: true, n
   warningCount: z.number().int().min(0),
 });
 export type ImportJobListItem = z.infer<typeof importJobListItemSchema>;
+
+/** `GET /imports?limit=` or `?cursor=` (M23 Task 10, D-129): newest first, keyset-paged by `(createdAt, id)`. */
+export const importJobPageSchema = z.object({ imports: z.array(importJobListItemSchema), nextCursor: nextCursorSchema }).strict();
+export type ImportJobPage = z.infer<typeof importJobPageSchema>;
 
 /** D-039 caps: a larger file is refused before parsing, a longer sheet before its rows are validated. */
 export const IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;

@@ -181,6 +181,60 @@ describe('Imports', () => {
     // Archived projects still name their past imports.
     expect(screen.getByText('Old site')).toBeInTheDocument();
   });
+
+  describe('history paging', () => {
+    const listed = (id: string, fileName: string, createdAt: string) => ({
+      id, kind: 'ITEMS', projectId: null, status: 'COMMITTED', fileName, rowCount: 1, summary: null,
+      createdAt, createdById: USER, committedAt: null, committedById: null, reversedAt: null, reversedById: null, errorCount: 0, warningCount: 0,
+    });
+    const A = listed('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'newer.xlsx', '2026-12-03T08:00:00.000Z');
+    const B = listed('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'older.xlsx', '2026-12-02T08:00:00.000Z');
+    /** GET /imports answers each queued reply in turn (the last one repeats); POST answers `upload`. */
+    const history = (upload: Reply, ...pages: unknown[]) => {
+      let n = 0;
+      return (init: RequestInit) => (init.method === 'POST' ? upload : reply(200, pages[Math.min(n++, pages.length - 1)]));
+    };
+    const gets = (mock: ReturnType<typeof stubApi>) => callsTo(mock, '/imports?limit=50').concat(callsTo(mock, '/imports?limit=50&cursor=CUR1'));
+
+    it('loads the next page of history and appends it', async () => {
+      const user = userEvent.setup();
+      const mock = open(reply(201, job()), { '/imports': history(reply(201, job()), { imports: [A], nextCursor: 'CUR1' }, { imports: [B], nextCursor: null }) });
+      expect(await screen.findByText('newer.xlsx')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      expect(await screen.findByText('older.xlsx')).toBeInTheDocument();
+      expect(screen.getByText('newer.xlsx')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+      expect(callsTo(mock, '/imports?limit=50')).toHaveLength(1);
+      expect(callsTo(mock, '/imports?limit=50&cursor=CUR1')).toHaveLength(1);
+      expect(gets(mock)).toHaveLength(2);
+    });
+
+    it("an older API's bare array is one last page", async () => {
+      open(reply(201, job()), { '/imports': history(reply(201, job()), [A, B]) });
+      expect(await screen.findByText('older.xlsx')).toBeInTheDocument();
+      expect(screen.getByText('newer.xlsx')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    });
+
+    it('a commit reloads the first page', async () => {
+      const user = userEvent.setup();
+      const mock = open(reply(201, job()), {
+        '/imports': history(reply(201, job()), { imports: [A], nextCursor: 'CUR1' }, { imports: [B], nextCursor: null }, { imports: [A], nextCursor: 'CUR1' }),
+        [`/imports/${JOB}/commit`]: reply(200, job({ status: 'COMMITTED', summary: { items: 2 } })),
+      });
+      await screen.findByText('newer.xlsx');
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByText('older.xlsx');
+      await user.upload(screen.getByLabelText('Excel file (.xlsx)'), xlsx());
+      await user.click(screen.getByRole('button', { name: 'Upload' }));
+      await user.click(await screen.findByRole('button', { name: 'Confirm import' }));
+      // The reload answers the first page again: the appended older page is gone and Load more is back.
+      await waitFor(() => expect(screen.queryByText('older.xlsx')).not.toBeInTheDocument());
+      expect(screen.getByText('newer.xlsx')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+      expect(callsTo(mock, '/imports?limit=50').length).toBeGreaterThanOrEqual(3);
+    });
+  });
 });
 
 describe('Imports route guard', () => {

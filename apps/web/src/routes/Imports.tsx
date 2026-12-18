@@ -30,6 +30,8 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 
+/** Rows of history a page holds (the API's own default, D-129). */
+const HISTORY_PAGE = 50;
 const KINDS = Object.values(ImportKind) as ImportKindValue[];
 
 /** The kinds whose files may carry company custom field columns (D-041). */
@@ -59,6 +61,8 @@ export function Imports() {
   const [uploading, setUploading] = useState(false);
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // Bumped on every upload or open, so re-opening the job on screen starts its preview afresh.
   const [opened, setOpened] = useState(0);
@@ -68,14 +72,39 @@ export function Imports() {
   const activeProjects = useMemo(() => projects.filter((p) => p.status === 'ACTIVE'), [projects]);
   const projectNames = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects]);
 
+  // The first page reloads after a commit or undo; "Load more" appends the next. Only the latest read may set state.
+  const latestHistory = useRef(0);
   const loadHistory = useCallback(async () => {
+    const mine = ++latestHistory.current;
     try {
-      setHistory(await api.listImports());
+      const page = await api.listImportPage({ limit: HISTORY_PAGE });
+      if (mine !== latestHistory.current) return;
+      setHistory(page.imports);
+      setHistoryCursor(page.nextCursor);
       setHistoryError(null);
     } catch (failure) {
+      if (mine !== latestHistory.current) return;
       setHistoryError(forError(failure));
     }
   }, [api, forError]);
+
+  const loadMoreHistory = async () => {
+    if (historyCursor === null) return;
+    const mine = ++latestHistory.current;
+    setLoadingMore(true);
+    try {
+      const page = await api.listImportPage({ limit: HISTORY_PAGE, cursor: historyCursor });
+      if (mine !== latestHistory.current) return;
+      setHistory((current) => [...current, ...page.imports]);
+      setHistoryCursor(page.nextCursor);
+      setHistoryError(null);
+    } catch (failure) {
+      if (mine !== latestHistory.current) return;
+      setHistoryError(forError(failure));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     void loadHistory();
@@ -243,6 +272,9 @@ export function Imports() {
 
         {historyError && <Alert>{historyError}</Alert>}
         <ImportHistory items={history} projectNames={projectNames} userNames={userNames} onOpen={(id) => void openJob(id)} />
+        {historyCursor !== null && (
+          <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMoreHistory()}>{t('history.loadMore')}</Button>
+        )}
       </Page>
     </AppShell>
   );

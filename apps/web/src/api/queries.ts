@@ -42,6 +42,7 @@ import type {
   ImportJobDto,
   ImportUndoBody,
   ImportJobListItem,
+  ImportJobPage,
   ImportKindValue,
   UpdateFieldDefinitionInput,
   UpdateProjectInput,
@@ -665,7 +666,11 @@ export function createApi(fetcher: Fetcher) {
     /** multipart/form-data: `kind`, `projectId?` and the file part `file`. The job comes back with its issues. */
     uploadImport: (form: FormData) => fetcher<ImportJobDto>('/imports', { method: 'POST', body: form }),
     /** The newest jobs, with issue counts and no issues. */
-    listImports: () => fetcher<ImportJobListItem[]>('/imports'),
+    /** M23 Task 10 (D-129): a page of history; an API from before paging answers the bare array. */
+    listImportPage: async (params: PageParams): Promise<ImportJobPage> => {
+      const answer = await fetcher<ImportJobPage | ImportJobListItem[]>(`/imports${qs({ ...params })}`);
+      return Array.isArray(answer) ? { imports: answer, nextCursor: null } : answer;
+    },
     getImport: (id: string) => fetcher<ImportJobDto>(`/imports/${id}`),
     /**
      * 200 with the job: COMMITTED, or INVALID / VALIDATED with refreshed issues when the data changed

@@ -6,6 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 import type { Prisma } from '@prisma/client';
 import {
+  apiErrorSchema,
   bilingualCustomHeader,
   bilingualHeader,
   ERROR_CODES,
@@ -17,6 +18,7 @@ import {
   ImportTooLargeReason,
   importJobDtoSchema,
   importJobListItemSchema,
+  importJobPageSchema,
   type ImportIssue,
   type ImportKindValue,
   type RoleValue,
@@ -525,6 +527,56 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect((await request(server()).get('/imports').set(auth(smB)).expect(200)).body).toEqual([]);
       await commit(smB, first.id).expect(404);
       await request(server()).get('/imports/not-a-uuid').set(auth(smA)).expect(422);
+    });
+
+    describe('paged history (M23 Task 10, D-129)', () => {
+      const page = async (t: string, qs: string) => importJobPageSchema.parse((await request(server()).get(`/imports${qs}`).set(auth(t)).expect(200)).body);
+
+      it('pages import history with limit and cursor, newest first, every job once', async () => {
+        const ids: string[] = [];
+        for (const name of ['one.xlsx', 'two.xlsx', 'three.xlsx']) {
+          ids.unshift(((await upload(smA, await twoRows(), { kind: 'ITEMS' }, name).expect(201)).body as { id: string }).id);
+        }
+        const first = await page(smA, '?limit=2');
+        expect(first.imports.map((j) => j.id)).toEqual(ids.slice(0, 2));
+        expect(first.nextCursor).not.toBeNull();
+        const second = await page(smA, `?limit=2&cursor=${first.nextCursor}`);
+        expect(second.imports.map((j) => j.id)).toEqual(ids.slice(2));
+        expect(second.nextCursor).toBeNull();
+        // A cursor alone pages at the default size.
+        expect((await page(smA, `?cursor=${first.nextCursor}`)).imports.map((j) => j.id)).toEqual(ids.slice(2));
+      });
+
+      it('with neither key the answer is the bare array as before', async () => {
+        await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201);
+        const res = await request(server()).get('/imports').set(auth(smA)).expect(200);
+        expect(Array.isArray(res.body)).toBe(true);
+        expect(res.body).toHaveLength(1);
+      });
+
+      it('a forged cursor is 422 VALIDATION_FAILED on cursor', async () => {
+        for (const cursor of ['not-a-cursor', Buffer.from(JSON.stringify(['x', 'y'])).toString('base64url')]) {
+          const res = await request(server()).get(`/imports?cursor=${cursor}`).set(auth(smA)).expect(422);
+          const body = apiErrorSchema.parse(res.body);
+          expect(body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+          expect(JSON.stringify(body.details)).toContain('cursor');
+        }
+      });
+
+      it("another company's jobs never appear on a page", async () => {
+        await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201);
+        const own = await page(smA, '?limit=1');
+        expect(own.imports).toHaveLength(1);
+        expect(await page(smB, '?limit=5')).toEqual({ imports: [], nextCursor: null });
+        // A's cursor read as B's pages B's (empty) history, not A's.
+        const forged = own.nextCursor ?? Buffer.from(JSON.stringify([new Date().toISOString(), own.imports[0]!.id])).toString('base64url');
+        expect((await page(smB, `?limit=5&cursor=${forged}`)).imports).toEqual([]);
+      });
+
+      it('limit=101 is 422', async () => {
+        const res = await request(server()).get('/imports?limit=101').set(auth(smA)).expect(422);
+        expect(apiErrorSchema.parse(res.body).code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      });
     });
   });
 
