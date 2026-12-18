@@ -156,11 +156,11 @@ pass "GET $asset 200, cache-control immutable"
 # indexable pages, and every host but raseedstock.com is noindex whole. curl plays the edge with a Host header.
 step "indexing: X-Robots-Tag, robots.txt, sitemap.xml, favicon, www redirect"
 APEX_HOST='Host: raseedstock.com'
-for p in /items /settings/billing /platform/login /forgot-password /api/health /assets/x.js /icons/icon-192.png /favicon.ico /terms/x/y /ar/; do
+for p in /items /settings/billing /platform/login /forgot-password /api/health /assets/x.js /icons/icon-192.png /favicon.ico /termsx /ar/; do
   curl -sS -o /dev/null -D "$WORK/h" -H "$APEX_HOST" "$WEB$p"
   [ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET $p on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
 done
-pass "noindex on /items, /settings/billing, /platform/login, /forgot-password, /api/health, static files and /terms/x/y"
+pass "noindex on /items, /settings/billing, /platform/login, /forgot-password, /api/health, static files and /termsx"
 for p in / /ar /terms /terms/2026-12-15 /login /signup /robots.txt /sitemap.xml; do
   curl -sS -o /dev/null -D "$WORK/h" -H "$APEX_HOST" "$WEB$p"
   [ -z "$(header "$WORK/h" x-robots-tag)" ] || fail "GET $p on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"

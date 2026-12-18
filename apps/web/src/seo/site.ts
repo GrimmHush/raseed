@@ -8,7 +8,7 @@
 export const CANONICAL_HOST = 'raseedstock.com';
 export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 
-/** Indexable pages, in Caddy `path` syntax: `/*` means exactly one further segment (`/terms/2026-12-15`, not `/terms/x/y`). */
+/** Indexable pages, in Caddy `path` syntax: a trailing `/*` matches any path that starts with that prefix and slash (`/terms/2026-12-15`, `/terms/`, `/terms/x/y`), as Caddy does; `/terms` itself is the exact entry. */
 export const INDEXABLE_PATHS = ['/', '/ar', '/terms', '/terms/*', '/login', '/signup'] as const;
 
 /** The pages the sitemap lists. */
@@ -23,10 +23,7 @@ export const CRAWLER_FILES = ['/robots.txt', '/sitemap.xml'] as const;
 export const NOINDEX = 'noindex';
 
 function matches(pattern: string, path: string): boolean {
-  if (pattern.endsWith('/*')) {
-    const base = pattern.slice(0, -2);
-    return path.startsWith(`${base}/`) && path.length > base.length + 1 && !path.slice(base.length + 1).includes('/');
-  }
+  if (pattern.endsWith('/*')) return path.startsWith(pattern.slice(0, -1));
   return pattern === path;
 }
 

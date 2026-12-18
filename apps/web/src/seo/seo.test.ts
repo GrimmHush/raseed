@@ -7,7 +7,7 @@ const APEX = CANONICAL_HOST;
 const RAILWAY = 'web-production-b9b533dd.up.railway.app';
 
 describe('robotsTag: the spec model of the Caddyfile indexing rule (M19 T1, D-177)', () => {
-  it.each(['/', '/ar', '/terms', '/terms/2026-12-15', '/login', '/signup'])('%s is indexable on the apex', (path) => {
+  it.each(['/', '/ar', '/terms', '/terms/2026-12-15', '/terms/', '/terms/x/y', '/login', '/signup'])('%s is indexable on the apex', (path) => {
     expect(robotsTag(path, APEX)).toBeNull();
   });
 
@@ -17,7 +17,7 @@ describe('robotsTag: the spec model of the Caddyfile indexing rule (M19 T1, D-17
     '/platform/login',
     '/forgot-password',
     '/api/health',
-    '/terms/x/y',
+    '/termsx',
     '/ar/',
     '/login/x',
   ])('%s is noindex on the apex', (path) => {

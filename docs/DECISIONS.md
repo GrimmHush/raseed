@@ -24,7 +24,7 @@ app subdomain. D-175 keeps everything on `raseedstock.com`.
 **Decision.**
 - **One origin.** No app subdomain. The Caddyfile sends `X-Robots-Tag: noindex` on every response except the
   indexable pages, at the site level (not inside `handle`), so the matchers see the original path, not `/index.html`.
-- **Indexable list:** `/`, `/ar`, `/terms`, `/terms/*` (one further segment), `/login`, `/signup`. The ledger said
+- **Indexable list:** `/`, `/ar`, `/terms`, `/terms/*` (any path under `/terms/`, as Caddy's trailing `*` matches), `/login`, `/signup`. The ledger said
   `/signin`; the app has no such route, `/login` is the real one, so that is what is listed. `robots.txt` and
   `sitemap.xml` are exempt too, so a crawler reads them plainly. `/assets/*`, `/icons/*`, `/guide/*` and
   `/favicon.ico` carry noindex: they are not pages, and Google still fetches them to render, which noindex does not block.
@@ -38,7 +38,7 @@ app subdomain. D-175 keeps everything on `raseedstock.com`.
   behaviour is checked by the curl block in `scripts/staging-smoke.sh` (section 4b), run by the controller.
 - **No static canonical** in `index.html` (M19-b): one shell serves every route, so the landing sets canonical,
   hreflang and JSON-LD at runtime (T2).
-- **Favicon and social image use existing assets** (M19-d): `<link rel="icon">` is `/icons/icon-192.png`,
+- **Favicon and social image use existing assets** (M19-d): `<link rel="icon">` is `/icons/icon-192.png`, there is no static `og:url` (scrapers run no JS, so a fixed `/` would mislabel shared `/ar` and `/terms` links),
   `/favicon.ico` answers a plain 404, `og:image` is `/icons/icon-512.png` with `twitter:card` `summary`. A designed
   1200x630 image is an owner item.
 - **The service worker** does not answer `/robots.txt`, `/sitemap.xml` or `/favicon.ico` with the shell
