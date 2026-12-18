@@ -14,7 +14,11 @@ beforeEach(async () => {
   await resetLocalStore();
   // Most suites were written Arabic-first; the product default is now English (spec 2026-12-04).
   // Suites that test the default clear storage themselves.
-  if (typeof localStorage !== 'undefined') localStorage.setItem('raseed.locale', 'ar');
+  // M23: stored filters (raseed.filters.*) and the like must not leak from one test to the next in a file.
+  if (typeof localStorage !== 'undefined') {
+    localStorage.clear();
+    localStorage.setItem('raseed.locale', 'ar');
+  }
 });
 
 // jsdom has no modal <dialog> behaviour. The polyfill reproduces what the components rely on:

@@ -1,8 +1,9 @@
 /**
  * The localStorage key prefixes of state kept per signed-in user: the picker's recent items
- * (`raseed.recent.<userId>.<projectId>`) and the entry form's remembered tags (`raseed.tags.`).
+ * (`raseed.recent.<userId>.<projectId>`), the entry form's remembered tags (`raseed.tags.`) and a list screen's last
+ * filters (`raseed.filters.<userId>.<screen>`, M23, so a shared phone keeps nothing of the last user's filters).
  */
-export const LOCAL_USER_PREFIX = { recent: 'raseed.recent.', tags: 'raseed.tags.' } as const;
+export const LOCAL_USER_PREFIX = { recent: 'raseed.recent.', tags: 'raseed.tags.', filters: 'raseed.filters.' } as const;
 
 /**
  * Removes every key under LOCAL_USER_PREFIX, for every user. Called from `clearSessionData`, so sign-out,

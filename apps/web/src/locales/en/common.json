@@ -65,5 +65,22 @@
   },
   "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry", "reload": "Reload" },
   "currency": { "KES": "KES", "EGP": "EGP", "TRY": "TRY", "USD": "USD" },
-  "state": { "loading": "Loading…", "offline": "Offline" }
+  "state": { "loading": "Loading…", "offline": "Offline" },
+  "filters": {
+    "label": "Active filters",
+    "remove": "Remove filter {{label}}: {{value}}",
+    "clearAll": "Clear all"
+  },
+  "range": {
+    "label": "Period",
+    "last7": "Last 7 days",
+    "last30": "Last 30 days",
+    "last90": "Last 90 days",
+    "thisMonth": "This month",
+    "custom": "Custom",
+    "all": "All dates",
+    "chip": "{{from}} to {{to}}",
+    "from": "From {{from}}",
+    "to": "Until {{to}}"
+  }
 }

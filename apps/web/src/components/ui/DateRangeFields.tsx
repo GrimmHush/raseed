@@ -1,0 +1,89 @@
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { addDays, dayInZone } from '@raseed/shared';
+import { useCompanyTimeZone } from '../../auth/AuthProvider';
+import { Field } from './Field';
+import { Input } from './Input';
+import { SelectField } from './SelectField';
+
+export type RangePreset = 'last7' | 'last30' | 'last90' | 'thisMonth' | 'custom' | 'all';
+type RangedPreset = Exclude<RangePreset, 'custom' | 'all'>;
+
+const RANGED: readonly RangedPreset[] = ['last7', 'last30', 'last90', 'thisMonth'];
+
+/** The days a preset spans, ending on `today` (a company-zone day, D-024). */
+export function presetRange(preset: RangedPreset, today: string): { from: string; to: string } {
+  switch (preset) {
+    case 'last7':
+      return { from: addDays(today, -6), to: today };
+    case 'last30':
+      return { from: addDays(today, -29), to: today };
+    case 'last90':
+      return { from: addDays(today, -89), to: today };
+    case 'thisMonth':
+      return { from: `${today.slice(0, 7)}-01`, to: today };
+  }
+}
+
+/** Which preset the dates are: an exact match, else `all` (both empty, where allowed), else `custom`. */
+export function presetOf(from: string, to: string, today: string, allowAll: boolean): RangePreset {
+  if (allowAll && !from && !to) return 'all';
+  for (const preset of RANGED) {
+    const range = presetRange(preset, today);
+    if (range.from === from && range.to === to) return preset;
+  }
+  return 'custom';
+}
+
+/** The text of a period filter chip: "2026-12-01 to 2026-12-18", "From ..." or "Until ..."; `null` with neither end. */
+export function periodChipText(t: TFunction<'common'>, from: string, to: string): string | null {
+  if (from && to) return t('range.chip', { from, to });
+  if (from) return t('range.from', { from });
+  if (to) return t('range.to', { to });
+  return null;
+}
+
+interface DateRangeFieldsProps {
+  /** Ids become `${idPrefix}-preset`, `${idPrefix}-from` and `${idPrefix}-to`. */
+  idPrefix: string;
+  from: string;
+  to: string;
+  /** One call with both days, so a preset is one address write. "All dates" sends two empty strings. */
+  onChange: (range: { from: string; to: string }) => void;
+  fromLabel: string;
+  toLabel: string;
+  /** Offers "All dates" (an empty range) where the screen allows one. */
+  allowAll?: boolean;
+}
+
+/** A period preset and the two date inputs. The preset is derived from the dates; it keeps no state of its own. */
+export function DateRangeFields({ idPrefix, from, to, onChange, fromLabel, toLabel, allowAll = false }: DateRangeFieldsProps) {
+  const { t } = useTranslation('common');
+  const today = dayInZone(new Date(), useCompanyTimeZone());
+  const preset = presetOf(from, to, today, allowAll);
+  return (
+    <>
+      <SelectField
+        id={`${idPrefix}-preset`}
+        label={t('range.label')}
+        className="min-h-11"
+        value={preset}
+        onChange={(event) => {
+          const chosen = event.target.value as RangePreset;
+          if (chosen === 'all') onChange({ from: '', to: '' });
+          else if (chosen !== 'custom') onChange(presetRange(chosen, today));
+        }}
+      >
+        {RANGED.map((p) => <option key={p} value={p}>{t(`range.${p}`)}</option>)}
+        {allowAll && <option value="all">{t('range.all')}</option>}
+        {preset === 'custom' && <option value="custom">{t('range.custom')}</option>}
+      </SelectField>
+      <Field id={`${idPrefix}-from`} label={fromLabel}>
+        <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => onChange({ from: event.target.value, to })} />
+      </Field>
+      <Field id={`${idPrefix}-to`} label={toLabel}>
+        <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => onChange({ from, to: event.target.value })} />
+      </Field>
+    </>
+  );
+}
