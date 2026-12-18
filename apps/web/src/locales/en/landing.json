@@ -5,14 +5,17 @@
     "title": "Know what's in every site store, right now.",
     "body": "Raseed tracks materials across all the projects and warehouses of construction companies and factories. Storekeepers record movements on their phones, even with no signal. Management sees live stock and value everywhere.",
     "devices": "Works on computer and phone, from any browser.",
-    "cta": "Start your free trial (7 days with a verified email)",
-    "small": "No card needed · English and Arabic"
+    "cta": "Start your free trial",
+    "small": "7 days with a verified email · No card needed · English and Arabic"
   },
   "preview": {
-    "items": "Items tracked",
-    "projects": "Projects",
-    "alerts": "Open alerts",
-    "byProject": "Value by project"
+    "itemName": "Portland cement, 50 kg bags",
+    "onHand": "On hand",
+    "unit": "bags",
+    "value": "Value (USD)",
+    "colType": "Movement",
+    "colQty": "Quantity",
+    "colBalance": "Balance"
   },
   "problems": {
     "title": "Sound familiar?",

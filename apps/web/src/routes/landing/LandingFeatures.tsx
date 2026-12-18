@@ -17,7 +17,7 @@ export function LandingFeatures() {
   const { t } = useTranslation('landing');
   return (
     <section id="features" className="bg-white">
-      <div className="mx-auto grid max-w-6xl gap-4 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
+      <div className="mx-auto grid max-w-6xl gap-4 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
         {FEATURES.map(({ key, Icon }) => (
           <Card key={key} className="!bg-surface !shadow-none">
             <span className="flex h-9 w-9 items-center justify-center rounded-control bg-brand-50 text-brand-700">
