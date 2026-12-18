@@ -106,6 +106,9 @@ webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts
 - **Operator CLIs on the app role (M16).** `privacy:user-export` (section 11) and `valuation:recompute`
   (`apps/api/scripts/valuation-recompute.ts`, D-141) run tenant work like the system work above:
   `runInTenant(systemTenantContext(companyId))` as `raseed_app` under RLS, so each transaction sees one company.
+  Since M19 (D-181) both also insert one platform audit row as `raseed_platform` (`PERSONAL_DATA_EXPORTED`, and
+  `VALUATION_RECOMPUTED` on `--execute`), through `recordPlatformAuditStrict`; `privacy:user-export` already read the
+  company ids and the platform admin through that role.
 - **Terms acceptance (M17c, D-161; replaces M17's click-through).** There is no accept route: `POST /company/terms-acceptance`
   is removed. A `terms_acceptances` row (SIGNUP at signup, CONTINUED_USE at a user's first request on or after a
   version's `effectiveAt`) is written by the server from the caller's own authenticated session (`requireUserId()`,

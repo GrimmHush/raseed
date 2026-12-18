@@ -7,7 +7,7 @@ import { PlatformDirectoryService, type DirectoryCompany } from '../src/platform
 import { PrismaService } from '../src/prisma/prisma.service';
 import { withUtcSession } from '../src/prisma/utc-session';
 import { TENANT_MODELS } from '../src/tenancy/tenant-models';
-import { logToStderr } from './privacy-user-export';
+import { logToStderr, NOT_EXPORTED } from './privacy-user-export';
 
 /**
  * M16 Task 3 (audit-15 L23, L55; owner ruling O1; rulings M16-c/d/e/f): deleting a tenant at the end of its retention
@@ -463,12 +463,17 @@ export async function writeBillingExport(
   companyId: string,
   deps: { directory: Pick<PlatformDirectoryService, 'recordPlatformAuditStrict'>; out: (s: string) => void },
 ): Promise<void> {
-  await deps.directory.recordPlatformAuditStrict({
-    platformAdminId: null,
-    action: BILLING_EXPORTED,
-    companyId,
-    details: { via: 'cli', invoices: data.invoices.length, payments: data.payments.length, refunds: data.refunds.length },
-  });
+  try {
+    await deps.directory.recordPlatformAuditStrict({
+      platformAdminId: null,
+      action: BILLING_EXPORTED,
+      companyId,
+      details: { via: 'cli', invoices: data.invoices.length, payments: data.payments.length, refunds: data.refunds.length },
+    });
+  } catch (error) {
+    // A plain Error, so `main` prints this line for the operator (with the trace below it); stdout stays empty.
+    throw new Error(`${NOT_EXPORTED}\n${safeTrace(error)}`);
+  }
   deps.out(`${JSON.stringify(data, null, 2)}\n`);
 }
 

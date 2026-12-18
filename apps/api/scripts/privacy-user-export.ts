@@ -56,6 +56,9 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
 /** The platform audit code this script writes. A constant, so the web's tenant audit-label scanner does not read it. */
 const DATA_EXPORTED: PlatformAuditAction = 'PERSONAL_DATA_EXPORTED';
 
+/** What the operator reads when the audit write fails before an export (M19-f): the file they redirected to is empty. */
+export const NOT_EXPORTED = 'nothing was exported: the audit row could not be written';
+
 /** M18 (D-168): `reason` and `note` from a SUBSCRIPTION_CANCELLED row's `after`, each a string or null; nothing else. */
 function cancellationOf(after: unknown): { reason: string | null; note: string | null } {
   const body = after !== null && typeof after === 'object' && !Array.isArray(after) ? (after as Record<string, unknown>) : {};
@@ -300,12 +303,17 @@ export async function writeUserExport(
   target: ExportTarget,
   deps: { directory: Pick<PlatformDirectoryService, 'recordPlatformAuditStrict'>; out: (s: string) => void },
 ): Promise<void> {
-  await deps.directory.recordPlatformAuditStrict({
-    platformAdminId: null,
-    action: DATA_EXPORTED,
-    ...(target.companyId ? { companyId: target.companyId } : {}),
-    details: { via: 'cli', companyId: target.companyId, targetUserId: target.userId, targetAdminId: target.adminId },
-  });
+  try {
+    await deps.directory.recordPlatformAuditStrict({
+      platformAdminId: null,
+      action: DATA_EXPORTED,
+      ...(target.companyId ? { companyId: target.companyId } : {}),
+      details: { via: 'cli', companyId: target.companyId, targetUserId: target.userId, targetAdminId: target.adminId },
+    });
+  } catch (error) {
+    // A plain Error, so `main` prints this line for the operator (with the trace below it); stdout stays empty.
+    throw new Error(`${NOT_EXPORTED}\n${safeTrace(error)}`);
+  }
   deps.out(`${JSON.stringify(data, null, 2)}\n`);
 }
 

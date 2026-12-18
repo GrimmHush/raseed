@@ -35,6 +35,15 @@ describe('valuation:recompute CLI (M16 Task 12)', () => {
     await ctx.owner.itemBalance.update({ where: { projectId_itemId: { projectId: p2.projectId, itemId: p2.itemId } }, data: { qty: '7', value: '1.00', avgCost: '0.1429' } });
     await ctx.owner.itemBalance.delete({ where: { projectId_itemId: { projectId: victim.projectId, itemId: victim.itemId } } });
     await ctx.owner.itemBalance.updateMany({ where: { companyId: b.companyId }, data: { qty: '999' } });
+    // M19 (T5 fix round 1, D-181): one movement's stored cost pair in a drifted ledger of A, so --execute rewrites at
+    // least one movement and the row's changedMovements is pinned above 0 on the real database. A receipt's stored cost
+    // is an output of the replay, never its input, so the drift figures below are unchanged.
+    const decoy = await ctx.owner.movement.findFirst({
+      where: { companyId: a.companyId, voided: false, type: 'RECEIPT', OR: [p2, victim].map((l) => ({ projectId: l.projectId, itemId: l.itemId })) },
+      select: { id: true },
+    });
+    expect(decoy).not.toBeNull();
+    await ctx.owner.movement.update({ where: { id: decoy!.id }, data: { unitCost: '0.5', totalValue: '0.5' } });
     const corruptA = await balances(a.companyId);
     const corruptB = await balances(b.companyId);
 
@@ -58,6 +67,7 @@ describe('valuation:recompute CLI (M16 Task 12)', () => {
     expect(run.stdout).toContain('recomputed 2 ledger(s) of 2 drifted');
     // M19 (T5, D-181): --execute is in the platform trail, with the drifted ledgers rewritten and the movements whose cost changed.
     const changedMovements = [...(await costs())].filter(([id, pair]) => costsBefore.get(id) !== pair).length;
+    expect(changedMovements).toBeGreaterThanOrEqual(1); // the decoy, at least
     expect(await recomputed()).toEqual([
       { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', companyId: a.companyId, itemId: null, ledgers: 2, changedMovements, stopped: false } },
     ]);

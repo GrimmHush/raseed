@@ -56,7 +56,10 @@ describe('writeUserExport', () => {
   it('Review Focus 5: a failed audit write rejects and nothing reaches stdout', async () => {
     const out = jest.fn();
     const directory = { recordPlatformAuditStrict: async () => Promise.reject(new Error('platform db down')) };
-    await expect(writeUserExport(data, { companyId, userId, adminId: null }, { directory, out })).rejects.toThrow('platform db down');
+    const failed = writeUserExport(data, { companyId, userId, adminId: null }, { directory, out });
+    // A plain Error whose first line is the operator's message (main prints a plain Error's message, never only a trace).
+    await expect(failed).rejects.toThrow(/^nothing was exported: the audit row could not be written\n/);
+    await expect(failed).rejects.toHaveProperty('constructor', Error);
     expect(out).not.toHaveBeenCalled();
   });
 });

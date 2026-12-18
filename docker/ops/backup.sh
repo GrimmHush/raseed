@@ -173,8 +173,9 @@ run_job() {
 # misses is caught up the next day; its findings are not counted, but a failed call fails the reconcile heartbeat like
 # any job's). Findings counted: both reconciliations', and (M19 T5, D-181) billing-sweep's and terms-notice's. Those two
 # never report a finding of their own (billing-sweep.ts and terms-notice.ts return `findings: 0`), so any finding of
-# theirs is a company that threw in JobsController (`job <name> failed company=...`, counted there as 1): a reminder or
-# notice that did not go out must not ping success. Pings RECONCILE_HEARTBEAT_URL when every call succeeded and no
+# theirs is a company whose run threw in JobsController (`job <name> failed company=...`, counted there as 1). An email
+# that fails to send after the commit is caught and logged there (`alerting failed`), not counted, so a provider outage
+# alone does not fail the heartbeat. Pings RECONCILE_HEARTBEAT_URL when every call succeeded and no
 # counted job found anything, <url>/fail otherwise.
 run_jobs() {
   local xtrace="" hour="" name="" failed=0 findings=0
