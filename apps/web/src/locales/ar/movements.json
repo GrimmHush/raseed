@@ -61,7 +61,8 @@
       "supervisor": "المشرف",
       "none": "غير محدد"
     },
-    "transfer": "تحويل",
+    "transfer": "تحويل إلى مشروع آخر",
+    "corrections": "التصحيحات",
     "returnReason": "السبب",
     "returnReasonPlaceholder": "اختر السبب",
     "returnReasons": {
@@ -130,6 +131,8 @@
     "project": "المشروع",
     "place": "الموقع",
     "allProjects": "كل المشاريع",
+    "unit": "الوحدة",
+    "minQty": "الحد الأدنى للكمية",
     "from": "من",
     "to": "إلى",
     "balance": "الرصيد",

@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 /**
- * A module-level count of mounted movement forms with unsaved input (D-047). The update banner's
- * Reload asks for confirmation while it is above zero, so an update never discards a half-typed
- * entry. A count, not a boolean, so two forms cannot clear each other's flag.
+ * A module-level count of mounted forms with unsaved input (D-047): the movement forms, and the signed-out forms
+ * (M21 Task 8). The update banner's Reload asks for confirmation while it is above zero, and a signed-out page
+ * applies a waiting update only while it is zero, so an update never discards a half-typed entry. A count, not a
+ * boolean, so two forms cannot clear each other's flag.
  */
 let dirtyForms = 0;
 
@@ -20,4 +21,14 @@ export function useDirtyForm(dirty: boolean): void {
       dirtyForms -= 1;
     };
   }, [dirty]);
+}
+
+/**
+ * For an uncontrolled form: returns an `onInput` handler that marks the form dirty from the first keystroke until
+ * it unmounts (M21 Task 8). `held` marks it dirty too, for state a reload would lose that is not typed input.
+ */
+export function useTypedForm(held = false): () => void {
+  const [typed, setTyped] = useState(false);
+  useDirtyForm(typed || held);
+  return useCallback(() => setTyped(true), []);
 }

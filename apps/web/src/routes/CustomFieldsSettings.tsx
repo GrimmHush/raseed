@@ -28,6 +28,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 const ENTITIES = [CustomFieldEntity.ITEM, CustomFieldEntity.MOVEMENT] as const;
 const TYPES = [CustomFieldType.TEXT, CustomFieldType.NUMBER, CustomFieldType.DATE, CustomFieldType.SELECT] as const;
@@ -66,7 +67,7 @@ export function CustomFieldsSettings() {
   return (
     <>
       <AppShell>
-      <main id="main" className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         <PageHeader title={t('settings:customFields.title')} subtitle={t('settings:customFields.intro')} />
         <ReadOnlyReason />
         {loadError && (
@@ -119,7 +120,7 @@ export function CustomFieldsSettings() {
             </Card>
           );
         })}
-      </main>
+      </Page>
       </AppShell>
       {dialog && (
         <FieldDialog

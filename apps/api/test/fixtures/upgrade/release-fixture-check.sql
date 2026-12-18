@@ -3,6 +3,15 @@
 -- The schema itself is compared elsewhere (migrate diff and schema_snapshot against a fresh database); this checks
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
+--
+-- Re-based on 2026-12-18 with the fixture, when `release` moved to the M14 to M20 release. The M14 to M18 backfills
+-- named below now run in step 3, on release's own migrations, BEFORE the fixture loads, so they meet empty tables;
+-- the fixture writes their production results directly (see its header). Until a migration lands after this
+-- release, every block is therefore a survival check: HEAD's migrate deploy and seed must leave release-shaped rows
+-- exactly as release left them. The values asserted are unchanged; the blocks that assumed a pre-M14 database
+-- (mfaEnabled and item versions all at their defaults, no row tagged with an import job) now assert the values
+-- the fixture writes instead. When a migration after this release backfills or constrains one of these tables,
+-- add its block here naming it.
 
 \set ON_ERROR_STOP on
 SET TIME ZONE 'UTC';
@@ -17,8 +26,18 @@ BEGIN
   SELECT count(*) INTO n FROM "movements" WHERE "companyId" IN ('a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001');
   IF n <> 4 THEN RAISE EXCEPTION 'upgrade check: % of the 4 fixture movements survived', n; END IF;
 
-  -- m15_plan_prices: each plan's baseline price row was copied from the release plans row (the fixture's prices, not
-  -- the seed's), and the seed's create-only write left it alone.
+  -- The tables the release added (M14 to M18) keep the fixture's rows. scripts/ci/upgrade-from-release.sh step 4
+  -- asserts only the 18 tables older than this release.
+  IF (SELECT count(*) FROM "user_mfa") <> 1 OR (SELECT count(*) FROM "billing_notices") <> 2
+     OR (SELECT count(*) FROM "payment_attempt_outcomes") <> 1 OR (SELECT count(*) FROM "terms_versions") <> 1
+     OR (SELECT count(*) FROM "terms_acceptances") <> 1 OR (SELECT count(*) FROM "terms_banner_states") <> 1
+     OR (SELECT count(*) FROM "terms_email_sends") <> 1 OR (SELECT count(*) FROM "payment_refunds") <> 1
+     OR (SELECT count(*) FROM "company_activity_weeks") <> 1 OR (SELECT count(*) FROM "company_milestones") <> 2 THEN
+    RAISE EXCEPTION 'upgrade check: a table the release added lost or gained rows (user_mfa 1, billing_notices 2, payment_attempt_outcomes 1, terms_versions 1, terms_acceptances 1, terms_banner_states 1, terms_email_sends 1, payment_refunds 1, company_activity_weeks 1, company_milestones 2)';
+  END IF;
+
+  -- m15_plan_prices: each plan's baseline price row is release's (the fixture's prices and createdBy 'migration', as
+  -- the backfill wrote them in production), and the seed's create-only write, run on every deploy, left it alone.
   SELECT count(*) INTO n FROM "plan_prices" pp JOIN "plans" p ON p."id" = pp."planId"
   WHERE pp."effectiveFrom" = TIMESTAMPTZ '1970-01-01T00:00:00Z' AND pp."createdBy" = 'migration'
     AND (p."id", pp."monthlyPriceKes", pp."annualPriceKes", pp."extraSeatPriceKes", pp."extraProjectPriceKes",
@@ -30,8 +49,9 @@ BEGIN
   SELECT count(*) INTO n FROM "plan_prices";
   IF n <> 3 THEN RAISE EXCEPTION 'upgrade check: % plan_prices rows, expected the 3 baselines only', n; END IF;
 
-  -- m15_plan_prices and m15_earlier_period_starts: A's paid period is still to come, so it has a start and the
-  -- period in progress as its one earlier start; B's ended, so it has a start and no earlier ones.
+  -- m15_plan_prices and m15_earlier_period_starts (their results, written by the fixture): A's paid period is still
+  -- to come, so it has a start and the period in progress as its one earlier start; B's ended, so it has a start and
+  -- no earlier ones.
   SELECT count(*) INTO n FROM "subscriptions"
   WHERE "id" = 'a0000000-0000-4000-8000-000000000002' AND "periodStartsAt" > now()
     AND cardinality("earlierPeriodStarts") = 1 AND "earlierPeriodStarts"[1] <= now();
@@ -47,25 +67,39 @@ BEGIN
      OR ("id" = 'b0000000-0000-4000-8000-000000000001' AND "country" IS NULL);
   IF n <> 2 THEN RAISE EXCEPTION 'upgrade check: the country backfill is wrong for % of the 2 companies', 2 - n; END IF;
 
-  -- m15_import_job_tags: the COMMITTED job is still COMMITTED and not reversed; no pre-existing row got a job id.
+  -- m15_import_job_tags: the COMMITTED job is still COMMITTED and not reversed; the item it created keeps its tag,
+  -- and no movement gained one.
   SELECT count(*) INTO n FROM "import_jobs"
   WHERE "id" = 'a0000000-0000-4000-8000-000000000008' AND "status" = 'COMMITTED' AND "reversedAt" IS NULL;
   IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the COMMITTED import job did not come through unchanged'; END IF;
+  SELECT count(*) INTO n FROM "items" WHERE "importJobId" IS NOT NULL;
+  IF n <> 1 OR NOT EXISTS (SELECT 1 FROM "items" WHERE "id" = 'a0000000-0000-4000-8000-000000000007'
+                             AND "importJobId" = 'a0000000-0000-4000-8000-000000000008') THEN
+    RAISE EXCEPTION 'upgrade check: the imported item lost its importJobId, or another item gained one';
+  END IF;
   SELECT count(*) INTO n FROM "movements" WHERE "importJobId" IS NOT NULL;
   IF n <> 0 THEN RAISE EXCEPTION 'upgrade check: % movements gained an importJobId', n; END IF;
 
-  -- m17_carryover: the item-minimum version sequence starts at or above every existing version. Against today's
-  -- release (M13) this cannot fail: the column arrives in m15_edit_versions with DEFAULT 1, so every existing row is
-  -- at version 1 and setval's GREATEST(max, 1) is 1. It is kept for a later release whose rows carry higher versions.
+  -- m17_carryover: the item-minimum version sequence is at or above every existing version. Since this release the
+  -- rows carry versions taken from the sequence (the fixture's one does), so a later migration or seed that resets
+  -- or recreates the sequence below them fails here.
   IF (SELECT last_value FROM "project_item_settings_version_seq") < (SELECT COALESCE(max("version"), 0) FROM "project_item_settings") THEN
     RAISE EXCEPTION 'upgrade check: project_item_settings_version_seq is below an existing version';
   END IF;
 
-  -- m14_tenant_mfa, m15_edit_versions: the new NOT NULL columns took their defaults on existing rows.
-  SELECT count(*) INTO n FROM "users" WHERE "mfaEnabled" IS DISTINCT FROM false;
-  IF n <> 0 THEN RAISE EXCEPTION 'upgrade check: % users are not mfaEnabled = false', n; END IF;
-  SELECT count(*) INTO n FROM "items" WHERE "version" <> 0;
-  IF n <> 0 THEN RAISE EXCEPTION 'upgrade check: % items are not at version 0', n; END IF;
+  -- m14_tenant_mfa, m15_edit_versions: release-written values of these NOT NULL columns came through (before this
+  -- release they were checked as defaults on pre-M14 rows; release's rows now carry real values). Manager A has MFA
+  -- on and its user_mfa row; every other user has it off. Item A is at version 2, item B at 0.
+  SELECT count(*) INTO n FROM "users"
+  WHERE ("id" = 'a0000000-0000-4000-8000-000000000004') <> ("mfaEnabled" IS TRUE);
+  IF n <> 0 THEN RAISE EXCEPTION 'upgrade check: % users have the wrong mfaEnabled', n; END IF;
+  IF NOT EXISTS (SELECT 1 FROM "user_mfa" WHERE "userId" = 'a0000000-0000-4000-8000-000000000004'
+                   AND "totpEnabledAt" IS NOT NULL) THEN
+    RAISE EXCEPTION 'upgrade check: manager A lost its enabled user_mfa row';
+  END IF;
+  SELECT count(*) INTO n FROM "items"
+  WHERE ("id", "version") IN (('a0000000-0000-4000-8000-000000000007', 2), ('b0000000-0000-4000-8000-000000000007', 0));
+  IF n <> 2 THEN RAISE EXCEPTION 'upgrade check: % of the 2 items kept their versions', n; END IF;
 END $$;
 
 \echo 'release-fixture-check: the fixture rows came through every backfill'

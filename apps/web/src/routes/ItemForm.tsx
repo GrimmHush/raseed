@@ -20,6 +20,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 interface Values {
   code: string;
@@ -81,7 +82,7 @@ export function ItemForm() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
+      <Page width="form">
         <PageHeader title={t(id ? 'catalog:form.editTitle' : 'catalog:form.addTitle')} />
         {loadError && (
           <div className="space-y-2">
@@ -106,7 +107,7 @@ export function ItemForm() {
         {/* Outside the keyed editor (and outside its form: each row saves itself, and Enter in a row must not submit
             the item). Keyed by the item only, so a Reload of the item after STALE_WRITE keeps minimums typed here. */}
         {ready && id && session?.user.role === Role.STORES_MANAGER && <ProjectMinTable key={id} itemId={id} />}
-      </main>
+      </Page>
     </AppShell>
   );
 }

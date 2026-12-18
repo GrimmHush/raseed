@@ -16,6 +16,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { useCacheRead } from '../offline/cache';
 import type { CachedReference } from '../offline/reference';
+import { Page } from '../components/ui/Page';
 
 type Tab = 'all' | 'incoming' | 'outgoing';
 
@@ -128,7 +129,7 @@ export function Transfers() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <Page width="reading" busy={loading}>
         <PageHeader
           title={offline ? t('offline:transfers.title') : t('transfers:title')}
           actions={canDispatch && !offline && (
@@ -155,23 +156,25 @@ export function Transfers() {
         </div>}
 
         {!offline && (
-          <SelectField
-            id="transfer-status"
-            label={t('transfers:filter.status')}
-            className="min-h-11"
-            value={status ? statusParam : ''}
-            onChange={(event) => setStatus(event.target.value)}
-          >
-            <option value="">{t('transfers:filter.allStatuses')}</option>
-            {Object.entries(URL_STATUS).map(([token, value]) => <option key={token} value={token}>{t(`transfers:status.${value}`)}</option>)}
-          </SelectField>
-        )}
+          <div data-testid="transfer-filters" className="grid gap-4 sm:grid-cols-2">
+            <SelectField
+              id="transfer-status"
+              label={t('transfers:filter.status')}
+              className="min-h-11"
+              value={status ? statusParam : ''}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="">{t('transfers:filter.allStatuses')}</option>
+              {Object.entries(URL_STATUS).map(([token, value]) => <option key={token} value={token}>{t(`transfers:status.${value}`)}</option>)}
+            </SelectField>
 
-        {companyWide && !offline && (
-          <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-            <option value="">{t('transfers:filter.allProjects')}</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </SelectField>
+            {companyWide && (
+              <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                <option value="">{t('transfers:filter.allProjects')}</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </SelectField>
+            )}
+          </div>
         )}
 
         {error && (
@@ -225,7 +228,7 @@ export function Transfers() {
             {t('transfers:list.more')}
           </Button>
         )}
-      </main>
+      </Page>
     </AppShell>
   );
 }

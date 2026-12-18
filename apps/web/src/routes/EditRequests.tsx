@@ -19,6 +19,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { EDIT_REQUESTS_CHANGED } from './editRequestsChanged';
+import { Page } from '../components/ui/Page';
 
 const DASH = '—';
 
@@ -354,7 +355,7 @@ export function EditRequests() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         {/* Reached from an alert or the menu: back is home, each role's own (D-100). */}
         <Link to="/" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('common:nav.backHome')}
@@ -403,7 +404,7 @@ export function EditRequests() {
           </ul>
         )}
         {cursor && <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('movements:card.loadMore')}</Button>}
-      </main>
+      </Page>
     </AppShell>
   );
 }

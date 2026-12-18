@@ -11,6 +11,8 @@ export default {
         // when the UI language changes mid-sentence (item codes stay Latin).
         sans: ['"IBM Plex Sans"', '"IBM Plex Sans Arabic"', 'system-ui', 'sans-serif'],
       },
+      // md: 15px, the body size of tables, nav links and subtitles (Tailwind's sm is 14px, base 16px).
+      fontSize: { md: ['0.9375rem', { lineHeight: '1.5rem' }] },
       colors: {
         brand: {
           50: '#f0fdfa', 100: '#ccfbf1', 200: '#99f6e4', 300: '#5eead4', 400: '#2dd4bf',

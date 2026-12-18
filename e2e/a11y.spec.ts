@@ -431,7 +431,10 @@ const tableRegion = (page: Page, copy: Copy, name = '') =>
  * Returns the types' names.
  */
 async function eachMovementType(page: Page, copy: Copy, screen: string): Promise<string[]> {
-  const radios = page.getByRole('radiogroup', { name: copy.movements.entry.type, exact: true }).getByRole('radio');
+  // Two groups for a stores manager (the types, then Corrections); `or` keeps the page's own order.
+  const radios = page.getByRole('radiogroup', { name: copy.movements.entry.type, exact: true })
+    .or(page.getByRole('radiogroup', { name: copy.movements.entry.corrections, exact: true }))
+    .getByRole('radio');
   const names: string[] = [];
   for (let i = 0; i < (await radios.count()); i += 1) {
     const radio = radios.nth(i);
@@ -803,16 +806,22 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
-      // M18 Task 9: the stores manager's dashboard, with the setup checklist's item and receipt links (owner answer Q2).
-      await visit(page, `dashboard-setup-stores-manager-${lang}`, {
+      // The stores manager's dashboard. D-189 item 5: a stores manager sees only the items and first-receipt steps, and
+      // the seeded company has both, so there is no checklist; the scan waits on the movers chart instead (management's
+      // scan above covers the checklist's markup). The movement entry is then opened by URL, as before.
+      await visit(page, `dashboard-stores-manager-${lang}`, {
         url: /\/$/,
         h1: common.dashboard.title,
-        loaded: page.getByTestId('setup-checklist').getByRole('link', { name: common.dashboard.setup.receipt.action }),
+        loaded: page.getByRole('table', { name: common.dashboard.topMovers }).getByText(lang === 'ar' ? seeded.item.nameAr : seeded.item.nameEn),
       });
+      await expect(page.getByTestId('setup-checklist')).toHaveCount(0);
       await page.goto('/movements/new');
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
       expect(await eachMovementType(page, copy, `movement-entry-${lang}`)).toHaveLength(6);
+      // The types' group starts with Issue (M21 order; Receipt is still the default selection on a fresh form). The
+      // loop above ended on the last Correction, so go back to the first type: the steps below need only the picker and
+      // the primary button, which every type has.
       await types.getByRole('radio').nth(0).click();
 
       await page.getByRole('combobox', { name: movements.picker.label }).fill(seeded.item.code);

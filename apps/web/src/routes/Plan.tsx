@@ -23,6 +23,7 @@ import { SelectField } from '../components/ui/SelectField';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
+import { Page } from '../components/ui/Page';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
 const EMPTY_LISTS: ProjectLists = { BLOCK: [], FLOOR: [], ELEMENT: [] };
@@ -204,7 +205,10 @@ export function Plan() {
   const [rows, setRows] = useState<PlanVsActualRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Set once the user picks a project themselves: from then on no default may change the selection.
+  const userChose = useRef(false);
   const signedIn = session !== null;
+  const homeProjectId = session?.user.homeProjectId ?? null;
   useEffect(() => {
     if (!signedIn) return;
     let live = true;
@@ -213,13 +217,16 @@ export function Plan() {
         if (!live) return;
         setProjects(list);
         if (requestedProjectId && list.some((p) => p.id === requestedProjectId)) setProjectId(requestedProjectId);
-        // A scoped role has one project; asking it to pick it would be a pointless step.
-        else if (list.length === 1) setProjectId(list[0]!.id);
+        // The user's home project, when the list holds it; a scoped role has one project and need not pick it.
+        // A default never replaces a choice: this effect re-runs when its dependencies change (the translator, the
+        // session), possibly after the user picked a project.
+        else if (homeProjectId && list.some((p) => p.id === homeProjectId)) setProjectId((current) => (userChose.current || current !== '' ? current : homeProjectId));
+        else if (list.length === 1) setProjectId((current) => (userChose.current || current !== '' ? current : list[0]!.id));
       },
       (failure) => { if (live) setLoadError(forError(failure)); },
     );
     return () => { live = false; };
-  }, [api, forError, signedIn, requestedProjectId]);
+  }, [api, forError, signedIn, requestedProjectId, homeProjectId]);
 
   // Which read may still write to state: a slow answer for project A must not replace project B's.
   const latest = useRef(0);
@@ -249,7 +256,7 @@ export function Plan() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data" busy={loading}>
         <PageHeader title={t('plan:title')} subtitle={t('plan:intro')} />
         {canEdit && <ReadOnlyReason />}
 
@@ -266,10 +273,21 @@ export function Plan() {
           </Card>
         )}
         {projects && projects.length > 1 && (
-          <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => { setRows(null); setLoadError(null); setProjectId(event.target.value); }}>
+          <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => {
+            userChose.current = true;
+            // Re-picking the project already shown changes nothing, so no read would follow a cleared table.
+            if (event.target.value === projectId) return;
+            setRows(null);
+            setLoadError(null);
+            setProjectId(event.target.value);
+          }}>
             <option value="">{t('plan:projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
+        )}
+
+        {projects && projects.length > 1 && projectId === '' && !loadError && (
+          <Card><EmptyState title={t('plan:pickTitle')} body={t('plan:pickBody')} /></Card>
         )}
 
         {loadError && (
@@ -331,7 +349,7 @@ export function Plan() {
         )}
 
         {canEdit && projectId && <AddLine projectId={projectId} onAdded={load} />}
-      </main>
+      </Page>
     </AppShell>
   );
 }

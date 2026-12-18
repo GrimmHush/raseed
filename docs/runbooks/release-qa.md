@@ -7,7 +7,7 @@ cites the document that owns it. When the two disagree, that document wins: fix 
 Releasing is the owner's word only. The release branch `release` is what Railway deploys
 (`git push origin origin/master:release`, after the milestone's PR is merged).
 
-**Released 2026-12-18 (M14 to M20, tag `release-2026-12-18`); strike the M14 to M20 sections in the next close-out. Still after it: item 21 (jobs, after the 12:30 UTC cron run), item 22 (the hour-stamped backup and `db-size`), the refresh-cookie screenshot from item 23 (the owner's, from DevTools), item 24 (iss/aud strict about 2027-01-17), and rewriting the upgrade fixture for the new release (item 1).** Before the release it read: **Pending today (2026-12-18):** M14 to M18 are merged and M19 is merged (PR #40); none is released (`release` =
+**Released 2026-12-18 (M14 to M20, tag `release-2026-12-18`); strike the M14 to M20 sections in the next close-out. Still after it (items 21 and 22 and the upgrade fixture done 2026-12-18): the refresh-cookie screenshot from item 23 (the owner's, from DevTools) and item 24 (iss/aud strict about 2027-01-17).** Before the release it read: **Pending today (2026-12-18):** M14 to M18 are merged and M19 is merged (PR #40); none is released (`release` =
 M13). Their prerequisites stack, so a release that carries M19 must also do every M14 to M18 item below. Once a milestone is
 live, strike its section in the next close-out.
 
@@ -51,6 +51,9 @@ live, strike its section in the next close-out.
      (`git show origin/release:apps/api/prisma/schema.prisma`), keeping its content rule (a row in every table a later
      migration alters), and `release-fixture-check.sql` if what it reads changed. Until then `upgrade` either fails at
      step 4 (the old fixture no longer loads) or passes while leaving the tables the release added empty.
+     - Done for the 2026-12-18 release (M14 to M20), on 2026-12-18: the fixture writes the release's backfilled values
+       directly and fills every table the release added; `release-fixture-check.sql` is re-based to survival checks
+       (its header says why).
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).
@@ -122,6 +125,25 @@ live, strike its section in the next close-out.
   `api` service (2026-12-18, `--skip-deploys`), so the release starts shipping. After the deploy, confirm the boot line
   `Raseed API listening on :3000 (production)` is in the `raseed-api` source, then tick checklist 16 line 16 with the
   date. The API boots without the variables if they are removed. M20 adds no migration and changes no ops image.
+
+### M21 checks (`docs/M21-CLOSEOUT.md` "Owed to you"; D-189)
+- **Phone-width screenshots, en and ar, at 390 px:** dashboard, item list, item card, movement entry, alerts and the
+  landing. The M21 review saw desktop only. Run `e2e/capture-screens.ts` in CI (`playwright.screens.config.ts`) or ask the
+  owner for them; look for: the item list's stacked rows (code, name, quantity and unit, Low mark), the item card's
+  actions row wrapping without covering figures, the Corrections group and the Transfer button on movement entry, the
+  banner's two phrases, the landing hero CTA on one line. Record who looked, and when.
+- **`curl -I https://raseedstock.com/favicon.ico` answers 200** with an icon content type (it was 404 before M21).
+- **The stale-landing check (D-189 item 8), in two parts.** The automatic apply ships inside M21's bundle, so a browser
+  running an older bundle cannot use it (D-189 item 8, limit (b)).
+  - **On the M21 release itself:** in a browser that opened the landing before the deploy, a reload may still show the
+    old landing; that is expected, not a failure. Close every tab of the site once, then open the landing: the new
+    landing shows (four-column feature grid, the item-card preview). From then on that browser holds the M21 worker.
+  - **From the next release (M22) on**, in a browser holding the M21 worker (open the landing once before the deploy):
+    deploy, then reload the landing once: the new landing shows, with no tab closed. In a second tab of the same browser
+    keep a signed-in session with a half-typed movement: it is **not** reloaded. A browser whose worker is older than
+    M21 still needs every tab closed once; that is expected, not a failure.
+- **M21 adds no migration and no API change**, so the timed rollback drill (section A) can run on this release: web and
+  API are compatible both ways.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
@@ -248,9 +270,13 @@ run `billing:set-price` between a partial deploy and that check.
     (`docs/M15-CLOSEOUT.md` item 10).
 21. **Jobs.** After the next cron run (or a manual job call), the `RECONCILE_HEARTBEAT_URL` heartbeat is green and the
     `backup` log shows `jobs:` lines with no failure (`docs/runbooks/monitoring.md`, "Scheduled jobs").
+    - **Done 2026-12-18, the 12:30 UTC run:** `jobs:` lines for billing-sweep, terms-notice and ledger-reconcile, each
+      "0 findings", then `jobs: done, nothing found`; the `reconcile` heartbeat is up.
 22. **Backups (M16).**
     - The `backup` log shows `backup: wrote daily/YYYY-MM-DDTHH.dump.age` (hour-stamped, D-140).
     - With item 12 done, it also shows `backup: database size N MB (limit L MB)` and the `db-size` heartbeat is up.
+    - **Done 2026-12-18, the 12:30 UTC run:** `backup: wrote daily/2026-12-18T12.dump.age (459096 bytes)` and
+      `backup: database size 13 MB (limit 4000 MB)`; the `backup` and `db-size` heartbeats are up.
 23. **M14 post-release checks** (`docs/M14-CLOSEOUT.md` "Owed to you" 4 and 5):
     - `curl -X POST -H "Origin: https://raseedstock.com" https://raseedstock.com/api/auth/refresh` with no cookie
       answers 401;

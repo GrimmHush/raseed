@@ -47,6 +47,7 @@ import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
+import { Page } from '../components/ui/Page';
 
 /**
  * M-Pesa confirmation is polled every 3 s (D-054) for up to 3 minutes: as long as the server's hold
@@ -740,10 +741,10 @@ export function Billing() {
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         <PageHeader title={title} />
         {children}
-      </main>
+      </Page>
     </AppShell>
   );
 }

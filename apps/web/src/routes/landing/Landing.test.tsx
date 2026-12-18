@@ -53,6 +53,50 @@ describe('Landing', () => {
     expect(screen.getByText(line)).toBeInTheDocument();
   });
 
+  it('lays the eight feature cards out two across from sm and four across from lg', () => {
+    const { container } = renderLanding();
+    const grid = container.querySelector('#features > div')!;
+    expect(grid.className).toContain('sm:grid-cols-2');
+    expect(grid.className).toContain('lg:grid-cols-4');
+    expect(grid.className).not.toContain('lg:grid-cols-3');
+    expect(grid.children).toHaveLength(8);
+  });
+
+  it.each([['en', 'Portland cement'], ['ar', 'أسمنت بورتلاندي']] as const)('previews the item card, hidden from assistive tech, with three ledger rows (%s)', async (lng, name) => {
+    await setLocale(lng);
+    const { container } = renderLanding();
+    const hero = container.querySelector('section')!;
+    const preview = hero.querySelector('[aria-hidden="true"]:has(table)')!;
+    expect(preview).not.toBeNull();
+    expect(preview.textContent).toContain(name);
+    expect(preview.textContent).toContain('1,240');
+    expect(preview.querySelectorAll('tbody tr')).toHaveLength(3);
+    // Decorative: not reachable by role, and no chart bars left behind.
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(hero.querySelector('[class*="bg-brand-700"][class*="rounded-full"]')).toBeNull();
+  });
+
+  it('lets the hero columns and preview shrink so a 320 px phone does not scroll sideways (classes only: jsdom has no layout; e2e a11y measures it)', () => {
+    const { container } = renderLanding();
+    const hero = container.querySelector('section > div')!;
+    expect(hero.className).toContain('grid-cols-[minmax(0,1fr)]');
+    expect(hero.className).toContain('md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]');
+    expect(hero.firstElementChild!.className).toContain('min-w-0');
+    const preview = hero.querySelector('[aria-hidden="true"]:has(table)')!.parentElement!;
+    expect(preview.className).toContain('min-w-0');
+    expect(preview.className).toContain('overflow-hidden');
+    expect(preview.querySelector('td.hidden.sm\\:table-cell')).not.toBeNull();
+  });
+
+  it.each([['en', 'Start your free trial', '7 days with a verified email'], ['ar', 'ابدأ تجربتك المجانية', '7 أيام مع بريد إلكتروني مؤكد']] as const)('keeps the hero button short and puts the trial terms in the small line (%s)', async (lng, cta, terms) => {
+    await setLocale(lng);
+    const { container } = renderLanding();
+    const hero = container.querySelector('section')!;
+    expect(within(hero).getByRole('link', { name: cta })).toHaveAttribute('href', '/signup');
+    expect(within(hero).getByText(new RegExp(terms))).toBeInTheDocument();
+    expect(within(hero).getByRole('link', { name: cta }).textContent).not.toContain('(');
+  });
+
   it('links the trial buttons to signup and log in to login', () => {
     renderLanding();
     for (const link of screen.getAllByRole('link', { name: /free trial/i })) {

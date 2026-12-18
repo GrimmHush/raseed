@@ -4,8 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
+import { resetAlertBannerStore } from '../components/AlertBanner';
 import { qu, quN } from '../test/qtyUnit';
-import { ACTIVATION } from '@raseed/shared';
 
 const session = {
   accessToken: 't',
@@ -34,6 +34,7 @@ describe('Dashboard', () => {
   };
   beforeEach(async () => {
     localStorage.clear();
+    resetAlertBannerStore();
     localStorage.setItem('raseed.locale', 'ar'); // written Arabic-first; the product default is English
     await initI18n();
     fetcher = vi.fn((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: [], counts: {} }));
@@ -51,16 +52,46 @@ describe('Dashboard', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('marks open alerts as a danger tile only when there are some', async () => {
+  // M21 severity tiers: the tile counts every open alert, but is red, with an "N urgent" note, only when some are urgent.
+  const alertRows = (type: string, n: number) => Array.from({ length: n }, () => ({ type, projectId: 'p1', projectName: 'Site A' }));
+  it('marks open alerts as a danger tile, with the urgent count, only when some are urgent', async () => {
     await setLocale('en');
     signIn('MANAGEMENT', 'en');
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard'
+      ? dashboard
+      : { alerts: [...alertRows('MIN_QTY', 2), ...alertRows('PRICE_PENDING', 5)], counts: {} }));
     const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    expect((await screen.findByText('7')).className).toContain('text-danger-700');
+    const note = await screen.findByTestId('urgent-alerts');
+    expect(note).toHaveTextContent('2 urgent');
+    expect(note.firstElementChild!.className).toContain('text-danger-700');
+    expect(within(screen.getByRole('main')).getByText('7').className).toContain('text-danger-700');
     view.unmount();
-    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, openAlertsCount: 0 } : { alerts: [], counts: {} }));
+    resetAlertBannerStore();
+
+    // Only follow-ups: the total still shows, but plain, with no urgent note.
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: alertRows('PRICE_PENDING', 7), counts: {} }));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByText('1,234,567.50');
-    expect(screen.getByText('Open alerts').nextElementSibling!.className).not.toContain('text-danger-700');
+    // The nav count shows once the banner's read of the alerts has landed in the store.
+    expect((await screen.findAllByTestId('alerts-count'))[0]).toHaveAttribute('data-urgent', 'false');
+    expect(within(screen.getByRole('main')).getByText('7').className).not.toContain('text-danger-700');
+    expect(screen.queryByTestId('urgent-alerts')).not.toBeInTheDocument();
+  });
+
+  it('while the alert tiers are unknown the tile is neither red nor says 0 urgent', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    fetcher.mockImplementation((path: string) => (path === '/dashboard' ? Promise.resolve(dashboard) : Promise.reject(new Error('offline'))));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect((await within(await screen.findByRole('main')).findByText('7')).className).not.toContain('text-danger-700');
+    expect(screen.queryByTestId('urgent-alerts')).not.toBeInTheDocument();
+  });
+
+  it('Arabic: the urgent note in its plural form', async () => {
+    signIn('MANAGEMENT', 'ar');
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: alertRows('EXPIRED', 2), counts: {} }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(await screen.findByTestId('urgent-alerts')).toHaveTextContent('اثنان عاجلان');
   });
 
   // Checklist 01: every number links to the report behind it. STOCK_VALUATION is the valuation report's id (Reports.tsx
@@ -82,21 +113,37 @@ describe('Dashboard', () => {
     for (const m of movers) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
   });
 
-  // M18 Task 9 (D-173): the setup checklist comes from the dashboard answer's `setup`, above the figures.
-  it('shows the setup checklist from the answer, and not once every step is done', async () => {
+  // M18 Task 9 (D-173), narrowed in M21: the checklist sits below the tiles; the stores manager sees its own two steps.
+  it('shows the stores manager its two steps from the answer, and not once both are done', async () => {
     await setLocale('en');
     signIn('STORES_MANAGER', 'en');
-    const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: true, storekeeperMovements: 4 };
+    const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: false, storekeeperMovements: 4 };
     fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup } : { alerts: [], counts: {} }));
     const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
     const card = await screen.findByTestId('setup-checklist');
-    expect(card).toHaveTextContent('4 of 6 done');
+    expect(card).toHaveTextContent('1 of 2 done');
+    expect(card.querySelectorAll('[data-step]')).toHaveLength(2);
     view.unmount();
-    const done = { ...setup, companySaved: true, storekeeperMovements: ACTIVATION.movements };
+    // Management's steps (company, storekeepers) are still open, but they are not the stores manager's.
+    const done = { ...setup, firstReceipt: true };
     fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup: done } : { alerts: [], counts: {} }));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByText('1,234,567.50');
     expect(screen.queryByTestId('setup-checklist')).toBeNull();
+  });
+
+  it('puts the setup checklist after the four tiles and before the value by project', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: true, storekeeperMovements: 4 };
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, setup } : { alerts: [], counts: {} }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    const card = await screen.findByTestId('setup-checklist');
+    expect(card).toHaveTextContent('4 of 6 done');
+    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(screen.getByText('Open alerts'), card)).toBe(true);
+    expect(follows(screen.getByText('In transit'), card)).toBe(true);
+    expect(follows(card, screen.getByRole('heading', { name: 'Value by project' }))).toBe(true);
   });
 
   it('greets the user by name in Arabic', async () => {
@@ -194,7 +241,11 @@ describe('Dashboard', () => {
     expect(fetcher.mock.calls.map((c) => c[0])).toContain('/dashboard');
     expect(screen.getByText('99.50')).toBeInTheDocument();
     expect(screen.getByText('7')).toBeInTheDocument();
-    expect(screen.getAllByTestId('provisional-badge').length).toBeGreaterThan(0);
+    // The note sits inside the stock-value and in-transit tiles, under the value, not beside them.
+    const notes = screen.getAllByTestId('provisional-badge');
+    expect(notes).toHaveLength(2);
+    expect(notes[0]!.closest('a')).toHaveAttribute('href', expect.stringContaining('report=STOCK_VALUATION'));
+    expect(notes[1]!.closest('a')).toHaveAttribute('href', '/transfers?status=IN_TRANSIT');
     expect(screen.getByText('Open alerts').closest('a')).toHaveAttribute('href', '/alerts');
   });
 

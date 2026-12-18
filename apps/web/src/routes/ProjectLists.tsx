@@ -14,6 +14,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Page } from '../components/ui/Page';
 
 const KINDS = [ProjectListKind.BLOCK, ProjectListKind.FLOOR, ProjectListKind.ELEMENT] as const;
 
@@ -50,7 +51,7 @@ export function ProjectLists() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         <Link to="/settings/projects" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">
           {t('settings:lists.back')}
         </Link>
@@ -70,7 +71,7 @@ export function ProjectLists() {
         {lists && KINDS.map((kind) => (
           <KindSection key={kind} projectId={projectId} kind={kind} lists={lists} onChanged={load} />
         ))}
-      </main>
+      </Page>
     </AppShell>
   );
 }

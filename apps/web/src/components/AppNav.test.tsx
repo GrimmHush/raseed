@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { AppNavLinks } from './AppNav';
+import { clearKnown, writeKnown } from '../auth/alertStore';
 
 function signInAs(role: string, authedFetch: ReturnType<typeof vi.fn> = vi.fn()) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
@@ -25,6 +26,7 @@ function linkNames(): string[] {
 describe('AppNav', () => {
   beforeEach(async () => {
     localStorage.clear();
+    clearKnown();
     await initI18n();
     await setLocale('en');
   });
@@ -113,5 +115,54 @@ describe('AppNav', () => {
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
     expect(linkNames()).toEqual(['الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'الأصول', 'التنبيهات', 'التقارير', 'طلبات التعديل']);
+  });
+
+  // M21: the open-alert count on the Alerts link, read from the banner's store (no fetch of its own).
+  describe('alerts count', () => {
+    const alertsLink = () => within(screen.getByRole('navigation')).getByRole('link', { name: /^Alerts/ });
+
+    it('shows the total, red when something is urgent, with the count and the urgent part in the link name', () => {
+      const authedFetch = vi.fn();
+      signInAs('ACCOUNTANT', authedFetch);
+      writeKnown('c:u', { urgent: 2, attention: 0, followUp: 246 });
+      render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+      const badge = within(alertsLink()).getByTestId('alerts-count');
+      expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('248');
+      expect(badge.querySelector('[aria-hidden="true"] > span')!.className).toContain('text-danger-700');
+      expect(alertsLink()).toHaveAccessibleName('Alerts 248 open alerts, 2 urgent alerts');
+      expect(authedFetch).not.toHaveBeenCalled();
+    });
+
+    it('info tone when nothing is urgent', () => {
+      signInAs('STOREKEEPER');
+      writeKnown('c:u', { urgent: 0, attention: 1, followUp: 3 });
+      render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+      const badge = within(alertsLink()).getByTestId('alerts-count');
+      expect(badge.querySelector('[aria-hidden="true"] > span')!.className).toContain('text-info-700');
+      expect(alertsLink()).toHaveAccessibleName('Alerts 4 open alerts');
+    });
+
+    it('no count when none are open, when nothing is known, or when the counts are another user\'s', () => {
+      signInAs('MANAGEMENT');
+      const { unmount } = render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+      expect(screen.queryByTestId('alerts-count')).not.toBeInTheDocument();
+      unmount();
+      writeKnown('c:u', { urgent: 0, attention: 0, followUp: 0 });
+      const second = render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+      expect(screen.queryByTestId('alerts-count')).not.toBeInTheDocument();
+      second.unmount();
+      writeKnown('c:someone-else', { urgent: 3, attention: 0, followUp: 0 });
+      render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+      expect(screen.queryByTestId('alerts-count')).not.toBeInTheDocument();
+    });
+
+    it('Arabic: the count in the link name in its plural form', async () => {
+      await setLocale('ar');
+      signInAs('STORES_MANAGER', vi.fn(async () => ({ count: 0 })));
+      writeKnown('c:u', { urgent: 2, attention: 0, followUp: 0 });
+      render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+      const link = within(screen.getByRole('navigation')).getByRole('link', { name: /^التنبيهات/ });
+      expect(link).toHaveAccessibleName('التنبيهات تنبيهان مفتوحان، تنبيهان عاجلان');
+    });
   });
 });

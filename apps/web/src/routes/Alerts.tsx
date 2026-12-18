@@ -13,8 +13,20 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Page } from '../components/ui/Page';
+import { SEVERITY_ORDER, severityOfRow, type Severity } from '../components/alertSeverity';
 
 const KNOWN: readonly string[] = Object.values(AlertType);
+
+/** Rows shown per project before "Show all". */
+const FIRST_ROWS = 5;
+
+/** Each tier's tone: red for urgent, amber for to check, plain for follow-ups (M21, owner ruling 2026-12-18). */
+const TIER_TONE: Record<Severity, { heading: string; list: string; row: string }> = {
+  urgent: { heading: 'text-danger-700', list: 'divide-danger-50 border-danger-50 bg-danger-50', row: 'text-danger-700' },
+  attention: { heading: 'text-warning-700', list: 'divide-warning-50 border-warning-50 bg-warning-50', row: 'text-warning-700' },
+  followUp: { heading: 'text-ink', list: 'divide-slate-200 border-slate-200 bg-white', row: 'text-ink' },
+};
 
 /** Where an alert belongs. Unknown future types fall back to whatever ids the row carries, else nowhere. */
 function targetOf(a: AlertRow): string | null {
@@ -49,8 +61,9 @@ function byProject(rows: AlertRow[]): Array<{ key: string; name: string | null; 
 }
 
 /**
- * The alerts page (HANDOVER 7.8, D-027): the server's derived alerts, grouped by type and then by project,
- * figures as given. Each known type says what to do about it (checklist 01).
+ * The alerts page (HANDOVER 7.8, D-027): the server's derived alerts, grouped by severity tier (most pressing first),
+ * then by type in the enum's order, then by project, figures as given. Each known type says what to do about it
+ * (checklist 01). A project's long list shows its first rows and a button for the rest.
  */
 export function Alerts() {
   const { t, i18n } = useTranslation(['alerts', 'common']);
@@ -60,6 +73,9 @@ export function Alerts() {
   const { forError } = useErrorText();
   const [alerts, setAlerts] = useState<AlertRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Which type+project lists show every row, and which one just did (its first revealed row takes the focus).
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   const latest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -115,7 +131,7 @@ export function Alerts() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="reading" busy={loading}>
         <PageHeader title={t('alerts:title')} subtitle={t('alerts:intro')} />
         {loadError && (
           <div className="space-y-2">
@@ -126,42 +142,78 @@ export function Alerts() {
         {loading && <LoadingStatus />}
         {/* Nothing to act on, so no action: alerts clear themselves once the cause is dealt with. */}
         {alerts && alerts.length === 0 && <Card><EmptyState title={t('alerts:empty')} body={t('alerts:emptyNext')} /></Card>}
-        {[...groups.entries()].filter(([, rows]) => rows.length > 0).map(([type, rows]) => (
-          <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card">
-            <h2 id={`alert-h-${type}`} className="text-base font-semibold text-danger-700">
-              {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
-              <span className="ms-2 text-sm tabular-nums">({formatInt(rows.length, locale)})</span>
-            </h2>
-            {KNOWN.includes(type) && <p data-testid="alert-todo" className="text-sm text-ink">{t(`alerts:todo.${type}`)}</p>}
-            {byProject(rows).map((bucket) => (
-              <div key={bucket.key} data-testid={bucket.name === null ? undefined : 'alert-project'} className="space-y-1">
-                {bucket.name !== null && (
-                  <h3 className="text-sm font-semibold text-ink"><bdi>{bucket.name}</bdi></h3>
-                )}
-                <ul className="divide-y divide-danger-50 rounded-control border border-danger-50 bg-danger-50">
-                  {bucket.rows.map((a, i) => {
-                    const to = targetOf(a);
-                    const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
-                    const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t('alerts:open');
+        {SEVERITY_ORDER.map((severity) => {
+          const tierGroups = [...groups.entries()].filter(([type, rows]) => rows.length > 0 && severityOfRow(type) === severity);
+          if (tierGroups.length === 0) return null;
+          const tone = TIER_TONE[severity];
+          return (
+            <section key={severity} data-testid="alert-tier" data-severity={severity} aria-labelledby={`alert-tier-${severity}`} className="space-y-3">
+              <h2 id={`alert-tier-${severity}`} className="text-lg font-semibold text-ink">{t(`alerts:tiers.${severity}`)}</h2>
+              {tierGroups.map(([type, rows]) => (
+                <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card">
+                  <h3 id={`alert-h-${type}`} className={`text-base font-semibold ${tone.heading}`}>
+                    {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
+                    <span className="ms-2 text-sm tabular-nums">({formatInt(rows.length, locale)})</span>
+                  </h3>
+                  {KNOWN.includes(type) && <p data-testid="alert-todo" className="text-sm text-ink">{t(`alerts:todo.${type}`)}</p>}
+                  {byProject(rows).map((bucket) => {
+                    const key = `${type}:${bucket.key}`;
+                    const open = expanded.has(key);
+                    const shown = open ? bucket.rows : bucket.rows.slice(0, FIRST_ROWS);
                     return (
-                      <li key={i} data-testid="alert-row" className="px-3 py-2.5 text-sm text-danger-700">
-                        <div className="space-y-0.5">
-                          {to ? (
-                            <Link to={to} className="font-semibold underline"><bdi>{label}</bdi></Link>
-                          ) : (
-                            <span className="font-semibold"><bdi>{label}</bdi></span>
-                          )}
-                          <p className="tabular-nums">{facts(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
-                        </div>
-                      </li>
+                      <div key={bucket.key} data-testid={bucket.name === null ? undefined : 'alert-project'} className="space-y-1">
+                        {bucket.name !== null && (
+                          <h4 className="text-sm font-semibold text-ink"><bdi>{bucket.name}</bdi></h4>
+                        )}
+                        <ul className={`divide-y rounded-control border ${tone.list}`}>
+                          {shown.map((a, i) => {
+                            const to = targetOf(a);
+                            const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
+                            const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t('alerts:open');
+                            // The first row the Show all button reveals takes the focus, so the keyboard is not left on nothing.
+                            const revealed = i === FIRST_ROWS && focusKey === key;
+                            return (
+                              <li
+                                key={i}
+                                data-testid="alert-row"
+                                ref={revealed ? (el) => { if (el) { el.focus(); setFocusKey(null); } } : undefined}
+                                tabIndex={i === FIRST_ROWS ? -1 : undefined}
+                                className={`px-3 py-2.5 text-sm ${tone.row}`}
+                              >
+                                <div className="space-y-0.5">
+                                  {to ? (
+                                    <Link to={to} className="font-semibold underline"><bdi>{label}</bdi></Link>
+                                  ) : (
+                                    <span className="font-semibold"><bdi>{label}</bdi></span>
+                                  )}
+                                  <p className="tabular-nums">{facts(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {!open && bucket.rows.length > FIRST_ROWS && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            data-testid="alert-show-all"
+                            onClick={() => {
+                              setExpanded((prev) => new Set(prev).add(key));
+                              setFocusKey(key);
+                            }}
+                          >
+                            {t('alerts:showAll', { n: formatInt(bucket.rows.length, locale) })}
+                          </Button>
+                        )}
+                      </div>
                     );
                   })}
-                </ul>
-              </div>
-            ))}
-          </section>
-        ))}
-      </main>
+                </section>
+              ))}
+            </section>
+          );
+        })}
+      </Page>
     </AppShell>
   );
 }

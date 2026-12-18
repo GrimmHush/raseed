@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
+import { useKnownAlertCounts } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -11,11 +12,11 @@ import { SetupChecklist } from '../components/SetupChecklist';
 import { displayName } from '../components/itemName';
 import { isolateName } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
-import { Badge } from '../components/ui/Badge';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatTile } from '../components/ui/StatTile';
+import { Page } from '../components/ui/Page';
 
 /**
  * Checklist 01: every figure links to the report behind it. Reports reads `?report=<id>&projectId=` (STOCK_VALUATION is
@@ -37,6 +38,10 @@ export function Dashboard() {
   // Only a company-wide role is served the dashboard; everyone else keeps the welcome state.
   const companyWide = session !== null && (COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role);
   const latest = useRef(0);
+  // The tiers come from the banner's read of the alerts (the dashboard's own figure is only the total). Until that
+  // read lands, or if it fails, the tile is neither red nor says "0 urgent": unknown is not none.
+  const alertCounts = useKnownAlertCounts(session);
+  const urgent = alertCounts?.urgent ?? 0;
 
   useEffect(() => {
     if (!companyWide) return;
@@ -62,35 +67,47 @@ export function Dashboard() {
     }));
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
 
-  const tiles: { key: string; value: string; to?: string; tone?: 'default' | 'danger' }[] = [
-    { key: 'stockValue', value: data ? money(data.totalStockValue) : dash, to: companyWide ? valuationLink() : undefined },
+  const provisional = data?.provisional ? t('common:dashboard.provisional') : undefined;
+  const tiles: { key: string; value: string; to?: string; tone?: 'default' | 'danger'; note?: string; noteTone?: 'warning' | 'danger'; noteTestId?: string }[] = [
+    { key: 'stockValue', value: data ? money(data.totalStockValue) : dash, to: companyWide ? valuationLink() : undefined, note: provisional, noteTestId: 'provisional-badge' },
     { key: 'projects', value: data ? formatInt(data.valueByProject.length, locale) : dash, to: companyWide ? '/settings/projects' : undefined },
-    { key: 'openAlerts', value: data ? formatInt(data.openAlertsCount, locale) : dash, to: '/alerts', tone: data && data.openAlertsCount > 0 ? 'danger' : 'default' },
-    { key: 'inTransit', value: data ? money(data.inTransitValue) : dash, to: companyWide ? '/transfers?status=IN_TRANSIT' : undefined },
+    // Red only for urgent alerts (M21): a backlog of follow-ups is counted here but is not an emergency.
+    {
+      key: 'openAlerts',
+      value: data ? formatInt(data.openAlertsCount, locale) : dash,
+      to: '/alerts',
+      tone: data && urgent > 0 ? 'danger' : 'default',
+      note: data && urgent > 0 ? t('common:dashboard.urgentAlerts', { count: urgent, n: formatInt(urgent, locale) }) : undefined,
+      noteTone: 'danger',
+      noteTestId: 'urgent-alerts',
+    },
+    { key: 'inTransit', value: data ? money(data.inTransitValue) : dash, to: companyWide ? '/transfers?status=IN_TRANSIT' : undefined, note: provisional, noteTestId: 'provisional-badge' },
   ];
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         <PageHeader title={t('common:dashboard.title')} subtitle={isolateName(t, 'common:dashboard.welcome', session.user.name)} />
 
         {loadError && <Alert tone="error">{loadError}</Alert>}
 
-        {/* M18 Task 9 (D-173): above the figures while setup is unfinished; it hides itself when done or dismissed. */}
-        {companyWide && data?.setup && <SetupChecklist setup={data.setup} role={session.user.role as RoleValue} userId={session.user.id} />}
-
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {tiles.map((tile) => (
-            <div key={tile.key} className="space-y-1">
-              <StatTile label={t(`common:dashboard.${tile.key}`)} value={tile.value} to={tile.to} tone={tile.tone} />
-              {data?.provisional && (tile.key === 'stockValue' || tile.key === 'inTransit') && (
-                <span data-testid="provisional-badge" className="block">
-                  <Badge tone="warning">{t('common:dashboard.provisional')}</Badge>
-                </span>
-              )}
-            </div>
+            <StatTile
+              key={tile.key}
+              label={t(`common:dashboard.${tile.key}`)}
+              value={tile.value}
+              to={tile.to}
+              tone={tile.tone}
+              note={tile.note}
+              noteTone={tile.noteTone}
+              noteTestId={tile.noteTestId}
+            />
           ))}
         </div>
+
+        {/* M18 Task 9 (D-173): below the figures while setup is unfinished; it hides itself when done or dismissed. */}
+        {companyWide && data?.setup && <SetupChecklist setup={data.setup} role={session.user.role as RoleValue} userId={session.user.id} />}
 
         {data && data.valueByProject.length > 0 ? (
           <>
@@ -140,7 +157,7 @@ export function Dashboard() {
             />
           </Card>
         ) : null}
-      </main>
+      </Page>
     </AppShell>
   );
 }

@@ -27,10 +27,11 @@ describe('skip link target', () => {
     expect(shells.length).toBeGreaterThanOrEqual(27);
   });
 
-  it.each(shells.map((path) => [path.slice(src.length).replace(/\\/g, '/')]))('%s has exactly one <main>, with id="main"', (file) => {
+  it.each(shells.map((path) => [path.slice(src.length).replace(/\\/g, '/')]))('%s has exactly one <main id="main"> or <Page>', (file) => {
     const text = readFileSync(join(src, file), 'utf8');
-    const mains = text.match(/<main\b[^>]*>/g) ?? [];
+    // A screen's <main> is either its own element with id="main" or the kit's <Page>, which renders main#main.
+    const mains = text.match(/<main\b[^>]*>|<Page\b[^>]*>/g) ?? [];
     expect(mains).toHaveLength(1);
-    expect(mains[0]).toMatch(/\bid="main"/);
+    expect(mains[0]).toMatch(/^<Page\b|\bid="main"/);
   });
 });

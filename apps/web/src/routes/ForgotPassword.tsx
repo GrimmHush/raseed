@@ -9,6 +9,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useTypedForm } from '../pwa/dirtyForm';
 
 /**
  * M8 Task 12: asks for a reset link by email. The server answers 202 whatever the email is (no account
@@ -21,6 +22,8 @@ export function ForgotPassword() {
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  // M21 Task 8: typed input (and then the "sent" note) holds a waiting update until the next navigation.
+  const markTyped = useTypedForm();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,7 +59,7 @@ export function ForgotPassword() {
       {sent ? (
         <p role="status" className="text-sm leading-relaxed">{t('auth:forgotPassword.sent')}</p>
       ) : (
-        <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+        <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
           <Field id="email" label={t('auth:forgotPassword.email')} error={emailError}>
             <Input name="email" type="email" autoComplete="email" autoCapitalize="none" ltr required />
           </Field>

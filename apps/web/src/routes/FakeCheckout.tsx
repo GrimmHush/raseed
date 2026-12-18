@@ -9,6 +9,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Page } from '../components/ui/Page';
 
 /**
  * D-052: the fake payment provider's checkout (PAYMENT_PROVIDER=fake, development and test only; the API
@@ -44,7 +45,7 @@ export function FakeCheckout() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-xl space-y-4 p-4 sm:p-6">
+      <Page width="form">
         <PageHeader title={t('fake.title')} />
         <Card className="space-y-4">
           <p className="text-ink">{t('fake.body')}</p>
@@ -55,7 +56,7 @@ export function FakeCheckout() {
             <Link to="/settings/billing" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700">{t('fake.back')}</Link>
           </div>
         </Card>
-      </main>
+      </Page>
     </AppShell>
   );
 }

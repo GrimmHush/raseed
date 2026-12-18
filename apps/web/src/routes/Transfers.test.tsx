@@ -81,6 +81,11 @@ describe('Transfers list', () => {
     expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All', 'Incoming', 'Outgoing']);
     expect(screen.getByLabelText('Project')).toBeInTheDocument();
+    // Status and Project sit side by side from sm up.
+    const filters = screen.getByTestId('transfer-filters');
+    expect(filters).toHaveClass('sm:grid-cols-2');
+    expect(filters).toContainElement(screen.getByLabelText('Status'));
+    expect(filters).toContainElement(screen.getByLabelText('Project'));
   });
 
   // The dashboard's in-transit figure links here (checklist 01). IN_TRANSIT is the address's name for DISPATCHED.

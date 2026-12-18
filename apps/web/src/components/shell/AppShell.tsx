@@ -162,15 +162,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="ms-auto flex flex-wrap items-center gap-2">
             <SyncIndicator />
             <LanguageToggle />
-            {/* M8 Task 10: the user's own password. An icon alone below sm, so the bar still fits a 360px phone. */}
+            {/* M8 Task 10: the user's own password. An icon alone at every width (the text is its accessible name and title), so the bar stays short. */}
             <Link
               to="/account/password"
               aria-label={t('auth:changePassword.menu')}
               title={t('auth:changePassword.menu')}
-              className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-control px-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 text-brand-700 hover:bg-brand-50"
             >
               <KeyRound aria-hidden className="h-5 w-5" />
-              <span aria-hidden className="hidden sm:inline">{t('auth:changePassword.menu')}</span>
             </Link>
             <SignOutButton />
           </div>

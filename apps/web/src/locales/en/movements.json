@@ -61,7 +61,8 @@
       "supervisor": "Supervisor",
       "none": "Not specified"
     },
-    "transfer": "Transfer",
+    "transfer": "Transfer to another project",
+    "corrections": "Corrections",
     "returnReason": "Reason",
     "returnReasonPlaceholder": "Choose a reason",
     "returnReasons": {
@@ -126,6 +127,8 @@
     "project": "Project",
     "place": "Location",
     "allProjects": "All projects",
+    "unit": "Unit",
+    "minQty": "Minimum quantity",
     "from": "From",
     "to": "To",
     "balance": "Balance",

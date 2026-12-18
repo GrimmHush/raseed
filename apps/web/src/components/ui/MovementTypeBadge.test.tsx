@@ -82,4 +82,13 @@ describe('MovementTypeBadge', () => {
     // Every type has a tone: a type added to the enum without one is a compile error and this check.
     expect(Object.keys(MOVEMENT_TYPE_TONE).sort()).toEqual([...TYPES].sort());
   });
+
+  it('a voided movement is struck through and muted, off its family colour', async () => {
+    await setLocale('en');
+    const { container } = render(<MovementTypeBadge type="RECEIPT" voided />);
+    const badge = container.firstElementChild as HTMLElement;
+    expect(badge.className).toContain('text-ink-subtle');
+    expect(badge.className).not.toContain('bg-success-50');
+    expect(screen.getByText('Receipt').className).toContain('line-through');
+  });
 });

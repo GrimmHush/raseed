@@ -7,6 +7,7 @@ import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
+import { Page } from '../components/ui/Page';
 
 const STEPS = [1, 2, 3, 4, 5, 6] as const;
 const RULES = ['dates', 'numbers', 'booleans', 'formulas'] as const;
@@ -34,7 +35,7 @@ export function ImportGuide() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         <PageHeader
           title={t('title')}
           subtitle={t('intro')}
@@ -124,7 +125,7 @@ export function ImportGuide() {
           </ol>
           <p className="text-ink-muted">{t('order.day')}</p>
         </Card>
-      </main>
+      </Page>
     </AppShell>
   );
 }

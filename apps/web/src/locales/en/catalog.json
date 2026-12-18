@@ -12,6 +12,17 @@
   "noResults": "No items match your search.",
   "inactive": "Inactive",
   "loadMore": "Load more",
+  "columns": { "code": "Code", "name": "Name", "unit": "Unit", "actions": "Actions" },
+  "onHand": {
+    "all": "On hand, all projects",
+    "project": "On hand, {{project}}",
+    "own": "On hand, your project"
+  },
+  "notAvailable": "not available",
+  "stockUnavailable": "Stock figures are not available right now.",
+  "low": "Low",
+  "lowIn_one": "below minimum in {{count}} project",
+  "lowIn_other": "below minimum in {{count}} projects",
   "form": {
     "addTitle": "Add item",
     "editTitle": "Edit item",

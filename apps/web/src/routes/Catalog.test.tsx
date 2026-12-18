@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
 import { callsTo, reply, stubApi } from '../test/stubApi';
+import * as HomeProject from '../components/shell/HomeProject';
 import { Catalog } from './Catalog';
 
 const CAT = '33333333-3333-4333-8333-333333333333';
@@ -24,8 +25,31 @@ const sessionAs = (role: string) =>
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0]) {
-  const mock = stubApi({ '/auth/refresh': sessionAs(role), '/catalog/categories': reply(200, []), ...handlers });
+const stockReport = (rows: Record<string, unknown>[]) => reply(200, {
+  id: 'STOCK_ON_HAND', title: 'Stock on hand', filters: { from: null, to: null, projectId: null, projectName: null },
+  generatedAt: '2026-11-20T09:00:00.000Z', locale: 'en', columns: [], rows, provisional: false,
+});
+/**
+ * The rows `ReportsService.stockOnHand` really sends: `itemCells` plus the figures, and no `rowKind` (only the grouped
+ * reports set it). Consolidated (a company-wide role) carries `inTransitQty`; scoped carries `minQty` and `belowMin`.
+ */
+const stockRow = (itemId: string, code: string, qty: string, inTransitQty = '0') => ({
+  itemId, code, name: code, nameEn: code, nameAr: null, unit: 'bag', qty, avgCost: '10', value: '10', inTransitQty,
+});
+const scopedStockRow = (itemId: string, code: string, qty: string) => ({
+  itemId, code, name: code, nameEn: code, nameAr: null, unit: 'bag', qty, avgCost: '10', value: '10', minQty: null, belowMin: null,
+});
+const minAlert = (itemId: string, projectId: string) => ({ type: 'MIN_QTY', projectId, projectName: 'P', itemId });
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0], homeProjectId: string | null = null) {
+  const session = sessionAs(role);
+  const mock = stubApi({
+    '/auth/refresh': homeProjectId ? { ...session, json: async () => ({ ...(await session.json() as object), user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId } }) } : session,
+    '/catalog/categories': reply(200, []),
+    '/reports/STOCK_ON_HAND': stockReport([]),
+    '/alerts': reply(200, { alerts: [], counts: {} }),
+    ...handlers,
+  });
   render(
     <AuthProvider>
       <MemoryRouter><Catalog /></MemoryRouter>
@@ -103,7 +127,7 @@ describe('Catalog', () => {
     it('shows nameAr in Arabic and falls back to nameEn when it is missing', async () => {
       await setLocale('ar');
       open('STORES_MANAGER', { '/catalog/items': MIXED });
-      const list = await screen.findByRole('list', { name: 'الأصناف' });
+      const list = await screen.findByRole('table', { name: 'الأصناف' });
       expect(within(list).getByText('أسمنت')).toBeInTheDocument();
       expect(within(list).queryByText('Cement')).not.toBeInTheDocument();
       // Rebar has no Arabic name: it must still be legible, not blank.
@@ -113,7 +137,7 @@ describe('Catalog', () => {
 
     it('shows nameEn in English and falls back to nameAr when it is missing', async () => {
       open('STORES_MANAGER', { '/catalog/items': MIXED });
-      const list = await screen.findByRole('list', { name: 'Items' });
+      const list = await screen.findByRole('table', { name: 'Items' });
       expect(within(list).getByText('Cement')).toBeInTheDocument();
       expect(within(list).queryByText('أسمنت')).not.toBeInTheDocument();
       expect(within(list).getByText('Rebar')).toBeInTheDocument();
@@ -263,6 +287,108 @@ describe('Catalog', () => {
       await screen.findByText('CEM-01');
       expect(screen.getByRole('link', { name: 'Add item' })).toHaveAttribute('href', '/items/new');
       expect(screen.getByRole('link', { name: 'Edit CEM-01' })).toHaveAttribute('href', '/items/i1/edit');
+    });
+  });
+
+  describe('stock on hand (M21 task 3)', () => {
+    it('joins quantities by item id with the unit, and shows 0 for a road-only item and for one with no stock row', async () => {
+      open('MANAGEMENT', {
+        '/catalog/items': MIXED,
+        '/reports/STOCK_ON_HAND': stockReport([
+          stockRow('i1', 'CEM-01', '1234.5'),
+          // Road-only (consolidated): nothing held, 40 in transit.
+          stockRow('i2', 'REB-12', '0', '40'),
+          // A row with no item id is never an item's figure (SND-01 has no stock row and must read 0, not 999).
+          { itemId: null, code: null, name: 'Total', nameEn: null, nameAr: null, unit: null, qty: '999', value: '999' },
+        ]),
+      });
+      const list = await screen.findByRole('table', { name: 'Items' });
+      await waitFor(() => expect(within(list).getAllByRole('row').slice(1)[0]).toHaveTextContent('1,234.5'));
+      const rows = within(list).getAllByRole('row').slice(1);
+      expect(rows[0]).toHaveTextContent('bag');
+      expect(rows[1]).toHaveTextContent('0');
+      expect(rows[1]).not.toHaveTextContent('not available');
+      expect(rows[2]).toHaveTextContent('0');
+      expect(rows[2]).not.toHaveTextContent('999');
+      expect(screen.getByRole('columnheader', { name: 'On hand, all projects' })).toBeInTheDocument();
+      expect(screen.queryByText('Stock figures are not available right now.')).toBeNull();
+    });
+
+    it('shows a dash with "not available" while stock loads, and the list does not wait', async () => {
+      open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': () => new Promise(() => undefined) });
+      const list = await screen.findByRole('table', { name: 'Items' });
+      expect(within(list).getAllByRole('row').slice(1)[0]).toHaveTextContent('not available');
+      expect(within(list).getAllByRole('row').slice(1)[0]).not.toHaveTextContent(/: 0/);
+    });
+
+    it('a failed report shows dashes and one muted note, never 0', async () => {
+      open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': reply(500, { code: 'INTERNAL' }) });
+      expect(await screen.findByText('Stock figures are not available right now.')).toBeInTheDocument();
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
+      for (const row of rows) { expect(row).toHaveTextContent('not available'); expect(row).not.toHaveTextContent(/\d\s*bag/); }
+    });
+
+    it('a failed alerts read keeps the quantities and only drops the Low marks', async () => {
+      open('MANAGEMENT', {
+        '/catalog/items': MIXED,
+        '/reports/STOCK_ON_HAND': stockReport([stockRow('i1', 'CEM-01', '2')]),
+        '/alerts': reply(500, { code: 'INTERNAL' }),
+      });
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
+      await waitFor(() => expect(rows[0]).toHaveTextContent('2'));
+      expect(rows[0]).not.toHaveTextContent('not available');
+      expect(rows[0]).not.toHaveTextContent('Low');
+      expect(screen.queryByText('Stock figures are not available right now.')).toBeNull();
+    });
+
+    it('marks an item Low when a MIN_QTY alert names it, with the project count for company-wide roles', async () => {
+      open('MANAGEMENT', {
+        '/catalog/items': MIXED,
+        '/reports/STOCK_ON_HAND': stockReport([stockRow('i1', 'CEM-01', '2')]),
+        '/alerts': reply(200, { alerts: [minAlert('i1', 'p1'), minAlert('i1', 'p2'), minAlert('i1', 'p2'), { type: 'PRICE_PENDING', projectId: 'p1', projectName: 'P', itemId: 'i2' }], counts: {} }),
+      });
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
+      await waitFor(() => expect(rows[0]).toHaveTextContent('Low'));
+      expect(rows[0]).toHaveTextContent('below minimum in 2 projects');
+      expect(rows[1]).not.toHaveTextContent('Low');
+    });
+
+    it('reads the stock report once per visit, not again for "load more"', async () => {
+      const mock = open('MANAGEMENT', {
+        '/catalog/items': page([item('i1', 'CEM-01')], 'c2'),
+        '/catalog/items?cursor=c2': page([item('i2', 'REB-12')]),
+      });
+      await screen.findByRole('link', { name: 'Item card for CEM-01' });
+      await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByRole('link', { name: 'Item card for REB-12' });
+      expect(callsTo(mock, '/reports/STOCK_ON_HAND')).toHaveLength(1);
+    });
+
+    it('a scoped role sees its own project in the heading of the figure', async () => {
+      open('STOREKEEPER', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([scopedStockRow('i1', 'CEM-01', '5')]) }, '44444444-4444-4444-8444-444444444444');
+      const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
+      await waitFor(() => expect(rows[0]).toHaveTextContent('5'));
+      expect(screen.getByRole('columnheader', { name: 'On hand, your project' })).toBeInTheDocument();
+    });
+
+    it('a scoped role with a known home project sees its name in the column head', async () => {
+      const pid = '44444444-4444-4444-8444-444444444444';
+      open('STOREKEEPER', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([]) }, pid);
+      vi.spyOn(HomeProject, 'useHomeProjectName').mockReturnValue('Westlands');
+      expect(await screen.findByRole('columnheader', { name: 'On hand, Westlands' })).toBeInTheDocument();
+    });
+
+    it('renders in Arabic with Arabic copy', async () => {
+      await setLocale('ar');
+      open('MANAGEMENT', {
+        '/catalog/items': MIXED,
+        '/reports/STOCK_ON_HAND': stockReport([stockRow('i1', 'CEM-01', '3')]),
+        '/alerts': reply(200, { alerts: [minAlert('i1', 'p1')], counts: {} }),
+      });
+      const rows = within(await screen.findByRole('table', { name: 'الأصناف' })).getAllByRole('row').slice(1);
+      await waitFor(() => expect(rows[0]).toHaveTextContent('منخفض'));
+      expect(screen.getByRole('columnheader', { name: 'الرصيد، كل المشاريع' })).toBeInTheDocument();
+      expect(rows[0]).toHaveTextContent('أقل من الحد الأدنى في مشروع واحد');
     });
   });
 });

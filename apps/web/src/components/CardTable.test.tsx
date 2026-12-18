@@ -326,6 +326,26 @@ describe('CardTable row actions', () => {
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Actions');
   });
 
+  it('every action of a movement sits in one wrapping row, and each control keeps its touch target', () => {
+    render(
+      <CardTable
+        timeZone={ZONE}
+        itemId={ITEM}
+        rows={[row('a', { actions: { void: true, correct: true, requestEdit: true } }), row('b', { actions: { ...NONE, void: true } })]}
+        locale="en"
+      />,
+    );
+    const containers = screen.getAllByTestId('row-actions');
+    expect(containers).toHaveLength(2);
+    expect(containers[0]!.className).toContain('flex-wrap');
+    expect(within(containers[0]!).getByRole('button', { name: 'Void' })).toBeInTheDocument();
+    expect(within(containers[0]!).getByRole('link', { name: 'Correct' })).toBeInTheDocument();
+    expect(within(containers[0]!).getByRole('link', { name: 'Request change' })).toBeInTheDocument();
+    for (const control of [...within(containers[0]!).getAllByRole('button'), ...within(containers[0]!).getAllByRole('link')]) {
+      expect(control.className).toContain('coarse:min-h-11');
+    }
+  });
+
   it('offers no actions column when no row has an action', () => {
     render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('a')]} locale="en" />);
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
@@ -338,6 +358,40 @@ describe('CardTable row actions', () => {
     expect(tr.className).toContain('line-through');
     expect(within(tr).getByText('Voided')).toBeInTheDocument();
     expect(within(tr).getByText('Wrong item')).toBeInTheDocument();
+  });
+
+  it('a voided row has its type and figures struck through in the muted ink, its badge and reason kept', () => {
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('v', { voided: true, voidReason: 'Wrong item' }), row('ok')]} locale="en" />);
+    const [, voidedRow, plainRow] = screen.getAllByRole('row');
+    expect(voidedRow!.className).toContain('line-through');
+    expect(voidedRow!.className).toContain('text-ink-subtle');
+    expect(plainRow!.className).not.toContain('line-through');
+    // The type pill is inline-flex, so the row's strike does not reach it: it carries its own.
+    const typeLabel = within(voidedRow!).getByText('Receipt');
+    expect(typeLabel.className).toContain('line-through');
+    expect(typeLabel.parentElement!.className).toContain('text-ink-subtle');
+    expect(within(plainRow!).getByText('Receipt').className).not.toContain('line-through');
+    // The Voided badge is the explanation, so it is not struck.
+    expect(within(voidedRow!).getByText('Voided').className).not.toContain('line-through');
+    expect(within(voidedRow!).getByText('Wrong item').closest('span')!.className).toContain('no-underline');
+  });
+
+  it('a voided row reads the same in Arabic', async () => {
+    await setLocale('ar');
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('v', { voided: true, voidReason: 'صنف خاطئ' })]} locale="ar" />);
+    const tr = screen.getAllByRole('row')[1]!;
+    expect(tr.className).toContain('line-through');
+    expect(within(tr).getByText('ملغاة')).toBeInTheDocument();
+    expect(within(tr).getByText('صنف خاطئ')).toBeInTheDocument();
+  });
+
+  it('keeps the date on one line and sets the running quantity apart, header and cells', () => {
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('a')]} locale="en" />);
+    expect(screen.getByRole('cell', { name: '2026-11-03' }).className).toContain('whitespace-nowrap');
+    const head = screen.getByRole('columnheader', { name: 'Balance quantity' });
+    const cell = screen.getByTestId('running-qty');
+    for (const el of [head, cell]) expect(el.className).toContain('bg-brand-50');
+    expect(cell.className).toContain('font-semibold');
   });
 
   it('a transfer row links to its transfer', () => {

@@ -8,7 +8,10 @@ import {
 } from 'lucide-react';
 import { COMPANY_WIDE_ROLES, formatInt, Role, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
+import { useKnownAlertCounts } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
+import { totalOf } from './alertSeverity';
+import { Badge } from './ui/Badge';
 import { EDIT_REQUESTS_CHANGED } from '../routes/editRequestsChanged';
 
 export interface NavEntry {
@@ -46,7 +49,10 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/settings/audit', labelKey: 'nav.audit', roles: [Role.MANAGEMENT], group: 'settings', icon: FileClock },
 ];
 
-/** The grouped, role-filtered links, with the manager's pending edit-request badge. Sidebar and drawer both render it. */
+/**
+ * The grouped, role-filtered links, with the manager's pending edit-request badge and the open-alert count. Sidebar
+ * and drawer both render it.
+ */
 export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
   const { t, i18n } = useTranslation('common');
   const locale = i18n.language as LocaleValue;
@@ -55,6 +61,9 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
   const api = useApi();
   const [pending, setPending] = useState(0);
   const isManager = role === Role.STORES_MANAGER;
+  // The banner's own read fills these (one fetch per navigation); unknown or none open shows no count.
+  const alertCounts = useKnownAlertCounts(session);
+  const openAlerts = alertCounts ? totalOf(alertCounts) : 0;
 
   // The count is the manager's to act on, so only the manager asks for it. A failed read leaves the
   // badge off: a nav that errors is worse than one that is a little behind.
@@ -99,12 +108,25 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     // Darker tints, not lighter ones, on the brand gradient (M11 Task 6, checklist 02): white text on a
                     // white/20 tint over the gradient's teal stop is 3.73:1, on black/20 it is 7.62:1 (hover 6.44:1).
                     className={({ isActive }) =>
-                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-sm text-white hover:bg-black/10 ${
+                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-md text-white hover:bg-black/10 ${
                         isActive ? 'bg-black/20 font-semibold' : ''
                       }`}
                   >
                     <entry.icon aria-hidden className="h-5 w-5 shrink-0" />
                     <span className="min-w-0 flex-1">{t(entry.labelKey)}</span>
+                    {entry.to === '/alerts' && alertCounts && openAlerts > 0 && (
+                      <span data-testid="alerts-count" data-urgent={alertCounts.urgent > 0 ? 'true' : 'false'} className="ms-1.5">
+                        {/* The number for the eye; the words, urgent part included, for the link's accessible name. */}
+                        <span aria-hidden="true">
+                          <Badge tone={alertCounts.urgent > 0 ? 'danger' : 'info'}>{formatInt(openAlerts, locale)}</Badge>
+                        </span>
+                        <span className="sr-only">
+                          {t('nav.alertsCount', { count: openAlerts, n: formatInt(openAlerts, locale) })}
+                          {/* Two phrases that each stand alone, joined only by punctuation: never one sentence from two plurals. */}
+                          {alertCounts.urgent > 0 && `${t('nav.listSeparator')}${t('nav.alertsUrgent', { count: alertCounts.urgent, n: formatInt(alertCounts.urgent, locale) })}`}
+                        </span>
+                      </span>
+                    )}
                     {entry.to === '/edit-requests' && isManager && pending > 0 && (
                       <span
                         data-testid="pending-badge"

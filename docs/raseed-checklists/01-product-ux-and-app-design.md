@@ -49,14 +49,16 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 ## Tables and lists
 - [ ] Sortable columns, sticky header, numeric columns aligned to the end (right in LTR, left in RTL)
   - Partly done (`7ab83d7`): numeric ledger columns are `text-end` (`numeric columns are end-aligned`). Sorting and sticky headers: Deferred (M12 close-out).
+  - 2026-12-18 (M21, D-189): the new item-list "On hand" column and the item card's Running qty column are numeric columns end-aligned the same way (`TH_NUM`, `TD_NUM`); table text is 15 px (`text-md`). Sorting and sticky headers stay deferred.
 - [ ] Filters persist per user per screen and are visible as removable chips
   - Deferred (M12 close-out). Report and item-card filters now live in the URL (`fa838d2`).
 - [ ] Pagination or virtualization for long lists (see checklist 03)
   - Partly: the item card ledger is cursor-paginated (50 a page); assets, alerts and imports are unpaged. Item card windowing: Deferred (M12 close-out).
 - [ ] On mobile, tables become cards with the 3 to 4 most important fields
   - Deferred (M12 close-out). Wide tables scroll inside a focusable labelled region (`TableWrap`, `50d3f56`).
-- [ ] Voided movements visible as struck through with reason
-  - Partly: a voided row shows the Voided badge and its reason, in `text-slate-600` (`34122be`). It is not struck through (the type badge lost its strike in `6ae6322`, Ruling R27).
+  - 2026-12-18 (M21, D-189): the item list is now a table from `sm` up and stacked rows below it (code, name, quantity and unit, Low mark). Still open: the other wide tables (reports, assets, audit log, users).
+- [x] Voided movements visible as struck through with reason
+  - 2026-12-18 (M21, D-189): a voided row strikes through its figures and its type badge in `text-ink-subtle`, with the Voided badge and its reason under the row (`CardTable`, `MovementTypeBadge`; tests in `ItemCard.test.tsx`). Supersedes the earlier "not struck through" note (Ruling R27).
 - [ ] Running balance column on item card stays correct with filters applied
   - Not verified in M12.
 - [x] Empty states explain why it is empty and what to do next
@@ -83,6 +85,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - M12 evidence (`7ab83d7`): `each alert type says what to do`; item alerts link to the card with `?projectId=`. Copy awaits the owner's review (R25); the overdue-transfer and plan-reached lines were corrected in the final fix wave (`f08b09d`).
 - [ ] Alerts can be acknowledged; acknowledged alerts move out of the main view but stay findable
   - Deferred (M12 close-out): derived alerts (D-027) have no identity to acknowledge.
+  - 2026-12-18 (M21, D-189): not done, but the alerts are now tiered (urgent, to check, follow-ups) so a backlog of follow-ups no longer buries the urgent ones: the banner is red only for urgent alerts, and groups show five rows a project with "Show all". Acknowledging stays deferred.
 - [x] Alert fatigue avoided: grouped by type and project, not one row per movement
   - M12 evidence (`7ab83d7`): `groups each type by project`.
 
@@ -139,6 +142,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Light theme only (M12 global constraint); dark theme not built (optional).
 - [ ] High contrast suitable for direct sunlight on site
   - Partly: WCAG AA everywhere, judged by `contrast.test.ts` (`e4fc761`, `c97a5c9`) and axe (`07ab98c`); field borders darkened to 3:1 (R30). Sunlight is judged in the owner's Android run.
+  - 2026-12-18 (M21, D-189): larger type (`text-md`, 15 px, in tables, nav and tile labels) and new contrast pairs (the amber banner, ink-subtle on brand-50). Still **[owner]**: the sunlight run.
 - [x] Tap targets 44px minimum; spacing suitable for gloved or hurried use
   - M12 evidence (`34122be`): Button `md` `min-h-11`, `sm` 44 px on coarse pointers (`md has the 44px minimum class`); small links and toggles padded to 44 px; segmented options and picker options `min-h-11`.
 

@@ -16,6 +16,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Page } from '../components/ui/Page';
 
 type FieldName = 'currentPassword' | 'newPassword' | 'confirmPassword';
 
@@ -51,12 +52,12 @@ export function ChangePassword() {
   }
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <Page width="form">
         <PageHeader title={t('auth:changePassword.title')} subtitle={t('auth:changePassword.signsOut')} />
         <Card>{form}</Card>
         {/* M14 (O1, D-110): the account page also holds the user's own two-step sign-in, for every role. */}
         <MfaSettings />
-      </main>
+      </Page>
     </AppShell>
   );
 }

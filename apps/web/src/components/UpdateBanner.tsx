@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasDirtyForm } from '../pwa/dirtyForm';
-import { applyUpdate, dismissUpdate, readUpdate, subscribeUpdate } from '../pwa/updateStore';
+import { applyUpdate, dismissUpdate, readUpdate, subscribeUpdate, useUpdateBannerHost } from '../pwa/updateStore';
 
 /** "New version available — Reload" (D-047). Reload is always the user's choice; a dirty form asks first. */
 export function UpdateBanner() {
   const { t } = useTranslation('common');
   const { needRefresh, offlineReady, required } = useSyncExternalStore(subscribeUpdate, readUpdate);
+  // Mounted (in AppShell), the banner owns the update: a signed-out page's automatic apply stands back (M21 Task 8).
+  useUpdateBannerHost();
   if (!needRefresh && !offlineReady && !required) return null;
 
   function reload() {

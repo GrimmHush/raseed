@@ -28,6 +28,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 const KINDS = Object.values(ImportKind) as ImportKindValue[];
 
@@ -189,7 +190,7 @@ export function Imports() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data">
         <PageHeader
           title={t('title')}
           subtitle={t('intro')}
@@ -242,7 +243,7 @@ export function Imports() {
 
         {historyError && <Alert>{historyError}</Alert>}
         <ImportHistory items={history} projectNames={projectNames} userNames={userNames} onOpen={(id) => void openJob(id)} />
-      </main>
+      </Page>
     </AppShell>
   );
 }

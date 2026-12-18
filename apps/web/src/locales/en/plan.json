@@ -29,5 +29,7 @@
   "emptyAsk": "Your stores manager sets this project's plan.",
   "noProjectsAsk": "Management adds projects in Settings.",
   "addProject": "Add a project",
-  "noProjectsNext": "Add a project first. Its stores manager then sets the plan here."
+  "noProjectsNext": "Add a project first. Its stores manager then sets the plan here.",
+  "pickTitle": "Choose a project to see its plan",
+  "pickBody": "This page compares what a project planned to use with what has been issued and returned. Pick a project above."
 }

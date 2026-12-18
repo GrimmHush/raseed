@@ -167,7 +167,11 @@ describe('AppShell', () => {
 
   it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the top bar (M8 Task 10)', (role) => {
     renderShell(role);
-    expect(screen.getByRole('link', { name: 'Password and sign-in' })).toHaveAttribute('href', '/account/password');
+    const link = screen.getByRole('link', { name: 'Password and sign-in' });
+    expect(link).toHaveAttribute('href', '/account/password');
+    // An icon alone at every width: the text is the accessible name and the tooltip, not visible content.
+    expect(link).toHaveAttribute('title', 'Password and sign-in');
+    expect(link).toHaveTextContent('');
   });
 
   // M17c Task 3 fix round 1 (c7): every role can reach the published Terms, outside the role-filtered nav.

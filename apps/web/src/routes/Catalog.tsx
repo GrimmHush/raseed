@@ -1,11 +1,14 @@
+/* The item table sets explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Role, type LocaleValue } from '@raseed/shared';
-import { useApi, type ItemPage } from '../api/queries';
+import { AlertType, COMPANY_WIDE_ROLES, formatQty, ReportId, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
+import { useApi, type AlertRow, type ItemPage } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
+import { useHomeProjectName } from '../components/shell/HomeProject';
 import { CategoryPanel } from '../components/CategoryPanel';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { WriteLink } from '../components/WriteLink';
@@ -19,8 +22,19 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { Page } from '../components/ui/Page';
+import { TABLE, TABLE_WRAP, TH, TH_NUM } from '../components/ui/table';
 
 const SEARCH_DELAY_MS = 300;
+
+/** What the list knows about stock: quantity by item id, and in how many projects each item is below its minimum. */
+interface StockView {
+  qtyById: Map<string, string>;
+  lowByItemId: Map<string, number>;
+}
+/** A cell: padded and ruled from sm up; below sm the row is a padded stack and the cell adds nothing. */
+const TD_CELL = 'sm:border-b sm:border-slate-100 sm:px-3 sm:py-2';
+const DASH = '\u2014';
 
 /** Every role may read the catalog (the movement picker needs it); only a stores manager sees the controls that change it. */
 export function Catalog() {
@@ -38,6 +52,9 @@ export function Catalog() {
   const [loadingMore, setLoadingMore] = useState(false);
   // Which request may still write to state: a slow answer to "ce" must not replace the answer to "cement".
   const latest = useRef(0);
+  // Stock and alerts load once per visit, beside the list (never before it). null while loading; 'failed' when either read failed.
+  const [stock, setStock] = useState<StockView | 'failed' | null>(null);
+  const homeProject = useHomeProjectName();
 
   useEffect(() => {
     const timer = setTimeout(() => setTerm(text.trim()), SEARCH_DELAY_MS);
@@ -58,6 +75,34 @@ export function Catalog() {
   }, [api, forError, term]);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
 
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    let current = true;
+    // A failed alerts read only means no Low marks; a failed report is what hides the quantities.
+    Promise.all([api.getReport(ReportId.STOCK_ON_HAND), api.listAlerts().catch(() => ({ alerts: [] as AlertRow[] }))]).then(
+      ([report, alerts]) => {
+        if (!current) return;
+        // STOCK_ON_HAND rows carry no rowKind (only the grouped reports set it): every row with an itemId is an item
+        // row, one per item (the scoped view is one project; the consolidated one folds projects, road-only items at 0).
+        const qtyById = new Map<string, string>();
+        for (const row of report.rows) {
+          if (row.rowKind === 'SUBTOTAL' || !row.itemId || row.qty == null || qtyById.has(row.itemId)) continue;
+          qtyById.set(row.itemId, row.qty);
+        }
+        const projectsByItem = new Map<string, Set<string>>();
+        for (const alert of alerts.alerts) {
+          if (alert.type !== AlertType.MIN_QTY || !alert.itemId) continue;
+          const projects = projectsByItem.get(alert.itemId) ?? new Set<string>();
+          projects.add(alert.projectId ?? '');
+          projectsByItem.set(alert.itemId, projects);
+        }
+        setStock({ qtyById, lowByItemId: new Map([...projectsByItem].map(([id, projects]) => [id, projects.size])) });
+      },
+      () => { if (current) setStock('failed'); },
+    );
+    return () => { current = false; };
+  }, [signedIn, api]);
+
   async function loadMore() {
     if (!page?.nextCursor) return;
     const run = latest.current;
@@ -77,10 +122,14 @@ export function Catalog() {
   const canEdit = session.user.role === Role.STORES_MANAGER;
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
   const loading = page === null && loadError === null;
+  const companyWide = (COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role as RoleValue);
+  const onHandHeader = companyWide
+    ? t('catalog:onHand.all')
+    : homeProject ? t('catalog:onHand.project', { project: homeProject }) : t('catalog:onHand.own');
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data" busy={loading}>
         <PageHeader
           title={t('catalog:title')}
           actions={canEdit && (
@@ -104,6 +153,8 @@ export function Catalog() {
           </div>
         )}
 
+        {stock === 'failed' && <p className="text-sm text-ink-muted">{t('catalog:stockUnavailable')}</p>}
+
         {loading && <LoadingStatus />}
         {page && (page.items.length === 0 ? (
           <Card>
@@ -122,37 +173,78 @@ export function Catalog() {
             )}
           </Card>
         ) : (
-          <ul aria-label={t('catalog:listLabel')} className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
-            {page.items.map((item) => (
-              <li key={item.id} className="flex min-h-14 items-center justify-between gap-3 p-4">
-                <div className="min-w-0">
-                  <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
-                  <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  {!item.active && (
-                    <Badge tone="neutral">{t('catalog:inactive')}</Badge>
-                  )}
-                  <Link
-                    to={`/items/${item.id}/card`}
-                    aria-label={t('catalog:cardLabel', { code: item.code })}
-                    className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
-                  >
-                    {t('catalog:card')}
-                  </Link>
-                  {canEdit && (
-                    <WriteLink
-                      to={`/items/${item.id}/edit`}
-                      aria-label={t('catalog:editLabel', { code: item.code })}
-                      className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
-                    >
-                      {t('catalog:edit')}
-                    </WriteLink>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
+            {/* One table at every width: from sm up it is a grid, below sm each row stacks (code and name, quantity, actions). */}
+            <table role="table" aria-label={t('catalog:listLabel')} className={`${TABLE} block sm:table`}>
+              <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
+                <tr role="row">
+                  <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.code')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.name')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.unit')}</th>
+                  <th role="columnheader" scope="col" className={TH_NUM}>{onHandHeader}</th>
+                  <th role="columnheader" scope="col" className={TH}><span className="sr-only">{t('catalog:columns.actions')}</span></th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup" className="block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0">
+                {page.items.map((item) => {
+                  const qty = stock && stock !== 'failed' ? (stock.qtyById.get(item.id) ?? '0') : null;
+                  const lowIn = stock && stock !== 'failed' ? (stock.lowByItemId.get(item.id) ?? 0) : 0;
+                  return (
+                    <tr role="row" key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
+                      <td role="cell" className={`${TD_CELL} basis-full sm:basis-auto`}>
+                        <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
+                      </td>
+                      <td role="cell" className={`${TD_CELL} min-w-0 basis-full sm:basis-auto`}>
+                        <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
+                      </td>
+                      <td role="cell" className={`${TD_CELL} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
+                      <td role="cell" className={`${TD_CELL} ms-auto tabular-nums sm:ms-0 sm:text-end`}>
+                        {qty === null ? (
+                          <>
+                            <span aria-hidden="true">{DASH}</span>
+                            <span className="sr-only">{t('catalog:notAvailable')}</span>
+                          </>
+                        ) : (
+                          <bdi>{formatQty(qty, locale)}<span className="sm:hidden">{'\u00A0'}{item.unit}</span></bdi>
+                        )}
+                        {lowIn > 0 && (
+                          <span className="ms-2">
+                            <Badge tone="danger">
+                              {t('catalog:low')}
+                              {companyWide && <span className="sr-only">{`: ${t('catalog:lowIn', { count: lowIn })}`}</span>}
+                            </Badge>
+                          </span>
+                        )}
+                      </td>
+                      <td role="cell" className={`${TD_CELL} basis-full sm:basis-auto`}>
+                        <div className="flex items-center gap-3 sm:justify-end">
+                          {!item.active && (
+                            <Badge tone="neutral">{t('catalog:inactive')}</Badge>
+                          )}
+                          <Link
+                            to={`/items/${item.id}/card`}
+                            aria-label={t('catalog:cardLabel', { code: item.code })}
+                            className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
+                          >
+                            {t('catalog:card')}
+                          </Link>
+                          {canEdit && (
+                            <WriteLink
+                              to={`/items/${item.id}/edit`}
+                              aria-label={t('catalog:editLabel', { code: item.code })}
+                              className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
+                            >
+                              {t('catalog:edit')}
+                            </WriteLink>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         ))}
 
         {page?.nextCursor && (
@@ -160,7 +252,7 @@ export function Catalog() {
         )}
 
         <CategoryPanel />
-      </main>
+      </Page>
     </AppShell>
   );
 }

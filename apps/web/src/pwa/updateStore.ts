@@ -1,8 +1,12 @@
+import { useEffect } from 'react';
 import { registerSW } from 'virtual:pwa-register';
+import { resetUpdateHandshake, startUpdateResponder } from './updateHandshake';
 
 /**
- * Service-worker update state (D-047). The worker is registered in `prompt` mode: a new version waits
- * until the user chooses Reload, and nothing ever reloads on its own.
+ * Service-worker update state (D-047). The worker is registered in `prompt` mode: on a signed-in screen a new
+ * version waits until the user chooses Reload in the banner. The one exception (M21 Task 8): a signed-out page,
+ * where no banner is mounted, applies it by itself when no form holds typed input and no other tab objects
+ * (pwa/PublicPageUpdate.tsx, pwa/updateHandshake.ts).
  */
 export interface UpdateState {
   needRefresh: boolean;
@@ -15,6 +19,8 @@ let state: UpdateState = { needRefresh: false, offlineReady: false, required: fa
 let registration: { update: () => Promise<unknown> } | undefined;
 let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
 const listeners = new Set<() => void>();
+/** How many UpdateBanners are mounted: a screen with one leaves the reload to the user (M21 Task 8). */
+let bannerHosts = 0;
 
 function set(next: Partial<UpdateState>) {
   state = { ...state, ...next };
@@ -30,8 +36,9 @@ export function readUpdate(): UpdateState {
   return state;
 }
 
-/** Called once from main.tsx. */
+/** Called once from main.tsx. Also starts this tab's answer to another tab's "may I apply?" (updateHandshake.ts). */
 export function registerUpdates(): void {
+  startUpdateResponder(hasUpdateBanner);
   updateSW = registerSW({
     onNeedRefresh: () => set({ needRefresh: true }),
     onOfflineReady: () => set({ offlineReady: true }),
@@ -57,12 +64,27 @@ export function requireUpdate(): void {
   void Promise.resolve(registration?.update()).catch(() => {});
 }
 
+/** Called by UpdateBanner: while it is mounted, the update waits for the user's Reload. */
+export function useUpdateBannerHost(): void {
+  useEffect(() => {
+    bannerHosts += 1;
+    return () => {
+      bannerHosts -= 1;
+    };
+  }, []);
+}
+
+export function hasUpdateBanner(): boolean {
+  return bannerHosts > 0;
+}
+
 export function dismissUpdate(): void {
   set({ needRefresh: false, offlineReady: false, required: false });
 }
 
 /** For tests. */
 export function resetUpdateStore(): void {
+  resetUpdateHandshake();
   updateSW = null;
   registration = undefined;
   state = { needRefresh: false, offlineReady: false, required: false };

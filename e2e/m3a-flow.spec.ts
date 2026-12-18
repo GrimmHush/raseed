@@ -289,8 +289,10 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
       const banner = page.getByTestId('alert-banner');
       await expect(banner).toBeVisible();
       await expect(banner).toHaveClass(/bg-danger-700/);
-      // The overrun is the company's only alert: the stock has a price and the request is decided.
-      await expect(banner).toContainText(arAlerts.banner_one);
+      // The overrun is the company's only alert: the stock has a price and the request is decided. A plan overrun is
+      // urgent (M21 severity tiers), so the bar stays red and counts one urgent alert, with nothing more to check.
+      await expect(banner).toContainText(arAlerts.banner_urgent_one);
+      await expect(page.getByTestId('alert-banner-more')).toHaveCount(0);
       await banner.click();
       await expect(page.getByRole('heading', { name: arAlerts.title, exact: true })).toBeVisible();
       // A group is named by its heading: the type, then its count in a separately spaced span ("(1)").
