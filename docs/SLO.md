@@ -48,9 +48,11 @@ line in `docs/operations-log.md`.
    - The input is the API's pino JSON lines. A line wrapped by the export is unwrapped. Health checks and other log
      lines are ignored.
    - Read the `POST /movements` and item card rows (p95), and the 5xx % of every route.
-   - **The window is only as long as Railway keeps logs on the plan.** There is no log drain yet (an owner choice,
-     `docs/runbooks/monitoring.md` "Log retention and drain"). If the export covers less than the month, write down
-     the dates it covers.
+   - **The window is only as long as Railway keeps logs on the plan.** Since M20 the API can also send its lines to
+     Better Stack Logs (D-188; on once the owner creates the source, `docs/runbooks/monitoring.md` "Logs"), whose
+     retention is the Better Stack plan's; a line there keeps every key, so an export from it reads the same, but it
+     may have gaps (a dropped batch), so prefer Railway's export for the days it still holds. If the export covers less
+     than the month, write down the dates it covers.
    - Run the report on the workstation, never in CI, and keep the export under the git-ignored `out/`: the lines carry
      user and company ids and the raw user-agent (`docs/privacy/data-inventory.md`).
 3. **Errors.** In Sentry (`raseed-api` and `raseed-web`), count last month's new issues and the unresolved ones.

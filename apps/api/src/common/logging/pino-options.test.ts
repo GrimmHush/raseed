@@ -2,11 +2,12 @@ import express from 'express';
 import pinoHttp from 'pino-http';
 import request from 'supertest';
 import { Writable } from 'node:stream';
+import type { LogShipper } from './log-shipper';
 import { buildPinoHttpOptions } from './pino-options';
 
 const REQ_ID = '11111111-2222-4333-8444-555555555555';
 
-function appWith(env: Parameters<typeof buildPinoHttpOptions>[0], auth?: { sub: string; cid: string }) {
+function appWith(env: Parameters<typeof buildPinoHttpOptions>[0], auth?: { sub: string; cid: string }, shipper?: LogShipper | null) {
   const lines: string[] = [];
   const stream = new Writable({
     write(chunk: Buffer, _enc, cb) {
@@ -21,7 +22,7 @@ function appWith(env: Parameters<typeof buildPinoHttpOptions>[0], auth?: { sub: 
     req.requestId = REQ_ID;
     next();
   });
-  app.use(pinoHttp(buildPinoHttpOptions(env, stream).pinoHttp as never));
+  app.use(pinoHttp(buildPinoHttpOptions(env, stream, shipper).pinoHttp as never));
   app.use((req, _res, next) => {
     if (auth) req.auth = auth as never;
     next();
@@ -86,6 +87,22 @@ describe('buildPinoHttpOptions', () => {
     const { app, lines } = appWith(INFO);
     await request(app).get('/health');
     expect(lines).toHaveLength(0);
+  });
+
+  it('M20 (D-188): with a shipper, each line reaches both the stream and the shipper, with the level label', async () => {
+    const shipped: string[] = [];
+    const shipper = { write: jest.fn((l: string) => void shipped.push(...l.split('\n').filter(Boolean))) } as unknown as LogShipper;
+    const { app, lines } = appWith(INFO, undefined, shipper);
+    await request(app).get('/ok');
+    expect(lines).toHaveLength(1);
+    expect(shipped).toEqual(lines);
+    expect(JSON.parse(shipped[0]!)).toMatchObject({ level: 'info', path: '/ok', statusCode: 200 });
+  });
+
+  it('M20: without a shipper (null), the stream is passed through as before', () => {
+    const stream = new Writable({ write: (_c, _e, cb) => cb() });
+    expect(buildPinoHttpOptions(INFO, stream, null).pinoHttp).toMatchObject({ stream });
+    expect((buildPinoHttpOptions(INFO).pinoHttp as { stream?: unknown }).stream).toBeUndefined();
   });
 
   it('is silent under NODE_ENV=test unless LOG_LEVEL is given', async () => {

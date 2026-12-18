@@ -267,12 +267,37 @@ Variables: `SYNTHETIC_BASE_URL` (`https://raseedstock.com`), `SYNTHETIC_EMAIL`, 
 - The script calls `/api/health/ready`, then `POST /api/auth/login`, then `GET /api/dashboard`, and prints
   only the step, status and time. A non-2xx or a timeout exits non-zero and pings `/fail`.
 
-## Log retention and drain
+## Logs
 
 Railway keeps logs for a period that depends on the plan; it is not a record. Everything that matters is in
-Sentry (errors) and the audit log (who did what). A log drain (Better Stack Logs, Axiom) is an owner choice
-and is not set up (checklist 16, owner). The logs are JSON, one object per line; `docs/OPERATIONS.md`
+Sentry (errors) and the audit log (who did what). The logs are JSON, one object per line; `docs/OPERATIONS.md`
 section 6 gives the shape.
+
+**Better Stack Logs (M20, D-188).** When `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are set on `api`
+(`docs/DEPLOY-RAILWAY.md`), the API sends a copy of every log line it writes to stdout to the Better Stack source
+(`apps/api/src/common/logging/log-shipper.ts`). Only `api` ships; `backup` and `synthetic` stay on Railway's log view
+(their lines are few, and their failures page through the heartbeats). Retention is the Better Stack plan's
+(`docs/INFRASTRUCTURE.md` §2).
+
+- **Where to search.** Better Stack, Telemetry, the `api` source, Live tail or Explore. Each line keeps its JSON keys:
+  `level` (`info`, `warn`, `error`), `message` (a copy of pino's `msg`), `dt` (pino's `time`), and on a request line
+  `reqId`, `method`, `path` (no query string), `route`, `statusCode`, `responseTime`, `userAgent`, `companyId`,
+  `userId`. Start from a request id a user reports (`reqId`, the `x-request-id` header and every error body carry it),
+  or filter `level = error`, or by `companyId`.
+- **Railway stays the source of truth.** The shipper is best-effort: a batch Better Stack refuses or that times out
+  (5 s) is dropped, never retried; when the queue (8 MB) is full the oldest lines go first; at shutdown it has 2 s.
+  A gap in Better Stack is therefore not a gap in the logs: read the same window in Railway's log view.
+- **The warning `log shipping failing`.** The shipper reports its own trouble on stderr (never through the logger, so
+  it is never shipped), at most once a minute: one JSON line, `level: "warn"`, with `failures` (counts by HTTP status,
+  `network` or `timeout` since the last warning), `queueFull` (lines dropped because the queue was full), and the
+  running totals `sent`, `dropped`, `failedBatches`. It never holds the token or a log line. What to do, by status:
+  - `403`: the token is wrong or was rotated; set the source's current token (`docs/runbooks/credential-rotation.md`).
+  - `402`: the plan's quota is used up; raise the plan or wait for the period to reset.
+  - `413` or `406`: a batch Better Stack would not take; report it as a bug with the warning line.
+  - `5xx`, `network`, `timeout`: Better Stack is down or slow; check its status page. Nothing to do on our side; the
+    requests are unaffected and Railway still has every line.
+  - `queueFull` only: Better Stack is slower than the log rate (an import or a sync storm); it passes.
+- **Turning it off.** Unset both variables on `api` and redeploy. One without the other refuses to boot.
 
 ## Bucket lifecycle rules (set in the provider's dashboard)
 

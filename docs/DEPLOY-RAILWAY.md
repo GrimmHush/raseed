@@ -190,9 +190,24 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `SENTRY_DSN` | optional: an EU DSN (`https://…@….ingest.de.sentry.io/…`) | M9 (D-079). Unset means error tracking is off; a malformed value or a non-EU host is refused at boot. Sentry project `raseed-api`. |
 | `SENTRY_ENVIRONMENT` | optional, default `NODE_ENV` | M9. |
 | `RAILWAY_GIT_COMMIT_SHA` | set by Railway; do not set it | M9. The Sentry release (default `dev` when absent). |
+| `BETTERSTACK_LOGS_URL` | optional: `https://<ingesting host>` of the Better Stack source | M20 (D-188). Set together with the token, or neither: one alone refuses to boot. https only; no query string. See "Logs to Better Stack" below. |
+| `BETTERSTACK_LOGS_TOKEN` | optional: the source token | M20 (D-188). A secret (`docs/runbooks/credential-rotation.md`). |
 
 `config/env.ts` checks all of them at boot and lists every problem at once; the deploy's log shows the
 list and the health check fails, so a misconfigured release never takes traffic.
+
+**Logs to Better Stack (M20, D-188; owner step).** The API sends a copy of every log line to Better Stack Logs when
+both variables are set; until then it writes to stdout only, as before. To turn it on:
+1. In Better Stack, Telemetry, create a source (platform: HTTP; name `raseed-api`). The data region is chosen here
+   and cannot change later (region: see the M20 close-out). Record the region and the plan's log retention in
+   `docs/INFRASTRUCTURE.md` §2 and `docs/privacy/subprocessors.md`.
+2. Copy the source's ingesting host and its source token from the source's page.
+3. On the `api` service set `BETTERSTACK_LOGS_URL` to `https://<ingesting host>` and `BETTERSTACK_LOGS_TOKEN` to the
+   token, in one change, and deploy.
+4. Within a minute the boot line (`Raseed API listening on :3000 (production)`) and the next request lines appear in
+   the source's Live tail. If they do not, read the `api` deploy log for `log shipping failing`
+   (`docs/runbooks/monitoring.md` "Logs"). Then tick checklist 16, "Logs retained and searchable".
+Only `api` ships; `backup` and `synthetic` stay on Railway's log view.
 
 **Email through Resend (M8 Task 11).** Before setting `EMAIL_PROVIDER=resend`, add your domain in the
 Resend dashboard (Domains) and create the DNS records it lists at your DNS host: the SPF record (TXT, on

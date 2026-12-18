@@ -11,6 +11,57 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-188 — The API ships its log lines to Better Stack Logs with its own small sink; drop, never retry (M20)
+
+**Date:** 2026-12-18
+**Status:** Decided (the owner's M19 answer: "Better Stack Logs, yes", moved to M20 as a code task). The M20 plan's
+Task 1; checklist 16 line 16 stays open until the owner creates the source and sees a line arrive. Amends D-087 on one
+point (the platform sign-in log lines no longer carry the IP).
+
+**Context.** Checklist 16 wants logs retained and searchable. Railway keeps them 7 days (Hobby) and has no log-drain
+setting; Better Stack has no Railway guide (M19 close-out). The API already writes one JSON object per line to stdout
+through pino (nestjs-pino), the Nest `Logger` included. Better Stack's HTTP ingest takes a JSON array with a bearer
+source token, `dt` as the timestamp and `message` as the text; 202 means accepted.
+
+**Decision.**
+1. **Our own sink, not `@logtail/pino`.** `apps/api/src/common/logging/log-shipper.ts` `LogShipper` (about 200 lines,
+   Node `fetch` and `AbortController`) sits beside stdout in a `pino.multistream` (`buildPinoHttpOptions`'s third
+   parameter). No new dependency: each is a supply-chain review (D-158 lineage), and a pino transport runs in a worker
+   thread we would not control. Each shipped item keeps every key of the line and adds `dt` (pino's `time`) and
+   `message` (a copy of `msg` when absent).
+2. **Stdout is the record.** It is unchanged (`pino.destination(1)`, as before). The shipper is best-effort.
+3. **Drop, never retry.** A batch answered non-2xx, failed on the network, or timed out (5 s, `AbortController`) is
+   dropped and counted. A retry would hold memory for as long as Better Stack is down, and stdout already has every line.
+4. **Bounded.** One request in flight; a batch is at most 500 lines and 1 MB (Better Stack takes 10 MiB); the queue is
+   at most 8 MB and drops its OLDEST line first; a timer sends a partial batch every second. Every timer is `unref`'d.
+5. **Warnings on stderr, never through pino.** At most one line a minute, JSON, `level: "warn"`,
+   `msg: "log shipping failing"`, with failure counts by status (`403`, `500`, …, `network`, `timeout`), `queueFull`,
+   and the running `sent`, `dropped`, `failedBatches`. Never the token, a line or an error message. Through pino it
+   would be shipped, fail and warn again.
+6. **Shutdown.** `LogShipper.close(2_000)` runs beside Sentry's 2 s flush (`app-shutdown.ts` `flushOnShutdown`,
+   `Promise.allSettled`), inside `SHUTDOWN_TIMEOUT_MS`; at its deadline it aborts the request in flight and drops the rest.
+7. **Configuration.** `BETTERSTACK_LOGS_URL` (https, no credentials, query or hash; a path is allowed) and
+   `BETTERSTACK_LOGS_TOKEN` (no whitespace), both or neither, refused at boot otherwise (`config/env.ts`). Unset: off.
+   `logShipperFromEnv` is memoised, so the logger and the shutdown flush share one instance.
+8. **Only `api` ships.** The `backup` and `synthetic` crons stay on Railway's log view: their lines are few, and their
+   failures already page through the heartbeats.
+9. **Leaks are fixed at the call site, never filtered in the shipper.** The `Logger` call sites were checked in M20:
+   ids, counts, references and error classes only, except the platform admin sign-in lines (`platform.service.ts`,
+   "platform admin password accepted" and "platform admin signed in"), which carried `ip`. D-087 kept that field only
+   for `scripts/staging-up.sh`'s advisory `TRUST_PROXY` probe; the local staging stack is retired (D-175) and the
+   address is in `platform_audit_logs`, so the field is removed. That probe now reports "skipped".
+10. **Retention and region are the owner's.** The retention is the Better Stack plan's setting, and the source's data
+    region is chosen at creation and cannot change: both **[owner]**, recorded in `docs/INFRASTRUCTURE.md` §2 once the
+    source exists (region: see the M20 close-out).
+
+**Consequences.** Better Stack becomes a recipient of pseudonymous customer data (user and company ids, user-agents):
+`docs/privacy/subprocessors.md`, `data-inventory.md`, `transfer-impact-assessments.md`, `dpia-screening.md`, the
+privacy and DPA drafts, the counsel brief and `docs/THREAT-MODEL.md` §14 say so. A Better Stack outage costs a gap in
+Better Stack, never a request or a line in Railway. Runbooks: `docs/DEPLOY-RAILWAY.md` (the owner's setup steps),
+`docs/runbooks/monitoring.md` "Logs" (searching, the warning), `docs/runbooks/credential-rotation.md` (the token).
+
+---
+
 ## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines are confirmed (M19)
 
 **Date:** 2026-12-18

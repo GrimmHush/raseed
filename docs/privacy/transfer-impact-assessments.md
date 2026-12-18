@@ -186,10 +186,17 @@ against the Kenyan clauses; date checked.
 
 ## Better Stack
 
-- **Purpose.** Uptime monitors, heartbeats from the crons, and the status page.
-- **Data and data subjects.** No customer personal data. The synthetic check signs in as a user on a plus-address of
-  the owner's own mailbox, so the only personal data is the owner's.
-- **Recipient and country.** Better Stack: "in the United States of America and other locations" (DPA s7.1).
+- **Purpose.** Uptime monitors, heartbeats from the crons, and the status page; since M20 (D-188), Logs: a copy of
+  every API log line, so logs are retained and searchable (checklist 16).
+- **Data and data subjects.** Uptime: no customer personal data. The synthetic check signs in as a user on a
+  plus-address of the owner's own mailbox, so the only personal data is the owner's. **Logs (M20), once the owner sets
+  the two variables on `api`:** customers' users and companies, by id: every request line carries the request id,
+  method, path without query string, route, status, duration, raw user-agent, `companyId` and `userId`, and the app
+  lines carry ids, counts, Paystack references and error classes. Pseudonymous, but personal data. No body, header,
+  cookie, query string, email, phone, name or IP address (the logger's whitelist; the call sites checked in M20).
+- **Recipient and country.** Better Stack: "in the United States of America and other locations" (DPA s7.1). The
+  Logs source's data region (europe, us or singapore) is chosen when it is created and cannot change, **[owner]**
+  (see the M20 close-out).
 - **The provider's safeguard.** A DPA, "Last updated: Feb 25, 2025", no version number (https://betterstack.com/dpa).
   It is "entered into by the Better Stack customer identified on the applicable Better Stack ordering document" and
   stays in effect while Better Stack processes personal data for the customer; whether it applies automatically to a
@@ -205,11 +212,17 @@ against the Kenyan clauses; date checked.
   M17-p). *(read 2026-12-16 via automated fetch, which returns an extraction, not a verbatim copy; re-check against the live page before relying)*.
 - **The recipient country's law and government access.** United States and other places, as for Railway *(general
   knowledge, not checked)*.
-- **Extra measures in place.** Nothing a customer enters reaches it: the monitors call the web app, `/api/health/ready` and the
-  webhook route, and the crons' heartbeats are plain pings (`docs/runbooks/monitoring.md`).
-- **Residual risk.** Negligible for customers.
-- **Check against the Kenyan clauses.** Not a transfer of customer data. For the owner's own address, a DPA with SCCs
-  exists; whether that needs any further check is **[counsel]**.
+- **Extra measures in place.** Uptime: nothing a customer enters reaches it: the monitors call the web app,
+  `/api/health/ready` and the webhook route, and the crons' heartbeats are plain pings (`docs/runbooks/monitoring.md`).
+  Logs: the line shape is a whitelist (`apps/api/src/common/logging/pino-options.ts`), so no body, header, query string
+  or contact detail is logged; HTTPS with a source token; only the `api` service ships; the retention is the plan's
+  (3 days free, 30 days on a paid bundle).
+- **Residual risk.** Uptime: negligible for customers. Logs: low. Ids and user-agents, kept for the plan's retention,
+  in a region the owner chooses; the content of a customer's records never leaves.
+- **Check against the Kenyan clauses.** Uptime: not a transfer of customer data. For the owner's own address, a DPA
+  with SCCs exists; whether that needs any further check is **[counsel]**. Logs: a transfer of pseudonymous customer
+  data under the DPA (DPF, SCCs as the fallback); whether the free account is covered is **[owner]**, and whether the
+  DPA meets s48 is **[counsel]**, as for the other providers.
 - **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); the DPA, schedule and pricing pages re-read 2026-12-16 (O5).
 
 ## ImprovMX
@@ -313,7 +326,8 @@ against the Kenyan clauses; date checked.
 - **[owner]:** Cloudflare's and Sentry's terms and Better Stack's DPA are recorded (read 2026-12-16, O5) and are to
   be re-checked against the live pages. Still owed: accept Sentry's DPA in the account and record the date; read
   Paystack's pages in a browser and record the date, retention and transfer mechanism (they refused automated
-  fetches); ask Better Stack for its monitor and heartbeat retention if it matters; record GitHub's data protection
+  fetches); ask Better Stack for its monitor and heartbeat retention if it matters; for Better Stack Logs (M20, D-188), record
+  the source's region and the plan's log retention, and confirm the DPA covers the account before the variables are set; record GitHub's data protection
   terms (D-163); move the inbound mailbox; keep customer data out of the personal WhatsApp.
 - **[counsel]:** the processor-to-processor point; each verdict marked **[counsel]** above; whether s48's "proof to the
   Data Commissioner" means lodging proof before a transfer; the government-access statements marked *(general

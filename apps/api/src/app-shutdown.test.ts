@@ -1,4 +1,4 @@
-import { AppShutdown, gracefulShutdown, installShutdownHandlers, SHUTDOWN_TIMEOUT_MS } from './app-shutdown';
+import { AppShutdown, flushOnShutdown, gracefulShutdown, installShutdownHandlers, SHUTDOWN_TIMEOUT_MS } from './app-shutdown';
 import type { AuthService } from './auth/auth.service';
 import type { PrismaService } from './prisma/prisma.service';
 import type { BrowserPool } from './reports/pdf/browser-pool';
@@ -139,5 +139,45 @@ describe('gracefulShutdown (M16-j): the signal handler main.ts installs', () => 
     await Promise.all([handler('SIGTERM'), handler('SIGINT')]);
     expect(deps.close).toHaveBeenCalledTimes(1);
     expect(deps.exit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('flushOnShutdown (M20, D-188): the Sentry flush and the log flush, side by side', () => {
+  it('waits for both flushes', async () => {
+    const sentry = deferred();
+    const logs = deferred();
+    let done = false;
+    const running = flushOnShutdown({ flushErrors: () => sentry.promise, flushLogs: () => logs.promise }).then(() => (done = true));
+    sentry.resolve();
+    await new Promise((r) => setImmediate(r));
+    expect(done).toBe(false);
+    logs.resolve();
+    await running;
+    expect(done).toBe(true);
+  });
+
+  it('a rejecting log flush does not stop the Sentry flush', async () => {
+    const sentry = deferred();
+    const flushErrors = jest.fn(() => sentry.promise);
+    let done = false;
+    const running = flushOnShutdown({
+      flushErrors,
+      flushLogs: () => Promise.reject(new Error('log endpoint down')),
+    }).then(() => (done = true));
+    await new Promise((r) => setImmediate(r));
+    expect(flushErrors).toHaveBeenCalledTimes(1);
+    expect(done).toBe(false);
+    sentry.resolve();
+    await expect(running).resolves.toBe(true);
+  });
+
+  it('never rejects, even when a flush throws synchronously, and works without a log flush', async () => {
+    await expect(
+      flushOnShutdown({
+        flushErrors: () => {
+          throw new Error('sync');
+        },
+      }),
+    ).resolves.toBeUndefined();
   });
 });

@@ -150,8 +150,9 @@ export class PlatformService {
     // Ruling R10: the password alone no longer ends the sign-in, so its success does NOT give the reserved attempt
     // back. The budget is cleared only when a full token is issued, so password and code guesses share it.
     const stage: PlatformMfaStage = admin.totpEnabledAt ? 'verify' : 'enroll';
-    // `ip` stays just before `requestId`: scripts/staging-up.sh reads it from this line (its TRUST_PROXY probe).
-    this.logger.log({ msg: 'platform admin password accepted', platformAdminId: admin.id, stage, ip: meta.ip, requestId: meta.requestId });
+    // No `ip` (M20, D-188): log lines go to Better Stack too. The address is recorded in the platform audit rows
+    // (PLATFORM_SIGNED_IN, PLATFORM_MFA_FAILED). scripts/staging-up.sh's advisory TRUST_PROXY probe read it here; it now reports "skipped".
+    this.logger.log({ msg: 'platform admin password accepted', platformAdminId: admin.id, stage, requestId: meta.requestId });
     return {
       status: stage === 'verify' ? 'MFA_REQUIRED' : 'MFA_ENROLL_REQUIRED',
       mfaToken: this.tokens.signMfa({ sub: admin.id, sv: admin.sessionVersion, stage }),
@@ -275,7 +276,7 @@ export class PlatformService {
 
   /** The one-hour platform token, issued only once both factors have passed. */
   private async issueSession(admin: DirectoryAdminMfa, sessionVersion: number, meta: RequestMeta): Promise<PlatformSession> {
-    this.logger.log({ msg: 'platform admin signed in', platformAdminId: admin.id, ip: meta.ip, requestId: meta.requestId });
+    this.logger.log({ msg: 'platform admin signed in', platformAdminId: admin.id, requestId: meta.requestId });
     await this.trail('PLATFORM_SIGNED_IN', { platformAdminId: admin.id, ...meta });
     return {
       accessToken: this.tokens.sign({ sub: admin.id, sv: sessionVersion }),

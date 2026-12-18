@@ -11,7 +11,7 @@ import { BrowserPool } from './reports/pdf/browser-pool';
  * them: first the HTTP drain (`app.close()` waits for the requests in flight, unbounded here); then, IN PARALLEL, the PDF
  * close (up to PDF_TIMEOUT_MS, 20 s, reports/pdf/browser-pool.ts) and the sign-in drain (3 s, SHUTDOWN_DRAIN_MS)
  * followed by the Prisma close; then the Sentry flush (2 s). The worst case is therefore the HTTP drain + max(20 s,
- * 3 s + the Prisma close) + 2 s. A long HTTP drain plus a slow PDF close exceeds 25 s, so such a shutdown hits the
+ * 3 s + the Prisma close) + 2 s (since M20 the log flush, also 2 s, runs beside the Sentry flush: `flushOnShutdown`). A long HTTP drain plus a slow PDF close exceeds 25 s, so such a shutdown hits the
  * deadline and exits 1; that is the intended outcome (a logged exit before Railway's SIGKILL), not a bug.
  */
 export const SHUTDOWN_TIMEOUT_MS = 25_000;
@@ -45,7 +45,7 @@ export class AppShutdown implements OnApplicationShutdown {
 export interface ShutdownDeps {
   /** `app.close()`: stops the server, waits for the requests in flight, runs the hooks (AppShutdown above). */
   close: () => Promise<void>;
-  /** Sends what Sentry still holds (`closeSentry`, src/instrument.ts). */
+  /** Sends what Sentry still holds (`closeSentry`, src/instrument.ts), and since M20 the queued log lines (`flushOnShutdown`). */
   flushErrors: () => Promise<unknown>;
   exit: (code: number) => void;
   log: (line: string) => void;
@@ -83,6 +83,15 @@ export function gracefulShutdown(deps: ShutdownDeps): (signal: NodeJS.Signals) =
       deps.exit(code);
     }
   };
+}
+
+/**
+ * M20 (D-188): what `flushErrors` runs in main.ts. The Sentry flush and the log flush (`LogShipper.close`, its own 2 s
+ * deadline) run side by side; one failing never stops the other, and this never rejects, so the exit still happens.
+ */
+export async function flushOnShutdown(deps: { flushErrors: () => Promise<unknown>; flushLogs?: () => Promise<unknown> }): Promise<void> {
+  const run = (f: () => Promise<unknown>) => Promise.resolve().then(f);
+  await Promise.allSettled([run(deps.flushErrors), ...(deps.flushLogs ? [run(deps.flushLogs)] : [])]);
 }
 
 export interface SignalTarget {

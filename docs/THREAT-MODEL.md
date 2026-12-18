@@ -1002,3 +1002,55 @@ and platform audit trails.
 - A committed override can lack its platform row when the platform write fails; the command says so, the tenant row
   always exists, and the runbook says how to record it by hand.
 - A reason that names a person anyway cannot be erased from the platform audit (append-only by grant and trigger).
+
+## 14. Log shipping (Better Stack Logs)
+
+Added in M20 Task 1 (checklist 16 "Logs retained and searchable"; D-188). A new outbound call and a new secret; no new
+realm, route, role or cross-tenant call site.
+
+**Assets.** The API's log lines (request lines: request id, method, path without query string, route, status,
+duration, user-agent, `companyId`, `userId`; app lines: ids, counts, references, error classes); the source token
+`BETTERSTACK_LOGS_TOKEN`; the API's memory and request latency.
+
+**Entry points.** None inbound. Outbound only: `common/logging/log-shipper.ts` `LogShipper`, beside stdout in the
+`pino.multistream` that `common/logging/pino-options.ts` `buildPinoHttpOptions` builds when `logShipperFromEnv`
+returns a shipper (both `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` set). `POST <url>` with
+`Authorization: Bearer <token>` and a JSON array.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| I | Personal data (an email, a phone, a name, an IP, a body or a token) reaches a third party in a log line. |
+| I | The token leaks through a log line, an error message or the shipper's own warning; or is sent over plain http. |
+| D | Better Stack is down, slow or refusing for hours, and the API's memory grows or its requests slow down. |
+| D | A burst of lines (an import, a sync storm) floods the endpoint or the event loop. |
+| D | The shipper's own warning is logged through pino, shipped, fails, and warns again (a feedback loop). |
+| D | A dead endpoint holds up the shutdown past Railway's SIGKILL. |
+| T | A misconfigured URL (http, credentials, a query string) or half a configuration ships nowhere, silently. |
+
+**Controls.**
+- **What a line holds.** The line shape is a whitelist (`buildPinoHttpOptions`; `pino-options.test.ts`, D-078); the
+  Nest `Logger` call sites were checked in M20 and the two platform sign-in lines lost their `ip` field (the address
+  stays in `platform_audit_logs`, D-087). A leak is fixed at the call site, never filtered in the shipper (D-188).
+- **The token.** https only, no credentials, query or hash in the URL (`config/env.ts` `checkBetterStackUrl`); the
+  token has no whitespace; both or neither (`env.test.ts`). Neither value is echoed in a boot error. The warning
+  holds counts only, never the token, a line or an error message (`log-shipper.test.ts` "a failed batch is dropped
+  and warned once per window").
+- **Bounded.** The queue is capped at 8 MB and drops the oldest line first; one request in flight, at most 500 lines
+  and 1 MB a batch; each request aborted at 5 s through `AbortController`; a failed batch is dropped and counted, never
+  retried (`log-shipper.test.ts` "bounded queue drops oldest", "splits a burst into capped batches, one in flight",
+  "a hung request is aborted at timeoutMs"). `write` parses and queues; it never awaits and never throws.
+- **No loop.** The shipper's warning goes to stderr, never to pino (`log-shipper.test.ts` "warnings go to the warn
+  sink, never to write()"), at most once a minute.
+- **Shutdown.** `LogShipper.close(2_000)` runs beside the Sentry flush in `app-shutdown.ts` `flushOnShutdown`, inside
+  `SHUTDOWN_TIMEOUT_MS`; it aborts the request in flight at its deadline (`log-shipper.test.ts` "close() sends the
+  queue and gives up at its deadline"). Every timer is `unref`'d.
+
+**Residual risk.**
+- Better Stack holds pseudonymous ids and user-agents for the plan's retention, in the region the owner chose
+  (`docs/privacy/transfer-impact-assessments.md` "Better Stack").
+- A line written while Better Stack is unreachable may be missing there; Railway's log view still has it (D-188:
+  drop, never retry).
+- A future `Logger` call that interpolates personal data would be shipped too; the review of each new call site is
+  the control (checklist 16 line 14).

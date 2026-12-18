@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Params } from 'nestjs-pino';
-import type { DestinationStream } from 'pino';
+import pino, { type DestinationStream } from 'pino';
 import type { Env } from '../../config/env';
+import type { LogShipper } from './log-shipper';
 
 type LoggedRequest = IncomingMessage & {
   id?: unknown;
@@ -33,12 +34,20 @@ function flatten(req: LoggedRequest, res: ServerResponse, val: { responseTime?: 
  * pino-http options for the request log (M9, checklist 16): one JSON line per request, the request id
  * `RequestIdMiddleware` already set, and nothing else a caller controls. Serializers are whitelists, so
  * a header, body or query string is never logged even if a new one appears; `redact` is the backup.
+ * `shipper` (M20, D-188): `logShipperFromEnv`, or null when log shipping is off.
  */
-export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>, stream?: DestinationStream): Params {
+export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>, stream?: DestinationStream, shipper?: LogShipper | null): Params {
   return {
     pinoHttp: {
       level: env.LOG_LEVEL ?? (env.NODE_ENV === 'test' ? 'silent' : 'info'),
-      stream,
+      // M20 (D-188): with Better Stack configured, every line also goes to the shipper. Both streams take every level;
+      // the logger's `level` above still decides what is written at all. Stdout stays pino's own sync destination.
+      stream: shipper
+        ? pino.multistream([
+            { level: 'trace', stream: stream ?? pino.destination(1) },
+            { level: 'trace', stream: shipper },
+          ])
+        : stream,
       // Railway reads a string level; pino's numeric `40` shows as `info` there, so a level filter misses
       // warnings and errors. The Nest Logger shares this pino instance, so app log lines get the label too.
       formatters: { level: (label) => ({ level: label }) },

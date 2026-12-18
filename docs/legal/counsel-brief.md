@@ -42,7 +42,8 @@ decide is marked **[counsel]** in those files.
 
 **Transfers outside Kenya**
 4. Every provider processes outside Kenya: Railway (servers in Amsterdam, but its DPA says primary processing in the
-   US), Resend email (stored in the US), Sentry error reports (Germany), Paystack (Ireland), Better Stack (US),
+   US), Resend email (stored in the US), Sentry error reports (Germany), Paystack (Ireland), Better Stack (US; since M20 also a copy of
+   the technical logs, with user and company ids and user-agents, in a region the owner chooses),
    ImprovMX (France), Gmail and WhatsApp (US). They rely on standard contractual clauses, the EU-US Data Privacy
    Framework or binding corporate rules. Is that enough under the Act's transfer rules, and what must the Privacy
    Policy say?
