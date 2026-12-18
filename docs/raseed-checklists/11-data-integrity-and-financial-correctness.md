@@ -83,8 +83,8 @@ Raseed reports stock value in money. Customers will make purchasing and accounti
   - M15 evidence (audit-11): `AuditLog` `before`/`after` JSON on every movement, edit-request, transfer, setting, user, billing and import action. Test: `test/movements.e2e-spec.ts` "audits a price entry with the price before and after". M15 adds `IMPORT_REVERSED` (D-121), the export rows (D-130, D-131) and the platform actions `PLAN_PRICE_SCHEDULED` and `PLATFORM_COMPANY_COUNTRY_SET`.
 - [x] Audit log append-only (same protections as the ledger)
   - M15 evidence (audit-11): `REVOKE UPDATE, DELETE ON "audit_logs"` and an INSERT-only RLS policy; tested in `test/rls.e2e-spec.ts`.
-- [ ] Any reported value can be traced back to the movements that produced it (drill-down from report to item card)
-  - Deferred (M15 close-out, audit-11 task 7): the report rows do not link to the item card yet. The figures agree: `test/reports.e2e-spec.ts` "stock on hand, valuation, movers and consumption equal the item card for two items in two projects, one with a transfer and a void" (D-131).
+- [x] Any reported value can be traced back to the movements that produced it (drill-down from report to item card)
+  - **M19 evidence (the M17 link, missed tick):** `apps/web/src/routes/Reports.tsx` renders the code and name cells of every non-subtotal row with an `itemId` as a link to `/items/:id/card`; every item-row report fills `itemId` through `ReportsService.itemCells` (`apps/api/src/reports/reports.service.ts`; stockOnHand, stockValuation, movers, consumption, planVsActual, transfers, returns); only subtotal rows have `itemId: null`. Test: `Reports.test.tsx` "an item cell is a link to the item card, a subtotal row has none". Earlier note (M15 close-out, audit-11 task 7): the report rows did not link to the item card yet. The figures agree: `test/reports.e2e-spec.ts` "stock on hand, valuation, movers and consumption equal the item card for two items in two projects, one with a transfer and a void" (D-131).
 
 ## Data quality
 - [x] Import validation rejects or flags invalid rows instead of guessing (see checklist 14)

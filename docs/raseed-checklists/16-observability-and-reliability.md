@@ -14,6 +14,7 @@ Paths are under `apps/api/` unless they start with another top folder. The audit
 - [x] No passwords, tokens, personal data, or full payloads in logs (redaction config tested) — evidence: a whitelisted line shape plus a redaction backup (`pino-options.test.ts`, `test/logging.e2e-spec.ts`); Prisma error text reduced to class, code and target (`safe-error.ts`, `f92b1cd`); D-078
 - [x] Log levels sensible; debug off in production — evidence: `LOG_LEVEL`, default `info`, `silent` under test (`apps/api/src/config/env.ts`); `69b8c3d`
 - [ ] Logs retained and searchable (Railway logs plus a log drain such as Better Stack or Axiom) (owner: Railway's retention depends on the plan, and a log drain such as Better Stack Logs or Axiom is an owner choice; nothing is set up)
+  - M19 (owner answer, 2026-12-18): Better Stack Logs, yes; the owner sets up the Railway log drain after the release. Open until it exists.
   - M16: still **[owner]**. The logs are one JSON object per line, so any drain ingests them as they are. Until a drain exists, `scripts/perf/log-latency-report.mjs` reads an export (D-139), and its window is the plan's retention.
 
 ## Error tracking [v1]

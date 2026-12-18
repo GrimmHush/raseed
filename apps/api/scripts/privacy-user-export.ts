@@ -1,5 +1,5 @@
 import { Logger, type LoggerService } from '@nestjs/common';
-import { emailField } from '@raseed/shared';
+import { emailField, type PlatformAuditAction } from '@raseed/shared';
 import { z } from 'zod';
 import { safeTrace } from '../src/common/errors/safe-error';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
@@ -45,7 +45,19 @@ import type { TenantDb } from '../src/tenancy/tenant.extension';
  *     assignments, payments recorded;
  *   - a platform admin with that email or id: the `platform_admins` row without hash, secret or session version, and
  *     the platform audit rows they made (PlatformDirectoryService.findAdmin, listAdmins, listPlatformAudit).
+ *
+ * M19 (T5, audit-24 row 30, ruling M19-f, D-181): every export is recorded in the platform trail as PERSONAL_DATA_EXPORTED
+ * (null admin id; `details: { via: 'cli', companyId, targetUserId, targetAdminId }`, ids only, null where the person is
+ * not a tenant user or not a platform admin), through `recordPlatformAuditStrict`, BEFORE the JSON reaches stdout
+ * (`writeUserExport`). A failed write means nothing on stdout and exit 1: an export with no record is never served.
+ * A refusal (no such person) writes no row.
  */
+
+/** The platform audit code this script writes. A constant, so the web's tenant audit-label scanner does not read it. */
+const DATA_EXPORTED: PlatformAuditAction = 'PERSONAL_DATA_EXPORTED';
+
+/** What the operator reads when the audit write fails before an export (M19-f): the file they redirected to is empty. */
+export const NOT_EXPORTED = 'nothing was exported: the audit row could not be written';
 
 /** M18 (D-168): `reason` and `note` from a SUBSCRIPTION_CANCELLED row's `after`, each a string or null; nothing else. */
 function cancellationOf(after: unknown): { reason: string | null; note: string | null } {
@@ -261,15 +273,48 @@ async function platformAdminData(directory: PlatformDirectoryService, ref: UserR
   };
 }
 
+/** Whose data an export holds: ids only, null where the person is not a tenant user or not a platform admin. */
+export interface ExportTarget {
+  companyId: string | null;
+  userId: string | null;
+  adminId: string | null;
+}
+
 /** The export: a tenant user, a platform admin, or both (one email may be both). Throws when neither exists. */
-export async function exportUser(prisma: PrismaService, directory: PlatformDirectoryService, ref: UserRef, now: Date): Promise<object> {
+export async function exportUser(prisma: PrismaService, directory: PlatformDirectoryService, ref: UserRef, now: Date): Promise<{ data: object; target: ExportTarget }> {
   const found = await findUserCompany(prisma, directory, ref);
   const tenantUser = found
     ? await prisma.runInTenant(systemTenantContext(found.companyId), (db) => tenantUserData(db, found.userId), { timeoutMs: 120_000 })
     : null;
   const platformAdmin = await platformAdminData(directory, ref);
   if (!tenantUser && !platformAdmin) throw new Error(`refusing: no user or platform admin with ${'email' in ref ? 'email' : 'id'} ${'email' in ref ? ref.email : ref.id}`);
-  return { format: 'raseed-user-export/1', exportedAt: now.toISOString(), tenantUser, platformAdmin };
+  return {
+    data: { format: 'raseed-user-export/1', exportedAt: now.toISOString(), tenantUser, platformAdmin },
+    target: { companyId: found?.companyId ?? null, userId: found?.userId ?? null, adminId: platformAdmin?.admin.id ?? null },
+  };
+}
+
+/**
+ * M19-f: the PERSONAL_DATA_EXPORTED row first (strict: a failure rejects), then the JSON to `out`, once. Nothing reaches
+ * `out` unless the row was written.
+ */
+export async function writeUserExport(
+  data: object,
+  target: ExportTarget,
+  deps: { directory: Pick<PlatformDirectoryService, 'recordPlatformAuditStrict'>; out: (s: string) => void },
+): Promise<void> {
+  try {
+    await deps.directory.recordPlatformAuditStrict({
+      platformAdminId: null,
+      action: DATA_EXPORTED,
+      ...(target.companyId ? { companyId: target.companyId } : {}),
+      details: { via: 'cli', companyId: target.companyId, targetUserId: target.userId, targetAdminId: target.adminId },
+    });
+  } catch (error) {
+    // A plain Error, so `main` prints this line for the operator (with the trace below it); stdout stays empty.
+    throw new Error(`${NOT_EXPORTED}\n${safeTrace(error)}`);
+  }
+  deps.out(`${JSON.stringify(data, null, 2)}\n`);
 }
 
 async function main(): Promise<void> {
@@ -284,8 +329,9 @@ async function main(): Promise<void> {
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard; its log line goes to stderr
-    const data = await exportUser(prisma, new PlatformDirectoryService(prisma), ref, new Date());
-    process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    const directory = new PlatformDirectoryService(prisma);
+    const { data, target } = await exportUser(prisma, directory, ref, new Date());
+    await writeUserExport(data, target, { directory, out: (s) => process.stdout.write(s) });
   } finally {
     await prisma.close();
   }

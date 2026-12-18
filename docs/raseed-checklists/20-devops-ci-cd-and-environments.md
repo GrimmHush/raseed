@@ -6,7 +6,8 @@ the M18 audit read master `57086f7` (`.superpowers/sdd/2026-12-17-m18-checklists
 again for this tick. Railway settings that live only in its dashboard are cited from the docs ("per docs"); no
 `railway` command was run. Lines a decision meets differently keep their wording and are ticked "Amended" with the
 D-entry; "Not built by decision" lines stay open with theirs. D-175 holds the M18 calls on this checklist, three of
-them **pending owner confirmation**: those stay open until the owner confirms. What is left is **[owner]** or
+them were **pending owner confirmation**: the subdomain call was confirmed on 2026-12-18 (D-177); the other two stay
+open until the owner confirms. What is left is **[owner]** or
 "Deferred" with where.*
 
 ## Environments
@@ -70,13 +71,14 @@ them **pending owner confirmation**: those stay open until the owner confirms. W
 - [ ] Resource limits and autoscaling settings reviewed
   - M18 status (audit-20 row 25): one replica in `ams`; spend limits $15 soft and $30 hard (`docs/DEPLOY-RAILWAY.md` §11); no memory figure recorded for `api` during a PDF export. **[owner]:** read Railway's metrics and record the numbers.
 - [ ] Custom domains: `app.<domain>`, `api.<domain>`, marketing at root **[owner: Q7 domain]**
-  - Not built by decision (D-175, **pending owner confirmation**): no `app.` or `api.` subdomain. `raseedstock.com` and `www` serve the PWA, whose signed-out `/` is the marketing page, and the browser calls `/api` on the web origin (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
+  - Not built by decision (D-175, **confirmed by the owner 2026-12-18** with Q-origin, D-177): no `app.` or `api.` subdomain. `raseedstock.com` and `www` serve the PWA, whose signed-out `/` is the marketing page, and the browser calls `/api` on the web origin (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
 - [x] DNS, TLS, and email authentication (SPF, DKIM, DMARC) for transactional email
   - M18 evidence (audit-20, per docs): `docs/DEPLOY-RAILWAY.md` §3 "Email through Resend": DKIM `resend._domainkey`, SPF on the sending subdomain, root `v=spf1 -all` and `_dmarc p=reject`; the root domain verified 2026-12-12; TLS issued by Railway (§4). A live `dig` was not re-run.
 - [x] Hosting confirmed on Railway for shipping (owner, 2026-12-10; Cloudflare Workers/Neon/Oracle alternative considered and rejected); transactional email through Resend *(added 2026-12-10, partner feedback)*
   - M8 evidence: Railway confirmed by the owner (2026-12-10). The Resend provider is built (D-075). ~~Still open: email is unset on staging and Railway until a domain is verified.~~ Out of date (M18, D-175): `EMAIL_PROVIDER=resend` has been set on Railway since 2026-12-10, sending from the verified root domain `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3); there is no staging.
 - [x] Infrastructure and env var inventory documented
   - M18 evidence (M18 Task 12): `docs/INFRASTRUCTURE.md`: the services (§1), the outside accounts with where each key lives (§2), every variable per service (§3) and how to keep it true (§4). A test that diffs it against `config/env.ts` is deferred (D-175).
+  - M19 evidence (D-183): that test exists. `apps/api/src/config/env-doc.test.ts` pins the `api` table to `ENV_KEYS` (`config/env.ts`) and the `web` table to the `VITE_*` names the web source and Dockerfile use; `docs/INFRASTRUCTURE.md` is in `TEST_READ_DOCS`, so editing it runs CI.
 
 ## Cost
 - [ ] Monthly infrastructure cost tracked against number of tenants

@@ -35,12 +35,15 @@ Open http://localhost:5173, sign up, and the dashboard appears in Arabic.
 Switch to English from the header. `pnpm seed:demo` fills a local database with a demo company; it refuses
 any database that is not local.
 
-**Never run `db:migrate` (`prisma migrate dev`).** Since M16 the schema no longer lists eight `plans` price
+**Never run `prisma migrate dev`.** Since M16 the schema no longer lists eight `plans` price
 columns that the migrations still create (D-144, dropped in a later release), so `migrate dev` sees drift and
-offers to "fix" it with a new migration or a reset. Apply migrations with `db:deploy` (and `db:deploy:test`), as
-CI does. New migrations are written with `prisma migrate diff` plus hand SQL (`docs/AGENT-HANDOVER.md` §4).
-For the same reason, do not use `pnpm db:reset` (it calls `db:migrate`). To start over, run `docker compose down -v`
-(it destroys the local volume, both databases included), then repeat the steps above from `pnpm db:up`.
+offers to "fix" it with a new migration or a reset. The `db:migrate` scripts that ran it are gone (D-183). Apply
+migrations with `db:deploy` (and `db:deploy:test`), as CI does. New migrations are written with `prisma migrate diff`
+plus hand SQL (`docs/AGENT-HANDOVER.md` §4).
+`pnpm db:reset` starts over on the local Docker database only: it first checks that `DATABASE_URL` and
+`MIGRATION_DATABASE_URL` are localhost URLs naming `raseed_dev` (and `raseed_test` for the test database), then runs
+`docker compose down -v` (it destroys the local volume, both databases included), `db:deploy`, `db:deploy:test` and
+`db:seed`. It never runs `migrate dev`.
 
 ## Commands
 

@@ -64,6 +64,7 @@ export class LegalController {
   /** M17c Task 3: every published version's label and dates, newest first, no texts: the public `/terms` page's list. */
   @Public()
   @Get('terms')
+  @Header('Cache-Control', 'public, max-age=60')
   @UseGuards(ThrottlerGuard)
   @SkipThrottle(skipAllBut(PUBLIC_THROTTLER))
   async termsList(): Promise<TermsVersionList> {

@@ -256,6 +256,14 @@ create; do the same for `www`. Each name needs two records at the DNS host: one 
 | `_railway-verify` | TXT | `railway-verify=…` |
 | `_railway-verify.www` | TXT | `railway-verify=…` |
 
+**The `www` domain must stay attached to the `web` service** (M19, D-177). The web Caddyfile answers
+`www.raseedstock.com` with a 301 to `https://raseedstock.com` (path and query kept), so a search engine sees one
+origin. If `www` is detached from the service, the name still resolves (the CNAME stays), but it stops redirecting:
+Railway's edge answers it with an error page instead of the 301. No DNS change was needed: `www` already
+resolves to Railway through the CNAME above. (Implementer check: the table above lists it; the live DNS was not
+queried from here, so confirm `www` still resolves after the release.) The Railway-issued domain
+(`web-production-….up.railway.app`) stays reachable, but every response on it carries `X-Robots-Tag: noindex`.
+
 Hostinger supports ALIAS at the root, so no move to Cloudflare was needed. Remove the parking `A` record
 first. Railway issues the HTTPS certificates itself once the records resolve, which took minutes.
 
@@ -268,6 +276,7 @@ first. Railway issues the HTTPS certificates itself once the records resolve, wh
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | optional, as a set | M9. Source-map upload at build time only. With the token set the build also needs `RAILWAY_GIT_COMMIT_SHA` (Railway sets it) or it fails. The token stays in the build stage's layers, not in the runtime image (D-079). |
 | `VITE_SUPPORT_EMAIL` | optional: the customer-facing support address, e.g. `support@raseedstock.com` | M18 (D-167). Shown in the in-app Help & support dialog and used for its "Send by email" links. A build argument, baked into the bundle, so it is public. Unset or malformed means `info@raseedstock.com`. |
 | `VITE_SUPPORT_WHATSAPP` | optional: the support WhatsApp number as E.164 digits, e.g. `254700000000` (a leading `+` is allowed) | M18 (D-167). A build argument, baked into the bundle. Unset or malformed means no WhatsApp entry is shown. The dialog links to `https://wa.me/<digits>` with no prefilled text (D-147). Use a WhatsApp Business number, not a personal one. |
+| `VITE_STATUS_URL` | optional: the public status page, e.g. `https://raseed.betteruptime.com` | M19 (D-179). A build argument, baked into the bundle. Only a plain `https://` URL (no query, fragment or credentials) is accepted; unset or malformed hides the landing footer's "System status" link. |
 
 Changing either support variable needs a new web build (Railway rebuilds on a variable change). Phones see the new
 value after the PWA update prompt.

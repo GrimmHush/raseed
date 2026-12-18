@@ -79,6 +79,8 @@ describe('GET /legal/terms (M17c T2, C3)', () => {
   it('GET /legal/terms lists every version newest first, labels and dates only, without a session; empty while dormant', async () => {
     const dormant = await request(ctx.app.getHttpServer()).get('/legal/terms').expect(200);
     expect(dormant.body).toEqual({ versions: [] });
+    // The list is the same for everyone, so like current/meta it is cacheable for a minute (M19 T8); the full routes stay no-store.
+    expect(dormant.headers['cache-control']).toBe('public, max-age=60');
     await publish('2027-01-01', at('2027-01-01T09:00:00.000Z'), at('2027-01-01T09:00:00.000Z'));
     await publish('2027-01-01.1', at('2027-01-01T10:00:00.000Z'), at('2027-02-01T10:00:00.000Z'), true);
     await publish('2027-01-02', at('2027-01-02T10:00:00.000Z'), at('2027-02-02T10:00:00.000Z'));
@@ -91,5 +93,8 @@ describe('GET /legal/terms (M17c T2, C3)', () => {
       ],
     });
     expect(termsVersionListSchema.parse(res.body)).toEqual(res.body);
+    expect(res.headers['cache-control']).toBe('public, max-age=60');
+    const current = await request(ctx.app.getHttpServer()).get('/legal/terms/current').expect(200);
+    expect(current.headers['cache-control']).toBe('no-store');
   });
 });

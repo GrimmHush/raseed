@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { landingPath } from '../../seo/head';
 import { LanguageToggle } from '../../components/LanguageToggle';
-import { CONTACT_EMAIL } from '../../support/supportConfig';
+import { CONTACT_EMAIL, supportConfig } from '../../support/supportConfig';
 import { LOGIN_LINK } from './LandingTopBar';
 
 // CONTACT_EMAIL: general enquiries (an ImprovMX alias, forwarded to the owner), also the support dialog's fallback
@@ -9,6 +10,8 @@ import { LOGIN_LINK } from './LandingTopBar';
 
 export function LandingFooter() {
   const { t } = useTranslation(['landing', 'common']);
+  const navigate = useNavigate();
+  const { statusUrl } = supportConfig();
   return (
     <footer className="border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-sm text-ink-muted sm:px-6">
@@ -21,9 +24,12 @@ export function LandingFooter() {
         </span>
         <div className="flex items-center gap-2">
           {/* M17c Task 3 fix round 1 (c7): the published Terms, every version. */}
+          {statusUrl && (
+            <a href={statusUrl} target="_blank" rel="noopener noreferrer" className={LOGIN_LINK}>{t('landing:footer.status')}</a>
+          )}
           <Link to="/terms" className={LOGIN_LINK}>{t('landing:footer.terms')}</Link>
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
-          <LanguageToggle />
+          <LanguageToggle onSwitched={(next) => { void navigate(landingPath(next)); }} />
         </div>
       </div>
     </footer>

@@ -800,7 +800,7 @@ function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; summary: 
     <div data-testid="downgrade-blocked" className="space-y-2 rounded-lg border border-warning-700/30 bg-warning-50 p-3 text-sm text-warning-700">
       <p>{t('errors:PLAN_DOWNGRADE_BLOCKED')}</p>
       {block.activeProjects !== undefined && block.maxProjects != null && (
-        <p>{t('billing:downgrade.projectsCount', { active: formatInt(block.activeProjects, locale), max: formatInt(block.maxProjects, locale) })}</p>
+        <p>{t('billing:downgrade.projectsCount', { count: block.activeProjects, active: formatInt(block.activeProjects, locale), max: formatInt(block.maxProjects, locale) })}</p>
       )}
       {(block.projects?.length ?? 0) > 0 && (
         <ul aria-label={t('billing:downgrade.projectsList')} className="list-disc ps-5">

@@ -51,7 +51,10 @@ railway ssh --service api -- node dist/scripts/tenant-delete.js --help
 Locally or on staging: `pnpm --filter @raseed/api tenant:delete --help`.
 
 `list` reads through the platform role. Every other command connects as the schema owner (`MIGRATION_DATABASE_URL`,
-the role migrations run as) with the company's id set for the transaction, so it sees only that company. A refusal
+the role migrations run as) with the company's id set for the transaction, so it sees only that company.
+`billing-export` also connects with the API's runtime URLs (`DATABASE_URL`, `AUTH_DATABASE_URL`,
+`PLATFORM_DATABASE_URL`, with the API's boot check), because it writes its platform audit row as the platform role
+(M19, D-181): run it in the api container, where all of them are set. A refusal
 exits 1 and changes nothing. An error that is not a refusal prints its class and stack, never a message that could
 quote a connection string; nothing was changed unless a `REGISTER` (or `REAPPLIED`) line was printed.
 
@@ -95,7 +98,10 @@ railway ssh --service api -- node dist/scripts/tenant-delete.js billing-export <
 ```
 
 Standard output is JSON only: `format`, `exportedAt`, `company` (id, name, country, currency, createdAt), `invoices`
-and `payments` (every column). **Before you pass `--billing-saved`, check the saved file parses**, since it is not
+and `payments` (every column). Before the JSON is printed, a `BILLING_EXPORT_SERVED` row (the company id and the
+counts, no name) is written to the platform trail (M19, D-181). If that write fails, nothing is printed: the file is
+left empty, stderr says `nothing was exported: the audit row could not be written`, and the command exits 1. Rerun it
+once the platform database is reachable. **Before you pass `--billing-saved`, check the saved file parses**, since it is not
 confirmed that `railway ssh` passes standard output through untouched:
 
 ```bash
@@ -138,7 +144,11 @@ After a restore, re-apply it with: node dist/scripts/tenant-delete.js <companyId
 
 The register is a document the owner keeps outside the database (the owner has no password manager, `docs/AGENT-HANDOVER.md` section 1: keep it with the other recovery records, printed or in a file outside the database and outside the repository, **[owner]** to say where), one line
 per deletion: the `REGISTER` line and the re-apply command, who asked and when (step 1), when the export was offered (step 2), and where the
-billing file is (step 3). It must outlive the database: a restore from a backup taken before the deletion brings the
+billing file is (step 3). **A deletion that answers a request** (step 1, a data-protection erasure of the whole
+company) is also a row in the request log of `docs/runbooks/privacy-requests.md` ("Request log": kind `erasure`, the
+company id, "Command run" = `tenant:delete, see the deletion register <deletedAt>`, and the date the requester was
+answered), so the request's deadline and answer are tracked where every other request is. A restore re-applies the
+deletion from the register, never from the request log. It must outlive the database: a restore from a backup taken before the deletion brings the
 company back, together with the platform audit log, and the register is how it is deleted again
 (`docs/runbooks/restore.md`, "The rules, always").
 

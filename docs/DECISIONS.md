@@ -11,6 +11,427 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines are confirmed (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided for Q-gate (owner answer) and R14 (controller ruling, reversible). R18 and the two `CLAUDE.md`
+lines were **confirmed by the owner 2026-12-18** ("yes to all and merge"). The M19 plan's Task 10; `docs/M19-CLOSEOUT.md`; checklists 01, 08, 10 and 23.
+
+**Context.** Checklist 23's launch gate reads "All `[v1]` items verified for pilot". Three open `[v1]` lines were
+deliberately not built, each by a recorded decision: 01:18 over-issue blocked inline (D-097: it warns, the server
+decides), 08:27 progressive delay (D-113, ruling M14-b: a fixed lock plus the email) and 10:28 a PDF job queue and memory
+cap (D-111). Read literally, the gate could never be met. Two more `[v1]` lines needed a ruling: 01:14 (search results
+ordered by the project's stock, half built) and 08:64 (a reset for phone-only users with no email).
+
+**Decision.**
+1. **Q-gate (owner answer, 2026-12-18: "Yes, counts").** A `[v1]` line ticked Amended, or left open as "not built by
+   decision" with its D-entry, counts as met for checklist 23's pilot gate. 01:18 (D-097), 08:27 (D-113) and 10:28
+   (D-111) are met for the gate and stay unticked in their own checklists, each with a note pointing here.
+2. **R14 (01:14).** The line is amended for the pilot to "recent items for this project first", which is built
+   (`ItemPicker`, "shows recent items for this project when the box is empty"); search results ordered by the current
+   project's stock are deferred to GA. 01:14 is ticked Amended.
+3. **R18 (08:64), confirmed by the owner 2026-12-18.** The controller's ruling: the MANAGEMENT reset
+   (`POST /users/:id/reset-password`, D-074) is the phone-only recovery path, and there is no SMS or WhatsApp provider
+   before GA. By amendment A6 the line stayed open until the owner said yes; with the yes it is ticked Amended against
+   this entry.
+4. **The two `CLAUDE.md` lines, confirmed by the owner 2026-12-18.** M19 edited `CLAUDE.md` twice: the "Running and releasing" pointer gained
+   "every recurring review: `docs/operations-calendar.md`" (R13, T6), and the prohibition line now reads "**Never**
+   `prisma migrate dev` (the `db:migrate` scripts are gone, D-183), never reset a database you did not create, …" (T8).
+   Amendment A5 said the pointer waits on the owner's one-line confirmation, which was asked at plan time and not
+   answered. The final review's ruling I1 kept both (each is one line, true, and keeps the prohibition) and put them
+   to the owner in the close-out; the owner confirmed both on 2026-12-18.
+
+**Consequences.** With this entry the pilot gate is blocked only by owner work: 01:10, 08:76, 09:40, 09:65, 11:54 and
+16:16 (08:64 is now ticked Amended, R18 confirmed). Cost if wrong: Q-gate, a reader who takes "verified" literally sees three unticked lines under
+a met gate; R14, a storekeeper on a large catalog scrolls further to find a held item; R18, a phone-only user who
+forgets a password waits for a manager; the `CLAUDE.md` lines, the owner reverts two lines.
+
+---
+
+## D-186 — Per-tenant feature flags stay deferred (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (controller ruling R11, surfaced to the owner at the M19 close-out; reversible). Checklist 24
+"Platform admin tools for: … feature flags per tenant", and checklist 20's feature-flag line.
+
+**Context.** Checklist 24 lists per-tenant feature flags among the platform admin tools. None exist: every company
+runs the same build and the same features, and the plan (`plans`, `plan_prices`) is the only per-company switch.
+`docs/M18-CLOSEOUT.md` "Deferred" and `00-AUDIT.md` row 20 say "deferred" with no D-number, so the line could be read as
+forgotten rather than decided. No pilot-only or staged feature needs one yet.
+
+**Decision.** Per-tenant feature flags are deferred until a feature needs to reach some companies before others (a
+pilot-only screen, a staged rollout). Then they are built as a platform tool with an audit row, like the other
+platform actions (D-087). The checklist-24 line is ticked **Amended** against this entry for the flags part; the other
+tools on the line (plan override and extend trial, D-180; manual payment; one-time export; deletion) are evidence of
+their own.
+
+**Consequences.** A change that must not reach every company at once ships behind a release, not a flag. Cost if wrong:
+the first staged feature waits for a small platform tool.
+
+---
+
+## D-185 — The operations calendar, the review runbook and the cadence logs (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 6; controller rulings R6 to R10, R12 and R13 and plan rulings M19-g and M19-h;
+R8 was **confirmed by the owner 2026-12-18**). Checklist 24, every cadence line and its "Verify" section.
+
+**Context.** Checklist 24 lists daily to yearly operations work and asks for "recurring reminders created for each
+cadence" and "`docs/operations-log.md` updated at each review". Audit 24 found one owner act of any cadence on record
+(the 2026-12-11 offsite drill), no single list of cadences, no reminder that fires on its own, no runbook for the weekly
+and monthly reviews, the slow-query log, the ZAP re-run or the translation read, and gaps in `credential-rotation.md`
+(no `JOBS_TOKEN`, webhook secret, synthetic password, heartbeat URLs, admin passwords or CLI logins; no schedule; no
+log).
+
+**Decision.**
+1. **The calendar (R6, M19-g).** `docs/operations-calendar.md` holds every cadence as table rows
+   (`| id | cadence | first | what | runbook | log |`) plus a line-by-line map of checklist 24 and the framework-upgrade
+   register. `pnpm ops:calendar` (`scripts/ops/ops-calendar.mjs`, no dependency) generates
+   `out/operations-calendar.ics` from it: one all-day event per row, a stable UID `raseed-ops-<id>@raseedstock.com`, an
+   RRULE per cadence (weekly on Mondays, monthly on the first weekday, quarterly every three months, yearly), CRLF. The
+   `.ics` is generated, never committed (a committed CRLF file churns on Windows). The owner imports it once into a
+   calendar of its own, and re-imports into a fresh one after the doc changes. No scheduled Actions workflow: the file
+   works whether the repository is public or private and costs no minutes.
+2. **The log is an index (R7).** `docs/operations-log.md` gets one dated line per review, pointing to the detailed log
+   where one exists (`SLO.md`, `access-review.md`, `restore.md`, the new rotation and scan logs). Seeded with the
+   2026-12-11 drill.
+3. **The review runbook.** `docs/runbooks/ops-review.md`, daily to yearly: Sentry triage under the public-repo rule
+   (no customer data in an issue); weekly security PRs within 7 days, the `jobs: FAILED` and `job .* failed company=`
+   filters, two new read-only queries in `business-metrics.md` (unsent billing notices, Terms emails not sent or
+   bounced), the sync-rejection `jq` filter grouped by company, support triage; monthly slow queries (export the
+   `Postgres` log, `grep 'duration:'`, `EXPLAIN` only on a restored copy, never production); quarterly
+   `pnpm locale:diff --since origin/release` (`scripts/ops/locale-diff.mjs`) for the native Arabic reader; yearly the
+   legal and subprocessor re-read.
+4. **Rotation (R8, confirmed by the owner 2026-12-18).** `credential-rotation.md` gains the missing sections, a "Schedule" (yearly for
+   the provider keys, the webhook secret, `JOBS_TOKEN`, the synthetic password and the database role passwords; the MFA
+   keys, JWT secrets and the `age` pair on suspicion or a holder's change only) and a "Rotation log".
+5. **Cost (R9).** One step and one column in the `SLO.md` monthly review: cost per active company.
+6. **Support log (R10).** Outside git, in the same place as the privacy request log; GitHub issues only for a
+   reproducible bug with no customer details.
+7. **Scans (R12).** `docs/runbooks/security-scans.md`: the quarterly ZAP baseline against the local
+   `raseed-staging-smoke` stack only, never raseedstock.com (O7), compared with M14's dispositions, plus the CI a11y run
+   and `pnpm audit`; the yearly `THREAT-MODEL.md` re-read; an external test before GA is the owner's.
+8. **Pointers (R13).** `CLAUDE.md` "Running and releasing" and `AGENT-HANDOVER.md` §1 "Recurring chores" point to the
+   calendar. `access-review.md` step 6 records the owner's public-by-choice state; `tenant-deletion.md` logs a
+   requested deletion in the privacy request log too; `INFRASTRUCTURE.md` §2 has `[owner]` cells for the registrar,
+   expiry and auto-renew.
+9. **CI (M19-h, amendment A2).** `ci.yml` `check` runs `pnpm ops:test` (`node --test "scripts/ops/*.test.mjs"`), so a
+   later script test joins with no workflow edit; `docs/operations-calendar.md` is in `TEST_READ_DOCS`. The `images` job
+   runs the built web image with no API and checks Caddy's indexing behaviour (`scripts/ci/web-image-smoke.sh`, D-177);
+   `staging-smoke.sh` section 4b calls the same script, so the expectations live in one place.
+
+**Consequences.** Editing `docs/operations-calendar.md` is a code change for CI (the calendar test reads it). The owner
+re-runs `pnpm ops:calendar` and re-imports after each edit. Every line in the logs is the owner's act; the cadence lines
+of checklist 24 stay unticked until a cycle has run. Cost if wrong: a reminder app that ignores RRULEs shows one event;
+the doc stays the list.
+
+---
+
+## D-184 — A label, a colon and an isolated value is a label/value pair, not a concatenated sentence; the count strings are plurals (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 9; checklist 06 lines 12, 14 and 16). `apps/web/src/locales/{en,ar}/{auth,billing,common}.json`,
+`locales.test.ts`.
+
+**Context.** Checklist 06 asks for "no concatenated sentences" and "interpolation, never concatenation". About 16 sites
+render `{t(label)}: <value>` (`CompanyDetail.tsx`, `AssetDetail.tsx`, `EditRequests.tsx`, `CardTable.tsx`,
+`CustomFieldInputs.tsx`, the `AppShell.tsx` sr-only text, and `Billing.tsx`'s seat-usage line, an isolated `<bdi>`
+project name, a colon and the translated usage, which checklist 06's note cites as `Billing.tsx` 329), and `apps/web/eslint.config.mjs` allows `':'` in
+`react/jsx-no-literals` on purpose. The rule exists so a translator never gets half a sentence whose word order or
+grammar depends on the other half. Two count strings were still not plurals: `billing:downgrade.projectsCount` and the
+four trial-days strings (`auth:verifyEmail.done`, `verifyBanner.available`, `availableNoDate`, `readOnly`), plus
+`common:dashboard.moversCaption`.
+
+**Decision.**
+1. **Label/value pairs stay.** A translated label, a colon and a value that renders in its own element (`<bdi>`, a
+   `<dd>`, an input) is a label/value pair. The value carries its own direction, the label is a whole translated phrase,
+   and nothing in the label depends on the value. 06:12 and 06:16 are ticked Amended against this. What the rule still
+   forbids: a translated fragment joined to another translated fragment or to a value that changes its grammar (a number
+   that selects a noun form, a name that takes a particle). Those must be one key with interpolation or plural forms.
+2. **Count strings are suffix plurals with a numeric `count`.** English `_one/_other`, Arabic `_zero/_one/_two/_few/_many/_other`,
+   Western digits. The callers pass `count` and keep the formatted `days`/`active` for display. The Arabic day phrase is
+   «يوم واحد» (1), «يومين» (2), «N أيام» (3-10), «N يومًا» (11-99), «N يوم» (0 and 100+).
+3. `locales.test.ts` pins the six bases as plurals, and renders the trial strings for 1, 2, 3, 11, 12, 30 and 90 days in
+   Arabic, because `billing:override` (D-180) can grant trials up to 90 days.
+
+**Consequences.** The ~16 colon sites stay as they are; a new site of the other kind is a review finding, not a lint
+failure. The Arabic wording is a draft owed a native read (D-029).
+
+---
+
+## D-183 — The `migrate dev` scripts are removed, `db:reset` runs `migrate deploy` behind a local-only guard (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 8, audit-carry A12, A11, A9, A37). `apps/api/package.json`, root `package.json`,
+`apps/api/scripts/db-reset-guard.ts`, `apps/api/src/config/env.ts` `ENV_KEYS`, `apps/api/src/config/env-doc.test.ts`,
+`scripts/ci/ci-scripts.test.mjs`, `scripts/ci/changes.mjs` `TEST_READ_DOCS`, `legal.controller.ts` `termsList`.
+
+**Context.** `db:migrate` and `db:migrate:test` ran `prisma migrate dev`, which the repo forbids (D-144 drift makes it
+offer a reset), and `pnpm db:reset` called the first. The rule lived only in prose.
+
+**Decision.**
+1. Both scripts are deleted; the prohibition wording stays in `README.md`, `CLAUDE.md` and `docs/AGENT-HANDOVER.md` §4.
+   A `node --test` case fails if any `package.json` script contains `migrate dev` or `migrate reset`.
+2. `db:reset` is `db:reset:guard`, `docker compose down -v`, `up`, `db:deploy`, `db:deploy:test`, `db:seed`. The guard
+   (`db-reset-guard.ts`, on `seed-guard.ts`) requires `DATABASE_URL` and `MIGRATION_DATABASE_URL`, as each deploy would
+   read them, to be localhost URLs naming `raseed_dev` (dev) and `raseed_test` (test), before anything is destroyed.
+3. `ENV_KEYS` is exported from `env.ts` and `env-doc.test.ts` pins the `api` table of `docs/INFRASTRUCTURE.md` to it, and
+   the `web` table to the `VITE_*` names the web build uses. The doc is now in `TEST_READ_DOCS`: editing it is a code change.
+4. The doc-read guard also finds `join(root, 'docs', 'x', 'y.md')`, so a test that builds the path from segments
+   cannot hide a doc from `TEST_READ_DOCS`.
+5. `GET /legal/terms` (the version list) sends `Cache-Control: public, max-age=60`, like `current/meta`; the full
+   `terms/current` and `terms/:version` stay `no-store`.
+
+**Consequences.** A new env key needs a row in `INFRASTRUCTURE.md` in the same change. `db:reset` refuses a non-local
+or wrongly named database instead of wiping the volume first.
+
+---
+
+## D-182 — The drawer gets a close button, the support dialog links the status page, and the offline store is reached only through `src/offline` (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 7; audit-carry A25, A27, A4; controller ruling R15). Written at the M19
+close-out: the T7 implementer's brief did not list `DECISIONS.md`, so the entry was owed. `MobileDrawer.tsx`,
+`SupportDialog.tsx`, `apps/web/src/offline/device.ts`, `apps/web/src/offline/reference.ts` `watchReference`,
+`auth/deviceId.ts`, `HomeProject.tsx`, `apps/web/eslint.config.mjs`, `apps/api/test/lint-guards.test.ts`.
+
+**Context.** Three carries from the M18 close-out: `MobileDrawer` had no visible close button (only Escape and the
+backdrop), the support dialog had no status-page link although a status page exists (`https://raseed.betteruptime.com`),
+and three web files outside `src/offline` reached the offline store directly (`HomeProject.tsx` through `dexie`'s
+`liveQuery`, `auth/deviceId.ts` through `offline/db`; `SyncIssues.tsx` only by type).
+
+**Decision.**
+1. **Drawer close button.** A 44 px icon button labelled `nav.close` (en "Close menu", ar draft «إغلاق القائمة»), the
+   first focusable element, so the native `showModal` focuses it; logical `ms-auto` placement; closing returns focus to
+   the menu button (`AppShell` test).
+2. **Status link in the support dialog.** "Service status" with "Check for outages" (`support.status`,
+   `support.statusLink`), opened in a new tab with `rel="noopener noreferrer"`. It reads the same
+   `supportConfig().statusUrl` as the landing footer (D-179: `VITE_STATUS_URL`, `https://host(/path)` only), and is
+   hidden while the variable is unset (R15). The owner sets `https://raseed.betteruptime.com` on the `web` service.
+3. **Offline isolation.** `offline/device.ts` (`readStoredDeviceId`, `storeDeviceId`) and `offline/reference.ts`
+   `watchReference` wrap what the two files used. An `@typescript-eslint/no-restricted-imports` block in
+   `apps/web/eslint.config.mjs` refuses `dexie` and a value import of `offline/db` outside `src/offline`; type-only
+   imports, test files and the `src/test/**` helpers are allowed. `lint-guards.test.ts` "the offline store is reached
+   only through src/offline (M19)" pins it from both sides.
+
+**Consequences.** A new component that needs offline data goes through a function in `src/offline`. Known gaps
+(deferred): the pattern `**/offline/db` does not match an `offline/db.ts` or `offline/db/index` spelling or a dynamic
+`import()`, and the guard test's allow cases would pass without the block (only the refuse case discriminates). The
+Arabic strings are owed a native read (D-029). Cost if wrong: none to users; a looser guard than it looks.
+
+---
+
+## D-181 — A failed company fails the reconcile heartbeat; four operator CLIs write a platform audit row (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 5, ruling M19-f; audit-24 §0.4, §0.5, rows 4, 7 and 30). `docker/ops/backup.sh`
+`run_jobs`, `scripts/ops-job-test.sh` step 8 (`scripts/lib/ops-stub.mjs` modes `sweepfail`, `termsfail`,
+`metricsfail`), `PLATFORM_AUDIT_ACTIONS`, `apps/api/scripts/{create-platform-admin,privacy-user-export,tenant-delete,
+valuation-recompute}.ts`, `docs/runbooks/monitoring.md`, `docs/OPERATIONS.md` §5, `docs/THREAT-MODEL.md` §10.
+
+**Context.** `JobsController` counts a company whose run threw as one finding (`job <name> failed company=…`), but
+`run_jobs` added only the two reconciliations' findings, so a `billing-sweep` or `terms-notice` run in which companies
+failed still pinged the `reconcile` heartbeat's success: reminders, price notices or Terms emails that did not go out
+raised no alert. Separately, four operator CLIs act on production data with no audit row anywhere: `platform:create-admin`
+(a new console account), `tenant:delete billing-export` and `privacy:user-export` (data leaves the platform), and
+`valuation:recompute --execute` (rewrites balances and movement costs; `ValuationService` writes no audit).
+
+**Decision.**
+- **`run_jobs` counts `billing-sweep` and `terms-notice` findings** with the reconciliations'. Their own findings are
+  always 0 (`billing-sweep.ts`, `terms-notice.ts`), so any finding is a failed company. `metrics-rollup` findings stay
+  uncounted (D-170). The `FAILED` line reads `findings: N`.
+- **Four platform actions**, null admin id, ids and counts only (never an email or a name):
+  `PLATFORM_ADMIN_CREATED` `{ via, targetAdminId }`; `BILLING_EXPORT_SERVED` `{ via, invoices, payments, refunds }` with
+  the company id; `PERSONAL_DATA_EXPORTED` `{ via, companyId, targetUserId, targetAdminId }` (null where the person is
+  not a tenant user or not a platform admin; one email can be both); `VALUATION_RECOMPUTED` `{ via, companyId, itemId,
+  ledgers, changedMovements, stopped }` (`ledgers`: drifted ledgers rewritten; `changedMovements`: movements whose
+  stored unit cost or value changed, counted as a before/after of the item's movements in every project inside each
+  item's transaction, so the transfer cascade is included; `stopped`: the run failed part-way and the row covers the
+  items that committed).
+- **Strict, and before data leaves** (M19-f). Each is written through `recordPlatformAuditStrict`. The two exports
+  write it after the read and BEFORE anything reaches stdout (`writeUserExport`, `writeBillingExport`): a failed write
+  prints nothing there and exits 1, so no export is served unrecorded. A refusal (unknown company or person) writes no
+  row. For `create-admin` and `--execute` the change has committed when the row is written: a failed write exits 1
+  and says so. The dry run writes none. stdout of the exports stays the JSON alone (ruling M16-c); `billing-export`
+  now boots `PrismaService` for the platform role, with Nest's log routed to stderr.
+- **The console's GET routes stay unaudited** apart from `COMPANY_VIEWED`: the lists (companies, audit, metrics) show
+  no one person's data (audit-24 row 30).
+
+**Consequences.** The heartbeat change is live only after the release that carries it. The tenant-only CLIs
+(`privacy:anonymise-user`, `billing:refund`, `tenant:reset-mfa`, `tenant:correct-email`) are still audited in the
+company's own log only, as `OPERATIONS.md` §5 now says. An admin created, or a recompute committed, with its platform
+row missing is possible and announced (exit 1), as for `billing:override`.
+
+---
+
+## D-180 — The subscription override is an operator CLI, not a payment (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 4, rulings M19-e and M19-f, amendment A3; owner question Q-override, answered
+"CLI in M19"). `apps/api/scripts/billing-override.ts`, `PlatformDirectoryService.recordPlatformAuditStrict`,
+`apps/api/scripts/billing-refund.ts` (`paidUntil`), `docs/runbooks/subscription-override.md`, `docs/THREAT-MODEL.md` §13.
+**Amends D-162** (and the D-159 rule it carries): a refund counts a period's unused months only to the payment's paid
+end, never to an end on record that an override moved; D-162 is not edited. **The owner confirmed the refund change
+on 2026-12-18**, and that the override's reason and operator name stay in the platform audit row only (A3).
+
+**Context.** HANDOVER item 15 promises a "Platform admin (separate guarded area for us): tenants list, plan and
+subscription override, manual payments, setup fee records, one-time export for cancelled tenants". Checklist 24 asks
+for "Platform admin tools for: plan override, manual payment, extend trial, ...". Neither the override nor the trial
+extension was built, so the only way was SQL on production: no company lock, no rules and no audit row.
+
+**Decision.**
+- **A CLI, `billing:override`, dry run by default** (`--execute` applies). One company per run; `--trial-ends`,
+  `--trial-days N`, `--plan`, `--period-ends` (with `--allow-shorten`), and a required `--reason`. No console form now:
+  the console gains one only if the owner asks, on the same rules.
+- **The rules (`planOverride`, pure, M19-e).** A company with no subscription, or stored or resolved CANCELLED (a
+  scheduled cancel past its date included), is refused: reactivation is a recorded payment. A trial only when the
+  company never paid (`periodEndsAt` null), ending after now and at most 90 days ahead (`--trial-days` 1 to 30, added to
+  the later of now and the trial end); it sets TRIALING with no grace, and revives a lapsed trial. A period end only
+  when the company has paid, after now, at most 400 days ahead, and not before the current end without
+  `--allow-shorten` (A3, `PERIOD_SHORTENS`), and never at or before the start of the last paid period on record
+  (`PERIOD_BEFORE_START`, fix round 1: a prepaid period still ahead is refunded, not cut); it sets ACTIVE with no grace
+  and moves a scheduled cancel to the new end. A trial or period op that revives a READ_ONLY company resets
+  `exportRequestedAt` and `exportUsed`, as a paid renewal from READ_ONLY does (D-146, M17-f: one export per lapse).
+  A plan must differ and must fit the usage, checked by `downgradeFit` under the company lock; `extraProjects` is kept.
+  The reason is 10 to 300 characters, with "no personal details" in the usage. A refusal writes nothing, in a dry run
+  as well.
+- **`--execute`** runs in one tenant transaction as the app role: `lockCompany()`, the read, the rules and the fit
+  check, a compare-and-set update, the open invoices voided (reason `OVERRIDDEN`) only for a plan or period op (A3),
+  and the tenant `SUBSCRIPTION_OVERRIDDEN` row. That row carries the columns before and after plus `{ via: 'cli', ops }`
+  only: the customer's managers read it on the audit screen, so the reason and the operator are in the platform row
+  alone (A3; reversible on the owner's word).
+- **Both logs (M19-f).** After the commit, `recordPlatformAuditStrict` writes the platform `SUBSCRIPTION_OVERRIDDEN` row
+  (`{ via, by, reason, ops, voidedInvoices }`). It throws on failure; the CLI then exits 1 with "committed; platform
+  audit row not written" and prints the row's details on stderr, and the runbook gives the owner the row to insert.
+  `recordPlatformAudit` is now the same write wrapped in its old catch-and-log, and both go through one private
+  `insertPlatformAudit` (cross-tenant call 10; the count stays 34).
+- **Not a payment (M19-e).** No invoice, payment or SUBSCRIPTION_RENEWED row, so the trial-to-paid metric does not move
+  and the next renewal starts at the granted `periodEndsAt`. `billing:refund` counted a period's unused months to the
+  end on record, which the override can move past what was paid; it now counts to the earlier of that and the paid end
+  (`paidUntil`), and a period whose paid end has passed is ENDED. Granted time is never refunded. A paid extension is a
+  recorded payment instead.
+- **Skip-listed companies** (`JOBS_SKIP_COMPANY_IDS`) are not refused: the synthetic tenant is kept alive this way.
+
+**Consequences.** The override is in the production image (`dist/scripts/billing-override.js`). An operator with
+production access can grant time without a second approver; the audit rows are the control. A committed override can
+lack its platform row, and the command says so. Tests: `apps/api/scripts/billing-override.test.ts` (each refusal, the
+trial and period arithmetic, the command line, the exit path) and `apps/api/test/billing-override-cli.e2e-spec.ts` (CI).
+
+---
+
+## D-179 — Landing content, brand wording and price evidence (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 3; owner rulings R1, R2, R3 and R15; checklist 23 rows 5 to 8, 12, 15, 23, 27, 28).
+`apps/web/src/routes/landing/` (`LandingProblems`, `LandingContact`, `LandingHero`, `LandingFeatures`, `LandingFooter`),
+`apps/web/src/support/supportConfig.ts`, `apps/api/src/reports/report-labels.ts` (`invoice.issuedBy`),
+`scripts/perf/lighthouse.mjs`.
+
+**Context.** The landing page lacked the buyer's problems, two shipped features, a way to talk to a person, the setup
+offer and a status link; the invoice PDF did not name its issuer.
+
+**Decision.**
+- **Brand rule (R2).** The product is "Raseed" in running copy; the legal issuer line is "Raseed Stock" with the
+  general address. The invoice PDF's first note is `Issued by Raseed Stock, info@raseedstock.com` (Arabic a draft for the
+  D-029 native read), above the VAT note. No new web twin: `report-labels.test.ts` pins only `auditActions` and `card`.
+- **Screenshots stay the CSS preview (R1).** The hero keeps the HTML and CSS preview: no screenshot to go stale and
+  nothing for a screen reader to read. Real screenshots wait for the owner's art.
+- **Setup is "on request" (R3).** The contact block offers setup and training with no price and no digits
+  (`contact.setupBody`); a price would be a second price list to keep true. The secondary call to action (hero and
+  contact block) is a `wa.me` link when `VITE_SUPPORT_WHATSAPP` is set, else a `mailto:` demo request.
+- **`VITE_STATUS_URL` (R15).** `readSupportConfig` is its single reader (`statusUrl`): only
+  `^https://host(/plain/path)?$` is accepted, else null, and the footer shows "System status" only when it is set. The
+  owner sets `https://raseed.betteruptime.com` on the Railway `web` service (a build argument, so a new web build).
+- **What the price tests prove.** The API e2e proves the API serves the seeded `PLANS` on a fresh seed (API = seed, not
+  production: prices move through `billing:set-price`). The browser spec proves each pricing card, the annual toggle
+  and the extra-price footnotes equal `/api/public/plans`. Together: page = API = seed.
+- **Lighthouse.** `lighthouse.mjs` measures the signed-out landing first and records `seo`; it stays manual (D-175).
+
+**Consequences.** The landing has eight feature cards and four problem items, all en and ar (Arabic drafts owed a native
+read, D-029). The pricing cards are `role="group"` wrappers labelled by their heading (`display: contents`).
+
+---
+
+## D-178 — The Arabic landing lives at /ar; canonical, hreflang and JSON-LD are set at runtime (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 2, rulings M19-b and M19-c; owner question Q-ar, answered "Yes, in M19").
+`apps/web/src/seo/head.ts`, `seo/jsonLd.ts`, `routes/landing/LandingGate.tsx`, `i18n/index.ts` `detectLocale`,
+`public/locale-boot.js`, `api/publicPlans.ts`.
+
+**Context:** Google only ever saw English, because the landing's language lives in the browser. One shell serves every
+route, so a static canonical or `og:url` in `index.html` would be wrong on all but one URL.
+
+**Decision:**
+- **M19-b, no static canonical.** `index.html` carries no canonical, no hreflang and no `og:url`. The landing's
+  `useHead` sets the title, description, canonical, three alternates (`en` to `/`, `ar` to `/ar`, `x-default` to `/`)
+  and a `SoftwareApplication` JSON-LD at runtime, and removes them on unmount. The JSON-LD is built from the live plan
+  prices (one USD `Offer` per plan), as an element with `textContent` (never `dangerouslySetInnerHTML`), with `<`
+  escaped. `/terms`, `/login` and `/signup` carry no canonical (the sitemap names `/terms`). A scraper that runs no
+  JavaScript sees none of these; Google renders JavaScript.
+- **M19-c, `/ar` language.** `detectLocale(pathname)` and `locale-boot.js` return Arabic at `/ar` before the stored
+  choice, so the first paint is RTL. `LandingGate` then calls `setLocale('ar')` once on mount, which persists it. A
+  stored `ar` at `/` still shows Arabic; the canonical follows the path, not the language. A signed-in user at `/ar`
+  gets their own locale and is sent to `/` with `replace`. On the landing, the language toggle navigates `/` and `/ar`
+  after switching (`LanguageToggle onSwitched`); elsewhere it is unchanged.
+- **Row 9 nit.** `annualIsTenMonths` also requires the USD annual price to be ten months of the USD monthly price, since
+  the "2 months free" line sits beside USD prices.
+
+**Consequences:** A visitor from an Arabic search keeps Arabic at `/` afterwards: intended. The crawler never has a
+stored language, so JSON-LD `inLanguage` and `url` always match the path it fetched. The Arabic text is owed the usual
+native read (D-029).
+
+---
+
+## D-177 — One origin: the landing is indexable, the app is not (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided on the controller's recommendation (the M19 plan's Task 1, rulings M19-a, M19-b, M19-d; audit-23
+rows 4, 20, 30). Owner question Q-origin: the owner asked whether noindexing the app is the best move or whether to
+index everything; the controller answered with this recommendation. **The owner confirmed it on 2026-12-18 (Q-origin:
+yes): one origin, the landing indexed, the app noindexed.** The Caddyfile, `apps/web/src/seo/site.ts`,
+`public/robots.txt`, `public/sitemap.xml`, `index.html`, `scripts/staging-smoke.sh`.
+
+**Context.** Checklist 23 wants the marketing page in Google and the signed-in app kept out, and proposed a separate
+app subdomain. D-175 keeps everything on `raseedstock.com`.
+
+**Decision.**
+- **One origin.** No app subdomain. The Caddyfile sends `X-Robots-Tag: noindex` on every response except the
+  indexable pages, at the site level (not inside `handle`), so the matchers see the original path, not `/index.html`.
+- **Indexable list:** `/`, `/ar`, `/terms`, `/terms/*` (any path under `/terms/`, as Caddy's trailing `*` matches), `/login`, `/signup`. The ledger said
+  `/signin`; the app has no such route, `/login` is the real one, so that is what is listed. `robots.txt` and
+  `sitemap.xml` are exempt too, so a crawler reads them plainly. `/assets/*`, `/icons/*`, `/guide/*` and
+  `/favicon.ico` carry noindex: they are not pages, and Google still fetches them to render, which noindex does not block.
+- **Other hosts.** `www.raseedstock.com` redirects 301 to the apex with its path and query. Any other host, the
+  Railway domain included (R4), stays reachable but is noindex whole.
+- **`robots.txt` disallows nothing.** Google's renderer obeys robots.txt for the page's own fetches, so a disallowed
+  `/api/` would leave the crawled landing without its prices and structured data, and a disallowed path's
+  `noindex` is never seen. Keeping the app out is the header's job.
+- **`robotsTag` is the spec model only.** No runtime code calls it. `seo.test.ts` pins its table,
+  `security-headers.test.ts` pins that the Caddyfile lines are built from the same constants, and Caddy's real
+  behaviour is checked by `scripts/ci/web-image-smoke.sh`, which CI's `images` job runs against the built web image
+  on every run (step "web image serves the indexing rule", first green at M19 CP4). `scripts/staging-smoke.sh`
+  section 4b calls the same script and adds the one check that needs the API: noindex on `/api/*`
+  (`/api/health`). (Update, M19 close-out: this bullet first said the staging-smoke curls, run by the controller,
+  were the proof; T6 moved them into CI.)
+- **No static canonical** in `index.html` (M19-b): one shell serves every route, so the landing sets canonical,
+  hreflang and JSON-LD at runtime (T2).
+- **Favicon and social image use existing assets** (M19-d): `<link rel="icon">` is `/icons/icon-192.png`, there is no static `og:url` (scrapers run no JS, so a fixed `/` would mislabel shared `/ar` and `/terms` links),
+  `/favicon.ico` answers a plain 404, `og:image` is `/icons/icon-512.png` with `twitter:card` `summary`. A designed
+  1200x630 image is an owner item.
+- **The service worker** does not answer `/robots.txt`, `/sitemap.xml` or `/favicon.ico` with the shell
+  (`navigateFallbackDenylist`).
+
+**Consequences.** The owner's DNS note: `www` already resolves to Railway (`docs/DEPLOY-RAILWAY.md` §4), so no DNS
+change; the `www` domain must stay attached to the `web` service or the redirect disappears. After release the owner
+submits the sitemap in Search Console. CI's `images` job proves Caddy's behaviour on every run
+(`scripts/ci/web-image-smoke.sh --image`). Only the `/api/*` noindex line rests on `scripts/staging-smoke.sh`, which
+needs Docker and has not yet run (a release gate in `docs/M19-CLOSEOUT.md`). (Update, M19 close-out: this paragraph
+first said the controller's local smoke run was the only proof until the `images` job ran the curls; the local run
+never happened, and CI took over at CP4.)
+
+---
+
 ## D-176 — Windowed report tables: row count, scroll coalescing, a measured row height, and print (M18)
 
 **Date:** 2026-12-17
@@ -58,8 +479,9 @@ print showed only the rendered rows. The audit offered two fixes for the row hei
 **Date:** 2026-12-17
 **Status:** Decided (owner answers O6 and O8; the M18 plan's Task 12; the M18 audits' classifications, `audit-19.md`
 rows 13 and 33 and `audit-20.md` rows 1 to 4, 9, 13, 19 to 21, 24, 26, 28 and 34). Written in M18 Task 12, docs only.
-The M18 close-out lists them for the owner to reverse. Three calls have no owner or controller ruling yet and are
-marked **pending owner confirmation**; the close-out puts them to the owner.
+The M18 close-out lists them for the owner to reverse. Three calls had no owner or controller ruling and were
+marked **pending owner confirmation**; the no-subdomain call was confirmed by the owner on 2026-12-18 (D-177, Q-origin).
+The other two (release notes, the rollback drill's scope) are still pending.
 
 **Context.** As in M15 (D-132) and M16 (D-145), checklists 19 and 20 ask for some things Raseed does another way. Each
 item below keeps the line's wording in its checklist; the M18 close-out (Task 13) ticks it "Amended" or
@@ -93,9 +515,11 @@ item below keeps the line's wording in its checklist; the M18 close-out (Task 13
   or queue, worker for jobs and PDF").** No Redis and no queue: scheduled work is the `backup` cron calling
   `POST /jobs/<job>` (D-122, D-145), and the rate-limit store is a table (D-111). No PDF worker: Chromium renders in the
   `api` container, one render per company at a time (D-033, D-111). `docs/INFRASTRUCTURE.md` is the inventory.
-- **No `app.` or `api.` subdomain (checklist 20, "Custom domains"; **pending owner confirmation**).** `raseedstock.com` and `www` serve the PWA, whose
+- **No `app.` or `api.` subdomain (checklist 20, "Custom domains"; **confirmed by the owner 2026-12-18**, see the update below).** `raseedstock.com` and `www` serve the PWA, whose
   signed-out `/` is the marketing page, and the API has no public domain: the browser calls `/api` on the web origin
-  (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
+  (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit"). (Update, M19: for search indexing this point is superseded by
+  D-177, one origin with the app noindexed by header and `www` redirected to the apex. D-177 rests on the controller's
+  recommendation; the owner answered yes on 2026-12-18, so this point is confirmed.)
 - **The checklist-20 note "email is unset on staging and Railway until a domain is verified" is out of date:** Resend
   has sent from `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3).
 - **The Arabic glossary is a draft (checklist 19, `docs/glossary-ar-en.md`).** An agent built it from the shipped locale

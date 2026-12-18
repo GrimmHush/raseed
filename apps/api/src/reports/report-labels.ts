@@ -173,6 +173,8 @@ const en = {
   invoice: {
     title: 'Invoice',
     /** O3 (D-147): the VAT position, printed as a note under the invoice. */
+    /** R2 (D-179): the issuer line, printed above the VAT note. */
+    issuedBy: 'Issued by Raseed Stock, info@raseedstock.com',
     vatNote: 'Prices exclude VAT. Raseed Stock is not registered for VAT.',
     field: 'Detail',
     value: 'Value',
@@ -245,6 +247,7 @@ const en = {
     SUBSCRIPTION_CANCELLED: 'Subscription cancelled',
     SUBSCRIPTION_CANCEL_UNDONE: 'Cancellation undone',
     SUBSCRIPTION_REFUND_RECORDED: 'Refund recorded',
+    SUBSCRIPTION_OVERRIDDEN: 'Subscription overridden by the operator',
     INVOICE_CREATED: 'Invoice created',
     INVOICE_VOIDED: 'Invoice voided',
     INVOICE_PAID: 'Invoice paid',
@@ -437,6 +440,7 @@ const ar: ReportLabels = {
   invoice: {
     title: 'فاتورة',
     // Arabic for the native read (D-029).
+    issuedBy: 'صادرة عن رصيد، \u2066info@raseedstock.com\u2069',
     vatNote: 'الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.',
     field: 'البيان',
     value: 'القيمة',
@@ -506,6 +510,7 @@ const ar: ReportLabels = {
     SUBSCRIPTION_CANCELLED: 'إلغاء الاشتراك',
     SUBSCRIPTION_CANCEL_UNDONE: 'التراجع عن إلغاء الاشتراك',
     SUBSCRIPTION_REFUND_RECORDED: 'تسجيل استرداد مبلغ',
+    SUBSCRIPTION_OVERRIDDEN: 'تعديل الاشتراك من قِبل المشغّل',
     INVOICE_CREATED: 'إنشاء فاتورة',
     INVOICE_VOIDED: 'إلغاء فاتورة',
     INVOICE_PAID: 'دفع فاتورة',

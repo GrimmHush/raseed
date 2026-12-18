@@ -49,7 +49,7 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | 9 | No signup abuse protection (CAPTCHA/Turnstile, email or phone verification) | 10, 21 | Prevents trial farming once signup is public. **Done in M11** (not yet merged; `e92d880`, `58aad4b`, `ab16c5f`, D-090, `test/email-verification.e2e-spec.ts`): an unverified signup gets 3 days and verifying the email restores the 7; no CAPTCHA (M11-b), and phone-only signups no longer exist (D-094 requires an email); only older phone-only owners cannot extend. |
 | 10 | No breached-password check | 08 | HIBP k-anonymity range API, no personal data leaves. **Done in M10** (not yet merged; `2ccf0d2`, D-089, `test/breached-password.e2e-spec.ts`): signup, change, reset and platform-admin creation; fail-open with a 3 s timeout; never on login. |
 | 11 | No Terms of Service, Privacy Policy, DPA, subprocessor list | 15 | Also the ODPC registration question and Q8 (VAT, eTIMS). Owner and lawyer items. **Drafted in M16** (branch `m16-checklists-15-18`, not yet merged; `8644f16`, `ff37c9c`, D-134): fact-only English drafts for counsel in `docs/legal/drafts/` (not published), `docs/privacy/subprocessors.md` and the data inventory. The acceptance plumbing at signup is built and switched off until counsel's texts are published. Counsel review, ODPC and Q8 remain owner items. **Merged** (PR #33). **M17** (branch `m17-carryover`, not merged): D-147 answered the ODPC question (registration not required today; voluntary once incorporated) and decided the VAT display, now built (D-148); a transfer impact assessment per provider (`docs/privacy/transfer-impact-assessments.md`); the re-acceptance flow is built and dormant (D-151, D-152). Counsel review remains. |
-| 12 | Platform audit table deferred | 09, 24 | Platform sign-ins exist only in logs (M7-i, D-063). **Done in M10** (not yet merged; `0c49259`, D-087, `test/platform-audit.e2e-spec.ts`): `platform_audit_logs`, append-only, with the IP, read at `GET /platform/audit`. Rows are kept indefinitely, so a purge job is a checklist 15 question. |
+| 12 | Platform audit table deferred | 09, 24 | Platform sign-ins exist only in logs (M7-i, D-063). **Done in M10** (not yet merged; `0c49259`, D-087, `test/platform-audit.e2e-spec.ts`): `platform_audit_logs`, append-only, with the IP, read at `GET /platform/audit`. Rows are kept indefinitely, so a purge job is a checklist 15 question. **M19** (PR #40, not merged; D-180, D-181): the operator CLIs that wrote no row now write one (`PLATFORM_ADMIN_CREATED`, `BILLING_EXPORT_SERVED`, `PERSONAL_DATA_EXPORTED`, `VALUATION_RECOMPUTED`, `SUBSCRIPTION_OVERRIDDEN`), strictly, through `recordPlatformAuditStrict`. |
 | 13 | Tenancy tests are hand-written per endpoint | 09, 18 | The read-only suite already enumerates routes. Reuse that inventory so every new endpoint is automatically tested for cross-tenant and cross-project access. **Done in M10** (not yet merged; `f47bc07`, `2f2ad98`, `test/tenancy-generated.e2e-spec.ts`): generated from the route inventory for path-parameter and `?projectId` ids. Request-BODY ids are not generated; `test/cross-tenant-fk.e2e-spec.ts` and RLS cover them. **Body ids generated in M14** (not yet merged; `47cb750`, `c5863e6`): `BODY_ID_FIXTURES` with a completeness test over the body schemas, ACCOUNTANT cross-project reruns, and a generated role matrix (`4d8d2b8`, `test/role-matrix.e2e-spec.ts`). |
 | 14 | No automated accessibility tests | 02, 18 | Add `@axe-core/playwright` to the existing browser suite, both languages. **Done in M11** (not yet merged; `0416e2c`, `fe84a9d`, `5c33edd`, `e2e/a11y.spec.ts`): axe in en and ar over 11 screens, zero violations, plus a guard for text on the brand gradient. Not every route is scanned (checklist 02). **Every route in M12** (branch `m12-ux-a11y-perf`, not yet merged; `34122be`, `07ab98c`, `f0a50b6`): WCAG 2.2 tags, every route and the platform console in en and ar, at 320 px and with text spacing, plus dialogs and states; a keyboard-only e2e and a token contrast table (`e4fc761`). |
 | 15 | No dependency or secret scanning | 10, 20 | Dependabot or Renovate, `pnpm audit` in CI, gitleaks on history and PRs. **Done in M11** (not yet merged; `1c64f61`, `d3cce83`, `4234597`, D-092, `.github/workflows/secrets.yml`): the audit gate in `ci.yml` (one zod advisory ignored until zod 4), gitleaks over full history on every PR, and monthly grouped Dependabot. |
@@ -68,7 +68,7 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | 23 | No OpenAPI spec | 12 | Low priority while the only client is the PWA and schemas are shared. Useful if integrations come. **Still not built, by decision in M15** (ruling C8, D-127): no OpenAPI and no `/v1` until an outside integration is committed. M15 built the groundwork instead: a shared strict error schema checked on every e2e error answer (D-127) and shared strict response schemas for the main resources (D-129). |
 | 24 | No `security.txt` | 10 | Five-minute fix once the domain (Q7) exists. **Done in M11** (not yet merged; `a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` with the support line as contact, and a CI reminder before it expires on 2027-12-11. |
 | 25 | No Android install prompt or iOS install guide | 05 | Helps storekeepers get the app onto their home screens. **Addressed in M13** (not yet merged; `0d8ccd5`, `581659f`, D-104): an install banner after the first successful write (every tenant role, 30-day dismissal, never on platform screens) and a text guide for iOS Safari, in both languages. Unit-tested with synthetic events only: **real-device checks on Android Chrome and iOS Safari are owed (owner).** |
-| 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. **ESLint done in M18** (merged, PR #38; D-164): ESLint 9.39 with flat config, one `eslint.config.mjs` per package plus `eslint-shared.cjs`, every lint guard pinned by `apps/api/test/lint-guards.test.ts`. ESLint 10 waits for `eslint-plugin-react` and `jsx-a11y` to declare it. React, NestJS, Prisma and Vite are still open. |
+| 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. **ESLint done in M18** (merged, PR #38; D-164): ESLint 9.39 with flat config, one `eslint.config.mjs` per package plus `eslint-shared.cjs`, every lint guard pinned by `apps/api/test/lint-guards.test.ts`. ESLint 10 waits for `eslint-plugin-react` and `jsx-a11y` to declare it. React, NestJS, Prisma and Vite are still open. **M19** (D-185): the versions in use and what is held are tracked in the upgrade register in `docs/operations-calendar.md`, reviewed yearly. |
 | 27 | No product analytics | 22 | Activation and conversion metrics matter once there is more than one tenant. **Built in M18** (merged, PR #38; D-170, D-172): no third-party tool (owner answer O1); a nightly count-only rollup and the platform console's Metrics page, defined in `docs/analytics-events.md`. Signups by source and the sync issue rate are not built. |
 | 28 | Native Arabic review of strings from M4a to M7 | 06 | Welcome, not blocking (D-029). |
 
@@ -122,7 +122,7 @@ Branch `m14-checklists-08-10` (not yet merged), record in `docs/M14-CLOSEOUT.md`
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 08 Authentication and sessions | 41 | 4 | progressive delay (not built, ruling M14-b, D-113); SMS/WhatsApp reset for phone-only users, one live reset email to the inbox, the DevTools cookie screenshot (owner); passkeys considered and deferred (D-116, ticked) |
+| 08 Authentication and sessions | 42 | 3 | progressive delay (not built, ruling M14-b, D-113); one live reset email to the inbox, the DevTools cookie screenshot (owner); passkeys considered and deferred (D-116, ticked) |
 | 09 Authorization and multi-tenancy | 38 | 2 | Q2 ACCOUNTANT scope and Q1 seat rule (owner, with the client) |
 | 10 Application security | 42 | 8 | PDF job queue and memory cap (not built, D-111); CAPTCHA (Ruling M11-b); zero high in `pnpm audit` (zod, gap 26); SBOM (optional before GA); HTTP-to-HTTPS redirect check, security mailbox, securityheaders grade, live CSP walk-through, pen test (owner) |
 
@@ -244,9 +244,10 @@ PR #38, merged 2026-12-18 (`ed38db27`), not released; record in `docs/M18-CLOSEO
 - Each checklist is ticked item by item with an evidence pointer (a file, a test, a CI run id or a D-number).
 - Lines a decision meets differently keep their wording and are ticked "Amended" with the D-entry (D-175 collects the
   checklist 19 and 20 ones; D-170 and D-172 the analytics ones). N/A lines are ticked with their reason.
-- "Not built by decision" lines stay open with their D-entry. Three D-175 calls are **pending owner confirmation**
-  (release notes hand-written, the rollback drill's scope on production, no `app.`/`api.` subdomains); their lines stay
-  open until the owner confirms.
+- "Not built by decision" lines stay open with their D-entry. Two D-175 calls are still **pending owner confirmation**
+  (release notes hand-written, the rollback drill's scope on production); their lines stay open until the owner
+  confirms. The third, no `app.`/`api.` subdomains, was confirmed on 2026-12-18 (Q-origin, D-177); its line stays open
+  as "not built by decision".
 - What is left is marked **[owner]**, or Deferred (M18 close-out).
 - Re-counted in M18: checklists 04 and 11, whose deadlock-retry lines are ticked Amended (D-171: the 17
   interceptor-held lock routes re-run once). 04 is now 23 ticked and 12 open; 11 is 37 ticked and 3 open.
@@ -258,6 +259,33 @@ PR #38, merged 2026-12-18 (`ed38db27`), not released; record in `docs/M18-CLOSEO
 | 20 DevOps, CI/CD and environments | 15 | 20 | branch protection and limited production access, the release tag, the rollback drill, the production-size rehearsal, the SW update check at a release, maintenance window, resource review, cost, usage alerts (owner); staging, its config and seeding, previews, deploy on merge (not built by decision, D-175); release notes, subdomains, the staging rollback (D-175, pending owner confirmation); the lock check on new migrations; feature flags (deferred) |
 | 21 Onboarding, support and customer success | 9 | 21 | the WhatsApp number, support hours, inbox, coverage for new markets, videos, role guides, sales summary, pilot contact, the request log, the unaided signup run, sent-message screenshots (owner); phone verification; demo data, contextual help, help center, "What's new", maintenance notices, the manual refresh, the setup-service runbook (deferred); welcome, invite and payment-failed emails |
 | 22 Product analytics | 17 | 4 | signups by source and the sync issue rate (deferred); the monthly review and the production Metrics screenshot (owner) |
+
+### Checklists 23 and 24 (M19, 2026-12-18)
+
+PR #40 (branch `m19-checklists-23-24`), open, not merged, not released; record in `docs/M19-CLOSEOUT.md`, decisions
+D-177 to D-187.
+- Each checklist is ticked item by item with an evidence pointer (a file and symbol, a test name or a D-number; no SHAs).
+- Lines a decision meets differently are ticked "Amended" with the D-entry (D-177 the social image, D-179 the setup
+  offer, D-180 and D-186 the platform tools, D-187 01:14 and 08:64). "Not built by decision" lines stay open with their
+  D-entry.
+- **Answered by the owner on 2026-12-18:** Q-origin (yes), so checklist 23's two "app subdomain noindex" lines are
+  ticked Amended (D-177); R18, so 08:64 is ticked Amended (D-187); R8, so checklist 24's secret-rotation line carries a
+  confirmed schedule but stays open as a cadence line until a first rotation is logged (D-185), per amendment A6.
+- **Checklist 24's cadence lines** stay open until a cycle has run and been logged (D-185); each carries its calendar
+  row, runbook and log. Only the restore drill (run 2026-12-11) is ticked. The daily job lines also wait on the M14 to
+  M18 release and on the Docker run of `scripts/ops-job-test.sh`.
+- **Checklist 23's pilot gate ("All `[v1]` items verified for pilot")** stays open: owner answer Q-gate (D-187) counts
+  01:18, 08:27 and 10:28 as met, and six owner lines remain (01:10, 08:76, 09:40, 09:65, 11:54, 16:16).
+- **Re-counted in M19:** 01 (01:14 ticked Amended, D-187): 40 ticked, 23 open. 08 (08:64 ticked Amended, D-187): 42 and
+  3. 23 (the two noindex lines, D-177): 15 and 15. 06 (06:12, 06:14, 06:16, D-184): 35 and
+  9. 11 (11:86, the report-to-item-card link): 38 and 2. 14 (14:91 Amended, M17 close-out O6 and D-175): 36 and 2.
+  19 (the offline module isolated, D-182): 27 and 10. 20 gains an M19 evidence line (the env-doc test, D-183), no
+  count change.
+
+| Checklist | Ticked | Left open | Main open items |
+|---|---|---|---|
+| 23 Marketing site and launch | 15 | 15 | the `[v1]` pilot gate (six owner lines); help center (deferred) and the status link's variable; real screenshots (not built by decision, R1); legal pages (counsel, R5); trademarks, Turkish, testimonials, target searches, pilot period, live Paystack, phone alerts, launch plan, sales summary (owner); a manual Lighthouse run of the released landing |
+| 24 Ongoing operations and maintenance | 4 | 29 | every cadence line until its first logged cycle (D-185); the daily jobs (live only from the release; `ops-job-test.sh` not run); secret rotation (R8 confirmed; open until a first rotation is logged); the `.ics` import and the operations-log lines (owner); help center (nothing to update); ODPC (only once registered) |
 
 ## Open owner and client decisions (not code)
 

@@ -10,7 +10,8 @@ import shared from '../../eslint-shared.cjs';
 const { baseConfig, browserFloor, TS_FILES, TYPED_PROMISE_RULES } = shared;
 
 /** The root .ts files the tsconfig includes: build and server config, run by Node, not the browser. */
-const NODE_FILES = ['vite.config.ts', 'security-headers.ts', 'sentry-dsn.ts', 'tailwind.config.ts'];
+const NODE_FILES = ['vite.config.ts', 'security-headers.ts', 'sentry-dsn.ts', 'tailwind.config.ts',
+  'security-headers.test.ts', 'security-txt.test.ts', 'sentry-dsn.test.ts', 'vitest.config.ts'];
 
 export default [
   ...baseConfig({ tsconfigRootDir: import.meta.dirname, globals: globals.browser }),
@@ -33,6 +34,27 @@ export default [
   },
   // Final review I1 (ruling F-1): no API above the browser floor (D-102). Tests run in Node and are exempt.
   ...browserFloor(),
+  {
+    // M19 T7 (checklist 19, "Offline data layer isolated"): the IndexedDB store (Dexie) is reached only through
+    // src/offline. Components and hooks use that module's functions (watchReference, readStoredDeviceId, ...); a type
+    // import from offline/db is fine. Add further import bans here (flat config replaces a rule's options per block).
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    ignores: ['src/offline/**', 'src/**/*.test.ts', 'src/**/*.test.tsx', 'src/test/**'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', {
+        paths: [{
+          name: 'dexie',
+          allowTypeImports: false,
+          message: 'The offline store is reached only through src/offline (M19 T7): add a function there and call it.',
+        }],
+        patterns: [{
+          group: ['**/offline/db'],
+          allowTypeImports: true,
+          message: 'The offline store is reached only through src/offline (M19 T7): add a function there and call it. A type import is fine.',
+        }],
+      }],
+    },
+  },
   {
     // Checklist 06: words in JSX text come from the locale files. Props (aria-label, className) are not
     // checked here, and string literals inside {} are code (keys, separators built in JS). Only

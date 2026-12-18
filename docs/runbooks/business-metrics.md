@@ -108,3 +108,33 @@ FROM audit_logs
 WHERE action = 'SUBSCRIPTION_CANCELLED' AND at > now() - interval '90 days'
 GROUP BY 1 ORDER BY 2 DESC;
 ```
+
+**Billing notices reserved and never sent, older than a day** (M19, the weekly review, `docs/runbooks/ops-review.md`):
+a notice reserved (`reservedAt`) whose send never completed (`sentAt` is null; `billing-notices.service.ts`).
+- The exempt kinds `PRICE_CHANGE` and `PAYMENT_RECEIVED` are sent again by the billing sweep after `NOTICE_RETRY_MS`
+  (an hour), and `TERMS_CHANGE` by the terms-notice job. One of these older than a day is **stuck**: the retries are
+  not fixing it (a price rise waits for its notice).
+- The capped reminders (`READ_ONLY`, `GRACE_DAY`, `RENEWAL_DUE_1`, `TRIAL_ENDING`, `RENEWAL_DUE_7`) are sent at most
+  once: when every send failed, the row stays unsent **by design** and is never retried. One here is a reminder the
+  company did not get; worth a look only when many appear (a provider outage).
+
+```sql
+SELECT "companyId", kind, key, "reservedAt",
+       kind IN ('PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE') AS retried_kind
+FROM billing_notices
+WHERE "sentAt" IS NULL AND "reservedAt" < now() - interval '1 day'
+ORDER BY retried_kind DESC, "reservedAt";
+```
+
+**Terms emails not sent or bounced** (M19, the weekly review; M17c, D-161). `sendStatus` is `PENDING`, `FAILED` or
+`SENT`; `deliveryStatus` is the latest Resend event (`delivered`, `bounced`, `complained`, `failed`, `suppressed`,
+`delivery_delayed`, or null before any event):
+
+```sql
+SELECT "companyId", "userId", version, "sendStatus", "deliveryStatus", attempts, "lastAttemptAt"
+FROM terms_email_sends
+WHERE ("sendStatus" <> 'SENT' AND "lastAttemptAt" < now() - interval '1 day')
+   OR "deliveryStatus" IN ('bounced', 'complained', 'failed', 'suppressed')
+ORDER BY "lastAttemptAt" DESC;
+```
+(User ids only: look a user up in the platform console when one needs a reply, never paste addresses into the review.)

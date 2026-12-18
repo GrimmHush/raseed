@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BellRing, FileBarChart, FileSpreadsheet, Users, WifiOff, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, BellRing, Coins, FileBarChart, FileSpreadsheet, Target, Users, WifiOff, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Card } from '../../components/ui/Card';
 
@@ -9,6 +9,8 @@ const FEATURES: { key: string; Icon: LucideIcon }[] = [
   { key: 'alerts', Icon: BellRing },
   { key: 'imports', Icon: FileSpreadsheet },
   { key: 'roles', Icon: Users },
+  { key: 'valuation', Icon: Coins },
+  { key: 'planVsActual', Icon: Target },
 ];
 
 export function LandingFeatures() {

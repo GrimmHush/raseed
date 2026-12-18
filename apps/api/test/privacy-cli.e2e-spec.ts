@@ -150,6 +150,10 @@ describe('privacy CLIs (M16 Task 4)', () => {
       expect(exported(byManager.id)).not.toHaveProperty('deviceId');
       expect(run.stdout).not.toContain('192.0.2.50');
       expect(exported(noActor.id)).toMatchObject({ actorId: null, ip: '192.0.2.77', deviceId: 'device-attempt' });
+      // M19 (T5, D-181): the export is in the platform trail, ids only (never the email or the name).
+      expect(await ctx.owner.platformAuditLog.findMany({ where: { action: 'PERSONAL_DATA_EXPORTED' }, select: { platformAdminId: true, companyId: true, details: true } })).toEqual([
+        { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', companyId: a.companyId, targetUserId: target, targetAdminId: null } },
+      ]);
 
       // By id, B's founder: only B.
       const byId = runCli('privacy-user-export', [b.ids.founder!]);
@@ -188,6 +192,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const unknown = runCli('privacy-user-export', ['nobody@example.com']);
       expect({ status: unknown.status, stdout: unknown.stdout }).toEqual({ status: 1, stdout: '' });
       expect(unknown.stderr).toContain('refusing: no user or platform admin with email nobody@example.com');
+      expect(await ctx.owner.platformAuditLog.count({ where: { action: 'PERSONAL_DATA_EXPORTED' } })).toBe(0); // M19: a refusal writes no row
       const bad = runCli('privacy-user-export', ['not an address']);
       expect({ status: bad.status, stdout: bad.stdout }).toEqual({ status: 1, stdout: '' });
       expect(bad.stderr).toContain('invalid input');

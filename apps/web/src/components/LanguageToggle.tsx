@@ -3,7 +3,8 @@ import { Locale, type LocaleValue } from '@raseed/shared';
 import { setLocale } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 
-export function LanguageToggle() {
+/** `onSwitched` runs once the new language is in place (not when the chunk failed), before the user record is saved. */
+export function LanguageToggle({ onSwitched }: { onSwitched?: (next: LocaleValue) => void } = {}) {
   const { t, i18n } = useTranslation('common');
   const { session, authedFetch } = useAuth();
   const next: LocaleValue = i18n.language === Locale.AR ? Locale.EN : Locale.AR;
@@ -15,6 +16,7 @@ export function LanguageToggle() {
       // The language chunk did not load: stay in the current language, and record no change on the user.
       return;
     }
+    onSwitched?.(next);
     if (session) {
       // Persisted on the user so the choice follows them to another device
       // (HANDOVER section 12). Failure is non-fatal: the UI has already switched.

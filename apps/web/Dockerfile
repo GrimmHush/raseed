@@ -34,10 +34,13 @@ ARG SENTRY_PROJECT=""
 # dialog shows info@raseedstock.com and no WhatsApp (src/support/supportConfig.ts). WhatsApp is E.164 digits.
 ARG VITE_SUPPORT_EMAIL=""
 ARG VITE_SUPPORT_WHATSAPP=""
+# The status page link in the landing footer (R15, D-179): an https URL, hidden until set.
+ARG VITE_STATUS_URL=""
 # typecheck + vite build + the service-worker and no-source-map checks (scripts/check-*.mjs)
 RUN VITE_SENTRY_DSN="$VITE_SENTRY_DSN" VITE_SENTRY_ENVIRONMENT="$VITE_SENTRY_ENVIRONMENT" \
     VITE_RELEASE="$RAILWAY_GIT_COMMIT_SHA" \
     VITE_SUPPORT_EMAIL="$VITE_SUPPORT_EMAIL" VITE_SUPPORT_WHATSAPP="$VITE_SUPPORT_WHATSAPP" \
+    VITE_STATUS_URL="$VITE_STATUS_URL" \
     SENTRY_ORG="$SENTRY_ORG" SENTRY_PROJECT="$SENTRY_PROJECT" \
     pnpm --filter @raseed/web build && test -f apps/web/dist/index.html && test -f apps/web/dist/sw.js
 

@@ -43,7 +43,8 @@
 #      ledger-reconcile (FR-M6), then metrics-rollup (only at 00 UTC; M18, D-170), with the hour
 #      read before the dump, and pings the reconcile heartbeat; findings, an API that is down or
 #      answers non-JSON, a Paystack outage (paystack-reconcile alone answers 503; the jobs after it still run, M15
-#      Task 8), a wrong token, and an unset JOBS_TOKEN (Review Focus 2) each ping <reconcile>/fail while the
+#      Task 8), a failed company in billing-sweep or terms-notice (M19, D-181; a metrics-rollup finding still pings
+#      success, D-170), a wrong token, and an unset JOBS_TOKEN (Review Focus 2) each ping <reconcile>/fail while the
 #      backup object is written, its heartbeat is OK and the script exits 0; a repeated cursor and the step's
 #      deadline stop the jobs with /fail; a failed backup runs no job; the jobs token never appears in the output.
 #   9. the database-size alert (audit-16 L20, M16-l): with DB_SIZE_ALERT_MB and DB_SIZE_HEARTBEAT_URL both set, a size
@@ -586,6 +587,25 @@ for c in "jobs-findings findings" "jobs-down down" "jobs-notjson notjson" "jobs-
   ! hit "GET /hb/$name-rec" || fail "$name: the reconcile heartbeat got a success ping"
   pass "$name: backup heartbeat OK, reconcile /fail, exit 0 ($(grep -m1 '^jobs: ' "$WORK/$name.out"))"
 done
+
+# M19 T5 (D-181): a failed company in billing-sweep or terms-notice (findings 1, as JobsController counts a company that
+# threw) fails the reconcile heartbeat; a metrics-rollup finding still pings success (D-170: its findings are not counted).
+for c in "jobs-sweepfail sweepfail billing-sweep" "jobs-termsfail termsfail terms-notice"; do
+  read -r name mode jobname <<<"$c"
+  run_jobs_backup "$name" "$mode" 00 || { cat "$WORK/$name.out" >&2; fail "$name: backup.sh exited non-zero"; }
+  backup_ok "$name"
+  hit "JOB $mode $jobname -" || fail "$name: $jobname was not called"
+  hit "GET /hb/$name-rec/fail" || { cat "$WORK/$name.out" >&2; fail "$name: a failed company in $jobname did not fail the reconcile heartbeat"; }
+  ! hit "GET /hb/$name-rec" || fail "$name: a failed company in $jobname pinged success"
+  grep -q '^jobs: FAILED (a job call failed: no; findings: 1)' "$WORK/$name.out" || fail "$name: the FAILED line does not count the finding"
+  pass "$name: a failed company in $jobname (findings 1): reconcile /fail, backup OK, exit 0"
+done
+run_jobs_backup jobs-metricsfail metricsfail 00 || { cat "$WORK/jobs-metricsfail.out" >&2; fail "jobs-metricsfail: backup.sh exited non-zero"; }
+backup_ok jobs-metricsfail
+hit "JOB metricsfail metrics-rollup -" || fail "jobs-metricsfail: metrics-rollup was not called"
+hit "GET /hb/jobs-metricsfail-rec" || { cat "$WORK/jobs-metricsfail.out" >&2; fail "jobs-metricsfail: a metrics-rollup finding failed the reconcile heartbeat"; }
+! hit "GET /hb/jobs-metricsfail-rec/fail" || fail "jobs-metricsfail: a metrics-rollup finding pinged /fail"
+pass "jobs-metricsfail: a metrics-rollup finding is not counted (D-170): reconcile OK, exit 0"
 
 grep -q 'did not advance its cursor' "$WORK/jobs-stuck.out" || fail "a repeated nextCursor is not named as such"
 pass "a job that answers the same nextCursor twice stops at once (not 200 calls)"

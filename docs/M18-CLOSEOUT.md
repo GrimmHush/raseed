@@ -258,6 +258,12 @@ repository was public for the whole build, so the minutes cost nothing.
 - A lint check for locking migrations on large tables.
 - `apps/api/package.json` still has `db:migrate` (`prisma migrate dev`), and the root `package.json` `db:reset`
   calls it. The README warns against both; removing or guarding them is a later change.
+  - **Update (M19 close-out, 2026-12-18): carried to M19 and closed by D-183.** The line missed a third script:
+    `migrate dev` was reached by `apps/api` `db:migrate`, by `db:migrate:test` (not named above), and by the root
+    `db:reset` that called the first. The two `db:migrate` scripts are deleted, `db:reset` now runs `migrate deploy` behind a local-only guard
+    (`apps/api/scripts/db-reset-guard.ts`), and `scripts/ci/ci-scripts.test.mjs` fails if any `package.json` script
+    contains `migrate dev` or `migrate reset`. The two items above it (the `path.join` doc-read guard and the
+    variables-vs-`INFRASTRUCTURE.md` test) were closed by D-183 too.
 
 **Product and support (checklists 21 and 22)**
 
@@ -282,6 +288,10 @@ repository was public for the whole build, so the minutes cost nothing.
 - A job the user only reversed is not counted by anonymise (D-174).
 - A `movements ("companyId", "createdAt")` index, if the weekly counts get slow (D-170).
 - `isDeadlock` also matches 40001; revisit if a transaction ever raises its isolation level (D-171).
+  - **Update (M19 close-out, 2026-12-18): this line was wrong.** `isDeadlock` has no literal `40001`. It matches
+    Prisma's `P2034` (which covers a serialization failure as well as a deadlock), SQLSTATE `40P01`, or the text
+    "deadlock detected". A raw-query `40001` would not match. The advice stands: revisit if a transaction ever raises
+    its isolation level.
 - A font-size change after the first row measurement is not followed, and no browser spec covers drift or print
   (D-176).
 

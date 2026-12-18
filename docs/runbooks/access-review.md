@@ -9,8 +9,8 @@ one stolen password there reaches every tenant's data or the deploy path.
 
 ## Every quarter
 
-Put a recurring calendar entry on the first working day of January, April, July and October (**[owner]**: create
-it). Then:
+The calendar entry is the `access-review` row of `docs/operations-calendar.md` (imported once as an `.ics`; it starts
+2027-01-01 and repeats every three months). Then:
 
 1. Open each console in the register and list who has access (members, collaborators, API keys).
 2. For each person: are they still meant to have it? Remove anyone who is not, the same day.
@@ -19,10 +19,14 @@ it). Then:
    rest (`credential-rotation.md`).
 5. Platform admins: list them (`platform-mfa.md`, "Listing and deactivating admins") and deactivate any who should no
    longer have access. TOTP is mandatory for every platform admin (D-088).
-6. Repository visibility (M18, D-163): `gh api repos/GrimmHush/raseed --jq '.private == true'` prints `true`. The
-   repository was public by mistake from 2026-11-19 to 2026-12-17 (`docs/incidents/2026-12-17-public-repository.md`).
-   If it prints `false` and the owner has not chosen that for a stated reason, make it private the same day
-   (`gh repo edit GrimmHush/raseed --visibility private --accept-visibility-change-consequences`).
+6. Repository visibility (M18, D-163): `gh api repos/GrimmHush/raseed --jq '.private'`. The repository was public by
+   mistake from 2026-11-19 to 2026-12-17 (`docs/incidents/2026-12-17-public-repository.md`), and is **public again
+   by the owner's stated choice since 2026-12-17**: private broke the Actions billing (`docs/M18-CLOSEOUT.md`). So
+   `false` is expected today. Check instead that nothing customer-identifying has been committed or written in an
+   issue since the last review (`docs/runbooks/ops-review.md`, the public-repo rule). **Re-privatising is an owner
+   item** (once Actions billing works on a private repository): `gh repo edit GrimmHush/raseed --visibility private
+   --accept-visibility-change-consequences`, then update this step. If it prints `false` and the owner's choice has
+   been withdrawn, make it private the same day.
 7. Fill in the review log at the end of this file, and commit it.
 
 Also do a review at once when someone with access leaves, changes role, or loses a device with recovery codes.

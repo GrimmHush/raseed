@@ -7,8 +7,8 @@ cites the document that owns it. When the two disagree, that document wins: fix 
 Releasing is the owner's word only. The release branch `release` is what Railway deploys
 (`git push origin origin/master:release`, after the milestone's PR is merged).
 
-**Pending today (2026-12-17):** M14 to M17c are merged and M18 is on its branch; none is released (`release` = M13).
-Their prerequisites stack, so a release that carries M18 must also do every M14 to M17c item below. Once a milestone is
+**Pending today (2026-12-18):** M14 to M18 are merged and M19 is on its branch (PR #40); none is released (`release` =
+M13). Their prerequisites stack, so a release that carries M19 must also do every M14 to M18 item below. Once a milestone is
 live, strike its section in the next close-out.
 
 ## A. Before the release
@@ -67,6 +67,25 @@ live, strike its section in the next close-out.
   CANCELLED company, the retention clock takes the later of it and the period end, and `billing:refund` no longer
   reuses it (D-166). A fix is the owner's decision (one `UPDATE … SET "cancelledAt" = NULL` with the
   same `WHERE`, in a reviewed migration), not part of a release.
+
+### M19 checks (`docs/M19-CLOSEOUT.md` "Owed to you" §6; D-177, D-181)
+- **`bash scripts/ops-job-test.sh` with Docker up.** M19 changed `docker/ops/backup.sh` `run_jobs` (a failed company
+  in `billing-sweep` or `terms-notice` fails the reconcile heartbeat) and the script's step 8 cases; neither has run
+  yet. Log the result in the release's close-out.
+- **Item 2's `staging-smoke.sh` also checks `/api/health` for `X-Robots-Tag: noindex`**, the one indexing line CI's
+  image smoke cannot check. M19 adds no migration.
+- **On the Railway `web` service, before its build:** `VITE_STATUS_URL=https://raseed.betteruptime.com`, and
+  `VITE_SUPPORT_WHATSAPP` / `VITE_SUPPORT_EMAIL` once chosen. Keep the `www` domain attached to `web` (the 301 lives
+  in its Caddyfile).
+- **Before the release, the owner's one check (answered 2026-12-18; the `www` redirect stays):** on the phone where
+  the app was installed, open the app and read its address. The 301 is site-level, so it also redirects `/api/*` and
+  `sw.js` on `www`: an app installed from `www.raseedstock.com` would keep its cached shell, fail to sync (an API POST
+  gets a cross-origin 301), never update its service worker, and keep queued offline movements in `www`'s storage,
+  which the apex cannot read. If the address shows `www`, sync first if anything is queued, uninstall, and reinstall
+  from `https://raseedstock.com`. There are no pilot users otherwise.
+- **After the deploy:** `curl -sI https://raseedstock.com/` (no Host override) shows no `x-robots-tag` (if it does,
+  Railway presents a different host and the landing is noindexed), and `curl -sI -H 'Host: raseedstock.com' https://raseedstock.com/items` shows `x-robots-tag:
+  noindex` and `/` shows none; `www` answers 301 to the apex; submit `/sitemap.xml` in Google Search Console.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in

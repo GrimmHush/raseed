@@ -192,6 +192,7 @@
       "SUBSCRIPTION_CANCELLED": "إلغاء الاشتراك",
       "SUBSCRIPTION_CANCEL_UNDONE": "التراجع عن إلغاء الاشتراك",
       "SUBSCRIPTION_REFUND_RECORDED": "تسجيل استرداد مبلغ",
+      "SUBSCRIPTION_OVERRIDDEN": "تعديل الاشتراك من قِبل المشغّل",
       "INVOICE_CREATED": "إنشاء فاتورة",
       "INVOICE_VOIDED": "إلغاء فاتورة",
       "INVOICE_PAID": "دفع فاتورة",

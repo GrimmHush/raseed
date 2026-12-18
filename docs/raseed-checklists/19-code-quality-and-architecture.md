@@ -47,8 +47,9 @@ CI, not on a workstation.*
   - M18 status (audit-19 row 15): `apps/web/src` is split by layer (`routes/`, `components/`, `api/`, `offline/`, `platform/`, …), not by feature. **Deferred (M18 close-out):** about 200 file moves for no behaviour change.
 - [x] Server state through one API layer (`apps/web/src/api`); local UI state in components
   - M18 evidence (audit-19): `apps/web/src/api/client.ts` and `queries.ts`; the one raw `fetch(` outside `api/` is the injectable connectivity probe (`offline/connectivity.ts`).
-- [ ] Offline data layer (Dexie + outbox) isolated behind one module
+- [x] Offline data layer (Dexie + outbox) isolated behind one module
   - M18 status (audit-19 row 17): `apps/web/src/offline/` holds it, but three files reach past it: `components/shell/HomeProject.tsx` imports `dexie`, `auth/deviceId.ts` imports `offline/db`, and `routes/SyncIssues.tsx` imports its types. **Deferred (M18 close-out):** expose them from `offline/` and add a `no-restricted-imports` guard.
+  - M19 evidence (D-182): `offline/device.ts` (`readStoredDeviceId`, `storeDeviceId`) and `offline/reference.ts` `watchReference` now serve `auth/deviceId.ts` and `HomeProject.tsx`; `SyncIssues.tsx` keeps a type-only import, which is allowed. An `@typescript-eslint/no-restricted-imports` block in `apps/web/eslint.config.mjs` refuses `dexie` and a value import of `offline/db` outside `src/offline` (tests and `src/test/**` exempt); `lint-guards.test.ts` "the offline store is reached only through src/offline (M19)" pins it from both sides.
 - [ ] Permission checks in the UI use the same permission matrix as the API (shared)
   - M18 status (audit-19 row 18): only the `Role` enum is shared; each side lists its own roles. The shared matrix was the plan's optional Task 15, dropped first for size (M18 close-out). `test/role-matrix.e2e-spec.ts` covers the API side only.
 - [x] No business calculations in the client beyond pre-validation (spec: formulas protected)

@@ -1,3 +1,4 @@
+import { liveQuery } from 'dexie';
 import { dec, type SyncReference } from '@raseed/shared';
 import { db } from './db';
 import { queueLocalWrite, readSnapshot } from './session';
@@ -95,6 +96,15 @@ export async function readReference(userId: string): Promise<CachedReference | n
   } catch {
     return null;
   }
+}
+
+/**
+ * Watches the cache for `userId` (a Dexie live query): `next` gets it now and after every change to it, `error` is
+ * called when the read fails. Returns the unsubscribe function.
+ */
+export function watchReference(userId: string, next: (r: CachedReference | null) => void, error: () => void): () => void {
+  const subscription = liveQuery(() => readReference(userId)).subscribe({ next, error });
+  return () => subscription.unsubscribe();
 }
 
 /**

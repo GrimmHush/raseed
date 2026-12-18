@@ -1,5 +1,6 @@
-import { platformAdminCreateSchema } from '@raseed/shared';
+import { platformAdminCreateSchema, type PlatformAuditAction } from '@raseed/shared';
 import { createBreachedPasswordChecker, type BreachedPasswordChecker } from '../src/auth/breached-password/breached-password.checker';
+import { safeTrace } from '../src/common/errors/safe-error';
 import { getEnv } from '../src/config/env';
 import { PasswordService } from '../src/auth/password.service';
 import { resolvePassword } from './password-input';
@@ -18,7 +19,14 @@ import { PrismaService } from '../src/prisma/prisma.service';
  * client (D-055), on PLATFORM_DATABASE_URL, after PrismaService's own boot guard has checked every connection
  * as it does for the API. The services are constructed by hand, not by Nest: tsx (esbuild) emits no decorator
  * metadata, so Nest's constructor injection cannot resolve them here.
+ *
+ * M19 (T5, audit-24 row 30, ruling M19-f, D-181): the new admin is recorded in the platform trail as
+ * PLATFORM_ADMIN_CREATED (null admin id, `details: { via: 'cli', targetAdminId }`; never the email or the name), through
+ * `recordPlatformAuditStrict`. A failed write is not swallowed: the admin exists, and the command exits 1 saying so.
  */
+
+/** The platform audit code this script writes. A constant, so the web's tenant audit-label scanner does not read it. */
+const ADMIN_CREATED: PlatformAuditAction = 'PLATFORM_ADMIN_CREATED';
 
 export interface CreatePlatformAdminDeps {
   directory: PlatformDirectoryService;
@@ -48,6 +56,12 @@ export async function createPlatformAdmin(
   if (!created) throw new Error(`a platform admin with email ${input.email} already exists`);
   const row = await deps.directory.findAdmin({ email: input.email });
   if (!row) throw new Error('the platform admin was not found after it was created');
+  try {
+    await deps.directory.recordPlatformAuditStrict({ platformAdminId: null, action: ADMIN_CREATED, details: { via: 'cli', targetAdminId: row.id } });
+  } catch (error) {
+    // M19-f: the row is committed and the trail is not; say so, never a plain success.
+    throw new Error(`platform admin ${row.id} was created, but the platform audit row was not written: ${safeTrace(error)}`);
+  }
   return { id: row.id, email: row.email };
 }
 

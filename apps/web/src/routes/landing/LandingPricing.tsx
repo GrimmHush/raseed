@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { formatInt, type BillingPlan, type LocaleValue } from '@raseed/shared';
-import { annualIsTenMonths, fetchPublicPlans } from '../../api/publicPlans';
+import { annualIsTenMonths } from '../../api/publicPlans';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { TRIAL_LINK } from './LandingTopBar';
@@ -10,21 +10,11 @@ import { TRIAL_LINK } from './LandingTopBar';
 type Interval = 'monthly' | 'annual';
 const PLAN_IDS: BillingPlan['id'][] = ['BASIC', 'PROFESSIONAL', 'ENTERPRISE'];
 
-export function LandingPricing() {
+/** The plans come from the Landing, which also builds the page's JSON-LD from them (M19 T2). */
+export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null; failed: boolean }) {
   const { t, i18n } = useTranslation('landing');
   const locale = i18n.language as LocaleValue;
-  const [plans, setPlans] = useState<BillingPlan[] | null>(null);
-  const [failed, setFailed] = useState(false);
   const [interval, setInterval] = useState<Interval>('monthly');
-
-  useEffect(() => {
-    let live = true;
-    fetchPublicPlans().then(
-      (list) => { if (live) setPlans(list); },
-      () => { if (live) setFailed(true); },
-    );
-    return () => { live = false; };
-  }, []);
 
   const rows: { id: BillingPlan['id']; plan: BillingPlan | null }[] = plans
     ? plans.map((plan) => ({ id: plan.id, plan }))
@@ -59,9 +49,11 @@ export function LandingPricing() {
           {rows.map(({ id, plan }) => {
             const popular = id === 'PROFESSIONAL';
             return (
-              <Card key={id} className={`flex flex-col gap-3 ${popular ? '!border-2 !border-brand-700' : ''}`}>
+              // A group per plan (display: contents, so the grid is unchanged): the browser spec finds a card by its label.
+              <div key={id} role="group" aria-labelledby={`plan-${id}`} className="contents">
+              <Card className={`flex flex-col gap-3 ${popular ? '!border-2 !border-brand-700' : ''}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-lg font-semibold text-ink">{t(`plans.${id}`)}</h3>
+                  <h3 id={`plan-${id}`} className="text-lg font-semibold text-ink">{t(`plans.${id}`)}</h3>
                   {popular && <Badge tone="info">{t('pricing.popular')}</Badge>}
                 </div>
                 {plan && (
@@ -87,6 +79,7 @@ export function LandingPricing() {
                 )}
                 <Link to="/signup" className={`${TRIAL_LINK} text-center`}>{t('nav.trial')}</Link>
               </Card>
+              </div>
             );
           })}
         </div>

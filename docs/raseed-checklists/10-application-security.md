@@ -28,6 +28,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 - [ ] Rendering runs with a timeout, memory limit, and in a job queue, not inline in the request
   - M14 evidence (`52b535c`, D-111): a 20 s render timeout and a 20 s slot wait (`PDF_TIMEOUT_MS`, `queueTimeoutMs`), a wedged browser killed, `REPORT_MAX_ROWS`, the render after the commit with no database connection held (D-033), and since M14 at most one render per company (`PdfLimits.perCompany`; `browser-pool.test.ts` "one company cannot hold every slot").
   - **Not built by decision (D-111):** rendering stays in the request, not a job queue, and Chromium has no memory cap beyond the service's. A queue is deferred until renders get longer or instances many.
+  - M19 (owner answer Q-gate, D-187): counts as met for checklist 23's pilot gate.
 - [x] Chromium kept updated (security patches)
   - M14 evidence (`9895154`, D-115): `.github/dependabot.yml` proposes `playwright-core` and `@playwright/test` minors and patches as one `playwright` group (majors held); `test/playwright-version.test.ts` fails unless the `apps/api/Dockerfile` Chromium install, the API's `playwright-core` and the root `@playwright/test` agree.
 

@@ -1,7 +1,8 @@
 # Runbook: rotate a credential
 
-Use this on a schedule, when a person with access leaves, or at once on any suspicion of exposure (a
-secret in a log, a screenshot, a chat, a laptop that was lost).
+Use this on the schedule at the end of this file ("Schedule"; checked each quarter, `docs/operations-calendar.md` row
+`secret-rotation`), when a person with access leaves, or at once on any suspicion of exposure (a secret in a log, a
+screenshot, a chat, a laptop that was lost). Write every rotation in the "Rotation log" at the end.
 
 **General rules**
 - Set Railway variables with the CLI and pipe the value in, so it never lands in a command line or shell
@@ -97,6 +98,59 @@ recovery code or a reset. Store it like the age key. Rotate on suspicion of expo
 Create a new `sending_access` key scoped to the sending domain in Resend, set `RESEND_API_KEY` on `api`,
 redeploy, trigger a forgot-password for a test user and confirm the mail arrives, then delete the old key.
 
+## `RESEND_WEBHOOK_SECRET` (the delivery webhook, D-161)
+
+The Svix signing secret (`whsec_…`) of the Resend webhook that reports the Terms emails' delivery. In Resend, Webhooks,
+open the endpoint (`https://raseedstock.com/api/webhooks/resend`) and roll or regenerate its signing secret (or create
+a new endpoint and delete the old one), set `RESEND_WEBHOOK_SECRET` on `api`, and redeploy. Events signed between the
+roll and the redeploy answer 401 `WEBHOOK_SIGNATURE_INVALID`, and Resend retries them, so nothing is lost if the
+redeploy follows within the retry window. Check: the endpoint's recent deliveries in Resend show 200 again.
+
+## `JOBS_TOKEN` (the scheduled jobs, D-122)
+
+The same value must be on `api` (which checks the bearer) and on `backup` (which sends it). Generate
+`openssl rand -hex 32`, then set it on both services **back to back**, right after a cron run has finished (the cron
+runs at `:30` every 6 hours, `docker/ops/railway.backup.json`): set it on `api` and redeploy, then on `backup` and
+press Deploy there too, so the staged change is applied before the next cron run (`docs/DEPLOY-RAILWAY.md` section 11). A
+run between the two answers 401 to every job call, so the `reconcile` heartbeat gets `/fail`
+(`docs/runbooks/monitoring.md` "Scheduled jobs"); the next run with matching values pings it green again. The token is
+never typed on a command line: pipe it (`printf '%s' "$NEW" | railway variable set JOBS_TOKEN --stdin --service api`,
+then `--service backup`).
+
+## `SYNTHETIC_PASSWORD` (the synthetic check's tenant user)
+
+The `synthetic` service signs in as a dedicated user of the synthetic tenant every run (`docs/runbooks/monitoring.md`
+"Synthetic service"). Rotating it is two changes: the **user's own password** in the app, and the variable.
+1. Generate a new password. Sign in to the app as `SYNTHETIC_EMAIL` and change the password (Password and sign-in).
+2. At once, set `SYNTHETIC_PASSWORD` on `synthetic` and press Deploy. A run between the two fails its sign-in and pings
+   the `synthetic` heartbeat `/fail`; the next run recovers.
+3. Update `out/synthetic/credentials.txt` on the owner's machine (the restore drill signs in with it,
+   `docs/runbooks/restore.md`).
+
+## Heartbeat URLs (`BACKUP_`, `RECONCILE_`, `DB_SIZE_` and `SYNTHETIC_HEARTBEAT_URL`)
+
+A heartbeat URL is a secret in practice: anyone holding it can ping the heartbeat green and hide a failure. Unless
+Better Stack offers a way to regenerate a heartbeat's URL (not checked when this was written), create a new heartbeat with the same period and grace (`docs/runbooks/monitoring.md`,
+the heartbeat table), set its URL on the service (`backup` or `synthetic`), press Deploy, confirm the next run pings the
+new one, then delete the old heartbeat. If the free plan has no spare slot, delete the old one first and accept a gap of
+one run. Rotate on suspicion only (a URL in a log, a screenshot or a commit).
+
+## Platform admin passwords
+
+`platform:reset-mfa` with `--password-stdin` replaces an admin's password in the same statement that resets their MFA,
+and audits it (`passwordChanged`); the admin then enrols a new authenticator. The commands and the stdin forms are in
+`docs/runbooks/platform-mfa.md` section 3. Do it for one admin at a time, so the console is never without a signed-in
+admin.
+
+## The operator's command-line logins (`gh`, `railway`)
+
+The owner's machine holds a `gh` token (the repository, and a push to `release` deploys) and the Railway CLI login
+(every variable, `railway ssh`). On suspicion, or when a machine is lost: `gh auth logout` and revoke the token in
+GitHub's settings (the authorized OAuth app or the personal access token, whichever `gh auth status` names), then
+`gh auth login`; `railway logout`, then revoke the session or token in the Railway account settings, then
+`railway login`. The menu names change: look for the token or session list in each provider's account settings. On a new machine, log in fresh; never copy the token
+files.
+
 ## Sentry
 
 - **DSNs** (`SENTRY_DSN` on `api`, `VITE_SENTRY_DSN` on `web`) are public by design; they only let someone send
@@ -129,3 +183,38 @@ unreadable. Leaking it lets anyone with bucket access read all tenants' data.**
   the key files.
 - **If the private key leaked:** treat every backup encrypted to it as exposed. Rotate the recipient at
   once, and decide with the owner whether to delete the old objects from the bucket.
+
+## Schedule
+
+**Confirmed by the owner on 2026-12-18 (ruling R8, D-185).** The schedule: the provider keys and the database role passwords
+rotate **yearly**; the keys whose rotation signs people out or forces re-enrolment (the MFA keys, the JWT secrets) and
+the `age` pair rotate **only on suspicion, or when someone who held them leaves**. Every key rotates at once on
+suspicion of exposure. The quarterly `secret-rotation` review (`docs/operations-calendar.md`) reads this table and
+rotates whatever is due.
+
+| Key | Where | Long-lived? | Cadence | Last rotated |
+|---|---|---|---|---|
+| Database role passwords (`raseed_owner`, `raseed_app`, `raseed_auth`, `raseed_platform`) | `api` URLs | yes | yearly | [owner] |
+| `raseed_backup` password | `backup` (`BACKUP_DATABASE_URL`) | yes | yearly | [owner] |
+| `PAYSTACK_SECRET_KEY` | `api` | yes | yearly (and when the live key is first issued) | [owner] |
+| `RESEND_API_KEY` | `api` | yes | yearly | [owner] |
+| `RESEND_WEBHOOK_SECRET` | `api` | yes | yearly | [owner] |
+| Offsite bucket keys (`RCLONE_CONFIG_OFFSITE_*`) | `backup` | yes | yearly | [owner] |
+| `SENTRY_AUTH_TOKEN` | `web` build | yes | yearly | [owner] |
+| `JOBS_TOKEN` | `api` and `backup` | yes | yearly | [owner] |
+| `SYNTHETIC_PASSWORD` | `synthetic` | yes | yearly | [owner] |
+| Platform admin passwords | the database (hashed) | yes | on suspicion or holder change | [owner] |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `PLATFORM_JWT_SECRET` | `api` | yes | on suspicion or holder change (signs everyone out) | [owner] |
+| `PLATFORM_MFA_KEY` | `api` | yes | on suspicion or holder change (every admin re-enrols) | [owner] |
+| `TENANT_MFA_KEY` | `api` | yes | on suspicion or holder change | [owner] |
+| The `age` key pair | `backup` (public); the owner (private) | yes | on suspicion or holder change | [owner] |
+| Heartbeat URLs | `backup`, `synthetic` | yes | on suspicion | [owner] |
+| Sentry DSNs | `api`, `web` | public by design | on abuse | n/a |
+| `gh` and `railway` logins | the owner's machine | yes | on suspicion or a lost machine | [owner] |
+
+## Rotation log
+
+One row per rotation, and a line in `docs/operations-log.md`. Never the value, nor any part of it.
+
+| Date | Key | Why (schedule, holder left, suspicion) | By | Checked after (health, sign-in, heartbeat) |
+|---|---|---|---|---|

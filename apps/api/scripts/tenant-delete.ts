@@ -7,6 +7,7 @@ import { PlatformDirectoryService, type DirectoryCompany } from '../src/platform
 import { PrismaService } from '../src/prisma/prisma.service';
 import { withUtcSession } from '../src/prisma/utc-session';
 import { TENANT_MODELS } from '../src/tenancy/tenant-models';
+import { logToStderr, NOT_EXPORTED } from './privacy-user-export';
 
 /**
  * M16 Task 3 (audit-15 L23, L55; owner ruling O1; rulings M16-c/d/e/f): deleting a tenant at the end of its retention
@@ -53,10 +54,17 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  * file: `billing-export` streams the company's invoices, payments and refunds as JSON to stdout for the operator to keep, and
  * `--execute` requires `--billing-saved`. NO PRODUCTION --execute until counsel answers whether Raseed must keep its
  * own billing records. M16-d: no tombstone of the signup email is kept.
+ *
+ * M19 (T5, audit-24 row 30, ruling M19-f, D-181): `billing-export` is recorded in the platform trail as
+ * BILLING_EXPORT_SERVED (null admin id, the company id, `details: { via: 'cli', invoices, payments, refunds }`, counts
+ * only), through `recordPlatformAuditStrict` on the platform role, BEFORE the JSON reaches stdout (`writeBillingExport`).
+ * A failed write means nothing on stdout and exit 1. Nest's boot line goes to stderr (`logToStderr`), so stdout stays
+ * the JSON alone. An unknown company is refused before any row is written.
  */
 
 /** The platform audit code this script writes. A constant, so the web's tenant audit-label scanner does not read it. */
 const COMPANY_DELETED: PlatformAuditAction = 'COMPANY_DELETED';
+const BILLING_EXPORTED: PlatformAuditAction = 'BILLING_EXPORT_SERVED';
 
 const COUNSEL =
   'NO PRODUCTION --execute until counsel answers whether Raseed must keep its own billing records (M16-c; docs/runbooks/tenant-deletion.md).';
@@ -426,7 +434,16 @@ export function reapplyCommand(companyId: string, deletedAt: Date): string {
  * The company's invoices, payments and the refunds recorded against them (M17c, C8), every column, for the operator to
  * keep (M16-c). Throws for an unknown company.
  */
-export async function billingExport(owner: PrismaClient, companyId: string, now: Date): Promise<object> {
+export interface BillingExport {
+  format: 'raseed-billing-export/1';
+  exportedAt: string;
+  company: object;
+  invoices: unknown[];
+  payments: unknown[];
+  refunds: unknown[];
+}
+
+export async function billingExport(owner: PrismaClient, companyId: string, now: Date): Promise<BillingExport> {
   return inCompany(owner, companyId, true, async (tx) => {
     const company = await tx.company.findFirst({ where: { id: companyId }, select: { id: true, name: true, country: true, currency: true, createdAt: true } });
     if (!company) throw new Error(`refusing: no company ${companyId}`);
@@ -435,6 +452,29 @@ export async function billingExport(owner: PrismaClient, companyId: string, now:
     const refunds = await tx.paymentRefund.findMany({ where: { companyId }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
     return { format: 'raseed-billing-export/1', exportedAt: now.toISOString(), company, invoices, payments, refunds };
   });
+}
+
+/**
+ * M19-f: the BILLING_EXPORT_SERVED row first (strict: a failure rejects), then the JSON to `out`, once. Nothing reaches
+ * `out` unless the row was written.
+ */
+export async function writeBillingExport(
+  data: BillingExport,
+  companyId: string,
+  deps: { directory: Pick<PlatformDirectoryService, 'recordPlatformAuditStrict'>; out: (s: string) => void },
+): Promise<void> {
+  try {
+    await deps.directory.recordPlatformAuditStrict({
+      platformAdminId: null,
+      action: BILLING_EXPORTED,
+      companyId,
+      details: { via: 'cli', invoices: data.invoices.length, payments: data.payments.length, refunds: data.refunds.length },
+    });
+  } catch (error) {
+    // A plain Error, so `main` prints this line for the operator (with the trace below it); stdout stays empty.
+    throw new Error(`${NOT_EXPORTED}\n${safeTrace(error)}`);
+  }
+  deps.out(`${JSON.stringify(data, null, 2)}\n`);
 }
 
 // ---------------------------------------------------------------------------------------------------- the command
@@ -514,11 +554,24 @@ async function main(): Promise<void> {
     }
     return;
   }
+  if (command.kind === 'billing-export') {
+    // stdout is the export: Nest's boot line (PrismaService) goes to stderr.
+    logToStderr();
+    const prisma = new PrismaService();
+    const owner = ownerClient(env.MIGRATION_DATABASE_URL);
+    try {
+      await prisma.onModuleInit(); // connects and runs the boot guard: the platform role writes the audit row
+      const data = await billingExport(owner, command.companyId, now);
+      await writeBillingExport(data, command.companyId, { directory: new PlatformDirectoryService(prisma), out: (s) => process.stdout.write(s) });
+    } finally {
+      await owner.$disconnect();
+      await prisma.close();
+    }
+    return;
+  }
   const owner = ownerClient(env.MIGRATION_DATABASE_URL);
   try {
-    if (command.kind === 'billing-export') {
-      process.stdout.write(`${JSON.stringify(await billingExport(owner, command.companyId, now), null, 2)}\n`);
-    } else if (command.kind === 'dry-run') {
+    if (command.kind === 'dry-run') {
       console.log(formatDryRun(await dryRun(owner, command.companyId, now, env.JOBS_SKIP_COMPANY_IDS)));
     } else if (command.kind === 'reapply') {
       const done = await reapplyDeletion(owner, command.companyId, command.originalDeletedAt, now, env.JOBS_SKIP_COMPANY_IDS);

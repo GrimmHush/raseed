@@ -195,12 +195,18 @@ jobs (the backup heartbeat's `/fail` is the alert).
 | `JOBS_HOUR_UTC` | leave unset | tests only: the hour the paystack gate reads |
 | `JOBS_DEADLINE_SECONDS` | leave unset | default 2700 (45 minutes): no job call starts after it, then `/fail` |
 
-The `reconcile` heartbeat gets a success ping only when every job call succeeded and both reconciliations found
-nothing; it gets `/fail` on any failed call (the API down, a 401 or 404 because `JOBS_TOKEN` is missing or differs,
+The `reconcile` heartbeat gets a success ping only when every job call succeeded and both reconciliations,
+`billing-sweep` and `terms-notice` found nothing; it gets `/fail` on any failed call (the API down, a 401 or 404 because `JOBS_TOKEN` is missing or differs,
 an answer that is not the job's JSON) or any finding, and also when `JOBS_URL` or `JOBS_TOKEN` is unset on the
 `backup` service, when a job's cursor does not advance, or when the step passes its 45-minute deadline. **Response to
-a `/fail`:** read the `backup` service's log for the `jobs:` lines (which job, which call), then the API's log and
-Sentry: a company's ledger findings are ONE `LedgerMismatchError` event (counts by field, the first 10 ledgers) and up
+a `/fail`:** read the `backup` service's log for the `jobs:` lines (which job, which call, `findings: N`), then the
+API's log and Sentry. **A company whose run threw, in any job but `metrics-rollup`, fails the heartbeat** (M19, D-181; live from
+the release that carries it): `JobsController` counts a company whose run threw as one finding and logs `job <name> failed company=…`
+with a Sentry event. `billing-sweep` and `terms-notice` report no findings of their own, so a finding there is always
+such a company: its run rolled back, so its reminders, price notices or Terms emails were not sent this run (the next
+run retries them); find the error by that log line. An email that fails to send after the commit (a provider outage)
+is caught and logged as `job <name> alerting failed company=…`, not counted: it does not fail the heartbeat. `metrics-rollup` findings are not counted (D-170): a company that fails there shows only as
+that log line and Sentry event, and the next 00 UTC run recomputes the week. A company's ledger findings are ONE `LedgerMismatchError` event (counts by field, the first 10 ledgers) and up
 to 200 log lines `reconcile mismatch company=… project=… item=… field=…`. A `reconcile unconfirmed` line is not a
 finding: either a ledger lock was busy (the next run checks it again), or the company had more suspect items than the
 50 the run re-checks under lock (`items=N` counts the rest; FR-M4, M16). The first 50 are still checked, so a real

@@ -6,7 +6,32 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released)
+## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released; M19 built, PR #40 approved for merge)
+
+> **Update 2026-12-18 (M19 built; supersedes everything below where they differ):**
+> - **M19 (checklists 23 and 24, the M18 carry list, the open `[v1]` sweep) is built; PR #40 is approved for merge by
+>   the owner (2026-12-18); not released.** Branch `m19-checklists-23-24`, cut from master `9806aaeb`. Plan:
+>   `docs/superpowers/plans/2026-12-18-m19-checklists-23-24.md`. Record: `docs/M19-CLOSEOUT.md`, decisions D-177 to
+>   D-187. The owner answered every pending question on 2026-12-18 (close-out "Owed to you" §1, "Answered by the
+>   owner"), the two `CLAUDE.md` lines included. Still the owner's: check the installed app's address (reinstall from
+>   the apex if it shows `www`), and set up the Better Stack Logs drain after the release.
+> - **What changed for agents:**
+>   - One origin for search (D-177): Caddy sends `X-Robots-Tag: noindex` on every non-landing path and every non-apex
+>     host. The indexable list lives in `apps/web/src/seo/site.ts` and is mirrored in the Caddyfile, `sitemap.xml` and
+>     `scripts/ci/web-image-smoke.sh`; change all four together. The owner confirmed it (Q-origin: yes, 2026-12-18);
+>     the `www` 301 to the apex stays.
+>   - `/ar` is the Arabic landing (D-178); `billing:override` is the operator's trial, plan and period tool (D-180,
+>     `docs/runbooks/subscription-override.md`).
+>   - New platform audit actions go through `recordPlatformAuditStrict` when an operator CLI must not succeed silently
+>     (D-181); the exports write the row before stdout.
+>   - The offline store is reached only through `src/offline` (lint guard, D-182).
+>   - `db:migrate` is gone; `db:reset` runs `migrate deploy` behind a local-only guard (D-183). A new env key needs a
+>     row in `docs/INFRASTRUCTURE.md` (pinned by `env-doc.test.ts`).
+>   - Recurring operations: `docs/operations-calendar.md` (D-185). Editing it, or `docs/INFRASTRUCTURE.md`, is a code
+>     change for CI (`TEST_READ_DOCS`).
+> - **Release gates M19 adds:** `bash scripts/ops-job-test.sh` and `bash scripts/staging-smoke.sh` with Docker up (never
+>   run in M19); see release-qa "M19 checks". M19 adds no migration.
+> - **CI:** 4 of the 8-run budget used with CP5; CP1 red (the `check-sw` denylist), CP2+3 and CP4 green.
 
 > **Update 2026-12-18 (M18 merged; supersedes everything below where they differ):**
 > - **M18 (checklists 19–22 and the M17 carry list) is merged** (PR #38, merge commit `ed38db27` on master, CI run
@@ -256,7 +281,9 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
   `railway cron list --service backup` shows scheduled runs.
 - **Synthetic tenant trial:** it lapses about **2026-12-18 06:50 UTC** and the company then turns read-only. Confirm the
   `synthetic` heartbeat stays up after that date.
-- **Recurring chores:**
+- **Recurring chores:** every cadence (daily to yearly), its runbook and its log are in `docs/operations-calendar.md`
+  (M19, D-185; the owner imports its `.ics`, `pnpm ops:calendar`); what to do at each review is
+  `docs/runbooks/ops-review.md`, and each review gets a line in `docs/operations-log.md`. Among them:
   - Quarterly: `pnpm --filter @raseed/api disposable:update` refreshes the throwaway-domain list (checklist 24).
   - Yearly: renew `security.txt` before 2027-12-11 (CI goes red from about 2027-11-11).
   - Monthly: one grouped Dependabot PR, minor and patch updates only.

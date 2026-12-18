@@ -1,8 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { liveQuery } from 'dexie';
 import { COMPANY_WIDE_ROLES } from '@raseed/shared';
 import { useAuth } from '../../auth/AuthProvider';
-import { readReference } from '../../offline/reference';
+import { watchReference } from '../../offline/reference';
 
 const HomeProjectContext = createContext<string | null>(null);
 
@@ -26,11 +25,11 @@ export function HomeProjectProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!key || !userId || !homeProjectId) return undefined;
-    const subscription = liveQuery(() => readReference(userId)).subscribe({
-      next: (reference) => setRead({ key, name: reference?.data.projects.find((p) => p.id === homeProjectId)?.name ?? null }),
-      error: () => setRead({ key, name: null }),
-    });
-    return () => subscription.unsubscribe();
+    return watchReference(
+      userId,
+      (reference) => setRead({ key, name: reference?.data.projects.find((p) => p.id === homeProjectId)?.name ?? null }),
+      () => setRead({ key, name: null }),
+    );
   }, [key, userId, homeProjectId]);
 
   const name = key !== null && read?.key === key ? read.name : null;

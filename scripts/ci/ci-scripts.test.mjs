@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkDrift, parseAllow, statements } from './check-drift.mjs';
@@ -217,6 +217,17 @@ function sourceFiles(dir, out = []) {
 }
 const toRepo = (abs) => relative(root, abs).split(sep).join('/');
 
+// A doc read through path.join / resolve: join(root, 'docs', 'runbooks', 'x.md') is reported as docs/runbooks/x.md.
+// Only a call whose last segment is a *.md counts; the "docs" segment must be a whole quoted string.
+export function docsBySegments(text) {
+  const out = [];
+  for (const m of text.matchAll(/['"`]docs['"`]((?:\s*,\s*['"`][A-Za-z0-9_.-]+['"`])+)/g)) {
+    const segs = [...m[1].matchAll(/['"`]([^'"`]+)['"`]/g)].map((x) => x[1]);
+    if (segs.at(-1).endsWith('.md')) out.push(['docs', ...segs].join('/'));
+  }
+  return out;
+}
+
 function testReadDocs() {
   const found = new Map();
   const files = ['apps', 'packages', 'e2e', 'scripts'].flatMap((d) => sourceFiles(join(root, d)));
@@ -229,6 +240,7 @@ function testReadDocs() {
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
       .join('\n');
     for (const m of text.matchAll(/['"`](?:\.\.\/)*(docs\/[A-Za-z0-9_./-]+\.md)['"`]/g)) found.set(m[1], rel);
+    for (const d of docsBySegments(text)) found.set(d, rel);
     for (const m of text.matchAll(/toMatchFileSnapshot\(\s*['"`]([^'"`]+)['"`]/g)) {
       found.set(posix.normalize(posix.join(posix.dirname(rel), m[1])), rel);
     }
@@ -244,4 +256,30 @@ test('changes: guard: every docs file a test reads, and every file snapshot, cla
   }
   const docsOnly = [...found].filter(([p]) => isDocsOnly(p)).map(([p, by]) => `${p} (read by ${by})`);
   assert.deepEqual(docsOnly, [], 'add these to TEST_READ_DOCS in scripts/ci/changes.mjs');
+});
+
+test('changes: guard: the segment form (path.join) of a docs read is found', () => {
+  assert.deepEqual(docsBySegments("readFileSync(join(root, 'docs', 'runbooks', 'x.md'), 'utf8')"), ['docs/runbooks/x.md']);
+  assert.deepEqual(docsBySegments("join(__dirname, '..', 'docs', 'INFRASTRUCTURE.md')"), ['docs/INFRASTRUCTURE.md']);
+  // not a read of a doc: no .md at the end, or "docs" is only part of a string
+  assert.deepEqual(docsBySegments("join(root, 'docs', 'runbooks')"), []);
+  assert.deepEqual(docsBySegments("join(root, 'mydocs', 'x.md')"), []);
+  // RED note: without the pattern in testReadDocs, the "scan did not find docs/INFRASTRUCTURE.md" assertion above
+  // fails, because env-doc.test.ts reads that file only through join(__dirname, ..., 'docs', 'INFRASTRUCTURE.md').
+});
+
+test('no package.json script runs prisma migrate dev or migrate reset (D-183)', () => {
+  const dirs = [root, ...['apps', 'packages'].flatMap((d) => readdirSync(join(root, d)).map((n) => join(root, d, n)))];
+  const offenders = [];
+  let seen = 0;
+  for (const dir of dirs) {
+    const file = join(dir, 'package.json');
+    if (!existsSync(file)) continue;
+    seen += 1;
+    for (const [name, cmd] of Object.entries(JSON.parse(readFileSync(file, 'utf8')).scripts ?? {})) {
+      if (/migrate\s+(dev|reset)\b/.test(cmd)) offenders.push(`${toRepo(file)}: ${name}`);
+    }
+  }
+  assert.ok(seen >= 4, 'the scan sees the root and the workspace package.json files');
+  assert.deepEqual(offenders, []);
 });

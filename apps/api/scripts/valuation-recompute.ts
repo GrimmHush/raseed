@@ -1,5 +1,7 @@
+import type { PlatformAuditAction } from '@raseed/shared';
 import { z } from 'zod';
 import { safeTrace } from '../src/common/errors/safe-error';
+import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
 import { ValuationService } from '../src/valuation/valuation.service';
@@ -26,7 +28,19 @@ import { logToStderr } from './privacy-user-export';
  * every movement save takes, so the recompute cannot interleave with a live movement: a save in flight finishes first,
  * and a later save waits. A transfer's cost cascade stays inside the item, so the item lock covers it. The dry run
  * takes no lock: it is a read, and a figure that moves under it is simply the next run's figure.
+ *
+ * M19 (T5, audit-24 row 30, ruling M19-f, D-181): `--execute` is recorded in the platform trail as VALUATION_RECOMPUTED
+ * (null admin id, the company id, `details: { via: 'cli', companyId, itemId, ledgers, changedMovements, stopped }`),
+ * through `recordPlatformAuditStrict`, after the run (`recomputeAndRecord`). `ledgers` counts the drifted ledgers it
+ * rewrote; `changedMovements` the movements whose stored unit cost or value the run changed, read as a before/after of
+ * the item's movements inside each item's transaction (every project of the item, so the transfer cascade, which never
+ * leaves the item, is counted). A run that stops part-way after an item committed writes the row for what committed
+ * (`stopped: true`) and still fails with the original error. A failed write exits 1 and says the recompute committed
+ * without it. The dry run writes no row.
  */
+
+/** The platform audit code this script writes. A constant, so the web's tenant audit-label scanner does not read it. */
+const RECOMPUTED: PlatformAuditAction = 'VALUATION_RECOMPUTED';
 
 export const USAGE = [
   'usage: valuation:recompute --company <companyId> [--item <itemId>] [--execute]',
@@ -87,14 +101,20 @@ export interface RecomputeReport {
   drifted: Drift[];
   /** Ledgers written; 0 on a dry run. */
   written: number;
+  /** M19 (D-181): movements whose stored unit cost or value the run changed (every ledger of the item); 0 on a dry run. */
+  changedMovements: number;
 }
+
+/** A movement's stored cost pair, as text, for the before/after count. */
+type CostPairs = Map<string, string>;
+const costPair = (m: { unitCost: unknown; totalValue: unknown }) => `${String(m.unitCost ?? 'null')}|${String(m.totalValue ?? 'null')}`;
 
 /** Recomputes (or, when not `execute`, only measures) one company's ledgers, one item per transaction. */
 export async function recomputeCompany(
   prisma: PrismaService,
   valuation: ValuationService,
   args: RecomputeArgs,
-  onFailure?: (line: string) => void,
+  onFailure?: (line: string, partial: RecomputeReport) => void,
 ): Promise<RecomputeReport> {
   const context = systemTenantContext(args.companyId);
   const keys = await prisma.runInTenant(context, async (db) => {
@@ -117,15 +137,20 @@ export async function recomputeCompany(
   const byItem = new Map<string, { projectId: string; itemId: string }[]>();
   for (const key of keys) byItem.set(key.itemId, [...(byItem.get(key.itemId) ?? []), key]);
 
-  const report: RecomputeReport = { ledgers: keys.length, checked: 0, drifted: [], written: 0 };
+  const report: RecomputeReport = { ledgers: keys.length, checked: 0, drifted: [], written: 0, changedMovements: 0 };
   for (const [itemId, ledgers] of byItem) {
     const itemDrift: Drift[] = [];
     let itemWritten = 0;
+    let itemChanged = 0;
     try {
       await prisma.runInTenant(
         context,
         async (db) => {
           if (args.execute) await valuation.lockLedgers(ledgers);
+          // The item's stored cost pairs before its first write (under the item lock), to count what the run changed.
+          let before: CostPairs | null = null;
+          const pairs = async (): Promise<CostPairs> =>
+            new Map((await db.movement.findMany({ where: { itemId }, select: { id: true, unitCost: true, totalValue: true } })).map((m) => [m.id, costPair(m)]));
           for (const { projectId } of ledgers) {
             const stored = await db.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId } } });
             const replayed = await valuation.project(projectId, itemId);
@@ -144,21 +169,83 @@ export async function recomputeCompany(
               replayed: { qty: replayed.qty.toString(), value: replayed.value.toString(), avgCost: replayed.avgCost.toString() },
             });
             if (args.execute) {
+              before ??= await pairs();
               await valuation.recompute(projectId, itemId);
               itemWritten += 1;
             }
+          }
+          if (before !== null) {
+            const was = before;
+            for (const [id, pair] of await pairs()) if (was.get(id) !== pair) itemChanged += 1;
           }
         },
         { timeoutMs: ITEM_TX_TIMEOUT_MS },
       );
       report.drifted.push(...itemDrift);
       report.written += itemWritten;
+      report.changedMovements += itemChanged;
       report.checked += ledgers.length;
     } catch (error) {
       // A mid-run failure still tells the operator what was done: items before this one committed (one transaction per
       // item); this item's own transaction rolled back, so its ledgers are not counted.
-      onFailure?.(formatPartial(args, report, itemId));
+      onFailure?.(formatPartial(args, report, itemId), report);
       throw error;
+    }
+  }
+  return report;
+}
+
+/** The VALUATION_RECOMPUTED row (M19-f, D-181): strict, so a failed write rejects. */
+export async function recordRecompute(
+  directory: Pick<PlatformDirectoryService, 'recordPlatformAuditStrict'>,
+  args: RecomputeArgs,
+  report: RecomputeReport,
+  stopped: boolean,
+): Promise<void> {
+  await directory.recordPlatformAuditStrict({
+    platformAdminId: null,
+    action: RECOMPUTED,
+    companyId: args.companyId,
+    details: { via: 'cli', companyId: args.companyId, itemId: args.itemId, ledgers: report.written, changedMovements: report.changedMovements, stopped },
+  });
+}
+
+/**
+ * `recomputeCompany`, then, on `--execute` only, the platform row. A run that stops after an item committed records what
+ * committed (`stopped: true`) and rethrows the original error (a failed write is reported on `onFailure`, never in its
+ * place); a refusal before any item (an unknown company or item) and a stop before any write record nothing. After a
+ * completed run a failed write rejects with a plain Error that says the recompute committed.
+ */
+export async function recomputeAndRecord(
+  prisma: PrismaService,
+  valuation: ValuationService,
+  directory: Pick<PlatformDirectoryService, 'recordPlatformAuditStrict'>,
+  args: RecomputeArgs,
+  onFailure: (line: string) => void,
+): Promise<RecomputeReport> {
+  let partial: RecomputeReport | null = null;
+  let report: RecomputeReport;
+  try {
+    report = await recomputeCompany(prisma, valuation, args, (line, r) => {
+      partial = r;
+      onFailure(line);
+    });
+  } catch (error) {
+    const done = partial as RecomputeReport | null;
+    if (args.execute && done !== null && done.written > 0) {
+      try {
+        await recordRecompute(directory, args, done, true);
+      } catch (auditError) {
+        onFailure(`the ledgers above were recomputed, but the platform audit row was not written: ${safeTrace(auditError)}`);
+      }
+    }
+    throw error;
+  }
+  if (args.execute) {
+    try {
+      await recordRecompute(directory, args, report, false);
+    } catch (auditError) {
+      throw new Error(`${formatReport(args, report)}\nthe recompute committed, but the platform audit row was not written: ${safeTrace(auditError)}`);
     }
   }
   return report;
@@ -210,7 +297,7 @@ async function main(): Promise<void> {
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard
-    const report = await recomputeCompany(prisma, new ValuationService(prisma), command.args, (line) => console.error(line));
+    const report = await recomputeAndRecord(prisma, new ValuationService(prisma), new PlatformDirectoryService(prisma), command.args, (line) => console.error(line));
     console.log(formatReport(command.args, report));
   } finally {
     await prisma.close();

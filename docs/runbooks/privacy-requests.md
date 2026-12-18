@@ -67,6 +67,10 @@ Locally or on staging: `pnpm --filter @raseed/api privacy:user-export <email|use
 
 - The JSON goes to stdout and everything else to stderr: nothing is written in the container (M16-c), so redirect it to
   a file **on your machine**. Check it parses before sending: `jq . export-<date>.json > /dev/null`.
+- Each export is recorded in the platform trail (`/platform/audit`) as `PERSONAL_DATA_EXPORTED`, with the company and
+  user ids (or the platform admin's id) and never the email or name, before any JSON is printed (M19, D-181). If that
+  write fails, nothing is printed: the file is left empty, stderr says `nothing was exported: the audit row could not
+  be written`, and the command exits 1. Rerun it once the platform database is reachable; an unknown person writes no row.
 - It finds the user in whichever company holds the address or id, and, if the same address is a platform admin, that
   admin too. What it holds (an allowlist, `scripts/privacy-user-export.ts`): the user's account fields (no password
   hash, session version or device token; with the Terms and Privacy versions accepted and when, `termsVersion`,

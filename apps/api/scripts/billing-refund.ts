@@ -314,7 +314,11 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
     const paid = invoice.kind === 'SUBSCRIPTION' && unappliedReason === null ? byInvoice.get(payment.invoiceId) : undefined;
     if (paid) {
       const current = timeline.find((p) => p.start.getTime() === paid.start.getTime());
-      const end = current && current.end.getTime() > now.getTime() ? current.end : null;
+      // M19 (T4, M19-e, D-180): only paid time is refunded. `billing:override --period-ends` can move the last period's
+      // end on record past what was paid; the months are counted to the earlier of the two, and a period whose paid end
+      // has passed has ENDED (no default) even when an override keeps the company ACTIVE.
+      const paidUntil = current && current.end.getTime() < paid.paidEnd.getTime() ? current.end : paid.paidEnd;
+      const end = current && paidUntil.getTime() > now.getTime() ? paidUntil : null;
       const months = end ? unusedWholeMonths(paid.start, end, now) : { unused: 0 };
       period = {
         start: paid.start,

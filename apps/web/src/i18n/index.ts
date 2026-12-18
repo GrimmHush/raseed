@@ -41,8 +41,12 @@ function isLocale(value: unknown): value is LocaleValue {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);
 }
 
-/** Stored choice wins; otherwise English (spec 2026-12-04). */
-export function detectLocale(): LocaleValue {
+/**
+ * `/ar` is Arabic whatever is stored, so its first paint is RTL (M19-c); also read by public/locale-boot.js. Elsewhere
+ * the stored choice wins; otherwise English (spec 2026-12-04).
+ */
+export function detectLocale(pathname: string = window.location.pathname): LocaleValue {
+  if (pathname === '/ar') return Locale.AR;
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (isLocale(stored)) return stored;

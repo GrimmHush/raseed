@@ -175,7 +175,7 @@ export interface DirectoryAuditRow {
  * prisma.unsafeCrossTenantPlatform has THIRTY-FOUR call sites in this file, each marked
  * "cross-tenant call N of 34": findAttemptByRef (1), recordEvent (2), updateEventOutcome (3),
  * listCompanies (4), openInvoiceTotals (5), listEvents (6), findAdmin (7), createAdmin (8), findAdminSession (9),
- * recordPlatformAudit (10), listPlatformAudit (11), and the MFA state of M10 Task 7: findAdminMfa (12),
+ * insertPlatformAudit (10; behind recordPlatformAudit and recordPlatformAuditStrict), listPlatformAudit (11), and the MFA state of M10 Task 7: findAdminMfa (12),
  * setPendingTotp (13), confirmTotp (14), claimTotpStep (15), spendRecoveryCode (16), resetMfa (17), and the CLI's admin maintenance of M11 Task 7: listAdmins (18),
  * deactivateAdmin (19), reactivateAdmin (20), and the price CLI of M15 Task 2: listPlanPrices (21), insertPlanPrice (22),
  * and the job route of M15 Task 6: listCompanyIdsAfter (23), and the Paystack reconciliation of M15 Task 8:
@@ -366,18 +366,7 @@ export class PlatformDirectoryService {
    */
   async recordPlatformAudit(entry: PlatformAuditInput): Promise<void> {
     try {
-      // cross-tenant call 10 of 34 (platform_audit_logs, platform-global; INSERT only, append-only by grant and trigger).
-      await this.prisma.unsafeCrossTenantPlatform.platformAuditLog.create({
-        data: {
-          platformAdminId: entry.platformAdminId,
-          action: entry.action,
-          companyId: entry.companyId ?? null,
-          details: entry.details,
-          ip: entry.ip ?? null,
-          requestId: entry.requestId ?? null,
-        },
-        select: { id: true },
-      });
+      await this.recordPlatformAuditStrict(entry);
     } catch (error) {
       this.logger.error({
         msg: 'platform audit write failed',
@@ -389,6 +378,30 @@ export class PlatformDirectoryService {
         err: safeTrace(error),
       });
     }
+  }
+
+  /**
+   * M19 (T4, ruling M19-f, D-180): the same row, but a failed write THROWS. For the operator CLIs, which must tell the
+   * operator when a change committed without its platform row (`billing:override` exits 1 and says so) rather than
+   * log it to a console nobody reads. Its own statement on the platform connection, after the tenant commit.
+   */
+  async recordPlatformAuditStrict(entry: PlatformAuditInput): Promise<void> {
+    await this.insertPlatformAudit(entry);
+  }
+
+  private async insertPlatformAudit(entry: PlatformAuditInput): Promise<void> {
+    // cross-tenant call 10 of 34 (platform_audit_logs, platform-global; INSERT only, append-only by grant and trigger).
+    await this.prisma.unsafeCrossTenantPlatform.platformAuditLog.create({
+      data: {
+        platformAdminId: entry.platformAdminId,
+        action: entry.action,
+        companyId: entry.companyId ?? null,
+        details: entry.details,
+        ip: entry.ip ?? null,
+        requestId: entry.requestId ?? null,
+      },
+      select: { id: true },
+    });
   }
 
   /** platform_audit_logs newest first, keyset-paged by an opaque `(at, id)` cursor (AuditService.list's style). */

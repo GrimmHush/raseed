@@ -87,6 +87,21 @@ const jsxPunctuation = lints.add(WEB, 'src/App.tsx', 'export const A = () => <p>
 const jsxProp = lints.add(WEB, 'src/App.tsx', 'export const A = () => <p aria-label="Hello" />;\n');
 const jsxWordInTest = lints.add(WEB, 'src/App.test.tsx', 'export const A = () => <p>Hello</p>;\n');
 
+// The offline store (Dexie) is reached only through src/offline (M19 T7).
+const OFFLINE_BAN = /The offline store is reached only through src\/offline/;
+const OFFLINE_RULE = '@typescript-eslint/no-restricted-imports';
+const IMPORT_DEXIE = "import { liveQuery } from 'dexie';\nexport const f = liveQuery;\n";
+const IMPORT_DB = "import { db } from '../offline/db';\nexport const f = db;\n";
+const IMPORT_DB_TYPE = "import type { SyncIssue } from '../offline/db';\nexport const f = (i: SyncIssue): SyncIssue => i;\n";
+const dexieInComponent = lints.add(WEB, 'src/components/AppNav.tsx', IMPORT_DEXIE);
+const dbInAuth = lints.add(WEB, 'src/auth/deviceId.ts', IMPORT_DB);
+const dbTypeInRoute = lints.add(WEB, 'src/routes/SyncIssues.tsx', IMPORT_DB_TYPE);
+const dexieInOffline = lints.add(WEB, 'src/offline/cache.ts', IMPORT_DEXIE);
+const dbInOffline = lints.add(WEB, 'src/offline/cache.ts', IMPORT_DB.replace('../offline/db', './db'));
+const dexieInTest = lints.add(WEB, 'src/offline/session.test.ts', IMPORT_DEXIE);
+const dbInAuthTest = lints.add(WEB, 'src/auth/AuthProvider.test.tsx', IMPORT_DB);
+const dbInTestHelper = lints.add(WEB, 'src/test/offlineFixtures.tsx', IMPORT_DB);
+
 // The root config lints e2e/ and the Playwright configs: a fixture importing PrismaService is a realistic thing to write.
 const e2eFixture = crossTenant(REPO, 'e2e/fixtures.ts');
 const playwrightConfig = crossTenant(REPO, 'playwright.config.ts');
@@ -161,6 +176,25 @@ describe('the browser floor (D-102)', () => {
   it('allows it in their *.test.ts files, which run in Node', () => {
     expect(hasOwnWebTest.messages(PROPERTIES)).toEqual([]);
     expect(hasOwnSharedTest.messages(PROPERTIES)).toEqual([]);
+  });
+});
+
+describe('the offline store is reached only through src/offline (M19)', () => {
+  it('refuses dexie, and a value import of offline/db, outside src/offline', () => {
+    expect(hits(dexieInComponent, OFFLINE_RULE, OFFLINE_BAN)).toBe(true);
+    expect(hits(dbInAuth, OFFLINE_RULE, OFFLINE_BAN)).toBe(true);
+  });
+
+  it('allows a type import of offline/db', () => {
+    expect(dbTypeInRoute.messages(OFFLINE_RULE)).toEqual([]);
+  });
+
+  it('allows both inside src/offline, in test files and in src/test helpers', () => {
+    expect(dexieInOffline.messages(OFFLINE_RULE)).toEqual([]);
+    expect(dbInOffline.messages(OFFLINE_RULE)).toEqual([]);
+    expect(dexieInTest.messages(OFFLINE_RULE)).toEqual([]);
+    expect(dbInAuthTest.messages(OFFLINE_RULE)).toEqual([]);
+    expect(dbInTestHelper.messages(OFFLINE_RULE)).toEqual([]);
   });
 });
 

@@ -52,6 +52,17 @@ each quarter. Where the local copies of secrets are kept: `docs/AGENT-HANDOVER.m
 
 The subprocessors as a privacy matter (what personal data each receives) are listed in `docs/privacy/subprocessors.md`.
 
+**The domain `raseedstock.com`** (M19, checklist 24 "Domain and TLS renewals confirmed"; read at the yearly `domain-tls`
+review, `docs/operations-calendar.md`). A lapsed domain takes the site, the API and the mail down at once, and the
+monitors only notice afterwards. TLS certificates are Railway's: it issues and renews them itself
+(`docs/DEPLOY-RAILWAY.md`).
+
+| Registrar | Expiry date | Auto-renew | Renewal payment method | Last checked |
+|---|---|---|---|---|
+| **[owner]** (DNS is at Hostinger; the registrar may be Hostinger too) | **[owner]** | **[owner]** | **[owner]** | **[owner]** |
+
+Once the expiry date is known, add a `once` row 60 days before it to `docs/operations-calendar.md`.
+
 ## 3. Variables per service
 
 R = required in production (the API refuses to boot without it, or the feature does nothing), O = optional, T = tests
@@ -102,9 +113,11 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 | `PORT` | R | `8080` |
 | `API_UPSTREAM` | R | `api.railway.internal:3000` |
 | `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT` | O | Browser error tracking (D-079); a non-EU host fails the build |
+| `VITE_RELEASE` | set by the Dockerfile | The build's release, copied from `RAILWAY_GIT_COMMIT_SHA`; never set it by hand |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | O, as a set | Source-map upload at build time; needs `RAILWAY_GIT_COMMIT_SHA` |
 | `VITE_SUPPORT_EMAIL` | O | The Help & support dialog's address; unset or malformed means `info@raseedstock.com` (D-167) |
 | `VITE_SUPPORT_WHATSAPP` | O | The support WhatsApp number as E.164 digits; unset means no WhatsApp entry (D-167) |
+| `VITE_STATUS_URL` | O | The status page the landing footer links to, an `https://` URL with no query (owner sets `https://raseed.betteruptime.com`); unset or malformed hides the link (D-179) |
 
 ### `backup` (`docs/runbooks/monitoring.md`, "Backup service" and "Scheduled jobs"; `docker/ops/backup.sh` header)
 

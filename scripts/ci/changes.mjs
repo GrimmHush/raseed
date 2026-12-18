@@ -21,6 +21,8 @@ import { pathToFileURL } from 'node:url';
 // docs/ files a test or a CI check reads. Keep in step: the guard test in ci-scripts.test.mjs fails otherwise.
 export const TEST_READ_DOCS = [
   'docs/ERROR-CODES.md', // pnpm docs:errors:test (scripts/error-code-table.mjs)
+  'docs/INFRASTRUCTURE.md', // apps/api/src/config/env-doc.test.ts
+  'docs/operations-calendar.md', // scripts/ops/ops-calendar.test.mjs
   'docs/reports.md', // apps/api/src/reports/reports-doc.test.ts
   'docs/runbooks/legal-publish.md', // apps/api/test/terms-notice.e2e-spec.ts
   'docs/runbooks/platform-mfa.md', // apps/api/test/platform-admin-cli.e2e-spec.ts

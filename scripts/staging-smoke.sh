@@ -151,6 +151,16 @@ code=$(curl -sS -o /dev/null -D "$WORK/h" -w '%{http_code}' "$WEB$asset")
 header "$WORK/h" cache-control | grep -q 'immutable' || fail "GET $asset cache-control '$(header "$WORK/h" cache-control)'"
 pass "GET $asset 200, cache-control immutable"
 
+# ---- 4b. indexing on one origin (M19-a, D-177) ----
+# Caddy's real behaviour for the rule apps/web/src/seo/site.ts models: every response is noindex except the
+# indexable pages, and every host but raseedstock.com is noindex whole. The checks live in one script that CI's
+# `images` job also runs against the bare web image (amendment A2, D-185); /api/* needs the API, so it is checked here.
+step "indexing: X-Robots-Tag, robots.txt, sitemap.xml, favicon, www redirect"
+bash scripts/ci/web-image-smoke.sh --url "$WEB"
+curl -sS -o /dev/null -D "$WORK/h" -H 'Host: raseedstock.com' "$WEB/api/health"
+[ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET /api/health on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
+pass "noindex on /api/health (raseedstock.com)"
+
 # ---- 5. tools in the image, then the pilot ----
 step "compiled scripts in the API image"
 "${COMPOSE[@]}" run --rm --no-deps -T api node dist/scripts/load-pilot.js --help >"$WORK/help.txt"

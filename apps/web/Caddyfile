@@ -19,6 +19,19 @@
 :{$PORT:8080} {
 	encode zstd gzip
 
+	# Indexing on one origin (M19-a, D-177). The landing is indexable and the signed-in app is not, so every response
+	# carries `X-Robots-Tag: noindex` except the pages in INDEXABLE_PATHS (apps/web/src/seo/site.ts; the robots.txt and
+	# sitemap.xml files are exempt too, so a crawler reads them plainly). These sit at the SITE level, one directive per
+	# line and never in a braced block, because Caddy runs redir and header before try_files: the matchers see the
+	# ORIGINAL path, not /index.html. www.raseedstock.com redirects to the apex with its path and query. Every host
+	# but the apex (the Railway domain, localhost) is noindex whole. security-headers.test.ts pins these lines.
+	@wwwHost host www.raseedstock.com
+	redir @wwwHost https://raseedstock.com{uri} 301
+	@notApex not host raseedstock.com
+	header @notApex X-Robots-Tag "noindex"
+	@noindexPath not path / /ar /terms /terms/* /login /signup /robots.txt /sitemap.xml
+	header @noindexPath X-Robots-Tag "noindex"
+
 	# The scheduled-job route (M15, D-122) is for the backup cron over Railway's private network only: it is never
 	# served through this public service. A plain 404, matched before /api/* is proxied (Caddy path matching is
 	# case-insensitive, as Express's routing is). Defence in depth: the route also needs the bearer JOBS_TOKEN.
@@ -36,6 +49,16 @@
 	# 404, never index.html (a researcher's scanner must not read the app shell as a policy). file_server
 	# types .txt as text/plain; charset=utf-8 (checked against a real Caddy in M11 Task 3).
 	handle /.well-known/* {
+		root * /srv
+		header X-Content-Type-Options "nosniff"
+		header Cache-Control "no-cache"
+		file_server
+	}
+
+	# robots.txt, sitemap.xml and favicon.ico are files, not routes: a missing one (there is no favicon.ico; the
+	# <link rel="icon"> names a PNG) is a plain 404, never the app shell (M19-d).
+	@seoFiles path /robots.txt /sitemap.xml /favicon.ico
+	handle @seoFiles {
 		root * /srv
 		header X-Content-Type-Options "nosniff"
 		header Cache-Control "no-cache"

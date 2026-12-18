@@ -31,8 +31,9 @@ An API outage still counts, even when the phones queue through it.
 
 ## The monthly review
 
-Who: the owner (or whoever they name). When: the first working day of each month, for the month before. Record the
-outcome in the table at the end of this file.
+Who: the owner (or whoever they name). When: the first working day of each month, for the month before (the
+`monthly-review` row of `docs/operations-calendar.md`). Record the outcome in the table at the end of this file, and a
+line in `docs/operations-log.md`.
 
 1. **Availability.** In Better Stack, open the "API ready" monitor and read the availability % for last month. Note
    the incidents it lists.
@@ -61,7 +62,14 @@ outcome in the table at the end of this file.
    paid, active companies and storekeepers, MRR and its movement, and the cancel reasons (definitions in
    `docs/analytics-events.md`). Write the month's totals in the Action column: a deleted company's rows go with it, so
    the log keeps the platform totals. Who the partner is and the day are the owner's to name.
-6. **Decide.**
+6. **Cost per active company** (M19, ruling R9; checklist 24 "Infrastructure cost vs tenants"). Add last month's
+   bills: the Railway usage total (Railway, the project's Usage page), plus Cloudflare R2, Sentry, Better Stack and
+   Resend where any is on a paid plan. Divide by last month's **active companies** from the console's Metrics page
+   (`docs/analytics-events.md`). Write the total and the result in the log's "Cost per active company" column, e.g.
+   `$12.40 / 4 = $3.10`, and note the headroom to Railway's hard stop (`docs/DEPLOY-RAILWAY.md` section 11: an alert
+   at $15, a hard stop at $30). A month that ends within $5 of the hard stop needs a decision: raise the limit or cut
+   the spend.
+7. **Decide.**
    - **Budget spent** (availability under 99.5%, or a p95 over target): the next month's work starts with
      reliability. Fix what spent it, from the incident notes and the report, before new features.
    - **Budget left:** no action.
@@ -69,8 +77,8 @@ outcome in the table at the end of this file.
 
 ## Review log
 
-| Month reviewed | Date | By | Availability | `POST /movements` p95 | Item card p95 | Log window covered | Budget spent? | Action |
-|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | |
+| Month reviewed | Date | By | Availability | `POST /movements` p95 | Item card p95 | Log window covered | Cost per active company | Budget spent? | Action |
+|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | |
 
 Checklist 16 "Error budget reviewed monthly" is ticked after the first row is filled in.

@@ -1,13 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { usePublicPlans } from '../../api/publicPlans';
 import { useAuth } from '../../auth/AuthProvider';
 import { useErrorText } from '../../auth/formErrors';
 import { Alert } from '../../components/ui/Alert';
+import { useHead } from '../../seo/head';
+import { softwareApplicationJsonLd } from '../../seo/jsonLd';
+import { LandingContact } from './LandingContact';
 import { LandingFeatures } from './LandingFeatures';
 import { LandingFooter } from './LandingFooter';
 import { LandingHero } from './LandingHero';
 import { LandingPricing } from './LandingPricing';
+import { LandingProblems } from './LandingProblems';
 import { LandingTopBar, TRIAL_LINK } from './LandingTopBar';
 
 /** The public page at `/` for everyone not logged in (D-065). */
@@ -17,15 +22,15 @@ export function Landing() {
   const { forCode } = useErrorText();
   const [dismissed, setDismissed] = useState(false);
 
-  const title = t('landing:meta.title');
-  // Restores the previous title on unmount so app screens do not inherit the marketing title.
-  useEffect(() => {
-    const previous = document.title;
-    document.title = title;
-    return () => {
-      document.title = previous;
-    };
-  }, [title]);
+  const { plans, failed } = usePublicPlans();
+  const { pathname } = useLocation();
+  // Canonical follows the path, not the language: a stored Arabic choice at / still canonicalises to / (M19-c).
+  useHead({
+    title: t('landing:meta.title'),
+    description: t('landing:meta.description'),
+    canonicalPath: pathname === '/ar' ? '/ar' : '/',
+    jsonLd: plans ? softwareApplicationJsonLd(plans, pathname === '/ar' ? 'ar' : 'en') : null,
+  });
 
   return (
     <div className="min-h-dvh bg-surface">
@@ -50,8 +55,10 @@ export function Landing() {
       )}
       <main>
         <LandingHero />
+        <LandingProblems />
         <LandingFeatures />
-        <LandingPricing />
+        <LandingPricing plans={plans} failed={failed} />
+        <LandingContact />
         <section className="bg-brand-gradient text-white">
           <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 py-12 text-center sm:px-6">
             <h2 className="text-2xl font-bold">{t('landing:final.title')}</h2>

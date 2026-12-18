@@ -24,7 +24,9 @@
 //                               ledger-reconcile's second page), down (500), notjson (200 with a text body),
 //                               stuck (ledger-reconcile answers nextCursor "page-2" forever), paystackdown (as ok,
 //                               but paystack-reconcile answers 503 PAYMENT_PROVIDER_UNAVAILABLE, as the API does when
-//                               Paystack cannot be read: M15 Task 8, D-124).
+//                               Paystack cannot be read: M15 Task 8, D-124), sweepfail / termsfail / metricsfail (as ok,
+//                               but billing-sweep / terms-notice / metrics-rollup answers findings 1: the count the API
+//                               gives a company that threw in JobsController; M19 T5, D-181).
 //                               Each job call also logs "JOB <mode> <job> <cursor or ->" (the cursor is no secret).
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -60,7 +62,8 @@ function job(res, mode, name, req, raw) {
   }
   const first = body.cursor === undefined;
   if (name === 'ledger-reconcile' && (first || mode === 'stuck')) return send(res, 200, { job: name, processed: 25, findings: 0, nextCursor: 'page-2' });
-  const findings = mode === 'findings' && name === 'ledger-reconcile' ? 2 : 0;
+  const failedCompany = { sweepfail: 'billing-sweep', termsfail: 'terms-notice', metricsfail: 'metrics-rollup' }[mode] === name;
+  const findings = mode === 'findings' && name === 'ledger-reconcile' ? 2 : failedCompany ? 1 : 0;
   return send(res, 200, { job: name, processed: first ? 4 : 3, findings, nextCursor: null });
 }
 
@@ -89,7 +92,7 @@ const server = createServer((req, res) => {
   req.on('data', (chunk) => (raw += chunk));
   req.on('end', () => {
     if (path.startsWith('/hb/')) return send(res, 200, { ok: true });
-    const j = /^\/jobs-(ok|findings|down|notjson|stuck|paystackdown)\/jobs\/([^/]+)$/.exec(path);
+    const j = /^\/jobs-(ok|findings|down|notjson|stuck|paystackdown|sweepfail|termsfail|metricsfail)\/jobs\/([^/]+)$/.exec(path);
     if (j && req.method === 'POST') return job(res, j[1], j[2], req, raw);
     const m = /^\/(ok|dashfail|down)(\/api\/.*)$/.exec(path);
     if (!m) return send(res, 404, { error: 'not found' });
