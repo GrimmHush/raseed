@@ -20,12 +20,14 @@ from it.
 > - **Easy to break:**
 >   - `usePersistedFilters` (`components/usePersistedFilters.ts`) takes module-constant keys. It never stores dates, a
 >     link always beats a stored filter, and offline it is off.
->   - A stacked table needs explicit ARIA roles and the `STACK_*` classes.
+>   - A stacked table needs explicit ARIA roles and the `STACK_*` classes. Its header row is not displayed below `sm`
+>     (`STACK_THEAD`), so every card cell must name itself, and e2e at phone widths cannot find its column headers or
+>     header row by role.
 >   - Below `lg`, anything fixed at the foot of the screen must clear `var(--bottom-nav)` (`index.css`), and nothing
 >     there may move with focus (D-192 ruling 2).
 >   - `e2e/a11y.spec.ts` `outOfView()` excuses text under `.bottom-nav` by its rectangle only.
-> - **Open for the owner:** the Safari post-submit blur shift, and checklist 02's card view and screen readers (D-192
->   item 14).
+> - **Open for the owner:** the Safari post-submit blur shift (D-192 item 14), and the screen-reader pass on the cards
+>   (checklist 02's card line is ticked on code since the final review's fix wave).
 
 > **Update 2026-12-19 (M22 merged):** M22 merged to `master` on 2026-12-19 (PR #49), not released. M23 (tables and
 > lists) is under way on branch `m23-tables-and-lists`; plan `docs/superpowers/plans/2026-12-19-m23-tables-and-lists.md`.

@@ -66,7 +66,7 @@ read and unique picker ids. Global search moves to **M23-b** (D-192 ruling 3).
 | 13 | Movement entry lists its problems in a summary that takes focus | `ErrorSummary` (`fieldId` optional), `MovementEntry.tsx` (`movement-form-errors`), `customFieldReasonText`; `MovementEntry.test.tsx`, `ErrorSummary.test.tsx` | `fbdbeee0`, `57594477` |
 | 14 | `TransferNew` reads destinations with the project list; one id per line's picker | `TransferNew.tsx` (`prefetched`), `ItemPicker` `inputId`; `TransferNew.test.tsx`, `ItemPicker.test.tsx` | `2c565a25` |
 | 15 | Checklist notes, D-192, this file, the handover and release-qa entries | docs only | `55e9dcee`, `0c71ce21` |
-| Final | The final review's fix wave: C1 m4a's strict-mode selector; I1 a stacked table's header row is not displayed below `sm`; I2 the audit log's entity box keeps a draft and commits after 300 ms or on blur; I3 the dashboard sends only a valid movers window, else the default and a status note; M-a and M-b the dashboard echo tests and optional type; m1 chip focus waits for the removal; m2 presets keep the mount day; m3 the hook's one-path JSDoc; the docs | `e2e/m4a-flow.spec.ts`, `table.ts` (`STACK_THEAD`), `AuditLog.tsx` (`useEntityDraft`), `Dashboard.tsx`, `common:dashboard.invalidRange`, `FilterChips.tsx`, `DateRangeFields.tsx` (`today`); `table.test.ts`, `AuditLog.test.tsx`, `Dashboard.test.tsx`, `FilterChips.test.tsx`, `DateRangeFields.test.tsx`, `e2e/m1-flow.spec.ts`, `e2e/a11y.spec.ts` | `2623e220`, `ea4ca704`, `d5182861`, `e7efb4d9`, `0156ec09`, `6efd2466`, this commit |
+| Final | The final review's fix wave: C1 m4a's strict-mode selector; I1 a stacked table's header row is not displayed below `sm`; I2 the audit log's entity box keeps a draft and commits after 300 ms or on blur; I3 the dashboard sends only a valid movers window, else the default and a status note; M-a and M-b the dashboard echo tests and optional type; m1 chip focus waits for the removal; m2 presets keep the mount day; m3 the hook's one-path JSDoc; the docs | `e2e/m4a-flow.spec.ts`, `table.ts` (`STACK_THEAD`), `AuditLog.tsx` (`useEntityDraft`), `Dashboard.tsx`, `common:dashboard.invalidRange`, `FilterChips.tsx`, `DateRangeFields.tsx` (`today`); `table.test.ts`, `AuditLog.test.tsx`, `Dashboard.test.tsx`, `FilterChips.test.tsx`, `DateRangeFields.test.tsx`, `e2e/m1-flow.spec.ts`, `e2e/a11y.spec.ts` | `2623e220`, `ea4ca704`, `d5182861`, `e7efb4d9`, `0156ec09`, `6efd2466`, `0fc87ada`, and a follow-up |
 
 ## Implementer checks, answered
 
@@ -157,24 +157,29 @@ matches), and the review's own m1 to m3. Left, one line each with the reason:
 
 - **T1:** the inactive sort icon's `opacity-60` against 3:1 non-text contrast: a release-QA check by eye.
 - **T2:** M1, the scratch-report note about a transient failure: parked (D-192 item 13).
-- **T3:** the audit-log header tint (`surface`, not `slate-50`) and the details row under a `divide-y` rule: cosmetic.
+- **T3:** the audit-log header tint (`surface`, not `slate-50`) and the details row under a `divide-y` rule: cosmetic;
+  `table.test.ts`'s older cases assert substrings: the new header case uses word-boundary matches, the rest is test
+  style.
 - **T4:** the Arabic sort test takes the first header button; no post-reload order assertion (the plan's sort is
   component state, ruling 5); `SORT_KINDS` typing: test and typing polish, behaviour pinned elsewhere.
 - **T5:** the running-quantity tint's padding below `sm`, a cell found by content regex, `toContain('hidden')` in
   `CardTable.test.tsx` and `ImportHistory.test.tsx`, and the `STACK_HIDE` mutation: the mutation's reason went with the
   hidden header row (I1); the rest is cosmetic or test style.
 - **T6:** the empty-restore test does not discriminate: the restore is discriminated by the main I3 test.
-- **T7:** the item card preset test on the real clock, the weak "stores nothing", a loose regex: covered by
-  `DateRangeFields.test.tsx`'s pinned-clock cases.
+- **T7:** the item card preset test on the real clock, the weak "stores nothing", a loose regex, and no one-sided-window
+  chip test on Reports: the presets are pinned by `DateRangeFields.test.tsx`'s fixed-clock cases, and `periodChipText`'s
+  one-sided wording by its own unit test.
 - **T8:** the raw project id chip until `/projects` answers, and no restore after an offline mount reconnects (ruling 8,
   D-192 item 14); the regex, the duplicate `useTranslation`, the Clear-all test: test or code style.
-- **T9:** the e2e edge pins at end, end plus 1 ms and `from`: the 23:59 pins guard the whole `to` day.
+- **T9:** the e2e edge pins at end, end plus 1 ms and `from`: the 23:59 pins guard the whole `to` day. Accepted at task
+  review and unchanged: no cap on the window (as reports), and the partial address (R3, narrowed by I3).
 - **T10:** moving the cursor helpers to a common `cursor.ts`: a refactor for its third consumer; the `createdAt`-tie e2e:
   the query breaks ties on `id`.
 - **T11:** the submit bar's print offset: its rule is `max-width: 639.98px`, and print widths are wider, so it never
   applies; `BottomNav.test.tsx`'s working-directory CSS path; the Arabic two-line label (watched in CI); `act()`
   warnings (parked, D-192 item 13).
-- **T12:** an over-indented `describe` and literal limits in the messages: style; the limits match `catalog.ts` today.
+- **T12:** an over-indented `describe` and literal limits in the messages: style; the limits (50, 120, 30 and 3 decimal
+  places) match `packages/shared/src/schemas/catalog.ts` and `QTY_DP` today.
 - **T13:** a Latin label without `<bdi>` in the summary (plain strings), the Safari post-submit shift (owner, D-192 item
   14), and the retirement, `refusedTags` and isolate tests: the paths were traced and are correct.
 - **T14:** the dead `'none'` branch, StrictMode's double prefetch (development only), the unchecked rejection test and a
@@ -220,7 +225,8 @@ The release checks are in `docs/runbooks/release-qa.md` "M23 checks":
 
 - On a phone, a bar at the foot of the screen holds your four most used screens. On movement entry, Save sits just
   above it.
-- Reports and the plan sort by any column; tap a header again to reverse it. Long tables keep their header in view.
+- Reports and the plan sort by any column; tap a header again to reverse it. On a phone the plan sorts when turned
+  sideways, as its cards have no header. Long tables keep their header in view.
 - On a phone held upright, assets, the audit log, the plan, the item card's movements and import history show as cards
   with the main figures.
 - Reports, transfers and the audit log remember your filters until you sign out. Filters show as chips you can remove
