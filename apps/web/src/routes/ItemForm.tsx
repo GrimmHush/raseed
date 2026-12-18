@@ -16,7 +16,7 @@ import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
-import { blurUpdate, useChangedFields } from '../components/ui/formValidation';
+import { blurIntoSubmit, blurUpdate, useChangedFields } from '../components/ui/formValidation';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -221,6 +221,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   }
 
   function onBlur(event: FocusEvent<HTMLFormElement>) {
+    if (blurIntoSubmit(event)) return;
     const field = FIELD_OF_ID[(event.target as HTMLElement).id];
     // Only a field edited since its last check: tabbing past an untouched one says nothing, and a server error
     // (ITEM_CODE_TAKEN) stays until the user changes that field.

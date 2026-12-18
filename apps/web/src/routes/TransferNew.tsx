@@ -15,7 +15,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
-import { useChangedFields } from '../components/ui/formValidation';
+import { blurIntoSubmit, useChangedFields } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -192,6 +192,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   }
 
   function onBlur(event: FocusEvent<HTMLFormElement>) {
+    if (blurIntoSubmit(event)) return;
     const field = BLUR_FIELD_OF_ID[(event.target as HTMLElement).id];
     // Only a field edited since its last check: tabbing past an untouched one says nothing.
     if (!field || !takeChanged(field)) return;

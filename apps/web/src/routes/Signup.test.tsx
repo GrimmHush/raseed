@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { TermsVersionMeta } from '@raseed/shared';
@@ -195,6 +195,24 @@ describe('Signup', () => {
       // The same text the submit gives (control).
       await u.click(screen.getByRole('button', { name: 'Create account' }));
       expect(document.getElementById('email-error')!.textContent).toBe(blurText);
+    });
+
+    it('a blur toward the submit button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+      stubApi();
+      await setLocale('en');
+      renderSignup();
+      const u = userEvent.setup();
+      const email = screen.getByLabelText('Email');
+      await u.type(email, 'not-an-email');
+      await u.tab();
+      expect(email).toHaveAttribute('aria-invalid', 'true');
+      await u.clear(email);
+      await u.type(email, 'amina@example.com');
+      fireEvent.focusOut(email, { relatedTarget: screen.getByRole('button', { name: 'Create account' }) });
+      expect(email).toHaveAttribute('aria-invalid', 'true');
+      // Control: the same blur anywhere else clears it.
+      fireEvent.focusOut(email, { relatedTarget: null });
+      await waitFor(() => expect(email).not.toHaveAttribute('aria-invalid'));
     });
 
     it('tabbing past an untouched field shows no error', async () => {

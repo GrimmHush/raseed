@@ -1455,6 +1455,23 @@ describe('MovementEntry', () => {
       await u.tab();
       await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
     });
+
+    it('a blur toward the submit button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+      const u = userEvent.setup();
+      open('STOREKEEPER');
+      await pickCement(u);
+      const qty = screen.getByLabelText(/^Quantity/);
+      await u.click(qty);
+      fireEvent.change(qty, { target: { value: '0' } });
+      await u.tab();
+      await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
+      fireEvent.change(qty, { target: { value: '4' } });
+      fireEvent.focusOut(qty, { relatedTarget: screen.getByRole('button', { name: 'Record movement' }) });
+      expect(qty).toHaveAttribute('aria-invalid', 'true');
+      // Control: the same blur anywhere else clears it (the edit was not consumed by the guarded blur).
+      fireEvent.focusOut(qty, { relatedTarget: null });
+      await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
+    });
   });
 });
 

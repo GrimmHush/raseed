@@ -10,7 +10,7 @@ import { AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
-import { blurUpdate, useChangedFields } from '../components/ui/formValidation';
+import { blurIntoSubmit, blurUpdate, useChangedFields } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { useTypedForm } from '../pwa/dirtyForm';
@@ -116,6 +116,7 @@ export function Signup() {
   }
 
   function onBlur(event: FocusEvent<HTMLFormElement>) {
+    if (blurIntoSubmit(event)) return;
     const field = (event.target as HTMLElement & { name?: string }).name ?? '';
     // Only a field edited since its last check: tabbing past an untouched one says nothing, and a server error
     // (DISPOSABLE_EMAIL) stays until the user changes that field.

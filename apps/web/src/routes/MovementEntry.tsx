@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
@@ -51,7 +51,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
-import { useChangedFields } from '../components/ui/formValidation';
+import { blurIntoSubmit, useChangedFields } from '../components/ui/formValidation';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
@@ -623,9 +623,12 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     };
   }
 
-  /** Leaving an edited quantity says what a submit would, for the quantity alone. Never moves the focus. */
-  function onQtyBlur() {
-    if (!takeChanged('qty')) return;
+  /**
+   * Leaving an edited quantity says what a submit would, for the quantity alone. Never moves the focus. Silent when
+   * the focus goes to the submit button (blurIntoSubmit): the submit validates it anyway.
+   */
+  function onQtyBlur(event: FocusEvent<HTMLInputElement>) {
+    if (blurIntoSubmit(event) || !takeChanged('qty')) return;
     focusInvalid.current = false;
     const built = buildEntry(entryValues(), new Date(), timeZone);
     const invalid = !built.ok && Boolean(built.errors.qty);

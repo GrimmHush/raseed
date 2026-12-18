@@ -165,6 +165,22 @@ describe('ItemForm', () => {
       expect(screen.queryByRole('heading', { level: 2, name: /Fix \d+ problem/ })).not.toBeInTheDocument();
     });
 
+    it('a blur toward the Save button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+      open('/items/new', {});
+      const u = userEvent.setup();
+      const code = await screen.findByLabelText('Item code');
+      await u.type(code, 'x'.repeat(51));
+      await u.tab();
+      expect(code).toBeInvalid();
+      await u.clear(code);
+      await u.type(code, 'cem-01');
+      fireEvent.focusOut(code, { relatedTarget: screen.getByRole('button', { name: 'Save' }) });
+      expect(code).toBeInvalid();
+      // Control: the same blur anywhere else clears it.
+      fireEvent.focusOut(code, { relatedTarget: null });
+      await waitFor(() => expect(code).toBeValid());
+    });
+
     it('tabbing past an untouched field shows no error', async () => {
       open('/items/new', {});
       const u = userEvent.setup();

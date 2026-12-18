@@ -17,6 +17,17 @@ export function blurUpdate<F extends string>(
 }
 
 /**
+ * M22 final review (I1): true when the focus is leaving a field for the form's submit button. A blur that changes an
+ * error moves the layout (the static submit row on sm+ widths), so the mouseup of that click can land off the button
+ * and the click is lost; the submit validates anyway, so the blur says nothing. Safari on macOS does not focus a button
+ * on click (relatedTarget is null), so there the blur still runs: a known limit.
+ */
+export function blurIntoSubmit(event: { relatedTarget: EventTarget | null }): boolean {
+  const to = event.relatedTarget;
+  return to instanceof Element && to.closest('button[type="submit"], [data-submit]') !== null;
+}
+
+/**
  * Remembers which fields were edited since their last check, so a blur validates only a field the user changed:
  * tabbing past an untouched empty field shows nothing. `takeChanged` is true once per change.
  */
