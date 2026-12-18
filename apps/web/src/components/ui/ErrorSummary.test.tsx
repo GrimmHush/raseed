@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../../i18n';
 import ar from '../../locales/ar/common.json';
 import { ErrorSummary } from './ErrorSummary';
@@ -35,6 +35,29 @@ describe('ErrorSummary', () => {
     await userEvent.setup().click(screen.getByRole('link', { name: 'Name is required' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Name'));
     expect(window.location.hash).toBe(hashBefore);
+  });
+
+  it('an entry without a field id is text, not a link', async () => {
+    await act(() => setLocale('en'));
+    render(<ErrorSummary id="sum" errors={[{ message: 'Something is wrong with the form' }, ERRORS[0]!]} focusKey={0} />);
+    expect(screen.getByText('Something is wrong with the form')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Something is wrong with the form' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('two entries for one field id render both without a key warning', async () => {
+    await act(() => setLocale('en'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      render(<ErrorSummary id="sum" errors={[{ fieldId: 'code', message: 'First' }, { fieldId: 'code', message: 'Second' }, { message: 'A' }, { message: 'B' }]} focusKey={0} />);
+      expect(screen.getByText('First')).toBeInTheDocument();
+      expect(screen.getByText('Second')).toBeInTheDocument();
+      expect(screen.getByText('A')).toBeInTheDocument();
+      expect(screen.getByText('B')).toBeInTheDocument();
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('uses the singular for one problem', async () => {

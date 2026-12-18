@@ -49,6 +49,7 @@ import { Button, buttonClass } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
+import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { blurIntoSubmit, useChangedFields } from '../components/ui/formValidation';
@@ -392,8 +393,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const announce = useAnnounce();
   // Where the focus goes after the next render: the confirmation's first action, or the item picker.
   const focusNext = useRef<'confirmation' | 'picker' | null>(null);
-  // Set by a submit: once its errors are shown, the first invalid field takes the focus.
-  const focusInvalid = useRef(false);
+  // M23 Task 13: a failed submit shows the error summary and hands it the focus (`submitCount` is its focus key). A blur
+  // before any submit has failed never shows it, so nothing appears above the form to shift it under a tap.
+  const [summaryShown, setSummaryShown] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
   // M22 Task 3: the quantity is checked on blur only after it was edited since its last check.
   const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<'qty'>();
   // The project whose remembered block, floor and element were last restored into the form.
@@ -532,22 +535,11 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     }
   }, [confirmation]);
 
-  // A submit that comes back with field errors (found here or by the server) puts the focus on the first one on the
-  // form. Driven by the errors themselves, not by aria-invalid: the over-issue warning marks the quantity too, and it
-  // is not an error (D-097).
-  useEffect(() => {
-    if (!focusInvalid.current) return;
-    const ids = [
-      ...(Object.keys(errors) as EntryField[]).filter((field) => errors[field]).map((field) => FIELD_IDS[field]),
-      ...(Object.keys(refusedTags) as TagField[]).map((field) => `movement-${field}`),
-      ...customErrors.map((issue) => `custom-${issue.key}`),
-    ];
-    const controls = ids.map((id) => document.getElementById(id)).filter((el): el is HTMLElement => el !== null);
-    if (controls.length === 0) return;
-    controls.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    focusInvalid.current = false;
-    controls[0]!.focus();
-  }, [errors, refusedTags, customErrors]);
+  /** A submit that found problems (here or at the server) shows the summary and gives it the focus. */
+  function failed() {
+    setSummaryShown(true);
+    setSubmitCount((n) => n + 1);
+  }
 
   function edited() {
     commandId.current = null;
@@ -577,6 +569,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         const field = (failure.details as { field?: string } | undefined)?.field;
         if (field === 'block' || field === 'floor' || field === 'element') {
           setRefusedTags({ [field]: true });
+          failed();
           return false;
         }
       }
@@ -590,6 +583,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       const refusedCustom = customFieldIssues(failure);
       if (refusedCustom.length > 0) {
         setCustomErrors(refusedCustom);
+        failed();
         // A refused key the form does not show: say so at form level and read the definitions again.
         if (refusedCustom.some((i) => !(customDefs ?? []).some((d) => d.key === i.key))) {
           setFormError(forCode(ERROR_CODES.CUSTOM_FIELD_INVALID));
@@ -598,8 +592,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         return false;
       }
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
-      if (Object.keys(mapped).length > 0) setErrors(mapped);
-      else setFormError(forError(failure));
+      if (Object.keys(mapped).length > 0) {
+        setErrors(mapped);
+        failed();
+      } else setFormError(forError(failure));
       // The server's refusal stands. The cache that let the attempt look fine is re-read, not trusted again.
       if (failure instanceof ApiError && failure.code === ERROR_CODES.INSUFFICIENT_STOCK) void loadBalance();
       return false;
@@ -629,7 +625,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
    */
   function onQtyBlur(event: FocusEvent<HTMLInputElement>) {
     if (blurIntoSubmit(event) || !takeChanged('qty')) return;
-    focusInvalid.current = false;
     const built = buildEntry(entryValues(), new Date(), timeZone);
     const invalid = !built.ok && Boolean(built.errors.qty);
     setErrors((current) => {
@@ -649,7 +644,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     setQueued(null);
     setBlocked(null);
     setSyncFirst(false);
-    focusInvalid.current = true;
+    setSummaryShown(false);
     clearChanged();
     setOverPlan(null);
 
@@ -672,6 +667,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     if (mode === 'request' && kind === 'VOID') {
       if (!isValidReason(changeReason)) {
         setErrors({ changeReason: true });
+        failed();
         return;
       }
       if (await send(() => api.createEditRequest({ kind: 'VOID', movementId: prefill!.id, reason: changeReason.trim() }))) setDone(true);
@@ -681,6 +677,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     const built = buildEntry(entryValues(), new Date(), timeZone);
     if (!built.ok) {
       setErrors(built.errors);
+      failed();
       return;
     }
 
@@ -877,6 +874,30 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   }
 
   const errorText = (key: keyof EntryErrors) => (errors[key] ? t(`movements:entry.errors.${key}`) : undefined);
+  // The summary lists every problem the form shows, in form order, each linked to its control. The over-issue warning is
+  // not an entry (D-097). Shown only once a submit has failed; after that a blur may change an entry's text.
+  const customReason = (reason: string) => (i18n.exists(`common:customFields.reason.${reason}`) ? t(`common:customFields.reason.${reason}`) : t('common:customFields.reason.TYPE'));
+  const summary = summaryShown
+    ? [
+        ...(['project', 'item', 'qty', 'returnReason', 'returnNote', 'direction', 'reason', 'price', 'expiry'] as const).flatMap((key) => {
+          const message = errorText(key);
+          return message ? [{ fieldId: FIELD_IDS[key], message }] : [];
+        }),
+        // One entry for the date: a future day if that is the problem, else a blank or invalid one.
+        ...(() => {
+          const message = errorText('future') ?? errorText('date');
+          return message ? [{ fieldId: FIELD_IDS.date, message }] : [];
+        })(),
+        ...(['block', 'floor', 'apartment', 'element', 'supervisor'] as const).flatMap((field) =>
+          refusedTags[field] ? [{ fieldId: `movement-${field}`, message: forCode(ERROR_CODES.TAG_NOT_IN_PROJECT_LIST) }] : []),
+        // Definition order, which is the order the inputs are drawn in.
+        ...(customDefs ?? []).flatMap((def) => {
+          const issue = customErrors.find((e) => e.key === def.key);
+          return issue ? [{ fieldId: `custom-${def.key}`, message: customReason(issue.reason) }] : [];
+        }),
+        ...(errorText('changeReason') ? [{ fieldId: FIELD_IDS.changeReason, message: errorText('changeReason')! }] : []),
+      ]
+    : [];
   // Daily use first. A correction (Adjustment, Opening balance) is rarer and stores-manager only: its own group.
   const typeOptions: string[] = prefill
     ? [type]
@@ -941,6 +962,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   return (
     <>
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
+      <ErrorSummary id="movement-form-errors" errors={summary} focusKey={submitCount} />
       {formError && <Alert>{formError}</Alert>}
       {syncFirst && (
         <div role="alert" className="space-y-2 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">

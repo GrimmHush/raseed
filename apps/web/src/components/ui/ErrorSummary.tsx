@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 
 interface ErrorSummaryProps {
   id: string;
-  errors: { fieldId: string; message: string }[];
+  /** An entry without a `fieldId` is a problem of the form as a whole: plain text, not a link. */
+  errors: { fieldId?: string; message: string }[];
   /** Bump on each failed submit: the summary takes focus then, so a screen reader announces it. */
   focusKey: number;
 }
@@ -34,18 +35,23 @@ export function ErrorSummary({ id, errors, focusKey }: ErrorSummaryProps) {
         {t('form.errorSummary', { count: errors.length })}
       </h2>
       <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">
-        {errors.map((e) => (
-          <li key={e.fieldId}>
-            <a
-              href={`#${e.fieldId}`}
-              className="text-danger-700 underline"
-              onClick={(ev) => {
-                ev.preventDefault();
-                document.getElementById(e.fieldId)?.focus();
-              }}
-            >
-              {e.message}
-            </a>
+        {errors.map((e, index) => (
+          // Two problems can name one field (or none), so the index is part of the key.
+          <li key={`${index}-${e.fieldId ?? 'text'}`}>
+            {e.fieldId === undefined ? (
+              <span className="text-danger-700">{e.message}</span>
+            ) : (
+              <a
+                href={`#${e.fieldId}`}
+                className="text-danger-700 underline"
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  document.getElementById(e.fieldId!)?.focus();
+                }}
+              >
+                {e.message}
+              </a>
+            )}
           </li>
         ))}
       </ul>
