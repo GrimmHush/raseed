@@ -186,7 +186,7 @@ unreadable. Leaking it lets anyone with bucket access read all tenants' data.**
 
 ## Schedule
 
-**Pending owner confirmation (ruling R8, D-185).** The proposal: the provider keys and the database role passwords
+**Confirmed by the owner on 2026-12-18 (ruling R8, D-185).** The schedule: the provider keys and the database role passwords
 rotate **yearly**; the keys whose rotation signs people out or forces re-enrolment (the MFA keys, the JWT secrets) and
 the `age` pair rotate **only on suspicion, or when someone who held them leaves**. Every key rotates at once on
 suspicion of exposure. The quarterly `secret-rotation` review (`docs/operations-calendar.md`) reads this table and

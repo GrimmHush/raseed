@@ -23,8 +23,8 @@ and an operations calendar with a generated `.ics`.
   by the controller (the implementer wrote no file). A whole-branch review ran at `c6ff4945`; its fix wave and this
   close-out were one agent.
 
-**Status:** built and reviewed; **PR #40 is open, not merged, not released.** The merge waits on the owner's word and
-on the answers in "Owed to you" §1 (the `CLAUDE.md` lines in particular).
+**Status:** built and reviewed; **PR #40 is open and approved for merge by the owner (2026-12-18, "yes to all and
+merge"); not released.** Every pending question was answered the same day ("Owed to you" §1).
 
 ## Release position
 
@@ -59,10 +59,10 @@ on the answers in "Owed to you" §1 (the `CLAUDE.md` lines in particular).
 
 | Checklist | Ticked | Left open |
 |---|---|---|
-| 23 Marketing site and launch | 13 | 17 |
+| 23 Marketing site and launch | 15 | 15 |
 | 24 Ongoing operations and maintenance | 4 | 29 |
 
-Re-counted: 01 (40 and 23; 01:14 Amended, D-187), 06 (35 and 9), 11 (38 and 2), 14 (36 and 2), 19 (27 and 10; the
+Re-counted: 01 (40 and 23; 01:14 Amended, D-187), 08 (42 and 3; 08:64 Amended on the owner's yes, D-187), 06 (35 and 9), 11 (38 and 2), 14 (36 and 2), 19 (27 and 10; the
 offline module, D-182). Most of 24's open lines are cadence lines, open until a cycle has run and been logged (D-185).
 
 ## Rulings
@@ -83,10 +83,15 @@ owner's own answers.
    > OWNER (2026-12-18): synthetic heartbeat is up after the trial lapse (confirmed by the owner in Better Stack).
 
    Cost if wrong: none to code; the synthetic tenant's monitor is the one at risk.
-3. **Q-origin is not an owner confirmation.** The owner's reply to "which setup?" was a question ("do you think that
-   this is the best move? or just index all of them?"). The controller answered with the recommendation and proceeded
-   on it unless the owner objects. The owner has not objected and has not said yes; D-177 and D-175 now say so (final
-   review M2). The question is in "Owed to you" §1.
+3. **[owner]**
+   > OWNER (2026-12-18): Q-origin YES (one origin, landing indexed, app noindexed). www: typing www on the phone already lands on raseedstock.com; the owner installed the app on their personal phone (address to confirm: apex expected).
+
+   The first reply to "which setup?" had been a question ("do you think that this is the best move? or just index all of
+   them?"), which the controller answered with the recommendation (final review M2); the yes came on 2026-12-18.
+4. **[owner]**
+   > OWNER (2026-12-18): "yes to all and merge" — to the recommendations: www redirect kept (owner checks the installed app's address; reinstall from the apex if it shows www); refund change (D-180) confirmed; both CLAUDE.md lines confirmed; override reason/by platform-only (A3) confirmed; R8 rotation schedule confirmed; R18 phone-only reset confirmed; Better Stack Logs yes, set up by the owner after the release; metrics-rollup outside the heartbeat confirmed. Merge PR #40 after the answers commit is green.
+
+   Cost if wrong: see "Answered by the owner" in §1; each is reversible.
 
 ### Controller rulings R1 to R18 and the indexing ruling (surfaced to the owner here; reversible)
 
@@ -118,8 +123,8 @@ The ledger records these without a cost; the cost under each is this close-out's
   Cost if wrong: one more click from the index to the detail.
 - > R8 Rotation schedule: yearly for provider keys (Paystack, Resend + webhook secret, R2, Sentry token, JOBS_TOKEN) and DB role passwords; MFA keys, JWT secrets and the age pair on suspicion or holder change only; each rotation logged. Pending owner confirmation.
 
-  Cost if wrong: a key leaked between rotations stays valid up to a year. **Pending your confirmation** (A6: checklist
-  24's rotation line stays open).
+  Cost if wrong: a key leaked between rotations stays valid up to a year. **Confirmed by the owner 2026-12-18.**
+  Checklist 24's rotation line stays open as a cadence line until a first rotation is logged.
 - > R9 Cost review: one column (cost per active company) in the monthly SLO review.
 
   Cost if wrong: none; one column.
@@ -134,7 +139,7 @@ The ledger records these without a cost; the cost under each is this close-out's
   Cost if wrong: a local scan misses what only the live stack shows.
 - > R13 CLAUDE.md gets one pointer line to docs/operations-calendar.md.
 
-  Cost if wrong: one line in the file every agent reads; it was edited without your answer (see "Owed to you" §1).
+  Cost if wrong: one line in the file every agent reads; it was edited before your answer; you confirmed it on 2026-12-18.
 - > R14 01:14 search ordering: amend to "recent items for this project first" (done); stock-ordered search deferred to GA.
 
   Cost if wrong: on a large catalog, a held item is found by typing rather than by order (D-187).
@@ -149,8 +154,8 @@ The ledger records these without a cost; the cost under each is this close-out's
   Cost if wrong: no signup-source numbers for the launch.
 - > R18 Phone-only reset (08:64): the MANAGEMENT reset is the phone-only recovery path; no SMS provider before GA (owner to confirm).
 
-  Cost if wrong: a phone-only user who forgets a password waits for a manager. **Pending your confirmation** (A6: 08:64
-  stays open).
+  Cost if wrong: a phone-only user who forgets a password waits for a manager. **Confirmed by the owner 2026-12-18**;
+  08:64 is ticked Amended (D-187).
 - > Owner acts (no code): Q1/Q2/Q6 client confirmation; live Arabic reset email; log drain choice (recommend Better Stack Logs); timed storekeeper run; domain expiry/auto-renew; trademark, testimonials, live Paystack, phone alerts, launch plan.
 
   Cost if wrong: these block the pilot gate until done; no code depends on them.
@@ -248,7 +253,7 @@ stay unticked (I2).
 >   - Email verification already keeps a later `trialEndsAt` (`auth.service.ts` `restoreTrial`): add an e2e case "verify after a 30-day grant keeps the grant".
 
 Cost if wrong: a customer's managers cannot see why the operator changed their subscription; the reason is in the
-platform row only (a question for you in §1).
+platform row only (you confirmed this on 2026-12-18).
 
 > - **A4 Seam T4 → T9.** Trial lengths up to 90 days reach the trial-days strings. T9's plural test covers 1, 2, 3, 11, 12, 30 and 90 days in ar.
 
@@ -256,11 +261,13 @@ Cost if wrong: none; the test guards strings no screen renders yet (final review
 
 > - **A5 CLAUDE.md (T6, T8).** The pointer line waits on the owner's one-line confirmation (asked at plan time); T8 keeps the "never `prisma migrate dev`" prohibition wording; the rebased `db:reset` keeps the localhost and database-name guard (`seed-guard.ts` or equivalent), with a test.
 
-Cost if wrong: both `CLAUDE.md` lines were edited before your answer (final review I1; ruling 15 above).
+Cost if wrong: both `CLAUDE.md` lines were edited before your answer (final review I1; ruling 15 above); you
+confirmed both on 2026-12-18.
 
 > - **A6 Unconfirmed rulings (T10).** Lines resting on R8 (rotation schedule) or R18 (phone-only reset, 08:64) stay open with the question attached until the owner confirms.
 
-Cost if wrong: two lines stay open that may already be settled.
+Cost if wrong: two lines stay open that may already be settled. Both were confirmed on 2026-12-18: 08:64 is ticked
+Amended; checklist 24's rotation line stays open only as a cadence line (D-185).
 
 > - **A7 Push budget.** A red checkpoint's fixes ride with the next checkpoint push, never a push of their own, unless the red blocks the next task's evidence. At the 8th run, stop and ask.
 
@@ -273,10 +280,10 @@ T10 fix wave. No Critical.
 
 | Finding | What | Where it went |
 |---|---|---|
-| I1 | `CLAUDE.md` edited on two lines without the owner answer A5 requires | Kept (ruling 15); put to you in "Owed to you" §1; D-187 |
+| I1 | `CLAUDE.md` edited on two lines without the owner answer A5 requires | Kept (ruling 15); put to you; confirmed 2026-12-18 ("Owed to you" §1); D-187 |
 | I2 | `scripts/ops-job-test.sh` and `scripts/staging-smoke.sh` (the T5 `run_jobs` change, the `/api/health` noindex line) never ran | Release gate (ruling 16); checklist 24's job lines unticked |
 | M1 | D-177 still said the staging-smoke curls were the Caddy proof | Fix wave: D-177 points at `web-image-smoke.sh` and the CI step |
-| M2 | D-177 recorded Q-origin as an owner answer; D-175 still said "no subdomain" alone | Fix wave: both reworded; Q-origin asked in §1 |
+| M2 | D-177 recorded Q-origin as an owner answer; D-175 still said "no subdomain" alone | Fix wave: both reworded; Q-origin asked, then answered yes 2026-12-18 |
 | M3 | `/AR` and `/ar/` spellings (case-insensitive Caddy, exact JS checks) | Deferred |
 | M4 | The trial banner says 7 days after an override grants more | Deferred; a manual note in §5 |
 | M5 | The override runbook's fallback SQL breaks on a `'` in the reason | Fix wave: "double every `'`" |
@@ -335,7 +342,7 @@ From the final review and the task reviews (the "minor (deferred)" lines are quo
   "7-day trial" (`TRIAL_DAYS`); derive the days from `trialEndsAt` later.
 - Final review M6: an override shows in the platform metrics at list price (D-172) with no payment behind it; one
   sentence in D-180, or exclude overridden companies from the rollup.
-- Ruling 10 (metrics-rollup outside the heartbeat): yours to flip (§1).
+- Ruling 10 (metrics-rollup outside the heartbeat): confirmed by the owner 2026-12-18 (§1).
 - **Still deferred from M18** (`docs/M18-CLOSEOUT.md` "Deferred"), except what M19 closed: the offline-module leaks
   (D-182), the `path.join` doc-read guard, the env-vs-`INFRASTRUCTURE.md` test and the `db:migrate` scripts (D-183),
   `MobileDrawer`'s close button and the support status link (D-182), the web root tests linted (M19-i), `GET
@@ -343,21 +350,49 @@ From the final review and the task reviews (the "minor (deferred)" lines are quo
 
 ## Owed to you
 
-### 1. Decisions pending
+### 1. Decisions
 
-- **Q-origin: one origin, app noindexed (D-177).** You asked whether noindexing the app is best or whether to index
-  everything. Our answer stands as built: index `/`, `/ar`, `/terms`, `/terms/*`, `/login`, `/signup`; noindex the
-  signed-in app, every other path and every non-apex host; `www` 301 to the apex. A yes ticks checklist 23's two
-  noindex lines Amended. "Index everything" would surface sign-in-only screens as thin pages and is not recommended.
-- **The `www` redirect and installed phones (found after the final review; blocks the release, not the merge).** The
-  301 covers `/api/*` and `sw.js` on `www` too. A phone that installed or signed in on `www.raseedstock.com` would
-  stop syncing and keep its queued offline movements where the apex cannot read them. `CORS_ORIGINS` lists `www`, so
-  it may have been used. Which address were pilot users given? If `www` cannot be ruled out, we narrow or drop the
-  redirect before the release (`docs/runbooks/release-qa.md`, "M19 checks").
-- **The refund arithmetic change (D-180, amends D-162).** `billing:refund` now counts unused months only to the paid
-  end, so time granted by `billing:override` is never refunded. It changes no result for a subscription never
-  overridden (traced against every refund e2e fixture). It is money logic changed outside T4's file list: confirm it.
-- **The two `CLAUDE.md` lines (final review I1).** Kept, pending your yes; a no reverts them:
+#### Still open
+
+- **One owner act before the release: the installed app's address (found after the final review; blocks the release,
+  not the merge).** The `www` redirect is kept. You said typing `www.raseedstock.com` on a phone already lands on
+  `raseedstock.com`, and that you installed the app on your personal phone. Open the installed app and check its
+  address. If it shows `www.raseedstock.com`, uninstall it and reinstall from `https://raseedstock.com` (the 301 also
+  covers `/api/*` and `sw.js` on `www`, so a `www` install would stop syncing and keep queued offline movements where
+  the apex cannot read them). Sync first if it holds any. There are no pilot users otherwise
+  (`docs/runbooks/release-qa.md`, "M19 checks").
+- **Better Stack Logs, after the release (16:16).** Set up the Railway log drain once the release is live; the
+  line stays open until then.
+- **Still open from the audits:** the external pen test before GA (budget and vendor, R12); signup source and demo
+  data after the release (R17); the optional babel-only dedupe PR (R16); two of the three D-175 calls the M18
+  close-out put to you (release notes hand-written; the rollback drill's scope). The third, no `app.`/`api.`
+  subdomains, is part of the Q-origin yes.
+- **R1 to R17 are reversible.** Say if any should change; R1 to R5 shape what customers see.
+
+#### Answered by the owner (2026-12-18)
+
+The answer, "yes to all and merge", to the recommendations below:
+
+- **Q-origin: one origin, app noindexed (D-177): yes.** Quoted: "Q-origin YES (one origin, landing indexed, app
+  noindexed)". Checklist 23's two noindex lines are ticked Amended. Indexed: `/`, `/ar`, `/terms`, `/terms/*`, `/login`,
+  `/signup`; noindex: the signed-in app, every other path and every non-apex host.
+- **The `www` redirect: kept.** Quoted: "www redirect kept (owner checks the installed app's address; reinstall from the
+  apex if it shows www)". The one remaining act is the first item under "Still open".
+- **The refund arithmetic change (D-180, amends D-162): confirmed.** Quoted: "refund change (D-180) confirmed".
+  `billing:refund` counts unused months only to the paid end, so time granted by `billing:override` is never refunded.
+- **The tenant audit row for an override (A3): confirmed.** Quoted: "override reason/by platform-only (A3) confirmed". The
+  reason and the operator's name are in the platform audit row only, because the tenant audit screen shows
+  `before`/`after` to the customer's managers (the row carries the changed columns and `{ via: 'cli', ops }`).
+- **R8, the rotation schedule: confirmed.** Quoted: "R8 rotation schedule confirmed". Checklist 24's rotation line
+  stays open only as a cadence line: the procedure exists (`docs/runbooks/credential-rotation.md`), the rotation log is
+  empty.
+- **R18, the phone-only reset: confirmed.** Quoted: "R18 phone-only reset confirmed". 08:64 is ticked Amended (D-187)
+  and leaves the pilot gate's open lines (six remain).
+- **The log drain (16:16): Better Stack Logs.** Quoted: "Better Stack Logs yes, set up by the owner after the
+  release". See "Still open".
+- **`metrics-rollup` outside the reconcile heartbeat (ruling 10): confirmed.** Quoted: "metrics-rollup outside the
+  heartbeat confirmed". A failing rollup is seen only in Sentry.
+- **The two `CLAUDE.md` lines (final review I1): confirmed.** Quoted: "both CLAUDE.md lines confirmed". As kept:
   - "Running and releasing", before:
     ```
     - **Running and releasing:** `README.md`, `docs/OPERATIONS.md`, `docs/DEPLOY-RAILWAY.md`, `docs/INFRASTRUCTURE.md`,
@@ -378,21 +413,6 @@ From the final review and the task reviews (the "minor (deferred)" lines are quo
     - **Never** `prisma migrate dev` (the `db:migrate` scripts are gone, D-183), never reset a database you did not
       create, never point a command at a non-local database URL (`docs/AGENT-HANDOVER.md` §4).
     ```
-- **The tenant audit row for an override (A3).** It carries the changed columns and `{ via: 'cli', ops }`, never the
-  reason or the operator's name, because the tenant audit screen shows `before`/`after` to the customer's managers.
-  The reason and name are in the platform row only. Reversible: say if the customer should see the reason.
-- **R8, the rotation schedule** (quoted above). Checklist 24's rotation line stays open until you confirm.
-- **R18, the phone-only reset** (quoted above). 08:64 stays open until you confirm; it is one of the pilot gate's
-  seven open lines.
-- **The log drain (16:16).** We recommend Better Stack Logs (free tier), since Better Stack already hosts the monitors
-  and the status page; otherwise accept Railway's retention for the pilot.
-- **`metrics-rollup` outside the reconcile heartbeat** (ruling 10). A failing rollup is seen only in Sentry. A one-line
-  `case` change flips it.
-- **R1 to R18 are reversible.** Say if any should change; R1 to R5 shape what customers see.
-- **Still open from the audits:** the external pen test before GA (budget and vendor, R12); signup source and demo
-  data after the release (R17); the optional babel-only dedupe PR (R16); the three D-175 calls the M18 close-out put to
-  you (release notes hand-written, the rollback drill's scope, no `app.`/`api.` subdomains: the last is now part of
-  Q-origin).
 
 ### 2. Reads (native Arabic, D-029)
 
@@ -429,6 +449,8 @@ their English):
   `www` answers an error (`docs/DEPLOY-RAILWAY.md`).
 - **After the release:** submit `https://raseedstock.com/sitemap.xml` in Google Search Console and request indexing
   of `/` and `/ar`.
+- **After the release: set up the Railway log drain to Better Stack Logs** (free tier; 16:16, answered yes on
+  2026-12-18). Record the choice and the retention in `docs/INFRASTRUCTURE.md` and tick 16:16 with the date.
 - **A designed 1200×630 social image** (en and ar if you like), to replace the 512 px icon in `og:image`.
 
 ### 4. Owner acts (no code)
@@ -461,7 +483,7 @@ their English):
 
 ### 6. Merge and release
 
-- **Merge:** PR #40 is open. It merges on your word, after the `CLAUDE.md` answer (§1).
+- **Merge:** PR #40 is approved for merge by the owner (2026-12-18), once the answers commit is green.
 - **Release gates M19 adds:**
   - **`bash scripts/ops-job-test.sh` with Docker up** (the T5 `run_jobs` change; the `jobs-sweepfail`, `jobs-termsfail`
     and `jobs-metricsfail` cases). Log the result in the ledger. Checklist 24's job lines stay unticked until it passes.
@@ -516,7 +538,7 @@ their English):
    10); `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`, the optional database-size alert, the release order (items 11 to
    13); terms stay dormant (item 14); no production `tenant:delete --execute` yet (item 15).
 4. **M19 additions:** `bash scripts/ops-job-test.sh` with Docker up; `VITE_STATUS_URL`, `VITE_SUPPORT_WHATSAPP`,
-   `VITE_SUPPORT_EMAIL` on `web` before its build; `www` attached to `web`.
+   `VITE_SUPPORT_EMAIL` on `web` before its build; `www` attached to `web`; check the installed app's address on your phone (§1).
 5. **§B The release (items 16, 17):** merge, `git push origin origin/master:release`, tag it; deploy `api` and `web`
    together, and `api` before `backup`.
 6. **§C After the deploy (items 18 to 24):** health and monitors; the price list shows only the baseline rows; time

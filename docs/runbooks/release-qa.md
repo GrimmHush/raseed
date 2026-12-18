@@ -77,12 +77,12 @@ live, strike its section in the next close-out.
 - **On the Railway `web` service, before its build:** `VITE_STATUS_URL=https://raseed.betteruptime.com`, and
   `VITE_SUPPORT_WHATSAPP` / `VITE_SUPPORT_EMAIL` once chosen. Keep the `www` domain attached to `web` (the 301 lives
   in its Caddyfile).
-- **Before the release, the `www` question (owner):** the 301 is site-level, so it also redirects `/api/*` and
-  `sw.js` on `www`. A phone that installed the app or signed in on `www.raseedstock.com` would keep its cached shell,
-  fail to sync (an API POST gets a cross-origin 301), never update its service worker, and keep any queued offline
-  movements in `www`'s storage, which the apex cannot read. `CORS_ORIGINS` lists `www` today, so `www` may have
-  been used. If any pilot user could be on `www`, narrow the redirect (or drop it: the non-apex noindex rule already
-  keeps `www` out of search) before releasing, and have those users sync first.
+- **Before the release, the owner's one check (answered 2026-12-18; the `www` redirect stays):** on the phone where
+  the app was installed, open the app and read its address. The 301 is site-level, so it also redirects `/api/*` and
+  `sw.js` on `www`: an app installed from `www.raseedstock.com` would keep its cached shell, fail to sync (an API POST
+  gets a cross-origin 301), never update its service worker, and keep queued offline movements in `www`'s storage,
+  which the apex cannot read. If the address shows `www`, sync first if anything is queued, uninstall, and reinstall
+  from `https://raseedstock.com`. There are no pilot users otherwise.
 - **After the deploy:** `curl -sI https://raseedstock.com/` (no Host override) shows no `x-robots-tag` (if it does,
   Railway presents a different host and the landing is noindexed), and `curl -sI -H 'Host: raseedstock.com' https://raseedstock.com/items` shows `x-robots-tag:
   noindex` and `/` shows none; `www` answers 301 to the apex; submit `/sitemap.xml` in Google Search Console.

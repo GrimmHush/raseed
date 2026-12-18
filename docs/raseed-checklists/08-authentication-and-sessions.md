@@ -62,9 +62,9 @@
   - M14 evidence (`daa0e5a`, D-109, rulings O2 and O6): every sign-in row carries the device id and label, so a tug of war shows as alternating devices; `users."lastLoginDeviceId"`, `"lastLoginDevice"` and `"lastLoginIp"` are written with `lastLoginAt` and returned to MANAGEMENT only (`src/users/users.service.ts` `LAST_SIGN_IN_SELECT`); the Users screen shows a "Last sign-in" line and the AuditLog screen shows IP and device with an action filter. Tests: `test/users.e2e-spec.ts` (MANAGEMENT sees last sign-in device and IP; STORES_MANAGER does not), `Users.test.tsx`, `AuditLog.test.tsx`.
 
 ## Password reset and account recovery [v1]
-- [ ] Reset via email link or SMS/WhatsApp OTP for phone-only users **[owner: SMS/WhatsApp provider]**
+- [x] Reset via email link or SMS/WhatsApp OTP for phone-only users **[owner: SMS/WhatsApp provider]**
   - M14 note (audit-08): the email link is done (`AuthService.forgotPassword` and `resetPassword`); a phone-only user recovers through a MANAGEMENT reset (`POST /users/:id/reset-password`, D-074). No SMS or WhatsApp provider exists. **[owner]:** choose one, or rule that the MANAGEMENT reset is the phone-only path.
-  - **M19 (ruling R18, D-187; left open by amendment A6):** the controller's ruling is that the MANAGEMENT reset is the phone-only recovery path, with no SMS provider before GA. It waits on the owner's yes (`docs/M19-CLOSEOUT.md`, "Owed to you"); once given, this line is ticked Amended.
+  - **Amended (M19, ruling R18, D-187; the owner confirmed on 2026-12-18):** the MANAGEMENT reset (`POST /users/:id/reset-password`, D-074) is the phone-only recovery path, with no SMS or WhatsApp provider before GA. The email link is the other half (`AuthService.forgotPassword`). Revisit if a provider is chosen at GA.
 - [x] Reset tokens single-use, short expiry (15 to 30 minutes), stored hashed
   - M14 evidence (audit-08): `AuthService` (32 random bytes, `sha256Hex` in `password_reset_tokens.tokenHash`, 30 minutes, claimed by a conditional update; a new request or a change voids older links). Tests: `test/password-reset.e2e-spec.ts` (the same link twice, concurrent uses give one 204, an older link after a newer request, past 30 minutes on the simulated clock).
 - [x] Same response whether or not the account exists

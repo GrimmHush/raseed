@@ -122,7 +122,7 @@ Branch `m14-checklists-08-10` (not yet merged), record in `docs/M14-CLOSEOUT.md`
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 08 Authentication and sessions | 41 | 4 | progressive delay (not built, ruling M14-b, D-113); SMS/WhatsApp reset for phone-only users, one live reset email to the inbox, the DevTools cookie screenshot (owner); passkeys considered and deferred (D-116, ticked) |
+| 08 Authentication and sessions | 42 | 3 | progressive delay (not built, ruling M14-b, D-113); one live reset email to the inbox, the DevTools cookie screenshot (owner); passkeys considered and deferred (D-116, ticked) |
 | 09 Authorization and multi-tenancy | 38 | 2 | Q2 ACCOUNTANT scope and Q1 seat rule (owner, with the client) |
 | 10 Application security | 42 | 8 | PDF job queue and memory cap (not built, D-111); CAPTCHA (Ruling M11-b); zero high in `pnpm audit` (zod, gap 26); SBOM (optional before GA); HTTP-to-HTTPS redirect check, security mailbox, securityheaders grade, live CSP walk-through, pen test (owner) |
 
@@ -244,9 +244,10 @@ PR #38, merged 2026-12-18 (`ed38db27`), not released; record in `docs/M18-CLOSEO
 - Each checklist is ticked item by item with an evidence pointer (a file, a test, a CI run id or a D-number).
 - Lines a decision meets differently keep their wording and are ticked "Amended" with the D-entry (D-175 collects the
   checklist 19 and 20 ones; D-170 and D-172 the analytics ones). N/A lines are ticked with their reason.
-- "Not built by decision" lines stay open with their D-entry. Three D-175 calls are **pending owner confirmation**
-  (release notes hand-written, the rollback drill's scope on production, no `app.`/`api.` subdomains); their lines stay
-  open until the owner confirms.
+- "Not built by decision" lines stay open with their D-entry. Two D-175 calls are still **pending owner confirmation**
+  (release notes hand-written, the rollback drill's scope on production); their lines stay open until the owner
+  confirms. The third, no `app.`/`api.` subdomains, was confirmed on 2026-12-18 (Q-origin, D-177); its line stays open
+  as "not built by decision".
 - What is left is marked **[owner]**, or Deferred (M18 close-out).
 - Re-counted in M18: checklists 04 and 11, whose deadlock-retry lines are ticked Amended (D-171: the 17
   interceptor-held lock routes re-run once). 04 is now 23 ticked and 12 open; 11 is 37 ticked and 3 open.
@@ -265,24 +266,26 @@ PR #40 (branch `m19-checklists-23-24`), open, not merged, not released; record i
 D-177 to D-187.
 - Each checklist is ticked item by item with an evidence pointer (a file and symbol, a test name or a D-number; no SHAs).
 - Lines a decision meets differently are ticked "Amended" with the D-entry (D-177 the social image, D-179 the setup
-  offer, D-180 and D-186 the platform tools, D-187 01:14). "Not built by decision" lines stay open with their D-entry.
-- **Left open on a pending question:** checklist 23's two "app subdomain noindex" lines (built and proven in CI, but
-  they rest on Q-origin, which the owner has not confirmed; D-177), checklist 24's secret rotation (R8) and 08:64 (R18),
-  per amendment A6.
+  offer, D-180 and D-186 the platform tools, D-187 01:14 and 08:64). "Not built by decision" lines stay open with their
+  D-entry.
+- **Answered by the owner on 2026-12-18:** Q-origin (yes), so checklist 23's two "app subdomain noindex" lines are
+  ticked Amended (D-177); R18, so 08:64 is ticked Amended (D-187); R8, so checklist 24's secret-rotation line carries a
+  confirmed schedule but stays open as a cadence line until a first rotation is logged (D-185), per amendment A6.
 - **Checklist 24's cadence lines** stay open until a cycle has run and been logged (D-185); each carries its calendar
   row, runbook and log. Only the restore drill (run 2026-12-11) is ticked. The daily job lines also wait on the M14 to
   M18 release and on the Docker run of `scripts/ops-job-test.sh`.
 - **Checklist 23's pilot gate ("All `[v1]` items verified for pilot")** stays open: owner answer Q-gate (D-187) counts
-  01:18, 08:27 and 10:28 as met, and seven owner lines remain (01:10, 08:64, 08:76, 09:40, 09:65, 11:54, 16:16).
-- **Re-counted in M19:** 01 (01:14 ticked Amended, D-187): 40 ticked, 23 open. 06 (06:12, 06:14, 06:16, D-184): 35 and
+  01:18, 08:27 and 10:28 as met, and six owner lines remain (01:10, 08:76, 09:40, 09:65, 11:54, 16:16).
+- **Re-counted in M19:** 01 (01:14 ticked Amended, D-187): 40 ticked, 23 open. 08 (08:64 ticked Amended, D-187): 42 and
+  3. 23 (the two noindex lines, D-177): 15 and 15. 06 (06:12, 06:14, 06:16, D-184): 35 and
   9. 11 (11:86, the report-to-item-card link): 38 and 2. 14 (14:91 Amended, M17 close-out O6 and D-175): 36 and 2.
   19 (the offline module isolated, D-182): 27 and 10. 20 gains an M19 evidence line (the env-doc test, D-183), no
   count change.
 
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
-| 23 Marketing site and launch | 13 | 17 | app noindex and its verify line (Q-origin pending, D-177); the `[v1]` pilot gate (seven owner lines); help center (deferred) and the status link's variable; real screenshots (not built by decision, R1); legal pages (counsel, R5); trademarks, Turkish, testimonials, target searches, pilot period, live Paystack, phone alerts, launch plan, sales summary (owner); a manual Lighthouse run of the released landing |
-| 24 Ongoing operations and maintenance | 4 | 29 | every cadence line until its first logged cycle (D-185); the daily jobs (live only from the release; `ops-job-test.sh` not run); secret rotation (R8 pending); the `.ics` import and the operations-log lines (owner); help center (nothing to update); ODPC (only once registered) |
+| 23 Marketing site and launch | 15 | 15 | the `[v1]` pilot gate (six owner lines); help center (deferred) and the status link's variable; real screenshots (not built by decision, R1); legal pages (counsel, R5); trademarks, Turkish, testimonials, target searches, pilot period, live Paystack, phone alerts, launch plan, sales summary (owner); a manual Lighthouse run of the released landing |
+| 24 Ongoing operations and maintenance | 4 | 29 | every cadence line until its first logged cycle (D-185); the daily jobs (live only from the release; `ops-job-test.sh` not run); secret rotation (R8 confirmed; open until a first rotation is logged); the `.ics` import and the operations-log lines (owner); help center (nothing to update); ODPC (only once registered) |
 
 ## Open owner and client decisions (not code)
 

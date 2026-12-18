@@ -11,11 +11,11 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
-## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines wait on the owner (M19)
+## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines are confirmed (M19)
 
 **Date:** 2026-12-18
-**Status:** Decided for Q-gate (owner answer) and R14 (controller ruling, reversible). **Pending the owner** for R18 and
-for the two `CLAUDE.md` lines. The M19 plan's Task 10; `docs/M19-CLOSEOUT.md`; checklists 01, 08, 10 and 23.
+**Status:** Decided for Q-gate (owner answer) and R14 (controller ruling, reversible). R18 and the two `CLAUDE.md`
+lines were **confirmed by the owner 2026-12-18** ("yes to all and merge"). The M19 plan's Task 10; `docs/M19-CLOSEOUT.md`; checklists 01, 08, 10 and 23.
 
 **Context.** Checklist 23's launch gate reads "All `[v1]` items verified for pilot". Three open `[v1]` lines were
 deliberately not built, each by a recorded decision: 01:18 over-issue blocked inline (D-097: it warns, the server
@@ -30,18 +30,19 @@ ordered by the project's stock, half built) and 08:64 (a reset for phone-only us
 2. **R14 (01:14).** The line is amended for the pilot to "recent items for this project first", which is built
    (`ItemPicker`, "shows recent items for this project when the box is empty"); search results ordered by the current
    project's stock are deferred to GA. 01:14 is ticked Amended.
-3. **R18 (08:64), pending.** The controller's ruling: the MANAGEMENT reset (`POST /users/:id/reset-password`, D-074) is
-   the phone-only recovery path, and there is no SMS or WhatsApp provider before GA. By amendment A6 the line stays open
-   with the question until the owner says yes; then it is ticked Amended against this entry.
-4. **The two `CLAUDE.md` lines, pending.** M19 edited `CLAUDE.md` twice: the "Running and releasing" pointer gained
+3. **R18 (08:64), confirmed by the owner 2026-12-18.** The controller's ruling: the MANAGEMENT reset
+   (`POST /users/:id/reset-password`, D-074) is the phone-only recovery path, and there is no SMS or WhatsApp provider
+   before GA. By amendment A6 the line stayed open until the owner said yes; with the yes it is ticked Amended against
+   this entry.
+4. **The two `CLAUDE.md` lines, confirmed by the owner 2026-12-18.** M19 edited `CLAUDE.md` twice: the "Running and releasing" pointer gained
    "every recurring review: `docs/operations-calendar.md`" (R13, T6), and the prohibition line now reads "**Never**
    `prisma migrate dev` (the `db:migrate` scripts are gone, D-183), never reset a database you did not create, …" (T8).
    Amendment A5 said the pointer waits on the owner's one-line confirmation, which was asked at plan time and not
-   answered. The final review's ruling I1 keeps both (each is one line, true, and keeps the prohibition) and puts them
-   to the owner in the close-out; the merge waits on the owner's word anyway.
+   answered. The final review's ruling I1 kept both (each is one line, true, and keeps the prohibition) and put them
+   to the owner in the close-out; the owner confirmed both on 2026-12-18.
 
-**Consequences.** With this entry the pilot gate is blocked only by owner work: 01:10, 08:64 (R18), 08:76, 09:40,
-09:65, 11:54 and 16:16. Cost if wrong: Q-gate, a reader who takes "verified" literally sees three unticked lines under
+**Consequences.** With this entry the pilot gate is blocked only by owner work: 01:10, 08:76, 09:40, 09:65, 11:54 and
+16:16 (08:64 is now ticked Amended, R18 confirmed). Cost if wrong: Q-gate, a reader who takes "verified" literally sees three unticked lines under
 a met gate; R14, a storekeeper on a large catalog scrolls further to find a held item; R18, a phone-only user who
 forgets a password waits for a manager; the `CLAUDE.md` lines, the owner reverts two lines.
 
@@ -73,7 +74,7 @@ the first staged feature waits for a small platform tool.
 
 **Date:** 2026-12-18
 **Status:** Decided (the M19 plan's Task 6; controller rulings R6 to R10, R12 and R13 and plan rulings M19-g and M19-h;
-R8 is **pending the owner's confirmation**). Checklist 24, every cadence line and its "Verify" section.
+R8 was **confirmed by the owner 2026-12-18**). Checklist 24, every cadence line and its "Verify" section.
 
 **Context.** Checklist 24 lists daily to yearly operations work and asks for "recurring reminders created for each
 cadence" and "`docs/operations-log.md` updated at each review". Audit 24 found one owner act of any cadence on record
@@ -101,7 +102,7 @@ log).
    `Postgres` log, `grep 'duration:'`, `EXPLAIN` only on a restored copy, never production); quarterly
    `pnpm locale:diff --since origin/release` (`scripts/ops/locale-diff.mjs`) for the native Arabic reader; yearly the
    legal and subprocessor re-read.
-4. **Rotation (R8, pending the owner).** `credential-rotation.md` gains the missing sections, a "Schedule" (yearly for
+4. **Rotation (R8, confirmed by the owner 2026-12-18).** `credential-rotation.md` gains the missing sections, a "Schedule" (yearly for
    the provider keys, the webhook secret, `JOBS_TOKEN`, the synthetic password and the database role passwords; the MFA
    keys, JWT secrets and the `age` pair on suspicion or a holder's change only) and a "Rotation log".
 5. **Cost (R9).** One step and one column in the `SLO.md` monthly review: cost per active company.
@@ -270,7 +271,8 @@ row missing is possible and announced (exit 1), as for `billing:override`.
 "CLI in M19"). `apps/api/scripts/billing-override.ts`, `PlatformDirectoryService.recordPlatformAuditStrict`,
 `apps/api/scripts/billing-refund.ts` (`paidUntil`), `docs/runbooks/subscription-override.md`, `docs/THREAT-MODEL.md` §13.
 **Amends D-162** (and the D-159 rule it carries): a refund counts a period's unused months only to the payment's paid
-end, never to an end on record that an override moved; D-162 is not edited.
+end, never to an end on record that an override moved; D-162 is not edited. **The owner confirmed the refund change
+on 2026-12-18**, and that the override's reason and operator name stay in the platform audit row only (A3).
 
 **Context.** HANDOVER item 15 promises a "Platform admin (separate guarded area for us): tenants list, plan and
 subscription override, manual payments, setup fee records, one-time export for cancelled tenants". Checklist 24 asks
@@ -386,9 +388,8 @@ native read (D-029).
 **Date:** 2026-12-18
 **Status:** Decided on the controller's recommendation (the M19 plan's Task 1, rulings M19-a, M19-b, M19-d; audit-23
 rows 4, 20, 30). Owner question Q-origin: the owner asked whether noindexing the app is the best move or whether to
-index everything; the controller answered with this recommendation and proceeded on it unless the owner objects. The
-owner has not objected, and has **not** confirmed it either: the confirmation is asked in `docs/M19-CLOSEOUT.md`
-("Owed to you"). The Caddyfile, `apps/web/src/seo/site.ts`,
+index everything; the controller answered with this recommendation. **The owner confirmed it on 2026-12-18 (Q-origin:
+yes): one origin, the landing indexed, the app noindexed.** The Caddyfile, `apps/web/src/seo/site.ts`,
 `public/robots.txt`, `public/sitemap.xml`, `index.html`, `scripts/staging-smoke.sh`.
 
 **Context.** Checklist 23 wants the marketing page in Google and the signed-in app kept out, and proposed a separate
@@ -478,8 +479,9 @@ print showed only the rendered rows. The audit offered two fixes for the row hei
 **Date:** 2026-12-17
 **Status:** Decided (owner answers O6 and O8; the M18 plan's Task 12; the M18 audits' classifications, `audit-19.md`
 rows 13 and 33 and `audit-20.md` rows 1 to 4, 9, 13, 19 to 21, 24, 26, 28 and 34). Written in M18 Task 12, docs only.
-The M18 close-out lists them for the owner to reverse. Three calls have no owner or controller ruling yet and are
-marked **pending owner confirmation**; the close-out puts them to the owner.
+The M18 close-out lists them for the owner to reverse. Three calls had no owner or controller ruling and were
+marked **pending owner confirmation**; the no-subdomain call was confirmed by the owner on 2026-12-18 (D-177, Q-origin).
+The other two (release notes, the rollback drill's scope) are still pending.
 
 **Context.** As in M15 (D-132) and M16 (D-145), checklists 19 and 20 ask for some things Raseed does another way. Each
 item below keeps the line's wording in its checklist; the M18 close-out (Task 13) ticks it "Amended" or
@@ -513,11 +515,11 @@ item below keeps the line's wording in its checklist; the M18 close-out (Task 13
   or queue, worker for jobs and PDF").** No Redis and no queue: scheduled work is the `backup` cron calling
   `POST /jobs/<job>` (D-122, D-145), and the rate-limit store is a table (D-111). No PDF worker: Chromium renders in the
   `api` container, one render per company at a time (D-033, D-111). `docs/INFRASTRUCTURE.md` is the inventory.
-- **No `app.` or `api.` subdomain (checklist 20, "Custom domains"; **pending owner confirmation**).** `raseedstock.com` and `www` serve the PWA, whose
+- **No `app.` or `api.` subdomain (checklist 20, "Custom domains"; **confirmed by the owner 2026-12-18**, see the update below).** `raseedstock.com` and `www` serve the PWA, whose
   signed-out `/` is the marketing page, and the API has no public domain: the browser calls `/api` on the web origin
   (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit"). (Update, M19: for search indexing this point is superseded by
   D-177, one origin with the app noindexed by header and `www` redirected to the apex. D-177 rests on the controller's
-  recommendation; the owner's yes is still awaited, asked again in `docs/M19-CLOSEOUT.md`.)
+  recommendation; the owner answered yes on 2026-12-18, so this point is confirmed.)
 - **The checklist-20 note "email is unset on staging and Railway until a domain is verified" is out of date:** Resend
   has sent from `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3).
 - **The Arabic glossary is a draft (checklist 19, `docs/glossary-ar-en.md`).** An agent built it from the shipped locale

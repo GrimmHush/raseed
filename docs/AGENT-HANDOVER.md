@@ -6,19 +6,20 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released; M19 built, PR #40 open)
+## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released; M19 built, PR #40 approved for merge)
 
 > **Update 2026-12-18 (M19 built; supersedes everything below where they differ):**
-> - **M19 (checklists 23 and 24, the M18 carry list, the open `[v1]` sweep) is built, PR #40 open, not merged, not
->   released.** Branch `m19-checklists-23-24`, cut from master `9806aaeb`. Plan:
+> - **M19 (checklists 23 and 24, the M18 carry list, the open `[v1]` sweep) is built; PR #40 is approved for merge by
+>   the owner (2026-12-18); not released.** Branch `m19-checklists-23-24`, cut from master `9806aaeb`. Plan:
 >   `docs/superpowers/plans/2026-12-18-m19-checklists-23-24.md`. Record: `docs/M19-CLOSEOUT.md`, decisions D-177 to
->   D-187. Its "Owed to you" list is the owner's queue; the merge waits on the owner's word and on the answer about the
->   two `CLAUDE.md` lines M19 edited (D-187).
+>   D-187. The owner answered every pending question on 2026-12-18 (close-out "Owed to you" §1, "Answered by the
+>   owner"), the two `CLAUDE.md` lines included. Still the owner's: check the installed app's address (reinstall from
+>   the apex if it shows `www`), and set up the Better Stack Logs drain after the release.
 > - **What changed for agents:**
 >   - One origin for search (D-177): Caddy sends `X-Robots-Tag: noindex` on every non-landing path and every non-apex
 >     host. The indexable list lives in `apps/web/src/seo/site.ts` and is mirrored in the Caddyfile, `sitemap.xml` and
->     `scripts/ci/web-image-smoke.sh`; change all four together. It rests on the controller's recommendation; the
->     owner's confirmation (Q-origin) is pending.
+>     `scripts/ci/web-image-smoke.sh`; change all four together. The owner confirmed it (Q-origin: yes, 2026-12-18);
+>     the `www` 301 to the apex stays.
 >   - `/ar` is the Arabic landing (D-178); `billing:override` is the operator's trial, plan and period tool (D-180,
 >     `docs/runbooks/subscription-override.md`).
 >   - New platform audit actions go through `recordPlatformAuditStrict` when an operator CLI must not succeed silently
