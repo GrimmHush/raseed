@@ -27,9 +27,9 @@ import { TABLE, TABLE_WRAP, TH, TH_NUM } from '../components/ui/table';
 
 const SEARCH_DELAY_MS = 300;
 
-/** What the list knows about stock: quantity by item code, and in how many projects each item is below its minimum. */
+/** What the list knows about stock: quantity by item id, and in how many projects each item is below its minimum. */
 interface StockView {
-  qtyByCode: Map<string, string>;
+  qtyById: Map<string, string>;
   lowByItemId: Map<string, number>;
 }
 /** A cell: padded and ruled from sm up; below sm the row is a padded stack and the cell adds nothing. */
@@ -82,9 +82,12 @@ export function Catalog() {
     Promise.all([api.getReport(ReportId.STOCK_ON_HAND), api.listAlerts().catch(() => ({ alerts: [] as AlertRow[] }))]).then(
       ([report, alerts]) => {
         if (!current) return;
-        const qtyByCode = new Map<string, string>();
+        // STOCK_ON_HAND rows carry no rowKind (only the grouped reports set it): every row with an itemId is an item
+        // row, one per item (the scoped view is one project; the consolidated one folds projects, road-only items at 0).
+        const qtyById = new Map<string, string>();
         for (const row of report.rows) {
-          if (row.rowKind === 'ITEM' && row.code && row.qty != null && !qtyByCode.has(row.code)) qtyByCode.set(row.code, row.qty);
+          if (row.rowKind === 'SUBTOTAL' || !row.itemId || row.qty == null || qtyById.has(row.itemId)) continue;
+          qtyById.set(row.itemId, row.qty);
         }
         const projectsByItem = new Map<string, Set<string>>();
         for (const alert of alerts.alerts) {
@@ -93,7 +96,7 @@ export function Catalog() {
           projects.add(alert.projectId ?? '');
           projectsByItem.set(alert.itemId, projects);
         }
-        setStock({ qtyByCode, lowByItemId: new Map([...projectsByItem].map(([id, projects]) => [id, projects.size])) });
+        setStock({ qtyById, lowByItemId: new Map([...projectsByItem].map(([id, projects]) => [id, projects.size])) });
       },
       () => { if (current) setStock('failed'); },
     );
@@ -184,7 +187,7 @@ export function Catalog() {
               </thead>
               <tbody role="rowgroup" className="block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0">
                 {page.items.map((item) => {
-                  const qty = stock && stock !== 'failed' ? (stock.qtyByCode.get(item.code) ?? '0') : null;
+                  const qty = stock && stock !== 'failed' ? (stock.qtyById.get(item.id) ?? '0') : null;
                   const lowIn = stock && stock !== 'failed' ? (stock.lowByItemId.get(item.id) ?? 0) : 0;
                   return (
                     <tr role="row" key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
