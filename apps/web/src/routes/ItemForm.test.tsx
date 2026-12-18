@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
@@ -86,7 +86,8 @@ describe('ItemForm', () => {
       const u = userEvent.setup();
       await fillRequired(u);
       await u.click(screen.getByRole('button', { name: 'Save' }));
-      expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
+      // Under the names and again in the error summary.
+      expect(await screen.findAllByText(NAMES_MESSAGE)).toHaveLength(2);
       expect(callsTo(mock, '/catalog/items')).toHaveLength(0);
 
       // Control: with one name the same form goes through, so the refusal was the missing name.
@@ -133,6 +134,147 @@ describe('ItemForm', () => {
       // The user stays on the form with what they typed.
       expect(screen.getByLabelText('Name (English)')).toHaveValue('Cement');
       expect(screen.queryByText('Items list')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
+    const GENERIC = 'Please check the highlighted fields.';
+
+    it('marks code, category and unit as required, and nothing else', async () => {
+      open('/items/new', {});
+      await screen.findByLabelText('Item code');
+      for (const name of ['Item code', 'Category', 'Unit']) {
+        expect(screen.getByLabelText(name)).toHaveAttribute('aria-required', 'true');
+      }
+      for (const name of ['Name (English)', 'Name (Arabic)', 'Minimum quantity']) {
+        expect(screen.getByLabelText(name)).not.toHaveAttribute('aria-required');
+      }
+      expect(screen.getAllByText('(required)')).toHaveLength(3);
+    });
+
+    it('shows the code error on blur after typing an invalid code, with the submit\'s text', async () => {
+      open('/items/new', {});
+      const u = userEvent.setup();
+      await u.type(await screen.findByLabelText('Item code'), 'x'.repeat(51));
+      // Nothing before the blur.
+      expect(screen.getByLabelText('Item code')).not.toHaveAccessibleDescription(new RegExp(GENERIC));
+      await u.tab();
+      expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(new RegExp(GENERIC));
+      expect(screen.getByLabelText('Item code')).toBeInvalid();
+      // No summary from a blur.
+      expect(screen.queryByRole('heading', { level: 2, name: /Fix \d+ problem/ })).not.toBeInTheDocument();
+    });
+
+    it('tabbing past an untouched field shows no error', async () => {
+      open('/items/new', {});
+      const u = userEvent.setup();
+      await u.click(await screen.findByLabelText('Item code'));
+      await u.tab();
+      await u.tab();
+      await u.tab();
+      await u.tab();
+      expect(screen.getByLabelText('Item code')).toBeValid();
+      expect(screen.getByLabelText('Unit')).toBeValid();
+      expect(screen.getByLabelText('Category')).toBeValid();
+      expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
+    });
+
+    it('blur keeps a server error until the field changes', async () => {
+      open('/items/new', { '/catalog/items': reply(409, { code: 'ITEM_CODE_TAKEN' }) });
+      const u = userEvent.setup();
+      await u.type(await screen.findByLabelText('Item code'), 'cem-01');
+      await u.type(screen.getByLabelText('Unit'), 'bag');
+      await u.selectOptions(screen.getByLabelText('Category'), CAT);
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      const taken = /That item code is already in use\./;
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(taken));
+
+      // Focus into the code and out again without editing: the server's answer stays.
+      await u.click(screen.getByLabelText('Item code'));
+      await u.tab();
+      expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(taken);
+
+      // Edited, then blurred: replaced by the client's result (a valid code, so no error).
+      await u.type(screen.getByLabelText('Item code'), '2');
+      await u.tab();
+      expect(screen.getByLabelText('Item code')).not.toHaveAccessibleDescription(taken);
+      expect(screen.getByLabelText('Item code')).toBeValid();
+    });
+
+    /** The names rule only speaks once the rest of the form is valid (zod skips the refine until then). */
+    async function fillAllButNames(u: ReturnType<typeof userEvent.setup>) {
+      await u.type(await screen.findByLabelText('Item code'), 'cem-01');
+      await u.type(screen.getByLabelText('Unit'), 'bag');
+      await u.selectOptions(screen.getByLabelText('Category'), CAT);
+    }
+
+    it('blur on one name does not raise the names-pair error', async () => {
+      open('/items/new', {});
+      const u = userEvent.setup();
+      await fillAllButNames(u);
+      const nameEn = screen.getByLabelText('Name (English)');
+      await u.type(nameEn, 'a');
+      await u.clear(nameEn);
+      await u.tab();
+      expect(screen.queryByText(NAMES_MESSAGE)).not.toBeInTheDocument();
+      expect(nameEn).toBeValid();
+      // Control: the submit raises it.
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect((await screen.findAllByText(NAMES_MESSAGE)).length).toBeGreaterThan(0);
+    });
+
+    it('a blur on a name clears the pair error once that name is filled', async () => {
+      open('/items/new', {});
+      const u = userEvent.setup();
+      await fillAllButNames(u);
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect((await screen.findAllByText(NAMES_MESSAGE)).length).toBeGreaterThan(0);
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      await u.tab();
+      expect(screen.queryByText(NAMES_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it('a failed submit shows a summary that takes focus and links each field', async () => {
+      const mock = open('/items/new', {});
+      const u = userEvent.setup();
+      await u.type(await screen.findByLabelText('Item code'), 'cem-01');
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+
+      const heading = await screen.findByRole('heading', { name: 'Fix 2 problems before saving' });
+      const summary = heading.parentElement!;
+      await waitFor(() => expect(summary).toHaveFocus());
+      const links = within(summary).getAllByRole('link');
+      expect(links.map((l) => l.textContent)).toEqual([GENERIC, GENERIC]);
+      expect(callsTo(mock, '/catalog/items')).toHaveLength(0);
+
+      // Form order: category, then unit.
+      await u.click(links[1]!);
+      expect(document.getElementById('item-unit')).toHaveFocus();
+      await u.click(links[0]!);
+      expect(screen.getByLabelText('Category')).toHaveFocus();
+    });
+
+    it("shows a missing category as the select's own error", async () => {
+      open('/items/new', {});
+      const u = userEvent.setup();
+      await u.type(await screen.findByLabelText('Item code'), 'cem-01');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByLabelText('Category')).toHaveAttribute('aria-invalid', 'true'));
+      expect(screen.getByLabelText('Category')).toHaveAccessibleDescription(GENERIC);
+    });
+
+    it('renders the summary in Arabic', async () => {
+      await setLocale('ar');
+      open('/items/new', {});
+      const u = userEvent.setup();
+      await screen.findByLabelText('رمز الصنف');
+      await u.click(screen.getByRole('button', { name: STALE_TEXT.ar.save }));
+      // Code, category and unit are missing.
+      const heading = await screen.findByRole('heading', { name: 'أصلح 3 مشكلات قبل الحفظ' });
+      await waitFor(() => expect(heading.parentElement).toHaveFocus());
+      expect(screen.getAllByText('(مطلوب)')).toHaveLength(3);
     });
   });
 
@@ -302,7 +444,7 @@ describe('ItemForm', () => {
       const u = userEvent.setup();
       await u.clear(screen.getByLabelText('Name (English)'));
       await u.click(screen.getByRole('button', { name: 'Save' }));
-      expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
+      expect(await screen.findAllByText(NAMES_MESSAGE)).toHaveLength(2);
       // The message is tied to both inputs, not just printed below them.
       for (const name of ['Name (English)', 'Name (Arabic)']) {
         expect(screen.getByLabelText(name)).toBeInvalid();
@@ -321,7 +463,7 @@ describe('ItemForm', () => {
       const u = userEvent.setup();
       await u.clear(screen.getByLabelText('Name (Arabic)'));
       await u.click(screen.getByRole('button', { name: 'Save' }));
-      expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
+      expect((await screen.findAllByText(NAMES_MESSAGE)).length).toBeGreaterThan(0);
     });
 
     it('falls back to a form-level message when a 422 names no field', async () => {
