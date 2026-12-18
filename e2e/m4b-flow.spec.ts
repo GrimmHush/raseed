@@ -198,10 +198,10 @@ test.describe.serial('M4b: the import centre and its guide, in Arabic', () => {
     await test.step('finds the imported item in the catalog', async () => {
       await page.getByRole('link', { name: arCommon.nav.items, exact: true }).click();
       await page.getByLabel(arCatalog.searchLabel, { exact: true }).fill(ITEMS[1].code);
-      const list = page.getByRole('list', { name: arCatalog.listLabel });
-      await expect(list.getByRole('listitem')).toHaveCount(1);
-      await expect(list.getByRole('listitem')).toContainText(ITEMS[1].code);
-      await expect(list.getByRole('listitem')).toContainText(ITEMS[1].nameAr);
+      const rows = page.getByRole('table', { name: arCatalog.listLabel }).getByRole('row').filter({ hasNot: page.getByRole('columnheader') });
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText(ITEMS[1].code);
+      await expect(rows).toContainText(ITEMS[1].nameAr);
     });
 
     await test.step('opens the guide and sees six steps', async () => {

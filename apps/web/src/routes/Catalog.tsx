@@ -1,3 +1,5 @@
+/* The item table sets explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -170,30 +172,30 @@ export function Catalog() {
         ) : (
           <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
             {/* One table at every width: from sm up it is a grid, below sm each row stacks (code and name, quantity, actions). */}
-            <table aria-label={t('catalog:listLabel')} className={`${TABLE} block sm:table`}>
-              <thead className="sr-only sm:not-sr-only sm:table-header-group">
-                <tr>
-                  <th scope="col" className={TH}>{t('catalog:columns.code')}</th>
-                  <th scope="col" className={TH}>{t('catalog:columns.name')}</th>
-                  <th scope="col" className={TH}>{t('catalog:columns.unit')}</th>
-                  <th scope="col" className={TH_NUM}>{onHandHeader}</th>
-                  <th scope="col" className={TH}><span className="sr-only">{t('catalog:columns.actions')}</span></th>
+            <table role="table" aria-label={t('catalog:listLabel')} className={`${TABLE} block sm:table`}>
+              <thead role="rowgroup" className="sr-only sm:not-sr-only sm:table-header-group">
+                <tr role="row">
+                  <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.code')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.name')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('catalog:columns.unit')}</th>
+                  <th role="columnheader" scope="col" className={TH_NUM}>{onHandHeader}</th>
+                  <th role="columnheader" scope="col" className={TH}><span className="sr-only">{t('catalog:columns.actions')}</span></th>
                 </tr>
               </thead>
-              <tbody className="block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0">
+              <tbody role="rowgroup" className="block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0">
                 {page.items.map((item) => {
                   const qty = stock && stock !== 'failed' ? (stock.qtyByCode.get(item.code) ?? '0') : null;
                   const lowIn = stock && stock !== 'failed' ? (stock.lowByItemId.get(item.id) ?? 0) : 0;
                   return (
-                    <tr key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
-                      <td className={`${TD_CELL} basis-full sm:basis-auto`}>
+                    <tr role="row" key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
+                      <td role="cell" className={`${TD_CELL} basis-full sm:basis-auto`}>
                         <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
                       </td>
-                      <td className={`${TD_CELL} min-w-0 basis-full sm:basis-auto`}>
+                      <td role="cell" className={`${TD_CELL} min-w-0 basis-full sm:basis-auto`}>
                         <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
                       </td>
-                      <td className={`${TD_CELL} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
-                      <td className={`${TD_CELL} ms-auto tabular-nums sm:ms-0 sm:text-end`}>
+                      <td role="cell" className={`${TD_CELL} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
+                      <td role="cell" className={`${TD_CELL} ms-auto tabular-nums sm:ms-0 sm:text-end`}>
                         {qty === null ? (
                           <>
                             <span aria-hidden="true">{DASH}</span>
@@ -211,7 +213,7 @@ export function Catalog() {
                           </span>
                         )}
                       </td>
-                      <td className={`${TD_CELL} basis-full sm:basis-auto`}>
+                      <td role="cell" className={`${TD_CELL} basis-full sm:basis-auto`}>
                         <div className="flex items-center gap-3 sm:justify-end">
                           {!item.active && (
                             <Badge tone="neutral">{t('catalog:inactive')}</Badge>
