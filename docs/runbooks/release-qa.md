@@ -7,7 +7,7 @@ cites the document that owns it. When the two disagree, that document wins: fix 
 Releasing is the owner's word only. The release branch `release` is what Railway deploys
 (`git push origin origin/master:release`, after the milestone's PR is merged).
 
-**Released 2026-12-18 (M14 to M20, tag `release-2026-12-18`); strike the M14 to M20 sections in the next close-out. Still after it: item 21 (jobs, after the 12:30 UTC cron run), item 22 (the hour-stamped backup and `db-size`), the refresh-cookie screenshot from item 23 (the owner's, from DevTools), item 24 (iss/aud strict about 2027-01-17), and rewriting the upgrade fixture for the new release (item 1).** Before the release it read: **Pending today (2026-12-18):** M14 to M18 are merged and M19 is merged (PR #40); none is released (`release` =
+**Released 2026-12-18 (M14 to M20, tag `release-2026-12-18`); strike the M14 to M20 sections in the next close-out. Still after it (items 21 and 22 and the upgrade fixture done 2026-12-18): the refresh-cookie screenshot from item 23 (the owner's, from DevTools) and item 24 (iss/aud strict about 2027-01-17).** Before the release it read: **Pending today (2026-12-18):** M14 to M18 are merged and M19 is merged (PR #40); none is released (`release` =
 M13). Their prerequisites stack, so a release that carries M19 must also do every M14 to M18 item below. Once a milestone is
 live, strike its section in the next close-out.
 
@@ -270,9 +270,13 @@ run `billing:set-price` between a partial deploy and that check.
     (`docs/M15-CLOSEOUT.md` item 10).
 21. **Jobs.** After the next cron run (or a manual job call), the `RECONCILE_HEARTBEAT_URL` heartbeat is green and the
     `backup` log shows `jobs:` lines with no failure (`docs/runbooks/monitoring.md`, "Scheduled jobs").
+    - **Done 2026-12-18, the 12:30 UTC run:** `jobs:` lines for billing-sweep, terms-notice and ledger-reconcile, each
+      "0 findings", then `jobs: done, nothing found`; the `reconcile` heartbeat is up.
 22. **Backups (M16).**
     - The `backup` log shows `backup: wrote daily/YYYY-MM-DDTHH.dump.age` (hour-stamped, D-140).
     - With item 12 done, it also shows `backup: database size N MB (limit L MB)` and the `db-size` heartbeat is up.
+    - **Done 2026-12-18, the 12:30 UTC run:** `backup: wrote daily/2026-12-18T12.dump.age (459096 bytes)` and
+      `backup: database size 13 MB (limit 4000 MB)`; the `backup` and `db-size` heartbeats are up.
 23. **M14 post-release checks** (`docs/M14-CLOSEOUT.md` "Owed to you" 4 and 5):
     - `curl -X POST -H "Origin: https://raseedstock.com" https://raseedstock.com/api/auth/refresh` with no cookie
       answers 401;
