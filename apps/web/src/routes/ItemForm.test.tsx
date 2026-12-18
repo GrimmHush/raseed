@@ -572,7 +572,7 @@ describe('ItemForm custom fields (D-035)', () => {
       ]),
     });
     const u = userEvent.setup();
-    await screen.findByLabelText('Brand *');
+    await screen.findByLabelText('Brand');
     await u.type(screen.getByLabelText('Unit'), 's');
     await u.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patches(mock)).toHaveLength(1));

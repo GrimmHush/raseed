@@ -71,11 +71,11 @@ export function PlatformLogin() {
           </div>
           {formError && <Alert>{formError}</Alert>}
           <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
-            <Field id="email" label={t('platform:login.email')} error={fieldErrors['email']}>
-              <Input name="email" type="email" autoComplete="username" autoCapitalize="none" defaultValue={email} ltr required />
+            <Field id="email" label={t('platform:login.email')} error={fieldErrors['email']} required>
+              <Input name="email" type="email" autoComplete="username" autoCapitalize="none" defaultValue={email} ltr />
             </Field>
-            <Field id="password" label={t('platform:login.password')} error={fieldErrors['password']}>
-              <Input name="password" type="password" autoComplete="current-password" required />
+            <Field id="password" label={t('platform:login.password')} error={fieldErrors['password']} required>
+              <Input name="password" type="password" autoComplete="current-password" />
             </Field>
             <Button type="submit" loading={busy} className="w-full">{t('platform:login.submit')}</Button>
           </form>

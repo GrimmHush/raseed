@@ -147,7 +147,7 @@ function KindSection({ projectId, kind, lists, onChanged }: {
       )}
       <form onSubmit={(event) => void onAdd(event)} noValidate className="flex items-start gap-2">
         <div className="flex-1">
-          <Field id={`new-${kind}`} label={t('lists.newValue')} error={valueError}>
+          <Field id={`new-${kind}`} label={t('lists.newValue')} error={valueError} required>
             <Input className="min-h-11" value={value} onChange={(event) => setValue(event.target.value)} />
           </Field>
         </div>

@@ -34,6 +34,15 @@ describe('AddUserForm', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
+  it('marks the required fields', async () => {
+    open('MANAGEMENT', false);
+    expect(await screen.findByTestId('role')).toHaveTextContent('MANAGEMENT');
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-required', 'true');
+    // Email and phone are optional (the schema takes either), and a role always holds a value.
+    expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-required');
+    expect(screen.getAllByText('(required)')).toHaveLength(1);
+  });
+
   // Checklist 01: a disabled "Add user" explains why and links to upgrade. Billing is MANAGEMENT's alone (HANDOVER 4).
   it('seats full shows an upgrade link to MANAGEMENT only', async () => {
     const full = open('MANAGEMENT', true);

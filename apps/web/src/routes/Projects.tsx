@@ -270,6 +270,7 @@ export function Projects() {
                   </>
                 ) : undefined}
                 error={nameError}
+                required
               >
                 <Input
                   name="name"

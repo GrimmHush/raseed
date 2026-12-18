@@ -60,8 +60,8 @@ export function ForgotPassword() {
         <p role="status" className="text-sm leading-relaxed">{t('auth:forgotPassword.sent')}</p>
       ) : (
         <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
-          <Field id="email" label={t('auth:forgotPassword.email')} error={emailError}>
-            <Input name="email" type="email" autoComplete="email" autoCapitalize="none" ltr required />
+          <Field id="email" label={t('auth:forgotPassword.email')} error={emailError} required>
+            <Input name="email" type="email" autoComplete="email" autoCapitalize="none" ltr />
           </Field>
           <Button type="submit" loading={busy} className="w-full">{t('auth:forgotPassword.submit')}</Button>
         </form>

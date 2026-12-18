@@ -622,7 +622,7 @@ describe('MovementEntry', () => {
     setQty('4');
     await submit(u);
     expect(await screen.findByText('This field is required.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Gate *')).toHaveAccessibleDescription('This field is required.');
+    expect(screen.getByLabelText('Gate')).toHaveAccessibleDescription('This field is required.');
   });
   it('an over-plan issue offers Request approval, which posts kind ISSUE with the same body', async () => {
     const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];

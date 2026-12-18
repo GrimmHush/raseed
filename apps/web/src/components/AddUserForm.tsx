@@ -95,7 +95,7 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
           )}
         </p>
       )}
-      <Field id="user-name" label={t('users.nameLabel')} error={fieldErrors['name']}>
+      <Field id="user-name" label={t('users.nameLabel')} error={fieldErrors['name']} required>
         <Input name="name" value={name} disabled={seatsFull} autoComplete="off" onChange={(event) => setName(event.target.value)} />
       </Field>
       {/* An email address and a phone number read LTR whatever the page language. */}

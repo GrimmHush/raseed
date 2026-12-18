@@ -336,6 +336,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
                 hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
                 error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
                 invalid={below}
+                required
               >
                 <Input
                   ltr
@@ -349,7 +350,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
             </div>
           );
         })}
-        <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined}>
+        <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined} required>
           <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
         </Field>
         <ReadOnlyReason />
@@ -412,7 +413,7 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
         <h2 id="cancel-transfer-title" className="text-lg font-bold text-ink">{t('transfers:cancel.title')}</h2>
         <p className="text-sm text-ink-muted">{t('transfers:cancel.body')}</p>
         {failure && <Alert>{failure}</Alert>}
-        <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined}>
+        <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined} required>
           <Input className="min-h-11" value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <ReadOnlyReason />

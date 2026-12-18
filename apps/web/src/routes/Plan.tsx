@@ -164,7 +164,7 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
     <Card title={t('addTitle')}>
       <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
         {error && <Alert>{error}</Alert>}
-        <ItemPicker selected={item} onSelect={setItem} onClear={() => setItem(null)} error={errors.itemId} />
+        <ItemPicker selected={item} onSelect={setItem} onClear={() => setItem(null)} error={errors.itemId} required />
         {lists && (
           <IssueFields
             fields={PLAN_TAGS}
@@ -175,7 +175,7 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
           />
         )}
         <p className="text-xs text-ink-muted">{t('tagsHint')}</p>
-        <Field id="plan-qty" label={t('planned')} error={errors.plannedQty}>
+        <Field id="plan-qty" label={t('planned')} error={errors.plannedQty} required>
           <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
         </Field>
         <Button type="submit" writes loading={saving} className="min-h-11">{t('add')}</Button>

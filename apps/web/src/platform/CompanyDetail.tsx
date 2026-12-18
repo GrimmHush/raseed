@@ -70,13 +70,13 @@ function ManualPaymentFields({ errors, prefix }: { errors: Record<string, string
   const { t } = useTranslation('platform');
   return (
     <>
-      <Field id={`${prefix}-reference`} label={t('detail.record.reference')} error={errors['reference']}>
+      <Field id={`${prefix}-reference`} label={t('detail.record.reference')} error={errors['reference']} required>
         <Input name="reference" autoComplete="off" ltr />
       </Field>
       <SelectField id={`${prefix}-method`} name="method" label={t('detail.record.method')} defaultValue="BANK_TRANSFER">
         {MANUAL_METHODS.map((m) => <option key={m} value={m}>{t(`method.${m}`)}</option>)}
       </SelectField>
-      <Field id={`${prefix}-paidAt`} label={t('detail.record.paidAt')} error={errors['paidAt']}>
+      <Field id={`${prefix}-paidAt`} label={t('detail.record.paidAt')} error={errors['paidAt']} required>
         <Input name="paidAt" type="datetime-local" defaultValue={localNow()} ltr />
       </Field>
     </>
@@ -149,7 +149,7 @@ function RecordPayment({ companyId, invoices, onDone }: { companyId: string; inv
               <option key={i.id} value={i.id}>{i.displayNumber} · {t('platform:kes', { amount: formatInt(i.amountKes, locale) })}</option>
             ))}
           </SelectField>
-          <Field id="pay-amount" label={t('platform:detail.record.amount')} error={errors['amountKes']}>
+          <Field id="pay-amount" label={t('platform:detail.record.amount')} error={errors['amountKes']} required>
             <Input
               inputMode="numeric"
               ltr
@@ -235,7 +235,7 @@ function SetupFee({ companyId, onDone }: { companyId: string; onDone: () => void
           <input type="checkbox" checked={withMigration} onChange={(e) => setWithMigration(e.target.checked)} />
           {t('platform:detail.setupFee.withMigration')}
         </label>
-        <Field id="fee-amount" label={t('platform:detail.setupFee.amount')} error={errors['amountKes']}>
+        <Field id="fee-amount" label={t('platform:detail.setupFee.amount')} error={errors['amountKes']} required>
           <Input inputMode="numeric" ltr value={amount} onChange={(e) => setAmount(westernDigits(e.target.value))} />
         </Field>
         <ManualPaymentFields errors={errors} prefix="fee" />
@@ -361,7 +361,7 @@ function CountryBox({ company, onDone }: { company: PlatformCompanyRow; onDone: 
         noValidate
         onSubmit={(e) => { e.preventDefault(); void save(westernDigits(value).trim()); }}
       >
-        <Field id="company-country" label={t('platform:detail.country.label')} error={fieldError}>
+        <Field id="company-country" label={t('platform:detail.country.label')} error={fieldError} required>
           <Input name="country" autoComplete="off" maxLength={2} ltr value={value} onChange={(e) => setValue(e.target.value)} />
         </Field>
         {formError && <Alert>{formError}</Alert>}
@@ -451,7 +451,7 @@ function UnappliedCell({ payment, onDone }: { payment: PlatformPayment; onDone: 
         >
           <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
             <p className="text-sm text-ink-muted">{t('platform:detail.resolve.body')}</p>
-            <Field id={noteId} label={t('platform:detail.resolve.note')} error={fieldError}>
+            <Field id={noteId} label={t('platform:detail.resolve.note')} error={fieldError} required>
               <Input name="note" autoComplete="off" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
             </Field>
             {formError && <Alert>{formError}</Alert>}

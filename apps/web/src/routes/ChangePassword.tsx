@@ -117,14 +117,15 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
         id="currentPassword"
         label={forced ? t('auth:changePassword.currentForced') : t('auth:changePassword.current')}
         error={fieldErrors.currentPassword}
+        required
       >
-        <Input name="currentPassword" type="password" autoComplete="current-password" required />
+        <Input name="currentPassword" type="password" autoComplete="current-password" />
       </Field>
-      <Field id="newPassword" label={t('auth:changePassword.new')} hint={t('auth:changePassword.newHint')} error={fieldErrors.newPassword}>
-        <Input name="newPassword" type="password" autoComplete="new-password" required />
+      <Field id="newPassword" label={t('auth:changePassword.new')} hint={t('auth:changePassword.newHint')} error={fieldErrors.newPassword} required>
+        <Input name="newPassword" type="password" autoComplete="new-password" />
       </Field>
-      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors.confirmPassword}>
-        <Input name="confirmPassword" type="password" autoComplete="new-password" required />
+      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors.confirmPassword} required>
+        <Input name="confirmPassword" type="password" autoComplete="new-password" />
       </Field>
       {/* Not disabled offline: the submit goes through authedFetch, which reconnects first. The sync engine
           (held back while flagged) is not there to do it, and the browser's online event may never come. */}

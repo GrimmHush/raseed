@@ -77,7 +77,7 @@ export function PriceEntry({
   return (
     <form onSubmit={(event) => void submit(event)} noValidate className="max-w-xs space-y-3">
       {failure && <Alert>{failure}</Alert>}
-      <Field id={id} label={t('movements:card.price.label', { currency: t(`common:currency.${currency}`) })} error={invalid ? t('movements:card.price.invalid') : undefined}>
+      <Field id={id} label={t('movements:card.price.label', { currency: t(`common:currency.${currency}`) })} error={invalid ? t('movements:card.price.invalid') : undefined} required>
         {/* Opened by an explicit click, so taking focus is what the user asked for. A phone keypad for
             a price (section 8.4), and an Arabic keyboard's digits normalised as they are typed, so
             what the field shows is already the Western digits section 12 requires. */}

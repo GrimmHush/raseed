@@ -130,7 +130,7 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
   return (
     <Modal title={t('assign.title', { name: assetName })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving}>
       {failure && <Alert>{failure}</Alert>}
-      <Field id="assign-qty" label={t('assign.qty')} error={errors.qty ? t('assign.invalid') : undefined}>
+      <Field id="assign-qty" label={t('assign.qty')} required error={errors.qty ? t('assign.invalid') : undefined}>
         <Input ltr className="min-h-11" inputMode="numeric" value={qty} onChange={(e) => setQty(westernDigits(e.target.value))} />
       </Field>
       <div className="space-y-1.5">
@@ -151,7 +151,7 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
       <Field id="assign-person" label={t('assign.person')} error={errors.personName ?? errors.projectId}>
         <Input className="min-h-11" value={person} onChange={(e) => setPerson(e.target.value)} />
       </Field>
-      <Field id="assign-issued" label={t('assign.issuedAt')} error={errors.issuedAt ? t('assign.invalid') : undefined}>
+      <Field id="assign-issued" label={t('assign.issuedAt')} required error={errors.issuedAt ? t('assign.invalid') : undefined}>
         <Input ltr type="date" className="min-h-11" value={issued} max={today} onChange={(e) => setIssued(e.target.value)} />
       </Field>
       <Field id="assign-expected" label={t('assign.expectedReturn')} error={errors.expectedReturn ? t('assign.invalid') : undefined}>
@@ -213,7 +213,7 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
       <SelectField id="return-condition" label={t('return.condition')} className="min-h-11" value={condition} onChange={(e) => setCondition(e.target.value as AssetConditionValue)}>
         {Object.values(AssetCondition).map((c) => <option key={c} value={c}>{t(`conditions.${c}`)}</option>)}
       </SelectField>
-      <Field id="return-date" label={t('return.returnedAt')} error={errors.returnedAt ? t('return.invalid') : undefined}>
+      <Field id="return-date" label={t('return.returnedAt')} required error={errors.returnedAt ? t('return.invalid') : undefined}>
         <Input ltr type="date" className="min-h-11" value={returned} max={today} onChange={(e) => setReturned(e.target.value)} />
       </Field>
       <Field id="return-notes" label={t('return.notes')} error={errors.notes ? t('return.invalid') : undefined}>
@@ -287,16 +287,16 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   return (
     <Modal title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving}>
       {failure && <Alert>{failure}</Alert>}
-      <Field id="asset-name" label={t('form.name')} error={errors.name}>
+      <Field id="asset-name" label={t('form.name')} required error={errors.name}>
         <Input className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field id="asset-category" label={t('form.category')} error={errors.category}>
         <Input className="min-h-11" value={category} onChange={(e) => setCategory(e.target.value)} />
       </Field>
-      <Field id="asset-price" label={t('form.unitPrice')} error={errors.unitPrice}>
+      <Field id="asset-price" label={t('form.unitPrice')} required error={errors.unitPrice}>
         <Input ltr className="min-h-11" inputMode="decimal" value={unitPrice} onChange={(e) => setUnitPrice(westernDigits(e.target.value))} />
       </Field>
-      <Field id="asset-total" label={t('form.totalQty')} error={errors.totalQty}>
+      <Field id="asset-total" label={t('form.totalQty')} required error={errors.totalQty}>
         <Input ltr className="min-h-11" inputMode="numeric" value={totalQty} onChange={(e) => setTotalQty(westernDigits(e.target.value))} />
       </Field>
       <Field id="asset-notes" label={t('form.notes')} error={errors.notes}>

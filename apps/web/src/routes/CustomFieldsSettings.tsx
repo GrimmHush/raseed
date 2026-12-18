@@ -233,7 +233,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
           {t(def ? 'settings:customFields.form.editTitle' : 'settings:customFields.form.createTitle')}
         </h2>
         {formError && <Alert>{formError}</Alert>}
-        <Field id="cf-key" label={t('settings:customFields.form.key')} hint={t('settings:customFields.form.keyHint')} error={errors.key}>
+        <Field id="cf-key" label={t('settings:customFields.form.key')} hint={t('settings:customFields.form.keyHint')} error={errors.key} required={!def}>
           <Input ltr className="min-h-11" value={key} disabled={Boolean(def)} autoComplete="off" onChange={(event) => setKey(event.target.value)} />
         </Field>
         <div className="space-y-2">
@@ -257,13 +257,17 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
         </SelectField>
         {isSelect && (
           <div className="space-y-1.5">
-            <label htmlFor="cf-options" className="block text-sm font-semibold text-ink">{t('settings:customFields.form.options')}</label>
+            <div className="flex items-baseline gap-1.5">
+              <label htmlFor="cf-options" className="block text-sm font-semibold text-ink">{t('settings:customFields.form.options')}</label>
+              <span aria-hidden="true" className="text-xs text-ink-subtle">{t('common:form.required')}</span>
+            </div>
             <textarea
               id="cf-options"
               // Options are free text in either script: each reads in its own direction (checklist 06).
               dir="auto"
               rows={4}
               value={options}
+              aria-required="true"
               aria-invalid={Boolean(errors.options) || undefined}
               aria-describedby="cf-options-hint"
               onChange={(event) => setOptions(event.target.value)}

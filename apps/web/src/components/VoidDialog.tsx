@@ -58,7 +58,7 @@ export function VoidDialog({ movementId, onClose, onVoided }: {
       <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
         <p className="text-sm text-ink-muted">{t('movements:void.body')}</p>
         {failure && <Alert>{failure}</Alert>}
-        <Field id="void-reason" label={t('movements:void.reason')} error={invalid ? t('movements:void.reasonInvalid') : undefined}>
+        <Field id="void-reason" label={t('movements:void.reason')} error={invalid ? t('movements:void.reasonInvalid') : undefined} required>
           <Input className="min-h-11" value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <ReadOnlyReason />
