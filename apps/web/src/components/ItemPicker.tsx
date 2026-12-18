@@ -23,6 +23,8 @@ interface ItemPickerProps {
   onSelect: (item: Item) => void;
   onClear: () => void;
   error?: string;
+  /** Marks the search box required (aria-required and a "(required)" text beside the label). */
+  required?: boolean;
   /** The project the item is for: with it, an empty focused box lists this user's recent items there. */
   projectId?: string;
 }
@@ -41,7 +43,7 @@ type Option = { kind: 'result'; item: Item } | { kind: 'recent'; item: RecentIte
  * Arabic: the list runs top to bottom in both directions), Enter picks it, Escape closes the list and
  * keeps the text. Each result set's size is announced through the app's polite live region.
  */
-export function ItemPicker({ selected, onSelect, onClear, error, projectId }: ItemPickerProps) {
+export function ItemPicker({ selected, onSelect, onClear, error, required, projectId }: ItemPickerProps) {
   const { t, i18n } = useTranslation('movements');
   const api = useApi();
   const userId = useAuth().session?.user.id;
@@ -229,7 +231,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
 
   return (
     <div className="space-y-2">
-      <Field id={INPUT_ID} label={t('picker.label')} hint={t('picker.hint')} error={error}>
+      <Field id={INPUT_ID} label={t('picker.label')} hint={t('picker.hint')} error={error} required={required}>
         <Input
           ref={inputRef}
           type="search"

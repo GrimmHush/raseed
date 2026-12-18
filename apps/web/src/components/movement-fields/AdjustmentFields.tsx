@@ -20,7 +20,7 @@ export function AdjustmentFields({ direction, reason, onDirection, onReason, rea
         <option value="IN">{t('entry.directions.IN')}</option>
         <option value="OUT">{t('entry.directions.OUT')}</option>
       </SelectField>
-      <Field id="movement-adjustment-reason" label={t('entry.adjustmentReason')} error={reasonError}>
+      <Field id="movement-adjustment-reason" label={t('entry.adjustmentReason')} required error={reasonError}>
         <Input className="min-h-11" value={reason} onChange={(event) => onReason(event.target.value)} />
       </Field>
     </>

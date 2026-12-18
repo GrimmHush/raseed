@@ -1383,4 +1383,63 @@ describe('MovementEntry', () => {
       });
     });
   });
+  describe('required marks and blur validation (M22 Task 3)', () => {
+    it('marks the project, item, quantity and date as required', async () => {
+      open('STORES_MANAGER', { '/projects': projects(project(P1, 'Westlands'), project(P2, 'Karen')) });
+      await screen.findByRole('radiogroup', { name: 'Movement type' });
+      expect(screen.getByRole('combobox', { name: 'Find an item' })).toHaveAttribute('aria-required', 'true');
+      for (const name of [/^Quantity/, 'Project', 'Date']) {
+        expect(screen.getByLabelText(name)).toHaveAttribute('aria-required', 'true');
+      }
+      expect(screen.getByLabelText(/^Unit price/)).not.toHaveAttribute('aria-required');
+      expect(screen.getAllByText('(required)')).toHaveLength(4);
+    });
+
+    it('marks the reason of a return and of an adjustment as required', async () => {
+      const u = userEvent.setup();
+      open('STORES_MANAGER');
+      await u.click(await screen.findByRole('radio', { name: 'Return to supplier' }));
+      expect(screen.getByLabelText('Reason')).toHaveAttribute('aria-required', 'true');
+      expect(screen.getByLabelText('Note')).not.toHaveAttribute('aria-required');
+      await u.click(screen.getByRole('radio', { name: 'Adjustment' }));
+      expect(screen.getByLabelText('Reason')).toHaveAttribute('aria-required', 'true');
+    });
+
+    it('links the return reason error to its select', async () => {
+      const u = userEvent.setup();
+      open('STOREKEEPER');
+      await u.click(await screen.findByRole('radio', { name: 'Return to supplier' }));
+      await pickCement(u);
+      setQty('3');
+      await submit(u);
+      const reason = screen.getByLabelText('Reason');
+      await waitFor(() => expect(reason).toHaveAttribute('aria-invalid', 'true'));
+      expect(reason.getAttribute('aria-describedby')).toContain('movement-return-reason-error');
+      expect(reason).toHaveAccessibleDescription('Choose a reason.');
+    });
+
+    it("validates the quantity on blur with the submit's message, and not before it is edited", async () => {
+      const u = userEvent.setup();
+      open('STOREKEEPER');
+      await pickCement(u);
+      const qty = screen.getByLabelText(/^Quantity/);
+      // Tabbing through the untouched, empty field says nothing.
+      await u.click(qty);
+      await u.tab();
+      expect(qty).not.toHaveAttribute('aria-invalid');
+      await u.click(qty);
+      fireEvent.change(qty, { target: { value: '0' } });
+      expect(qty).not.toHaveAttribute('aria-invalid');
+      await u.tab();
+      await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
+      expect(qty).toHaveAccessibleDescription(/Enter a quantity greater than zero\./);
+      // The error does not pull the focus back to the field that was just left.
+      expect(qty).not.toHaveFocus();
+      // Fixing it and leaving clears it.
+      await u.click(qty);
+      fireEvent.change(qty, { target: { value: '4' } });
+      await u.tab();
+      await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
+    });
+  });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { dayInZone, dispatchTransferSchema, formatQtyUnit, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
@@ -14,6 +14,8 @@ import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { ErrorSummary } from '../components/ui/ErrorSummary';
+import { useChangedFields } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -49,6 +51,15 @@ function toErrors(fields: { path: string }[], lines: Line[]): Errors {
   }
   return errors;
 }
+
+type FormField = 'fromProjectId' | 'toProjectId' | 'occurredAt' | 'docNo' | 'note';
+
+/** The control ids whose blur is checked (the free fields; lines validate on submit only), and the error each owns. */
+const BLUR_FIELD_OF_ID: Record<string, FormField> = {
+  'transfer-date': 'occurredAt',
+  'transfer-docno': 'docNo',
+  'transfer-note': 'note',
+};
 
 const hasErrors = (e: Errors) => Object.keys(e).some((k) => k !== 'line') || Object.keys(e.line).length > 0;
 
@@ -97,6 +108,10 @@ export function TransferNew() {
   );
 }
 
+/** The id the item picker's search box carries (it is the one picker on screen at a time). */
+const ITEM_PICKER_ID = 'movement-item';
+const ADD_LINE_ID = 'transfer-add-line';
+
 let nextKey = 1;
 const emptyLine = (): Line => ({ key: nextKey++, item: null, qty: '' });
 
@@ -120,6 +135,10 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   const [errors, setErrors] = useState<Errors>({ line: {} });
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // M22 Task 3: a failed submit shows the summary (focused by the counter); blur checks only a field the user changed.
+  const [summaryShown, setSummaryShown] = useState(false);
+  const [submitCount, setSubmitCount] = useState(0);
+  const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<FormField>();
   // Not derived from `projects`: a storekeeper's own project list holds only the home project.
   const [destinations, setDestinations] = useState<TransferProjectRef[]>([]);
   const [destinationsLoaded, setDestinationsLoaded] = useState(false);
@@ -147,26 +166,48 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   const touch = () => { commandId.current = null; setFormError(null); };
   const patch = (key: number, change: Partial<Line>) => { setLines((all) => all.map((l) => (l.key === key ? { ...l, ...change } : l))); touch(); };
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
-
-    const missing: Errors['line'] = {};
-    for (const l of lines) if (!l.item) missing[l.key] = { item: true };
-    if (Object.keys(missing).length > 0) {
-      setErrors({ line: missing });
-      return;
-    }
-    const parsed = dispatchTransferSchema.safeParse({
+  /** The one parse both submit and blur run, so a blur says what submit would. A line without an item parses as a blank id. */
+  function parseForm() {
+    return dispatchTransferSchema.safeParse({
       fromProjectId: fromId,
       toProjectId: toId,
       occurredAt: instantFor(date, new Date(), timeZone),
       docNo: docNo.trim() || undefined,
       note: note.trim() || undefined,
-      lines: lines.map((l) => ({ itemId: l.item!.id, qty: l.qty.trim() })),
+      lines: lines.map((l) => ({ itemId: l.item?.id ?? '', qty: l.qty.trim() })),
     });
+  }
+
+  /** Shows field errors from a submit and hands focus to the summary. */
+  function failWith(mapped: Errors) {
+    setErrors(mapped);
+    setSummaryShown(true);
+    setSubmitCount((n) => n + 1);
+  }
+
+  function onBlur(event: FocusEvent<HTMLFormElement>) {
+    const field = BLUR_FIELD_OF_ID[(event.target as HTMLElement).id];
+    // Only a field edited since its last check: tabbing past an untouched one says nothing.
+    if (!field || !takeChanged(field)) return;
+    const parsed = parseForm();
+    const fresh = parsed.success ? undefined : toErrors(parsed.error.issues.map((i) => ({ path: i.path.join('.') })), lines)[field];
+    setErrors((current) => {
+      const next = { ...current };
+      if (fresh) next[field] = true;
+      else delete next[field];
+      return next;
+    });
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    setSummaryShown(false);
+    clearChanged();
+
+    const parsed = parseForm();
     if (!parsed.success) {
-      setErrors(toErrors(parsed.error.issues.map((i) => ({ path: i.path.join('.') })), lines));
+      failWith(toErrors(parsed.error.issues.map((i) => ({ path: i.path.join('.') })), lines));
       return;
     }
     setErrors({ line: {} });
@@ -185,16 +226,35 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
       void navigate(`/transfers/${created.id}`);
     } catch (failure) {
       const mapped = toErrors(serverFields(failure), lines);
-      if (hasErrors(mapped)) setErrors(mapped);
+      if (hasErrors(mapped)) failWith(mapped);
       else setFormError(forError(failure));
       setSaving(false);
     }
   }
 
-  const fieldError = (key: 'fromProjectId' | 'toProjectId' | 'occurredAt' | 'docNo' | 'note') => (errors[key] ? t(`transfers:new.errors.${key}`) : undefined);
+  const fieldError = (key: FormField) => (errors[key] ? t(`transfers:new.errors.${key}`) : undefined);
+
+  // In form order, one entry per shown error; a line's item and quantity link to that line's controls.
+  const linesMessage = errors.lines ? t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines') : undefined;
+  const summary = summaryShown
+    ? [
+        ...(['fromProjectId', 'toProjectId', 'occurredAt', 'docNo', 'note'] as const).flatMap((key) => {
+          const message = fieldError(key);
+          const fieldId = { fromProjectId: 'transfer-from', toProjectId: 'transfer-to', occurredAt: 'transfer-date', docNo: 'transfer-docno', note: 'transfer-note' }[key];
+          return message ? [{ fieldId, message }] : [];
+        }),
+        // A repeated item is a problem of the list; it links to the first line's quantity (the add button is disabled while a line is empty).
+        ...(linesMessage ? [{ fieldId: errors.lines === 'none' ? ADD_LINE_ID : `transfer-qty-${lines[0]?.key}`, message: linesMessage }] : []),
+        ...lines.flatMap((line) => [
+          ...(errors.line[line.key]?.item ? [{ fieldId: ITEM_PICKER_ID, message: t('transfers:new.errors.item') }] : []),
+          ...(errors.line[line.key]?.qty ? [{ fieldId: `transfer-qty-${line.key}`, message: t('transfers:new.errors.qty') }] : []),
+        ]),
+      ]
+    : [];
 
   return (
-    <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-5">
+    <form onSubmit={(event) => void onSubmit(event)} onBlur={onBlur} noValidate className="space-y-5">
+      <ErrorSummary id="transfer-form-errors" errors={summary} focusKey={submitCount} />
       {formError && <Alert>{formError}</Alert>}
 
       {fixedSource ? (
@@ -207,6 +267,8 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
           <SelectField
             id="transfer-from"
             label={t('transfers:new.source')}
+            required
+            error={fieldError('fromProjectId')}
             className="min-h-11"
             value={fromId}
             onChange={(event) => {
@@ -220,25 +282,23 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
             <option value="">{t('transfers:new.sourcePlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
-          {errors.fromProjectId && <p role="alert" className="text-xs font-medium text-danger-700">{fieldError('fromProjectId')}</p>}
         </>
       )}
 
-      <SelectField id="transfer-to" label={t('transfers:new.destination')} className="min-h-11" value={toId} onChange={(event) => { setToId(event.target.value); touch(); }}>
+      <SelectField id="transfer-to" label={t('transfers:new.destination')} required error={fieldError('toProjectId')} className="min-h-11" value={toId} onChange={(event) => { setToId(event.target.value); touch(); }}>
         <option value="">{t('transfers:new.destinationPlaceholder')}</option>
         {destinations.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </SelectField>
-      {errors.toProjectId && <p role="alert" className="text-xs font-medium text-danger-700">{fieldError('toProjectId')}</p>}
       {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-ink-muted">{t('transfers:new.noDestinations')}</p>}
 
-      <Field id="transfer-date" label={t('transfers:new.date')} error={fieldError('occurredAt')}>
-        <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { setDate(event.target.value); touch(); }} />
+      <Field id="transfer-date" label={t('transfers:new.date')} required error={fieldError('occurredAt')}>
+        <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { markChanged('occurredAt'); setDate(event.target.value); touch(); }} />
       </Field>
       <Field id="transfer-docno" label={t('transfers:new.docNo')} error={fieldError('docNo')}>
-        <Input className="min-h-11" value={docNo} onChange={(event) => { setDocNo(event.target.value); touch(); }} />
+        <Input className="min-h-11" value={docNo} onChange={(event) => { markChanged('docNo'); setDocNo(event.target.value); touch(); }} />
       </Field>
       <Field id="transfer-note" label={t('transfers:new.note')} error={fieldError('note')}>
-        <Input className="min-h-11" value={note} onChange={(event) => { setNote(event.target.value); touch(); }} />
+        <Input className="min-h-11" value={note} onChange={(event) => { markChanged('note'); setNote(event.target.value); touch(); }} />
       </Field>
 
       <fieldset className="space-y-4">
@@ -257,7 +317,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
             onRemove={() => { setLines((all) => all.filter((l) => l.key !== line.key)); touch(); }}
           />
         ))}
-        <Button variant="ghost" className="min-h-11" disabled={!canAdd} onClick={() => setLines((all) => [...all, emptyLine()])}>
+        <Button id={ADD_LINE_ID} variant="ghost" className="min-h-11" disabled={!canAdd} onClick={() => setLines((all) => [...all, emptyLine()])}>
           {t('transfers:new.addLine')}
         </Button>
       </fieldset>
@@ -309,13 +369,13 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
           </Button>
         )}
       </div>
-      <ItemPicker selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
+      <ItemPicker required selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
       {line.item && available !== null && (
         <p className="text-sm font-semibold text-ink">
           {t('transfers:new.available', { qty: formatQtyUnit(available, line.item.unit, locale) })}
         </p>
       )}
-      <Field id={`transfer-qty-${line.key}`} label={t('transfers:new.qty')} error={error?.qty ? t('transfers:new.errors.qty') : undefined}>
+      <Field id={`transfer-qty-${line.key}`} label={t('transfers:new.qty')} required error={error?.qty ? t('transfers:new.errors.qty') : undefined}>
         <Input ltr className="min-h-11" inputMode="decimal" value={line.qty} onChange={(event) => onQty(westernDigits(event.target.value))} />
       </Field>
     </div>

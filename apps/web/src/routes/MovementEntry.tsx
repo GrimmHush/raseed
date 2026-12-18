@@ -51,6 +51,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useChangedFields } from '../components/ui/formValidation';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
@@ -379,6 +380,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const focusNext = useRef<'confirmation' | 'picker' | null>(null);
   // Set by a submit: once its errors are shown, the first invalid field takes the focus.
   const focusInvalid = useRef(false);
+  // M22 Task 3: the quantity is checked on blur only after it was edited since its last check.
+  const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<'qty'>();
   // The project whose remembered block, floor and element were last restored into the form.
   const restoredFor = useRef<string | null>(null);
   // D-046: the last entry went to the outbox; `stale` and `backdate` are the warnings it was queued with (B8, B6).
@@ -573,6 +576,35 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     }
   }
 
+  /** What the form holds, as `buildEntry` takes it: the one source for the submit and for the quantity's blur check. */
+  function entryValues() {
+    return {
+      type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
+      // A new entry never sends a tag the company hides: the form does not show it, so only a restored value could fill it.
+      tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
+      ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
+      returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
+      // O3 (D-106): the stored price is re-sent only on the same item; it was set per unit of that item.
+      ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt, keptPrice: item?.id === prefill?.itemId ? prefill?.unitPrice : null }),
+      // B3: Edit and retry keeps the refused entry's instant unless the user changed its day.
+      ...(retry ? { originalOccurredAt: retry.prefill.occurredAt } : {}),
+    };
+  }
+
+  /** Leaving an edited quantity says what a submit would, for the quantity alone. Never moves the focus. */
+  function onQtyBlur() {
+    if (!takeChanged('qty')) return;
+    focusInvalid.current = false;
+    const built = buildEntry(entryValues(), new Date(), timeZone);
+    const invalid = !built.ok && Boolean(built.errors.qty);
+    setErrors((current) => {
+      const next = { ...current };
+      if (invalid) next.qty = true;
+      else delete next.qty;
+      return next;
+    });
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrors({});
@@ -583,6 +615,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     setBlocked(null);
     setSyncFirst(false);
     focusInvalid.current = true;
+    clearChanged();
     setOverPlan(null);
 
     // Ruling T5-f: a correction or edit request goes straight to the server, so it must not overtake entries still
@@ -610,21 +643,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       return;
     }
 
-    const built = buildEntry(
-      {
-        type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
-        // A new entry never sends a tag the company hides: the form does not show it, so only a restored value could fill it.
-        tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
-        ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
-        returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
-        // O3 (D-106): the stored price is re-sent only on the same item; it was set per unit of that item.
-        ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt, keptPrice: item?.id === prefill?.itemId ? prefill?.unitPrice : null }),
-        // B3: Edit and retry keeps the refused entry's instant unless the user changed its day.
-        ...(retry ? { originalOccurredAt: retry.prefill.occurredAt } : {}),
-      },
-      new Date(),
-      timeZone,
-    );
+    const built = buildEntry(entryValues(), new Date(), timeZone);
     if (!built.ok) {
       setErrors(built.errors);
       return;
@@ -947,18 +966,17 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             label={t('movements:entry.project')}
             className="min-h-11"
             value={projectId}
+            required
+            error={errorText('project')}
             // A correction stays in its movement's project; the server refuses a replacement that moves it. Edit and retry may move it.
             disabled={mode !== 'create' && Boolean(prefill)}
             onChange={(event) => { setProjectId(event.target.value); setSourceId(''); setTags(NO_TAGS); setRefusedTags({}); edited(); }}
-            aria-invalid={errors.project || undefined}
-            aria-describedby={errors.project ? 'movement-project-error' : undefined}
           >
             <option value="">{t('movements:entry.projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
-          {errors.project && <p id="movement-project-error" role="alert" className="text-xs font-medium text-danger-700">{errorText('project')}</p>}
 
-          <ItemPicker projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+          <ItemPicker required projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
             <p id={availableId} className="text-sm font-semibold text-ink">
               {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
@@ -982,11 +1000,12 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           <Field
             id="movement-qty"
             label={item ? isolateName(t, 'movements:entry.qtyWithUnit', item.unit) : t('movements:entry.qty')}
+            required
             error={errorText('qty')}
             invalid={overIssue}
             describedBy={[item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
           >
-            <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => { setQty(westernDigits(event.target.value)); edited(); }} />
+            <Input ltr className="min-h-11" inputMode="decimal" value={qty} onBlur={onQtyBlur} onChange={(event) => { markChanged('qty'); setQty(westernDigits(event.target.value)); edited(); }} />
           </Field>
           {overPlan && (
             <section aria-labelledby="over-plan-title" className="space-y-3 rounded-lg border border-warning-600/30 bg-warning-50 p-3 text-sm text-warning-700">
@@ -1003,7 +1022,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
                   </li>
                 ))}
               </ul>
-              <Field id="approval-reason" label={t('movements:entry.overPlan.reason')} error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
+              <Field id="approval-reason" label={t('movements:entry.overPlan.reason')} required error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
                 <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
               </Field>
               <Button writes loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
@@ -1063,14 +1082,14 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             />
           )}
 
-          <Field id="movement-date" label={t('movements:entry.date')} hint={backdated ? t('movements:entry.backdated') : undefined} error={errorText('future') ?? errorText('date')}>
+          <Field id="movement-date" label={t('movements:entry.date')} required hint={backdated ? t('movements:entry.backdated') : undefined} error={errorText('future') ?? errorText('date')}>
             <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
           </Field>
         </>
       )}
 
       {mode !== 'create' && (
-        <Field id="movement-change-reason" label={t('movements:entry.mode.changeReason')} error={errorText('changeReason')}>
+        <Field id="movement-change-reason" label={t('movements:entry.mode.changeReason')} required error={errorText('changeReason')}>
           <Input className="min-h-11" value={changeReason} onChange={(event) => { setChangeReason(event.target.value); edited(); }} />
         </Field>
       )}
