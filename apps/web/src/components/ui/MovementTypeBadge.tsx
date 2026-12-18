@@ -20,6 +20,9 @@ const TONES = {
   unknown: 'bg-slate-100 text-ink-muted',
 } as const;
 
+/** A voided movement's type: no family colour, struck label, muted ink (5:1 on white). */
+const VOIDED_TONE = 'bg-white text-ink-subtle ring-1 ring-inset ring-slate-200';
+
 /** `mirror`: the icon points along the reading direction (back, forward), so RTL flips it. */
 type Style = { tone: keyof typeof TONES; icon: LucideIcon; mirror?: boolean };
 const UNKNOWN: Style = { tone: 'unknown', icon: CircleDot };
@@ -41,15 +44,15 @@ export const MOVEMENT_TYPE_TONE: Record<MovementTypeValue, Style> = {
  * A movement's type as a badge: the translated label, which is all a screen reader says, beside a
  * decorative icon. Inline-flex, so a voided row's line-through is not drawn through it.
  */
-export function MovementTypeBadge({ type }: { type: MovementTypeValue }) {
+export function MovementTypeBadge({ type, voided = false }: { type: MovementTypeValue; /** The movement was voided: the label is struck through and muted, on a plain pill. */ voided?: boolean }) {
   const { t } = useTranslation('movements');
   // A type this build does not know (a newer server than the cached app) still renders, plainly.
   // Own keys only: a name like constructor would otherwise resolve through Object.prototype.
   const { tone, icon: Icon, mirror } = Object.prototype.hasOwnProperty.call(MOVEMENT_TYPE_TONE, type) ? MOVEMENT_TYPE_TONE[type] : UNKNOWN;
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONES[tone]}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${voided ? VOIDED_TONE : TONES[tone]}`}>
       <Icon aria-hidden="true" className={`size-3.5 shrink-0${mirror ? ' rtl:-scale-x-100' : ''}`} />
-      <span>{t(`types.${type}`)}</span>
+      <span className={voided ? 'line-through' : undefined}>{t(`types.${type}`)}</span>
     </span>
   );
 }
