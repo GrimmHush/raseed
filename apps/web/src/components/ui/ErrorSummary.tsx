@@ -35,21 +35,21 @@ export function ErrorSummary({ id, errors, focusKey }: ErrorSummaryProps) {
         {t('form.errorSummary', { count: errors.length })}
       </h2>
       <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">
-        {errors.map((e, index) => (
+        {errors.map(({ fieldId, message }, index) => (
           // Two problems can name one field (or none), so the index is part of the key.
-          <li key={`${index}-${e.fieldId ?? 'text'}`}>
-            {e.fieldId === undefined ? (
-              <span className="text-danger-700">{e.message}</span>
+          <li key={`${index}-${fieldId ?? 'text'}`}>
+            {fieldId === undefined ? (
+              <span className="text-danger-700">{message}</span>
             ) : (
               <a
-                href={`#${e.fieldId}`}
+                href={`#${fieldId}`}
                 className="text-danger-700 underline"
                 onClick={(ev) => {
                   ev.preventDefault();
-                  document.getElementById(e.fieldId!)?.focus();
+                  document.getElementById(fieldId)?.focus();
                 }}
               >
-                {e.message}
+                {message}
               </a>
             )}
           </li>

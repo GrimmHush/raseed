@@ -441,15 +441,17 @@ describe('MovementEntry', () => {
       expect(within(summaryOf()).getAllByRole('link')).toHaveLength(1);
     });
 
-    it('a refused tag and a custom field error are listed', async () => {
+    it('a refused tag and a custom field error are listed, each with its field label', async () => {
       const u = userEvent.setup();
+      const fields = reply(200, [
+        { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 0 },
+        { id: 'f2', entity: 'MOVEMENT', key: 'driver', labelEn: 'Driver', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 1 },
+      ]);
       open('STOREKEEPER', {
         [LISTS]: blockList,
-        '/custom-fields?entity=MOVEMENT': reply(200, [
-          { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 0 },
-        ]),
+        '/custom-fields?entity=MOVEMENT': fields,
         '/movements/issue': reply(422, { code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }),
-        '/movements/receipt': reply(422, { code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'gate', reason: 'REQUIRED' }] } }),
+        '/movements/receipt': reply(422, { code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'gate', reason: 'REQUIRED' }, { key: 'driver', reason: 'REQUIRED' }] } }),
       });
       await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
@@ -457,11 +459,66 @@ describe('MovementEntry', () => {
       setQty('4');
       await submit(u);
       const summaryOf = () => document.getElementById('movement-form-errors')!;
-      await waitFor(() => expect(within(summaryOf()).getByRole('link', { name: "That value is not in this project's list." })).toHaveAttribute('href', '#movement-block'));
+      await waitFor(() => expect(within(summaryOf()).getByRole('link', { name: "Block: That value is not in this project's list." })).toHaveAttribute('href', '#movement-block'));
+      // Switching type drops the refusal: its control is gone, so its entry must be.
       await u.click(screen.getByRole('radio', { name: 'Receipt' }));
+      expect(document.getElementById('movement-form-errors')).toBeNull();
       await submit(u);
-      await waitFor(() => expect(within(summaryOf()).getByRole('link', { name: 'This field is required.' })).toHaveAttribute('href', '#custom-gate'));
-      expect(within(summaryOf()).getAllByRole('link')).toHaveLength(1);
+      await waitFor(() => expect(within(summaryOf()).getAllByRole('link')).toHaveLength(2));
+      // Two failing fields read differently, in definition order.
+      expect(within(summaryOf()).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+        ['Gate: This field is required.', '#custom-gate'],
+        ['Driver: This field is required.', '#custom-driver'],
+      ]);
+    });
+
+    it('lists a tag before the quantity and a custom field before the date, as the page does', async () => {
+      const u = userEvent.setup();
+      open('STOREKEEPER', {
+        [LISTS]: blockList,
+        '/custom-fields?entity=MOVEMENT': reply(200, [
+          { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 0 },
+        ]),
+        '/movements/issue': reply(422, { code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }),
+      });
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(document.getElementById('movement-form-errors')).not.toBeNull());
+      // A blur after the submit adds the quantity's entry: it lands after the tag, not before.
+      const qty = screen.getByLabelText(/^Quantity/);
+      await u.click(qty);
+      fireEvent.change(qty, { target: { value: '0' } });
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: localDate(2) } });
+      await u.tab();
+      await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
+      const names = () => within(document.getElementById('movement-form-errors')!).getAllByRole('link').map((a) => a.textContent);
+      expect(names()).toEqual(["Block: That value is not in this project's list.", 'Enter a quantity greater than zero.']);
+    });
+
+    it('keeps the summary while the request that fails is out, and refocuses it on a resubmit with the same problems', async () => {
+      const u = userEvent.setup();
+      const answer = deferred<ReturnType<typeof reply>>();
+      const mock = open('STOREKEEPER', { '/movements/receipt': () => answer.promise });
+      await pickCement(u);
+      // First submit: nothing to send, a client error.
+      await submit(u);
+      const first = await waitFor(() => { const el = document.getElementById('movement-form-errors'); expect(el).toHaveFocus(); return el!; });
+      // Same problems again: the summary keeps the same element and takes the focus back.
+      await u.click(within(first).getByRole('link', { name: 'Enter a quantity greater than zero.' }));
+      expect(screen.getByLabelText('Quantity (bag)')).toHaveFocus();
+      await submit(u);
+      await waitFor(() => expect(document.getElementById('movement-form-errors')).toHaveFocus());
+      // A fixed quantity sends; the summary stays on screen while the answer is out, then the 422 replaces it.
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      expect(document.getElementById('movement-form-errors')).not.toBeNull();
+      answer.resolve(reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'qty', code: 'custom' }] } }));
+      await waitFor(() => expect(document.getElementById('movement-form-errors')).toHaveFocus());
+      expect(within(document.getElementById('movement-form-errors')!).getAllByRole('link')).toHaveLength(1);
     });
 
     it('the over-issue warning is not in the summary', async () => {
@@ -766,7 +823,8 @@ describe('MovementEntry', () => {
     await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('4');
     await submit(u);
-    expect(await screen.findAllByText('This field is required.')).toHaveLength(2);
+    expect(await screen.findByRole('link', { name: 'Gate: This field is required.' })).toHaveAttribute('href', '#custom-gate');
+    expect(screen.getAllByText('This field is required.')).toHaveLength(1);
     expect(screen.getByLabelText('Gate')).toHaveAccessibleDescription('This field is required.');
   });
   it('an over-plan issue offers Request approval, which posts kind ISSUE with the same body', async () => {
@@ -1498,7 +1556,8 @@ describe('MovementEntry', () => {
       await pickCement(u);
       setQty('4');
       await submit(u);
-      expect(await screen.findAllByText("That value is not in this project's list.")).toHaveLength(2);
+      expect(await screen.findByRole('link', { name: "Block: That value is not in this project's list." })).toHaveAttribute('href', '#movement-block');
+      expect(screen.getAllByText("That value is not in this project's list.")).toHaveLength(1);
       expect(screen.getByLabelText('Block')).toHaveAttribute('aria-describedby');
     });
 

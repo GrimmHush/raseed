@@ -22,7 +22,7 @@ import { newId } from '../auth/deviceId';
 import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
+import { CustomFieldInputs, customFieldReasonText, customFieldsBody, customFieldValues, fieldLabel, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { recentItems } from '../components/recentItems';
@@ -644,7 +644,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     setQueued(null);
     setBlocked(null);
     setSyncFirst(false);
-    setSummaryShown(false);
     clearChanged();
     setOverPlan(null);
 
@@ -874,30 +873,39 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   }
 
   const errorText = (key: keyof EntryErrors) => (errors[key] ? t(`movements:entry.errors.${key}`) : undefined);
-  // The summary lists every problem the form shows, in form order, each linked to its control. The over-issue warning is
-  // not an entry (D-097). Shown only once a submit has failed; after that a blur may change an entry's text.
-  const customReason = (reason: string) => (i18n.exists(`common:customFields.reason.${reason}`) ? t(`common:customFields.reason.${reason}`) : t('common:customFields.reason.TYPE'));
-  const summary = summaryShown
+  // The summary lists every problem the form shows, in the page's order, each linked to its control. The over-issue
+  // warning is not an entry (D-097). Shown only once a submit has failed; after that a blur may change an entry's text.
+  // An entry that names a field the reader may not tell apart by its text alone (a tag, a custom field) leads with the label.
+  const labelled = (label: string, text: string) => `${t('common:table.cellLabel', { label })} ${text}`;
+  const entryOf = (key: keyof EntryErrors) => { const message = errorText(key); return message ? [{ fieldId: FIELD_IDS[key], message }] : []; };
+  const current = summaryShown
     ? [
-        ...(['project', 'item', 'qty', 'returnReason', 'returnNote', 'direction', 'reason', 'price', 'expiry'] as const).flatMap((key) => {
-          const message = errorText(key);
-          return message ? [{ fieldId: FIELD_IDS[key], message }] : [];
-        }),
-        // One entry for the date: a future day if that is the problem, else a blank or invalid one.
-        ...(() => {
-          const message = errorText('future') ?? errorText('date');
-          return message ? [{ fieldId: FIELD_IDS.date, message }] : [];
-        })(),
+        ...entryOf('project'),
+        ...entryOf('item'),
         ...(['block', 'floor', 'apartment', 'element', 'supervisor'] as const).flatMap((field) =>
-          refusedTags[field] ? [{ fieldId: `movement-${field}`, message: forCode(ERROR_CODES.TAG_NOT_IN_PROJECT_LIST) }] : []),
+          refusedTags[field] ? [{ fieldId: `movement-${field}`, message: labelled(t(`movements:entry.tags.${field}`), forCode(ERROR_CODES.TAG_NOT_IN_PROJECT_LIST)) }] : []),
+        ...(['qty', 'returnReason', 'returnNote', 'direction', 'reason', 'price', 'expiry'] as const).flatMap(entryOf),
         // Definition order, which is the order the inputs are drawn in.
         ...(customDefs ?? []).flatMap((def) => {
           const issue = customErrors.find((e) => e.key === def.key);
-          return issue ? [{ fieldId: `custom-${def.key}`, message: customReason(issue.reason) }] : [];
+          return issue ? [{ fieldId: `custom-${def.key}`, message: labelled(fieldLabel(def, locale), customFieldReasonText(i18n, issue.reason)) }] : [];
         }),
-        ...(errorText('changeReason') ? [{ fieldId: FIELD_IDS.changeReason, message: errorText('changeReason')! }] : []),
+        // One entry for the date: a future day if that is the problem, else a blank or invalid one.
+        ...(errorText('future') ? entryOf('future') : entryOf('date')),
+        ...entryOf('changeReason'),
       ]
     : [];
+  // While the request that follows a failed submit is out, the summary stays as it was (errors are cleared at submit,
+  // and a list that disappears and returns would jump the page); the outcome then replaces it.
+  const lastSummary = useRef(current);
+  if (current.length > 0) lastSummary.current = current;
+  const summary = current.length === 0 && saving && summaryShown ? lastSummary.current : current;
+  // A submit that ended with nothing to list (saved, queued, a form-level message) retires the summary. Not between
+  // the steps of one submit (`saving` drops briefly between the outbox read and the request), only at an outcome.
+  const outcomeKnown = saved || formError !== null || overPlan !== null || syncFirst;
+  useEffect(() => {
+    if (summaryShown && !saving && current.length === 0 && outcomeKnown) setSummaryShown(false);
+  }, [summaryShown, saving, current.length, outcomeKnown]);
   // Daily use first. A correction (Adjustment, Opening balance) is rarer and stores-manager only: its own group.
   const typeOptions: string[] = prefill
     ? [type]
@@ -910,6 +918,9 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     setPrice('');
     setSourceId('');
     setErrors({});
+    // A refused tag belongs to an issue's fields, which the new type does not show.
+    setRefusedTags({});
+    setSummaryShown(false);
     edited();
   };
   const warningId = 'movement-over-issue';
