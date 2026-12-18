@@ -138,3 +138,14 @@ describe('Caddyfile: indexing (M19-a, D-177)', () => {
     expect(caddyHeaders()['Content-Security-Policy']).toBe(CONTENT_SECURITY_POLICY);
   });
 });
+
+describe('Caddyfile: compression (checklist 03)', () => {
+  it('encodes zstd and gzip at the site level, so /api/* responses are compressed too', () => {
+    const at = caddyfile.search(/^[ \t]*encode zstd gzip[ \t]*$/m);
+    expect(at).toBeGreaterThan(-1);
+    const open = openBlocksAt(caddyfile, at);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatch(/^:\{\$PORT/);
+    expect(at).toBeLessThan(caddyfile.indexOf('handle_path /api/*'));
+  });
+});

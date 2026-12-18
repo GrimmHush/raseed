@@ -29,7 +29,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `PHONE_TAKEN` | 409 | That phone number is already registered. | رقم الهاتف هذا مسجل بالفعل. | (text only) |
 | `INVALID_CREDENTIALS` | 401 | Incorrect login details. | بيانات الدخول غير صحيحة. | (text only) |
 | `ACCOUNT_INACTIVE` | 401 | This account has been deactivated. Contact your manager. | تم إيقاف هذا الحساب. تواصل مع مديرك. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
-| `SESSION_REPLACED` | 401 | This account was opened on another device. | تم فتح هذا الحساب على جهاز آخر. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
+| `SESSION_REPLACED` | 401 | This account was opened on another device. Sign in again to use it here. | تم فتح هذا الحساب على جهاز آخر. سجّل الدخول مرة أخرى لاستخدامه هنا. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
 | `CONTACT_REQUIRED` | (not a response code) | Enter an email address or a phone number. | أدخل بريداً إلكترونياً أو رقم هاتف. | (text only) |
 | `EMAIL_REQUIRED` | (not a response code) | Enter an email address. | أدخل بريداً إلكترونياً. | (text only) |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | Change your temporary password first. | غيّر كلمة المرور المؤقتة أولاً. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
@@ -38,7 +38,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `RESET_LINK_INVALID` | 400 | This link has expired or was already used. Ask for a new one. | انتهت صلاحية هذا الرابط أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/ResetPassword.tsx` |
 | `PLAN_PROJECT_LIMIT` | 409 | Your plan does not allow more projects. Upgrade to add another. | خطتك لا تسمح بمزيد من المشاريع. قم بالترقية لإضافة مشروع آخر. | `routes/Projects.tsx` |
 | `SEAT_LIMIT` | 409 | All seats for this project are in use. Add an extra seat or deactivate a user. | جميع المقاعد لهذا المشروع مستخدمة. أضف مقعداً إضافياً أو أوقف مستخدماً. | `components/AddUserForm.tsx`, `routes/Users.tsx` |
-| `SUBSCRIPTION_READ_ONLY` | 403 | Your subscription has expired. You can view data but not change it. | انتهى اشتراكك. يمكنك عرض البيانات دون تعديلها. | `api/client.ts`, `offline/sync.ts` |
+| `SUBSCRIPTION_READ_ONLY` | 403 | Your subscription has expired. You can view data but not change it. A manager can renew it under Billing. | انتهى اشتراكك. يمكنك عرض البيانات دون تعديلها. يمكن للمدير تجديده من صفحة الفوترة. | `api/client.ts`, `offline/sync.ts` |
 | `TENANT_CONTEXT_MISSING` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | (text only) |
 | `ITEM_CODE_TAKEN` | 409 | That item code is already in use. | هذا الرمز مستخدم بالفعل لصنف آخر. | `routes/ItemForm.tsx` |
 | `ITEM_CODE_IMMUTABLE` | 409 | An item code cannot change once the item has movements. | لا يمكن تغيير رمز الصنف بعد تسجيل أول حركة. | `routes/ItemForm.tsx` |

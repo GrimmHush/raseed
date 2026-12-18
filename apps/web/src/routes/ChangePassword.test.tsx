@@ -188,7 +188,7 @@ describe('Review Focus 2: a change made in another tab', () => {
       </AuthProvider>,
     );
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول', level: 1 })).toBeInTheDocument();
-    expect(screen.getByText('تم فتح هذا الحساب على جهاز آخر.')).toBeInTheDocument();
+    expect(screen.getByText('تم فتح هذا الحساب على جهاز آخر. سجّل الدخول مرة أخرى لاستخدامه هنا.')).toBeInTheDocument();
     // No refresh-and-retry loop: the refusal ends the session at once.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(callsTo(fetch, '/auth/refresh')).toHaveLength(1);

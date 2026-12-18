@@ -217,7 +217,7 @@ describe('Login', () => {
   });
 
   it.each([
-    ['SESSION_REPLACED', 'This account was opened on another device.'],
+    ['SESSION_REPLACED', 'This account was opened on another device. Sign in again to use it here.'],
     ['ACCOUNT_INACTIVE', 'This account has been deactivated. Contact your manager.'],
     ['UNAUTHENTICATED', 'Please log in to continue.'],
   ] as const)('explains why the user was signed out (%s)', async (notice, text) => {
