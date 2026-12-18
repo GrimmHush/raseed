@@ -5,7 +5,7 @@ import { Card } from '../../components/ui/Card';
 import { MovementTypeBadge } from '../../components/ui/MovementTypeBadge';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../../components/ui/table';
 
-/** Sample ledger, oldest first. Each row ends at the running balance; the last one is the hero's 1,240 items. */
+/** Sample ledger, oldest first. The quantity column drops below sm: at 320 px the badge and balance alone fill the card. Each row ends at the running balance; the last one is the hero's 1,240 items. */
 const ROWS: { type: MovementTypeValue; qty: number; balance: number }[] = [
   { type: 'RECEIPT', qty: 800, balance: 1500 },
   { type: 'ISSUE', qty: 300, balance: 1200 },
@@ -23,7 +23,7 @@ export function LandingPreview() {
   const { t, i18n } = useTranslation('landing');
   const locale = i18n.language as LocaleValue;
   return (
-    <Card className="rounded-b-none text-ink shadow-raised">
+    <Card className="min-w-0 overflow-hidden rounded-b-none text-ink shadow-raised">
       <div aria-hidden="true">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="neutral">{SAMPLE_CODE}</Badge>
@@ -45,7 +45,7 @@ export function LandingPreview() {
           <thead>
             <tr>
               <th scope="col" className={TH}>{t('preview.colType')}</th>
-              <th scope="col" className={TH_NUM}>{t('preview.colQty')}</th>
+              <th scope="col" className={`${TH_NUM} hidden sm:table-cell`}>{t('preview.colQty')}</th>
               <th scope="col" className={TH_NUM}>{t('preview.colBalance')}</th>
             </tr>
           </thead>
@@ -53,7 +53,7 @@ export function LandingPreview() {
             {ROWS.map((row) => (
               <tr key={row.type}>
                 <td className={TD}><MovementTypeBadge type={row.type} /></td>
-                <td className={TD_NUM}>{formatQty(row.qty, locale)}</td>
+                <td className={`${TD_NUM} hidden sm:table-cell`}>{formatQty(row.qty, locale)}</td>
                 <td className={`${TD_NUM} font-semibold`}>{formatQty(row.balance, locale)}</td>
               </tr>
             ))}

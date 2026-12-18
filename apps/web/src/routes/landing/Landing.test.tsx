@@ -76,6 +76,18 @@ describe('Landing', () => {
     expect(hero.querySelector('[class*="bg-brand-700"][class*="rounded-full"]')).toBeNull();
   });
 
+  it('lets the hero columns and preview shrink so a 320 px phone does not scroll sideways (classes only: jsdom has no layout; e2e a11y measures it)', () => {
+    const { container } = renderLanding();
+    const hero = container.querySelector('section > div')!;
+    expect(hero.className).toContain('grid-cols-[minmax(0,1fr)]');
+    expect(hero.className).toContain('md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]');
+    expect(hero.firstElementChild!.className).toContain('min-w-0');
+    const preview = hero.querySelector('[aria-hidden="true"]:has(table)')!.parentElement!;
+    expect(preview.className).toContain('min-w-0');
+    expect(preview.className).toContain('overflow-hidden');
+    expect(preview.querySelector('td.hidden.sm\\:table-cell')).not.toBeNull();
+  });
+
   it.each([['en', 'Start your free trial', '7 days with a verified email'], ['ar', 'ابدأ تجربتك المجانية', '7 أيام مع بريد إلكتروني مؤكد']] as const)('keeps the hero button short and puts the trial terms in the small line (%s)', async (lng, cta, terms) => {
     await setLocale(lng);
     const { container } = renderLanding();
