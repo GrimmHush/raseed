@@ -2,8 +2,9 @@
  * Which URLs search engines may index (M19 T1, D-177). One origin serves the landing and the signed-in app, so the
  * rule is "noindex everything except these". The runtime rule is the Caddyfile's `@notApex` and `@noindexPath`
  * matchers; `robotsTag` below is the SPEC MODEL of that rule and no runtime code calls it. `seo.test.ts` pins its
- * table, `security-headers.test.ts` pins that the Caddyfile is built from these constants, and the staging smoke
- * checks Caddy's real behaviour with curl.
+ * table, `security-headers.test.ts` pins that the Caddyfile is built from these constants, and
+ * `scripts/ci/web-image-smoke.sh` checks Caddy's real behaviour with curl (CI's `images` job and the staging smoke). Its
+ * path lists are written out: keep them in step with these.
  */
 export const CANONICAL_HOST = 'raseedstock.com';
 export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;

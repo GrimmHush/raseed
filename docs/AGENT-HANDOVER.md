@@ -256,7 +256,9 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
   `railway cron list --service backup` shows scheduled runs.
 - **Synthetic tenant trial:** it lapses about **2026-12-18 06:50 UTC** and the company then turns read-only. Confirm the
   `synthetic` heartbeat stays up after that date.
-- **Recurring chores:**
+- **Recurring chores:** every cadence (daily to yearly), its runbook and its log are in `docs/operations-calendar.md`
+  (M19, D-185; the owner imports its `.ics`, `pnpm ops:calendar`); what to do at each review is
+  `docs/runbooks/ops-review.md`, and each review gets a line in `docs/operations-log.md`. Among them:
   - Quarterly: `pnpm --filter @raseed/api disposable:update` refreshes the throwaway-domain list (checklist 24).
   - Yearly: renew `security.txt` before 2027-12-11 (CI goes red from about 2027-11-11).
   - Monthly: one grouped Dependabot PR, minor and patch updates only.

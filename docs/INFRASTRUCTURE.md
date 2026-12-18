@@ -52,6 +52,17 @@ each quarter. Where the local copies of secrets are kept: `docs/AGENT-HANDOVER.m
 
 The subprocessors as a privacy matter (what personal data each receives) are listed in `docs/privacy/subprocessors.md`.
 
+**The domain `raseedstock.com`** (M19, checklist 24 "Domain and TLS renewals confirmed"; read at the yearly `domain-tls`
+review, `docs/operations-calendar.md`). A lapsed domain takes the site, the API and the mail down at once, and the
+monitors only notice afterwards. TLS certificates are Railway's: it issues and renews them itself
+(`docs/DEPLOY-RAILWAY.md`).
+
+| Registrar | Expiry date | Auto-renew | Renewal payment method | Last checked |
+|---|---|---|---|---|
+| **[owner]** (DNS is at Hostinger; the registrar may be Hostinger too) | **[owner]** | **[owner]** | **[owner]** | **[owner]** |
+
+Once the expiry date is known, add a `once` row 60 days before it to `docs/operations-calendar.md`.
+
 ## 3. Variables per service
 
 R = required in production (the API refuses to boot without it, or the feature does nothing), O = optional, T = tests

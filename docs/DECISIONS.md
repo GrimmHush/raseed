@@ -11,6 +11,85 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-186 — Per-tenant feature flags stay deferred (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (controller ruling R11, surfaced to the owner at the M19 close-out; reversible). Checklist 24
+"Platform admin tools for: … feature flags per tenant", and checklist 20's feature-flag line.
+
+**Context.** Checklist 24 lists per-tenant feature flags among the platform admin tools. None exist: every company
+runs the same build and the same features, and the plan (`plans`, `plan_prices`) is the only per-company switch.
+`docs/M18-CLOSEOUT.md` "Deferred" and `00-AUDIT.md` row 20 say "deferred" with no D-number, so the line could be read as
+forgotten rather than decided. No pilot-only or staged feature needs one yet.
+
+**Decision.** Per-tenant feature flags are deferred until a feature needs to reach some companies before others (a
+pilot-only screen, a staged rollout). Then they are built as a platform tool with an audit row, like the other
+platform actions (D-087). The checklist-24 line is ticked **Amended** against this entry for the flags part; the other
+tools on the line (plan override and extend trial, D-180; manual payment; one-time export; deletion) are evidence of
+their own.
+
+**Consequences.** A change that must not reach every company at once ships behind a release, not a flag. Cost if wrong:
+the first staged feature waits for a small platform tool.
+
+---
+
+## D-185 — The operations calendar, the review runbook and the cadence logs (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 6; controller rulings R6 to R10, R12 and R13 and plan rulings M19-g and M19-h;
+R8 is **pending the owner's confirmation**). Checklist 24, every cadence line and its "Verify" section.
+
+**Context.** Checklist 24 lists daily to yearly operations work and asks for "recurring reminders created for each
+cadence" and "`docs/operations-log.md` updated at each review". Audit 24 found one owner act of any cadence on record
+(the 2026-12-11 offsite drill), no single list of cadences, no reminder that fires on its own, no runbook for the weekly
+and monthly reviews, the slow-query log, the ZAP re-run or the translation read, and gaps in `credential-rotation.md`
+(no `JOBS_TOKEN`, webhook secret, synthetic password, heartbeat URLs, admin passwords or CLI logins; no schedule; no
+log).
+
+**Decision.**
+1. **The calendar (R6, M19-g).** `docs/operations-calendar.md` holds every cadence as table rows
+   (`| id | cadence | first | what | runbook | log |`) plus a line-by-line map of checklist 24 and the framework-upgrade
+   register. `pnpm ops:calendar` (`scripts/ops/ops-calendar.mjs`, no dependency) generates
+   `out/operations-calendar.ics` from it: one all-day event per row, a stable UID `raseed-ops-<id>@raseedstock.com`, an
+   RRULE per cadence (weekly on Mondays, monthly on the first weekday, quarterly every three months, yearly), CRLF. The
+   `.ics` is generated, never committed (a committed CRLF file churns on Windows). The owner imports it once into a
+   calendar of its own, and re-imports into a fresh one after the doc changes. No scheduled Actions workflow: the file
+   works whether the repository is public or private and costs no minutes.
+2. **The log is an index (R7).** `docs/operations-log.md` gets one dated line per review, pointing to the detailed log
+   where one exists (`SLO.md`, `access-review.md`, `restore.md`, the new rotation and scan logs). Seeded with the
+   2026-12-11 drill.
+3. **The review runbook.** `docs/runbooks/ops-review.md`, daily to yearly: Sentry triage under the public-repo rule
+   (no customer data in an issue); weekly security PRs within 7 days, the `jobs: FAILED` and `job .* failed company=`
+   filters, two new read-only queries in `business-metrics.md` (unsent billing notices, Terms emails not sent or
+   bounced), the sync-rejection `jq` filter grouped by company, support triage; monthly slow queries (export the
+   `Postgres` log, `grep 'duration:'`, `EXPLAIN` only on a restored copy, never production); quarterly
+   `pnpm locale:diff --since origin/release` (`scripts/ops/locale-diff.mjs`) for the native Arabic reader; yearly the
+   legal and subprocessor re-read.
+4. **Rotation (R8, pending the owner).** `credential-rotation.md` gains the missing sections, a "Schedule" (yearly for
+   the provider keys, the webhook secret, `JOBS_TOKEN`, the synthetic password and the database role passwords; the MFA
+   keys, JWT secrets and the `age` pair on suspicion or a holder's change only) and a "Rotation log".
+5. **Cost (R9).** One step and one column in the `SLO.md` monthly review: cost per active company.
+6. **Support log (R10).** Outside git, in the same place as the privacy request log; GitHub issues only for a
+   reproducible bug with no customer details.
+7. **Scans (R12).** `docs/runbooks/security-scans.md`: the quarterly ZAP baseline against the local
+   `raseed-staging-smoke` stack only, never raseedstock.com (O7), compared with M14's dispositions, plus the CI a11y run
+   and `pnpm audit`; the yearly `THREAT-MODEL.md` re-read; an external test before GA is the owner's.
+8. **Pointers (R13).** `CLAUDE.md` "Running and releasing" and `AGENT-HANDOVER.md` §1 "Recurring chores" point to the
+   calendar. `access-review.md` step 6 records the owner's public-by-choice state; `tenant-deletion.md` logs a
+   requested deletion in the privacy request log too; `INFRASTRUCTURE.md` §2 has `[owner]` cells for the registrar,
+   expiry and auto-renew.
+9. **CI (M19-h, amendment A2).** `ci.yml` `check` runs `pnpm ops:test` (`node --test "scripts/ops/*.test.mjs"`), so a
+   later script test joins with no workflow edit; `docs/operations-calendar.md` is in `TEST_READ_DOCS`. The `images` job
+   runs the built web image with no API and checks Caddy's indexing behaviour (`scripts/ci/web-image-smoke.sh`, D-177);
+   `staging-smoke.sh` section 4b calls the same script, so the expectations live in one place.
+
+**Consequences.** Editing `docs/operations-calendar.md` is a code change for CI (the calendar test reads it). The owner
+re-runs `pnpm ops:calendar` and re-imports after each edit. Every line in the logs is the owner's act; the cadence lines
+of checklist 24 stay unticked until a cycle has run. Cost if wrong: a reminder app that ignores RRULEs shows one event;
+the doc stays the list.
+
+---
+
 ## D-184 — A label, a colon and an isolated value is a label/value pair, not a concatenated sentence; the count strings are plurals (M19)
 
 **Date:** 2026-12-18

@@ -108,3 +108,27 @@ FROM audit_logs
 WHERE action = 'SUBSCRIPTION_CANCELLED' AND at > now() - interval '90 days'
 GROUP BY 1 ORDER BY 2 DESC;
 ```
+
+**Billing notices reserved and never sent, older than a day** (M19, the weekly review, `docs/runbooks/ops-review.md`):
+a reminder or price notice the sweep reserved (`reservedAt`) whose send never completed (`sentAt` is null). The sweep
+retries one after `NOTICE_RETRY_MS` (an hour), so a row older than a day is one the retries are not fixing:
+
+```sql
+SELECT "companyId", kind, key, "reservedAt"
+FROM billing_notices
+WHERE "sentAt" IS NULL AND "reservedAt" < now() - interval '1 day'
+ORDER BY "reservedAt";
+```
+
+**Terms emails not sent or bounced** (M19, the weekly review; M17c, D-161). `sendStatus` is `PENDING`, `FAILED` or
+`SENT`; `deliveryStatus` is the latest Resend event (`delivered`, `bounced`, `complained`, `failed`, `suppressed`,
+`delivery_delayed`, or null before any event):
+
+```sql
+SELECT "companyId", "userId", version, "sendStatus", "deliveryStatus", attempts, "lastAttemptAt"
+FROM terms_email_sends
+WHERE ("sendStatus" <> 'SENT' AND "lastAttemptAt" < now() - interval '1 day')
+   OR "deliveryStatus" IN ('bounced', 'complained', 'failed', 'suppressed')
+ORDER BY "lastAttemptAt" DESC;
+```
+(User ids only: look a user up in the platform console when one needs a reply, never paste addresses into the review.)

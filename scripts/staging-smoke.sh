@@ -153,38 +153,13 @@ pass "GET $asset 200, cache-control immutable"
 
 # ---- 4b. indexing on one origin (M19-a, D-177) ----
 # Caddy's real behaviour for the rule apps/web/src/seo/site.ts models: every response is noindex except the
-# indexable pages, and every host but raseedstock.com is noindex whole. curl plays the edge with a Host header.
+# indexable pages, and every host but raseedstock.com is noindex whole. The checks live in one script that CI's
+# `images` job also runs against the bare web image (amendment A2, D-185); /api/* needs the API, so it is checked here.
 step "indexing: X-Robots-Tag, robots.txt, sitemap.xml, favicon, www redirect"
-APEX_HOST='Host: raseedstock.com'
-for p in /items /settings/billing /platform/login /forgot-password /api/health /assets/x.js /icons/icon-192.png /favicon.ico /termsx /ar/; do
-  curl -sS -o /dev/null -D "$WORK/h" -H "$APEX_HOST" "$WEB$p"
-  [ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET $p on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
-done
-pass "noindex on /items, /settings/billing, /platform/login, /forgot-password, /api/health, static files and /termsx"
-for p in / /ar /terms /terms/2026-12-15 /login /signup /robots.txt /sitemap.xml; do
-  curl -sS -o /dev/null -D "$WORK/h" -H "$APEX_HOST" "$WEB$p"
-  [ -z "$(header "$WORK/h" x-robots-tag)" ] || fail "GET $p on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
-done
-pass "no x-robots-tag on /, /ar, /terms, /terms/<date>, /login, /signup, /robots.txt, /sitemap.xml"
-curl -sS -o "$WORK/robots.txt" -D "$WORK/h" -H "$APEX_HOST" "$WEB/robots.txt"
-header "$WORK/h" content-type | grep -qi 'text/plain' || fail "GET /robots.txt content-type '$(header "$WORK/h" content-type)'"
-grep -q '^Sitemap: https://raseedstock.com/sitemap.xml' "$WORK/robots.txt" || fail "GET /robots.txt is not robots.txt"
-! grep -qi 'disallow' "$WORK/robots.txt" || fail "robots.txt disallows a path"
-curl -sS -o "$WORK/sitemap.xml" -D "$WORK/h" -H "$APEX_HOST" "$WEB/sitemap.xml"
-header "$WORK/h" content-type | grep -qi 'xml' || fail "GET /sitemap.xml content-type '$(header "$WORK/h" content-type)'"
-grep -q '<urlset' "$WORK/sitemap.xml" || fail "GET /sitemap.xml is not a sitemap"
-pass "GET /robots.txt text/plain, /sitemap.xml xml"
-code=$(curl -sS -o "$WORK/fav" -D "$WORK/h" -w '%{http_code}' -H "$APEX_HOST" "$WEB/favicon.ico")
-[ "$code" = 404 ] || fail "GET /favicon.ico answered $code"
-! grep -qi '<!doctype html' "$WORK/fav" || fail "GET /favicon.ico answered the app shell"
-pass "GET /favicon.ico 404, not the app shell"
-code=$(curl -sS -o /dev/null -D "$WORK/h" -w '%{http_code}' -H 'Host: www.raseedstock.com' "$WEB/x?y=1")
-[ "$code" = 301 ] || fail "GET www.raseedstock.com/x?y=1 answered $code"
-[ "$(header "$WORK/h" location)" = "https://raseedstock.com/x?y=1" ] || fail "www redirect location is '$(header "$WORK/h" location)'"
-pass "www.raseedstock.com/x?y=1 301 to https://raseedstock.com/x?y=1"
-curl -sS -o /dev/null -D "$WORK/h" "$WEB/"
-[ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET / on localhost has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
-pass "GET / on a non-apex host (localhost) is noindex"
+bash scripts/ci/web-image-smoke.sh --url "$WEB"
+curl -sS -o /dev/null -D "$WORK/h" -H 'Host: raseedstock.com' "$WEB/api/health"
+[ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET /api/health on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
+pass "noindex on /api/health (raseedstock.com)"
 
 # ---- 5. tools in the image, then the pilot ----
 step "compiled scripts in the API image"

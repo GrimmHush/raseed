@@ -72,7 +72,7 @@ describe('Caddyfile: /api/jobs is blocked (D-122)', () => {
 /**
  * M19 T1 (M19-a, D-177): one origin, so the landing is indexable and the app is not. The lines are built from
  * src/seo/site.ts so the Caddyfile cannot drift from the spec model that seo.test.ts pins. Caddy's real behaviour is
- * checked by the curl block in scripts/staging-smoke.sh.
+ * checked with curl by scripts/ci/web-image-smoke.sh (CI's `images` job; staging-smoke.sh section 4b).
  */
 describe('Caddyfile: indexing (M19-a, D-177)', () => {
   const lines = caddyfile.split(/\r?\n/).map((l) => l.trim());

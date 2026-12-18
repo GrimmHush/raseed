@@ -9,7 +9,7 @@ This file only points. The rules live in the documents below; when they change, 
 - **The quality checklists and their evidence:** `docs/raseed-checklists/`.
 - **Plans:** `docs/superpowers/plans/`.
 - **Running and releasing:** `README.md`, `docs/OPERATIONS.md`, `docs/DEPLOY-RAILWAY.md`, `docs/INFRASTRUCTURE.md`,
-  `docs/runbooks/`.
+  `docs/runbooks/`; every recurring review: `docs/operations-calendar.md`.
 - **Tests run in CI, not locally** (owner rule). Run only focused unit tests that need no database, `pnpm lint` and
   `pnpm typecheck`; push and read the `gate` check for the rest (`docs/OPERATIONS.md` §8).
 - **Never** `prisma migrate dev` (the `db:migrate` scripts are gone, D-183), never reset a database you did not

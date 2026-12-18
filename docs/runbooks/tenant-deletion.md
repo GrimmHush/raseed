@@ -144,7 +144,11 @@ After a restore, re-apply it with: node dist/scripts/tenant-delete.js <companyId
 
 The register is a document the owner keeps outside the database (the owner has no password manager, `docs/AGENT-HANDOVER.md` section 1: keep it with the other recovery records, printed or in a file outside the database and outside the repository, **[owner]** to say where), one line
 per deletion: the `REGISTER` line and the re-apply command, who asked and when (step 1), when the export was offered (step 2), and where the
-billing file is (step 3). It must outlive the database: a restore from a backup taken before the deletion brings the
+billing file is (step 3). **A deletion that answers a request** (step 1, a data-protection erasure of the whole
+company) is also a row in the request log of `docs/runbooks/privacy-requests.md` ("Request log": kind `erasure`, the
+company id, "Command run" = `tenant:delete, see the deletion register <deletedAt>`, and the date the requester was
+answered), so the request's deadline and answer are tracked where every other request is. A restore re-applies the
+deletion from the register, never from the request log. It must outlive the database: a restore from a backup taken before the deletion brings the
 company back, together with the platform audit log, and the register is how it is deleted again
 (`docs/runbooks/restore.md`, "The rules, always").
 

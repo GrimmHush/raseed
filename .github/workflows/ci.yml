@@ -82,6 +82,9 @@ jobs:
       - run: pnpm lint:tokens:test
       - run: pnpm lint:migrations:test
       - run: pnpm perf:logs:test
+      # The operations scripts' node tests (M19-h, D-185): the calendar generator against docs/operations-calendar.md and
+      # the Arabic string diff. A new scripts/ops/*.test.mjs joins with no workflow edit.
+      - run: pnpm ops:test
       # docs/ERROR-CODES.md is generated (scripts/error-code-table.mjs); this fails when it is stale.
       - run: pnpm docs:errors:test
       - run: pnpm test:e2e:guard
@@ -312,6 +315,11 @@ jobs:
         run: docker build -f apps/api/Dockerfile -t raseed-api:ci .
       - name: web image (Caddy serving the PWA)
         run: docker build -f apps/web/Dockerfile -t raseed-web:ci .
+      # Amendment A2 (D-177, D-185): Caddy's real indexing behaviour, on the image just built and with no API: noindex on
+      # the app, none on the indexable pages and crawler files, the www 301, a non-apex host noindex. The same script is
+      # scripts/staging-smoke.sh section 4b, so the expectations live in one place.
+      - name: web image serves the indexing rule (X-Robots-Tag, robots.txt, sitemap.xml, www redirect)
+        run: bash scripts/ci/web-image-smoke.sh --image raseed-web:ci
       - name: ops image (backup and synthetic cron jobs; tested locally by scripts/ops-job-test.sh)
         run: docker build -f docker/ops/Dockerfile -t raseed-ops:ci .
       - name: Image sizes
