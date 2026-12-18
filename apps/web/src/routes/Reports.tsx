@@ -35,7 +35,9 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
-import { TABLE, TD, TH } from '../components/ui/table';
+import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
+import { nextSort, parseSort, sortRows, type SortKind, type SortState } from '../components/ui/sorting';
+import { TABLE, TD, TH, THEAD_STICKY } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
 
@@ -47,6 +49,11 @@ const ROW_HEIGHT = 44;
 const DEFAULT_WINDOW_DAYS = 29;
 
 const isNumeric = (kind: ReportColumn['kind']) => kind === 'qty' || kind === 'money' || kind === 'percent' || kind === 'int';
+
+const sortKindOf = (kind: ReportColumn['kind']): SortKind => (isNumeric(kind) ? 'number' : kind === 'date' || kind === 'datetime' ? 'date' : 'text');
+
+/** A subtotal row has no place in a sorted list, and a sectioned report is several lists: neither offers a sort. */
+const isSortable = (result: ReportResult) => !result.sections?.length && !result.rows.some((r) => r.rowKind);
 
 /**
  * One cell, formatted and never computed (D-030): Decimal strings go through the shared formatters
@@ -119,6 +126,18 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
       // A cleared day is kept as `from=`; "all projects" is the absence of a projectId.
       if (value === '' && key === 'projectId') next.delete(key);
       else next.set(key, value);
+      // A sort belongs to one report: choosing another starts unsorted.
+      if (key === 'report') {
+        next.delete('sort');
+        next.delete('dir');
+      }
+      return next;
+    }, { replace: true });
+  const writeSort = (state: SortState) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('sort', state.key);
+      next.set('dir', state.dir);
       return next;
     }, { replace: true });
   const [projects, setProjects] = useState<Project[]>([]);
@@ -254,7 +273,15 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
               </div>
             ))
           ) : (
-            <ReportTable label={result.title} result={result} rows={result.rows} withTotals />
+            <ReportTable
+              label={result.title}
+              result={result}
+              rows={result.rows}
+              withTotals
+              sortable={isSortable(result)}
+              sort={parseSort(params.get('sort'), params.get('dir'), result.columns.map((c) => c.key))}
+              onSort={writeSort}
+            />
           )}
 
           {result.notes?.map((note) => <p key={note} className="text-sm italic text-ink-muted">{note}</p>)}
@@ -264,9 +291,47 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   );
 }
 
-function ReportTable({ result, rows, withTotals, label }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean; label: string }) {
-  const { t, i18n } = useTranslation('reports');
+function ReportTable({
+  result,
+  rows: unsortedRows,
+  withTotals,
+  label,
+  sortable = false,
+  sort = null,
+  onSort,
+}: {
+  result: ReportResult;
+  rows: ReportResult['rows'];
+  withTotals: boolean;
+  label: string;
+  sortable?: boolean;
+  sort?: SortState | null;
+  onSort?: (state: SortState) => void;
+}) {
+  const { t, i18n } = useTranslation(['reports', 'common']);
+  const announceSort = useSortAnnouncer();
   const { columns, totals, locale } = result;
+  // Sorted before windowing, so the window and `aria-rowindex` follow the order on screen and a sort reaches
+  // every row, not the rendered few. Numbers and days sort on the raw value, never the formatted text.
+  const rows = useMemo(() => {
+    if (!sortable || sort === null) return unsortedRows;
+    const kinds = new Map(columns.map((c) => [c.key, c] as const));
+    return sortRows(
+      unsortedRows,
+      sort,
+      (row, key) => {
+        const column = kinds.get(key)!;
+        const kind = sortKindOf(column.kind);
+        return { value: kind === 'text' ? cellText(column, row, locale) : row[key], kind };
+      },
+      locale,
+    );
+  }, [sortable, sort, unsortedRows, columns, locale]);
+  const sortBy = (column: ReportColumn) => {
+    const next = nextSort(sort, column.key);
+    announceSort(column.label, next.dir);
+    onSort?.(next);
+  };
   // The totals label follows the report's language, like the column labels the server sent. Only the UI's
   // language is loaded up front (M12), so a report in the other one loads it first.
   const hasLocale = i18n.hasResourceBundle(locale, 'reports');
@@ -291,17 +356,24 @@ function ReportTable({ result, rows, withTotals, label }: { result: ReportResult
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
-    <TableWrap label={label} {...win.scroll}>
+    <TableWrap label={label} sticky {...win.scroll}>
       {/* Windowed, the table says how many rows it has (header, data, totals) and each row its index (M18, D-176). */}
       <table className={TABLE} aria-rowcount={windowed ? rows.length + 1 + (hasTotalsRow ? 1 : 0) : undefined}>
-        <caption className="sr-only">{label}</caption>
-        <thead className={windowed ? 'sticky top-0 z-10 bg-surface' : 'bg-surface'}>
-          <tr aria-rowindex={windowed ? 1 : undefined}>{columns.map((c) => (
-            <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>
-              {c.label}
-              {c.kind === 'money' && <>{' '}<bdi className="text-ink-muted">({currencyLabel})</bdi></>}
-            </th>
-          ))}</tr>
+        <caption className="sr-only">{sortable ? `${label}. ${t('common:table.sortableHint')}` : label}</caption>
+        <thead className={THEAD_STICKY}>
+          <tr aria-rowindex={windowed ? 1 : undefined}>{columns.map((c) => {
+            const heading = (
+              <>
+                {c.label}
+                {c.kind === 'money' && <>{' '}<bdi className="text-ink-muted">({currencyLabel})</bdi></>}
+              </>
+            );
+            return sortable ? (
+              <SortableTh key={c.key} label={heading} sortKey={c.key} sort={sort} onSort={() => sortBy(c)} align={isNumeric(c.kind) ? 'end' : 'start'} className={isNumeric(c.kind) ? 'tabular-nums' : ''} />
+            ) : (
+              <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{heading}</th>
+            );
+          })}</tr>
         </thead>
         <tbody>
           {windowed && win.padTop > 0 && <tr aria-hidden="true" data-testid="window-pad-top" style={{ height: win.padTop }}><td colSpan={columns.length} className="p-0" /></tr>}

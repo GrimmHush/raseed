@@ -349,6 +349,153 @@ describe('Reports', () => {
     expect(screen.getAllByRole('table')).toHaveLength(2);
   });
 
+  // M23 T2: a flat report sorts by a column; the sort lives in the address, never in the rows' order on the server.
+  describe('sorting', () => {
+    // 1,234.5 is the largest but sorts first as text ('1,234.5' < '20' < '5'): a formatted-string sort would fail.
+    const flat = (over: Record<string, unknown> = {}) => result({
+      rows: [
+        { code: 'B-02', name: 'Anchor', nameEn: 'Anchor', nameAr: null, qty: '20', value: '200', share: null, day: '2026-11-02' },
+        { code: 'C-03', name: 'Bolt', nameEn: 'Bolt', nameAr: null, qty: '1234.5', value: '864150', share: null, day: '2026-11-03' },
+        { code: 'A-01', name: 'Cement', nameEn: 'Cement', nameAr: null, qty: '5', value: '50', share: null, day: '2026-11-01' },
+      ],
+      totals: { value: '864400' },
+      ...over,
+    });
+    const codes = (table: HTMLElement) =>
+      Array.from(table.querySelectorAll('tbody tr:not([data-testid="totals-row"]):not([aria-hidden])')).map((r) => r.querySelector('td')!.textContent);
+    const qtyButton = () => screen.getByRole('button', { name: /^Quantity/ });
+
+    it('sorts a flat report by a number column and marks the header', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) });
+      const table = await screen.findByRole('table');
+      expect(within(table).getByRole('columnheader', { name: 'Quantity' })).not.toHaveAttribute('aria-sort');
+      await userEvent.setup().click(qtyButton());
+      expect(within(table).getByRole('columnheader', { name: 'Quantity' })).toHaveAttribute('aria-sort', 'ascending');
+      expect(codes(table)).toEqual(['A-01', 'B-02', 'C-03']);
+      expect(screen.getByTestId('search')).toHaveTextContent('?sort=qty&dir=asc');
+      // Only the sorted column carries aria-sort.
+      expect(table.querySelectorAll('[aria-sort]')).toHaveLength(1);
+    });
+
+    it('sorts money and day columns on the raw value, and text by what the reader sees', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) });
+      const table = await screen.findByRole('table');
+      const u = userEvent.setup();
+      await u.click(screen.getByRole('button', { name: /^Value/ }));
+      expect(codes(table)).toEqual(['A-01', 'B-02', 'C-03']);
+      await u.click(screen.getByRole('button', { name: /^Day/ }));
+      expect(codes(table)).toEqual(['A-01', 'B-02', 'C-03']);
+      await u.click(screen.getByRole('button', { name: /^Item/ }));
+      expect(codes(table)).toEqual(['B-02', 'C-03', 'A-01']);
+    });
+
+    it('a second click sorts descending', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) });
+      const table = await screen.findByRole('table');
+      const u = userEvent.setup();
+      await u.click(qtyButton());
+      await u.click(qtyButton());
+      expect(within(table).getByRole('columnheader', { name: 'Quantity' })).toHaveAttribute('aria-sort', 'descending');
+      expect(codes(table)).toEqual(['C-03', 'B-02', 'A-01']);
+      expect(screen.getByTestId('search')).toHaveTextContent('?sort=qty&dir=desc');
+    });
+
+    it('opening /reports?report=X&sort=qty&dir=desc shows it sorted', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) }, '/reports?report=STOCK_ON_HAND&sort=qty&dir=desc');
+      const table = await screen.findByRole('table');
+      expect(codes(table)).toEqual(['C-03', 'B-02', 'A-01']);
+      expect(within(table).getByRole('columnheader', { name: 'Quantity' })).toHaveAttribute('aria-sort', 'descending');
+    });
+
+    it('an unknown sort key in the address is ignored', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) }, '/reports?sort=nope&dir=desc');
+      const table = await screen.findByRole('table');
+      expect(codes(table)).toEqual(['B-02', 'C-03', 'A-01']);
+      expect(table.querySelector('[aria-sort]')).toBeNull();
+    });
+
+    it('the totals row stays last after sorting', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) });
+      const table = await screen.findByRole('table');
+      const u = userEvent.setup();
+      await u.click(qtyButton());
+      await u.click(qtyButton());
+      const rows = within(table).getAllByRole('row');
+      expect(rows[rows.length - 1]).toBe(screen.getByTestId('totals-row'));
+    });
+
+    it('a grouped report offers no sort buttons', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+      const table = await screen.findByRole('table');
+      expect(within(table).getAllByRole('columnheader').length).toBeGreaterThan(0);
+      for (const header of within(table).getAllByRole('columnheader')) expect(within(header).queryByRole('button')).toBeNull();
+      expect(table.querySelector('[aria-sort]')).toBeNull();
+      expect(screen.queryByText(/can be sorted/)).not.toBeInTheDocument();
+    });
+
+    it('a sectioned report offers no sort buttons', async () => {
+      open('MANAGEMENT', null, {
+        '/reports/STOCK_ON_HAND': reply(200, result({
+          sections: [{ key: 'FAST', label: 'Fast movers' }, { key: 'SLOW', label: 'Slow movers' }],
+          rows: [
+            { section: 'FAST', code: 'A', name: 'Alpha', qty: '1', value: '1', share: '1', day: null },
+            { section: 'SLOW', code: 'B', name: 'Beta', qty: '2', value: '2', share: '2', day: null },
+          ],
+        })),
+      }, '/reports?sort=qty&dir=desc');
+      await screen.findByRole('heading', { name: 'Fast movers' });
+      expect(screen.queryAllByRole('button').filter((b) => b.closest('th'))).toHaveLength(0);
+    });
+
+    it('a sortable report says so in the table caption', async () => {
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat()) });
+      expect(await screen.findByRole('table', { name: /Columns with a button in their header can be sorted/ })).toBeInTheDocument();
+    });
+
+    it('a windowed report sorts every row, not the window', async () => {
+      const many = Array.from({ length: 250 }, (_, i) => ({
+        code: `C-${String(i + 1).padStart(3, '0')}`, name: `Item ${i + 1}`, nameEn: `Item ${i + 1}`, nameAr: null, qty: String(i + 1), value: '10', share: null, day: null,
+      }));
+      open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, flat({ rows: many, totals: { value: '2500' } })) });
+      const table = await screen.findByRole('table');
+      expect(table).toHaveAttribute('aria-rowcount');
+      expect(screen.queryByText('C-250')).not.toBeInTheDocument();
+      const u = userEvent.setup();
+      await u.click(qtyButton());
+      await u.click(qtyButton());
+      expect(codes(table)[0]).toBe('C-250');
+      expect(screen.queryByText('C-001')).not.toBeInTheDocument();
+      expect(table.querySelector('tbody tr[aria-rowindex]')).toHaveAttribute('aria-rowindex', '2');
+      expect(screen.getByTestId('totals-row')).toHaveAttribute('aria-rowindex', '252');
+    });
+
+    it('changing the report clears the sort', async () => {
+      open('MANAGEMENT', null, {
+        '/reports/STOCK_ON_HAND': reply(200, flat()),
+        '/reports/STOCK_VALUATION': reply(200, flat({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+      });
+      await screen.findByRole('table');
+      await userEvent.setup().click(qtyButton());
+      expect(screen.getByTestId('search')).toHaveTextContent('sort=qty');
+      fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'STOCK_VALUATION' } });
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?report=STOCK_VALUATION'));
+      expect(screen.getByTestId('search').textContent).not.toMatch(/sort|dir/);
+      await screen.findByRole('table', { name: /Stock valuation/ });
+      expect(document.querySelector('[aria-sort]')).toBeNull();
+    });
+
+    it('the download sends no sort', async () => {
+      spyOnSave();
+      const mock = open('MANAGEMENT', null, {
+        '/reports/STOCK_ON_HAND': reply(200, flat()),
+        '/reports/STOCK_ON_HAND.pdf': fileReply('stock-on-hand.pdf'),
+      }, '/reports?report=STOCK_ON_HAND&sort=qty&dir=desc');
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Download PDF' }));
+      await waitFor(() => expect(callsTo(mock, '/reports/STOCK_ON_HAND.pdf')).toHaveLength(1));
+      expect(String(callsTo(mock, '/reports/STOCK_ON_HAND.pdf')[0]![0])).not.toMatch(/sort|dir/);
+    });
+  });
+
   describe('downloads', () => {
     const stubSave = () => spyOnSave();
 
