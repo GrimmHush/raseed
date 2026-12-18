@@ -24,8 +24,22 @@ const sessionAs = (role: string) =>
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0]) {
-  const mock = stubApi({ '/auth/refresh': sessionAs(role), '/catalog/categories': reply(200, []), ...handlers });
+const stockReport = (rows: Record<string, unknown>[]) => reply(200, {
+  id: 'STOCK_ON_HAND', title: 'Stock on hand', filters: { from: null, to: null, projectId: null, projectName: null },
+  generatedAt: '2026-11-20T09:00:00.000Z', locale: 'en', columns: [], rows, provisional: false,
+});
+const stockRow = (code: string, qty: string) => ({ rowKind: 'ITEM', code, qty });
+const minAlert = (itemId: string, projectId: string) => ({ type: 'MIN_QTY', projectId, projectName: 'P', itemId });
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0], homeProjectId: string | null = null) {
+  const session = sessionAs(role);
+  const mock = stubApi({
+    '/auth/refresh': homeProjectId ? { ...session, json: async () => ({ ...(await session.json() as object), user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId } }) } : session,
+    '/catalog/categories': reply(200, []),
+    '/reports/STOCK_ON_HAND': stockReport([]),
+    '/alerts': reply(200, { alerts: [], counts: {} }),
+    ...handlers,
+  });
   render(
     <AuthProvider>
       <MemoryRouter><Catalog /></MemoryRouter>
@@ -263,6 +277,79 @@ describe('Catalog', () => {
       await screen.findByText('CEM-01');
       expect(screen.getByRole('link', { name: 'Add item' })).toHaveAttribute('href', '/items/new');
       expect(screen.getByRole('link', { name: 'Edit CEM-01' })).toHaveAttribute('href', '/items/i1/edit');
+    });
+  });
+
+  describe('stock on hand (M21 task 3)', () => {
+    it('joins quantities by code with the unit, and shows 0 for an item with no stock row', async () => {
+      open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '1234.5')]) });
+      const list = await screen.findByRole('list', { name: 'Items' });
+      await waitFor(() => expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('1,234.5'));
+      const rows = within(list).getAllByRole('listitem');
+      expect(rows[0]).toHaveTextContent('bag');
+      expect(rows[1]).toHaveTextContent('On hand, all projects: 0');
+      expect(screen.queryByText('Stock figures are not available right now.')).toBeNull();
+    });
+
+    it('shows a dash with "not available" while stock loads, and the list does not wait', async () => {
+      open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': () => new Promise(() => undefined) });
+      const list = await screen.findByRole('list', { name: 'Items' });
+      expect(within(list).getAllByRole('listitem')[0]).toHaveTextContent('not available');
+      expect(within(list).getAllByRole('listitem')[0]).not.toHaveTextContent(/: 0/);
+    });
+
+    it('a failed report shows dashes and one muted note, never 0', async () => {
+      open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': reply(500, { code: 'INTERNAL' }) });
+      expect(await screen.findByText('Stock figures are not available right now.')).toBeInTheDocument();
+      const rows = within(await screen.findByRole('list', { name: 'Items' })).getAllByRole('listitem');
+      for (const row of rows) { expect(row).toHaveTextContent('not available'); expect(row).not.toHaveTextContent(/On hand, all projects: 0/); }
+    });
+
+    it('a failed alerts read also shows the dashes and the note (stock and Low load as one)', async () => {
+      open('MANAGEMENT', { '/catalog/items': MIXED, '/alerts': reply(500, { code: 'INTERNAL' }) });
+      expect(await screen.findByText('Stock figures are not available right now.')).toBeInTheDocument();
+    });
+
+    it('marks an item Low when a MIN_QTY alert names it, with the project count for company-wide roles', async () => {
+      open('MANAGEMENT', {
+        '/catalog/items': MIXED,
+        '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '2')]),
+        '/alerts': reply(200, { alerts: [minAlert('i1', 'p1'), minAlert('i1', 'p2'), minAlert('i1', 'p2'), { type: 'PRICE_PENDING', projectId: 'p1', projectName: 'P', itemId: 'i2' }], counts: {} }),
+      });
+      const rows = within(await screen.findByRole('list', { name: 'Items' })).getAllByRole('listitem');
+      await waitFor(() => expect(rows[0]).toHaveTextContent('Low'));
+      expect(rows[0]).toHaveTextContent('below minimum in 2 projects');
+      expect(rows[1]).not.toHaveTextContent('Low');
+    });
+
+    it('reads the stock report once per visit, not again for "load more"', async () => {
+      const mock = open('MANAGEMENT', {
+        '/catalog/items': page([item('i1', 'CEM-01')], 'c2'),
+        '/catalog/items?cursor=c2': page([item('i2', 'REB-12')]),
+      });
+      await screen.findByRole('link', { name: 'Item card for CEM-01' });
+      await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await screen.findByRole('link', { name: 'Item card for REB-12' });
+      expect(callsTo(mock, '/reports/STOCK_ON_HAND')).toHaveLength(1);
+    });
+
+    it('a scoped role sees its own project in the heading of the figure', async () => {
+      open('STOREKEEPER', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '5')]) }, '44444444-4444-4444-8444-444444444444');
+      const rows = within(await screen.findByRole('list', { name: 'Items' })).getAllByRole('listitem');
+      await waitFor(() => expect(rows[0]).toHaveTextContent('On hand, your project: 5'));
+    });
+
+    it('renders in Arabic with Arabic copy', async () => {
+      await setLocale('ar');
+      open('MANAGEMENT', {
+        '/catalog/items': MIXED,
+        '/reports/STOCK_ON_HAND': stockReport([stockRow('CEM-01', '3')]),
+        '/alerts': reply(200, { alerts: [minAlert('i1', 'p1')], counts: {} }),
+      });
+      const rows = within(await screen.findByRole('list', { name: 'الأصناف' })).getAllByRole('listitem');
+      await waitFor(() => expect(rows[0]).toHaveTextContent('منخفض'));
+      expect(rows[0]).toHaveTextContent('الرصيد، كل المشاريع');
+      expect(rows[0]).toHaveTextContent('أقل من الحد الأدنى في مشروع واحد');
     });
   });
 });
