@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { Component, isValidElement, type ReactNode } from 'react';
 import { MemoryRouter, RouterProvider, createMemoryRouter, matchRoutes, type RouteObject } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { initI18n, setLocale } from './i18n';
 import { db } from './offline/db';
 import { reply, stubApi } from './test/stubApi';
 import { HOME_H1 } from './test/roleHome';
+import { seedReference, seedSnapshot } from './test/offlineFixtures';
 
 /**
  * Nav links whose route a later task has not registered yet. Each task REMOVES its
@@ -419,6 +420,19 @@ describe('offline mode routes (D-046)', () => {
     expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
     expect(screen.getAllByTestId('live-announcer')).toHaveLength(1);
     expect(screen.getByTestId('live-announcer')).toBe(region);
+    window.history.pushState({}, '', '/');
+  });
+
+  it('asks before a nav link leaves a typed movement, through the real App and its data router (M22 Task 5)', async () => {
+    await seedReference();
+    await seedSnapshot('STOREKEEPER');
+    window.history.pushState({}, '', '/movements/new');
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/^Quantity/), { target: { value: '4' } });
+    await userEvent.click(screen.getAllByRole('link', { name: 'Transfers' })[0]!);
+    expect(await screen.findByRole('dialog', { name: 'Leave this page?' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
+    expect(await screen.findByRole('heading', { name: 'Incoming transfers', level: 1 })).toBeInTheDocument();
     window.history.pushState({}, '', '/');
   });
 

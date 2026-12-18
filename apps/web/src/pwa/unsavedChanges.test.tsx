@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
-  Link, MemoryRouter, Navigate, Route, RouterProvider, Routes, createMemoryRouter, useNavigate,
+  Link, MemoryRouter, Navigate, Route, RouterProvider, Routes, createMemoryRouter, useNavigate, useRoutes,
 } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../auth/AuthProvider';
@@ -61,16 +61,18 @@ function TinyForm() {
   );
 }
 
+/** The app's shape (App.tsx): one catch-all data route whose element renders the route table through useRoutes. */
+function Screens() {
+  return useRoutes([
+    { path: '/form', element: <Guarded><TinyForm /></Guarded> },
+    { path: '/elsewhere', element: <h1>Elsewhere</h1> },
+    { path: '/saved', element: <h1>Saved</h1> },
+    { path: '/login', element: <h1>Login</h1> },
+  ]);
+}
+
 function openForm() {
-  const router = createMemoryRouter(
-    [
-      { path: '/form', element: <Guarded><TinyForm /></Guarded> },
-      { path: '/elsewhere', element: <h1>Elsewhere</h1> },
-      { path: '/saved', element: <h1>Saved</h1> },
-      { path: '/login', element: <h1>Login</h1> },
-    ],
-    { initialEntries: ['/form'] },
-  );
+  const router = createMemoryRouter([{ path: '*', element: <Screens /> }], { initialEntries: ['/form'] });
   render(<RouterProvider router={router} />);
   return router;
 }
