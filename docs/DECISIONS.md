@@ -71,6 +71,21 @@ the platform sign-in IP gap is accepted (the lines stay without `ip`); retention
 moving to a paid 30 days before public signups; Better Stack's DPA is accepted in the account before the two variables
 are set.
 
+**Update (2026-12-18, the source is in the US, not europe):** Better Stack refused `europe`. The account's data-region
+list (Telemetry API `GET /api/v4/data-regions`) offers only "United States", and creating the source with `europe`
+returned 422 "Data region 'europe' is invalid or not available for your organization. Valid options: 'us_west'". The
+owner chose the US region ("Use the US region"). The source `raseed-api` was created through the Telemetry API:
+platform `http`, region `us_west` (Better Stack reports `us-west-2a`), source id 2989437, ingesting host
+`s2989437.us-west-2a.betterstackdata.com`, logs retention 3 days (free plan). One test line with no tenant data was
+answered 202. `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are set on the Railway `api` service with
+`--skip-deploys`, so production did not restart; production runs M13, which has no shipper, so nothing ships until the
+M14 to M20 release deploys. The token is in the git-ignored `out/betterstack/raseed-api-source.txt`. The owner accepts
+Better Stack's DPA in the account BEFORE that release (decision 4 above stands). Transfer: the logs go
+to the US; Better Stack's DPA says data may be processed "in the United States of America and other locations", with
+transfers relying on the DPF and the SCCs as fallback (`docs/privacy/subprocessors.md`). The Sentry EU-only rule
+(D-079) is unchanged and is not a precedent that binds Better Stack. Checklist 16 line 16 stays `[ ]` until a real API
+line (the boot line) is seen in the source after the release.
+
 ---
 
 ## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines are confirmed (M19)

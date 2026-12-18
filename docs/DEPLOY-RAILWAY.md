@@ -197,14 +197,17 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 list and the health check fails, so a misconfigured release never takes traffic.
 
 **Logs to Better Stack (M20, D-188; owner step).** The API sends a copy of every log line to Better Stack Logs when
-both variables are set; until then it writes to stdout only, as before. To turn it on:
-1. In Better Stack, create a logs source named `raseed-api` that takes HTTP ingestion (the menu and platform names
-   were not checked when this was written). The data region is chosen here
-   and cannot change later (region: see the M20 close-out). Record the region and the plan's log retention in
+both variables are set; until then it writes to stdout only, as before. **State (2026-12-18): steps 1 to 3 are done.**
+The source `raseed-api` exists (region `us_west`; `europe` was refused, see D-188; 3 days' retention) and both variables
+are set on `api` with `--skip-deploys`, so nothing ships until the M14 to M20 release deploys; after it, only step 4
+remains (and accept Better Stack's DPA in the account before the release). The steps stay for a re-creation:
+1. In Better Stack, create a logs source named `raseed-api` with platform `http` (the first one was created through the
+   Telemetry API with platform `http`). The data region is chosen here and cannot change later (the account offered only
+   `us_west`). Record the region and the plan's log retention in
    `docs/INFRASTRUCTURE.md` §2 and `docs/privacy/subprocessors.md`.
 2. Copy the source's ingesting host and its source token from the source's page.
 3. On the `api` service set `BETTERSTACK_LOGS_URL` to `https://<ingesting host>` and `BETTERSTACK_LOGS_TOKEN` to the
-   token, in one change, and deploy.
+   token, in one change, and deploy (`railway variables --set ... --skip-deploys` sets them without a restart).
 4. Within a minute the boot line (`Raseed API listening on :3000 (production)`) and the next request lines appear in
    the source's live tail. If they do not, read the `api` deploy log for `log shipping failing`
    (`docs/runbooks/monitoring.md` "Logs"). Then tick checklist 16, "Logs retained and searchable".

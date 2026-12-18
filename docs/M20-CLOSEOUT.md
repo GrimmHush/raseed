@@ -167,7 +167,9 @@ Budget: 4 CI runs for the milestone, a stop to ask before a 5th. **Used: 2.** PR
 
 **Answered by the owner (2026-12-18):** "Decide all based on your recommendations". As decided:
 
-1. **Region: europe.** The source is created in the `europe` region.
+1. **Region: europe, which Better Stack refused; the US region instead (2026-12-18).** Better Stack's account offers
+   only "United States" (creating with `europe` returned 422, valid option `us_west`), and the owner chose the US
+   region. The source `raseed-api` exists in `us_west` (D-188 update).
 2. **The platform sign-in IP: (a), accept the gap.** The two platform sign-in log lines stay without `ip`; completed
    sign-ins and failures keep it in `platform_audit_logs`. Revisit if a second operator account or an incident makes the
    abandoned-second-step case matter.
@@ -196,13 +198,16 @@ The questions as put:
 
 ### 2. Your actions
 
-1. Accept Better Stack's DPA in the account (decision 4), then create the Better Stack Logs source (name it
-   `raseed-api`, region `europe`).
-2. On the Railway `api` service set `BETTERSTACK_LOGS_URL` (the https ingest URL) and `BETTERSTACK_LOGS_TOKEN` (the
-   source token). Both or neither: the API refuses to boot with one alone, and boots normally with neither. Set them
-   after the M14 to M20 release or with it; the release does not wait on them.
-3. Confirm one line arrives in the source (any request to the API makes one).
-4. Fill the retention number, then **tick checklist 16 line 16 with the date**
+Status 2026-12-18: steps 1 to 3 are done except the DPA acceptance; step 4 is after the release.
+
+1. **Done, except the DPA:** the source `raseed-api` was created (region `us_west`, not `europe`; see §1). **Still
+   yours: accept Better Stack's DPA in the account (decision 4) BEFORE the M14 to M20 release.**
+2. **Done:** `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are set on the Railway `api` service with
+   `--skip-deploys`. Production runs M13, which has no shipper, so nothing ships until the release deploys. Both or
+   neither: the API refuses to boot with one alone.
+3. **Done:** one test line (no tenant data) was answered 202. The retention is 3 days (free plan), filled in the docs.
+4. **After the release:** confirm the boot line `Raseed API listening on :3000 (production)` is in the `raseed-api`
+   source, then **tick checklist 16 line 16 with the date**
    (`docs/raseed-checklists/16-observability-and-reliability.md`; it stays `[ ]` until you do).
 
 ## Release notes addition (to the M14 to M19 release notes in `docs/M19-CLOSEOUT.md`)
@@ -214,6 +219,7 @@ Nothing. M20 changes no screen except that the landing's language toggle keeps t
 
 ### Operator steps
 
-- **Optional, after the deploy or with it:** the two Better Stack variables on Railway `api` ("Owed to you" §2). The API
-  boots without them; no logs ship until both are set.
+- **Before the release:** accept Better Stack's DPA in the account. The two Better Stack variables are already set on
+  Railway `api` (2026-12-18, `--skip-deploys`; "Owed to you" §2), so logs ship as soon as the release deploys. The API
+  boots without them if they are ever removed.
 - Nothing else: no migration, no new service, no ops-image change.

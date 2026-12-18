@@ -16,8 +16,11 @@ from it.
 >   `BETTERSTACK_LOGS_TOKEN` are both set (optional; the API boots without them). It drops, never retries, and its
 >   own warning goes to stderr, never back through the logger. The platform sign-in "password accepted" and "signed in"
 >   log lines no longer carry `ip` (D-188). Sentry's fetch integration ignores the shipper URL.
-> - **Owed to the owner** (close-out "Owed to you"): the source's data region (recommended europe), the sign-in IP
->   trade-off, the retention number, the DPA question; then checklist 16 line 16 is ticked with the date.
+> - **Owed to the owner** (close-out "Owed to you"): accept Better Stack's DPA BEFORE the M14 to M20 release; then
+>   checklist 16 line 16 is ticked with the date once the boot line is seen in the source. **2026-12-18:** Better Stack
+>   refused `europe` (the account offers only the US); the owner chose the US region. Source `raseed-api` exists
+>   (`us_west`, 3 days' retention), and its two variables are set on Railway `api` with `--skip-deploys`, so nothing
+>   ships until the release (production runs M13, which has no shipper). The IP gap is accepted (D-188).
 > - M19 is merged (PR #40), as the update below says.
 
 > **Update 2026-12-18 (M19 merged; supersedes everything below where they differ):**
@@ -203,6 +206,7 @@ controller's final gate comes next, then the PR.
 | `PLATFORM_MFA_KEY` (M10; the owner creates it with `openssl rand -base64 32`, a recovery secret like the age key) | `out/railway/platform-mfa-key.txt` |
 | `TENANT_MFA_KEY` (M14, D-110; `openssl rand -base64 32`, different from the platform key; set on `api` before the M14 release) | `out/railway/tenant-mfa-key.txt` |
 | Sentry DSNs / org auth token | `out/sentry/dsns.txt` / `out/sentry/sentry token.txt` |
+| Better Stack Logs source token (`raseed-api`) | `out/betterstack/raseed-api-source.txt` |
 | Better Stack API token / heartbeat URLs | `out/betterstack/betterstackapi.txt` / `out/betterstack/heartbeats.txt` |
 | R2 key id, secret, endpoint | `out/cloudflare/api.txt` (line 1 key id, 2 secret, 3 endpoint) |
 | age public / PRIVATE key | `out/backup/age-public-key.txt` / `out/backup/age-key.txt` (owner has an offline copy) |
