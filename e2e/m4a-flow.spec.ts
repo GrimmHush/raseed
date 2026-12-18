@@ -208,7 +208,7 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
 
       await expect(page.getByLabel(arMovements.entry.tags.apartment, { exact: true })).toHaveCount(0);
       await expect(page.getByLabel(arMovements.entry.tags.supervisor, { exact: true })).toBeVisible();
-      const gate = page.getByLabel(`${GATE_LABEL_AR} *`, { exact: true });
+      const gate = page.getByLabel(GATE_LABEL_AR, { exact: true });
       await expect(gate).toBeVisible();
 
       await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('5');
