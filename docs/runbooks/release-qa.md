@@ -171,6 +171,45 @@ live, strike its section in the next close-out.
   (D-029).
 - **M22 adds no migration and no API change**, so the timed rollback drill (section A) can run on this release.
 
+### M23 checks (`docs/M23-CLOSEOUT.md` "Owed to you"; D-192)
+- **Movement entry with the bottom bar, on an Android phone (Chrome), about 360 px wide** (the owner's run, R24). Sign
+  in as a storekeeper.
+  - The bar at the foot shows Record movement, Transfers, Items and Alerts, with the open-alert count.
+  - On movement entry, Save sits directly above the bar.
+  - Tap the quantity field: the keyboard comes up and the focused field stays visible above it. Note whether the bar
+    shows above the keyboard or stays behind it; behind it is expected (D-192 ruling 2).
+  - Close the keyboard: nothing jumps, and the first tap on Save saves.
+  - Open the menu: the bar cannot be reached while the drawer is open.
+  - Note how a two-line label ("Record movement" in Arabic) fits the bar.
+- **Cards on a phone held upright.**
+  - Assets shows name, total, assigned and available as a card.
+  - The item card's movements show date, type, quantity and running quantity.
+  - Turn the phone sideways: the full table shows.
+  - Repeat once in Arabic: each label reads before its value, right to left, with Western digits.
+- **A report sorted, exported and printed (desktop).**
+  - Sort a flat report (Stock on hand) by quantity, then again to reverse it. The header shows the direction, and the
+    address carries `sort` and `dir`.
+  - Download the PDF and the Excel file: both keep the server's order, not the sort on screen.
+  - Print the report from the browser: no bottom bar on paper, and the table is not cut to a scroll box.
+  - Check by eye that the inactive sort icon (the faint up-and-down arrow) is clearly visible against white.
+- **Remembered filters.**
+  - Choose a report and project, a transfer status and an audit-log entity.
+  - Leave each screen and come back: the filters are back as chips, and the dates are back to the screen's default.
+  - Remove a chip: the list reads again.
+  - Open the dashboard's "in transit" link: it shows in-transit transfers whatever was remembered.
+  - Sign out and sign in again: no filter is remembered.
+- **The dashboard's movers range.** Choose Last 7 days: the caption names the days the server used, and the movers link
+  opens the report on the same days.
+- **Movement entry's summary.** Submit an empty movement: the summary takes focus and lists each problem in the page's
+  order. On a desktop window, fix a field and click Save directly; in Safari on macOS the first click may be lost (a
+  known limit, D-192 item 14), so note what you see.
+- **Arabic copy** added by M23 is a draft awaiting the native read (D-029). It covers the sort labels and announcements,
+  the chips and "Clear all", the date presets, the bar's name «روابط سريعة», the dashboard range caption, the
+  item-form messages and "Load more" on import history.
+- **M23 adds no migration**, and its two API changes are additive and opt-in, so the timed rollback drill (section A)
+  can run on this release. After a rollback of the web, stored filters (`raseed.filters.*`) are not cleared at sign-out
+  until the newer web returns (`docs/M23-CLOSEOUT.md`).
+
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
    `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**

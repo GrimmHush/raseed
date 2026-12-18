@@ -27,6 +27,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Evidence: `defaults to today and sends the moment of entry`; M12 (`ad55cd2`): `a date before today shows the back-dated hint`.
 - [x] Submit button reachable with the thumb, sticky at the bottom on mobile
   - M12 evidence (`ad55cd2`, `711f482`): `.entry-submit-bar` sticky below 640 px with the safe-area inset; `e2e/a11y.spec.ts` checks it inside 320 px for every movement type. The on-screen keyboard check is part of the owner's Android run (R24).
+  - *2026-12-19 M23 (D-192 ruling 2): below `lg` the submit bar sits directly above the bottom navigation bar (`index.css` `.entry-submit-bar` at `inset-block-end: var(--bottom-nav)`), never moving with focus. `e2e/m1-flow.spec.ts`'s geometry step pins it at 360 and 320 px: the submit bar's bottom is at or above the bottom bar's top, and both boxes are unchanged after the date field blurs. Passed in CI run 50368966874 (at `4a76118c`). The keyboard-up check stays the owner's Android run (R24).*
 - [x] Clear confirmation after save (what was recorded, new balance), with "Record another" as the next action
   - M12 evidence (`ad55cd2`, `0d2801f`): `after save the confirmation names type, item, quantity with unit and the new balance, with Record another and Open item card`; `Record another focuses the item picker`.
 - [x] Works offline with the same flow (see checklist 07)
@@ -35,12 +36,14 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 ## Navigation and information architecture
 - [x] Navigation adapts to role: a storekeeper sees only what they can use
   - Evidence: `AppNav` role filters; M12 (`fa838d2`, D-100) hides Dashboard from the roles it does not serve and opens each role on its own home (`HomeGate.test.tsx`).
-- [ ] Bottom navigation on mobile for the top 4 storekeeper actions; sidebar on desktop
+- [x] Bottom navigation on mobile for the top 4 storekeeper actions; sidebar on desktop
   - Deferred (M12 close-out). The sidebar and the phone drawer exist.
+  - *2026-12-19 M23 (D-192 rulings 1 and 2): `components/shell/BottomNav.tsx` renders a fixed bar of four links below `lg` (the sidebar takes over from `lg`). `BOTTOM_NAV` gives the storekeeper Record movement, Transfers, Items and Alerts; the other roles get four of their own (ruling 1). Labels and icons come from `NAV_ENTRIES`, and Alerts carries the open count (`AlertsCountBadge`). While the drawer is open the bar is `aria-hidden` and `inert`. The top bar's own record link is gone. Tests: `BottomNav.test.tsx` (`each role gets its four links`, `every bottom path is a nav entry the role may use`, `is hidden from assistive tech while the drawer is open`, `is fixed at the foot below lg and gone from lg up`, `is left off a printed page, with the room kept for it`) and `AppShell.test.tsx` (the top bar has no record link). In a real browser, `e2e/m1-flow.spec.ts` checks the bar against the submit bar at 360 and 320 px.*
 - [x] Current project always visible; project switcher only for roles that span projects
   - M12 evidence (`fa838d2`, `3e78dfe`): the header chip for single-project roles (`a single-project role sees its project name`, `AppShell.test.tsx`); project selects appear only for company-wide roles.
 - [ ] Global search (items, transfers, documents) for manager roles
   - Deferred (M12 close-out).
+  - *2026-12-19 M23: still open. It moved to **M23-b**, built to D-192 ruling 3: MANAGEMENT and STORES_MANAGER only, a new `GET /search?q=` under RLS, expand-only `docNo` indexes, and online only. It needs a new route and a migration, so it is its own milestone.*
 - [x] Breadcrumbs or clear back paths on nested screens
   - M12 evidence (`fa838d2`): `TransferNew and EditRequests have a back link`; detail screens already linked back.
 - [x] Deep links work for every screen (item card, transfer, report)
@@ -51,15 +54,40 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Partly done (`7ab83d7`): numeric ledger columns are `text-end` (`numeric columns are end-aligned`). Sorting and sticky headers: Deferred (M12 close-out).
   - 2026-12-18 (M21, D-189): the new item-list "On hand" column and the item card's Running qty column are numeric columns end-aligned the same way (`TH_NUM`, `TD_NUM`); table text is 15 px (`text-md`). Sorting and sticky headers stay deferred.
   - 2026-12-18 audit: PARTIAL: end-aligned numeric columns are in; no sorting and no sticky header in `components/ui/table.ts` or `TableWrap.tsx` (M21 deferred list).
-- [ ] Filters persist per user per screen and are visible as removable chips
+  - *2026-12-19 M23 (D-192 rulings 4 to 6): ticked.*
+    - *Sorting: `components/ui/sorting.ts` (`sortRows`, numbers and dates on the raw value, empty values last) and `components/ui/SortableTh.tsx` (`SortableTh`, `useSortAnnouncer`). They are used by flat reports (`Reports.tsx`, sort in the address as `sort` and `dir`) and the plan (`Plan.tsx`, component state). These are the only lists wholly on screen. Keyset-paged lists keep the server's order, ledgers stay chronological and exports are unchanged (ruling 4). Tests: `sorting.test.ts`; `Reports.test.tsx` "sorting" (`sorts a flat report by a number column and marks the header`, `a grouped report offers no sort buttons`, `a windowed report sorts every row, not the window`, `the totals row stays last after sorting`, `the download sends no sort`); `Plan.test.tsx` (`sorts plan lines by remaining and marks the header`).*
+    - *Sticky header: `TableWrap sticky` bounds the box (`TABLE_SCROLL_Y`, `.table-scroll-y` in `index.css`, 70 % of the screen from `sm` up). `THEAD_STICKY` (reports) or `STACK_THEAD_STICKY` (the plan, assets, the audit log, the item card ledger, import history) keeps the header at its top (`TableWrap.test.tsx` `sticky bounds the box vertically`). In a real browser, `e2e/a11y.spec.ts` "sticky table headers and asset cards, as the browser computes them (M23)" checks that the report `thead` and, at 640 px, the Assets `thead` compute `position: sticky`.*
+    - *End-aligned numbers: `TH_NUM`, `TD_NUM` and `STACK_TD_NUM` (`sm:text-end`), with logical alignment that flips in RTL.*
+- [x] Filters persist per user per screen and are visible as removable chips
   - Deferred (M12 close-out). Report and item-card filters now live in the URL (`fa838d2`).
+  - *2026-12-19 M23 (D-192 ruling 8): ticked.*
+    - *How it works: `components/usePersistedFilters.ts` keeps a screen's filters in the address and in `localStorage` under `raseed.filters.<userId>.<screen>` (`LOCAL_USER_PREFIX.filters`, so sign-out clears them). A link always wins. Dates are never stored. Offline, nothing is restored or written.*
+    - *Where: Reports (report, project), Transfers (direction `tab`, status, project) and the audit log (entity, action) persist their filters and show them as `FilterChips` (`components/ui/FilterChips.tsx`; values in `<bdi>`, focus moves to the next chip). The item card shows chips and stores nothing.*
+    - *Tests: `usePersistedFilters.test.tsx` (`restores stored filters when the address has none`, `the address beats stored filters (a deep link)`, `stores per user and per screen`, `does nothing when disabled`, `sign-out clears stored filters`); `FilterChips.test.tsx`; `Transfers.test.tsx` (`?status=IN_TRANSIT beats the stored status`, `offline shows the cached incoming list and stores nothing`); `Reports.test.tsx` "remembered filters and chips (M23)"; `AuditLog.test.tsx` (`a chip removes its filter and the list is read again`).*
+    - *Screens outside ruling 8: the item list has a text search, not filters; the dashboard's movers range is in the address only (ruling 10).*
+    - *Known limits (D-192 item 14): a partial address such as `?tab=incoming` suppresses restoring the other keys (R5), and a screen that mounts offline and then reconnects restores nothing until the next visit.*
 - [ ] Pagination or virtualization for long lists (see checklist 03)
   - Partly: the item card ledger is cursor-paginated (50 a page); assets, alerts and imports are unpaged. Item card windowing: Deferred (M12 close-out).
   - 2026-12-18 audit: PARTIAL: now cursor-paginated with Load more: item card ledger, item list (`Catalog.tsx`), assets, transfers, edit requests, audit log; report tables over 200 rows are windowed (`useWindowedRows`, D-176, `Reports.test.tsx`). Still unpaged: alerts (grouped, five rows a project, Show all) and import history.
+  - *2026-12-19 M23: Amended (D-192). Import history now pages with Load more (`Imports.tsx`, `api.listImportPage`, `GET /imports?limit=&cursor=`; `Imports.test.tsx` `loads the next page of history and appends it`, `an older API's bare array is one last page`; `imports-upload.e2e-spec.ts` `pages import history with limit and cursor, newest first, every job once`). Under ruling 11, alerts (derived, grouped, "Show all"), users (bounded by seats) and projects (bounded by the plan) stay unpaged.*
 - [ ] On mobile, tables become cards with the 3 to 4 most important fields
   - Deferred (M12 close-out). Wide tables scroll inside a focusable labelled region (`TableWrap`, `50d3f56`).
   - 2026-12-18 (M21, D-189): the item list is now a table from `sm` up and stacked rows below it (code, name, quantity and unit, Low mark). Still open: the other wide tables (reports, assets, audit log, users).
   - 2026-12-18 audit: PARTIAL: `Catalog.tsx` stacks below `sm` and keeps table roles with an sr-only header (M21). Reports, assets, audit log, users and the other wide tables still scroll in `TableWrap`.
+  - *2026-12-19 M23 (D-192 ruling 7): ticked for the wide tables.*
+    - *Cards below `sm`, each with explicit roles and the `STACK_*` constants (`components/ui/table.ts`) and labelled cells through `cellLabel`:*
+      - *`Assets.tsx`: name, total, assigned, and available (or lost);*
+      - *`AuditLog.tsx`: time, actor, action, entity;*
+      - *`Plan.tsx`: item, planned, actual, remaining;*
+      - *`components/CardTable.tsx`, the item card ledger: date, type, quantity, running quantity;*
+      - *`components/imports/ImportHistory.tsx`: kind, file, status, date.*
+    - *Other fields show from `sm` up.*
+    - *Tests: `Assets.test.tsx` (`each asset row keeps table roles and its cells carry labels for the card view`), `AuditLog.test.tsx`, `Plan.test.tsx` (`each row labels planned, actual and remaining for the card view`), `CardTable.test.tsx` (`a ledger row keeps table roles and labels date, type, quantity and running quantity for the card view`), `ImportHistory.test.tsx`. In a real browser, `e2e/a11y.spec.ts` checks that an asset row computes `display: flex` at 360 px.*
+    - *Still tables on a phone, by ruling 7 or because they are not wide lists:*
+      - *Reports: documents with exports, and windowing needs one row height.*
+      - *Narrow tables: the edit-request diff, transfer lines, asset assignments, invoices, the import preview and the import guide.*
+      - *The platform console.*
+      - *Users and Transfers are lists, not tables.*
 - [x] Voided movements visible as struck through with reason
   - 2026-12-18 (M21, D-189): a voided row strikes through its figures and its type badge in `text-ink-subtle`, with the Voided badge and its reason under the row (`CardTable`, `MovementTypeBadge`; tests in `ItemCard.test.tsx`). Supersedes the earlier "not struck through" note (Ruling R27).
 - [x] Running balance column on item card stays correct with filters applied
@@ -77,8 +105,12 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - M12 evidence (`fa838d2`): `every figure links to its report`.
 - [x] Provisional values (price pending) visibly marked
   - Evidence: the `provisional-badge` on stock value and in transit (`Dashboard.tsx`).
-- [ ] Date range control with sensible default
+- [x] Date range control with sensible default
   - Deferred (M12 close-out): needs API parameters.
+  - *2026-12-19 M23 (D-192 rulings 9 and 10): ticked.*
+    - *The control: `components/ui/DateRangeFields.tsx` offers Last 7, 30 and 90 days, This month, Custom (only when the dates match no preset) and, where allowed, All dates. It counts company-zone days (`DateRangeFields.test.tsx` `presets span 7, 30 and 90 days ending today`, `custom shows when the dates match no preset`).*
+    - *The dashboard: its movers take the range (`Dashboard.tsx`, `/?from=&to=`, default the last 30 days), sent as `GET /dashboard?from=&to=`. The answer echoes `moversFrom` and `moversTo`, which label the caption (`Dashboard.test.tsx` `asks for the chosen window and labels the movers with the window the server answers`, `a date the reader cleared sends neither day, and the preset window shows`; `apps/api/test/dashboard.e2e-spec.ts` "the movers window", including `an issue at 23:59 company time on the to day is counted, one a minute later is not`).*
+    - *Elsewhere: reports (default the last 30 days), the item card and the audit log use the same control.*
 - [x] Charts have legends at the bottom, readable labels, and a table alternative
   - M12 evidence (`50d3f56`): the movers bar chart is a captioned table with the bar as decoration (`svg is hidden from assistive tech and a table carries the values`). One series, so no legend is needed.
 
@@ -101,6 +133,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Deferred (M12 close-out). Messages are specific and translated, shown on submit; movement entry focuses the first invalid field (`ad55cd2`).
   - *2026-12-18 M22 (D-191): scope ruled to the long forms: `ItemForm`, `Signup`, `TransferNew` (date, document number, note) and `MovementEntry` (quantity); short forms (sign-in, password, dialogs) keep submit validation. `components/ui/formValidation.ts` `blurUpdate` and `useChangedFields` validate only a field edited since its last check, keep a server error (`ITEM_CODE_TAKEN`, `DISPOSABLE_EMAIL`) until that field changes, and raise the item-names pair error only on submit (tests `blur keeps a server error until the field changes`, `tabbing past an untouched field shows no error`, `blur on one name does not raise the names-pair error`). `ItemForm`'s per-field text is the generic `VALIDATION_FAILED` message through `itemFieldErrors`, as on submit. Open at task review: a blur error that appears when the blur comes from clicking Save can shift the submit button and lose that first click on desktop widths.*
   - *2026-12-18 M22 final review (D-191): unticked. Blur validation is on the four long forms, but `ItemForm`'s per-field text is the generic "Please check the highlighted fields.", not a specific message, so the line is not met. Owed in M23: specific per-field messages for `ItemForm`. The lost-click issue above is fixed: a blur whose `relatedTarget` is the submit button (`blurIntoSubmit`, `formValidation.ts`) changes no error, since the submit validates anyway (each form's test `a blur toward the submit button leaves the error as it is`; `formValidation.test.ts` `blurIntoSubmit`). Known limit: Safari on macOS does not focus a clicked button, so its `relatedTarget` is null and the blur still runs there.*
+  - *2026-12-19 M23: ticked. `ItemForm` now gives a specific, translated message for each field and zod issue code. `specificItemError` in `ItemForm.tsx` feeds `itemFieldErrors`'s new `forIssue` (`auth/formErrors.ts`) with `catalog:form.errors.*`, en and ar, so blur, submit and a server 422 share one mapper. Examples: code required, code over 50, name over 120, unit required, minimum decimals, choose a category. `CategoryPanel` keeps the generic text (no `forIssue`). Tests: `ItemForm.test.tsx` "specific messages (M23 Task 12)" (`the schema raises the codes the messages are keyed on`, `a blurred empty code says to enter an item code`, `the server's 422 on unit shows the same specific text`, `the Arabic text is used in Arabic`) and `formErrors.test.tsx` `itemFieldErrors forIssue`. The M22 final review found only `ItemForm` generic among the four long forms. The Safari limit above stands (D-192 item 14).*
 - [x] Unsaved changes warning before navigating away
   - Not built in M12: only the app-update banner protects a dirty form (`useDirtyForm`).
   - *2026-12-18 M22 (D-191): `pwa/unsavedChanges.tsx` `useUnsavedChanges` and `UnsavedChangesGuard` ask in a `ConfirmDialog` before an in-app route change and set a `beforeunload` prompt for tab close, on `ItemForm`, `TransferNew`, `MovementEntry` and `TransferDetail`'s receive form. The router is now a data router (`createBrowserRouter`, needed for `useBlocker`). Never blocks the form's own post-save navigation, the session ending, or a confirmed update reload (`pwa/unsavedChanges.test.tsx`: `lets the form's own navigation after saving through`, `does not block when the session ends`, `a confirmed update reload raises no beforeunload prompt`; `App.test.tsx`: `asks before a nav link leaves a typed movement, through the real App and its data router`). Deferred at task review: `ItemForm`'s per-project minimums and `MovementEntry`'s block/floor/element tags are not counted as dirty.*

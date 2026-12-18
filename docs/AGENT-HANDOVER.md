@@ -8,6 +8,25 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-19 (M23 built):** M23 (tables and lists) is built on branch `m23-tables-and-lists`, pull request #50.
+> It is not merged and not released. Record: `docs/M23-CLOSEOUT.md`; decision D-192.
+> - **What it built:** sorting with `aria-sort` on flat reports and the plan; sticky headers inside a bounded box; cards
+>   below `sm` for assets, the audit log, the plan, the item card ledger and import history; filters remembered per
+>   user per screen, shown as chips; date presets and a dashboard movers range; import-history paging; and a bottom
+>   navigation bar below `lg`. It also pays M22's four debts.
+> - **The API:** two additive, opt-in changes (`GET /dashboard?from=&to=`, `GET /imports?limit=&cursor=`;
+>   `docs/API-CHANGELOG.md`). No migration, no new route, no new error code.
+> - **Still to build:** global search moved to **M23-b** (D-192 ruling 3: a new route and a migration).
+> - **Easy to break:**
+>   - `usePersistedFilters` (`components/usePersistedFilters.ts`) takes module-constant keys. It never stores dates, a
+>     link always beats a stored filter, and offline it is off.
+>   - A stacked table needs explicit ARIA roles and the `STACK_*` classes.
+>   - Below `lg`, anything fixed at the foot of the screen must clear `var(--bottom-nav)` (`index.css`), and nothing
+>     there may move with focus (D-192 ruling 2).
+>   - `e2e/a11y.spec.ts` `outOfView()` excuses text under `.bottom-nav` by its rectangle only.
+> - **Open for the owner:** the Safari post-submit blur shift, and checklist 02's card view and screen readers (D-192
+>   item 14).
+
 > **Update 2026-12-19 (M22 merged):** M22 merged to `master` on 2026-12-19 (PR #49), not released. M23 (tables and
 > lists) is under way on branch `m23-tables-and-lists`; plan `docs/superpowers/plans/2026-12-19-m23-tables-and-lists.md`.
 >
