@@ -584,7 +584,8 @@ describe('ItemCard', () => {
     expect(await screen.findByText('There is no project to show this card for. Ask a manager to assign you to one.')).toBeInTheDocument();
     expect(screen.queryByTestId('balance-qty')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(mock).toBeDefined();
+    // One card request: the home project's, fetched beside the list (Task 7); its 403 is not shown, and no second one follows.
+    expect(callsTo(mock, CARD_P1)).toHaveLength(1);
   });
 
   it('tells a scoped role with no project what to do, instead of an empty page', async () => {

@@ -269,12 +269,12 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
               value={options}
               aria-required="true"
               aria-invalid={Boolean(errors.options) || undefined}
-              aria-describedby="cf-options-hint"
+              aria-describedby={errors.options ? 'cf-options-hint cf-options-error' : 'cf-options-hint'}
               onChange={(event) => setOptions(event.target.value)}
               className={`w-full rounded-lg border ${CONTROL_BORDER} px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-600`}
             />
             <p id="cf-options-hint" className="text-xs text-ink-subtle">{t('settings:customFields.form.optionsHint')}</p>
-            {errors.options && <p role="alert" className="text-xs font-medium text-danger-700">{errors.options}</p>}
+            {errors.options && <p id="cf-options-error" role="alert" className="text-xs font-medium text-danger-700">{errors.options}</p>}
           </div>
         )}
         <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
