@@ -50,7 +50,8 @@ work is ordinary; the choices below are the ones a later agent could undo by acc
 5. **`NeedsConnection` is a lazy chunk.** The hold pushed the initial JS to 200.05 KB gzip against the 200 KB budget
    (`scripts/check-bundle-size.mjs`); `RequireAuth` imported `NeedsConnection` statically, which dragged `AppShell`, the
    banners and the shell icons into the first load. It is now `lazyRoute(...)` and preloaded with the offline screens.
-   The budget was not raised (it guards pilot phones). The initial JS figure now: see CI `check-bundle-size`.
+   The budget was not raised (it guards pilot phones). Initial JS is now 191.52 KB gzip of 200 KB (CI
+   `check-bundle-size` at `f91507a5`). It is not a route, so it loads with `{ clearsFlag: false }` (item 12).
 6. **An Arabic manifest.** `public/manifest-ar.webmanifest` is static and has the same `id` as the English one; its link
    is swapped by `applyManifest` inside `applyDocumentDirection`. Limits: an installed app keeps the name it was
    installed with; whether Chrome updates an installed app when its manifest URL changes is **unverified**; on a first
@@ -62,15 +63,36 @@ work is ordinary; the choices below are the ones a later agent could undo by acc
    offered as Amended: matched where Arial exists.
 8. **Destructive actions** follow D-190: four confirmations (deactivate user, deactivate asset, remove list value,
    cancel own edit request) that say what happens, plus the plan-line sentence; no reason (reversible).
-9. **Parallel reads:** the item card, Plan and Users start their reads from the user's home project before the project
-   list answers (every user has a home project, D-015; Users changed). A project the list does not confirm never shows
-   its error and shows no add-line form or rows.
+9. **Parallel reads:** the item card, Plan and Users start their reads before the project list answers. Plan and Users
+   start from the user's home project (every user has one, D-015; Users changed). The item card starts from the scope
+   it would show first: a requested `?projectId=`, else the consolidated scope for a company-wide role (not the home
+   project), else a scoped role's home project. A project the list does not confirm never shows its error and shows no
+   add-line form or rows. `TransferNew` still waits (item 13).
 10. **Currency label** is a `<bdi>` after the figure (`StatTile` `unit`, report headers), from the company currency.
 11. **For the owner to rule on: "Indexed lookups for item search and balances" (checklist 03).** Task 12 built a keyed
     balance index and the controller reverted it: its only caller, `offline/outbox.ts` `earlyBalanceCheck`, does one
     early-exit find per freshly read snapshot, so an index had nothing to serve and hashing the rows made it slower;
     a snapshot revision field would be speculative schema. Item search stays a memoised scan of folded keys. The line
     stays open. Does that satisfy it, or is it Amended like the caches in D-190?
+
+**Final review rulings (2026-12-18, the controller's final fix wave; `final-fixes.md` in the SDD folder):**
+
+12. **Only route loads clear the chunk-reload flag.** `lazyRoute` takes `{ clearsFlag }` for `loadOnce`;
+    `NeedsConnection` (item 5) is a lazy component but not a route, so it passes `clearsFlag: false`. Otherwise its load
+    cleared `raseed.chunkReload` after a failed route chunk's one reload (e2e `m5-offline.spec.ts` caught it), and a
+    permanently broken chunk could reload forever. Noted at `CHUNK_RELOAD_KEY`; pinned in `lazyRoute.test.ts`.
+13. **Three lines unticked rather than built in M22, each owed to M23:** checklist 01 "Inline validation on blur with
+    specific, translated messages" (`ItemForm`'s per-field text is the generic `VALIDATION_FAILED`; specific messages
+    owed); checklist 02 "error summary on submit for long forms" (`MovementEntry` is a long form, as item 2 counts it,
+    and has no `ErrorSummary`; it keeps focus-first-invalid; a summary owed); checklist 03 "No waterfalls"
+    (`TransferNew` mounts `DispatchForm` after `listProjects()` and only then reads `transferDestinations(fromId)`;
+    a parallel read owed).
+14. **A blur toward the submit button changes no error.** A blur that changes an error moves the static submit row on
+    sm+ widths, so the click's mouseup can land off the button and the click is lost. `blurIntoSubmit`
+    (`components/ui/formValidation.ts`) returns early in the four blur handlers when `relatedTarget` is a
+    `button[type="submit"]` or `[data-submit]`; the submit validates anyway. Known limit: Safari on macOS does not focus a
+    clicked button, so `relatedTarget` is null there and the blur still runs (the shift can still lose that click).
+15. **`SUBSCRIPTION_READ_ONLY` names Management** («الإدارة»), the role that holds Billing, not "a manager".
 
 **Controller rulings on product behaviour (the ledger's `Ruling:` lines):**
 

@@ -53,9 +53,10 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [ ] Prefetch next likely screen data on hover/intent where cheap
   - Deferred (M12 close-out). Only the offline screens' code is preloaded at idle (`preloadOfflineRoutes`, `983125a`).
   - *2026-12-18 close-out: N/A today (D-190), as the line above.*
-- [x] No waterfalls: parallel requests for independent data
+- [ ] No waterfalls: parallel requests for independent data
   - Not verified in M12.
   - *2026-12-18 M22 (D-191): `ItemCard.tsx` starts the ledger read with the item and project reads (the page's `prefetchRef`, handed to `CardBody` and used once; `ItemCard.test.tsx` `asks for the card once, before the item answers`), `Plan.tsx` starts the plan read on the home or requested project before the project list answers, and `Users.tsx` does the same from the user's home project (every user has one, D-015, so Users did change; a user without a home project still waits for the list, a real dependency). A provisional read for a project the list does not confirm never shows its error (`a requested project the list does not hold shows no error, and falls back to home`). A grep for an `await api.` followed by another `await api.` across `apps/web/src/routes` (non-test) finds none. Cost: a stale `?projectId=` wastes one discarded request.*
+  - *2026-12-18 M22 final review (D-191): unticked. The item card, Plan and Users are fixed (Task 7, above), but `TransferNew` still waits: it mounts `DispatchForm` only after `listProjects()` answers, and only then reads `transferDestinations(fromId)`, even when the storekeeper's source project is already known from the session. The grep above misses it because the two reads sit in different components. Owed in M23: `TransferNew` destinations read in parallel with the project list.*
 - [ ] Responses compressed (gzip/brotli) and only include needed fields
   - Partly: Caddy serves the web origin with `encode zstd gzip` (`apps/web/Caddyfile`). API response fields were not reviewed in M12.
   - *2026-12-18 M22: stays open. Compression is now pinned by `security-headers.test.ts` (`Caddyfile: compression (checklist 03)`); the fields half (only needed fields) was not reviewed.*

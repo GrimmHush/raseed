@@ -162,9 +162,13 @@ live, strike its section in the next close-out.
   Reload.
 - **Required marks and the summary,** one form each in en and ar, with a screen reader if you have one: "required" is
   read after the label, and the summary takes focus after a failed submit.
-- **Arabic copy** added by M22 (the required mark, summary, leave question, four confirmations, the plan-line sentence,
-  the changed `SESSION_REPLACED` and `SUBSCRIPTION_READ_ONLY` texts, the Arabic manifest names) is a draft awaiting the
-  native read (D-029).
+- **Blur and the submit click.** On a desktop-width window, type an invalid value into a long form's field (item code,
+  quantity, transfer date), then fix it and click Save directly: the first click saves. In Safari on macOS the click
+  may still be lost (a known limit, D-191 item 14): note what you see.
+- **Arabic copy** added by M22 (the required mark, summary, leave question, four confirmations and the edit-request
+  dialog's «إبقاء الطلب», the list-remove sentence about free text, the plan-line sentence, the changed
+  `SESSION_REPLACED` and `SUBSCRIPTION_READ_ONLY` texts, the Arabic manifest names) is a draft awaiting the native read
+  (D-029).
 - **M22 adds no migration and no API change**, so the timed rollback drill (section A) can run on this release.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")

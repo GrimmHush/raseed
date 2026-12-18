@@ -11,7 +11,7 @@ currency label placed by direction. Web only.
 - **Decision:** D-191 (new).
 - **Branch:** `m22-forms-and-actions`, cut from master after M21.
 - **Process:** subagent-driven, one fresh implementer and one fresh reviewer per task; fix rounds where a review found
-  something (Tasks 1, 4, 5, 7, 11 and 15).
+  something (Tasks 1, 4, 5, 7, 11 and 15); a whole-branch final review and one final fix wave (below).
 
 **Status:** built on the branch; the pull request and the `gate` check are the controller's. Not released.
 
@@ -23,7 +23,8 @@ currency label placed by direction. Web only.
 - **The timed rollback drill** (`docs/runbooks/release-qa.md`) can therefore run on this release: web and API are
   compatible both ways.
 - **Rollback safety:** rolling the web back loses the screens' new behaviour only; no data shape changed.
-- **Initial JS size:** see CI `check-bundle-size` (the budget is 200 KB gzip and was not raised; D-191 item 5).
+- **Initial JS size:** 191.52 KB gzip of the 200 KB budget (CI `check-bundle-size` at `f91507a5`; the budget was not
+  raised; D-191 item 5).
 
 ## What M22 delivered, per task
 
@@ -120,10 +121,18 @@ Gaps left, so checklist 01 "Every async action has loading, success, and error s
 
 ## Lines touched, and why some stay open
 
-Ticked (`[x]` with a dated M22 note): 01 inline validation on blur (the long forms), unsaved changes warning, skeletons
-for page loads, session replaced / read-only / seat / plan limit; 02 menus, tabs and segmented controls, required fields
-indicated in text, errors linked and a summary on submit; 03 no waterfalls, fonts self-hosted and subset (by
-`unicode-range`); 05 web app manifest; 06 currency label.
+Ticked (`[x]` with a dated M22 note): 01 unsaved changes warning, skeletons for page loads, session replaced /
+read-only / seat / plan limit; 02 menus, tabs and segmented controls, required fields indicated in text; 03 fonts
+self-hosted and subset (by `unicode-range`); 05 web app manifest; 06 currency label.
+
+Unticked at the final review (ticked by Task 16, not proven; D-191 item 13), each owed to M23:
+
+- **01 inline validation on blur with specific, translated messages:** blur validation is on the four long forms, but
+  `ItemForm`'s per-field text is the generic `VALIDATION_FAILED`. Owed: specific per-field messages for `ItemForm`.
+- **02 errors linked and a summary on submit for long forms:** `MovementEntry` is a long form with no `ErrorSummary`
+  (it keeps focus-first-invalid). Owed: an `ErrorSummary` on `MovementEntry`.
+- **03 no waterfalls:** `TransferNew` mounts `DispatchForm` after `listProjects()` and only then reads
+  `transferDestinations(fromId)`, even when the storekeeper's source is known. Owed: that read in parallel.
 
 Open with a dated note:
 
@@ -140,45 +149,61 @@ Only `e2e/m4a-flow.spec.ts` (the custom-field label no longer carries an asteris
 { exact: true })`). Unproven locally; CI's `gate` runs it. Specs that may need a look if `gate` is red: any that clicks
 Deactivate user, Remove list value, Cancel request or Confirm delete (each now asks first), and
 `m5-offline.spec.ts` (Reports offline reload expects exactly one load; the new `NeedsConnection` chunk is preloaded and
-precached).
+precached). CI's first run found `m5-offline.spec.ts` red on the chunk-reload flag (`raseed.chunkReload`): the lazy
+`NeedsConnection` cleared it. Fixed in code, not in the spec: it loads with `clearsFlag: false` (D-191 item 12).
 
 ## Deferred (not blocking)
 
-Minors the task reviews found and the build left (**deferred at task review**; the controller may fix some in a final
-wave and update this list):
+Minors the task reviews found (**deferred at task review**), triaged at the final review. **Fixed in the final wave:**
+
+- **Blur shift (T3, I1):** a blur caused by clicking the submit button no longer changes an error, so the click is not
+  lost to a layout shift (`blurIntoSubmit`, D-191 item 14). Known limit: Safari on macOS gives a null `relatedTarget`
+  (it does not focus a clicked button), so there the blur still runs and the shift can still lose that click.
+- **Errors (T8):** `SUBSCRIPTION_READ_ONLY` says Management («الإدارة») can renew it under Billing; `docs/ERROR-CODES.md`
+  regenerated.
+- **Update reload (M1):** `UpdateBanner`'s required reload with no waiting worker now calls `suppressUnloadWarning()`, so
+  the confirmed reload raises no second prompt (`UpdateBanner.test.tsx`).
+- **Confirmations (T6):** the edit-request dialog dismisses with "Keep request"; the list-remove text says removing the
+  last value lets issues take free text again (D-025).
+- **Parallel reads (T7):** `ItemCard.test.tsx`'s vacuous `expect(mock).toBeDefined()` now asserts the one card request.
+- **Headers (T14):** the manifests `describe` sits above the D-122 doc comment again.
+- **Options error link (M4):** the `CustomFieldsSettings` options textarea's error is in its `aria-describedby`.
+- **HomeGate (C1):** three `HomeGate.test.tsx` tests (`shows the dashboard to a signed-in user`, `management and the
+  stores manager keep the dashboard`) failed in CI, not because of Task 15: Task 11 added `useCompanyCurrency()` to the
+  Dashboard, which reads the real provider the tests' `useAuth` spy does not reach. The test now pins the currency, as
+  `Dashboard.test.tsx` does.
+
+**Deferred to M23** (found at the final review):
+
+- **`TransferNew`'s summary (M5):** every line's item error uses the field id `movement-item`, so the ids collide (React
+  key collision) and every link goes to the first picker; and `ADD_LINE_ID` may name a disabled button.
+
+**Left, per the final review triage** (test-quality nits, development-only behaviour, or cosmetic, with no effect a user
+would meet; or already owed to a later check):
 
 - **Field (T1):** `cloneElement` sets `aria-required` to undefined, overriding a child's own; `SelectField` always wraps
   its label in a flex div while `Field` keeps a bare label; `ErrorSummary` focuses on a remount when `focusKey` is above
-  zero.
+  zero. No form passes its own `aria-required` to a child, and no summary remounts after a submit.
 - **Item form and sign-up (T2):** two parallel field maps in `ItemForm` (`FIELD_OF_ID_BY_KEY`, `FIELD_OF_ID`); custom-field
-  server errors are not in the summary; tests use `findAllByText(...).length > 0` and should pin 2.
-- **Movement and transfer forms (T3):** the quantity blur clears the quantity error when the date is empty; a blur error
-  can shift the submit button and lose the first click when the blur is caused by clicking Save or Dispatch (desktop;
-  the mobile sticky bar is unaffected; applies to every blur-validated form; to triage at the final review);
-  `TransferNew`'s summary can link ids that are not rendered; the approval-reason and change-reason marks are untested.
+  server errors are not in the summary (they show under their field); tests use `findAllByText(...).length > 0`.
+- **Movement and transfer forms (T3):** the quantity blur clears the quantity error when the date is empty (the submit
+  still refuses); the approval-reason and change-reason marks are untested.
 - **Required marks (T4):** no tests for empty-submit messages on the Login and password forms; marks untested on the
-  platform, MFA, Plan, TransferDetail and CompanySettings forms.
+  platform, MFA, Plan, TransferDetail and CompanySettings forms (the shared `Field` behaviour is tested).
 - **Leave guard (T5):** `ItemForm`'s per-project minimums are not dirty; `MovementEntry` ignores block, floor and element
-  tags in dirty (typed-only tags leave unprompted); StrictMode in development builds a second router; a reload taking over
-  10 s brings back the tab-close prompt.
-- **Confirmations (T6):** the edit-request dialog's buttons read "Cancel request" and "Cancel" (should be "Keep
-  request"); the list-remove text omits "last value makes the field free text again" (D-025).
+  tags in dirty; StrictMode in development builds a second router (development only); a reload taking over 10 s brings
+  back the tab-close prompt (harmless).
 - **Parallel reads (T7):** the Plan test asserts `!includes('4444')`, looser than before; the item card prefetch fires
-  even if `getItem` 404s; `ItemCard.test.tsx` has a vacuous `expect(mock).toBeDefined()`.
-- **Errors (T8):** `SUBSCRIPTION_READ_ONLY` says a manager can renew it under Billing; the stores manager cannot open
-  Billing, so "Management" («الإدارة») is better; regenerate `docs/ERROR-CODES.md` with it.
+  even if `getItem` 404s (one discarded request).
 - **Segmented controls (T9):** the Transfers slow-answer test waits a fixed 30 ms; an import-order nit; the direction
-  control is now pills, not underlined tabs (look at it).
-- **Skeletons (T10):** the item card's page-level `LoadingStatus` shape (`rows={2}`?); `TableSkeleton` carries its own
-  frame, which would double inside a `Card`.
+  control is now pills, not underlined tabs (the owner looks at it in release QA).
+- **Skeletons (T10):** the item card's page-level `LoadingStatus` shape; `TableSkeleton` carries its own frame, which
+  would double inside a `Card` (no `Card` holds one today).
 - **Currency (T11):** the Dashboard project row repeats `StatTile`'s unit markup and reuses its test id.
-- **Fonts (T13):** `fonts.test.ts` should `statSync` each `url()` path.
-- **Headers (T14):** the new `describe` in `security-headers.test.ts` detached the D-122 comment (move it above); the
-  `pwaConfig.test.ts` precache test is weak.
+- **Fonts (T13):** `fonts.test.ts` could `statSync` each `url()` path; CI's build already proves them.
+- **Headers (T14):** the `pwaConfig.test.ts` precache test is weak; `scripts/check-sw.mjs` checks the built precache.
 - **Shell hold (T15):** the phone header's project chip can still pop in (M25 Lighthouse); `RouteFocus` waits 3 s while
-  the hold is capped at 800 ms, which can matter on a slow sign-in; `LiveAnnouncer` speaks during the hold; the
-  `HomeGate.test.tsx` failures seen locally (`shows the dashboard to a signed-in user`, `management and the stores manager
-  keep the dashboard`) also fail before Task 15, and CI decides.
+  the hold is capped at 800 ms, which can matter on a slow sign-in; `LiveAnnouncer` speaks during the hold.
 - **Later bundle headroom:** `LoginMfaStep` and `MfaParts` (about 5 KB of source gzip) are still in the first load through
   `Login`; they are the next candidates to split.
 
@@ -186,6 +211,7 @@ wave and update this list):
 
 - **CI is the gate** (the owner's rule): the full web, API and Playwright suites run on the pull request. This file is
   written before that run; the controller adds its result.
+- **CI result:** _to be filled by the controller._
 - **Local per task:** focused vitest, root `pnpm lint` and root `pnpm typecheck`, as each task report records.
 - **Not run locally:** Playwright, the API suites, a production build. The `url()` paths, the bundle size and the
   precache check are proven by CI's build (`check-bundle-size`, `check-sw.mjs`).
@@ -200,6 +226,9 @@ wave and update this list):
 2. **Offer the metric-matched fonts line as Amended** ("matched where Arial exists"; D-191 item 7).
 3. Two rulings worth a glance, both reversible: the shell hold's 800 ms cap, and blur validation limited to the long
    forms (D-191 items 2 and 4).
+4. **Three lines unticked rather than built in M22** (D-191 item 13), each owed to M23: specific blur messages on
+   `ItemForm` (01), an error summary on `MovementEntry` (02), and `TransferNew`'s destinations read in parallel (03).
+   With them, M23 owes `TransferNew`'s summary ids (Deferred, above).
 
 ### 2. Your actions
 
@@ -210,7 +239,8 @@ Lighthouse run for CLS, the Arabic font behaviour on an Android phone, and the A
 
 ### What users see
 
-- Required fields say "(required)" next to the label, and long forms list every problem in a summary at the top.
+- Required fields say "(required)" next to the label, and the item, sign-up and transfer forms list every problem in a
+  summary at the top.
 - Item, sign-up, transfer and movement forms check a field when you leave it.
 - Leaving a form with unsaved input asks first.
 - Deactivating a user or an asset, removing a list value and cancelling your own edit request ask first and say what
