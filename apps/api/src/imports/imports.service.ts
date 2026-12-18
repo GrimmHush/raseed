@@ -357,7 +357,8 @@ export class ImportsService {
     const jobs = size === null ? found : found.slice(0, size);
     const items = await this.withCounts(jobs);
     if (size === null) return items;
-    return { imports: items, nextCursor: found.length > jobs.length ? encodeCursor({ at: jobs[jobs.length - 1]!.createdAt, id: jobs[jobs.length - 1]!.id }) : null };
+    const last = jobs[jobs.length - 1];
+    return { imports: items, nextCursor: last && found.length > jobs.length ? encodeCursor({ at: last.createdAt, id: last.id }) : null };
   }
 
   /** The page's jobs with their severity counts; one query for the page's ids only. */

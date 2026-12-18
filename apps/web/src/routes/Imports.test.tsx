@@ -7,7 +7,7 @@ import { AppRoutes } from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { HOME_H1 } from '../test/roleHome';
 import { initI18n, setLocale } from '../i18n';
-import { callsTo, fileReply, reply, spyOnSave, stubApi, type Reply } from '../test/stubApi';
+import { callsTo, deferred, fileReply, reply, spyOnSave, stubApi, type Reply } from '../test/stubApi';
 import { Imports } from './Imports';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -192,7 +192,11 @@ describe('Imports', () => {
     /** GET /imports answers each queued reply in turn (the last one repeats); POST answers `upload`. */
     const history = (upload: Reply, ...pages: unknown[]) => {
       let n = 0;
-      return (init: RequestInit) => (init.method === 'POST' ? upload : reply(200, pages[Math.min(n++, pages.length - 1)]));
+      return (init: RequestInit) => {
+        if (init.method === 'POST') return upload;
+        const next = pages[Math.min(n++, pages.length - 1)];
+        return next instanceof Promise ? (next as Promise<Reply>) : reply(200, next);
+      };
     };
     const gets = (mock: ReturnType<typeof stubApi>) => callsTo(mock, '/imports?limit=50').concat(callsTo(mock, '/imports?limit=50&cursor=CUR1'));
 
@@ -216,10 +220,11 @@ describe('Imports', () => {
       expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
     });
 
-    it('a commit reloads the first page', async () => {
-      const user = userEvent.setup();
+    const C = listed('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'committed.xlsx', '2026-12-04T08:00:00.000Z');
+    /** Open, load a second page, upload, and return with Confirm import ready. */
+    async function toConfirm(user: ReturnType<typeof userEvent.setup>, reloadReply: unknown) {
       const mock = open(reply(201, job()), {
-        '/imports': history(reply(201, job()), { imports: [A], nextCursor: 'CUR1' }, { imports: [B], nextCursor: null }, { imports: [A], nextCursor: 'CUR1' }),
+        '/imports': history(reply(201, job()), { imports: [A], nextCursor: 'CUR1' }, { imports: [B], nextCursor: null }, { imports: [A], nextCursor: 'CUR1' }, reloadReply),
         [`/imports/${JOB}/commit`]: reply(200, job({ status: 'COMMITTED', summary: { items: 2 } })),
       });
       await screen.findByText('newer.xlsx');
@@ -227,12 +232,28 @@ describe('Imports', () => {
       await screen.findByText('older.xlsx');
       await user.upload(screen.getByLabelText('Excel file (.xlsx)'), xlsx());
       await user.click(screen.getByRole('button', { name: 'Upload' }));
-      await user.click(await screen.findByRole('button', { name: 'Confirm import' }));
-      // The reload answers the first page again: the appended older page is gone and Load more is back.
-      await waitFor(() => expect(screen.queryByText('older.xlsx')).not.toBeInTheDocument());
-      expect(screen.getByText('newer.xlsx')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
-      expect(callsTo(mock, '/imports?limit=50').length).toBeGreaterThanOrEqual(3);
+      return { mock, confirm: await screen.findByRole('button', { name: 'Confirm import' }) };
+    }
+
+    it('a commit reloads the first page', async () => {
+      const user = userEvent.setup();
+      const { confirm } = await toConfirm(user, { imports: [C], nextCursor: null });
+      await user.click(confirm);
+      // Only the commit's reload answers with committed.xlsx; it replaces the appended page.
+      expect(await screen.findByText('committed.xlsx')).toBeInTheDocument();
+      expect(screen.queryByText('older.xlsx')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    });
+
+    it('Load more is not offered while the first page reloads, so the reload wins', async () => {
+      const user = userEvent.setup();
+      const pending = deferred<Reply>();
+      const { confirm } = await toConfirm(user, pending.promise);
+      await user.click(confirm);
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument());
+      pending.resolve(reply(200, { imports: [C], nextCursor: null }));
+      expect(await screen.findByText('committed.xlsx')).toBeInTheDocument();
+      expect(screen.queryByText('older.xlsx')).not.toBeInTheDocument();
     });
   });
 });

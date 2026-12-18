@@ -63,6 +63,7 @@ export function Imports() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // Bumped on every upload or open, so re-opening the job on screen starts its preview afresh.
   const [opened, setOpened] = useState(0);
@@ -76,6 +77,9 @@ export function Imports() {
   const latestHistory = useRef(0);
   const loadHistory = useCallback(async () => {
     const mine = ++latestHistory.current;
+    // A reload supersedes any "Load more" in flight, and no new one starts until the first page is back.
+    setReloading(true);
+    setLoadingMore(false);
     try {
       const page = await api.listImportPage({ limit: HISTORY_PAGE });
       if (mine !== latestHistory.current) return;
@@ -85,11 +89,13 @@ export function Imports() {
     } catch (failure) {
       if (mine !== latestHistory.current) return;
       setHistoryError(forError(failure));
+    } finally {
+      if (mine === latestHistory.current) setReloading(false);
     }
   }, [api, forError]);
 
   const loadMoreHistory = async () => {
-    if (historyCursor === null) return;
+    if (historyCursor === null || reloading) return;
     const mine = ++latestHistory.current;
     setLoadingMore(true);
     try {
@@ -102,7 +108,7 @@ export function Imports() {
       if (mine !== latestHistory.current) return;
       setHistoryError(forError(failure));
     } finally {
-      setLoadingMore(false);
+      if (mine === latestHistory.current) setLoadingMore(false);
     }
   };
 
@@ -272,7 +278,7 @@ export function Imports() {
 
         {historyError && <Alert>{historyError}</Alert>}
         <ImportHistory items={history} projectNames={projectNames} userNames={userNames} onOpen={(id) => void openJob(id)} />
-        {historyCursor !== null && (
+        {historyCursor !== null && !reloading && (
           <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMoreHistory()}>{t('history.loadMore')}</Button>
         )}
       </Page>
