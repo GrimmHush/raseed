@@ -162,6 +162,15 @@ describe('billing:override (M19 T4)', () => {
     // RED: remove rule 3 (the CANCELLED return in planOverride): the period op sets ACTIVE and the rows are written.
   });
 
+  it('refuses NO_SUBSCRIPTION (rule 1): nothing is written', async () => {
+    await ctx.owner.subscription.delete({ where: { companyId } });
+    const before = await snapshotTenant(ctx, companyId);
+    await expect(override({ ops: [{ kind: 'trialDays', days: 3 }] }, new Date())).rejects.toThrow('refusing: NO_SUBSCRIPTION');
+    expect(await snapshotTenant(ctx, companyId)).toEqual(before);
+    expect(await platformRows()).toEqual([]);
+    // RED: drop the `if (!sub) throw refusal('NO_SUBSCRIPTION')` line: planOverride reads a null row and throws a TypeError.
+  });
+
   it('moves a scheduled cancel: POST /billing/cancel, then --period-ends: cancelsAt === periodEndsAt === until', async () => {
     const p = await paidPeriod(new Date(Date.now() - 40 * DAY_MS), 'ANNUAL', 120_000);
     await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
@@ -196,7 +205,7 @@ describe('billing:override (M19 T4)', () => {
     expect(await platformRows()).toEqual([]);
     ok(cli('--plan', 'ENTERPRISE', '--execute'));
     expect((await sub()).planId).toBe('ENTERPRISE');
-    // RED: remove the `downgradeFit` refusal in overrideSubscription: BASIC is written over three active projects.
+    // RED: remove the `downgradeFit` refusal in overrideSubscription: BASIC is written over two active projects (signup creates none).
   });
 
   it('a plan op voids the open invoices (reason OVERRIDDEN); the tenant row has no reason or operator, the platform row has both', async () => {
