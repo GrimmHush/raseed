@@ -1,7 +1,12 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { initI18n, setLocale } from '../../i18n';
 import { Field } from './Field';
 import { Input } from './Input';
+
+beforeAll(async () => {
+  await initI18n();
+});
 
 describe('Field', () => {
   it('points aria-describedby at the real hint and error elements', () => {
@@ -53,5 +58,32 @@ describe('Field', () => {
   it('links the label to the control it wraps', () => {
     render(<Field id="x" label="Email" hint="h"><Input name="x" /></Field>);
     expect(screen.getByLabelText('Email')).toHaveAttribute('id', 'x');
+  });
+
+  it('marks a required field in text beside the label, not in its name', async () => {
+    await setLocale('en');
+    render(<Field id="code" label="Code" required><Input name="code" /></Field>);
+    const input = screen.getByRole('textbox', { name: 'Code' });
+    expect(input).toHaveAttribute('aria-required', 'true');
+    expect(input).not.toHaveAttribute('required');
+    const mark = screen.getByText('(required)');
+    expect(mark).toBeInTheDocument();
+    expect(mark).toHaveAttribute('id', 'code-required');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(mark.closest('label')).toBeNull();
+  });
+
+  it('marks a required field in Arabic', async () => {
+    await setLocale('ar');
+    render(<Field id="code" label="الرمز" required><Input name="code" /></Field>);
+    expect(screen.getByText('(مطلوب)')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'الرمز' })).toHaveAttribute('aria-required', 'true');
+    await setLocale('en');
+  });
+
+  it('shows no mark when the field is not required', () => {
+    render(<Field id="a" label="Name"><Input name="a" /></Field>);
+    expect(screen.queryByText('(required)')).toBeNull();
+    expect(screen.getByLabelText('Name')).not.toHaveAttribute('aria-required');
   });
 });

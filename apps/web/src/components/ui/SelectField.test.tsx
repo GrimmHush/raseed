@@ -1,8 +1,14 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { initI18n, setLocale } from '../../i18n';
 import { SelectField } from './SelectField';
+
+beforeAll(async () => {
+  await initI18n();
+  await setLocale('en');
+});
 
 describe('SelectField', () => {
   it('labels the select and names its hint as its description', () => {
@@ -41,5 +47,31 @@ describe('SelectField', () => {
     expect(select).toBeEnabled();
     rerender(<Harness disabled />);
     expect(screen.getByLabelText('Role')).toBeDisabled();
+  });
+
+  it('shows and links an error', () => {
+    render(
+      <SelectField id="role" label="Role" hint="Pick one" error="Choose a role">
+        <option value="a">Alpha</option>
+      </SelectField>,
+    );
+    const select = screen.getByLabelText('Role');
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect((select.getAttribute('aria-describedby') ?? '').split(' ')).toEqual(['role-hint', 'role-error']);
+    expect(screen.getByText('Choose a role')).toBeVisible();
+    expect(select).toHaveAccessibleDescription('Pick one Choose a role');
+  });
+
+  it('is not invalid without an error', () => {
+    render(<SelectField id="role" label="Role"><option>Alpha</option></SelectField>);
+    expect(screen.getByLabelText('Role')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('marks a required select', () => {
+    render(<SelectField id="role" label="Role" required><option>Alpha</option></SelectField>);
+    const select = screen.getByRole('combobox', { name: 'Role' });
+    expect(select).toHaveAttribute('aria-required', 'true');
+    expect(select).not.toHaveAttribute('required');
+    expect(screen.getByText('(required)')).toHaveAttribute('id', 'role-required');
   });
 });
