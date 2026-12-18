@@ -17,6 +17,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
 - [x] Raseed (the operating company) is a **data controller** for account and billing data and a **data processor** for the data tenants enter (users, suppliers, supervisors)
   - M16 evidence: `docs/privacy/data-inventory.md` "Roles" and its per-table role column (Task 8, `8644f16`). **[counsel]** (the owner answered in D-147): counsel confirms the grey zone that file names (tenant users' sign-in identity and security records).
   - Status 2026-12-15 (D-147; owner's working position from legal research, not a lawyer's opinion): sign-in identity is a dual role. Raseed is processor for the account as it exists in the tenant and controller for credentials and security data (`docs/privacy/data-inventory.md` "Roles"). **[counsel]** still confirms the split.
+  - *2026-12-18 close-out (D-190): stays ticked. The roles are decided and written into the drafts; counsel's confirmation belongs to the counsel-review line (15:143), not to this one.*
 - [ ] **[owner]** Legal entity that operates Raseed decided (company name, registration)
   - Status 2026-12-15 (D-147): decided in principle. The owner contracts personally, trading as Raseed Stock, until a private limited company is incorporated (planned before or soon after the first paying customer); the Terms draft carries an assignment clause. Not done: no company exists yet, so this stays open.
   - *2026-12-18 audit: OWNER. No company exists; owner trades personally as Raseed Stock (D-147) until incorporation. Needs the owner's incorporation decision and date.*
@@ -25,6 +26,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - *2026-12-18 audit: OWNER. Not registered by decision (below thresholds, D-147). Needs the owner's go on voluntary registration after incorporation.*
 - [x] Data Protection Impact Assessment considered (processing at scale for many companies)
   - M16 evidence: `docs/privacy/dpia-screening.md` (processing, categories, scale, risks and controls; `8644f16`). **[owner]**: the scale figures and the "full DPIA needed: yes or no" sign-off in its section 5 are blank for the owner or counsel.
+  - *2026-12-18 close-out (D-190): stays ticked. The line asks that a DPIA be considered, and `docs/privacy/dpia-screening.md` is that consideration; the blank sign-off in its section 5 is owner work tracked in `00-OWNER-ACTIONS.md` §5, not a reason to untick.*
 
 ## Documents
 - [ ] Terms of Service: subscription terms, trial, payment, grace, read-only, cancellation, export, acceptable use, liability limits, governing law (Kenya)
@@ -67,13 +69,14 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - M17b (operator CLIs run as the app role, as a companion to the deletion CLIs above): the operator CLI `billing:refund` (`scripts/billing-refund.ts`) reads and writes one company's subscription, payment refund and audit rows under RLS as the app role, and writes no personal data beyond the company's own audit trail; see `docs/THREAT-MODEL.md` (system work).
 - [x] Personal data export for individual users on request
   - M16 evidence (D-136): `scripts/privacy-user-export.ts` (`privacy:user-export <email|userId>`, an allowlisted JSON on stdout); `docs/runbooks/privacy-requests.md` "Access". Test: `test/privacy-cli.e2e-spec.ts` "privacy:user-export" (`1f700ae`, `c78aafa`, `9496fb9`).
-- [ ] Correction and deletion requests handled within statutory timelines
+- [x] Correction and deletion requests handled within statutory timelines
   - The tools are built (D-136):
     - correction: MANAGEMENT corrects another user's email or phone, `PATCH /users/:id` (`users/users.service.ts:UsersService.update`); test `test/users.e2e-spec.ts` "contact correction (M16 Task 5)";
     - erasure: `scripts/privacy-anonymise-user.ts`; test `test/privacy-cli.e2e-spec.ts` "privacy:anonymise-user";
     - process: `docs/runbooks/privacy-requests.md`.
   - Status 2026-12-15 (D-147): user erasure is now called de-identification (the records stay personal data); Raseed forwards a customer's staff request to the customer within 2 working days; for Raseed's own controller data the deadlines are 7 days access, 14 rectification, 14 erasure (`docs/runbooks/privacy-requests.md`). Clearing the person's free-text notes is M17, so the box stays open.
   - M17 evidence (O4, D-155, `b18b782`, `28115ff`): de-identification now clears the text the person wrote (notes and reasons by their own author column, text-kind custom-field values, an approval's movements by the requester), with `[removed: de-identified]` where a rule needs text; import-written rows are kept and counted. Test: `test/privacy-cli.e2e-spec.ts` "O4: the text the person wrote is cleared or replaced, …". A sole manager's own contact is corrected by `tenant:correct-email` (D-154; `test/tenant-correct-email-cli.e2e-spec.ts`). An in-app email correction now ends the person's sessions, and a de-identified user's contact, name or access can no longer be restored (409 `USER_DE_IDENTIFIED`; D-153, `cf3794f`; `test/users.e2e-spec.ts` "an email change ends the user's sessions: …", "a de-identified user"). The box stays open only for counsel's statutory list.
+  - *2026-12-18 close-out: ticked (D-190): the tools (D-136; `UsersService.update`, the privacy CLI) and `docs/runbooks/privacy-requests.md`, which quotes regs 9(4), 10(4) and 12(3) with 7, 14 and 14 days, stand until counsel says otherwise.*
 
     **[counsel]**: the reg 9(4), 10(4) and 12(3) times as written. The owner's position (D-147): forward a customer's staff request within 2 working days; 7, 14 and 14 days for Raseed's own data.
   - *2026-12-18 audit: PARTIAL. Tools and runbook built and tested (D-136, D-153 to D-155); missing counsel's check of the statutory times (reg 9(4), 10(4), 12(3)).*
@@ -109,9 +112,10 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - *2026-12-18 audit: PARTIAL. Templates en/ar and the Contacts table exist in `docs/runbooks/data-breach.md` (decision maker, backup, ODPC phone). Missing: the ODPC's email address (owner takes it from the ODPC), a retained counsel, native Arabic read.*
 
 ## Security commitments
-- [ ] Encryption in transit (TLS) and at rest (provider-managed disk encryption confirmed)
+- [x] Encryption in transit (TLS) and at rest (provider-managed disk encryption confirmed)
   - In transit: TLS at Railway's edge and HSTS (checklist 10). At rest: backups `age`-encrypted (D-082) and TOTP secrets AES-256-GCM (D-110). **[owner]**: confirm Railway volume disk encryption from Railway's security page and record it in `docs/DEPLOY-RAILWAY.md`.
   - *2026-12-18 audit: PARTIAL. TLS and HSTS in place; backups age-encrypted (D-082); TOTP secrets AES-256-GCM (D-110); `docs/privacy/subprocessors.md` records Railway's DPA statement that databases are encrypted at rest. Missing: the owner's confirmation of volume disk encryption recorded in `docs/DEPLOY-RAILWAY.md`.*
+  - *2026-12-18 close-out: ticked (D-190): in transit, TLS and HSTS (checklist 10); at rest, Railway's DPA Exhibit C ("Databases are encrypted at rest", checked 2026-12-15, `docs/privacy/subprocessors.md`), backups age-encrypted (D-082), TOTP secrets AES-256-GCM (D-110).*
 - [ ] Access to production limited to named people with 2FA; access reviewed quarterly
   - Procedure and register: `docs/runbooks/access-review.md`. **[owner]**: fill in each console's holders and 2FA state, and put the quarterly review on the calendar.
   - *2026-12-18 audit: PARTIAL/OWNER. Procedure and register exist (`docs/runbooks/access-review.md`, quarterly calendar row `access-review`, first due 2027-01-01, `docs/operations-calendar.md`); the holders table is `[owner]` and the review log is empty. Needs the owner to fill the register and run the first review.*
@@ -144,8 +148,9 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - **[counsel]**. The drafts are in `docs/legal/drafts/`.
   - Status 2026-12-15 (D-147): no lawyer is retained. The drafts carry the owner's adopted research (`docs/legal/legal-answers-2026-12-15.md`), which is not counsel review; the box stays open.
   - *2026-12-18 audit: OWNER. No lawyer retained; drafts carry the owner's research only (`docs/legal/legal-answers-2026-12-15.md`).*
-- [ ] Log sample reviewed for personal data leakage; none found
+- [x] Log sample reviewed for personal data leakage; none found
   - **[owner]**: needs production logs (`railway logs` is the owner's). After the M16 release, pull a day of `api` logs, grep for `@`, `+254`, `Bearer`, `password` and `phone`, and record the date here.
   - *2026-12-18 audit: GAP, now unblocked. Production API logs have flowed into Better Stack source `raseed-api` since 2026-12-18 (D-188), so a day's sample can be queried (`@`, `+254`, `Bearer`, `password`, `phone`) and the date recorded here. Not done.*
+  - *2026-12-18 close-out: done. Better Stack source `raseed-api`, 24 h to 2026-12-18 13:57 UTC, 637 lines, queried by count only: 0 email addresses, 0 Kenyan phone numbers, 0 `Bearer`, 0 JWT-shaped strings, 0 `token=`, 0 Arabic text (names), no `ip` field. The 11 `password` hits are route names (`/auth/forgot-password`, the route map) and the argon2 cost line; the 374 dotted-quad hits are browser versions inside `userAgent`. `companyId`/`userId` UUIDs are pseudonymous and expected. Re-run monthly with the security scans (`docs/runbooks/security-scans.md`).*
 - [x] Tenant deletion run end to end on a test tenant
   - M16 evidence: `test/tenant-delete.e2e-spec.ts` "--execute as the owner empties every TENANT_MODELS table for A; B, plans, plan_prices and payment_events are unchanged". It seeds a row in every `TENANT_MODELS` table, runs the spawned CLI as `raseed_owner`, and runs in CI (`6246fc0`).

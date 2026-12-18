@@ -34,6 +34,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
   - 2026-12-18 audit: PARTIAL, unchanged: `Transfers.tsx` tabs still have `role="tab"` with no arrow-key handling or `aria-controls`.
 - [ ] Keyboard shortcuts for power users (accountants) are documented and do not clash with screen reader keys
   - Deferred (M12 close-out): optional in this checklist.
+  - *2026-12-18 close-out: N/A today (D-190): optional in this checklist; not built.*
 
 ## Forms
 - [x] Every input has a programmatic label

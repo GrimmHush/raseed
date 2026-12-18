@@ -11,6 +11,100 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-190 — Closing the checklists: what "closed" means, and the rulings the owner delegated (2026-12-18)
+
+**Date:** 2026-12-18
+**Status:** Decided. The owner asked for every open checklist line to be closed one by one, the agent to do what it can
+and "go with your recommendations for anything else" (2026-12-18). The rulings below are the agent's recommendations,
+accepted by that delegation; each is reversible and is surfaced at the end of the close-out for review. Branch
+protection (part 3) had the owner's explicit go the same day. Follows `docs/raseed-checklists/00-AUDIT-2026-12-18.md`;
+the owner's own steps are in `docs/raseed-checklists/00-OWNER-ACTIONS.md`.
+
+**Context.** The second audit left 239 open lines. About half need building, about a quarter need the owner, the
+client or counsel, and the rest are recurring cadences or questions a ruling can settle. A box ticked on a ruling would
+repeat the over-reach the audit reopened, so the close-out needs one definition of "closed".
+
+**Decision.**
+
+1. **What closes a line.**
+   - **Ticked:** the repo proves the whole line (file and symbol, test, CI job, D-number, or a dated record), as in the
+     audit.
+   - **Decided:** a line ruled out, deferred or amended by a D-entry keeps its box open with a note `N/A today (D-NNN)` or
+     `Amended (D-NNN)`, the house convention. For the pilot gate and for GA it counts as met (extends D-187 from `[v1]`
+     to every line).
+   - **Recurring (checklist 24 and the cadence lines elsewhere):** each carries a status, `live` (runs by itself and
+     alerts on failure), `mechanism in place` (a calendar row and a runbook, run by a person) or `not set up`. A
+     recurring line counts as met when it is `live` or `mechanism in place`; its box is ticked once the first cycle is
+     logged in `docs/operations-log.md`. (The audit's proposal.)
+   - **Owner:** stays open with the exact step in `00-OWNER-ACTIONS.md`.
+2. **Rulings: decided, not built (box open, counts as met).**
+   - **01 alert acknowledgement:** not built. Alerts are derived (D-027) and have no identity to acknowledge; the tiers
+     (D-189) do the job of moving follow-ups out of the way.
+   - **01 toasts:** Amended. Non-blocking confirmations are an inline status plus the one polite live region (R14);
+     dialogs are used only for decisions. No toast component.
+   - **01 destructive actions:** a **reason** is required only where the action changes the ledger or money (void,
+     correction, transfer cancel, import undo; already built). Reversible actions (archive a project, deactivate a user
+     or asset, remove a list value, delete a plan line, cancel one's own edit request) need a **confirmation that says
+     what happens**, no reason. The audit log already records who and when.
+   - **02 keyboard shortcuts for accountants:** not built (the checklist marks them optional).
+   - **03 server-state cache, prefetch on intent; 04 reference-data cache:** not built until a measured slowness needs
+     them. The fetch layer stays plain; waterfalls are fixed one by one.
+   - **03 re-render profiling:** Amended. The M12 INP run at 4x CPU (40 ms per keystroke on movement entry) is the
+     evidence; a profiler session is not repeated.
+   - **03 fonts:** "loaded only when Arabic is present" means the browser renders with the Arabic face only when Arabic
+     text is on screen (`unicode-range`). The service worker still precaches both faces, on purpose, for offline use.
+   - **04 job queue, dead letters:** Amended. One API instance; long work is bounded by timeouts and safe to retry
+     (D-111); daily jobs report through the `reconcile` heartbeat (D-181). A queue comes with a second instance.
+   - **04 and 18 k6 or Artillery:** Amended (D-142). `apps/api/test/perf/load.e2e-spec.ts` is the load test.
+   - **10 CAPTCHA:** not built (M11-b); email verification, one trial per mailbox and the per-IP throttle are the
+     controls.
+   - **10 zod advisory:** accepted until the zod 4 move, which is planned work (see part 4).
+   - **13 failed-webhook replay in platform admin:** not built for the pilot; the runbook replay and the unmatched-events
+     list are enough at pilot volume.
+   - **13 refund tooling:** the `billing:refund` CLI (D-159) is the admin tooling; the policy itself is counsel's.
+   - **13 charging and invoice currency:** **KES only**; USD is shown for reference; invoices print KES and the currency
+     code. Reopen when a customer must be billed in another currency (and see Paystack's USD answer, owner).
+   - **15 statutory timelines:** the runbook's times (`docs/runbooks/privacy-requests.md`, quoted from regs 9(4), 10(4),
+     12(3)) stand until counsel says otherwise.
+   - **15 encryption at rest:** Railway's DPA statement (Exhibit C, checked 2026-12-15, `docs/privacy/subprocessors.md`)
+     is the confirmation.
+   - **15 the two suspect ticks (roles; DPIA considered):** stay ticked. Counsel's confirmation and the DPIA sign-off are
+     tracked on their own lines.
+   - **16 kill the DB in staging:** Amended. There is no staging (D-175); the 503 is proven in
+     `test/health.e2e-spec.ts` and the alert path on 2026-12-11.
+   - **18 coverage at 90% gated:** Amended (D-142): reported, not gated.
+   - **19 `exactOptionalPropertyTypes`:** not practical (309 errors measured in M18 for no behaviour change).
+   - **19 shared response types; shared permission matrix:** request DTOs are shared; response types move to
+     `packages/shared` when a screen changes, not in one sweep. The API is the permission authority; the web's role
+     checks only hide what the API would refuse, and `test/role-matrix.e2e-spec.ts` proves the API side.
+   - **19 feature folders:** not done (about 200 moves for no behaviour change).
+   - **19 import lint rules:** Amended. TypeScript's resolution plus `no-restricted-imports` (D-169, D-182) are the
+     import rules; no import plugin.
+   - **20 feature flags:** D-186.
+   - **21 phone verification:** email verification is enough for the pilot; phone verification comes with SMS, if ever.
+   - **21 sample data:** not built for the pilot (the setup service loads real data); reopen with public signups.
+   - **23 real screenshots:** D-179 (R1).
+3. **Branch protection (owner's go).** `master` requires `gate` and `gitleaks` and a pull request, admins included, no
+   force push or deletion; `release` refuses force pushes and deletion. Agents now land everything on `master` by pull
+   request.
+4. **What gets built.** The remaining agent-doable lines become milestones, each its own plan and PR:
+   - **M22, forms and actions:** required fields in text, validation on blur, error summary, unsaved-changes warning,
+     confirmations on reversible destructive actions, APG tabs and toggles, busy states, waterfalls, currency labels on
+     screen, font `unicode-range` and fallback metrics, the Arabic manifest, page skeletons, the banner layout shift.
+   - **M23, tables and lists:** sorting with `aria-sort`, sticky headers, cards on phones for the wide tables, filter
+     chips that persist, a date range, paging for the unbounded lists, bottom navigation, global search.
+   - **M24, database and ledger:** indexes for the 27 unindexed foreign keys and a guard test, the item card's running
+     balance from checkpoints, replay from `occurredAt` forward, the billing transition table used by `applyPayment`,
+     `EXPLAIN` coverage, a capacity estimate, database connections in the `db-size` job.
+   - **M25, CI and quality:** a mobile Playwright project, screenshot comparison, SBOM, release notes from commits, knip,
+     a fresh-clone job, a Lighthouse job, `pnpm dedupe`, zod 4.
+   - **M26, help and growth:** contextual help, an in-app help centre in both languages, What's new, maintenance notices,
+     the missing emails, signup source, sync issue rate, the setup-service and maintenance-window documents.
+
+**Consequences.** Each ruled line carries a note naming this entry. The owner can reverse any ruling by saying so; the
+line then reopens as build work. Agents cannot push to `master` directly any more.
+
+---
 ## D-189 — M21: a UX pass inside the kit: alert tiers, stock on the item list, one place for movements, and public pages that update (M21)
 
 **Date:** 2026-12-18

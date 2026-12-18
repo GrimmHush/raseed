@@ -43,6 +43,7 @@
 - [ ] Charging currency decided: KES only (USD shown for reference) or real USD billing; prices, invoices and proration stay in one currency per invoice **[owner]** *(added 2026-12-10, partner feedback)*
   - M8 evidence: the interim rule is D-072 (R6), under which every invoice, payment and Paystack charge stays in KES and USD is for display. Still open **[owner]**: the final decision after Paystack answers.
   - *2026-12-18 audit: OWNER. No D-number records a KES-versus-USD ruling; D-072 / gap 32 still open.*
+  - *2026-12-18 close-out: decided (D-190): KES only, USD shown for reference. Delegated ruling; reverse it if a customer must be billed in another currency.*
 
 ## Upgrades and downgrades
 - [x] Upgrade immediate with prorated charge; proration formula documented and tested
@@ -98,6 +99,7 @@
 - [ ] Replay tool for failed webhooks in platform admin
   - No ruling: the platform console lists unmatched events (`GET /platform/payment-events/unmatched`), and `docs/runbooks/payment-outage.md` replays missed events from the Paystack dashboard, each applied once (idempotent by event id, D-052). Audit-13 recommends accepting that as the replay tool; an in-app replay would need the raw body, which Raseed does not keep. Open for the owner's or the controller's call.
   - *2026-12-18 audit: PARTIAL, as noted; unmatched-events list and the runbook replay exist, no in-app replay; needs the owner's call to accept that.*
+  - *2026-12-18 close-out: N/A today (D-190): the runbook replay and the unmatched-events list are enough at pilot volume.*
 
 ## Invoices and receipts
 - [x] Every charge produces an invoice/receipt with sequential number, company details, plan, period, amount, payment reference
@@ -105,6 +107,7 @@
 - [ ] Invoice currency decided: KES, USD or the customer's currency **[owner]**; the currency code is printed on every invoice and receipt *(added 2026-12-10, partner feedback)*
   - The invoice PDF prints `KES` on every amount, whatever currency the company keeps its stock in (D-131; `billing.e2e-spec.ts` "a company billed in another currency still reads KES on its invoice"). **[owner]**: the currency decision itself (D-072, gap 32).
   - *2026-12-18 audit: OWNER. Invoice PDFs print KES (D-072 area); no ruling on other currencies.*
+  - *2026-12-18 close-out: decided (D-190): KES; the invoice PDF prints the currency (`KES 10,000` on `out/reports-samples/ar/invoice.pdf`).*
 - [x] Receipts downloadable as PDF in AR/EN and emailed
   - M15 evidence (`5d11ba8`, `6d2639e`, D-131, D-125, C20, P-a, P-b): every invoice row on the Billing page downloads its PDF in the reader's language, READ_ONLY and CANCELLED included; an applied payment sends a "payment received" email to the company's MANAGEMENT users in their language, exempt from the daily cap. Tests: `Billing.test.tsx` "each invoice row downloads its PDF under the server filename"; `test/billing-sweep.e2e-spec.ts` "a payment applied sends one receipt; UNAPPLIED and DUPLICATE send none". **[owner]**: P-b (a read-only company downloads its invoices) is a who-sees-what confirmation.
 - [ ] KRA eTIMS requirements for subscription invoices confirmed (Q8) and implemented if required **[owner]**
@@ -119,6 +122,7 @@
   - **M17b (owner answer O1, D-159) supersedes the policy below where they differ:** refunds are for disputes only (forgot to cancel before a renewal, wrong plan, the app not as promised) and for an annual customer who rejects new terms (the unused whole months back; a monthly plan just ends at the end of the paid month). They are paid by hand in the Paystack dashboard and recorded in the app with `billing:refund` (`apps/api/scripts/billing-refund.ts`, one `payment_refunds` row per refund tied to its payment (M17c C8), audit `SUBSCRIPTION_REFUND_RECORDED`; runbook `docs/runbooks/refunds.md`). Tests: `test/billing-refund-cli.e2e-spec.ts`, `packages/shared/src/refunds.test.ts`.
   - M17 status (O1, D-148, `f622b2f`; the "no refund of unused time" rule is amended by D-159): the policy is defined (D-147: no refund of unused time; the setup fee not refundable once setup is done; pro-rata only where Raseed ends the service, breaches the terms or the law requires it, or a customer objects to a material terms change, D-151) and shown before payment: `billing:refundRule` in the pending-quote card and the pay panel above Pay. Test: `apps/web/src/routes/Billing.test.tsx` "O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay". Refunds themselves stay outside the app (M6-b), and the Terms text is unpublished (checklist 15), so the line stays open.
   - *2026-12-18 audit: PARTIAL. Refunds are paid by hand in Paystack and recorded with the `billing:refund` CLI (D-159, `docs/runbooks/refunds.md`; `docs/runbooks/release-qa.md`); no platform-admin UI and the policy itself is the owner's.*
+  - *2026-12-18 close-out: tooling part decided (D-190): the `billing:refund` CLI (D-159). The policy text waits on counsel (`00-OWNER-ACTIONS.md` §4).*
 
 ## Cancellation
 - [x] MANAGEMENT can cancel; clear confirmation of what happens
@@ -127,9 +131,10 @@
 - [x] One-time full Excel export on request, fulfilled by platform admin, `exportUsed` enforced
   - M15 evidence (audit-13, D-053): `POST /billing/export-request`, then `POST /platform/companies/:id/export` with a compare-and-set on `exportUsed`. Test: `test/platform-export.e2e-spec.ts`.
   - M17 (D-149, `5a281be`): a READ_ONLY company may take its one export too, without cancelling; one per lapse (`exportAllowed`, in `packages/shared/src/subscription.ts` since M18, D-166). Tests: `test/billing.e2e-spec.ts` "M17-f: one export for a READ_ONLY company, without cancelling"; `test/platform-export.e2e-spec.ts` "M17-f: a READ_ONLY company, without cancelling".
-- [ ] Data retention after cancellation defined (checklist 15) **[owner]**
+- [x] Data retention after cancellation defined (checklist 15) **[owner]**
   - **[owner]**: checklist 15.
   - *2026-12-18 audit: OWNER (checklist 15).*
+  - *2026-12-18 close-out: defined by D-133 (owner ruling O1, 2026-12-15): a cancelled company is deleted 12 months after the later of `cancelledAt` and its paid period's end; 90 days read-only counts as cancelled; a never-paid trial 6 months after it ends; an export is offered first; run by `tenant:delete` (`apps/api/scripts/tenant-delete.ts` `retentionVerdict`). Counsel's answer on keeping billing records is tracked on 15's retention line, not here.*
 - [x] Reactivation path documented
   - Not built in M15: D-050 and D-051 document it for developers (a checkout from CANCELLED restores ACTIVE), but no customer-facing text says it (audit-13: one line in `billing.cancel.warning`, en and ar, and a runbook line).
   - M17 evidence (audit 11a, D-150, ruling M17-j): any MANAGEMENT user reactivates by paying from READ_ONLY or CANCELLED, at the prices in effect when the new period starts (D-050, D-117). Customer text: `billing:cancel.warning` (en and ar) ends "You can pay again at any time to reactivate." (`abc1f01`). Operator text: `docs/runbooks/tenant-deletion.md` "When a company may be deleted" (paying again stops the clock). Tests: `test/billing.e2e-spec.ts` "M17-d: cancel on TRIALING, GRACE or READ_ONLY is CANCELLED at once (no paid time left); a later checkout restores ACTIVE from now"; `apps/web/src/routes/Billing.test.tsx` "CANCELLED can resubscribe: Renew now and Renew on this plan post /billing/checkout". Final review M7: the immediate-cancel text (`billing:cancel.warningNow`) and the cancelled company's export card (`billing:export.intro`, now worded for any lapsed company) end with the same sentence; `Billing.test.tsx` "TRIALING: the warning says the cancel takes effect at once" and "CANCELLED keeps the general intro, which says paying again reactivates".

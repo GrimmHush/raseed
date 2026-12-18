@@ -26,6 +26,7 @@ open until the owner confirms. What is left is **[owner]** or
 - [ ] Production access limited; changes only through CI
   - M18 status (audit-20 row 5): deploys go through git only (a push to `release`), and the `gate` check (D-165) now always reports, so it can be required. **[owner]:** branch protection is not on (`master` requires nothing; `release` allows force pushes). It needs the owner's settings, and on a private repository GitHub Pro.
   - *2026-12-18 audit: PARTIAL. Deploys go only through a push to `release` (Railway deploys that branch). No branch protection, so a direct push is possible. See the required-checks line.*
+  - *2026-12-18 close-out: better, not closed. `master` now takes changes only through a PR with `gate` and `gitleaks` green (branch protection, see the required-checks line); `release` cannot be force-pushed or deleted. Still open: nothing stops a push to `release` of a commit that never went through `master` (CI runs on pull requests only, so a required check on `release` would block every release). Closing it needs a check that `release` only fast-forwards to a `master` commit, or the release made by a PR from `master` to `release`.*
 
 ## CI pipeline (GitHub Actions)
 - [x] Install with frozen lockfile and cache
@@ -41,9 +42,10 @@ open until the owner confirms. What is left is **[owner]** or
   - M18: both green on every M18 push (for example secrets run 50108170936 at `274b1e1`).
 - [x] Migration check: migrations apply cleanly to a copy of the latest schema
   - M18 evidence (D-165): the `upgrade` job runs on every change that can alter migrations (`changes.outputs.migrations`). It applies `release`'s migrations, loads `apps/api/test/fixtures/upgrade/release-fixture.sql` (a row in every table a later migration touches), applies HEAD's, checks the rows came through (`release-fixture-check.sql`), compares the result with a fresh deploy (`migrate diff --exit-code` and `schema_snapshot`) and checks drift against `scripts/ci/drift-allow.txt` (D-144's eight). First run CI 50044851746; with M18's own migration, CI 50071035607.
-- [ ] Required checks enforced on `main` via branch protection
+- [x] Required checks enforced on `main` via branch protection
   - M18 status (D-165): CI is ready for it: no `paths-ignore`, and the `gate` job always reports (`scripts/ci/gate.mjs`, tested in `scripts/ci/ci-scripts.test.mjs`). **[owner]:** require `gate` and `gitleaks` on `master` (`docs/OPERATIONS.md` §8); tied to the GitHub plan once the repository is private again.
   - *2026-12-18 audit: OWNER. `gate` always reports (`.github/workflows/ci.yml`, `scripts/ci/gate.mjs`) but nothing requires it. The repository is public by the owner's choice, where GitHub's free plan offers branch protection and rulesets. Needs the owner to require `gate` and `gitleaks` on `master` and protect `release`. Not verifiable offline; last record says it is off.*
+  - *2026-12-18 close-out: done (owner's go, 2026-12-18). GitHub branch protection on `master`: required checks `gate` and `gitleaks`, a pull request before merging (0 approvals, solo owner), admins included, no force push, no deletion. On `release`: admins included, no force push, no deletion; the owner's fast-forward push still works. Check with `gh api repos/GrimmHush/raseed/branches/master/protection`.*
 
 ## Deployment
 - [ ] Deploy on merge to `main` after CI passes
@@ -75,6 +77,7 @@ open until the owner confirms. What is left is **[owner]** or
 - [ ] Feature flags for risky features, controllable per tenant (useful for pilot-only features)
   - M18 status (audit-20 row 22): none. Risky features ship dormant until data or a variable turns them on (D-161, the optional providers, `MIN_CLIENT_LEVEL`). **Deferred (M18 close-out):** out of the M18 cut; build it with checklist 24's platform tools when a first pilot-only feature is named.
   - *2026-12-18 audit: GAP. Deferred (D-186; M18 close-out): none built; risky features ship dormant behind data or variables.*
+  - *2026-12-18 close-out: N/A today (D-186, D-190).*
 - [ ] Maintenance window policy and customer notice for any downtime **[owner]**
   - M18 status: none written. Release-qa item 3 says to pick the window from the rehearsal's numbers. **[owner].**
   - *2026-12-18 audit: OWNER/GAP. No policy written. The rehearsal runbook says a long migration needs a window and 48 h notice (`release-rehearsal.md`); the Terms draft's availability clause is a target only.*
