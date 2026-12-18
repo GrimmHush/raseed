@@ -26,6 +26,9 @@ Always record the real reason.
 
 ## The rule
 
+- **Granted time is not refunded** (D-180). Time added by `billing:override --period-ends` is not paid time: the command
+  counts a period's unused months only to its paid end, so a grant never raises the amount offered.
+
 - A cancel always runs to the end of the paid period. Unused time is not refunded, except for a dispute (forgot to
   cancel, wrong plan, not as promised) or an annual customer who does not accept a material terms change.
 - **Every refund is tied to one payment** (P9). The command reads the payment's amount and every refund already

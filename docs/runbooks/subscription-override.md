@@ -28,7 +28,10 @@ The dry run prints each changed instant with the company's local time beside it:
   and seats); otherwise the command refuses and prints what does not fit. Purchased extra projects are kept.
 - **Set the period end** (`--period-ends`) for a paying company: goodwill time after an outage, or a correction. At most
   400 days ahead. An earlier end than the current one is refused unless `--allow-shorten` is given. A scheduled cancel
-  moves with it: the company still leaves at the end of its time.
+  moves with it: the company still leaves at the end of its time. Never at or before the start of a prepaid period
+  still ahead (`PERIOD_BEFORE_START`): refund that period with `billing:refund` instead.
+- **Leaving read-only.** A trial or period change that brings a READ_ONLY company back resets its export flags, as a
+  paid renewal does: its next lapse gets its own one export.
 
 Not for:
 - **A cancelled company** (or one whose scheduled cancel has taken effect): it is refused. Reactivation is a payment,
@@ -52,18 +55,21 @@ Not for:
 
 ## Steps
 
-1. Get the owner's go, with the company id, the change and the reason.
+1. Get the owner's go, with the company id, the change and the reason. Before any re-run, read the company's audit
+   for a `SUBSCRIPTION_OVERRIDDEN` row (platform console, or the tenant audit): `--trial-days` adds again on every run,
+   so a run whose output you lost may already have applied.
 2. Run the dry run. Read the plan: the status now and after, each changed column with its local time, and whether open
    invoices will be voided. A refusal prints `refusing: <CODE>: ...` and changes nothing.
 3. Run the same command with `--execute --by <your name>`. It prints what it recorded.
 4. **If it ends with `committed; platform audit row not written`** (exit 1): the change and the company's own audit row
-   are in the database. Do NOT run the command again. Send the owner the output; the owner records the platform row
-   with a production query (the owner runs it, as the owner role):
+   are in the database. Do NOT run the command again. The error ends with `The platform row's details: {...}`, the JSON
+   to insert. Send the owner the output; the owner records the platform row with a production query (the owner runs
+   it, as the owner role):
 
    ```sql
    INSERT INTO platform_audit_logs (id, platform_admin_id, action, company_id, details)
    VALUES (gen_random_uuid(), NULL, 'SUBSCRIPTION_OVERRIDDEN', '<company uuid>',
-           '{"via": "cli", "by": "<name>", "reason": "<reason>", "ops": <ops as printed>, "voidedInvoices": <n>, "recordedLate": true}');
+           '<the printed details JSON>'::jsonb || '{"recordedLate": true}');
    ```
 5. Tell the customer (below).
 
@@ -78,6 +84,7 @@ Not for:
 | `DATE_NOT_FUTURE` | The new end is not after now. |
 | `DATE_TOO_FAR` | A trial more than 90 days ahead, or a period more than 400. |
 | `PERIOD_SHORTENS` | The new period end is before the current one; add `--allow-shorten` if meant. |
+| `PERIOD_BEFORE_START` | The new end is at or before the start of the last paid period on record (a prepaid period). |
 | `PLAN_UNCHANGED` | The company is already on that plan. |
 | `PLAN_DOES_NOT_FIT` | Usage exceeds the plan; the details list the projects and seats. Archive first, or choose another plan. |
 | `REASON_INVALID` | The reason is not 10 to 300 characters. |

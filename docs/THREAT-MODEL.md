@@ -970,7 +970,8 @@ and platform audit trails.
 - **Rules before any write (`planOverride`, pure, `apps/api/scripts/billing-override.test.ts`).** A company stored or
   resolved CANCELLED (a scheduled cancel past its date included) is refused: reactivation is a recorded payment. A trial
   only for a never-paid company, at most 90 days ahead; a period end only for a paid company, at most 400 days ahead,
-  never earlier than the current end without `--allow-shorten`; a plan must differ and must fit. A refusal writes
+  never earlier than the current end without `--allow-shorten` and never at or before the last paid period's start; a
+  revival from READ_ONLY resets the export flags as a paid renewal does; a plan must differ and must fit. A refusal writes
   nothing, in a dry run as well; the dry run is the default.
 - **The company lock.** `EntitlementsService.lockCompany()` (FOR NO KEY UPDATE, as every billing write takes it) before
   the read; `downgradeFit` under the same lock; the update is a compare-and-set on the columns read, so a concurrent

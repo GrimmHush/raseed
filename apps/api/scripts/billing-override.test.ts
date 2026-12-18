@@ -44,13 +44,35 @@ describe('planOverride (M19-e)', () => {
     expect(planOverride(active(), [{ kind: 'period', until: at(-1) }], NOW, { allowShorten: true })).toEqual({ kind: 'refuse', reason: 'DATE_NOT_FUTURE' });
   });
 
+  it('fix round 1 (M1): with --allow-shorten an end at or before periodStartsAt is refused; one after it passes', () => {
+    const prepaid = active({ periodStartsAt: at(10), periodEndsAt: at(40) });
+    expect(planOverride(prepaid, [{ kind: 'period', until: at(10) }], NOW, { allowShorten: true })).toEqual({ kind: 'refuse', reason: 'PERIOD_BEFORE_START' });
+    expect(planOverride(prepaid, [{ kind: 'period', until: at(5) }], NOW, { allowShorten: true })).toEqual({ kind: 'refuse', reason: 'PERIOD_BEFORE_START' });
+    expect(planOverride(prepaid, [{ kind: 'period', until: at(11) }], NOW, { allowShorten: true })).toMatchObject({ kind: 'ok', set: { periodEndsAt: at(11) } });
+  });
+
+  it('fix round 1 (I1): a revival from READ_ONLY resets the export flags; a plan op alone, or a live trial, does not', () => {
+    const lapsedTrial: OverrideRow = { ...trialing(at(-5)), status: 'READ_ONLY' };
+    expect(planOverride(lapsedTrial, [{ kind: 'trialDays', days: 7 }], NOW)).toMatchObject({ kind: 'ok', set: { exportRequestedAt: null, exportUsed: false } });
+    // Stored TRIALING whose end has passed resolves READ_ONLY: reset too.
+    expect(planOverride(trialing(at(-1)), [{ kind: 'trialDays', days: 7 }], NOW)).toMatchObject({ kind: 'ok', set: { exportUsed: false } });
+    const lapsedPaid = active({ status: 'READ_ONLY', periodEndsAt: at(-30), graceEndsAt: at(-25) });
+    expect(planOverride(lapsedPaid, [{ kind: 'period', until: at(10) }], NOW)).toMatchObject({ kind: 'ok', set: { exportRequestedAt: null, exportUsed: false } });
+    const planOnly = planOverride(lapsedPaid, [{ kind: 'plan', planId: 'BASIC' }], NOW);
+    expect(planOnly.kind === 'ok' && 'exportUsed' in planOnly.set).toBe(false);
+    const live = planOverride(trialing(at(3)), [{ kind: 'trialDays', days: 7 }], NOW);
+    expect(live.kind === 'ok' && 'exportUsed' in live.set).toBe(false);
+    const grace = planOverride(active({ status: 'GRACE', periodEndsAt: at(-1), graceEndsAt: at(4) }), [{ kind: 'period', until: at(30) }], NOW);
+    expect(grace.kind === 'ok' && 'exportUsed' in grace.set).toBe(false);
+  });
+
   it('trialDays adds to the trial end when it is ahead, and to now when it has passed (a lapsed trial revives)', () => {
     expect(planOverride(trialing(at(3)), [{ kind: 'trialDays', days: 7 }], NOW)).toEqual({
       kind: 'ok', set: { status: 'TRIALING', trialEndsAt: at(10), graceEndsAt: null },
     });
     const lapsed: OverrideRow = { ...trialing(at(-5)), status: 'READ_ONLY' };
     expect(planOverride(lapsed, [{ kind: 'trialDays', days: 7 }], NOW)).toEqual({
-      kind: 'ok', set: { status: 'TRIALING', trialEndsAt: at(7), graceEndsAt: null },
+      kind: 'ok', set: { status: 'TRIALING', trialEndsAt: at(7), graceEndsAt: null, exportRequestedAt: null, exportUsed: false },
     });
   });
 
@@ -66,7 +88,7 @@ describe('planOverride (M19-e)', () => {
   it('a lapsed paid company (READ_ONLY after grace) gets ACTIVE with no grace', () => {
     const lapsed = active({ status: 'READ_ONLY', periodEndsAt: at(-30), graceEndsAt: at(-25) });
     expect(planOverride(lapsed, [{ kind: 'period', until: at(10) }], NOW)).toEqual({
-      kind: 'ok', set: { status: 'ACTIVE', periodEndsAt: at(10), graceEndsAt: null },
+      kind: 'ok', set: { status: 'ACTIVE', periodEndsAt: at(10), graceEndsAt: null, exportRequestedAt: null, exportUsed: false },
     });
   });
 
@@ -143,11 +165,15 @@ describe('finish (M19-f)', () => {
   const row = trialing(at(-1));
   const result = (over: Partial<OverrideResult>): OverrideResult => ({
     executed: true, companyId: 'c', companyName: 'Co', timezone: 'Africa/Nairobi', before: { ...row, status: 'READ_ONLY' },
-    after: { ...row, status: 'TRIALING', trialEndsAt: at(7) }, openInvoices: 0, voidsInvoices: false, voidedInvoices: 0, platformAudit: 'written', ...over,
+    after: { ...row, status: 'TRIALING', trialEndsAt: at(7) }, openInvoices: 0, voidsInvoices: false, resetsExport: true, voidedInvoices: 0, platformAudit: 'written',
+    platformDetails: { via: 'cli', by: 'saif', reason: 'pilot extension agreed', ops: [{ kind: 'trialDays', days: 7 }], voidedInvoices: 0 }, ...over,
   });
 
   it('a committed override without its platform row is an error; with it, none; a dry run, none', () => {
-    expect(finish(result({ platformAudit: 'failed' }), NOW).error).toContain('committed; platform audit row not written');
+    const failed = finish(result({ platformAudit: 'failed' }), NOW).error;
+    expect(failed).toContain('committed; platform audit row not written');
+    // Fix round 1 (M2): the details the runbook's fallback row needs.
+    expect(failed).toContain('"by":"saif","reason":"pilot extension agreed","ops":[{"kind":"trialDays","days":7}],"voidedInvoices":0');
     expect(finish(result({ platformAudit: 'written' }), NOW).error).toBeNull();
     const dry = finish(result({ executed: false, platformAudit: 'not-run' }), NOW);
     expect(dry.error).toBeNull();
@@ -159,5 +185,6 @@ describe('finish (M19-f)', () => {
     expect(out).toContain('Now: READ_ONLY on BASIC. After: TRIALING on BASIC.');
     expect(out).toContain(`trialEndsAt: ${at(-1).toISOString()} (28/02/2027, 11:00 Africa/Nairobi) -> ${at(7).toISOString()} (08/03/2027, 11:00 Africa/Nairobi)`);
     expect(out).toContain('a trial op voids nothing');
+    expect(out).toContain('Export: the one-export-per-lapse flags are reset');
   });
 });

@@ -17,6 +17,8 @@ Find the change by its symbol, file or commit subject instead.
 **Status:** Decided (the M19 plan's Task 4, rulings M19-e and M19-f, amendment A3; owner question Q-override, answered
 "CLI in M19"). `apps/api/scripts/billing-override.ts`, `PlatformDirectoryService.recordPlatformAuditStrict`,
 `apps/api/scripts/billing-refund.ts` (`paidUntil`), `docs/runbooks/subscription-override.md`, `docs/THREAT-MODEL.md` §13.
+**Amends D-162** (and the D-159 rule it carries): a refund counts a period's unused months only to the payment's paid
+end, never to an end on record that an override moved; D-162 is not edited.
 
 **Context.** HANDOVER item 15 promises a "Platform admin (separate guarded area for us): tenants list, plan and
 subscription override, manual payments, setup fee records, one-time export for cancelled tenants". Checklist 24 asks
@@ -32,7 +34,10 @@ extension was built, so the only way was SQL on production: no company lock, no 
   company never paid (`periodEndsAt` null), ending after now and at most 90 days ahead (`--trial-days` 1 to 30, added to
   the later of now and the trial end); it sets TRIALING with no grace, and revives a lapsed trial. A period end only
   when the company has paid, after now, at most 400 days ahead, and not before the current end without
-  `--allow-shorten` (A3, `PERIOD_SHORTENS`); it sets ACTIVE with no grace and moves a scheduled cancel to the new end.
+  `--allow-shorten` (A3, `PERIOD_SHORTENS`), and never at or before the start of the last paid period on record
+  (`PERIOD_BEFORE_START`, fix round 1: a prepaid period still ahead is refunded, not cut); it sets ACTIVE with no grace
+  and moves a scheduled cancel to the new end. A trial or period op that revives a READ_ONLY company resets
+  `exportRequestedAt` and `exportUsed`, as a paid renewal from READ_ONLY does (D-146, M17-f: one export per lapse).
   A plan must differ and must fit the usage, checked by `downgradeFit` under the company lock; `extraProjects` is kept.
   The reason is 10 to 300 characters, with "no personal details" in the usage. A refusal writes nothing, in a dry run
   as well.
@@ -43,9 +48,9 @@ extension was built, so the only way was SQL on production: no company lock, no 
   alone (A3; reversible on the owner's word).
 - **Both logs (M19-f).** After the commit, `recordPlatformAuditStrict` writes the platform `SUBSCRIPTION_OVERRIDDEN` row
   (`{ via, by, reason, ops, voidedInvoices }`). It throws on failure; the CLI then exits 1 with "committed; platform
-  audit row not written", and the runbook gives the owner the row to insert. `recordPlatformAudit` is now the same
-  write wrapped in its old catch-and-log, and both go through one private `insertPlatformAudit` (cross-tenant call 10;
-  the count stays 34).
+  audit row not written" and prints the row's details on stderr, and the runbook gives the owner the row to insert.
+  `recordPlatformAudit` is now the same write wrapped in its old catch-and-log, and both go through one private
+  `insertPlatformAudit` (cross-tenant call 10; the count stays 34).
 - **Not a payment (M19-e).** No invoice, payment or SUBSCRIPTION_RENEWED row, so the trial-to-paid metric does not move
   and the next renewal starts at the granted `periodEndsAt`. `billing:refund` counted a period's unused months to the
   end on record, which the override can move past what was paid; it now counts to the earlier of that and the paid end

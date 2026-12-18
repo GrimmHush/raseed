@@ -144,6 +144,21 @@ describe('billing:override (M19 T4)', () => {
     expect(notices.map((n) => n.key)).toContain(newEnd.toISOString());
   });
 
+  it('fix round 1 (I1): a revival from READ_ONLY resets the export flags (one export per lapse, as a paid renewal does)', async () => {
+    const firstEnd = (await sub()).trialEndsAt!;
+    const servedAt = new Date(firstEnd.getTime() + DAY_MS);
+    // The trial lapsed, the company asked for its export and the platform served it.
+    await ctx.owner.subscription.update({ where: { companyId }, data: { status: 'READ_ONLY', exportRequestedAt: servedAt, exportUsed: true } });
+    const now = new Date(firstEnd.getTime() + 2 * DAY_MS);
+    const done = await override({ ops: [{ kind: 'trialDays', days: 14 }] }, now);
+    expect(done).toMatchObject({ resetsExport: true, after: { status: 'TRIALING' } });
+    expect(await sub()).toMatchObject({ status: 'TRIALING', exportRequestedAt: null, exportUsed: false });
+    const [row] = await tenantRows();
+    expect(row).toMatchObject({ before: { status: 'READ_ONLY', exportRequestedAt: servedAt.toISOString(), exportUsed: true }, after: { status: 'TRIALING', exportRequestedAt: null, exportUsed: false } });
+    // RED: drop the `set.exportRequestedAt = null; set.exportUsed = false;` block in planOverride: the flags stay
+    // set, and the next lapse answers EXPORT_ALREADY_USED.
+  });
+
   it('refuses CANCELLED (stored, or a scheduled cancel past its date): subscription, audit and invoices unchanged', async () => {
     const p = await paidPeriod(new Date(Date.now() - 40 * DAY_MS), 'ANNUAL', 120_000);
     await openInvoice();

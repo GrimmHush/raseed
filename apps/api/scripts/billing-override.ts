@@ -53,11 +53,13 @@ export type OverrideRefusal =
   | 'DATE_NOT_FUTURE'
   | 'DATE_TOO_FAR'
   | 'PERIOD_SHORTENS'
+  | 'PERIOD_BEFORE_START'
   | 'PLAN_UNCHANGED'
   | 'PLAN_DOES_NOT_FIT'
   | 'REASON_INVALID';
 
-export type OverrideRow = SubscriptionTimes & { planId: PlanIdValue };
+/** `periodStartsAt` is read only for PERIOD_BEFORE_START (fix round 1, M1); absent means unknown. */
+export type OverrideRow = SubscriptionTimes & { planId: PlanIdValue; periodStartsAt?: Date | null };
 
 /** The subscription columns an override writes. */
 export interface OverrideSet {
@@ -67,6 +69,12 @@ export interface OverrideSet {
   graceEndsAt?: null;
   cancelsAt?: Date;
   planId?: PlanIdValue;
+  /**
+   * Fix round 1 (I1, D-146/M17-f "one export per lapse"): a revival from READ_ONLY resets the export flags, as a paid
+   * renewal from READ_ONLY does (`BillingService` `resetsExport`).
+   */
+  exportRequestedAt?: null;
+  exportUsed?: false;
 }
 
 export type OverridePlan = { kind: 'ok'; set: OverrideSet } | { kind: 'refuse'; reason: Exclude<OverrideRefusal, 'REASON_INVALID' | 'NO_SUBSCRIPTION' | 'PLAN_DOES_NOT_FIT'> };
@@ -100,6 +108,10 @@ export interface OverrideResult {
   openInvoices: number;
   /** A3: whether the run voids them (a plan or period op; a trial op voids nothing). */
   voidsInvoices: boolean;
+  /** Fix round 1 (I1): the export flags are reset (a revival from READ_ONLY). */
+  resetsExport: boolean;
+  /** The platform row's details, also printed when its write fails (fix round 1, M2). Null in a dry run. */
+  platformDetails: { via: 'cli'; by: string; reason: string; ops: ReturnType<typeof opsJson>; voidedInvoices: number } | null;
   voidedInvoices: number;
   platformAudit: 'written' | 'failed' | 'not-run';
 }
@@ -128,6 +140,7 @@ const REFUSAL_TEXT: Record<OverrideRefusal, string> = {
   DATE_NOT_FUTURE: 'the new end must be after now',
   DATE_TOO_FAR: `the new end is too far ahead (a trial at most ${TRIAL_MAX_DAYS} days, a period at most ${PERIOD_MAX_DAYS} days from now)`,
   PERIOD_SHORTENS: 'the new period end is before the current one; add --allow-shorten if that is meant',
+  PERIOD_BEFORE_START: 'the new period end is at or before the start of the paid period on record (a prepaid period still ahead); refund that period instead',
   PLAN_UNCHANGED: 'the company is already on that plan',
   PLAN_DOES_NOT_FIT: "the company's usage does not fit that plan",
   REASON_INVALID: `--reason must be ${REASON_MIN} to ${REASON_MAX} characters (no personal details: the reason is kept in the append-only audit)`,
@@ -173,7 +186,8 @@ export function planOverride(row: OverrideRow, ops: OverrideOp[], now: Date, opt
   if (ops.length === 0) throw new Error('invalid input: give --trial-ends, --trial-days, --plan or --period-ends');
   const kinds = ops.map((o) => (o.kind === 'trialDays' ? 'trial' : o.kind));
   if (new Set(kinds).size !== kinds.length) throw new Error('invalid input: one trial, one plan and one period op at most');
-  if (row.status === 'CANCELLED' || resolveSubscription(row, now).status === 'CANCELLED') return { kind: 'refuse', reason: 'CANCELLED' };
+  const resolved = resolveSubscription(row, now).status;
+  if (row.status === 'CANCELLED' || resolved === 'CANCELLED') return { kind: 'refuse', reason: 'CANCELLED' };
   const set: OverrideSet = {};
   for (const op of ops) {
     switch (op.kind) {
@@ -199,6 +213,8 @@ export function planOverride(row: OverrideRow, ops: OverrideOp[], now: Date, opt
         const bad = window(op.until, now, PERIOD_MAX_DAYS);
         if (bad) return { kind: 'refuse', reason: bad };
         if (!opts.allowShorten && op.until.getTime() < row.periodEndsAt.getTime()) return { kind: 'refuse', reason: 'PERIOD_SHORTENS' };
+        // Fix round 1 (M1): even with --allow-shorten, never before the start of the last paid period on record.
+        if (row.periodStartsAt && op.until.getTime() <= row.periodStartsAt.getTime()) return { kind: 'refuse', reason: 'PERIOD_BEFORE_START' };
         set.status = 'ACTIVE';
         set.periodEndsAt = op.until;
         set.graceEndsAt = null;
@@ -212,6 +228,11 @@ export function planOverride(row: OverrideRow, ops: OverrideOp[], now: Date, opt
         set.planId = op.planId;
         break;
     }
+  }
+  // Fix round 1 (I1): a trial or period op revives a READ_ONLY company, so its next lapse gets its own export.
+  if (set.status !== undefined && resolved === 'READ_ONLY') {
+    set.exportRequestedAt = null;
+    set.exportUsed = false;
   }
   return { kind: 'ok', set };
 }
@@ -250,6 +271,7 @@ export async function overrideSubscription(args: OverrideArgs, deps: OverrideDep
       periodEndsAt: sub.periodEndsAt,
       graceEndsAt: sub.graceEndsAt,
       cancelsAt: sub.cancelsAt,
+      periodStartsAt: sub.periodStartsAt,
     };
     const plan = planOverride(before, args.ops, now, { allowShorten: args.allowShorten === true });
     if (plan.kind === 'refuse') throw refusal(plan.reason);
@@ -259,7 +281,9 @@ export async function overrideSubscription(args: OverrideArgs, deps: OverrideDep
       const fit: DowngradeFit = await entitlements.downgradeFit(target);
       if (!fit.fits) throw refusal('PLAN_DOES_NOT_FIT', `details: ${JSON.stringify(fit.details)}`);
     }
-    const after: OverrideRow = { ...before, ...plan.set };
+    const { exportRequestedAt: _e, exportUsed: _u, ...columns } = plan.set;
+    const after: OverrideRow = { ...before, ...columns };
+    const resetsExport = plan.set.exportUsed === false;
     const open = await db.invoice.findMany({ where: { companyId: company, status: 'OPEN' }, select: { id: true, number: true, kind: true } });
     const base: OverrideResult = {
       executed: false,
@@ -270,8 +294,10 @@ export async function overrideSubscription(args: OverrideArgs, deps: OverrideDep
       after,
       openInvoices: open.length,
       voidsInvoices: voids,
+      resetsExport,
       voidedInvoices: 0,
       platformAudit: 'not-run',
+      platformDetails: null,
     };
     if (!args.execute) return base;
 
@@ -311,21 +337,17 @@ export async function overrideSubscription(args: OverrideArgs, deps: OverrideDep
       entity: 'Subscription',
       entityId: sub.id,
       actorId: null,
-      before: rowJson(before),
-      after: { ...rowJson(after), via: 'cli', ops: opsJson(args.ops) },
+      // As SUBSCRIPTION_RENEWED shows a reset: the flags before and after, only when they are reset.
+      before: { ...rowJson(before), ...(resetsExport ? { exportRequestedAt: iso(sub.exportRequestedAt), exportUsed: sub.exportUsed } : {}) },
+      after: { ...rowJson(after), ...(resetsExport ? { exportRequestedAt: null, exportUsed: false } : {}), via: 'cli', ops: opsJson(args.ops) },
     });
-    return { ...base, executed: true, voidedInvoices: voided };
+    return { ...base, executed: true, voidedInvoices: voided, platformDetails: { via: 'cli', by: args.by, reason, ops: opsJson(args.ops), voidedInvoices: voided } };
   });
-  if (!result.executed) return result;
+  if (!result.executed || !result.platformDetails) return result;
 
   // M19-f: after the commit, on the platform connection; a failure is reported, never swallowed.
   try {
-    await deps.directory.recordPlatformAuditStrict({
-      platformAdminId: null,
-      action: OVERRIDDEN_PLATFORM,
-      companyId: company,
-      details: { via: 'cli', by: args.by, reason, ops: opsJson(args.ops), voidedInvoices: result.voidedInvoices },
-    });
+    await deps.directory.recordPlatformAuditStrict({ platformAdminId: null, action: OVERRIDDEN_PLATFORM, companyId: company, details: result.platformDetails });
     return { ...result, platformAudit: 'written' };
   } catch (error) {
     process.stderr.write(`platform audit write failed: ${safeTrace(error)}\n`);
@@ -355,6 +377,7 @@ export function formatOverride(r: OverrideResult, now: Date): string {
     r.voidsInvoices
       ? `Open invoices voided: ${r.executed ? r.voidedInvoices : `${r.openInvoices} (on --execute)`}.`
       : 'Open invoices: left as they are (a trial op voids nothing).',
+    ...(r.resetsExport ? ['Export: the one-export-per-lapse flags are reset (the company leaves READ_ONLY), as a paid renewal resets them.'] : []),
     'No payment, invoice or renewal is recorded: billing:refund never offers this time back, and the next renewal starts at the period end.',
   ];
   return lines.join('\n');
@@ -370,7 +393,8 @@ export function finish(r: OverrideResult, now: Date): { out: string; error: stri
     out,
     error:
       `committed; platform audit row not written: the override of company ${r.companyId} is in the database and in the tenant audit, ` +
-      'but not in the platform audit. Record it by hand (docs/runbooks/subscription-override.md); do NOT run the command again.',
+      'but not in the platform audit. Record it by hand (docs/runbooks/subscription-override.md); do NOT run the command again. ' +
+      `The platform row's details: ${JSON.stringify(r.platformDetails)}`,
   };
 }
 
