@@ -15,10 +15,12 @@ import { SyncIndicator } from '../SyncIndicator';
 import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
+import { LoadingStatus } from '../ui/LoadingStatus';
 import { BrandMark } from './BrandMark';
 import { useHomeProjectName } from './HomeProject';
 import { MobileDrawer } from './MobileDrawer';
 import { Sidebar } from './Sidebar';
+import { useShellSettled } from './useShellSettled';
 
 /** The roles movement entry admits; for them recording a movement stays one tap away on a phone. */
 const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
@@ -40,6 +42,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
   // From TenantApp's HomeProjectProvider: read once per session, so the chip is there on the first paint of every route.
   const projectName = useHomeProjectName();
+  // M22 T15: on the first signed-in load the content area waits for the reads that raise the banners (capped), so the
+  // banners and the page appear in one frame instead of the banners pushing the page down.
+  const settled = useShellSettled();
 
   function closeDrawer() {
     setDrawerOpen(false);
@@ -106,6 +111,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     const main = contentRef.current?.querySelector('main');
     if (!main) return;
     event.preventDefault();
+    // Held on the first load (at most SHELL_SETTLE_CAP_MS): a hidden element cannot take focus.
+    if (main.closest('[hidden]')) return;
     main.tabIndex = -1;
     main.focus();
   }
@@ -174,14 +181,25 @@ export function AppShell({ children }: { children: ReactNode }) {
             <SignOutButton />
           </div>
         </header>
-        <UpdateBanner />
-        <InstallBanner />
-        <SubscriptionBanner />
-        <VerificationBanner />
-        <TermsNotice />
-        <MfaNudgeBanner />
-        <AlertBanner />
-        {children}
+        {!settled && (
+          <div className="px-4 py-6">
+            <LoadingStatus />
+          </div>
+        )}
+        {/* M22 T15: always this one element, so nothing below it remounts when the hold ends (a form keeps its state);
+            the route mounts while held, so its own reads start at once. `hidden` takes it out of focus order and the
+            accessibility tree. `contents` only once shown: a display class would beat [hidden] (Tailwind's preflight
+            rule is not !important), and when shown the banners and <main> stay items of the flex column. */}
+        <div data-testid="shell-content" hidden={!settled} className={settled ? 'contents' : undefined}>
+          <UpdateBanner />
+          <InstallBanner />
+          <SubscriptionBanner />
+          <VerificationBanner />
+          <TermsNotice />
+          <MfaNudgeBanner />
+          <AlertBanner />
+          {children}
+        </div>
       </div>
       <MobileDrawer open={drawerOpen} onClose={closeDrawer} onSupport={openSupportFromDrawer} />
       {/* After the drawer: its effect closes the drawer first, so the dialog takes the menu button as its opener. */}

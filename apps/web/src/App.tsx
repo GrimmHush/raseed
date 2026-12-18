@@ -9,6 +9,7 @@ import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { RouteFocus } from './components/RouteFocus';
 import { HomeProjectProvider } from './components/shell/HomeProject';
+import { ShellSettleProvider } from './components/shell/useShellSettled';
 import { LiveAnnouncer } from './components/ui/LiveAnnouncer';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import { lazyRoute } from './lazyRoute';
@@ -223,7 +224,10 @@ function TenantApp() {
             {/* The shell's project chip, read once per session here for the same reason (no pop-in per route). */}
             <LegalStatusProvider>
               <HomeProjectProvider>
-                <AppRoutes />
+                {/* M22 T15: the shell's first-load hold, here for the same reason (it must outlive the shell). */}
+                <ShellSettleProvider>
+                  <AppRoutes />
+                </ShellSettleProvider>
               </HomeProjectProvider>
             </LegalStatusProvider>
           </SubscriptionProvider>

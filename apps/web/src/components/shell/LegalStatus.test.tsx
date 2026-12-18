@@ -62,4 +62,26 @@ describe('LegalStatusProvider (T7a)', () => {
     await act(async () => { resolveOld(statusFor('OLD')); });
     expect(screen.getByTestId('terms')).toHaveTextContent('NEW');
   });
+
+  // M22 T15: the shell's first-load hold waits for a manager's first read, which can mount TermsNotice.
+  function SettledProbe() {
+    return <p data-testid="settled">{String(useLegalStatus().settled)}</p>;
+  }
+  it('a manager\'s status is settled once the first read lands, answered or failed', async () => {
+    let rejectRead!: (e: unknown) => void;
+    setUser('a', () => new Promise((_r, reject) => { rejectRead = reject; }));
+    render(<LegalStatusProvider><SettledProbe /></LegalStatusProvider>);
+    expect(screen.getByTestId('settled')).toHaveTextContent('false');
+    await act(async () => { rejectRead(new Error('network')); });
+    await waitFor(() => expect(screen.getByTestId('settled')).toHaveTextContent('true'));
+  });
+
+  it.each([
+    ['another role', { role: 'STOREKEEPER' }],
+    ['offline', { offline: true }],
+  ])('%s is settled at once (no read to wait for)', (_name, over) => {
+    setUser('a', () => new Promise(() => undefined), over);
+    render(<LegalStatusProvider><SettledProbe /></LegalStatusProvider>);
+    expect(screen.getByTestId('settled')).toHaveTextContent('true');
+  });
 });

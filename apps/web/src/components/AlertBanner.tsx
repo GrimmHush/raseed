@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { formatInt, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
-import { clearKnown, ownerKey, useKnownAlertCounts, writeKnown } from '../auth/alertStore';
+import { clearKnown, markSettled, ownerKey, useKnownAlertCounts, writeKnown } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
 import { countBySeverity } from './alertSeverity';
 import { useAnnounce } from './ui/LiveAnnouncer';
@@ -58,6 +58,8 @@ export function AlertBanner() {
       } catch {
         if (stale || mine !== latest.current) return;
         setFailed(true);
+        // M22 T15: the shell's first-load hold ends on a failed read as on an answer.
+        markSettled(owner);
       }
     })();
     return () => {

@@ -13,6 +13,8 @@ export type AlertCounts = Readonly<Record<Severity, number>>;
 let owner: string | null = null;
 // Replaced, never mutated: the reference is the useSyncExternalStore snapshot.
 let counts: AlertCounts | null = null;
+/** M22 T15: the owner whose first alerts read has settled (answered or failed). The shell holds its content until then. */
+let settledOwner: string | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -26,12 +28,24 @@ export function readKnown(forOwner: string | null): AlertCounts | null {
 export function writeKnown(forOwner: string, next: Record<Severity, number>): void {
   owner = forOwner;
   counts = { ...next };
+  settledOwner = forOwner;
   emit();
 }
 export function clearKnown(): void {
   owner = null;
   counts = null;
+  settledOwner = null;
   emit();
+}
+/** M22 T15: a failed read settles too (the banner then shows its muted marker); an answer settles through writeKnown. */
+export function markSettled(forOwner: string): void {
+  if (settledOwner === forOwner) return;
+  settledOwner = forOwner;
+  emit();
+}
+/** Whether this owner's first alerts read has settled (answered or failed). */
+export function isSettled(forOwner: string | null): boolean {
+  return forOwner !== null && forOwner === settledOwner;
 }
 export function subscribeKnown(l: () => void): () => void {
   listeners.add(l);
