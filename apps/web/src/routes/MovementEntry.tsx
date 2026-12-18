@@ -1131,9 +1131,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         </Field>
       )}
 
-      {/* Below sm the submit row stays in reach at the foot of the screen; index.css pads it for the home indicator and
-          gives the page scroll padding to match, so a focused field never sits behind it. */}
-      <div className="entry-submit-bar sticky bottom-0 z-10 -mx-4 space-y-2 bg-white/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
+      {/* Below sm the submit row stays in reach at the foot of the screen, directly above the bottom bar; index.css sets
+          its inset (no utility competes with it) and gives the page scroll padding to match, so a focused field never
+          sits behind either bar. */}
+      <div className="entry-submit-bar sticky z-10 -mx-4 space-y-2 bg-white/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
         <ReadOnlyReason />
         <Button type="submit" writes loading={saving} className="min-h-11 w-full">
           {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}

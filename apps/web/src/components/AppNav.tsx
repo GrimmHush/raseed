@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { COMPANY_WIDE_ROLES, formatInt, Role, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
-import { useKnownAlertCounts } from '../auth/alertStore';
+import { useKnownAlertCounts, type AlertCounts } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
 import { totalOf } from './alertSeverity';
 import { Badge } from './ui/Badge';
@@ -48,6 +48,29 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/settings/billing', labelKey: 'nav.billing', roles: [Role.MANAGEMENT], group: 'settings', icon: Receipt },
   { to: '/settings/audit', labelKey: 'nav.audit', roles: [Role.MANAGEMENT], group: 'settings', icon: FileClock },
 ];
+
+/**
+ * The open-alert count on an Alerts link (the sidebar's, the drawer's and the bottom bar's): the number for the eye, and
+ * the words, urgent part included, for the link's accessible name. Renders nothing when none are open.
+ */
+export function AlertsCountBadge({ counts, testId }: { counts: AlertCounts; testId: string }) {
+  const { t, i18n } = useTranslation('common');
+  const locale = i18n.language as LocaleValue;
+  const open = totalOf(counts);
+  if (open <= 0) return null;
+  return (
+    <span data-testid={testId} data-urgent={counts.urgent > 0 ? 'true' : 'false'} className="ms-1.5">
+      <span aria-hidden="true">
+        <Badge tone={counts.urgent > 0 ? 'danger' : 'info'}>{formatInt(open, locale)}</Badge>
+      </span>
+      <span className="sr-only">
+        {t('nav.alertsCount', { count: open, n: formatInt(open, locale) })}
+        {/* Two phrases that each stand alone, joined only by punctuation: never one sentence from two plurals. */}
+        {counts.urgent > 0 && `${t('nav.listSeparator')}${t('nav.alertsUrgent', { count: counts.urgent, n: formatInt(counts.urgent, locale) })}`}
+      </span>
+    </span>
+  );
+}
 
 /**
  * The grouped, role-filtered links, with the manager's pending edit-request badge and the open-alert count. Sidebar
@@ -115,17 +138,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     <entry.icon aria-hidden className="h-5 w-5 shrink-0" />
                     <span className="min-w-0 flex-1">{t(entry.labelKey)}</span>
                     {entry.to === '/alerts' && alertCounts && openAlerts > 0 && (
-                      <span data-testid="alerts-count" data-urgent={alertCounts.urgent > 0 ? 'true' : 'false'} className="ms-1.5">
-                        {/* The number for the eye; the words, urgent part included, for the link's accessible name. */}
-                        <span aria-hidden="true">
-                          <Badge tone={alertCounts.urgent > 0 ? 'danger' : 'info'}>{formatInt(openAlerts, locale)}</Badge>
-                        </span>
-                        <span className="sr-only">
-                          {t('nav.alertsCount', { count: openAlerts, n: formatInt(openAlerts, locale) })}
-                          {/* Two phrases that each stand alone, joined only by punctuation: never one sentence from two plurals. */}
-                          {alertCounts.urgent > 0 && `${t('nav.listSeparator')}${t('nav.alertsUrgent', { count: alertCounts.urgent, n: formatInt(alertCounts.urgent, locale) })}`}
-                        </span>
-                      </span>
+                      <AlertsCountBadge counts={alertCounts} testId="alerts-count" />
                     )}
                     {entry.to === '/edit-requests' && isManager && pending > 0 && (
                       <span

@@ -327,17 +327,47 @@ describe('AppShell', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('keeps record movement one tap away for a storekeeper', () => {
+  // M23 (D-192 ruling 1): the bottom bar holds Record movement, so the top bar's own link went: a phone shows one.
+  it('the top bar has no record link of its own', () => {
     renderShell('STOREKEEPER');
-    const link = screen.getByTestId('topbar-record-movement');
-    expect(link).toHaveAttribute('href', '/movements/new');
-    expect(link).toHaveAccessibleName('Record movement');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('topbar-record-movement')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).queryByRole('link', { name: 'Record movement' })).toBeNull();
   });
 
-  it('has no record movement shortcut for management', () => {
+  it("a storekeeper's bottom bar holds Record movement", () => {
+    renderShell('STOREKEEPER');
+    const bar = screen.getByRole('navigation', { name: 'Quick links' });
+    expect(within(bar).getByRole('link', { name: 'Record movement' })).toHaveAttribute('href', '/movements/new');
+    // The sidebar's link and the bar's, nothing else of that name.
+    expect(screen.getAllByRole('link', { name: 'Record movement' })).toHaveLength(2);
+  });
+
+  it('the bottom bar comes after the content, so the sidebar\'s links come first', () => {
+    renderShell('STOREKEEPER');
+    const [first] = screen.getAllByRole('link', { name: 'Items' });
+    expect(within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', { name: 'Items' })).toBe(first);
+    const bar = screen.getByRole('navigation', { name: 'Quick links' });
+    expect(screen.getByRole('main').compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The content column ends above the bar (index.css keeps that much room below lg).
+    expect(screen.getByTestId('shell-content').parentElement).toHaveClass('bottom-nav-space');
+  });
+
+  it('opening the drawer hides the bottom bar from assistive tech', async () => {
+    renderShell('STOREKEEPER');
+    expect(screen.getByRole('navigation', { name: 'Quick links' })).not.toHaveAttribute('aria-hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    expect(screen.queryByRole('navigation', { name: 'Quick links' })).toBeNull();
+    const bar = document.querySelector('nav.bottom-nav')!;
+    expect(bar).toHaveAttribute('aria-hidden', 'true');
+    expect(bar).toHaveAttribute('inert');
+    await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close menu' })); });
+    expect(screen.getByRole('navigation', { name: 'Quick links' })).not.toHaveAttribute('inert');
+  });
+
+  it('the bottom bar has its own name, not Main navigation', () => {
     renderShell('MANAGEMENT');
-    expect(screen.queryByTestId('topbar-record-movement')).not.toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Quick links' })).toBeInTheDocument();
+    expect(screen.getAllByRole('navigation', { name: 'Main navigation' })).toHaveLength(1);
   });
 
   it('mounts no live region of its own: it remounts on every route, so the region lives above the routes (R14)', () => {

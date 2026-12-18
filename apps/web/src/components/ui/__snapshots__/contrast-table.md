@@ -2,7 +2,7 @@
 | --- | --- | --- | --: | --: | --- |
 | ink (#172b4d) | white (#fff) | text | 14.10:1 | 4.5:1 | Card, Dialog, PageHeader title, table cells, secondary Button |
 | ink (#172b4d) | surface (#f7f8f9) | text | 13.26:1 | 4.5:1 | page body, project chip |
-| ink-muted (#44546f) | white (#fff) | text | 7.65:1 | 4.5:1 | Field and SelectField labels, StatTile label, table headers, EmptyState body |
+| ink-muted (#44546f) | white (#fff) | text | 7.65:1 | 4.5:1 | Field and SelectField labels, StatTile label, table headers, EmptyState body, BottomNav link |
 | ink-muted (#44546f) | surface (#f7f8f9) | text | 7.20:1 | 4.5:1 | opening-balance MovementTypeBadge, loading status |
 | ink-subtle (#626f86) | white (#fff) | text | 5.08:1 | 4.5:1 | Field and SelectField hints |
 | ink-subtle (#626f86) | surface (#f7f8f9) | text | 4.77:1 | 4.5:1 | hints on the page background |
@@ -17,11 +17,11 @@
 | brand-700 (#0f766e) | brand-50 (#f0fdfa) | text | 5.25:1 | 4.5:1 | UpdateBanner, ghost Button on hover |
 | ink-subtle (#626f86) | brand-50 (#f0fdfa) | text | 4.87:1 | 4.5:1 | item card running-balance cell of a voided row (M21) |
 | navy (#0c4a6e) | slate-100 (#f1f5f9) | text | 8.63:1 | 4.5:1 | adjustment MovementTypeBadge |
-| brand-700 (#0f766e) | white (#fff) | text | 5.47:1 | 4.5:1 | ghost Button, skip link, the header password link |
+| brand-700 (#0f766e) | white (#fff) | text | 5.47:1 | 4.5:1 | ghost Button, skip link, the header password link, BottomNav current link |
 | danger-700 (#b91c1c) | white (#fff) | text | 6.47:1 | 4.5:1 | Field error, StatTile danger value, alerts page urgent type heading |
 | warning-700 (#b45309) | white (#fff) | text | 5.02:1 | 4.5:1 | alerts page to-check type heading |
 | brand-800 (#115e59) | white (#fff) | text | 7.58:1 | 4.5:1 | text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan) |
-| white (#fff) | brand-700 (#0f766e) | text | 5.47:1 | 4.5:1 | primary Button, SegmentedControl checked, top bar Record link |
+| white (#fff) | brand-700 (#0f766e) | text | 5.47:1 | 4.5:1 | primary Button, SegmentedControl checked |
 | white (#fff) | brand-800 (#115e59) | text | 7.58:1 | 4.5:1 | primary Button on hover |
 | white (#fff) | danger-600 (#dc2626) | text | 4.83:1 | 4.5:1 | danger Button, AlertBanner (danger) on hover |
 | white (#fff) | danger-700 (#b91c1c) | text | 6.47:1 | 4.5:1 | SubscriptionBanner (grace, read-only), AlertBanner (danger), danger Button on hover |

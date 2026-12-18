@@ -225,6 +225,8 @@ for (const lang of ['en', 'ar'] as const) {
           await expect(page.getByLabel(movements.entry.tags.block, { exact: true })).toBeVisible();
           const date = page.getByLabel(movements.entry.date, { exact: true });
           const bar = page.locator('.entry-submit-bar');
+          // M23 (D-192 ruling 2): the bottom bar shares the foot of the screen; the submit bar sits directly above it.
+          const bottomNav = page.getByRole('navigation', { name: common.nav.bottomLabel, exact: true });
           // At the suite's phone width and at 320px, the narrowest the checklist names.
           for (const size of [PHONE, { width: 320, height: 740 }]) {
             await page.setViewportSize(size);
@@ -243,6 +245,18 @@ for (const lang of ['en', 'ar'] as const) {
                 return field.y + field.height <= foot.y;
               }, { message: `at ${size.width}px the focused date field is above the sticky submit bar` })
               .toBe(true);
+
+            // Pre-flight R7 (c): jsdom has no layout, so only a browser shows the two bars do not overlap. The bottom bar
+            // is its 3.5rem links and 1px border (--bottom-nav, no inset here), at the very foot of the screen, and the
+            // submit bar ends at or above its top edge. Neither moves when the field loses focus (a tap on Submit blurs
+            // it first; a bar that moved then would move the button under the finger).
+            const focused = { bar: (await bar.boundingBox())!, nav: (await bottomNav.boundingBox())! };
+            expect(focused.nav.height, `at ${size.width}px the bottom bar is no taller than the room kept for it`).toBeLessThanOrEqual(57.5);
+            expect(focused.nav.y + focused.nav.height, `at ${size.width}px the bottom bar sits at the foot of the screen`).toBeCloseTo(size.height, 0);
+            expect(focused.bar.y + focused.bar.height, `at ${size.width}px the submit bar ends above the bottom bar`).toBeLessThanOrEqual(focused.nav.y + 0.5);
+            await date.blur();
+            const blurred = { bar: (await bar.boundingBox())!, nav: (await bottomNav.boundingBox())! };
+            expect(blurred, `at ${size.width}px a blur moves neither bar`).toEqual(focused);
           }
           await page.setViewportSize(PHONE);
         });

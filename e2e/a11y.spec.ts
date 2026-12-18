@@ -199,7 +199,9 @@ async function settle(page: Page): Promise<void> {
  * checked on the page rather than trusted from axe's reason:
  *  - a cell scrolled out of a table's horizontal scroll box (TableWrap, a focusable region that scrolls sideways):
  *    axe reports it partially obscured, or too short to sample once clipped (elmPartiallyObscured, shortTextContent);
- *  - a movement-entry field the sticky submit bar covers as the form scrolls under it (bgOverlap).
+ *  - a movement-entry field the sticky submit bar covers as the form scrolls under it (bgOverlap);
+ *  - text the bottom bar covers (M23: fixed at the foot of every screen below lg, so whatever reaches the foot of the
+ *    viewport lies under it), whatever axe's reason, unless the text is the bar's own.
  * The same nodes are judged at the desktop size, where neither happens. Anything else axe could not judge still fails.
  */
 async function outOfView(page: Page, nodes: { id: string; target: string; why: string }[]): Promise<Set<string>> {
@@ -210,6 +212,9 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
         .filter(({ target, why }) => {
           const el = document.querySelector(target);
           if (!el) return false;
+          const nav = document.querySelector('.bottom-nav')?.getBoundingClientRect();
+          const under = el.getBoundingClientRect();
+          if (nav && nav.height > 0 && !el.closest('.bottom-nav') && under.bottom > nav.top && under.top < nav.bottom) return true;
           if (why === 'bgOverlap') {
             const bar = document.querySelector('.entry-submit-bar')?.getBoundingClientRect();
             const box = el.getBoundingClientRect();
@@ -709,6 +714,36 @@ for (const lang of ['en', 'ar'] as const) {
       await visit(page, `assets-${lang}`, { url: /\/assets$/, h1: assets.title, loaded: page.getByRole('link', { name: seeded.asset.name }) });
       await page.getByRole('link', { name: seeded.asset.name }).click();
       await visit(page, `asset-detail-${lang}`, { url: /\/assets\/[0-9a-f-]+$/, h1: seeded.asset.name, loaded: tableRegion(page, copy) });
+    });
+
+    // M23 Task 11 (pre-flight R7): what jsdom cannot compute, which the class-constant unit tests (table.test.ts) only
+    // name. A report's header sticks at 1024 px; the Assets header sticks from sm up (STACK_THEAD_STICKY's sm:sticky
+    // must beat sm:not-sr-only in the cascade); below sm an asset row is a card (flex), from sm up a table row. The
+    // sticky class sits on the <thead> (THEAD_STICKY), and position is not inherited, so the thead is what is read.
+    // Axe on Assets and the audit log at 320 px is the `phone` pass of their visits above.
+    test('sticky table headers and asset cards, as the browser computes them (M23)', async () => {
+      const computed = (locator: Locator, property: 'position' | 'display') =>
+        locator.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      try {
+        await page.setViewportSize({ width: 1024, height: 720 });
+        await page.goto('/reports');
+        const reportHead = tableRegion(page, copy).first().locator('thead').first();
+        await expect(reportHead).toBeVisible();
+        expect(await computed(reportHead, 'position'), 'a report header at 1024 px').toBe('sticky');
+
+        await page.goto('/assets');
+        const assetsHead = tableRegion(page, copy, assets.title).locator('thead');
+        const row = page.getByTestId('asset-row').first();
+        await expect(row).toBeVisible();
+        await page.setViewportSize({ width: 640, height: 720 });
+        expect(await computed(assetsHead, 'position'), 'the Assets header at 640 px').toBe('sticky');
+        expect(await computed(row, 'display'), 'an asset row at 640 px').toBe('table-row');
+        await page.setViewportSize({ width: 360, height: 740 });
+        expect(await computed(row, 'display'), 'an asset row at 360 px is a card').toBe('flex');
+        expect(await computed(assetsHead, 'position'), 'the Assets header at 360 px is visually hidden, not stuck').not.toBe('sticky');
+      } finally {
+        await page.setViewportSize(DESKTOP);
+      }
     });
 
     test('alerts', async () => {

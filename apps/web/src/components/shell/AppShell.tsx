@@ -2,8 +2,6 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { KeyRound, Menu } from 'lucide-react';
-import { Role } from '@raseed/shared';
-import { useAuth } from '../../auth/AuthProvider';
 import { AlertBanner } from '../AlertBanner';
 import { InstallBanner } from '../InstallBanner';
 import { LanguageToggle } from '../LanguageToggle';
@@ -16,30 +14,26 @@ import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
+import { BottomNav } from './BottomNav';
 import { BrandMark } from './BrandMark';
 import { useHomeProjectName } from './HomeProject';
 import { MobileDrawer } from './MobileDrawer';
 import { Sidebar } from './Sidebar';
 import { useShellSettled } from './useShellSettled';
 
-/** The roles movement entry admits; for them recording a movement stays one tap away on a phone. */
-const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
-
 /**
- * Every signed-in screen's frame: a sidebar at lg and up, a menu button and drawer below it, the top bar
- * controls, the banners, then the route's own <main>. (The offline screens use it too: nothing in it
+ * Every signed-in screen's frame: a sidebar at lg and up, a menu button, a drawer and the bottom bar below it, the top
+ * bar controls, the banners, then the route's own <main>. (The offline screens use it too: nothing in it
  * needs the network.)
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation('common');
-  const { session } = useAuth();
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   // M18 Task 10: held here, not in the drawer, whose content unmounts as it closes.
   const [supportOpen, setSupportOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
   // From TenantApp's HomeProjectProvider: read once per session, so the chip is there on the first paint of every route.
   const projectName = useHomeProjectName();
   // M22 T15: on the first signed-in load the content area waits for the reads that raise the banners (capped), so the
@@ -127,7 +121,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         {t('skipToContent')}
       </a>
       <Sidebar onSupport={openSupport} />
-      <div ref={contentRef} className="flex min-w-0 flex-1 flex-col">
+      {/* bottom-nav-space: below lg the page ends above the bottom bar, so its last line can be scrolled clear of it. */}
+      <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col">
         {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
             together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
@@ -146,15 +141,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             <BrandMark />
             <span className="sr-only">{t('app.name')}</span>
           </Link>
-          {canRecord && (
-            <Link
-              to="/movements/new"
-              data-testid="topbar-record-movement"
-              className="flex min-h-11 items-center rounded-control bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-800 lg:hidden"
-            >
-              {t('nav.movements')}
-            </Link>
-          )}
           {projectName && (
             // Truncated, so a long site name cannot push the bar past a 360px phone; the full name is its title.
             <p
@@ -201,6 +187,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </div>
       </div>
+      {/* M23: after the content column, so the sidebar's links come first in the DOM; recording a movement is here on a
+          phone (the top bar's own link went with it, so a phone shows one). */}
+      <BottomNav hidden={drawerOpen} />
       <MobileDrawer open={drawerOpen} onClose={closeDrawer} onSupport={openSupportFromDrawer} />
       {/* After the drawer: its effect closes the drawer first, so the dialog takes the menu button as its opener. */}
       {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}

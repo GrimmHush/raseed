@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
-import { AppNavLinks } from './AppNav';
+import { AlertsCountBadge, AppNavLinks } from './AppNav';
 import { clearKnown, writeKnown } from '../auth/alertStore';
 
 function signInAs(role: string, authedFetch: ReturnType<typeof vi.fn> = vi.fn()) {
@@ -154,6 +154,21 @@ describe('AppNav', () => {
       writeKnown('c:someone-else', { urgent: 3, attention: 0, followUp: 0 });
       render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
       expect(screen.queryByTestId('alerts-count')).not.toBeInTheDocument();
+    });
+
+    // M23: the markup is exported so the bottom bar shows the same count; the sidebar's text is unchanged through it.
+    it('AlertsCountBadge keeps the accessible text on its own, under the test id it is given', () => {
+      render(<MemoryRouter><a href="/alerts">Alerts<AlertsCountBadge counts={{ urgent: 1, attention: 0, followUp: 2 }} testId="probe-count" /></a></MemoryRouter>);
+      const link = screen.getByRole('link');
+      expect(link).toHaveAccessibleName('Alerts 3 open alerts, 1 urgent alert');
+      const badge = within(link).getByTestId('probe-count');
+      expect(badge).toHaveAttribute('data-urgent', 'true');
+      expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('3');
+    });
+
+    it('AlertsCountBadge renders nothing when none are open', () => {
+      const { container } = render(<AlertsCountBadge counts={{ urgent: 0, attention: 0, followUp: 0 }} testId="probe-count" />);
+      expect(container).toBeEmptyDOMElement();
     });
 
     it('Arabic: the count in the link name in its plural form', async () => {
