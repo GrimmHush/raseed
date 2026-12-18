@@ -28,7 +28,7 @@
 2. **A burst (an import, a sync storm) of thousands of lines in a second:** batches respect the byte and line caps, one request in flight at a time. → T1 "splits a burst into capped batches, one in flight".
 3. **SIGTERM on deploy:** what is queued is sent within a short deadline that fits inside `SHUTDOWN_TIMEOUT_MS` (25 s); a dead endpoint cannot hold up the exit. → T1 "close() sends the queue and gives up at its deadline", plus the `gracefulShutdown` wiring test.
 4. **The shipper must not log about itself through pino** (recursion: a warning line would be shipped, fail, warn again). → T1 "warnings go to the warn sink, never to write()".
-5. **Misconfiguration:** only one of the two vars set, an `http://` URL, or a pasted URL with a path: boot fails with a clear message (both-or-neither, https only). → T1 env schema tests.
+5. **Misconfiguration:** only one of the two vars set, an `http://` URL, or a URL with credentials, a query or a hash: boot fails with a clear message (both-or-neither, https only; a path is allowed). → T1 env schema tests.
 
 ---
 
