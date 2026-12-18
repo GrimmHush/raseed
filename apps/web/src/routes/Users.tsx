@@ -37,9 +37,18 @@ export function Users() {
   const locale = i18n.language as LocaleValue;
 
   const [projects, setProjects] = useState<Project[] | null>(null);
-  const [projectId, setProjectId] = useState('');
+  // Every user, company-wide roles included, carries a home project (D-015): the users are asked for at once from it
+  // (M22 Task 7), and the list of projects confirms or replaces it when it arrives.
+  const [projectId, setProjectId] = useState(() => session?.user.homeProjectId ?? '');
   const [data, setData] = useState<UserList | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The projects' own failure, and the users read's failure with the project it belongs to: the failure of a project
+  // the list has not confirmed is not shown (the list may replace it).
+  const [listError, setListError] = useState<string | null>(null);
+  const [usersError, setUsersError] = useState<{ projectId: string; message: string } | null>(null);
+  // Set when the manager picks a project: from then on no default may move the selection.
+  const userChose = useRef(false);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
   const [actionError, setActionError] = useState<string | null>(null);
   const [reauthName, setReauthName] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -73,16 +82,31 @@ export function Users() {
     try {
       const { projects: all } = await api.listProjects();
       setProjects(all);
-      setLoadError(null);
+      setListError(null);
       const active = all.filter((p) => p.status === ProjectStatus.ACTIVE);
       // Start on the caller's own project, else the first active one, else the first of any
       // (all archived), else none (a brand-new company). Only when nothing is chosen yet, so a
       // re-read never moves the manager's selection; the selector and the list always agree.
-      setProjectId((chosen) => chosen || (active.find((p) => p.id === homeProjectId)?.id ?? active[0]?.id ?? all[0]?.id ?? ''));
+      // The home project the page started on counts as chosen only when it is an active project of the list.
+      const chosen = projectIdRef.current;
+      if (userChose.current || (chosen !== '' && active.some((p) => p.id === chosen))) return;
+      const next = active.find((p) => p.id === homeProjectId)?.id ?? active[0]?.id ?? all[0]?.id ?? '';
+      if (next === chosen) return;
+      // The users read for the replaced project must not sit under the new project's name.
+      setData(null);
+      setProjectId(next);
     } catch (error) {
-      setLoadError(forError(error));
+      setListError(forError(error));
     }
   }, [api, forError, homeProjectId]);
+
+  // The session may arrive after the first render (the boot-time restore): the home project is the start then, until
+  // the list has answered (after that the list's rule above has chosen).
+  const listArrived = projects !== null;
+  useEffect(() => {
+    if (!signedIn || !homeProjectId || listArrived) return;
+    setProjectId((chosen) => (userChose.current || chosen !== '' ? chosen : homeProjectId));
+  }, [signedIn, homeProjectId, listArrived]);
 
   // Waits for the session: the first render can precede the boot-time restore.
   useEffect(() => { if (signedIn) void loadProjects(); }, [signedIn, loadProjects]);
@@ -95,14 +119,16 @@ export function Users() {
       const result = await api.listUsers(projectId || undefined);
       if (ticket !== latest.current) return;
       setData(result);
-      setLoadError(null);
+      setUsersError(null);
     } catch (error) {
-      if (ticket === latest.current) setLoadError(forError(error));
+      if (ticket === latest.current) setUsersError({ projectId, message: forError(error) });
     }
   }, [api, forError, projectId]);
 
+  // Asked for as soon as a project is known, the list's answer or not; with no home project the list chooses it.
   const projectsLoaded = projects !== null;
-  useEffect(() => { if (projectsLoaded) void loadUsers(); }, [projectsLoaded, loadUsers]);
+  const started = projectsLoaded || projectId !== '';
+  useEffect(() => { if (signedIn && started) void loadUsers(); }, [signedIn, started, loadUsers]);
 
   if (!session) return null;
 
@@ -111,7 +137,10 @@ export function Users() {
   const seatsFull = seats !== null && seats.used >= seats.total;
   const selected = projects?.find((p) => p.id === projectId);
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
-  const loading = data === null && loadError === null;
+  const confirmedUsersError = usersError && projects?.some((p) => p.id === usersError.projectId) ? usersError.message : null;
+  const loadError = listError ?? confirmedUsersError;
+  // The users are shown with the list of projects (their rows name them), so both are waited for.
+  const loading = (data === null || projects === null) && loadError === null;
 
   function closePasswordDialog() {
     // In this order, and synchronously: focus() on an element inside an inert subtree is ignored,
@@ -177,12 +206,14 @@ export function Users() {
     setReauthName(null);
     setMfaResetName(null);
     setActionError(null);
-    setLoadError(null);
+    setUsersError(null);
+    userChose.current = true;
     setProjectId(id);
   }
 
   async function retry() {
-    setLoadError(null);
+    setListError(null);
+    setUsersError(null);
     await (projects === null ? loadProjects() : loadUsers());
   }
 
@@ -234,7 +265,7 @@ export function Users() {
           )}
 
           {loading && <LoadingStatus />}
-          {((projects && projects.length > 0) || data) && (
+          {projects && ((projects.length > 0) || data) && (
             <Card className="space-y-3">
               {projects && projects.length > 0 && (
                 <div className="max-w-xs">
@@ -266,7 +297,7 @@ export function Users() {
             </Card>
           )}
 
-          {data && (
+          {projects && data && (
             <Card title={t('settings:users.listLabel')}>
               {data.users.length === 0 ? (
                 <EmptyState title={t('settings:users.empty')} />
@@ -302,7 +333,7 @@ export function Users() {
           )}
 
           {/* Nowhere to put a user in an archived project: the server refuses writes to it. */}
-          {canManage && data && selected && selected.status === ProjectStatus.ACTIVE && (
+          {canManage && projects && data && selected && selected.status === ProjectStatus.ACTIVE && (
             <Card>
               <AddUserForm
                 projectId={selected.id}

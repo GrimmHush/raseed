@@ -200,17 +200,27 @@ export function Plan() {
   const locale = i18n.language as LocaleValue;
   const canEdit = session?.user.role === Role.STORES_MANAGER;
   const [projects, setProjects] = useState<Project[] | null>(null);
-  const [projectId, setProjectId] = useState('');
   // ?projectId= (a plan alert links here) preselects that project, once the list shows it is the caller's.
   const [searchParams] = useSearchParams();
   const requestedProjectId = searchParams.get('projectId');
+  const homeProjectId = session?.user.homeProjectId ?? null;
+  // The plan is asked for at once, from the id the list is expected to confirm (M22 Task 7): the list and the plan are
+  // independent reads. An id the list does not hold is replaced by today's default when the list arrives.
+  const [projectId, setProjectId] = useState(() => requestedProjectId ?? homeProjectId ?? '');
   const [rows, setRows] = useState<PlanVsActualRow[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The list's own failure, and the plan read's failure with the project it belongs to: a provisional id's failure is
+  // not shown until the list confirms the id (a stale ?projectId= must not raise an alert the fallback answers).
+  const [listError, setListError] = useState<string | null>(null);
+  const [planError, setPlanError] = useState<{ projectId: string; message: string } | null>(null);
 
   // Set once the user picks a project themselves: from then on no default may change the selection.
   const userChose = useRef(false);
   const signedIn = session !== null;
-  const homeProjectId = session?.user.homeProjectId ?? null;
+  // The session may arrive after the first render (the boot-time restore): seed then, never over a choice.
+  useEffect(() => {
+    if (!signedIn) return;
+    setProjectId((current) => (userChose.current || current !== '' ? current : (requestedProjectId ?? homeProjectId ?? '')));
+  }, [signedIn, requestedProjectId, homeProjectId]);
   useEffect(() => {
     if (!signedIn) return;
     let live = true;
@@ -218,14 +228,18 @@ export function Plan() {
       ({ projects: list }) => {
         if (!live) return;
         setProjects(list);
-        if (requestedProjectId && list.some((p) => p.id === requestedProjectId)) setProjectId(requestedProjectId);
+        // A seeded id the list does not hold is no choice at all: it falls to the default below, as if never seeded.
+        const held = (id: string) => list.some((p) => p.id === id);
+        const keep = (current: string) => userChose.current || (current !== '' && held(current));
+        if (requestedProjectId && held(requestedProjectId)) setProjectId(requestedProjectId);
         // The user's home project, when the list holds it; a scoped role has one project and need not pick it.
         // A default never replaces a choice: this effect re-runs when its dependencies change (the translator, the
         // session), possibly after the user picked a project.
-        else if (homeProjectId && list.some((p) => p.id === homeProjectId)) setProjectId((current) => (userChose.current || current !== '' ? current : homeProjectId));
-        else if (list.length === 1) setProjectId((current) => (userChose.current || current !== '' ? current : list[0]!.id));
+        else if (homeProjectId && held(homeProjectId)) setProjectId((current) => (keep(current) ? current : homeProjectId));
+        else if (list.length === 1) setProjectId((current) => (keep(current) ? current : list[0]!.id));
+        else setProjectId((current) => (keep(current) ? current : ''));
       },
-      (failure) => { if (live) setLoadError(forError(failure)); },
+      (failure) => { if (live) setListError(forError(failure)); },
     );
     return () => { live = false; };
   }, [api, forError, signedIn, requestedProjectId, homeProjectId]);
@@ -242,11 +256,11 @@ export function Plan() {
       const result = await api.planVsActual(projectId);
       if (run !== latest.current) return;
       setRows(result.rows);
-      setLoadError(null);
+      setPlanError(null);
     } catch (failure) {
       if (run !== latest.current) return;
       setRows(null);
-      setLoadError(forError(failure));
+      setPlanError({ projectId, message: forError(failure) });
     }
   }, [api, forError, projectId]);
   useEffect(() => { void load(); }, [load]);
@@ -254,6 +268,8 @@ export function Plan() {
   if (!session) return null;
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
   // Rows are asked for only once a project is chosen; with none chosen nothing is in flight.
+  const confirmedPlanError = planError && projects?.some((p) => p.id === planError.projectId) ? planError.message : null;
+  const loadError = listError ?? confirmedPlanError;
   const loading = loadError === null && (projects === null || (projectId !== '' && rows === null));
 
   return (
@@ -280,7 +296,7 @@ export function Plan() {
             // Re-picking the project already shown changes nothing, so no read would follow a cleared table.
             if (event.target.value === projectId) return;
             setRows(null);
-            setLoadError(null);
+            setPlanError(null);
             setProjectId(event.target.value);
           }}>
             <option value="">{t('plan:projectPlaceholder')}</option>
@@ -301,8 +317,9 @@ export function Plan() {
 
         {loading && <LoadingStatus />}
         {/* A stores manager's add-line form sits below the table, so the copy points there rather than repeating it. */}
-        {rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} body={t(canEdit ? 'plan:emptyNext' : 'plan:emptyAsk')} /></Card>}
-        {rows && rows.length > 0 && (
+        {/* With the project picker, not before it: rows that arrive first wait for the list so the page does not shift. */}
+        {projects && rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} body={t(canEdit ? 'plan:emptyNext' : 'plan:emptyAsk')} /></Card>}
+        {projects && rows && rows.length > 0 && (
           <Card className="!p-0">
             <TableWrap label={t('plan:title')}>
               <table className={TABLE}>

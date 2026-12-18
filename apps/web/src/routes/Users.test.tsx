@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import enErrors from '../locales/en/errors.json';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { Users } from './Users';
 
 // Real UUIDs: the shared schema requires homeProjectId to be one.
@@ -95,6 +95,17 @@ describe('Users', () => {
       await userEvent.setup().selectOptions(screen.getByLabelText('Project'), P2);
       expect(await screen.findByText('0 of 5 seats used')).toBeInTheDocument();
       expect(callsTo(mock, `/users?projectId=${P2}`)).toHaveLength(1);
+    });
+
+    // M22 Task 7: company-wide users carry a home project (D-015), so the users are asked for at once.
+    it('asks for the users before the project list answers', async () => {
+      const projects = deferred<Reply>();
+      const mock = manage([ME, AMINA], { used: 2, total: 3 }, { '/projects': () => projects.promise });
+      renderScreen();
+      await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(1));
+      projects.resolve(PROJECTS);
+      expect(await screen.findByText('2 of 3 seats used')).toBeInTheDocument();
+      expect(callsTo(mock, LIST)).toHaveLength(1);
     });
 
     it('treats seats: null as "no project yet", not as an error', async () => {
