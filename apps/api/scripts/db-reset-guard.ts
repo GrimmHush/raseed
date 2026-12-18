@@ -14,7 +14,13 @@ export const RESET_KEYS = ['DATABASE_URL', 'MIGRATION_DATABASE_URL'] as const;
 /** The database `env` points `db:deploy` (dev) or `db:deploy:test` (test) at; throws unless it is the local one. */
 export function assertResetTarget(env: NodeJS.ProcessEnv, mode: string): string {
   if (mode !== 'dev' && mode !== 'test') throw new Error(`db-reset-guard: mode must be dev or test, got "${mode}"`);
-  const database = assertLocalSeedDatabase(env, RESET_KEYS);
+  let database: string;
+  try {
+    database = assertLocalSeedDatabase(env, RESET_KEYS);
+  } catch (error) {
+    // seed-guard's text ends "refusing to seed"; this guard guards a reset.
+    throw new Error((error instanceof Error ? error.message : String(error)).replace(/refusing to seed$/, 'refusing to reset').replace(/^(\w+) must be set to seed$/, '$1 must be set to reset'));
+  }
   if (database !== RESET_MODES[mode]) {
     throw new Error(`${RESET_KEYS.join(' and ')} name "${database}" for ${mode}, not ${RESET_MODES[mode]}; refusing to reset`);
   }

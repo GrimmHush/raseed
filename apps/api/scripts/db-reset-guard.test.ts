@@ -13,7 +13,7 @@ describe('db:reset guard (M19 T8)', () => {
   });
 
   it('refuses a non-local host, and a host smuggled in the query', () => {
-    expect(() => assertResetTarget(env('db.example.com', 'raseed_dev'), 'dev')).toThrow(/not a localhost database/);
+    expect(() => assertResetTarget(env('db.example.com', 'raseed_dev'), 'dev')).toThrow(/not a localhost database.*refusing to reset$/);
     expect(() => assertResetTarget(env('proxy.rlwy.net', 'raseed_dev'), 'dev')).toThrow(/localhost/);
     expect(() => assertResetTarget({ ...env('localhost', 'raseed_dev'), DATABASE_URL: url('localhost', 'raseed_dev', '&host=db.example.com') }, 'dev')).toThrow(/localhost/);
   });
@@ -27,7 +27,7 @@ describe('db:reset guard (M19 T8)', () => {
 
   it('refuses when the two URLs name different databases, or one is missing', () => {
     expect(() => assertResetTarget(env('localhost', 'raseed_dev', 'raseed_test'), 'dev')).toThrow(/same database/);
-    expect(() => assertResetTarget({ DATABASE_URL: url('localhost', 'raseed_dev') }, 'dev')).toThrow(/MIGRATION_DATABASE_URL must be set/);
+    expect(() => assertResetTarget({ DATABASE_URL: url('localhost', 'raseed_dev') }, 'dev')).toThrow(/MIGRATION_DATABASE_URL must be set to reset/);
   });
 
   it('refuses an unknown mode, and never prints the password', () => {
@@ -40,5 +40,6 @@ describe('db:reset guard (M19 T8)', () => {
     }
     expect(message).not.toContain('secret-pw');
     expect(message).toContain('DATABASE_URL');
+    expect(message).not.toMatch(/refusing to seed/);
   });
 });

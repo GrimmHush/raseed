@@ -39,7 +39,7 @@ any database that is not local.
 columns that the migrations still create (D-144, dropped in a later release), so `migrate dev` sees drift and
 offers to "fix" it with a new migration or a reset. The `db:migrate` scripts that ran it are gone (D-183). Apply
 migrations with `db:deploy` (and `db:deploy:test`), as CI does. New migrations are written with `prisma migrate diff`
-plus hand SQL (`docs/AGENT-HANDOVER.md` ง4).
+plus hand SQL (`docs/AGENT-HANDOVER.md` ยง4).
 `pnpm db:reset` starts over on the local Docker database only: it first checks that `DATABASE_URL` and
 `MIGRATION_DATABASE_URL` are localhost URLs naming `raseed_dev` (and `raseed_test` for the test database), then runs
 `docker compose down -v` (it destroys the local volume, both databases included), `db:deploy`, `db:deploy:test` and
