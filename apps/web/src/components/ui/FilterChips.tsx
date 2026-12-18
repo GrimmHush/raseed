@@ -34,8 +34,8 @@ export function FilterChips({ label, chips, emptyFocusId, onClearAll }: FilterCh
     const target = pending.current;
     if (target === null) return;
     if (target.key === null) {
-      if (chips.length > 0) return; // the removal did not happen (yet)
       pending.current = null;
+      if (chips.length > 0) return; // the removal left chips: focus stays where the user put it
       document.getElementById(emptyFocusId)?.focus();
       return;
     }
@@ -62,7 +62,7 @@ export function FilterChips({ label, chips, emptyFocusId, onClearAll }: FilterCh
                 if (node) buttons.current.set(chip.key, node);
                 else buttons.current.delete(chip.key);
               }}
-              aria-label={t('filters.remove', { label: chip.label, value: chip.value })}
+              aria-label={t('filters.remove', { label: chip.label, value: `\u2068${chip.value}\u2069` })}
               onClick={() => remove(index)}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-control border border-brand-200 bg-brand-50 px-3 text-sm text-brand-700 outline-none transition focus-visible:ring-2 focus-visible:ring-brand-600"
             >

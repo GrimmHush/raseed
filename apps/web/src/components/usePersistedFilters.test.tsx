@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearLocalUserState } from '../offline/localUserState';
 import { usePersistedFilters, type PersistedFilters } from './usePersistedFilters';
@@ -16,16 +16,19 @@ interface Probe {
   api: Api;
   search: string;
   firstValues: Api['values'] | null;
-  historyLength: number;
+  navType: string;
+  renders: Api['values'][];
 }
 
 function mount(initial: string, screen = 'transfers', options?: { enabled?: boolean }) {
-  const probe = { api: null as unknown as Api, search: '', firstValues: null as Api['values'] | null, historyLength: 0 } as Probe;
+  const probe = { api: null as unknown as Api, search: '', firstValues: null as Api['values'] | null, navType: '', renders: [] } as Probe;
   function Screen() {
     const api = usePersistedFilters(screen, KEYS, options);
     const location = useLocation();
     probe.api = api;
     probe.search = location.search;
+    probe.navType = useNavigationType();
+    probe.renders.push(api.values);
     probe.firstValues ??= api.values;
     return null;
   }
@@ -67,6 +70,40 @@ describe('usePersistedFilters', () => {
     expect(probe.api.values.status).toBe('X');
     expect(probe.search).toBe('?status=X');
     expect(probe.firstValues?.status).toBe('X');
+  });
+
+  it('across the renders after a restore, a restored key is never null', () => {
+    seed({ status: 'IN_TRANSIT', projectId: 'p1' });
+    const probe = mount('/transfers');
+    expect(probe.renders.length).toBeGreaterThan(1);
+    for (const values of probe.renders) expect(values).toEqual({ status: 'IN_TRANSIT', projectId: 'p1' });
+  });
+
+  it('a restore of only empty values is spent once the address carries the empty keys', () => {
+    seed({ status: '' });
+    const probe = mount('/transfers');
+    expect(probe.search).toBe('?status=');
+    act(() => probe.api.set('status', null));
+    expect(probe.api.values.status).toBeNull();
+  });
+
+  it('a partial address suppresses restoring the other stored keys (R5)', () => {
+    seed({ status: 'A' });
+    const probe = mount('/transfers?projectId=p');
+    expect(probe.api.values).toEqual({ status: null, projectId: 'p' });
+    expect(probe.search).toBe('?projectId=p');
+  });
+
+  it('restore, set and setMany replace the history entry', () => {
+    seed({ status: 'A' });
+    const probe = mount('/transfers');
+    expect(probe.navType).toBe('REPLACE');
+    const fresh = mount('/transfers?x=1', 'other');
+    expect(fresh.navType).toBe('POP');
+    act(() => fresh.api.set('status', 'B'));
+    expect(fresh.navType).toBe('REPLACE');
+    act(() => fresh.api.setMany({ projectId: 'p' }, { drop: ['x'] }));
+    expect(fresh.navType).toBe('REPLACE');
   });
 
   it('stores per user and per screen', () => {

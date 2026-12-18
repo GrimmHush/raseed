@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../../i18n';
 import i18next from 'i18next';
+import { pinProcessTimeZone } from '../../test/timeZone';
 import { DateRangeFields, periodChipText, presetOf, presetRange } from './DateRangeFields';
 
 vi.mock('../../auth/AuthProvider', () => ({ useCompanyTimeZone: () => 'Africa/Nairobi' }));
@@ -16,6 +17,7 @@ function fields(from: string, to: string, extra: { allowAll?: boolean; onChange?
 const preset = () => (screen.getByLabelText('Period') as HTMLSelectElement).value;
 
 describe('DateRangeFields', () => {
+  pinProcessTimeZone('UTC');
   beforeEach(async () => {
     await initI18n();
     await setLocale('en');

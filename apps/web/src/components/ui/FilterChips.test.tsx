@@ -42,13 +42,14 @@ describe('FilterChips', () => {
   it("a chip's accessible name says what it removes", () => {
     render(<Host />);
     expect(screen.getByRole('list', { name: 'Active filters' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove filter Status: In transit' })).toBeInTheDocument();
+    const chip = screen.getByRole('button', { name: 'Remove filter Status: \u2068In transit\u2069' });
+    expect(chip.querySelector('bdi')).toHaveTextContent('In transit');
   });
 
   it("a chip's accessible name is Arabic", async () => {
     await setLocale('ar');
     render(<Host />);
-    expect(screen.getByRole('button', { name: 'إزالة عامل التصفية Status: In transit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'إزالة عامل التصفية Status: \u2068In transit\u2069' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'مسح الكل' })).toBeInTheDocument();
   });
 

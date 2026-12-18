@@ -40,6 +40,7 @@ export interface PersistedFilters<K extends string> {
  * holds none of `keys`. The restore is synchronous (the first render already carries the stored values, so the
  * screen's first request is the right one) and an effect then writes them into the address once. Only `keys` are
  * stored, never dates. With `enabled: false` (offline) nothing is restored and nothing is written.
+ * Pass a module-constant `keys` array (it is an effect dependency).
  */
 export function usePersistedFilters<K extends string>(
   screen: string,
@@ -74,10 +75,15 @@ export function usePersistedFilters<K extends string>(
       },
       { replace: true },
     );
-    setPending(null);
     // Runs once, for the record read on the first render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The restore is spent once the address carries it; clearing earlier would flash the screen's defaults for a render.
+  // It cannot linger: a restored record is never empty, so the effect above always puts a key (even `key=`) in the address.
+  useEffect(() => {
+    if (pending !== null && keys.some((key) => params.has(key))) setPending(null);
+  }, [params, pending, keys]);
 
   const write = useCallback(
     (mutate: (next: URLSearchParams) => void) => {
