@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { landingPath } from '../../seo/head';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { BrandMark } from '../../components/shell/BrandMark';
 
@@ -8,6 +9,7 @@ export const LOGIN_LINK = 'whitespace-nowrap rounded-control px-3 py-2 text-sm f
 
 export function LandingTopBar() {
   const { t } = useTranslation(['landing', 'common']);
+  const navigate = useNavigate();
   return (
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
@@ -20,7 +22,7 @@ export function LandingTopBar() {
           <a href="#pricing" className="hover:text-ink">{t('landing:nav.pricing')}</a>
         </nav>
         <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <LanguageToggle />
+          <LanguageToggle onSwitched={(next) => { void navigate(landingPath(next)); }} />
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
           <Link to="/signup" className={TRIAL_LINK}>{t('landing:nav.trial')}</Link>
         </div>

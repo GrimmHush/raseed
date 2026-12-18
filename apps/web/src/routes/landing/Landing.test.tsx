@@ -1,13 +1,18 @@
-import { render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { BillingPlan } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../../auth/AuthProvider';
+import * as i18nModule from '../../i18n';
 import { initI18n, setLocale } from '../../i18n';
+import { reply, stubApi } from '../../test/stubApi';
 import { Landing } from './Landing';
+import { LandingGate } from './LandingGate';
 
-function mockAuth(notice: string | null = null) {
+function mockAuth(notice: string | null = null, session: unknown = null) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
-    session: null, loading: false, restoring: false, offline: false, notice,
+    session, loading: false, restoring: false, offline: false, notice,
     signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
   } as unknown as ReturnType<typeof auth.useAuth>);
 }
@@ -105,5 +110,71 @@ describe('Landing', () => {
     expect(document.title).not.toBe('Before');
     unmount();
     expect(document.title).toBe('Before');
+  });
+});
+
+const PLAN: BillingPlan = { id: 'BASIC', monthlyPriceKes: 10000, annualPriceKes: 100000, maxProjects: 1, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 75, annualPriceUsd: 750, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 };
+const AR_H1 = 'اعرف ما في كل مخزن موقع، لحظة بلحظة.';
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/ar" element={<LandingGate locale="ar" />} />
+        <Route path="/" element={<Landing />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('Landing at /ar (M19 T2)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    mockAuth();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('is Arabic with en stored, and the toggle goes to / in English with one setLocale(en) and none after', async () => {
+    const spy = vi.spyOn(i18nModule, 'setLocale');
+    renderAt('/ar');
+    expect(await screen.findByRole('heading', { name: AR_H1, level: 1 })).toBeInTheDocument();
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(document.head.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://raseedstock.com/ar');
+    await userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /English/ }));
+    await waitFor(() => expect(document.head.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://raseedstock.com/'));
+    expect(await screen.findByRole('heading', { level: 1, name: "Know what's in every site store, right now." })).toBeInTheDocument();
+    expect(document.documentElement.dir).toBe('ltr');
+    expect(spy.mock.calls.map((c) => c[0])).toEqual(['ar', 'en']);
+    expect(localStorage.getItem('raseed.locale')).toBe('en');
+  });
+
+  it('sends a signed-in English user from /ar to / in English', async () => {
+    await setLocale('ar'); // detectLocale booted Arabic from the path
+    mockAuth(null, { user: { locale: 'en', role: 'MANAGEMENT' } });
+    render(
+      <MemoryRouter initialEntries={['/ar']}>
+        <Routes>
+          <Route path="/ar" element={<LandingGate locale="ar" />} />
+          <Route path="/" element={<p>home</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('home')).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.documentElement.dir).toBe('ltr');
+  });
+
+  it('adds the JSON-LD once the plans load and removes it on unmount', async () => {
+    stubApi({ '/public/plans': reply(200, { plans: [PLAN] }) });
+    const { unmount } = renderAt('/');
+    await waitFor(() => expect(document.head.querySelector('script[type="application/ld+json"]')).not.toBeNull());
+    const ld = JSON.parse(document.head.querySelector('script[type="application/ld+json"]')!.textContent!);
+    expect(ld.offers).toEqual([{ '@type': 'Offer', name: 'BASIC', price: '75', priceCurrency: 'USD' }]);
+    expect(document.head.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://raseedstock.com/');
+    unmount();
+    expect(document.head.querySelector('script[type="application/ld+json"]')).toBeNull();
+    expect(document.head.querySelector('link[rel=canonical]')).toBeNull();
   });
 });

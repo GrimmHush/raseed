@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import localeBoot from '../../public/locale-boot.js?raw';
-import { LOCALE_STORAGE_KEY, applyDocumentDirection, initI18n, setLocale } from './index';
+import { LOCALE_STORAGE_KEY, applyDocumentDirection, detectLocale, initI18n, setLocale } from './index';
 
 describe('i18n', () => {
   beforeEach(async () => {
@@ -59,6 +59,20 @@ describe('i18n', () => {
     const i18n = await initI18n();
     const value = i18n.t('app.name', { ns: 'common' });
     expect(value).not.toBe('app.name');
+  });
+
+  // M19-c: /ar is Arabic before the stored choice, so its first paint is RTL.
+  it('detects Arabic at /ar whatever is stored, and the stored choice elsewhere', () => {
+    localStorage.setItem('raseed.locale', 'en');
+    expect(detectLocale('/ar')).toBe('ar');
+    expect(detectLocale('/')).toBe('en');
+    expect(detectLocale('/arabic')).toBe('en');
+    localStorage.setItem('raseed.locale', 'ar');
+    expect(detectLocale('/')).toBe('ar');
+  });
+
+  it('boots Arabic at /ar in the boot script too', () => {
+    expect(localeBoot).toContain("location.pathname === '/ar'");
   });
 
   it('uses the storage key that the boot script (public/locale-boot.js) reads', () => {

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { BillingPlan } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePublicPlans } from '../../api/publicPlans';
 import { initI18n, setLocale } from '../../i18n';
 import { reply, stubApi } from '../../test/stubApi';
 import { LandingPricing } from './LandingPricing';
@@ -13,7 +14,11 @@ const SEED: BillingPlan[] = [
   { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: 5, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 230, annualPriceUsd: 2300, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
 ];
 
-const renderPricing = () => render(<MemoryRouter><LandingPricing /></MemoryRouter>);
+function PricingWithPlans() {
+  const { plans, failed } = usePublicPlans();
+  return <LandingPricing plans={plans} failed={failed} />;
+}
+const renderPricing = () => render(<MemoryRouter><PricingWithPlans /></MemoryRouter>);
 const stubPlans = (plans: BillingPlan[]) => stubApi({ '/public/plans': reply(200, { plans }) });
 
 describe('LandingPricing', () => {
@@ -56,6 +61,13 @@ describe('LandingPricing', () => {
     expect(await screen.findByText('Pay annually and get 2 months free.')).toBeInTheDocument();
     first.unmount();
     stubPlans(SEED.map((p) => (p.id === 'ENTERPRISE' ? { ...p, annualPriceKes: 330000 } : p)));
+    renderPricing();
+    await screen.findByText('$230');
+    expect(screen.queryByText('Pay annually and get 2 months free.')).not.toBeInTheDocument();
+  });
+
+  it('claims two months free only when USD holds too, even with KES consistent', async () => {
+    stubPlans(SEED.map((p) => (p.id === 'ENTERPRISE' ? { ...p, annualPriceUsd: 2500 } : p)));
     renderPricing();
     await screen.findByText('$230');
     expect(screen.queryByText('Pay annually and get 2 months free.')).not.toBeInTheDocument();

@@ -16,6 +16,7 @@ import { OfflineProvider } from './offline/OfflineProvider';
 // Static: the sign-in screen and the home gate (with its splash) are the first paint for most visits.
 import { HomeGate } from './routes/HomeGate';
 import { Login } from './routes/Login';
+import { LandingGate } from './routes/landing/LandingGate';
 
 // M12: every other screen is its own chunk, loaded on first visit (lazyRoute reloads once on a failed chunk).
 // Workbox precaches every chunk, and preloadOfflineRoutes below fetches the offline screens up front.
@@ -67,6 +68,8 @@ export const appRoutes: RouteObject[] = [
   { path: '/terms', element: <Terms /> },
   { path: '/terms/:version', element: <Terms /> },
   { path: '/', element: <HomeGate /> },
+  // M19 T2 (D-178): the Arabic landing URL, indexable with hreflang; a signed-in user is sent on to /.
+  { path: '/ar', element: <LandingGate locale="ar" /> },
   // M8 Task 10: every role's own password. While a temporary password must change, every other screen
   // redirects here (RequireAuth); open offline too, where it says it needs a connection.
   { path: '/account/password', element: <RequireAuth offlineOk passwordChange><ChangePassword /></RequireAuth> },

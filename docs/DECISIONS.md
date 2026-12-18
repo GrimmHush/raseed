@@ -60,6 +60,37 @@ trial and period arithmetic, the command line, the exit path) and `apps/api/test
 
 ---
 
+## D-178 — The Arabic landing lives at /ar; canonical, hreflang and JSON-LD are set at runtime (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 2, rulings M19-b and M19-c; owner question Q-ar, answered "Yes, in M19").
+`apps/web/src/seo/head.ts`, `seo/jsonLd.ts`, `routes/landing/LandingGate.tsx`, `i18n/index.ts` `detectLocale`,
+`public/locale-boot.js`, `api/publicPlans.ts`.
+
+**Context:** Google only ever saw English, because the landing's language lives in the browser. One shell serves every
+route, so a static canonical or `og:url` in `index.html` would be wrong on all but one URL.
+
+**Decision:**
+- **M19-b, no static canonical.** `index.html` carries no canonical, no hreflang and no `og:url`. The landing's
+  `useHead` sets the title, description, canonical, three alternates (`en` to `/`, `ar` to `/ar`, `x-default` to `/`)
+  and a `SoftwareApplication` JSON-LD at runtime, and removes them on unmount. The JSON-LD is built from the live plan
+  prices (one USD `Offer` per plan), as an element with `textContent` (never `dangerouslySetInnerHTML`), with `<`
+  escaped. `/terms`, `/login` and `/signup` carry no canonical (the sitemap names `/terms`). A scraper that runs no
+  JavaScript sees none of these; Google renders JavaScript.
+- **M19-c, `/ar` language.** `detectLocale(pathname)` and `locale-boot.js` return Arabic at `/ar` before the stored
+  choice, so the first paint is RTL. `LandingGate` then calls `setLocale('ar')` once on mount, which persists it. A
+  stored `ar` at `/` still shows Arabic; the canonical follows the path, not the language. A signed-in user at `/ar`
+  gets their own locale and is sent to `/` with `replace`. On the landing, the language toggle navigates `/` and `/ar`
+  after switching (`LanguageToggle onSwitched`); elsewhere it is unchanged.
+- **Row 9 nit.** `annualIsTenMonths` also requires the USD annual price to be ten months of the USD monthly price, since
+  the "2 months free" line sits beside USD prices.
+
+**Consequences:** A visitor from an Arabic search keeps Arabic at `/` afterwards: intended. The crawler never has a
+stored language, so JSON-LD `inLanguage` and `url` always match the path it fetched. The Arabic text is owed the usual
+native read (D-029).
+
+---
+
 ## D-177 — One origin: the landing is indexable, the app is not (M19)
 
 **Date:** 2026-12-18

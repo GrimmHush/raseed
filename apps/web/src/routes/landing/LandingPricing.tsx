@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { formatInt, type BillingPlan, type LocaleValue } from '@raseed/shared';
-import { annualIsTenMonths, fetchPublicPlans } from '../../api/publicPlans';
+import { annualIsTenMonths } from '../../api/publicPlans';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { TRIAL_LINK } from './LandingTopBar';
@@ -10,21 +10,11 @@ import { TRIAL_LINK } from './LandingTopBar';
 type Interval = 'monthly' | 'annual';
 const PLAN_IDS: BillingPlan['id'][] = ['BASIC', 'PROFESSIONAL', 'ENTERPRISE'];
 
-export function LandingPricing() {
+/** The plans come from the Landing, which also builds the page's JSON-LD from them (M19 T2). */
+export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null; failed: boolean }) {
   const { t, i18n } = useTranslation('landing');
   const locale = i18n.language as LocaleValue;
-  const [plans, setPlans] = useState<BillingPlan[] | null>(null);
-  const [failed, setFailed] = useState(false);
   const [interval, setInterval] = useState<Interval>('monthly');
-
-  useEffect(() => {
-    let live = true;
-    fetchPublicPlans().then(
-      (list) => { if (live) setPlans(list); },
-      () => { if (live) setFailed(true); },
-    );
-    return () => { live = false; };
-  }, []);
 
   const rows: { id: BillingPlan['id']; plan: BillingPlan | null }[] = plans
     ? plans.map((plan) => ({ id: plan.id, plan }))
