@@ -99,7 +99,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     // Darker tints, not lighter ones, on the brand gradient (M11 Task 6, checklist 02): white text on a
                     // white/20 tint over the gradient's teal stop is 3.73:1, on black/20 it is 7.62:1 (hover 6.44:1).
                     className={({ isActive }) =>
-                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-sm text-white hover:bg-black/10 ${
+                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-md text-white hover:bg-black/10 ${
                         isActive ? 'bg-black/20 font-semibold' : ''
                       }`}
                   >

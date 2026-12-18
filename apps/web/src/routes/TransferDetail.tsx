@@ -26,6 +26,7 @@ import { useOffline } from '../offline/OfflineProvider';
 import { listMine, onOutboxChange } from '../offline/outbox';
 import { readReference } from '../offline/reference';
 import { useDirtyForm } from '../pwa/dirtyForm';
+import { Page } from '../components/ui/Page';
 
 /** True while `typed` is a quantity strictly below `sent`: a comparison only, never a computed value. */
 function isBelow(typed: string, sent: string): boolean {
@@ -97,7 +98,7 @@ export function TransferDetail() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <Page width="reading">
         <Link to="/transfers" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('transfers:detail.back')}</Link>
         {loadError && (
           <div className="space-y-2">
@@ -137,7 +138,7 @@ export function TransferDetail() {
             )}
           </>
         )}
-      </main>
+      </Page>
     </AppShell>
   );
 }

@@ -16,6 +16,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { useCacheRead } from '../offline/cache';
 import type { CachedReference } from '../offline/reference';
+import { Page } from '../components/ui/Page';
 
 type Tab = 'all' | 'incoming' | 'outgoing';
 
@@ -128,7 +129,7 @@ export function Transfers() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <Page width="reading" busy={loading}>
         <PageHeader
           title={offline ? t('offline:transfers.title') : t('transfers:title')}
           actions={canDispatch && !offline && (
@@ -225,7 +226,7 @@ export function Transfers() {
             {t('transfers:list.more')}
           </Button>
         )}
-      </main>
+      </Page>
     </AppShell>
   );
 }

@@ -20,6 +20,7 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 interface Issued { name: string; password: string }
 
@@ -206,7 +207,7 @@ export function Users() {
     <>
       <AppShell>
         <div ref={pageRef}>
-        <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        <Page width="data" busy={loading}>
           <PageHeader title={t('settings:users.title')} />
           {/* T-09e: a STORES_MANAGER reads the list; every write is MANAGEMENT's (users.controller.ts), so say so. */}
           {!canManage && <p role="note" className="text-sm text-ink-muted">{t('settings:users.viewOnly')}</p>}
@@ -314,7 +315,7 @@ export function Users() {
               />
             </Card>
           )}
-        </main>
+        </Page>
         </div>
       </AppShell>
 

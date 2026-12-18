@@ -15,6 +15,7 @@ import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 /** A date input's day, as the first instant (or last millisecond) of that day in the company's zone (D-024). */
 const dayStart = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).start.toISOString();
@@ -104,7 +105,7 @@ export function AuditLog() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
+      <Page width="data">
         <PageHeader title={t('settings:audit.title')} />
 
         <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -215,7 +216,7 @@ export function AuditLog() {
             {t('settings:audit.more')}
           </Button>
         )}
-      </main>
+      </Page>
     </AppShell>
   );
 }

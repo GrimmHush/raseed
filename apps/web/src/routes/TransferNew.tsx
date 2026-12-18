@@ -18,6 +18,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 interface Line { key: number; item: Item | null; qty: string }
 
@@ -79,7 +80,7 @@ export function TransferNew() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <Page width="form">
         <Link to="/transfers" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('transfers:detail.back')}
         </Link>
@@ -91,7 +92,7 @@ export function TransferNew() {
           </div>
         )}
         {session && projects && <Card><DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} /></Card>}
-      </main>
+      </Page>
     </AppShell>
   );
 }

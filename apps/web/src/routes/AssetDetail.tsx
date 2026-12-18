@@ -15,6 +15,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
+import { Page } from '../components/ui/Page';
 
 /**
  * One asset with its history, newest first as the server orders it (D-028). A stores manager may
@@ -98,7 +99,7 @@ export function AssetDetail() {
   const day = (iso: string) => dayInZone(iso, timeZone);
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data">
         <Link className="text-sm font-semibold text-brand-700 underline" to="/assets">{t('assets:back')}</Link>
         {loadError && (
           <div className="space-y-2">
@@ -244,7 +245,7 @@ export function AssetDetail() {
             )}
           </>
         )}
-      </main>
+      </Page>
     </AppShell>
   );
 }

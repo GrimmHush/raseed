@@ -19,6 +19,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { Page } from '../components/ui/Page';
 
 const SEARCH_DELAY_MS = 300;
 
@@ -80,7 +81,7 @@ export function Catalog() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data" busy={loading}>
         <PageHeader
           title={t('catalog:title')}
           actions={canEdit && (
@@ -160,7 +161,7 @@ export function Catalog() {
         )}
 
         <CategoryPanel />
-      </main>
+      </Page>
     </AppShell>
   );
 }

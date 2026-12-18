@@ -7,6 +7,7 @@ import { AppShell } from '../components/shell/AppShell';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Page } from '../components/ui/Page';
 
 /** The roles movement entry admits (its route's RequireRole), which are also the roles that receive transfers. */
 const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
@@ -34,7 +35,7 @@ export function NeedsConnection() {
   };
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-6">
+      <Page width="reading">
         <PageHeader title={t('needsConnection.title')} />
         <Card className="space-y-4">
           <p className="text-ink-muted">{t('needsConnection.body')}</p>
@@ -56,7 +57,7 @@ export function NeedsConnection() {
             </Link>
           </div>
         </Card>
-      </main>
+      </Page>
     </AppShell>
   );
 }

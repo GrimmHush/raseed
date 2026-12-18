@@ -18,6 +18,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Page } from '../components/ui/Page';
 
 type ProjectToggle = 'requireApprovalOverPlan' | 'storekeeperCanEnterPrices';
 const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeeperCanEnterPrices'];
@@ -201,7 +202,7 @@ export function Projects() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data">
         <PageHeader title={t('settings:projects.title')} />
         {(canAdd || canEditSettings) && <ReadOnlyReason />}
 
@@ -281,7 +282,7 @@ export function Projects() {
           </form>
           </Card>
         )}
-      </main>
+      </Page>
     </AppShell>
   );
 }

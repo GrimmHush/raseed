@@ -60,6 +60,7 @@ import { useDirtyForm } from '../pwa/dirtyForm';
 import { earlyBalanceCheck, getIssue, IssueGoneError } from '../offline/outbox';
 import { movementTags } from './movementTags';
 import { displayName } from '../components/itemName';
+import { Page } from '../components/ui/Page';
 
 /** `create` records a new movement; `correct` voids one and enters its replacement; `request` asks a manager to do either. */
 export type EntryMode = 'create' | 'correct' | 'request';
@@ -237,7 +238,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : retrying ? 'offline:retry.title' : 'movements:entry.title';
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <Page width="form">
         <PageHeader title={t(title)} />
         {mode !== 'create' && !movement && <Alert>{t('movements:entry.mode.prefillMissing')}</Alert>}
         {prefillError && <Alert>{prefillError}</Alert>}
@@ -266,7 +267,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         {session && projects && ready && !confirming && (projects.length === 0
           ? <Card><EmptyState title={t('movements:entry.noProjects')} /></Card>
           : <Card><EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} readCurrency={readCurrency} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} /></Card>)}
-      </main>
+      </Page>
     </AppShell>
   );
 }

@@ -16,6 +16,7 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatTile } from '../components/ui/StatTile';
+import { Page } from '../components/ui/Page';
 
 /**
  * Checklist 01: every figure links to the report behind it. Reports reads `?report=<id>&projectId=` (STOCK_VALUATION is
@@ -71,7 +72,7 @@ export function Dashboard() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         <PageHeader title={t('common:dashboard.title')} subtitle={isolateName(t, 'common:dashboard.welcome', session.user.name)} />
 
         {loadError && <Alert tone="error">{loadError}</Alert>}
@@ -140,7 +141,7 @@ export function Dashboard() {
             />
           </Card>
         ) : null}
-      </main>
+      </Page>
     </AppShell>
   );
 }

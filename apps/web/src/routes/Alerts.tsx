@@ -13,6 +13,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
+import { Page } from '../components/ui/Page';
 
 const KNOWN: readonly string[] = Object.values(AlertType);
 
@@ -115,7 +116,7 @@ export function Alerts() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="reading" busy={loading}>
         <PageHeader title={t('alerts:title')} subtitle={t('alerts:intro')} />
         {loadError && (
           <div className="space-y-2">
@@ -161,7 +162,7 @@ export function Alerts() {
             ))}
           </section>
         ))}
-      </main>
+      </Page>
     </AppShell>
   );
 }

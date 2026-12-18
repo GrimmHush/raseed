@@ -27,4 +27,8 @@ describe('design tokens', () => {
     expect(shadows.card).toBe('0 1px 2px rgba(9,30,66,.12)');
     expect(shadows.raised).toBe('0 8px 24px rgba(9,30,66,.18)');
   });
+
+  it('has the md type size between sm and base', () => {
+    expect(ext.fontSize).toEqual({ md: ['0.9375rem', { lineHeight: '1.5rem' }] });
+  });
 });

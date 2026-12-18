@@ -16,6 +16,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
@@ -132,7 +133,7 @@ export function CompanySettings() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <Page width="form">
         <PageHeader title={t('settings:company.title')} />
         {loadError && (
           <div className="space-y-2">
@@ -183,7 +184,7 @@ export function CompanySettings() {
           </form>
           </Card>
         )}
-      </main>
+      </Page>
     </AppShell>
   );
 }

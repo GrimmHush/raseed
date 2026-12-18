@@ -16,6 +16,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
+import { Page } from '../components/ui/Page';
 
 /**
  * Assets (HANDOVER 7.7, D-028): company-wide equipment. Total, assigned, lost, available and value are
@@ -86,7 +87,7 @@ export function Assets() {
   const fullFigures = assets !== null && assets.some((a) => a.availableQty !== null && a.value !== null);
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data" busy={loading}>
         <PageHeader
           title={t('assets:title')}
           subtitle={t(projectScoped ? 'assets:introProject' : 'assets:intro')}
@@ -152,7 +153,7 @@ export function Assets() {
           <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('assets:loadMore')}</Button>
         )}
         {creating && <AssetFormDialog onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load(); }} />}
-      </main>
+      </Page>
     </AppShell>
   );
 }

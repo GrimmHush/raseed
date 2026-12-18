@@ -27,6 +27,7 @@ import { listIssues, listMine, onOutboxChange } from '../offline/outbox';
 import { readReference, type CachedReference } from '../offline/reference';
 import { readStoragePersisted } from '../offline/session';
 import { unsyncedTooLong } from '../offline/sync';
+import { Page } from '../components/ui/Page';
 
 /** Over this share of the browser's quota, the page warns before entries fail to save (audit 07). */
 const QUOTA_WARN_RATIO = 0.8;
@@ -104,7 +105,7 @@ export function SyncIssues() {
 
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <Page width="reading">
         <PageHeader title={t('sync.title')} />
 
         {notice === 'requeued' && (
@@ -180,7 +181,7 @@ export function SyncIssues() {
           {issues !== null && issues.length === 0 && <EmptyState title={t('sync.issuesEmpty')} body={t('sync.issuesEmptyNext')} />}
           {issues?.map((issue) => <IssueCard key={issue.id} issue={issue} reference={reference} online={online} />)}
         </Card>
-      </main>
+      </Page>
     </AppShell>
   );
 }

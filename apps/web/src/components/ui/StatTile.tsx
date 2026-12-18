@@ -10,7 +10,7 @@ export function StatTile({ label, value, to, tone = 'default' }: {
   const base = 'block rounded-card border border-slate-200 bg-white p-4 shadow-card';
   const body = (
     <>
-      <span className="block text-sm text-ink-muted">{label}</span>
+      <span className="block text-md text-ink-muted">{label}</span>
       <span className={`mt-1 block text-2xl font-bold tabular-nums ${tone === 'danger' ? 'text-danger-700' : 'text-ink'}`}>{value}</span>
     </>
   );

@@ -23,6 +23,7 @@ import { SelectField } from '../components/ui/SelectField';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
+import { Page } from '../components/ui/Page';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
 const EMPTY_LISTS: ProjectLists = { BLOCK: [], FLOOR: [], ELEMENT: [] };
@@ -249,7 +250,7 @@ export function Plan() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data" busy={loading}>
         <PageHeader title={t('plan:title')} subtitle={t('plan:intro')} />
         {canEdit && <ReadOnlyReason />}
 
@@ -331,7 +332,7 @@ export function Plan() {
         )}
 
         {canEdit && projectId && <AddLine projectId={projectId} onAdded={load} />}
-      </main>
+      </Page>
     </AppShell>
   );
 }

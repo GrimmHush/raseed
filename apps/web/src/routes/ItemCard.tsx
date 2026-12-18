@@ -21,6 +21,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
+import { Page } from '../components/ui/Page';
 
 /** What an absent figure reads as, as in the ledger itself. */
 const DASH = '—';
@@ -61,7 +62,7 @@ export function ItemCard() {
 
   return (
     <AppShell>
-      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data" busy={loading}>
         <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('movements:card.back')}
         </Link>
@@ -76,7 +77,7 @@ export function ItemCard() {
         {/* The role is known before the scope is chosen: the scope is picked once, from the role, when the body mounts. */}
         {loading && <LoadingStatus />}
         {session && current && projects && <CardBody key={current.id} item={current} projects={projects} />}
-      </main>
+      </Page>
     </AppShell>
   );
 }

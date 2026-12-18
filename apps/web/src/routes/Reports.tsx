@@ -37,6 +37,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
+import { Page } from '../components/ui/Page';
 
 /** A windowed table's row height in px: every rendered row is pinned to at least this (M17-o). The hook measures
  *  the first rendered row once and uses that instead when it differs, e.g. under a larger root font (M18, D-176). */
@@ -78,10 +79,10 @@ export function Reports() {
   const role = session?.user.role as RoleValue | undefined;
   return (
     <AppShell>
-      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <Page width="data">
         <PageHeader title={t('title')} />
         {role && session && <ReportsBody role={role} homeProjectId={session.user.homeProjectId} />}
-      </main>
+      </Page>
     </AppShell>
   );
 }
