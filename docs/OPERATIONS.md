@@ -176,6 +176,9 @@ The password is read from the environment, never the command line. A second run 
 refused. Check by signing in at `/platform`: the companies list shows every company with its resolved
 status.
 
+A trial extension, a plan set by hand or a period end is the operator CLI `billing:override` (dry run by default; not a
+payment): [runbooks/subscription-override.md](runbooks/subscription-override.md).
+
 ## 6. Logs
 
 The API logs JSON to stdout, one object per line (Railway's log viewer; D-078). Set `LOG_LEVEL` to change

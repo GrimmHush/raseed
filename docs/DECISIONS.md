@@ -11,6 +11,55 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-180 — The subscription override is an operator CLI, not a payment (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 4, rulings M19-e and M19-f, amendment A3; owner question Q-override, answered
+"CLI in M19"). `apps/api/scripts/billing-override.ts`, `PlatformDirectoryService.recordPlatformAuditStrict`,
+`apps/api/scripts/billing-refund.ts` (`paidUntil`), `docs/runbooks/subscription-override.md`, `docs/THREAT-MODEL.md` §13.
+
+**Context.** HANDOVER item 15 promises a "Platform admin (separate guarded area for us): tenants list, plan and
+subscription override, manual payments, setup fee records, one-time export for cancelled tenants". Checklist 24 asks
+for "Platform admin tools for: plan override, manual payment, extend trial, ...". Neither the override nor the trial
+extension was built, so the only way was SQL on production: no company lock, no rules and no audit row.
+
+**Decision.**
+- **A CLI, `billing:override`, dry run by default** (`--execute` applies). One company per run; `--trial-ends`,
+  `--trial-days N`, `--plan`, `--period-ends` (with `--allow-shorten`), and a required `--reason`. No console form now:
+  the console gains one only if the owner asks, on the same rules.
+- **The rules (`planOverride`, pure, M19-e).** A company with no subscription, or stored or resolved CANCELLED (a
+  scheduled cancel past its date included), is refused: reactivation is a recorded payment. A trial only when the
+  company never paid (`periodEndsAt` null), ending after now and at most 90 days ahead (`--trial-days` 1 to 30, added to
+  the later of now and the trial end); it sets TRIALING with no grace, and revives a lapsed trial. A period end only
+  when the company has paid, after now, at most 400 days ahead, and not before the current end without
+  `--allow-shorten` (A3, `PERIOD_SHORTENS`); it sets ACTIVE with no grace and moves a scheduled cancel to the new end.
+  A plan must differ and must fit the usage, checked by `downgradeFit` under the company lock; `extraProjects` is kept.
+  The reason is 10 to 300 characters, with "no personal details" in the usage. A refusal writes nothing, in a dry run
+  as well.
+- **`--execute`** runs in one tenant transaction as the app role: `lockCompany()`, the read, the rules and the fit
+  check, a compare-and-set update, the open invoices voided (reason `OVERRIDDEN`) only for a plan or period op (A3),
+  and the tenant `SUBSCRIPTION_OVERRIDDEN` row. That row carries the columns before and after plus `{ via: 'cli', ops }`
+  only: the customer's managers read it on the audit screen, so the reason and the operator are in the platform row
+  alone (A3; reversible on the owner's word).
+- **Both logs (M19-f).** After the commit, `recordPlatformAuditStrict` writes the platform `SUBSCRIPTION_OVERRIDDEN` row
+  (`{ via, by, reason, ops, voidedInvoices }`). It throws on failure; the CLI then exits 1 with "committed; platform
+  audit row not written", and the runbook gives the owner the row to insert. `recordPlatformAudit` is now the same
+  write wrapped in its old catch-and-log, and both go through one private `insertPlatformAudit` (cross-tenant call 10;
+  the count stays 34).
+- **Not a payment (M19-e).** No invoice, payment or SUBSCRIPTION_RENEWED row, so the trial-to-paid metric does not move
+  and the next renewal starts at the granted `periodEndsAt`. `billing:refund` counted a period's unused months to the
+  end on record, which the override can move past what was paid; it now counts to the earlier of that and the paid end
+  (`paidUntil`), and a period whose paid end has passed is ENDED. Granted time is never refunded. A paid extension is a
+  recorded payment instead.
+- **Skip-listed companies** (`JOBS_SKIP_COMPANY_IDS`) are not refused: the synthetic tenant is kept alive this way.
+
+**Consequences.** The override is in the production image (`dist/scripts/billing-override.js`). An operator with
+production access can grant time without a second approver; the audit rows are the control. A committed override can
+lack its platform row, and the command says so. Tests: `apps/api/scripts/billing-override.test.ts` (each refusal, the
+trial and period arithmetic, the command line, the exit path) and `apps/api/test/billing-override-cli.e2e-spec.ts` (CI).
+
+---
+
 ## D-177 — One origin: the landing is indexable, the app is not (M19)
 
 **Date:** 2026-12-18
