@@ -767,12 +767,12 @@ above `AppShell` (in `TenantApp`) and survive navigations, so the shift happens 
 page view only — exactly what Lighthouse measures on a cold load. Reserving space from cached state would not help a cold
 load, and reserving fixed space would waste it on every screen. So: on the first load, the shell renders the header at
 once and holds the **content area** (banners plus the route's `<main>`) hidden until the first `/me` and first alerts
-read have settled — answered or failed — capped at `SHELL_SETTLE_CAP_MS = 1500`, and never offline. The route's content
+read have settled — answered or failed — capped at `SHELL_SETTLE_CAP_MS = 800` (controller ruling: 800, not 1500, to limit the LCP cost; M25 measures both), and never offline. The route's content
 is **mounted** while hidden (`hidden` on its wrapper), so its own reads start in parallel; banners and content then
 appear in the same frame, which is not a layout shift (content appearing is not a shift; content moving is). While held,
 the shell shows `LoadingStatus` (Task 10) in the content area. Urgent banners are never hidden once the hold ends.
 LCP cost: on a cold load the main content paints at `max(dashboard data, /me, /alerts)` instead of `dashboard data`;
-the three reads run in parallel from the same moment, so the added delay is the gap between them, at most 1500 ms. The
+the three reads run in parallel from the same moment, so the added delay is the gap between them, at most 800 ms. The
 M25 Lighthouse run measures both CLS and LCP; if LCP worsens, D-191 says so.
 
 **Interfaces:**
@@ -803,7 +803,7 @@ M25 Lighthouse run measures both CLS and LCP; if LCP worsens, D-191 says so.
   `does not hold without the provider` (plain `AppShell` render: content visible at once);
   `holds the page until the first /me and alerts read settle` (inside `ShellSettleProvider`; both pending → content wrapper `hidden`, a status says
   Loading; resolve `/me` → still hidden; resolve alerts → shown with the banner already in place); `a failed read
-  settles too`; `shows the page after the cap` (advance 1500 ms); `does not hold offline`; `does not hold on the next
+  settles too`; `shows the page after the cap` (advance 800 ms); `does not hold offline`; `does not hold on the next
   navigation` (unmount and remount the shell for the same owner → not hidden on first render); `a new user is held
   again` (different owner key); `the route's content mounts while held` (its fetch spy was called while hidden).
 - [ ] **Step 2: Run** `pnpm --filter @raseed/web exec vitest run src/components/shell/useShellSettled.test.tsx src/components/shell/AppShell.test.tsx` → FAIL.
