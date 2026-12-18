@@ -197,14 +197,40 @@ describe('Landing at /ar (M19 T2)', () => {
     await setLocale('en');
     mockAuth();
   });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); window.history.replaceState(null, '', '/'); });
+
+  // A real boot at /ar: initI18n reads the path through detectLocale, and never writes storage.
+  async function bootAtAr() {
+    localStorage.setItem('raseed.locale', 'en');
+    window.history.replaceState(null, '', '/ar');
+    await initI18n();
+    expect(i18nModule.detectLocale()).toBe('ar');
+    expect(localStorage.getItem('raseed.locale')).toBe('en');
+  }
+
+  it('persists ar after a real boot at /ar with en stored', async () => {
+    await bootAtAr();
+    renderAt('/ar');
+    await waitFor(() => expect(localStorage.getItem('raseed.locale')).toBe('ar'));
+  });
+
+  it('puts the path, not the language, in the JSON-LD: Arabic stored at / gives url /', async () => {
+    await setLocale('ar');
+    stubApi({ '/public/plans': reply(200, { plans: [PLAN] }) });
+    renderAt('/');
+    await waitFor(() => expect(document.head.querySelector('script[type="application/ld+json"]')).not.toBeNull());
+    const ld = JSON.parse(document.head.querySelector('script[type="application/ld+json"]')!.textContent!);
+    expect(ld).toMatchObject({ url: 'https://raseedstock.com/', inLanguage: 'en' });
+  });
 
   it('is Arabic with en stored, and the toggle goes to / in English with one setLocale(en) and none after', async () => {
+    await bootAtAr();
     const spy = vi.spyOn(i18nModule, 'setLocale');
     renderAt('/ar');
     expect(await screen.findByRole('heading', { name: AR_H1, level: 1 })).toBeInTheDocument();
     expect(document.documentElement.dir).toBe('rtl');
     expect(document.head.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://raseedstock.com/ar');
+    await waitFor(() => expect(localStorage.getItem('raseed.locale')).toBe('ar'));
     await userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /English/ }));
     await waitFor(() => expect(document.head.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://raseedstock.com/'));
     expect(await screen.findByRole('heading', { level: 1, name: "Know what's in every site store, right now." })).toBeInTheDocument();

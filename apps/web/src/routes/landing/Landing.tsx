@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import type { LocaleValue } from '@raseed/shared';
 import { usePublicPlans } from '../../api/publicPlans';
 import { useAuth } from '../../auth/AuthProvider';
 import { useErrorText } from '../../auth/formErrors';
@@ -18,7 +17,7 @@ import { LandingTopBar, TRIAL_LINK } from './LandingTopBar';
 
 /** The public page at `/` for everyone not logged in (D-065). */
 export function Landing() {
-  const { t, i18n } = useTranslation(['landing', 'common']);
+  const { t } = useTranslation(['landing', 'common']);
   const { notice } = useAuth();
   const { forCode } = useErrorText();
   const [dismissed, setDismissed] = useState(false);
@@ -30,7 +29,7 @@ export function Landing() {
     title: t('landing:meta.title'),
     description: t('landing:meta.description'),
     canonicalPath: pathname === '/ar' ? '/ar' : '/',
-    jsonLd: plans ? softwareApplicationJsonLd(plans, i18n.language as LocaleValue) : null,
+    jsonLd: plans ? softwareApplicationJsonLd(plans, pathname === '/ar' ? 'ar' : 'en') : null,
   });
 
   return (

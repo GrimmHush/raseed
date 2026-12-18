@@ -67,6 +67,8 @@ test.describe('landing page', () => {
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.getByRole('heading', { level: 1, name: arLanding.hero.title })).toBeVisible();
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', /\/ar$/);
+    // RED if LandingGate does not call setLocale('ar') (the boot never writes storage): it would still read en.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('raseed.locale'))).toBe('ar');
 
     // The toggle offers English: RED if onSwitched is not wired (the URL would stay /ar) or the gate re-applied ar.
     await page.getByRole('banner').getByRole('button', { name: /English/ }).click();
