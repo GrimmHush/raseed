@@ -274,6 +274,30 @@ describe('Reports', () => {
     expect(within(table).getByRole('columnheader', { name: 'Quantity' }).querySelector('bdi')).toBeNull();
   });
 
+  // Decoys: the label follows the company's currency (here USD), not a constant or the KES default.
+  it('the money header carries the label of the company currency, not a fixed one', async () => {
+    const usd = reply(200, {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi', currency: 'USD' },
+    });
+    open('MANAGEMENT', null, { '/auth/refresh': usd, '/reports/STOCK_ON_HAND': reply(200, result()) });
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('columnheader', { name: /^Value/ }).querySelector('bdi')!.textContent).toBe('(USD)');
+  });
+
+  it('the money header carries the Arabic label of the company currency in an Arabic report', async () => {
+    await setLocale('ar');
+    const usd = reply(200, {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'ar', homeProjectId: null },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar', timezone: 'Africa/Nairobi', currency: 'USD' },
+    });
+    open('MANAGEMENT', null, { '/auth/refresh': usd, '/reports/STOCK_ON_HAND': reply(200, result({ locale: 'ar' })) });
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('columnheader', { name: /^Value/ }).querySelector('bdi')!.textContent).toBe('(دولار)');
+  });
+
   it('follows the report\'s language (result.locale), not the UI\'s: item names and the totals label', async () => {
     // The UI is English; the report came back in Arabic, so names and the totals label are Arabic.
     open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ locale: 'ar' })) });

@@ -130,6 +130,23 @@ describe('Dashboard', () => {
     expect(within(link(/^Projects/)).queryByTestId('stat-unit')).toBeNull();
   });
 
+  // Decoy: the label follows the company's currency, not a constant (D-190 allows only KES to be charged today).
+  it('shows the label of the company currency, not a fixed one, in English and in Arabic', async () => {
+    vi.spyOn(auth, 'useCompanyCurrency').mockReturnValue('USD');
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    const en = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.getAllByTestId('stat-unit').map((u) => u.textContent)).toEqual(['USD', 'USD', 'USD', 'USD']);
+    en.unmount();
+    resetAlertBannerStore();
+    await setLocale('ar');
+    signIn('MANAGEMENT', 'ar');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.getAllByTestId('stat-unit').map((u) => u.textContent)).toEqual(['دولار', 'دولار', 'دولار', 'دولار']);
+  });
+
   it('shows the currency label after the value in Arabic', async () => {
     signIn('MANAGEMENT', 'ar');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
