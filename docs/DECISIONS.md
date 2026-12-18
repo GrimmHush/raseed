@@ -11,6 +11,82 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-191 — M22: forms and actions: the data router, the leave guard, the shell hold, the Arabic manifest, the fonts (M22)
+
+**Date:** 2026-12-18
+**Status:** Decided (the plan's rulings, D-190 part 4, and the controller's rulings in the SDD ledger
+`.superpowers/sdd/2026-12-18-m22-forms-and-actions/progress.md`, each with its cost if wrong). Web only: no API,
+schema, migration, error code or dependency change. Record: `docs/M22-CLOSEOUT.md`. Item 11 is for the owner to rule on.
+
+**Context.** D-190 left the form, feedback and asset lines of checklists 01, 02, 03, 05 and 06 to M22. Most of the
+work is ordinary; the choices below are the ones a later agent could undo by accident.
+
+**Decision.**
+
+1. **The router is a data router, and the leave guard is opt-in.** `App` renders `<RouterProvider>` over
+   `createBrowserRouter(rootRoutes)`, created lazily in a `useState` initialiser (a module-level router would read
+   `window.location` at import and break `App.test.tsx`). React Router's `useBlocker` needs a data router; the route
+   table is kept by wrapping the existing `useRoutes` in one catch-all route. A data router's own boundary swallows
+   render errors, so both root routes use `RethrowRouteError` (`throw useRouteError()`): the error still reaches
+   Sentry's global handler as before (pinned in `App.test.tsx`). `pwa/unsavedChanges.tsx` `useUnsavedChanges(dirty)` is
+   used by four forms, not `hasDirtyForm()`: `useDirtyForm` only knows "something is dirty" for the update banner, and
+   cannot tell the guard that the form itself is about to navigate. The guard never blocks the form's own post-save
+   navigation (`allowLeave()` is called first, synchronously, because the router asks its blocker inside `navigate()`),
+   `RequireAuth`'s redirect when the session ends, or a reload the user already confirmed (`suppressUnloadWarning()`
+   in `applyUpdate`). `test/setup.ts` shims jsdom's `AbortSignal` for Node's `Request`.
+2. **Blur validation covers the long forms only:** `ItemForm`, `Signup`, `TransferNew`, `MovementEntry`. A field
+   validates on blur only if it changed since its last check; a server error stays until that field changes; the
+   item-names pair error is raised only on submit. Short forms keep submit validation.
+3. **Required marks are text beside the label** (`common:form.required`), plus `aria-required`, never inside the
+   label, so accessible names and Playwright exact names are unchanged. A control is required when its schema refuses
+   the blank value; native `required` is removed.
+4. **The shell holds the page, not the banner (CLS).** `useShellSettled` makes `AppShell` show the banners and the
+   page together after the first `/me`, alerts read and (for a manager) terms-status read settle, behind one
+   `LoadingStatus`, capped at `SHELL_SETTLE_CAP_MS` = 800. Reserving the banner space was rejected: the banners have
+   no fixed height (tiers, wrapping, Arabic). The hold applies once per owner per session, never offline, never on later
+   navigations; the content mounts while hidden, so nothing remounts. `RouteFocus` and the skip link wait while the
+   content is hidden. Cost: the first paint of a signed-in page can wait up to 800 ms; the controller ruled 800 ms
+   rather than 1500 because LCP is already over budget (3.6 to 3.8 s). CLS stays open; M25's Lighthouse run measures it.
+5. **`NeedsConnection` is a lazy chunk.** The hold pushed the initial JS to 200.05 KB gzip against the 200 KB budget
+   (`scripts/check-bundle-size.mjs`); `RequireAuth` imported `NeedsConnection` statically, which dragged `AppShell`, the
+   banners and the shell icons into the first load. It is now `lazyRoute(...)` and preloaded with the offline screens.
+   The budget was not raised (it guards pilot phones). The initial JS figure now: see CI `check-bundle-size`.
+6. **An Arabic manifest.** `public/manifest-ar.webmanifest` is static and has the same `id` as the English one; its link
+   is swapped by `applyManifest` inside `applyDocumentDirection`. Limits: an installed app keeps the name it was
+   installed with; whether Chrome updates an installed app when its manifest URL changes is **unverified**; on a first
+   Arabic load the link changes only after JS runs. The static-manifest limit in D-102 is lifted for the name, `lang`
+   and `dir`.
+7. **Fonts by `unicode-range`, with Arial-based fallbacks.** Four Plex faces by range, four fallback faces whose
+   `size-adjust` and overrides were measured against Windows Arial. Android has no Arial (unadjusted `system-ui`),
+   Safari may ignore the descriptors, the Arabic adjustment is approximate. The metric-matched line stays open and is
+   offered as Amended: matched where Arial exists.
+8. **Destructive actions** follow D-190: four confirmations (deactivate user, deactivate asset, remove list value,
+   cancel own edit request) that say what happens, plus the plan-line sentence; no reason (reversible).
+9. **Parallel reads:** the item card, Plan and Users start their reads from the user's home project before the project
+   list answers (every user has a home project, D-015; Users changed). A project the list does not confirm never shows
+   its error and shows no add-line form or rows.
+10. **Currency label** is a `<bdi>` after the figure (`StatTile` `unit`, report headers), from the company currency.
+11. **For the owner to rule on: "Indexed lookups for item search and balances" (checklist 03).** Task 12 built a keyed
+    balance index and the controller reverted it: its only caller, `offline/outbox.ts` `earlyBalanceCheck`, does one
+    early-exit find per freshly read snapshot, so an index had nothing to serve and hashing the rows made it slower;
+    a snapshot revision field would be speculative schema. Item search stays a memoised scan of folded keys. The line
+    stays open. Does that satisfy it, or is it Amended like the caches in D-190?
+
+**Controller rulings on product behaviour (the ledger's `Ruling:` lines):**
+
+- The shell hold's cap is 800 ms, not 1500 (item 4).
+- The data-router migration is accepted, wrapping `useRoutes` in one catch-all route (item 1); the cost if wrong is
+  navigation regressions, which CI's e2e run would show.
+- Checklist 01 blur validation is scoped to the long forms (item 2); the reviewer concurred.
+- Task 12 reverted (item 11).
+- The bundle budget is kept; code leaves the first-paint path instead (item 5).
+
+**Consequences.** Every form that used a native `required` or an " *" label now states required in text; e2e specs that
+matched the asterisk label were updated. `SESSION_REPLACED` and `SUBSCRIPTION_READ_ONLY` have new text (`pnpm docs:errors`
+regenerated `docs/ERROR-CODES.md`; codes unchanged). A form that uses the guard and navigates after saving must call `allowLeave()` first.
+
+---
+
 ## D-190 — Closing the checklists: what "closed" means, and the rulings the owner delegated (2026-12-18)
 
 **Date:** 2026-12-18

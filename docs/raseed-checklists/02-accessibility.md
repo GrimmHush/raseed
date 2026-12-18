@@ -29,9 +29,10 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
   - M12 evidence (`818e3b7`, `849c49d`, `8db5ebc`): `arrow keys move the active option and Enter picks it`, `Escape closes the list`, `announces the result count`, `arrow keys behave the same in Arabic` (`ItemPicker.test.tsx`).
 - [x] Dialogs trap focus, close on Esc, return focus to the trigger
   - Evidence: `Dialog` is a native `<dialog>` opened with `showModal()` (focus trapped, Esc closes); M12 (`34122be`): `returns focus to the trigger when closed`, `returns focus when the parent unmounts it`.
-- [ ] Menus, tabs, and segmented controls follow ARIA Authoring Practices patterns
+- [x] Menus, tabs, and segmented controls follow ARIA Authoring Practices patterns
   - Partly: the movement-type `SegmentedControl` is an APG radiogroup with roving tabindex and direction-aware arrows (`ad55cd2`). The Transfers tabs have `role="tab"` and `aria-selected` but no arrow keys or `aria-controls` (not built in M12).
   - 2026-12-18 audit: PARTIAL, unchanged: `Transfers.tsx` tabs still have `role="tab"` with no arrow-key handling or `aria-controls`.
+  - *2026-12-18 M22 (D-191): the Transfers direction filter is now a `SegmentedControl` (`labelHidden`, name `transfer-direction`), so it gets the radiogroup pattern with roving tabindex and arrows that follow the visual order under `dir=rtl` (`SegmentedControl.test.tsx`, `arrow keys follow the visual order in Arabic`); `LandingPricing`'s interval switch uses the `toggle` variant. A grep of `apps/web/src` and `e2e/` for `role="tab"`, `role="menu"` and `aria-pressed` found no other pattern. `Transfers.tsx` also drops a slow answer for the previous direction (`a slow answer for the previous direction does not replace the current list`). Deferred at task review: the direction control is now pills, not underlined tabs; check it by eye.*
 - [ ] Keyboard shortcuts for power users (accountants) are documented and do not clash with screen reader keys
   - Deferred (M12 close-out): optional in this checklist.
   - *2026-12-18 close-out: N/A today (D-190): optional in this checklist; not built.*
@@ -39,11 +40,13 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 ## Forms
 - [x] Every input has a programmatic label
   - Evidence: `Field` ties each label to its control by `htmlFor`; axe's `label` rule passes on every route in en and ar (`07ab98c`).
-- [ ] Required fields indicated in text
+- [x] Required fields indicated in text
   - Not built in M12.
   - 2026-12-18 audit: GAP: only custom-field labels add " *" (`CustomFieldInputs.tsx`); `Field` has no required prop and optional fields say "(optional)" in places only.
-- [ ] Errors announced and linked via `aria-describedby`; error summary on submit for long forms
+  - *2026-12-18 M22 (D-191): `Field` and `SelectField` take `required`: a "(required)" text (`common:form.required`, en and ar) sits beside the label, not inside it, plus `aria-required`; no native `required` (the forms are `noValidate`). A control counts as required when its schema refuses the blank value. Applied to every data-entry form (the list is in `docs/M22-CLOSEOUT.md`), and the custom-field " *" is gone (`CustomFieldInputs.test.tsx`, `marks a required custom field in text, not with an asterisk`; `grep "' \*'"` over `apps/web/src` finds nothing). Controls where the schema wants one of several are left unmarked on purpose. Deferred at task review: tests for the marks on the platform, MFA, Plan, TransferDetail and CompanySettings forms.*
+- [x] Errors announced and linked via `aria-describedby`; error summary on submit for long forms
   - Partly: `Field` links errors through `aria-describedby`, and movement entry focuses the first invalid field (`on submit with errors focus moves to the first invalid field`, `ad55cd2`). No error summary on long forms (ItemForm, TransferNew, Signup).
+  - *2026-12-18 M22 (D-191): `components/ui/ErrorSummary.tsx` (focused after a failed submit only, links focus the control by its real id; `ErrorSummary.test.tsx`) is rendered by `ItemForm`, `Signup` and `TransferNew` (pinned in `ItemForm.test.tsx`, `Signup.test.tsx` and `TransferNew.test.tsx`). `Field` and `SelectField` now link `${id}-error` through `aria-describedby` with `aria-invalid` (`Field.test.tsx`, `SelectField.test.tsx`); `MovementEntry` keeps focus-first-invalid (short form). Deferred at task review: `ItemForm`'s custom-field server errors are not in its summary, and `TransferNew`'s summary can link `movement-item` or `transfer-from` ids that are not rendered.*
 - [x] Units and currency included in the accessible name or description ("Quantity, bags")
   - M12 evidence (`ad55cd2`): `the quantity label carries the unit`; the price label carries the company currency (M8, D-073).
 - [x] Date pickers usable by keyboard and allow typed input
