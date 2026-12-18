@@ -806,12 +806,15 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
-      // M18 Task 9: the stores manager's dashboard, with the setup checklist's item and receipt links (the stores manager sees only the steps it can act on: D-173 as amended by D-189).
-      await visit(page, `dashboard-setup-stores-manager-${lang}`, {
+      // The stores manager's dashboard. D-189 item 5: a stores manager sees only the items and first-receipt steps, and
+      // the seeded company has both, so there is no checklist; the scan waits on the movers chart instead (management's
+      // scan above covers the checklist's markup). The movement entry is then opened by URL, as before.
+      await visit(page, `dashboard-stores-manager-${lang}`, {
         url: /\/$/,
         h1: common.dashboard.title,
-        loaded: page.getByTestId('setup-checklist').getByRole('link', { name: common.dashboard.setup.receipt.action }),
+        loaded: page.getByRole('table', { name: common.dashboard.topMovers }).getByText(lang === 'ar' ? seeded.item.nameAr : seeded.item.nameEn),
       });
+      await expect(page.getByTestId('setup-checklist')).toHaveCount(0);
       await page.goto('/movements/new');
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });

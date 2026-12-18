@@ -134,6 +134,19 @@ describe('SetupChecklist (M18 Task 9, D-173)', () => {
     expect(screen.getByTestId('setup-checklist')).toBeInTheDocument();
   });
 
+  it('renders the stores manager\'s two steps in Arabic, with one open (M21 final review C2)', async () => {
+    await setLocale('ar');
+    show({ ...NOTHING, items: 1 }, 'STORES_MANAGER');
+    expect(screen.getByRole('heading', { level: 2, name: 'لنبدأ' })).toBeInTheDocument();
+    expect([...document.querySelectorAll<HTMLElement>('[data-step]')].map((el) => el.dataset.step)).toEqual(['items', 'receipt']);
+    expect(screen.getByTestId('setup-checklist')).toHaveTextContent('أُنجز 1 من 2');
+    expect(step('items')).toHaveTextContent(/^تم: أضف الأصناف التي تخزّنها/);
+    expect(step('receipt')).toHaveTextContent(/^لم يتم بعد: سجّل أول استلام/);
+    expect(within(step('receipt')).getByRole('link', { name: 'تسجيل استلام' })).toHaveAttribute('href', '/movements/new');
+    expect(screen.getByRole('button', { name: 'إخفاء هذه القائمة' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/[٠-٩]/);
+  });
+
   it('uses the Arabic plural forms for the storekeeper count, capped at the threshold', async () => {
     await setLocale('ar');
     const cases: [number, string][] = [
