@@ -340,7 +340,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(cli.stdout).toContain(cancelled);
   }, 120_000);
 
-  it('billing-export streams only JSON: the company, its invoices, its payments and their refunds; it writes nothing', async () => {
+  it('billing-export streams only JSON: the company, its invoices, its payments and their refunds; it writes nothing but its platform audit row', async () => {
     const a = await fullTenant('bill-a');
     await fullTenant('bill-b');
     const before = await snapshotTenant(ctx, a.companyId);

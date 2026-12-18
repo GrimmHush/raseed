@@ -186,8 +186,8 @@ platform trail (`/platform/audit`), with no admin (the CLI has no signed-in admi
 email or a name: `platform:create-admin` (`PLATFORM_ADMIN_CREATED`), `tenant:delete billing-export`
 (`BILLING_EXPORT_SERVED`), `privacy:user-export` (`PERSONAL_DATA_EXPORTED`), `valuation:recompute --execute`
 (`VALUATION_RECOMPUTED`; a dry run writes none), plus the earlier `tenant:delete --execute` (`COMPANY_DELETED`),
-`legal:publish`, `billing:set-price` and `billing:override` (also in the company's log). The write is strict: if it
-fails, the command exits 1. The two exports write it before any JSON reaches stdout, so a failed write prints nothing
+`legal:publish`, `billing:set-price` and `billing:override` (also in the company's log). For the four and
+`billing:override` the write is strict: if it fails, the command exits 1. The two exports write it before any JSON reaches stdout, so a failed write prints nothing
 there; a created admin or a committed recompute stays, and the command says the row is missing.
 
 ## 6. Logs
