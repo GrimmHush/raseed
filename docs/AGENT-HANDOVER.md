@@ -8,11 +8,13 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-19 (M22 merged):** M22 merged to `master` on 2026-12-19 (PR #49), not released. M23 (tables and
+> lists) is under way on branch `m23-tables-and-lists`; plan `docs/superpowers/plans/2026-12-19-m23-tables-and-lists.md`.
+>
 > **Update 2026-12-18 (M22 built):** M22 (forms and actions: required marks in text, an error summary, blur validation on
 > the long forms, a leave guard on a data router, confirmations that say what happens, skeletons, parallel reads, the
 > shell hold for CLS, an Arabic manifest, fonts by `unicode-range`, the currency label by direction) is built on
-> branch `m22-forms-and-actions` (the pull request to `master` is open or pending; the controller updates this line when
-> it merges); not released. Record: `docs/M22-CLOSEOUT.md`, decision D-191. Web only: no
+> branch `m22-forms-and-actions`, merged 2026-12-19 (PR #49); not released. Record: `docs/M22-CLOSEOUT.md`, decision D-191. Web only: no
 > migration, no API change. Open for the owner: whether a memoised scan satisfies checklist 03 "Indexed lookups" (D-191
 > item 11). Easy to break: the router is a data router (`createBrowserRouter`), so a form that navigates after saving
 > calls `allowLeave()` first (`pwa/unsavedChanges.tsx`), and `NeedsConnection` stays a lazy chunk (the initial JS budget), loaded with `clearsFlag: false`
