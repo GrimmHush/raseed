@@ -6,7 +6,31 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released)
+## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released; M19 built, PR #40 open)
+
+> **Update 2026-12-18 (M19 built; supersedes everything below where they differ):**
+> - **M19 (checklists 23 and 24, the M18 carry list, the open `[v1]` sweep) is built, PR #40 open, not merged, not
+>   released.** Branch `m19-checklists-23-24`, cut from master `9806aaeb`. Plan:
+>   `docs/superpowers/plans/2026-12-18-m19-checklists-23-24.md`. Record: `docs/M19-CLOSEOUT.md`, decisions D-177 to
+>   D-187. Its "Owed to you" list is the owner's queue; the merge waits on the owner's word and on the answer about the
+>   two `CLAUDE.md` lines M19 edited (D-187).
+> - **What changed for agents:**
+>   - One origin for search (D-177): Caddy sends `X-Robots-Tag: noindex` on every non-landing path and every non-apex
+>     host. The indexable list lives in `apps/web/src/seo/site.ts` and is mirrored in the Caddyfile, `sitemap.xml` and
+>     `scripts/ci/web-image-smoke.sh`; change all four together. It rests on the controller's recommendation; the
+>     owner's confirmation (Q-origin) is pending.
+>   - `/ar` is the Arabic landing (D-178); `billing:override` is the operator's trial, plan and period tool (D-180,
+>     `docs/runbooks/subscription-override.md`).
+>   - New platform audit actions go through `recordPlatformAuditStrict` when an operator CLI must not succeed silently
+>     (D-181); the exports write the row before stdout.
+>   - The offline store is reached only through `src/offline` (lint guard, D-182).
+>   - `db:migrate` is gone; `db:reset` runs `migrate deploy` behind a local-only guard (D-183). A new env key needs a
+>     row in `docs/INFRASTRUCTURE.md` (pinned by `env-doc.test.ts`).
+>   - Recurring operations: `docs/operations-calendar.md` (D-185). Editing it, or `docs/INFRASTRUCTURE.md`, is a code
+>     change for CI (`TEST_READ_DOCS`).
+> - **Release gates M19 adds:** `bash scripts/ops-job-test.sh` and `bash scripts/staging-smoke.sh` with Docker up (never
+>   run in M19); see release-qa "M19 checks". M19 adds no migration.
+> - **CI:** 4 of the 8-run budget used with CP5; CP1 red (the `check-sw` denylist), CP2+3 and CP4 green.
 
 > **Update 2026-12-18 (M18 merged; supersedes everything below where they differ):**
 > - **M18 (checklists 19–22 and the M17 carry list) is merged** (PR #38, merge commit `ed38db27` on master, CI run

@@ -68,6 +68,18 @@ live, strike its section in the next close-out.
   reuses it (D-166). A fix is the owner's decision (one `UPDATE … SET "cancelledAt" = NULL` with the
   same `WHERE`, in a reviewed migration), not part of a release.
 
+### M19 checks (`docs/M19-CLOSEOUT.md` "Owed to you" §6; D-177, D-181)
+- **`bash scripts/ops-job-test.sh` with Docker up.** M19 changed `docker/ops/backup.sh` `run_jobs` (a failed company
+  in `billing-sweep` or `terms-notice` fails the reconcile heartbeat) and the script's step 8 cases; neither has run
+  yet. Log the result in the release's close-out.
+- **Item 2's `staging-smoke.sh` also checks `/api/health` for `X-Robots-Tag: noindex`**, the one indexing line CI's
+  image smoke cannot check. M19 adds no migration.
+- **On the Railway `web` service, before its build:** `VITE_STATUS_URL=https://raseed.betteruptime.com`, and
+  `VITE_SUPPORT_WHATSAPP` / `VITE_SUPPORT_EMAIL` once chosen. Keep the `www` domain attached to `web` (the 301 lives
+  in its Caddyfile).
+- **After the deploy:** `curl -sI -H 'Host: raseedstock.com' https://raseedstock.com/items` shows `x-robots-tag:
+  noindex` and `/` shows none; `www` answers 301 to the apex; submit `/sitemap.xml` in Google Search Console.
+
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
    `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**

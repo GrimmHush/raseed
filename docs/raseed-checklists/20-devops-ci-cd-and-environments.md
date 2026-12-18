@@ -77,6 +77,7 @@ them **pending owner confirmation**: those stay open until the owner confirms. W
   - M8 evidence: Railway confirmed by the owner (2026-12-10). The Resend provider is built (D-075). ~~Still open: email is unset on staging and Railway until a domain is verified.~~ Out of date (M18, D-175): `EMAIL_PROVIDER=resend` has been set on Railway since 2026-12-10, sending from the verified root domain `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3); there is no staging.
 - [x] Infrastructure and env var inventory documented
   - M18 evidence (M18 Task 12): `docs/INFRASTRUCTURE.md`: the services (§1), the outside accounts with where each key lives (§2), every variable per service (§3) and how to keep it true (§4). A test that diffs it against `config/env.ts` is deferred (D-175).
+  - M19 evidence (D-183): that test exists. `apps/api/src/config/env-doc.test.ts` pins the `api` table to `ENV_KEYS` (`config/env.ts`) and the `web` table to the `VITE_*` names the web source and Dockerfile use; `docs/INFRASTRUCTURE.md` is in `TEST_READ_DOCS`, so editing it runs CI.
 
 ## Cost
 - [ ] Monthly infrastructure cost tracked against number of tenants

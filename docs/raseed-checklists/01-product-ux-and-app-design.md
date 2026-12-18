@@ -11,12 +11,14 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - The timed run on a mid-range Android, with the on-screen keyboard over the sticky submit (Ruling R24). Lab INP of the flow at 4x CPU: checklist 03.
 - [x] Item picker searches code, English name, and Arabic name, tolerant of partial input and diacritics
   - M12 evidence (`f4a7f25`, D-099): one fold online (SQL `raseed_search_fold`) and offline (`searchFold`). Tests `catalog search ignores harakat and alef variants` (`catalog.e2e-spec.ts`), `finds an item by a folded or unfolded Arabic spelling when the search falls back to the cache` (`ItemPicker.test.tsx`).
-- [ ] Recently used items and items in the current project shown first
+- [x] Recently used items and items in the current project shown first
   - Partly done (`818e3b7`): per-user, per-project recent items when the box is empty (`shows recent items for this project when the box is empty`). Not done: search results are not ordered by the current project's stock.
+  - **M19: ticked Amended (ruling R14, D-187).** For the pilot the line reads "recent items for this project first", which is built: `ItemPicker` shows the user's recent items for the current project when the box is empty (`ItemPicker.test.tsx` "shows recent items for this project when the box is empty"). Search results ordered by the current project's stock are deferred to GA.
 - [x] Current balance shown next to the selected item before entering quantity
   - Evidence: `shows the available quantity for the picked item and project`; M12 (`ad55cd2`) makes the line part of the quantity's description (`the quantity field is described by the available line`).
 - [ ] Over-issue blocked inline with the available balance shown, not only on submit
   - Intentional deviation (D-097, owner): the inline warning with the available balance stays and Save is not disabled; the server decides. Test `over-issue still warns and still submits (D-097)`.
+  - M19 (owner answer Q-gate, D-187): left open as not built by decision; it counts as met for checklist 23's pilot gate.
 - [x] Numeric inputs use `inputmode="decimal"` and show the unit beside the field
   - Evidence: `inputMode="decimal"` on quantity and price (`MovementEntry.tsx`); M12 (`ad55cd2`) puts the unit in the quantity label (`the quantity label carries the unit`, en and ar).
 - [x] Block/floor/apartment/element pickers come from project lists; last used values remembered

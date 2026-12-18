@@ -259,6 +259,31 @@ PR #38, merged 2026-12-18 (`ed38db27`), not released; record in `docs/M18-CLOSEO
 | 21 Onboarding, support and customer success | 9 | 21 | the WhatsApp number, support hours, inbox, coverage for new markets, videos, role guides, sales summary, pilot contact, the request log, the unaided signup run, sent-message screenshots (owner); phone verification; demo data, contextual help, help center, "What's new", maintenance notices, the manual refresh, the setup-service runbook (deferred); welcome, invite and payment-failed emails |
 | 22 Product analytics | 17 | 4 | signups by source and the sync issue rate (deferred); the monthly review and the production Metrics screenshot (owner) |
 
+### Checklists 23 and 24 (M19, 2026-12-18)
+
+PR #40 (branch `m19-checklists-23-24`), open, not merged, not released; record in `docs/M19-CLOSEOUT.md`, decisions
+D-177 to D-187.
+- Each checklist is ticked item by item with an evidence pointer (a file and symbol, a test name or a D-number; no SHAs).
+- Lines a decision meets differently are ticked "Amended" with the D-entry (D-177 the social image, D-179 the setup
+  offer, D-180 and D-186 the platform tools, D-187 01:14). "Not built by decision" lines stay open with their D-entry.
+- **Left open on a pending question:** checklist 23's two "app subdomain noindex" lines (built and proven in CI, but
+  they rest on Q-origin, which the owner has not confirmed; D-177), checklist 24's secret rotation (R8) and 08:64 (R18),
+  per amendment A6.
+- **Checklist 24's cadence lines** stay open until a cycle has run and been logged (D-185); each carries its calendar
+  row, runbook and log. Only the restore drill (run 2026-12-11) is ticked. The daily job lines also wait on the M14 to
+  M18 release and on the Docker run of `scripts/ops-job-test.sh`.
+- **Checklist 23's pilot gate ("All `[v1]` items verified for pilot")** stays open: owner answer Q-gate (D-187) counts
+  01:18, 08:27 and 10:28 as met, and seven owner lines remain (01:10, 08:64, 08:76, 09:40, 09:65, 11:54, 16:16).
+- **Re-counted in M19:** 01 (01:14 ticked Amended, D-187): 40 ticked, 23 open. 06 (06:12, 06:14, 06:16, D-184): 35 and
+  9. 11 (11:86, the report-to-item-card link): 38 and 2. 14 (14:91 Amended, M17 close-out O6 and D-175): 36 and 2.
+  19 (the offline module isolated, D-182): 27 and 10. 20 gains an M19 evidence line (the env-doc test, D-183), no
+  count change.
+
+| Checklist | Ticked | Left open | Main open items |
+|---|---|---|---|
+| 23 Marketing site and launch | 13 | 17 | app noindex and its verify line (Q-origin pending, D-177); the `[v1]` pilot gate (seven owner lines); help center (deferred) and the status link's variable; real screenshots (not built by decision, R1); legal pages (counsel, R5); trademarks, Turkish, testimonials, target searches, pilot period, live Paystack, phone alerts, launch plan, sales summary (owner); a manual Lighthouse run of the released landing |
+| 24 Ongoing operations and maintenance | 4 | 29 | every cadence line until its first logged cycle (D-185); the daily jobs (live only from the release; `ops-job-test.sh` not run); secret rotation (R8 pending); the `.ics` import and the operations-log lines (owner); help center (nothing to update); ODPC (only once registered) |
+
 ## Open owner and client decisions (not code)
 
 HANDOVER §18 Q1 to Q8 (Q4 Paystack chosen, merchant account pending; Q7 product name and domain blocks several items above), confirmations of D-035 to D-063, the pilot mapping files, the 119 excluded rows, and a stable staging URL. Full list: `docs/AGENT-HANDOVER.md` §7 and `docs/M7-CLOSEOUT.md` "Owed to you".

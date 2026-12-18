@@ -258,9 +258,9 @@ repository was public for the whole build, so the minutes cost nothing.
 - A lint check for locking migrations on large tables.
 - `apps/api/package.json` still has `db:migrate` (`prisma migrate dev`), and the root `package.json` `db:reset`
   calls it. The README warns against both; removing or guarding them is a later change.
-  - **Update (M19 close-out, 2026-12-18): carried to M19 and closed by D-183.** There were three `migrate dev`
-    scripts, not one: `apps/api` `db:migrate` and `db:migrate:test`, and the root `db:reset` that called the first.
-    The two `db:migrate` scripts are deleted, `db:reset` now runs `migrate deploy` behind a local-only guard
+  - **Update (M19 close-out, 2026-12-18): carried to M19 and closed by D-183.** The line missed a third script:
+    `migrate dev` was reached by `apps/api` `db:migrate`, by `db:migrate:test` (not named above), and by the root
+    `db:reset` that called the first. The two `db:migrate` scripts are deleted, `db:reset` now runs `migrate deploy` behind a local-only guard
     (`apps/api/scripts/db-reset-guard.ts`), and `scripts/ci/ci-scripts.test.mjs` fails if any `package.json` script
     contains `migrate dev` or `migrate reset`. The two items above it (the `path.join` doc-read guard and the
     variables-vs-`INFRASTRUCTURE.md` test) were closed by D-183 too.

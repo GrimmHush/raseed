@@ -11,6 +11,42 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines wait on the owner (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided for Q-gate (owner answer) and R14 (controller ruling, reversible). **Pending the owner** for R18 and
+for the two `CLAUDE.md` lines. The M19 plan's Task 10; `docs/M19-CLOSEOUT.md`; checklists 01, 08, 10 and 23.
+
+**Context.** Checklist 23's launch gate reads "All `[v1]` items verified for pilot". Three open `[v1]` lines were
+deliberately not built, each by a recorded decision: 01:18 over-issue blocked inline (D-097: it warns, the server
+decides), 08:27 progressive delay (D-113, ruling M14-b: a fixed lock plus the email) and 10:28 a PDF job queue and memory
+cap (D-111). Read literally, the gate could never be met. Two more `[v1]` lines needed a ruling: 01:14 (search results
+ordered by the project's stock, half built) and 08:64 (a reset for phone-only users with no email).
+
+**Decision.**
+1. **Q-gate (owner answer, 2026-12-18: "Yes, counts").** A `[v1]` line ticked Amended, or left open as "not built by
+   decision" with its D-entry, counts as met for checklist 23's pilot gate. 01:18 (D-097), 08:27 (D-113) and 10:28
+   (D-111) are met for the gate and stay unticked in their own checklists, each with a note pointing here.
+2. **R14 (01:14).** The line is amended for the pilot to "recent items for this project first", which is built
+   (`ItemPicker`, "shows recent items for this project when the box is empty"); search results ordered by the current
+   project's stock are deferred to GA. 01:14 is ticked Amended.
+3. **R18 (08:64), pending.** The controller's ruling: the MANAGEMENT reset (`POST /users/:id/reset-password`, D-074) is
+   the phone-only recovery path, and there is no SMS or WhatsApp provider before GA. By amendment A6 the line stays open
+   with the question until the owner says yes; then it is ticked Amended against this entry.
+4. **The two `CLAUDE.md` lines, pending.** M19 edited `CLAUDE.md` twice: the "Running and releasing" pointer gained
+   "every recurring review: `docs/operations-calendar.md`" (R13, T6), and the prohibition line now reads "**Never**
+   `prisma migrate dev` (the `db:migrate` scripts are gone, D-183), never reset a database you did not create, …" (T8).
+   Amendment A5 said the pointer waits on the owner's one-line confirmation, which was asked at plan time and not
+   answered. The final review's ruling I1 keeps both (each is one line, true, and keeps the prohibition) and puts them
+   to the owner in the close-out; the merge waits on the owner's word anyway.
+
+**Consequences.** With this entry the pilot gate is blocked only by owner work: 01:10, 08:64 (R18), 08:76, 09:40,
+09:65, 11:54 and 16:16. Cost if wrong: Q-gate, a reader who takes "verified" literally sees three unticked lines under
+a met gate; R14, a storekeeper on a large catalog scrolls further to find a held item; R18, a phone-only user who
+forgets a password waits for a manager; the `CLAUDE.md` lines, the owner reverts two lines.
+
+---
+
 ## D-186 — Per-tenant feature flags stay deferred (M19)
 
 **Date:** 2026-12-18
