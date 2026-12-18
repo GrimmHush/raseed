@@ -122,7 +122,8 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                         </span>
                         <span className="sr-only">
                           {t('nav.alertsCount', { count: openAlerts, n: formatInt(openAlerts, locale) })}
-                          {alertCounts.urgent > 0 && ` ${t('nav.alertsUrgent', { count: alertCounts.urgent, n: formatInt(alertCounts.urgent, locale) })}`}
+                          {/* Two phrases that each stand alone, joined only by punctuation: never one sentence from two plurals. */}
+                          {alertCounts.urgent > 0 && `${t('nav.listSeparator')}${t('nav.alertsUrgent', { count: alertCounts.urgent, n: formatInt(alertCounts.urgent, locale) })}`}
                         </span>
                       </span>
                     )}

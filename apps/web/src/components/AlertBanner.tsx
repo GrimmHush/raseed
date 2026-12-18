@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
+import { formatInt, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { clearKnown, ownerKey, useKnownAlertCounts, writeKnown } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
@@ -21,7 +22,8 @@ export function resetAlertBannerStore() {
  * with none known it shows a muted marker.
  */
 export function AlertBanner() {
-  const { t } = useTranslation('alerts');
+  const { t, i18n } = useTranslation('alerts');
+  const locale = i18n.language as LocaleValue;
   const { session } = useAuth();
   const api = useApi();
   const { pathname } = useLocation();
@@ -40,8 +42,8 @@ export function AlertBanner() {
   useEffect(() => {
     const before = lastUrgent.current;
     lastUrgent.current = urgent;
-    if (before !== null && urgent !== null && urgent > before) announce(t('banner_urgent', { count: urgent }));
-  }, [announce, t, urgent]);
+    if (before !== null && urgent !== null && urgent > before) announce(t('banner_urgent', { count: urgent, n: formatInt(urgent, locale) }));
+  }, [announce, locale, t, urgent]);
 
   useEffect(() => {
     if (owner === null) return;
@@ -86,9 +88,9 @@ export function AlertBanner() {
         data-severity="urgent"
         className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 bg-danger-700 px-4 py-2 text-sm font-semibold text-white hover:bg-danger-600"
       >
-        <span>{t('banner_urgent', { count: counts.urgent })}</span>
+        <span>{t('banner_urgent', { count: counts.urgent, n: formatInt(counts.urgent, locale) })}</span>
         {/* Its own element, never one sentence built from two plural strings. */}
-        {others > 0 && <span data-testid="alert-banner-more" className="font-normal">{t('banner_more', { count: others })}</span>}
+        {others > 0 && <span data-testid="alert-banner-more" className="font-normal">{t('banner_more', { count: others, n: formatInt(others, locale) })}</span>}
         <span className="ms-auto underline">{t('view')}</span>
       </Link>
     );
@@ -102,7 +104,7 @@ export function AlertBanner() {
       data-severity="attention"
       className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 bg-warning-50 px-4 py-2 text-sm font-semibold text-warning-700"
     >
-      <span>{t('banner_check', { count: counts.attention })}</span>
+      <span>{t('banner_check', { count: counts.attention, n: formatInt(counts.attention, locale) })}</span>
       <span className="ms-auto underline">{t('view')}</span>
     </Link>
   );

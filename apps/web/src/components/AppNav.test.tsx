@@ -129,7 +129,7 @@ describe('AppNav', () => {
       const badge = within(alertsLink()).getByTestId('alerts-count');
       expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('248');
       expect(badge.querySelector('[aria-hidden="true"] > span')!.className).toContain('text-danger-700');
-      expect(alertsLink()).toHaveAccessibleName('Alerts 248 open alerts (2 urgent)');
+      expect(alertsLink()).toHaveAccessibleName('Alerts 248 open alerts, 2 urgent alerts');
       expect(authedFetch).not.toHaveBeenCalled();
     });
 
@@ -162,7 +162,7 @@ describe('AppNav', () => {
       writeKnown('c:u', { urgent: 2, attention: 0, followUp: 0 });
       render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
       const link = within(screen.getByRole('navigation')).getByRole('link', { name: /^التنبيهات/ });
-      expect(link).toHaveAccessibleName('التنبيهات تنبيهان مفتوحان (منها اثنان عاجلان)');
+      expect(link).toHaveAccessibleName('التنبيهات تنبيهان مفتوحان، تنبيهان عاجلان');
     });
   });
 });

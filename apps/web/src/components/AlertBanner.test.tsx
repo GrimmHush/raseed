@@ -160,6 +160,13 @@ describe('AlertBanner tiers', () => {
     expect(banner).toHaveAttribute('href', '/alerts');
   });
 
+  it('counts above 999 are grouped by the number formatter', async () => {
+    show([...rows('MIN_QTY', 1234), ...rows('PRICE_PENDING', 1001)]);
+    const banner = await screen.findByTestId('alert-banner');
+    expect(banner).toHaveTextContent('1,234 urgent alerts');
+    expect(within(banner).getByTestId('alert-banner-more')).toHaveTextContent('1,001 more to check');
+  });
+
   it('urgent alone: red, with no "more to check"', async () => {
     show(rows('TRANSFER_SHORT', 1));
     const banner = await screen.findByTestId('alert-banner');
