@@ -44,7 +44,7 @@ read and unique picker ids. Global search moves to **M23-b** (D-192 ruling 3).
   stays behind: the filters stored under `raseed.filters.*`. An older web's sign-out does not know that prefix, so on a
   shared phone they stay in `localStorage` until a newer web signs out there. They hold only filter ids and words,
   never dates or figures.
-- **Initial JS size:** pending; the controller fills this in from CI's `check-bundle-size` after the final run.
+- **Initial JS size:** 191.75 KB gzip of the 200 KB budget (CI `check-bundle-size` at `a596acb9`; M22 closed at 191.52 KB).
   `BottomNav` is inside `AppShell`, which is not in the first load (plan premises).
 
 ## What M23 delivered, per task
@@ -189,7 +189,7 @@ matches), and the review's own m1 to m3. Left, one line each with the reason:
 
 - **CI is the gate** (the owner's rule): the full web, API and Playwright suites run on the pull request. This file is
   written before the final run.
-- **CI result: pending; the controller fills this in after the final run.**
+- **CI result (run 50380395936 at `a596acb9`):** lint, typecheck and unit tests; production build; production images; gitleaks; upgrade from release; browser e2e (Playwright) all passed on the first attempt. API e2e failed 2 of 2,101 on two flakes outside M23's files: `item-card.e2e-spec.ts` "shows a STOREKEEPER their home project" asserts the 403 body does not contain `900`, and the random `requestId` UUID contained `900` (a test defect, left to the owner); `sync-reference.e2e-spec.ts` measured 1,054 ms against its 1,000 ms budget on the runner. The failed job was re-run and passed; `gate` passed.
 - **Local, per task:** focused vitest, root `pnpm lint` and root `pnpm typecheck`, as each task report records.
 - **Not run locally:** Playwright, the API suites, a production build. The CSS (sticky headers, card display, the bar
   stacking) is proven only by CI's browser checks (R4, R7).
