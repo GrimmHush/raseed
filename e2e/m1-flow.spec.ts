@@ -312,8 +312,10 @@ for (const lang of ['en', 'ar'] as const) {
         await expect(page.getByText(provisional)).toBeVisible();
 
         // A stores manager sees the consolidated card, so every row says which site it belongs to.
+        // This step runs at phone width, where the ledger is cards and its header row is not displayed (M23 final
+        // review I1), so the Project column header is read from the DOM rather than the accessibility tree.
         const table = page.getByRole('table');
-        await expect(table.getByRole('columnheader', { name: movements.card.project })).toBeVisible();
+        await expect(table.locator('thead th').filter({ hasText: movements.card.project })).toHaveCount(1);
         await expect(table).toContainText(PROJECT);
 
         // The day is the company's (D-024): a new company's zone is Africa/Nairobi, whatever the

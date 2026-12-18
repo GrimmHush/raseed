@@ -732,9 +732,9 @@ for (const lang of ['en', 'ar'] as const) {
     });
 
     // M23 Task 11 (pre-flight R7): what jsdom cannot compute, which the class-constant unit tests (table.test.ts) only
-    // name. A report's header sticks at 1024 px; the Assets header sticks from sm up (STACK_THEAD_STICKY's sm:sticky
-    // must beat sm:not-sr-only in the cascade); below sm an asset row is a card (flex), from sm up a table row. The
-    // sticky class sits on the <thead> (THEAD_STICKY), and position is not inherited, so the thead is what is read.
+    // name. A report's header sticks at 1024 px; the Assets header sticks from sm up (STACK_THEAD_STICKY's sm:sticky)
+    // and is not displayed below sm (M23 final review I1); below sm an asset row is a card (flex), from sm up a table
+    // row. The sticky class sits on the <thead> (THEAD_STICKY), and position is not inherited, so the thead is read.
     // Axe on Assets and the audit log at 320 px is the `phone` pass of their visits above.
     test('sticky table headers and asset cards, as the browser computes them (M23)', async () => {
       const computed = (locator: Locator, property: 'position' | 'display') =>
@@ -755,7 +755,8 @@ for (const lang of ['en', 'ar'] as const) {
         expect(await computed(row, 'display'), 'an asset row at 640 px').toBe('table-row');
         await page.setViewportSize({ width: 360, height: 740 });
         expect(await computed(row, 'display'), 'an asset row at 360 px is a card').toBe('flex');
-        expect(await computed(assetsHead, 'position'), 'the Assets header at 360 px is visually hidden, not stuck').not.toBe('sticky');
+        expect(await computed(assetsHead, 'display'), 'the Assets header at 360 px is not displayed').toBe('none');
+        expect(await computed(assetsHead, 'position'), 'the Assets header at 360 px is not stuck').not.toBe('sticky');
       } finally {
         await page.setViewportSize(DESKTOP);
       }

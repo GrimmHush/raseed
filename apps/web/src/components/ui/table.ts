@@ -24,8 +24,14 @@ export const TABLE_SCROLL_Y = 'table-scroll-y';
  * node, so a cell's text is the same at every width.
  */
 export const STACK_TABLE = 'block sm:table';
-export const STACK_THEAD = 'sr-only sm:not-sr-only sm:table-header-group';
-/** A bare `sticky` loses to `sm:not-sr-only` (position: static inside the sm block), so the header sticks through `sm:sticky`. */
+/**
+ * The header row is gone below `sm` (display: none), not visually hidden: a card names its cells itself (STACK_LABEL,
+ * a row header, a self-describing value or button), and a visually hidden header would keep every column, including
+ * those the card drops (STACK_HIDE), so a screen reader would announce the wrong header, and a sortable header's
+ * buttons would take the keyboard focus while invisible (WCAG 2.4.7). The cost: a phone does not sort the plan (ruling 7).
+ */
+export const STACK_THEAD = 'hidden sm:table-header-group';
+/** Sticks from `sm` up only; below `sm` the header is not displayed. */
 export const STACK_THEAD_STICKY = `${STACK_THEAD} sm:sticky sm:top-0 sm:z-10 sm:bg-surface`;
 export const STACK_TBODY = 'block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0';
 export const STACK_TR = 'flex flex-wrap items-baseline gap-x-4 gap-y-1 p-4 sm:table-row sm:p-0';

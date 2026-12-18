@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STACK_LABEL, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_SCROLL_Y, TABLE_WRAP, TD, TD_NUM, THEAD_STICKY,
+  STACK_LABEL, STACK_THEAD, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_SCROLL_Y, TABLE_WRAP, TD, TD_NUM, THEAD_STICKY,
 } from './table';
 
 describe('table classes', () => {
@@ -33,6 +33,15 @@ describe('table classes', () => {
   it('the label is generated content, gone from sm up', () => {
     expect(STACK_LABEL).toContain('before:content-[attr(data-label)]');
     expect(STACK_LABEL).toContain('sm:before:content-none');
+  });
+
+  it('a stacked header is not displayed below sm, never merely visually hidden', () => {
+    // A visually hidden header keeps the columns a card drops and its sort buttons take focus unseen (M23 final I1).
+    for (const head of [STACK_THEAD, STACK_THEAD_STICKY]) {
+      expect(head).toMatch(/(^| )hidden( |$)/);
+      expect(head).toMatch(/(^| )sm:table-header-group( |$)/);
+      expect(head).not.toMatch(/(^| )(sm:not-)?sr-only( |$)/);
+    }
   });
 
   it('a stacked header sticks through sm:sticky', () => {
