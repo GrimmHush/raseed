@@ -46,7 +46,7 @@ describe('invoiceReport (C20, D-131)', () => {
 
   it('O3: the VAT position is printed as a note, in both languages', () => {
     expect(invoiceReport(base, NAIROBI, null, 'en').notes).toEqual(['Issued by Raseed Stock, info@raseedstock.com', 'Prices exclude VAT. Raseed Stock is not registered for VAT.']);
-    expect(invoiceReport(base, NAIROBI, null, 'ar').notes![0]!).toContain('info@raseedstock.com');
+    expect(invoiceReport(base, NAIROBI, null, 'ar').notes![0]!).toBe('صادرة عن رصيد، \u2066info@raseedstock.com\u2069');
     expect(invoiceReport(base, NAIROBI, null, 'ar').notes!.slice(1)).toEqual(['الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.']);
   });
 

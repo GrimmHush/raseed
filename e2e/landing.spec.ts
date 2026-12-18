@@ -37,9 +37,11 @@ test.describe('landing page', () => {
     const pricing = page.locator('#pricing');
     // Each plan is a role=group labelled by its h3 (LandingPricing).
     const cardFor = (id: 'BASIC' | 'PROFESSIONAL' | 'ENTERPRISE') => pricing.getByRole('group', { name: enLanding.plans[id] });
-    for (const plan of plans) await expect(cardFor(plan.id)).toContainText(`$${usd(plan.monthlyPriceUsd)}`);
+    // Boundary-safe: `$75` is a substring of `$750`, so match the whole figure, not followed by a digit or comma.
+    const price = (n: number) => new RegExp(`\\$${usd(n)}(?![\\d,])`);
+    for (const plan of plans) await expect(cardFor(plan.id)).toContainText(price(plan.monthlyPriceUsd));
     await pricing.getByRole('radio', { name: enLanding.pricing.annual }).click();
-    for (const plan of plans) await expect(cardFor(plan.id)).toContainText(`$${usd(plan.annualPriceUsd)}`);
+    for (const plan of plans) await expect(cardFor(plan.id)).toContainText(price(plan.annualPriceUsd));
     await expect(pricing.getByText(`Extra user: $${usd(plans[0]!.extraSeatPriceUsd)} per month`)).toBeVisible();
     await expect(pricing.getByText(`Extra project: $${usd(plans[0]!.extraProjectPriceUsd)} per month`)).toBeVisible();
   });
