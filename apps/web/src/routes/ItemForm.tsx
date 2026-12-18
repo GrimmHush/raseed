@@ -1,5 +1,6 @@
 import { useEffect, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createItemSchema, CustomFieldEntity, ERROR_CODES, Role, updateItemSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
@@ -56,6 +57,21 @@ const FIELD_OF_ID: Record<string, ShownField> = {
   'item-unit': 'unit',
   'item-min-qty': 'minQty',
 };
+
+/** The message for a field and zod issue code (`catalog:form.errors.*`), or undefined for the generic text. */
+function specificItemError(t: TFunction, field: ShownField, code: string): string | undefined {
+  const tooSmall = code === 'too_small';
+  const tooBig = code === 'too_big';
+  switch (field) {
+    case 'code': return tooSmall ? t('catalog:form.errors.codeRequired') : tooBig ? t('catalog:form.errors.codeTooLong') : undefined;
+    case 'nameEn':
+    case 'nameAr': return tooBig ? t('catalog:form.errors.nameTooLong') : undefined;
+    case 'categoryId': return t('catalog:form.errors.categoryRequired');
+    case 'unit': return tooSmall ? t('catalog:form.errors.unitRequired') : tooBig ? t('catalog:form.errors.unitTooLong') : undefined;
+    case 'minQty': return t('catalog:form.errors.minQtyInvalid');
+    default: return undefined;
+  }
+}
 
 const fromItem = (item: Item): Values => ({
   code: item.code,
@@ -177,7 +193,11 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     if (key in FIELD_OF_ID_BY_KEY) markChanged(FIELD_OF_ID_BY_KEY[key]!);
     setValues((v) => ({ ...v, [key]: value }));
   };
-  const errorText = { names: t('catalog:form.namesRequired'), generic: forCode(ERROR_CODES.VALIDATION_FAILED) };
+  const errorText = {
+    names: t('catalog:form.namesRequired'),
+    generic: forCode(ERROR_CODES.VALIDATION_FAILED),
+    forIssue: (field: ShownField, code: string) => specificItemError(t, field, code),
+  };
 
   /** Field errors if the failure names a field the form shows, else a form-level message: never nothing. */
   function showFailure(fields: { path: string; code: string }[], fallback: string) {

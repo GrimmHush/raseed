@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError, NETWORK_ERROR } from '../api/client';
 import { initI18n, setLocale } from '../i18n';
-import { useErrorText } from './formErrors';
+import { itemFieldErrors, useErrorText } from './formErrors';
 
 // M15 (C9, D-127): an INTERNAL failure says its request id's first 8 characters, so the user can quote it.
 describe('useErrorText().forError', () => {
@@ -40,5 +40,33 @@ describe('useErrorText().forError', () => {
     expect(forError()(new ApiError('INTERNAL', 500))).toBe('Something went wrong. Please try again.');
     expect(forError()(new ApiError(NETWORK_ERROR, 0))).not.toContain('Reference');
     expect(forError()(new Error('boom'))).toBe('Something went wrong. Please try again.');
+  });
+});
+
+// M23 Task 12: a field's specific text comes from `forIssue`; anything it does not cover is the generic text.
+describe('itemFieldErrors forIssue', () => {
+  const text = { names: 'NAMES', generic: 'GENERIC' };
+
+  it('uses the specific text for a field and code, and generic when it returns undefined', () => {
+    const forIssue = (field: string, code: string) => (field === 'unit' && code === 'too_small' ? 'UNIT' : undefined);
+    expect(itemFieldErrors([{ path: 'unit', code: 'too_small' }, { path: 'code', code: 'too_big' }], { ...text, forIssue })).toEqual({
+      unit: 'UNIT',
+      code: 'GENERIC',
+    });
+  });
+
+  it('without forIssue every field is generic (the category panel)', () => {
+    expect(itemFieldErrors([{ path: 'nameEn', code: 'too_big' }], text)).toEqual({ nameEn: 'GENERIC' });
+  });
+
+  it('keeps the first issue per field, and never asks forIssue about the names pair', () => {
+    const asked: string[] = [];
+    const forIssue = (field: string, code: string) => { asked.push(`${field}:${code}`); return `S-${code}`; };
+    const out = itemFieldErrors(
+      [{ path: 'nameEn', code: 'custom' }, { path: 'unit', code: 'too_small' }, { path: 'unit', code: 'too_big' }, { path: 'bogus', code: 'x' }],
+      { ...text, forIssue },
+    );
+    expect(out).toEqual({ names: 'NAMES', unit: 'S-too_small' });
+    expect(asked).toEqual(['unit:too_small']);
   });
 });

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter, useNavigate } from 'react-router-dom';
+import { createItemSchema } from '@raseed/shared';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
 import { STALE_TEXT, staleBody } from '../test/staleText';
@@ -139,6 +140,9 @@ describe('ItemForm', () => {
 
   describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
     const GENERIC = 'Please check the highlighted fields.';
+    const CODE_TOO_LONG = 'An item code is at most 50 characters.';
+    const NEEDS_CATEGORY = 'Choose a category.';
+    const NEEDS_UNIT = 'Enter a unit, such as bag or m³.';
 
     it('marks code, category and unit as required, and nothing else', async () => {
       open('/items/new', {});
@@ -157,9 +161,9 @@ describe('ItemForm', () => {
       const u = userEvent.setup();
       await u.type(await screen.findByLabelText('Item code'), 'x'.repeat(51));
       // Nothing before the blur.
-      expect(screen.getByLabelText('Item code')).not.toHaveAccessibleDescription(new RegExp(GENERIC));
+      expect(screen.getByLabelText('Item code')).not.toHaveAccessibleDescription(new RegExp(CODE_TOO_LONG));
       await u.tab();
-      expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(new RegExp(GENERIC));
+      expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(new RegExp(CODE_TOO_LONG));
       expect(screen.getByLabelText('Item code')).toBeInvalid();
       // No summary from a blur.
       expect(screen.queryByRole('heading', { level: 2, name: /Fix \d+ problem/ })).not.toBeInTheDocument();
@@ -262,7 +266,7 @@ describe('ItemForm', () => {
       const summary = heading.parentElement!;
       await waitFor(() => expect(summary).toHaveFocus());
       const links = within(summary).getAllByRole('link');
-      expect(links.map((l) => l.textContent)).toEqual([GENERIC, GENERIC]);
+      expect(links.map((l) => l.textContent)).toEqual([NEEDS_CATEGORY, NEEDS_UNIT]);
       expect(callsTo(mock, '/catalog/items')).toHaveLength(0);
 
       // Form order: category, then unit.
@@ -278,7 +282,7 @@ describe('ItemForm', () => {
       await u.type(await screen.findByLabelText('Item code'), 'cem-01');
       await u.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(screen.getByLabelText('Category')).toHaveAttribute('aria-invalid', 'true'));
-      expect(screen.getByLabelText('Category')).toHaveAccessibleDescription(GENERIC);
+      expect(screen.getByLabelText('Category')).toHaveAccessibleDescription(NEEDS_CATEGORY);
     });
 
     it('renders the summary in Arabic', async () => {
@@ -293,6 +297,107 @@ describe('ItemForm', () => {
       expect(screen.getAllByText('(مطلوب)')).toHaveLength(3);
     });
   });
+
+    describe('specific messages (M23 Task 12)', () => {
+      const typeThenClear = async (u: ReturnType<typeof userEvent.setup>, label: string) => {
+        const input = await screen.findByLabelText(label);
+        await u.type(input, 'x');
+        await u.clear(input);
+        await u.tab();
+        return input;
+      };
+
+      it('the schema raises the codes the messages are keyed on', () => {
+        const codes = (body: Record<string, unknown>) =>
+          Object.fromEntries(
+            (createItemSchema.safeParse({ code: 'A', nameEn: 'N', categoryId: CAT, unit: 'bag', ...body }).error?.issues ?? []).map((i) => [String(i.path[0]), i.code]),
+          );
+        expect(codes({ code: '' })).toMatchObject({ code: 'too_small' });
+        expect(codes({ code: 'x'.repeat(51) })).toMatchObject({ code: 'too_big' });
+        expect(codes({ nameEn: 'x'.repeat(121) })).toMatchObject({ nameEn: 'too_big' });
+        expect(codes({ unit: '' })).toMatchObject({ unit: 'too_small' });
+        expect(codes({ unit: 'x'.repeat(31) })).toMatchObject({ unit: 'too_big' });
+        expect(codes({ categoryId: '' }).categoryId).toBeDefined();
+        expect(codes({ minQty: '1.2345' }).minQty).toBeDefined();
+      });
+
+      it('a blurred empty code says to enter an item code', async () => {
+        open('/items/new', {});
+        const input = await typeThenClear(userEvent.setup(), 'Item code');
+        expect(input).toHaveAccessibleDescription(/Enter an item code\./);
+      });
+
+      it('a code over 50 characters says the limit', async () => {
+        open('/items/new', {});
+        const u = userEvent.setup();
+        await u.click(await screen.findByLabelText('Item code'));
+        await u.paste('x'.repeat(51));
+        await u.tab();
+        expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/An item code is at most 50 characters\./);
+      });
+
+      it('a name over 120 characters says the limit', async () => {
+        open('/items/new', {});
+        const u = userEvent.setup();
+        await u.click(await screen.findByLabelText('Name (English)'));
+        await u.paste('x'.repeat(121));
+        await u.tab();
+        expect(screen.getByLabelText('Name (English)')).toHaveAccessibleDescription(/A name is at most 120 characters\./);
+      });
+
+      it('a unit left empty says to enter a unit', async () => {
+        open('/items/new', {});
+        const input = await typeThenClear(userEvent.setup(), 'Unit');
+        expect(input).toHaveAccessibleDescription(/Enter a unit, such as bag or m³\./);
+      });
+
+      it('a bad minimum says how many decimals', async () => {
+        open('/items/new', {});
+        const u = userEvent.setup();
+        await u.type(await screen.findByLabelText('Minimum quantity'), '1.2345');
+        await u.tab();
+        expect(screen.getByLabelText('Minimum quantity')).toHaveAccessibleDescription(/Enter 0 or more, with at most 3 decimal places\./);
+      });
+
+      it('no category says to choose one, on submit', async () => {
+        open('/items/new', {});
+        const u = userEvent.setup();
+        await u.type(await screen.findByLabelText('Item code'), 'cem-01');
+        await u.click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(screen.getByLabelText('Category')).toHaveAccessibleDescription('Choose a category.'));
+      });
+
+      it("the server's 422 on unit shows the same specific text", async () => {
+        await openEdit({}, {
+          '/catalog/items/i1': (init) =>
+            init.method === 'PATCH'
+              ? reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'unit', code: 'too_small' }] } })
+              : reply(200, item()),
+        });
+        // The form is valid, so the PATCH goes out and the 422 comes back.
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
+        await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(/Enter a unit, such as bag or m³\./));
+      });
+
+      it('the summary lists the specific messages', async () => {
+        open('/items/new', {});
+        await userEvent.setup().click(await screen.findByRole('button', { name: 'Save' }));
+        const heading = await screen.findByRole('heading', { name: 'Fix 3 problems before saving' });
+        expect(within(heading.parentElement!).getAllByRole('link').map((l) => l.textContent)).toEqual([
+          'Enter an item code.', 'Choose a category.', 'Enter a unit, such as bag or m³.',
+        ]);
+      });
+
+      it('the Arabic text is used in Arabic', async () => {
+        await setLocale('ar');
+        open('/items/new', {});
+        await userEvent.setup().click(await screen.findByRole('button', { name: STALE_TEXT.ar.save }));
+        const heading = await screen.findByRole('heading', { name: 'أصلح 3 مشكلات قبل الحفظ' });
+        expect(within(heading.parentElement!).getAllByRole('link').map((l) => l.textContent)).toEqual([
+          'أدخل رمز الصنف.', 'اختر فئة.', 'أدخل الوحدة، مثل كيس أو م³.',
+        ]);
+      });
+    });
 
   describe('the item code', () => {
     it('disables the code field once the item has movements', async () => {
@@ -503,7 +608,7 @@ describe('ItemForm', () => {
             : reply(200, item()),
       });
       await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(/Please check the highlighted fields\./));
+      await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(/A unit is at most 30 characters\./));
       expect(screen.queryByText(NAMES_MESSAGE)).not.toBeInTheDocument();
     });
   });
