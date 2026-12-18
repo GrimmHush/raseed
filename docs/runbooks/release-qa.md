@@ -7,8 +7,8 @@ cites the document that owns it. When the two disagree, that document wins: fix 
 Releasing is the owner's word only. The release branch `release` is what Railway deploys
 (`git push origin origin/master:release`, after the milestone's PR is merged).
 
-**Pending today (2026-12-17):** M14 to M17c are merged and M18 is on its branch; none is released (`release` = M13).
-Their prerequisites stack, so a release that carries M18 must also do every M14 to M17c item below. Once a milestone is
+**Pending today (2026-12-18):** M14 to M18 are merged and M19 is on its branch (PR #40); none is released (`release` =
+M13). Their prerequisites stack, so a release that carries M19 must also do every M14 to M18 item below. Once a milestone is
 live, strike its section in the next close-out.
 
 ## A. Before the release

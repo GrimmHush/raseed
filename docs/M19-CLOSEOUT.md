@@ -17,7 +17,8 @@ and an operations calendar with a generated `.ics`.
 - **Branch:** `m19-checklists-23-24`, cut from master `9806aaeb` (M18 merged and closed out). PR #40, opened as a draft
   at CP1.
 - **Process:** subagent-driven, one fresh implementer and one fresh reviewer per task. Scoped re-reviews ran for the
-  T2, T4 and T5 fix rounds. Two fix rounds were accepted without a reviewer seat on direct evidence (T1 fix 2, the
+  T2, T4 and T5 fix rounds; the ledger records the T1 and T3 fix rounds as "review clean" without naming a re-review.
+  Two fix rounds were accepted without a reviewer seat on direct evidence (T1 fix 2, the
   `check-sw` regex, mutation-proven; T8 fix 1, README's encoding, checked with `iconv`). The T7 report was transcribed
   by the controller (the implementer wrote no file). A whole-branch review ran at `c6ff4945`; its fix wave and this
   close-out were one agent.
@@ -160,13 +161,17 @@ The ledger records these without a cost; the cost under each is this close-out's
 
 ### Rulings during the build (ledger order)
 
-Each carries its own cost; a note follows where events overtook it.
+Most carry their own cost; where the ledger states none, the cost follows the quote. A note follows where events
+overtook a ruling.
 
 1. > Ruling: I-1 fix by option (a) — the model follows Caddy (`/x/*` = starts with `/x/`; `/terms/` and `/terms/x/y` indexable; smoke row dropped) — simplest, no regex matcher to keep in step — cost if wrong: unknown deep /terms paths indexable as soft 404s (harmless).
 2. > Ruling: M-1 (plan-mandated static og:url '/' on every route) — drop og:url from index.html; scrapers run no JS so a static og:url mislabels /ar and /terms shares — cost if wrong: previews lack og:url (scrapers fall back to the fetched URL, which is correct).
 3. > Ruling: T4 fix round 1 takes I1 plus minors M1 (refuse --allow-shorten end <= periodStartsAt), M2 (print ops/reason/by on the platform-failure path), M3 (D-180 "Amends D-162" note + refunds.md granted-time line), M4 (runbook: check the tenant audit before re-running --trial-days) — same files, cheap, avoids close-out churn — cost if wrong: a slightly bigger fix diff. M5 API-CHANGELOG -> T10.
 4. > Ruling: hold the T2 fix round until the T3 implementer reports — T3 edits the same landing files (Landing.tsx, landing.spec.ts) — cost: T2 closes later, no rework.
 5. > Ruling: the T2 fix round takes I-1 plus minors 2 (JSON-LD lang/url from the path, matching the canonical) and 4 (one shared lazy Landing for HomeGate and LandingGate) — same files, cheap. Task T2: minor (deferred): 3 /ar/ trailing slash paints LTR then flips (noindexed); 5 toggle drops the URL hash.
+
+   Cost if wrong (not stated in the ledger): a slightly bigger fix diff on the shared landing files; the two deferred
+   minors are in "Deferred".
 6. > Ruling: T3 minors 1 ($75 substring of $750 in landing.spec price assertions — weakens the price evidence the checklist line rests on) and 3 (ar issuedBy needs the \u2066 isolate like the other ar invoice strings — user-visible PDF reorder) get a small fix round after the T2 fix round lands (shared landing.spec.ts) — cost: one more small commit. Task T3: minor (deferred): 2 footnote text hardcoded / plans[0] only; 4 indentation.
 7. > Ruling: CP1 goes without the local staging smoke (Docker Desktop not running) — the Caddy proof (noindex on the original path, www 301) moves to the CI curl step that amendment A2 adds in T6 (CP4); until then CI's caddy validate + the Caddyfile line tests are the evidence — cost if wrong: a Caddy ordering surprise surfaces at CP4 instead of CP1 (nothing is released before then).
 
@@ -178,7 +183,12 @@ Each carries its own cost; a note follows where events overtook it.
 10. > Ruling: metrics-rollup failed companies stay outside the reconcile heartbeat (D-170 keeps rollup findings uncounted; analytics, not money) — cost if wrong: a failing rollup is seen only in Sentry. Owner may flip it (one-line case change).
 11. > T5 review: spec PASS / CHANGES (t5-review.md). Heartbeat proven without Docker by the reviewer (old vs new case line). Ruling: T5 fix round 1 takes I1 (tenant-deletion.md roles + failed-audit empty file) and all minors M1-M5 (docs, plain failure message, a movement-cost corruption in the recompute e2e) — cheap, same files, docs must be true at release — cost: small extra diff. Sent to the T5 implementer, overlapping T9 (disjoint files).
 12. > T8 review: CHANGES (t8-review.md): I README.md:42 invalid UTF-8 (lone 0xA7 for §) — confirmed by iconv. Ruling: fix I + minor 1 (db:reset refusal wording not 'refusing to seed'); minors 2 (M18 close-out line -> T10), 3 (web env-doc one-way, as briefed), 4 (DOCKER_HOST) deferred. Sent to the T8 implementer.
+
+    Cost if wrong (not stated in the ledger): the deferred minors 3 and 4 stay in "Deferred"; minor 2 is done here.
 13. > T8 fix round 1/5 (2 addressed; 47816de): README valid UTF-8 (controller-verified iconv + file; 1-line diff, no EOL churn), reset wording pinned. Accepted on controller verification without a reviewer seat (ruling — trivial, verified directly). Task T8: complete (commits 1066db0..47816de, review clean; minors 2-4 deferred, 2 -> T10).
+
+    Cost if wrong (not stated in the ledger): a README encoding fault that `iconv` did not catch would reach master
+    unreviewed; CP2+3 and CP4 ran green on it.
 14. > Ruling: CP2 and CP3 merge into one push after the T5 re-review and the T9 review are clean (T4,T5,T7,T8,T9 + T1 fix 2) — saves a CI run; nothing depends on separate evidence — cost: a red run covers more commits to bisect. T6 dispatched now (writes ci.yml incl. the A2 Caddy curl step).
 15. > Ruling: I1 — keep both CLAUDE.md edits (each is one line, true, and keeps the prohibition) and put them to the owner in the close-out's questions; the merge waits on the owner's word anyway — cost if wrong: the owner reverts two lines.
 16. > Ruling: I2 — recorded as a release gate in M19-CLOSEOUT "Owed" (run both with Docker up before the release push); checklist-24 heartbeat line stays unticked until then — cost: none before release.
@@ -283,8 +293,8 @@ Budget: 8 CI runs for the milestone, a stop to ask at the 8th. **Used: 4 with CP
 
 | # | Head | What | CI run | Result |
 |---|---|---|---|---|
-| 1 | `e371d247` | CP1: T1 to T3 | 50218583690 | **failed**: production build (`check-sw.mjs` pinned the old two-entry denylist; T1 added the crawler files), and browser e2e and images with it. API e2e passed (T4's 13 override cases, the seed-vs-plans and issuer tests). Fixed by T1 fix 2, which rode with push 2 (A7) |
-| 2 | `b84b9538` | CP2+3: T4, T5, T7, T8, T9, T1 fix 2 (ruling 14 merged two checkpoints) | 50223023162 | green 9/9 |
+| 1 | `e371d247` | CP1: T1 to T4 (T4 overlapped T1 and T2) | 50218583690 | **failed**: production build (`check-sw.mjs` pinned the old two-entry denylist; T1 added the crawler files), and browser e2e and images with it. API e2e passed (T4's 13 override cases, the seed-vs-plans and issuer tests). Fixed by T1 fix 2, which rode with push 2 (A7) |
+| 2 | `b84b9538` | CP2+3: T5, T7, T8, T9, T1 fix 2 (ruling 14 merged two checkpoints; T4 had already ridden CP1) | 50223023162 | green 9/9 |
 | 3 | `c6ff4945` | CP4: T6 (the `ci.yml` edit, no scope prompt) | 50225724100 | green: every job, API e2e included, and the first run of the web-image indexing smoke; `secrets` 50225724045 green |
 | 4 | the push after this close-out | CP5: the fix wave and T10 (docs only, but a full run: `changes` diffs the whole PR) | the controller records it | — |
 
