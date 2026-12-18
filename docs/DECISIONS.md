@@ -78,9 +78,11 @@ work is ordinary; the choices below are the ones a later agent could undo by acc
 **Final review rulings (2026-12-18, the controller's final fix wave; `final-fixes.md` in the SDD folder):**
 
 12. **Only route loads clear the chunk-reload flag.** `lazyRoute` takes `{ clearsFlag }` for `loadOnce`;
-    `NeedsConnection` (item 5) is a lazy component but not a route, so it passes `clearsFlag: false`. Otherwise its load
-    cleared `raseed.chunkReload` after a failed route chunk's one reload (e2e `m5-offline.spec.ts` caught it), and a
-    permanently broken chunk could reload forever. Noted at `CHUNK_RELOAD_KEY`; pinned in `lazyRoute.test.ts`.
+    `NeedsConnection` (item 5) is a lazy component but not a route, so it passes `clearsFlag: false`. Without it, after a
+    failed route chunk's one reload the offline cold start showed `NeedsConnection`, whose load cleared
+    `raseed.chunkReload`, the flag that counts that reload (e2e `m5-offline.spec.ts`, "a chunk failure reloads into the
+    app", expects it still set). This keeps the invariant that only a route's own load clears it. Noted at
+    `CHUNK_RELOAD_KEY`; pinned in `lazyRoute.test.ts`.
 13. **Three lines unticked rather than built in M22, each owed to M23:** checklist 01 "Inline validation on blur with
     specific, translated messages" (`ItemForm`'s per-field text is the generic `VALIDATION_FAILED`; specific messages
     owed); checklist 02 "error summary on submit for long forms" (`MovementEntry` is a long form, as item 2 counts it,

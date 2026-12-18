@@ -175,33 +175,34 @@ Minors the task reviews found (**deferred at task review**), triaged at the fina
 
 **Deferred to M23** (found at the final review):
 
-- **`TransferNew`'s summary (M5):** every line's item error uses the field id `movement-item`, so the ids collide (React
-  key collision) and every link goes to the first picker; and `ADD_LINE_ID` may name a disabled button.
+- **`TransferNew`'s summary (M5, T3):** every line's item error uses the field id `movement-item`, so the ids collide
+  (React key collision) and every link goes to the first picker; `ADD_LINE_ID` may name a disabled button; and the
+  summary can link `movement-item` or `transfer-from` ids that are not rendered.
 
-**Left, per the final review triage** (test-quality nits, development-only behaviour, or cosmetic, with no effect a user
-would meet; or already owed to a later check):
+**Left, per the final review triage** (the final review ruled "leave" for each; where it gave a reason, it is in
+brackets):
 
 - **Field (T1):** `cloneElement` sets `aria-required` to undefined, overriding a child's own; `SelectField` always wraps
   its label in a flex div while `Field` keeps a bare label; `ErrorSummary` focuses on a remount when `focusKey` is above
-  zero. No form passes its own `aria-required` to a child, and no summary remounts after a submit.
+  zero.
 - **Item form and sign-up (T2):** two parallel field maps in `ItemForm` (`FIELD_OF_ID_BY_KEY`, `FIELD_OF_ID`); custom-field
-  server errors are not in the summary (they show under their field); tests use `findAllByText(...).length > 0`.
-- **Movement and transfer forms (T3):** the quantity blur clears the quantity error when the date is empty (the submit
-  still refuses); the approval-reason and change-reason marks are untested.
+  server errors are not in the summary; tests use `findAllByText(...).length > 0` and should pin 2.
+- **Movement and transfer forms (T3):** the quantity blur clears the quantity error when the date is empty; the
+  approval-reason and change-reason marks are untested.
 - **Required marks (T4):** no tests for empty-submit messages on the Login and password forms; marks untested on the
-  platform, MFA, Plan, TransferDetail and CompanySettings forms (the shared `Field` behaviour is tested).
+  platform, MFA, Plan, TransferDetail and CompanySettings forms.
 - **Leave guard (T5):** `ItemForm`'s per-project minimums are not dirty; `MovementEntry` ignores block, floor and element
-  tags in dirty; StrictMode in development builds a second router (development only); a reload taking over 10 s brings
-  back the tab-close prompt (harmless).
+  tags in dirty (typed-only tags leave unprompted); StrictMode in development builds a second router; a reload taking
+  over 10 s brings back the tab-close prompt.
 - **Parallel reads (T7):** the Plan test asserts `!includes('4444')`, looser than before; the item card prefetch fires
-  even if `getItem` 404s (one discarded request).
+  even if `getItem` 404s.
 - **Segmented controls (T9):** the Transfers slow-answer test waits a fixed 30 ms; an import-order nit; the direction
-  control is now pills, not underlined tabs (the owner looks at it in release QA).
+  control is now pills, not underlined tabs [the owner looks at it in release QA].
 - **Skeletons (T10):** the item card's page-level `LoadingStatus` shape; `TableSkeleton` carries its own frame, which
-  would double inside a `Card` (no `Card` holds one today).
+  would double inside a `Card`.
 - **Currency (T11):** the Dashboard project row repeats `StatTile`'s unit markup and reuses its test id.
-- **Fonts (T13):** `fonts.test.ts` could `statSync` each `url()` path; CI's build already proves them.
-- **Headers (T14):** the `pwaConfig.test.ts` precache test is weak; `scripts/check-sw.mjs` checks the built precache.
+- **Fonts (T13):** `fonts.test.ts` should `statSync` each `url()` path.
+- **Headers (T14):** the `pwaConfig.test.ts` precache test is weak.
 - **Shell hold (T15):** the phone header's project chip can still pop in (M25 Lighthouse); `RouteFocus` waits 3 s while
   the hold is capped at 800 ms, which can matter on a slow sign-in; `LiveAnnouncer` speaks during the hold.
 - **Later bundle headroom:** `LoginMfaStep` and `MfaParts` (about 5 KB of source gzip) are still in the first load through

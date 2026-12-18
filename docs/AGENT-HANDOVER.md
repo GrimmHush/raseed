@@ -15,7 +15,9 @@ from it.
 > it merges); not released. Record: `docs/M22-CLOSEOUT.md`, decision D-191. Web only: no
 > migration, no API change. Open for the owner: whether a memoised scan satisfies checklist 03 "Indexed lookups" (D-191
 > item 11). Easy to break: the router is a data router (`createBrowserRouter`), so a form that navigates after saving
-> calls `allowLeave()` first (`pwa/unsavedChanges.tsx`), and `NeedsConnection` stays a lazy chunk (the initial JS budget).
+> calls `allowLeave()` first (`pwa/unsavedChanges.tsx`), and `NeedsConnection` stays a lazy chunk (the initial JS budget), loaded with `clearsFlag: false`
+> because it is not a route (D-191 item 12). Three checklist lines were unticked at the final review and are owed to M23
+> (D-191 item 13).
 
 > **Update 2026-12-18 (M21 merged):** M21 (a UX pass inside the design kit: alert tiers, stock on the item list, one place
 > for every movement, signed-out pages that apply a waiting update) is merged to `master` (PR #46); not released.
