@@ -197,6 +197,21 @@ describe('Plan', () => {
     expect(document.querySelector('#plan-project')).toHaveValue(P2);
   });
 
+  it('re-picking the project already shown keeps its table (no endless loading)', async () => {
+    const P2 = '22222222-2222-4222-8222-222222222222';
+    const mock = open(
+      'ACCOUNTANT',
+      { '/projects': reply(200, { projects: [project, { ...project, id: P2, name: 'Karen' }] }), [VS]: reply(200, { rows: [row()] }) },
+      '/plan',
+      P1,
+    );
+    await screen.findAllByTestId('plan-row');
+    await userEvent.setup().selectOptions(screen.getByLabelText('Project'), P1);
+    expect(screen.getAllByTestId('plan-row')).toHaveLength(1);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(callsTo(mock, VS)).toHaveLength(1);
+  });
+
   it("a ?projectId= outside the caller's projects selects nothing", async () => {
     const P2 = '22222222-2222-4222-8222-222222222222';
     const mock = open(

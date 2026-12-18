@@ -273,7 +273,14 @@ export function Plan() {
           </Card>
         )}
         {projects && projects.length > 1 && (
-          <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => { userChose.current = true; setRows(null); setLoadError(null); setProjectId(event.target.value); }}>
+          <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => {
+            userChose.current = true;
+            // Re-picking the project already shown changes nothing, so no read would follow a cleared table.
+            if (event.target.value === projectId) return;
+            setRows(null);
+            setLoadError(null);
+            setProjectId(event.target.value);
+          }}>
             <option value="">{t('plan:projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
