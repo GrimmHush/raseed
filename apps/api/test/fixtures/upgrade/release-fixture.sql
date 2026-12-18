@@ -3,45 +3,52 @@
 -- prisma/migrations, so lint:migrations never reads it), and never run anywhere but the job's throwaway service
 -- container.
 --
--- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma` (M13 when written,
--- 2026-12-17). When `release` moves, rewrite it against the new release schema (docs/runbooks/release-qa.md §A):
--- a column the release does not have fails the load, and a table a new migration alters needs a row here.
+-- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`. Rewritten on
+-- 2026-12-18 for the release of that day (M14 to M20; newest migration 20261218100000_m18_metrics_rollup), which
+-- replaced the M13 release this file was first written against (2026-12-17). When `release` moves, rewrite it again
+-- (docs/runbooks/release-qa.md "### Gates" item 1): a column the release does not have fails the load, and a table a
+-- new migration alters needs a row here.
 --
--- Content rule: at least one row in every table a migration between release and this checkout alters, backfills or
--- constrains, so each backfill and each new constraint meets data, not an empty table. Read from the migrations
--- 20261214100000 .. 20261217120000:
---   plans                 m15_plan_prices backfills plan_prices from the price columns; m16_carryover drops NOT NULL
---   subscriptions         m15_plan_prices / m15_previous_period_start / m15_earlier_period_starts backfill the period
---                         starts (one row has its paid period still to come, so the earlierPeriodStarts branch runs);
---                         m17_carryover adds cancelsAt
---   companies             m15_country_attempt_outcomes backfills country (KE for Africa/Nairobi only; one of each);
---                         m15_edit_versions adds version
---   users                 m14_last_sign_in, m14_tenant_mfa, m16_legal_acceptance, m17_carryover add columns
---   projects, categories, items                   m15_edit_versions adds version; m15_import_job_tags adds importJobId
---   movements, plan_lines, assets                 m15_import_job_tags adds importJobId, its FK and trigger;
---                                                 m15_movement_value_trigger / m16_carryover add the value rules
---   project_item_settings m15_edit_versions adds version; m17_carryover sizes its sequence from max(version)
---   import_jobs           m15_import_job_tags replaces committed_iff_status and adds reversed_iff_status (one
---                         COMMITTED row, one VALIDATED)
---   sync_commands         m15_sync_type_dispatch replaces sync_commands_type_known
---   payment_attempts      m15_country_attempt_outcomes adds method and UNIQUE (companyId, id)
---   payments              m17c_terms_refunds adds UNIQUE (companyId, id) and the refunds trigger reads it
---   platform_audit_logs   m16_legal_acceptance adds a partial index
---   invoices, audit_logs  no migration touches them; kept because the plan names them and payments need invoices
--- Two companies: A is ACTIVE (monthly, renewed early), B is CANCELLED (annual).
+-- What it models: a production database as the release left it. Since the M14 to M20 migrations ran on release
+-- BEFORE this file loads (step 3 of scripts/ci/upgrade-from-release.sh), their backfills met empty tables here; so
+-- every value those backfills wrote in production is written here directly, as they would have written it:
+--   plan_prices           the three epoch baselines copied from the plans price columns (createdBy 'migration',
+--                         m15_plan_prices). The plans price columns keep their values: they are nullable since
+--                         m16_carryover and are dropped by D-144's contract half, the next migration expected to meet
+--                         them (scripts/ci/drift-allow.txt).
+--   subscriptions         periodStartsAt = periodEndsAt minus one interval (m15_plan_prices); earlierPeriodStarts by
+--                         m15_earlier_period_starts' rule (A: the period in progress; B: empty); cancelsAt NULL
+--   companies             country KE for Africa/Nairobi only (m15_country_attempt_outcomes)
+--   project_item_settings version from project_item_settings_version_seq, as the app writes it (m17_carryover)
+-- and the columns and tables the release added carry what the running app writes into them.
 --
--- Loaded as raseed_owner (NOBYPASSRLS, so FORCE ROW LEVEL SECURITY binds it), in one transaction, with the tenant set
--- per company. Every id and updatedAt is written: Prisma fills them client-side, so they have no database default.
--- Dates are relative to now(), so the paid period of company A is still to come whenever the job runs. Names are
--- synthetic; the password hashes are not hashes.
+-- Content rule: at least one row in every table a migration after this release may alter, so a later backfill or
+-- constraint meets data, not an empty table. No migration after this release exists yet (M21 adds none), so this
+-- covers the 18 tables step 4 of the script asserts (keep that list and this one in step) plus every table the
+-- release added:
+--   plans, plan_prices, companies, subscriptions, users, projects, categories, items, movements, plan_lines, assets,
+--   project_item_settings, import_jobs, sync_commands, invoices, payments, payment_attempts, audit_logs,
+--   platform_audit_logs; added by the release: user_mfa (m14), billing_notices (m15), payment_attempt_outcomes (m15),
+--   terms_versions, terms_acceptances, terms_banner_states (m16), terms_email_sends, payment_refunds (m17c),
+--   company_activity_weeks, company_milestones (m18). release-fixture-check.sql asserts the release-added ones.
+-- Not covered (unchanged since M13, empty here as before): transfers, transfer_lines, edit_requests,
+-- project_list_entries, item_balances, field_definitions, asset_assignments, payment_events, platform_admins,
+-- password_reset_tokens, email_verification_tokens, rate_limit_buckets.
+-- Two companies: A is ACTIVE (monthly, renewed early, MFA on its manager), B is CANCELLED (annual).
+--
+-- Loaded as raseed_owner (NOBYPASSRLS, so FORCE ROW LEVEL SECURITY binds it), in one transaction (so now() is one
+-- instant throughout), with the tenant set per company. Every id and updatedAt is written: Prisma fills them
+-- client-side, so they have no database default. Dates are relative to now(), so the paid period of company A is
+-- still to come whenever the job runs. Names are synthetic; the password hashes are not hashes and the MFA secret is
+-- not ciphertext.
 
 SET TIME ZONE 'UTC';
 SET client_encoding = 'UTF8';
 
 -- ---------------------------------------------------------------------------
 -- The price list. Not tenant data (no RLS). Prices differ from apps/api/prisma/seed.ts on purpose: after the upgrade,
--- each plan's baseline plan_prices row must carry THESE prices (copied by the m15 backfill, createdBy 'migration'),
--- which the seed's create-only write must not replace (release-fixture-check.sql).
+-- each plan's baseline plan_prices row must still carry THESE prices (createdBy 'migration'), which the seed's
+-- create-only write must not replace (release-fixture-check.sql).
 -- ---------------------------------------------------------------------------
 INSERT INTO "plans" ("id", "monthlyPriceKes", "annualPriceKes", "maxProjects", "seatsPerProject", "extraSeatPriceKes",
                      "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd")
@@ -49,40 +56,73 @@ VALUES ('BASIC', 9500, 95000, 1, 3, 1900, 4900, 71, 710, 14, 39),
        ('PROFESSIONAL', 17500, 175000, 3, 3, 1900, 4900, 131, 1310, 14, 39),
        ('ENTERPRISE', 29500, 295000, 5, 3, 1900, 4900, 221, 2210, 14, 39);
 
+-- m15_plan_prices' backfill, as it ran in production: each plan's prices copied to an epoch baseline. raseed_owner
+-- owns plan_prices, so plan_prices_created_now keeps the createdAt written here.
+INSERT INTO "plan_prices" ("id", "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+                           "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd",
+                           "extraProjectPriceUsd", "createdAt", "createdBy")
+SELECT ('c0000000-0000-4000-8000-0000000001' || to_char(row_number() OVER (ORDER BY "id"), 'FM00'))::uuid, "id",
+       TIMESTAMPTZ '1970-01-01T00:00:00Z', "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+       "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd",
+       now() - INTERVAL '3 days', 'migration'
+FROM "plans";
+
+-- A published terms version (platform-global, no RLS). raseed_owner owns terms_versions, so its triggers keep the
+-- publishedAt written here and skip the publishing rules; the row still meets every CHECK.
+INSERT INTO "terms_versions" ("version", "publishedAt", "effectiveAt", "isMaterial", "summaryEn", "summaryAr",
+                              "bodyEn", "bodyAr", "createdBy")
+VALUES ('2026-12-16', TIMESTAMPTZ '2026-12-16T09:00:00Z', TIMESTAMPTZ '2026-12-16T09:00:00Z', false,
+        'Fixture terms summary', 'ملخص الشروط', 'Fixture terms body.', 'نص الشروط.', 'platform:fixture@upgrade.invalid');
+
 -- ---------------------------------------------------------------------------
--- Company A: Africa/Nairobi, ACTIVE monthly, paid a period ahead (periodEndsAt 45 days out, so the backfilled
--- periodStartsAt is still to come and earlierPeriodStarts gets the period in progress).
+-- Company A: Africa/Nairobi (country KE), ACTIVE monthly, paid a period ahead: periodEndsAt 45 days out, so
+-- periodStartsAt (one month earlier) is still to come and earlierPeriodStarts holds the period in progress.
 -- ---------------------------------------------------------------------------
 SELECT set_config('app.current_company_id', 'a0000000-0000-4000-8000-000000000001', false);
 
-INSERT INTO "companies" ("id", "name", "timezone", "currency", "nextInvoiceNumber", "createdAt", "updatedAt")
-VALUES ('a0000000-0000-4000-8000-000000000001', 'Upgrade Fixture A', 'Africa/Nairobi', 'KES', 2,
+INSERT INTO "companies" ("id", "name", "timezone", "currency", "country", "nextInvoiceNumber", "createdAt",
+                         "updatedAt")
+VALUES ('a0000000-0000-4000-8000-000000000001', 'Upgrade Fixture A', 'Africa/Nairobi', 'KES', 'KE', 2,
         now() - INTERVAL '90 days', now());
 
 INSERT INTO "subscriptions" ("id", "companyId", "planId", "interval", "status", "trialEndsAt", "periodEndsAt",
-                             "extraProjects", "createdAt", "updatedAt")
+                             "periodStartsAt", "earlierPeriodStarts", "extraProjects", "createdAt", "updatedAt")
 VALUES ('a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'PROFESSIONAL', 'MONTHLY',
-        'ACTIVE', now() - INTERVAL '76 days', now() + INTERVAL '45 days', 1, now() - INTERVAL '90 days', now());
+        'ACTIVE', now() - INTERVAL '76 days', now() + INTERVAL '45 days',
+        now() + INTERVAL '45 days' - INTERVAL '1 month',
+        ARRAY[(now() + INTERVAL '45 days' - INTERVAL '2 months')::timestamp(3)], 1, now() - INTERVAL '90 days', now());
 
 INSERT INTO "projects" ("id", "companyId", "name", "updatedAt")
 VALUES ('a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'Site One', now());
 
+-- The manager signed up under the 2026-12-16 terms and turned MFA on; the storekeeper has neither.
 INSERT INTO "users" ("id", "companyId", "homeProjectId", "role", "name", "email", "passwordHash", "locale",
-                     "lastLoginAt", "emailVerifiedAt", "updatedAt")
+                     "lastLoginAt", "lastLoginDeviceId", "lastLoginDevice", "lastLoginIp", "emailVerifiedAt",
+                     "mfaEnabled", "termsVersion", "termsAcceptedAt", "privacyVersion", "termsAcceptedCapacity",
+                     "updatedAt")
 VALUES ('a0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001',
         'a0000000-0000-4000-8000-000000000003', 'MANAGEMENT', 'Fixture Manager A', 'manager-a@upgrade.invalid',
-        'not-a-real-hash', 'en', now() - INTERVAL '1 day', now() - INTERVAL '89 days', now()),
+        'not-a-real-hash', 'en', now() - INTERVAL '1 day', 'device-m', 'Fixture Browser', '192.0.2.10',
+        now() - INTERVAL '89 days', true, '2026-12-16', TIMESTAMPTZ '2026-12-16T10:00:00Z', '2026-12-16', 'Director',
+        now()),
        ('a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000001',
         'a0000000-0000-4000-8000-000000000003', 'STOREKEEPER', 'Fixture Storekeeper A', NULL,
-        'not-a-real-hash', 'ar', NULL, NULL, now());
+        'not-a-real-hash', 'ar', NULL, NULL, NULL, NULL, NULL, false, NULL, NULL, NULL, NULL, now());
 
-INSERT INTO "categories" ("id", "companyId", "nameEn", "nameAr", "updatedAt")
-VALUES ('a0000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000001', 'Cement', NULL, now());
+INSERT INTO "user_mfa" ("userId", "companyId", "totpSecretEnc", "totpEnabledAt", "totpLastStep", "recoveryCodeHashes",
+                        "createdAt", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', 'not-real-ciphertext',
+        now() - INTERVAL '2 days', 59000000, ARRAY['not-a-hash-1', 'not-a-hash-2'], now() - INTERVAL '2 days', now());
 
-INSERT INTO "items" ("id", "companyId", "code", "nameEn", "categoryId", "unit", "minQty", "updatedAt")
-VALUES ('a0000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000001', 'CEM-01', 'Cement 50kg',
-        'a0000000-0000-4000-8000-000000000006', 'bag', 5, now());
+INSERT INTO "terms_acceptances" ("id", "companyId", "userId", "version", "method", "acceptedAt", "ip")
+VALUES ('a0000000-0000-4000-8000-000000000014', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000004', '2026-12-16', 'CONTINUED_USE', TIMESTAMPTZ '2026-12-16T10:00:00Z',
+        '192.0.2.10');
 
+INSERT INTO "categories" ("id", "companyId", "nameEn", "nameAr", "version", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000001', 'Cement', NULL, 1, now());
+
+-- Before the items: an item may carry the ITEMS job that created it (m15_import_job_tags).
 INSERT INTO "import_jobs" ("id", "companyId", "kind", "projectId", "status", "fileName", "fileSha256", "rowsSha256",
                            "date1904", "rowCount", "rows", "issues", "summary", "createdById", "committedById",
                            "committedAt")
@@ -93,7 +133,13 @@ VALUES ('a0000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-0000000
         'a0000000-0000-4000-8000-000000000003', 'VALIDATED', 'opening.xlsx', repeat('c', 64), repeat('d', 64), false,
         0, '[]', '[]', NULL, 'a0000000-0000-4000-8000-000000000004', NULL, NULL);
 
--- A priced receipt, a receipt still waiting for its price, and an issue.
+-- Imported by the COMMITTED ITEMS job and edited twice since (version 2).
+INSERT INTO "items" ("id", "companyId", "code", "nameEn", "categoryId", "unit", "minQty", "version", "importJobId",
+                     "updatedAt")
+VALUES ('a0000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000001', 'CEM-01', 'Cement 50kg',
+        'a0000000-0000-4000-8000-000000000006', 'bag', 5, 2, 'a0000000-0000-4000-8000-000000000008', now());
+
+-- A priced receipt, a receipt still waiting for its price, and an issue. None was imported.
 INSERT INTO "movements" ("id", "companyId", "projectId", "itemId", "type", "direction", "qty", "unitPrice",
                          "pricePending", "unitCost", "totalValue", "occurredAt", "createdById", "supplier", "docNo",
                          "clientCommandId")
@@ -116,9 +162,10 @@ INSERT INTO "plan_lines" ("id", "companyId", "projectId", "itemId", "block", "pl
 VALUES ('a0000000-0000-4000-8000-00000000000d', 'a0000000-0000-4000-8000-000000000001',
         'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000007', 'B1', 400, now());
 
-INSERT INTO "project_item_settings" ("companyId", "projectId", "itemId", "minQty")
+-- The version comes from the global sequence, as every app write takes it (m17_carryover).
+INSERT INTO "project_item_settings" ("companyId", "projectId", "itemId", "minQty", "version")
 VALUES ('a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000003',
-        'a0000000-0000-4000-8000-000000000007', 10);
+        'a0000000-0000-4000-8000-000000000007', 10, nextval('project_item_settings_version_seq'));
 
 INSERT INTO "assets" ("id", "companyId", "name", "category", "unitPrice", "totalQty", "updatedAt")
 VALUES ('a0000000-0000-4000-8000-00000000000e', 'a0000000-0000-4000-8000-000000000001', 'Mixer', 'Plant', 85000, 2,
@@ -130,9 +177,16 @@ VALUES ('a0000000-0000-4000-8000-00000000000f', 'a0000000-0000-4000-8000-0000000
         17500, '{"kind": "SUBSCRIPTION", "planId": "PROFESSIONAL", "interval": "MONTHLY"}',
         'Professional, monthly', now() - INTERVAL '16 days', now() - INTERVAL '15 days', 'fake', 'fixture-ref-1');
 
-INSERT INTO "payment_attempts" ("id", "companyId", "invoiceId", "provider", "providerRef")
-VALUES ('a0000000-0000-4000-8000-000000000010', 'a0000000-0000-4000-8000-000000000001',
-        'a0000000-0000-4000-8000-00000000000f', 'fake', 'fixture-ref-1');
+-- A failed card attempt (its outcome recorded), then the M-Pesa attempt that paid.
+INSERT INTO "payment_attempts" ("id", "companyId", "invoiceId", "provider", "providerRef", "method", "createdAt")
+VALUES ('a0000000-0000-4000-8000-000000000013', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-00000000000f', 'fake', 'fixture-ref-0', 'CARD', now() - INTERVAL '16 days'),
+       ('a0000000-0000-4000-8000-000000000010', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-00000000000f', 'fake', 'fixture-ref-1', 'MPESA', now() - INTERVAL '15 days');
+
+INSERT INTO "payment_attempt_outcomes" ("attemptId", "companyId", "outcome", "reason", "source", "recordedAt")
+VALUES ('a0000000-0000-4000-8000-000000000013', 'a0000000-0000-4000-8000-000000000001', 'FAILED', 'card_declined',
+        'VERIFY', now() - INTERVAL '16 days');
 
 INSERT INTO "payments" ("id", "companyId", "invoiceId", "amountKes", "method", "provider", "providerRef",
                         "providerEventId", "paidAt")
@@ -140,13 +194,49 @@ VALUES ('a0000000-0000-4000-8000-000000000011', 'a0000000-0000-4000-8000-0000000
         'a0000000-0000-4000-8000-00000000000f', 17500, 'MPESA', 'fake', 'fixture-ref-1', 'fixture-event-1',
         now() - INTERVAL '15 days');
 
+-- A part refund that leaves access alone (payment_refunds_within_payment: 2000 of 17500).
+INSERT INTO "payment_refunds" ("id", "companyId", "paymentId", "amountKes", "reason", "note", "endAccess",
+                               "providerRef", "at", "recordedBy")
+VALUES ('a0000000-0000-4000-8000-000000000015', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000011', 2000, 'WRONG_PLAN', 'Fixture part refund', 'NONE', 'fixture-refund-1',
+        now() - INTERVAL '5 days', 'platform:fixture@upgrade.invalid');
+
+-- The sent-log of a billing email, and a terms email that went out under a TERMS_CHANGE notice.
+INSERT INTO "billing_notices" ("id", "companyId", "kind", "key", "capDay", "planPriceId", "reservedAt", "sentAt",
+                               "recipients")
+VALUES ('a0000000-0000-4000-8000-000000000016', 'a0000000-0000-4000-8000-000000000001', 'PAYMENT_RECEIVED',
+        'a0000000-0000-4000-8000-000000000011', NULL, NULL, now() - INTERVAL '15 days', now() - INTERVAL '15 days', 1),
+       ('a0000000-0000-4000-8000-000000000017', 'a0000000-0000-4000-8000-000000000001', 'TERMS_CHANGE',
+        '2026-12-16', NULL, NULL, now() - INTERVAL '2 days', now() - INTERVAL '2 days', 1);
+
+INSERT INTO "terms_email_sends" ("id", "companyId", "noticeId", "userId", "version", "locale", "providerMessageId",
+                                 "sendStatus", "deliveryStatus", "deliveryAt", "createdAt", "attempts",
+                                 "lastAttemptAt")
+VALUES ('a0000000-0000-4000-8000-000000000018', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000017', 'a0000000-0000-4000-8000-000000000004', '2026-12-16', 'en',
+        'fixture-message-1', 'SENT', 'delivered', now() - INTERVAL '2 days', now() - INTERVAL '2 days', 1,
+        now() - INTERVAL '2 days');
+
 INSERT INTO "audit_logs" ("id", "companyId", "actorId", "action", "entity", "entityId", "before", "after")
 VALUES ('a0000000-0000-4000-8000-000000000012', 'a0000000-0000-4000-8000-000000000001',
         'a0000000-0000-4000-8000-000000000004', 'ITEM_CREATED', 'Item', 'a0000000-0000-4000-8000-000000000007', NULL,
         '{"code": "CEM-01"}');
 
+-- The metrics rollup (m18): last week's row and the activation milestones.
+INSERT INTO "company_activity_weeks" ("companyId", "weekStart", "status", "planId", "interval", "activeProjects",
+                                      "activeUsers", "activeStorekeepers", "movements", "movementsViaQueue",
+                                      "importsCommitted", "refundedKes", "computedAt")
+VALUES ('a0000000-0000-4000-8000-000000000001', (date_trunc('week', now()) - INTERVAL '7 days')::date, 'ACTIVE',
+        'PROFESSIONAL', 'MONTHLY', 1, 2, 1, 2, 1, 0, 2000, now() - INTERVAL '1 day');
+
+INSERT INTO "company_milestones" ("companyId", "firstProjectAt", "firstUserCreatedAt", "firstMovementAt",
+                                  "activatedAt")
+VALUES ('a0000000-0000-4000-8000-000000000001', now() - INTERVAL '90 days', now() - INTERVAL '89 days',
+        now() - INTERVAL '70 days', now() - INTERVAL '70 days');
+
 -- ---------------------------------------------------------------------------
--- Company B: Africa/Cairo (country stays NULL), CANCELLED annual plan that ended 20 days ago.
+-- Company B: Africa/Cairo (country stays NULL), CANCELLED annual plan that ended 20 days ago (periodStartsAt a year
+-- before that, no earlier starts, no scheduled cancel).
 -- ---------------------------------------------------------------------------
 SELECT set_config('app.current_company_id', 'b0000000-0000-4000-8000-000000000001', false);
 
@@ -155,10 +245,12 @@ VALUES ('b0000000-0000-4000-8000-000000000001', 'Upgrade Fixture B', 'Africa/Cai
         now() - INTERVAL '400 days', now());
 
 INSERT INTO "subscriptions" ("id", "companyId", "planId", "interval", "status", "trialEndsAt", "periodEndsAt",
-                             "graceEndsAt", "cancelledAt", "createdAt", "updatedAt")
+                             "periodStartsAt", "earlierPeriodStarts", "graceEndsAt", "cancelledAt", "cancelsAt",
+                             "createdAt", "updatedAt")
 VALUES ('b0000000-0000-4000-8000-000000000002', 'b0000000-0000-4000-8000-000000000001', 'BASIC', 'ANNUAL',
-        'CANCELLED', now() - INTERVAL '386 days', now() - INTERVAL '20 days', now() - INTERVAL '15 days',
-        now() - INTERVAL '15 days', now() - INTERVAL '400 days', now());
+        'CANCELLED', now() - INTERVAL '386 days', now() - INTERVAL '20 days',
+        now() - INTERVAL '20 days' - INTERVAL '1 year', ARRAY[]::timestamp(3)[], now() - INTERVAL '15 days',
+        now() - INTERVAL '15 days', NULL, now() - INTERVAL '400 days', now());
 
 INSERT INTO "projects" ("id", "companyId", "name", "status", "updatedAt")
 VALUES ('b0000000-0000-4000-8000-000000000003', 'b0000000-0000-4000-8000-000000000001', 'Site Two', 'ARCHIVED', now());
@@ -167,6 +259,11 @@ INSERT INTO "users" ("id", "companyId", "homeProjectId", "role", "name", "email"
 VALUES ('b0000000-0000-4000-8000-000000000004', 'b0000000-0000-4000-8000-000000000001',
         'b0000000-0000-4000-8000-000000000003', 'MANAGEMENT', 'Fixture Manager B', 'manager-b@upgrade.invalid',
         'not-a-real-hash', now());
+
+-- B's manager has seen the terms banner twice and not dismissed it.
+INSERT INTO "terms_banner_states" ("id", "companyId", "userId", "version", "firstSeenAt", "lastSeenAt", "seenCount")
+VALUES ('b0000000-0000-4000-8000-000000000013', 'b0000000-0000-4000-8000-000000000001',
+        'b0000000-0000-4000-8000-000000000004', '2026-12-16', now() - INTERVAL '2 days', now() - INTERVAL '1 day', 2);
 
 INSERT INTO "categories" ("id", "companyId", "nameEn", "nameAr", "updatedAt")
 VALUES ('b0000000-0000-4000-8000-000000000006', 'b0000000-0000-4000-8000-000000000001', NULL, 'حديد', now());
@@ -185,6 +282,10 @@ INSERT INTO "audit_logs" ("id", "companyId", "actorId", "action", "entity", "ent
 VALUES ('b0000000-0000-4000-8000-000000000012', 'b0000000-0000-4000-8000-000000000001',
         'b0000000-0000-4000-8000-000000000004', 'SUBSCRIPTION_CANCELLED', 'Subscription',
         'b0000000-0000-4000-8000-000000000002', '{"status": "CANCELLED"}');
+
+INSERT INTO "company_milestones" ("companyId", "firstProjectAt", "firstUserCreatedAt", "firstMovementAt",
+                                  "activatedAt")
+VALUES ('b0000000-0000-4000-8000-000000000001', now() - INTERVAL '400 days', NULL, now() - INTERVAL '399 days', NULL);
 
 SELECT set_config('app.current_company_id', '', false);
 

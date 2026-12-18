@@ -51,6 +51,9 @@ live, strike its section in the next close-out.
      (`git show origin/release:apps/api/prisma/schema.prisma`), keeping its content rule (a row in every table a later
      migration alters), and `release-fixture-check.sql` if what it reads changed. Until then `upgrade` either fails at
      step 4 (the old fixture no longer loads) or passes while leaving the tables the release added empty.
+     - Done for the 2026-12-18 release (M14 to M20), on 2026-12-18: the fixture writes the release's backfilled values
+       directly and fills every table the release added; `release-fixture-check.sql` is re-based to survival checks
+       (its header says why).
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).
