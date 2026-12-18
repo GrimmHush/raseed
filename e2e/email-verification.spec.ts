@@ -71,7 +71,7 @@ test('an unverified founder sees the banner, opens the emailed link and the bann
 
     await test.step('the link verifies, leaves no token in the address bar, and the banner is gone', async () => {
       await page.goto(`/verify-email?token=${token}`);
-      await expect(page.getByText(arAuth.verifyEmail.done.replace('{{days}}', '7'))).toBeVisible();
+      await expect(page.getByText(arAuth.verifyEmail.done_few.replace('{{days}}', '7'))).toBeVisible();
       await expect(page).toHaveURL(/\/verify-email$/);
       expect(page.url()).not.toContain(token);
       await page.getByRole('link', { name: arAuth.verifyEmail.continueApp }).click();

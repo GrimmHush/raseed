@@ -95,7 +95,8 @@
     "dismiss": "Cancel"
   },
   "downgrade": {
-    "projectsCount": "You have {{active}} active projects and the smaller plan allows {{max}}.",
+    "projectsCount_one": "You have {{active}} active project and the smaller plan allows {{max}}.",
+    "projectsCount_other": "You have {{active}} active projects and the smaller plan allows {{max}}.",
     "projectsList": "Projects to archive first",
     "seatsList": "Seats to free first",
     "seatOver_one": "{{name}}: {{used}} seat used, {{total}} allowed",

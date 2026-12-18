@@ -119,7 +119,12 @@
     "dismiss": "إلغاء"
   },
   "downgrade": {
-    "projectsCount": "لديك {{active}} مشروعًا نشطًا والباقة الأصغر تسمح بـ {{max}}.",
+    "projectsCount_zero": "لديك {{active}} مشروع نشط والباقة الأصغر تسمح بـ {{max}}.",
+    "projectsCount_one": "لديك مشروع واحد نشط والباقة الأصغر تسمح بـ {{max}}.",
+    "projectsCount_two": "لديك مشروعان نشطان والباقة الأصغر تسمح بـ {{max}}.",
+    "projectsCount_few": "لديك {{active}} مشاريع نشطة والباقة الأصغر تسمح بـ {{max}}.",
+    "projectsCount_many": "لديك {{active}} مشروعًا نشطًا والباقة الأصغر تسمح بـ {{max}}.",
+    "projectsCount_other": "لديك {{active}} مشروع نشط والباقة الأصغر تسمح بـ {{max}}.",
     "projectsList": "المشاريع التي يجب أرشفتها أولًا",
     "seatsList": "المقاعد التي يجب تحريرها أولًا",
     "seatOver_zero": "{{name}}: {{used}} مقعد مستخدم، المسموح {{total}}",

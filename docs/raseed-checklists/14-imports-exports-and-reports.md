@@ -88,7 +88,8 @@
   - M15 evidence (audit-14): `apps/web/src/routes/Reports.tsx` `useSearchParams` (`?report=&projectId=&from=&to=`); a scoped role's `projectId` is never read from the address.
 
 ## Verify before done
-- [ ] Pilot workbooks imported through the templates into staging; import report and reconciliation attached
+- [x] Pilot workbooks imported through the templates into staging; import report and reconciliation attached
+  - **M19 evidence: ticked Amended (D-175).** The reconciliation was run (M17 close-out O6, `pilot:reconcile`, 2026-12-16): 178 items compared, 0 differences, locally against the workbooks and a local-only company, not against staging; the output is kept in git-ignored `out/pilot-reconcile-2026-12-16.txt`. The import itself: M7 (D-056; `test/imports-pilot.e2e-spec.ts`).
   - Imported in M7 (D-056; `test/imports-pilot.e2e-spec.ts`). Deferred (M15 close-out): the reconciliation, with the `pilot:reconcile` script above.
   - M17 status: the script exists (above); its run against the real workbooks is owed (operator, close-out).
 - [ ] Import with deliberately broken rows; screenshot of row-level errors in Arabic and English

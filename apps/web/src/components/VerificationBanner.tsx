@@ -87,8 +87,8 @@ export function VerificationBanner() {
       : date ? t('verifyBanner.phoneOnly', { date }) : t('verifyBanner.phoneOnlyNoDate');
   } else {
     text = ended
-      ? t('verifyBanner.readOnly', { days: TRIAL_DAYS })
-      : date ? t('verifyBanner.available', { days: TRIAL_DAYS, date }) : t('verifyBanner.availableNoDate', { days: TRIAL_DAYS });
+      ? t('verifyBanner.readOnly', { count: TRIAL_DAYS, days: TRIAL_DAYS })
+      : date ? t('verifyBanner.available', { count: TRIAL_DAYS, days: TRIAL_DAYS, date }) : t('verifyBanner.availableNoDate', { count: TRIAL_DAYS, days: TRIAL_DAYS });
   }
 
   return (

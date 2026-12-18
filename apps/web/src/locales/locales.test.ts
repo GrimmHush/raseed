@@ -137,6 +137,32 @@ describe('locale catalogues', () => {
     expect(plural(enCommon, 'nav.pendingCount')).toBe(true);
     expect(plural(enReports, 'tooLarge')).toBe(true);
     expect(plural(enAssets, 'assign.insufficient')).toBe(true);
+    expect(plural(enBilling, 'downgrade.projectsCount')).toBe(true);
+    expect(plural(enAuth, 'verifyEmail.done')).toBe(true);
+    expect(plural(enAuth, 'verifyBanner.available')).toBe(true);
+    expect(plural(enAuth, 'verifyBanner.availableNoDate')).toBe(true);
+    expect(plural(enAuth, 'verifyBanner.readOnly')).toBe(true);
+    expect(plural(enCommon, 'dashboard.moversCaption')).toBe(true);
+  });
+
+  it('the trial-days and mover-days strings take the Arabic form for 1, 2, 3, 11, 12, 30 and 90 days', async () => {
+    // A4: billing:override can grant trials up to 90 days, so every count must read as correct Arabic.
+    const i18n = i18next.createInstance();
+    await i18n.init({ resources: { ar: arAll }, lng: 'ar', ns: Object.keys(arAll), interpolation: { escapeValue: false } });
+    const phrase: Record<number, string> = {
+      1: 'لمدة يوم واحد.', 2: 'لمدة يومين.', 3: 'لمدة 3 أيام.', 11: 'لمدة 11 يومًا.', 12: 'لمدة 12 يومًا.', 30: 'لمدة 30 يومًا.', 90: 'لمدة 90 يومًا.',
+    };
+    for (const [n, tail] of Object.entries(phrase)) {
+      const count = Number(n);
+      expect(i18n.t('auth:verifyEmail.done', { count, days: count }), `done ${n}`).toMatch(new RegExp(`${tail.replace('.', '\\.')}$`));
+      expect(i18n.t('auth:verifyBanner.readOnly', { count, days: count }), `readOnly ${n}`).toContain(tail.replace('لمدة ', ''));
+      expect(i18n.t('auth:verifyBanner.available', { count, days: count, date: 'D' }), `available ${n}`).toContain(tail.replace('.', ''));
+      expect(i18n.t('auth:verifyBanner.availableNoDate', { count, days: count }), `noDate ${n}`).toContain(tail.replace('.', ''));
+    }
+    expect(i18n.t('common:dashboard.moversCaption', { count: 2, days: 2 })).toBe('المصروف خلال آخر يومين');
+    expect(i18n.t('common:dashboard.moversCaption', { count: 7, days: 7 })).toBe('المصروف خلال آخر 7 أيام');
+    expect(i18n.t('billing:downgrade.projectsCount', { count: 3, active: 3, max: 2 })).toContain('3 مشاريع');
+    expect(i18n.t('billing:downgrade.projectsCount', { count: 12, active: 12, max: 2 })).toContain('12 مشروعًا');
   });
 
   it.each(pairs)('%s has no empty Arabic value at any depth', (_name, _en, ar) => {

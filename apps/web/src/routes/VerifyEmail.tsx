@@ -83,7 +83,7 @@ export function VerifyEmail() {
   if (stage === 'done') {
     return (
       <AuthScreen title={title} footer={continueLink}>
-        <p role="status" className="text-sm leading-relaxed">{trialRestored ? t('auth:verifyEmail.done', { days: TRIAL_DAYS }) : t('auth:verifyEmail.doneShort')}</p>
+        <p role="status" className="text-sm leading-relaxed">{trialRestored ? t('auth:verifyEmail.done', { count: TRIAL_DAYS, days: TRIAL_DAYS }) : t('auth:verifyEmail.doneShort')}</p>
       </AuthScreen>
     );
   }

@@ -109,7 +109,7 @@ export function Dashboard() {
             <div className="grid gap-4 lg:grid-cols-2">
               {(['topMovers', 'bottomMovers'] as const).map((k) => (
                 <Card key={k} title={t(`common:dashboard.${k}`)}>
-                  <p className="mb-3 text-xs text-ink-muted">{t('common:dashboard.moversCaption', { days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}</p>
+                  <p className="mb-3 text-xs text-ink-muted">{t('common:dashboard.moversCaption', { count: DASHBOARD_MOVER_DAYS, days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}</p>
                   <BarChart
                     rows={rowsOf(data[k])}
                     dir={dir}

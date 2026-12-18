@@ -11,6 +11,37 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-184 — A label, a colon and an isolated value is a label/value pair, not a concatenated sentence; the count strings are plurals (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 9; checklist 06 lines 12, 14 and 16). `apps/web/src/locales/{en,ar}/{auth,billing,common}.json`,
+`locales.test.ts`.
+
+**Context.** Checklist 06 asks for "no concatenated sentences" and "interpolation, never concatenation". About 16 sites
+render `{t(label)}: <value>` (`CompanyDetail.tsx`, `AssetDetail.tsx`, `EditRequests.tsx`, `CardTable.tsx`,
+`CustomFieldInputs.tsx`, the `AppShell.tsx` sr-only text), and `apps/web/eslint.config.mjs` allows `':'` in
+`react/jsx-no-literals` on purpose. The rule exists so a translator never gets half a sentence whose word order or
+grammar depends on the other half. Two count strings were still not plurals: `billing:downgrade.projectsCount` and the
+four trial-days strings (`auth:verifyEmail.done`, `verifyBanner.available`, `availableNoDate`, `readOnly`), plus
+`common:dashboard.moversCaption`.
+
+**Decision.**
+1. **Label/value pairs stay.** A translated label, a colon and a value that renders in its own element (`<bdi>`, a
+   `<dd>`, an input) is a label/value pair. The value carries its own direction, the label is a whole translated phrase,
+   and nothing in the label depends on the value. 06:12 and 06:16 are ticked Amended against this. What the rule still
+   forbids: a translated fragment joined to another translated fragment or to a value that changes its grammar (a number
+   that selects a noun form, a name that takes a particle). Those must be one key with interpolation or plural forms.
+2. **Count strings are suffix plurals with a numeric `count`.** English `_one/_other`, Arabic `_zero/_one/_two/_few/_many/_other`,
+   Western digits. The callers pass `count` and keep the formatted `days`/`active` for display. The Arabic day phrase is
+   «يوم واحد» (1), «يومين» (2), «N أيام» (3-10), «N يومًا» (11-99), «N يوم» (0 and 100+).
+3. `locales.test.ts` pins the six bases as plurals, and renders the trial strings for 1, 2, 3, 11, 12, 30 and 90 days in
+   Arabic, because `billing:override` (D-180) can grant trials up to 90 days.
+
+**Consequences.** The ~16 colon sites stay as they are; a new site of the other kind is a review finding, not a lint
+failure. The Arabic wording is a draft owed a native read (D-029).
+
+---
+
 ## D-183 — The `migrate dev` scripts are removed, `db:reset` runs `migrate deploy` behind a local-only guard (M19)
 
 **Date:** 2026-12-18
