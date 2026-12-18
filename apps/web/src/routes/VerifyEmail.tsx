@@ -10,6 +10,7 @@ import { useSubscription } from '../auth/useSubscription';
 import { AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { useDirtyForm } from '../pwa/dirtyForm';
 
 type Stage = 'checking' | 'done' | 'invalid' | 'offline' | 'failed';
 
@@ -35,6 +36,9 @@ export function VerifyEmail() {
   // only that the email is verified (already verified, not the signup owner, paid, or past creation + 7 days).
   const [trialRestored, setTrialRestored] = useState(false);
   const started = useRef(false);
+  // M21 Task 8: the token lives in this state only (the URL drops it), so a reload would lose the result: a waiting
+  // update holds until the next navigation.
+  useDirtyForm(parsed.success);
   // The latest refetch, so the one post below does not restart when the provider's callback changes.
   const refetchRef = useRef(refetch);
   refetchRef.current = refetch;

@@ -1,8 +1,10 @@
+import { useEffect } from 'react';
 import { registerSW } from 'virtual:pwa-register';
 
 /**
- * Service-worker update state (D-047). The worker is registered in `prompt` mode: a new version waits
- * until the user chooses Reload, and nothing ever reloads on its own.
+ * Service-worker update state (D-047). The worker is registered in `prompt` mode: on a signed-in screen a new
+ * version waits until the user chooses Reload in the banner. The one exception (M21 Task 8): a signed-out page,
+ * where no banner is mounted, applies it by itself when no form holds typed input (pwa/PublicPageUpdate.tsx).
  */
 export interface UpdateState {
   needRefresh: boolean;
@@ -15,6 +17,8 @@ let state: UpdateState = { needRefresh: false, offlineReady: false, required: fa
 let registration: { update: () => Promise<unknown> } | undefined;
 let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
 const listeners = new Set<() => void>();
+/** How many UpdateBanners are mounted: a screen with one leaves the reload to the user (M21 Task 8). */
+let bannerHosts = 0;
 
 function set(next: Partial<UpdateState>) {
   state = { ...state, ...next };
@@ -55,6 +59,20 @@ export function requireUpdate(): void {
   if (state.required) return;
   set({ required: true });
   void Promise.resolve(registration?.update()).catch(() => {});
+}
+
+/** Called by UpdateBanner: while it is mounted, the update waits for the user's Reload. */
+export function useUpdateBannerHost(): void {
+  useEffect(() => {
+    bannerHosts += 1;
+    return () => {
+      bannerHosts -= 1;
+    };
+  }, []);
+}
+
+export function hasUpdateBanner(): boolean {
+  return bannerHosts > 0;
 }
 
 export function dismissUpdate(): void {

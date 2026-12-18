@@ -55,8 +55,8 @@
 		file_server
 	}
 
-	# robots.txt, sitemap.xml and favicon.ico are files, not routes: a missing one (there is no favicon.ico; the
-	# <link rel="icon"> names a PNG) is a plain 404, never the app shell (M19-d).
+	# robots.txt, sitemap.xml and favicon.ico are files, not routes: a missing one is a plain 404, never the app
+	# shell (M19-d). favicon.ico exists since M21 (scripts/make-icons.mjs).
 	@seoFiles path /robots.txt /sitemap.xml /favicon.ico
 	handle @seoFiles {
 		root * /srv

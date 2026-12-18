@@ -46,7 +46,9 @@ export function reactRouterProduction(): Plugin {
 
 /** Exported so a test can pin them (src/pwa/pwaConfig.test.ts). */
 export const pwaOptions: Partial<VitePWAOptions> = {
-  // A new version waits for the user's Reload (D-047); registration is in src/pwa/updateStore.ts.
+  // A new version waits for the user's Reload (D-047); registration is in src/pwa/updateStore.ts. A signed-out page,
+  // which has no banner, applies it itself when no form holds typed input (M21 Task 8, src/pwa/PublicPageUpdate.tsx).
+  // favicon.ico stays out of globPatterns (not precached) and in the denylist below (a file, never the shell).
   registerType: 'prompt',
   injectRegister: false,
   // Precache the shell only. No runtime caching of /api: reference data lives in Dexie, and a stale

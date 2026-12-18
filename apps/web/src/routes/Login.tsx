@@ -11,6 +11,7 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { isolateValues } from '../components/isolateName';
+import { useTypedForm } from '../pwa/dirtyForm';
 import { Splash } from './HomeGate';
 import { LoginMfaStep } from './LoginMfaStep';
 
@@ -36,6 +37,8 @@ export function Login() {
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   // Kept across the code step, so "Back" or an expired challenge returns to a form that still has it (not the password).
   const [identifier, setIdentifier] = useState('');
+  // M21 Task 8: typed input, or the code step (its challenge lives in this state only), holds a waiting update.
+  const markTyped = useTypedForm(mfaToken !== null);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -107,7 +110,7 @@ export function Login() {
         </>
       }
     >
-      <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+      <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
         {/* Email or a phone number (normalised to E.164 by the shared schema, M14-c): both read LTR. */}
         <Field id="identifier" label={t('auth:login.identifier')} hint={isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']}>
           <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr required />

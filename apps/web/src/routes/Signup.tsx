@@ -11,6 +11,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useTypedForm } from '../pwa/dirtyForm';
 
 /** The Terms version the checkbox names: one version covers the Terms of Service and the Privacy Policy (M17c). */
 interface ShownVersions {
@@ -42,6 +43,8 @@ export function Signup() {
   // returns). The ref closes the gap before the state lands; the state drives the button.
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  // M21 Task 8: typed input holds a waiting update until the next navigation.
+  const markTyped = useTypedForm();
   useEffect(() => {
     let live = true;
     const giveUp = setTimeout(() => {
@@ -140,7 +143,7 @@ export function Signup() {
         </>
       }
     >
-      <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+      <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
         <Field id="companyName" label={t('auth:signup.companyName')} error={fieldErrors['companyName']}>
           <Input name="companyName" autoComplete="organization" required />
         </Field>

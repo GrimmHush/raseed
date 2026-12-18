@@ -13,6 +13,7 @@ import { LiveAnnouncer } from './components/ui/LiveAnnouncer';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import { lazyRoute } from './lazyRoute';
 import { OfflineProvider } from './offline/OfflineProvider';
+import { PublicPageUpdate } from './pwa/PublicPageUpdate';
 // Static: the sign-in screen and the home gate (with its splash) are the first paint for most visits.
 import { HomeGate } from './routes/HomeGate';
 import { Login } from './routes/Login';
@@ -210,6 +211,8 @@ function TenantApp() {
   useEffect(preloadOfflineRoutes, []);
   return (
     <AuthProvider>
+      {/* M21 Task 8: a signed-out page applies a waiting update itself; signed-in screens keep UpdateBanner. */}
+      <PublicPageUpdate />
       {/* Here, not in AppShell: the shell remounts on every route, and RouteFocus must see the change. */}
       <RouteFocus />
       {/* The one polite live region (useAnnounce), here for the same reason: a message said just before a

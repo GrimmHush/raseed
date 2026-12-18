@@ -10,6 +10,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useDirtyForm } from '../pwa/dirtyForm';
 
 type Stage = 'form' | 'done' | 'invalid';
 
@@ -28,6 +29,9 @@ export function ResetPassword() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // M21 Task 8: the token lives in this state only (the URL drops it), so a reload would kill the emailed link:
+  // a waiting update holds until the next navigation, typed or not.
+  useDirtyForm(stage !== 'invalid');
 
   useEffect(() => {
     if (params.has('token')) void navigate('/reset-password', { replace: true });
