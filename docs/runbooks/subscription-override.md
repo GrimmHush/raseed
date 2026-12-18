@@ -64,7 +64,8 @@ Not for:
 4. **If it ends with `committed; platform audit row not written`** (exit 1): the change and the company's own audit row
    are in the database. Do NOT run the command again. The error ends with `The platform row's details: {...}`, the JSON
    to insert. Send the owner the output; the owner records the platform row with a production query (the owner runs
-   it, as the owner role):
+   it, as the owner role). **Before pasting the JSON, double every `'` in it (`'` becomes `''`)**: the reason is
+   free text, and a reason like "owner's call" otherwise ends the SQL string early and the statement fails.
 
    ```sql
    INSERT INTO platform_audit_logs (id, platform_admin_id, action, company_id, details)

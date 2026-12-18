@@ -258,7 +258,8 @@ create; do the same for `www`. Each name needs two records at the DNS host: one 
 
 **The `www` domain must stay attached to the `web` service** (M19, D-177). The web Caddyfile answers
 `www.raseedstock.com` with a 301 to `https://raseedstock.com` (path and query kept), so a search engine sees one
-origin; if `www` is detached, it stops resolving instead of redirecting. No DNS change was needed: `www` already
+origin. If `www` is detached from the service, the name still resolves (the CNAME stays), but it stops redirecting:
+Railway's edge answers it with an error page instead of the 301. No DNS change was needed: `www` already
 resolves to Railway through the CNAME above. (Implementer check: the table above lists it; the live DNS was not
 queried from here, so confirm `www` still resolves after the release.) The Railway-issued domain
 (`web-production-….up.railway.app`) stays reachable, but every response on it carries `X-Robots-Tag: noindex`.

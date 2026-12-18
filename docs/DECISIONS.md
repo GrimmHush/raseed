@@ -98,7 +98,8 @@ the doc stays the list.
 
 **Context.** Checklist 06 asks for "no concatenated sentences" and "interpolation, never concatenation". About 16 sites
 render `{t(label)}: <value>` (`CompanyDetail.tsx`, `AssetDetail.tsx`, `EditRequests.tsx`, `CardTable.tsx`,
-`CustomFieldInputs.tsx`, the `AppShell.tsx` sr-only text), and `apps/web/eslint.config.mjs` allows `':'` in
+`CustomFieldInputs.tsx`, the `AppShell.tsx` sr-only text, and `Billing.tsx`'s seat-usage line, an isolated `<bdi>`
+project name, a colon and the translated usage, which checklist 06's note cites as `Billing.tsx` 329), and `apps/web/eslint.config.mjs` allows `':'` in
 `react/jsx-no-literals` on purpose. The rule exists so a translator never gets half a sentence whose word order or
 grammar depends on the other half. Two count strings were still not plurals: `billing:downgrade.projectsCount` and the
 four trial-days strings (`auth:verifyEmail.done`, `verifyBanner.available`, `availableNoDate`, `readOnly`), plus
@@ -146,6 +147,40 @@ offer a reset), and `pnpm db:reset` called the first. The rule lived only in pro
 
 **Consequences.** A new env key needs a row in `INFRASTRUCTURE.md` in the same change. `db:reset` refuses a non-local
 or wrongly named database instead of wiping the volume first.
+
+---
+
+## D-182 — The drawer gets a close button, the support dialog links the status page, and the offline store is reached only through `src/offline` (M19)
+
+**Date:** 2026-12-18
+**Status:** Decided (the M19 plan's Task 7; audit-carry A25, A27, A4; controller ruling R15). Written at the M19
+close-out: the T7 implementer's brief did not list `DECISIONS.md`, so the entry was owed. `MobileDrawer.tsx`,
+`SupportDialog.tsx`, `apps/web/src/offline/device.ts`, `apps/web/src/offline/reference.ts` `watchReference`,
+`auth/deviceId.ts`, `HomeProject.tsx`, `apps/web/eslint.config.mjs`, `apps/api/test/lint-guards.test.ts`.
+
+**Context.** Three carries from the M18 close-out: `MobileDrawer` had no visible close button (only Escape and the
+backdrop), the support dialog had no status-page link although a status page exists (`https://raseed.betteruptime.com`),
+and three web files outside `src/offline` reached the offline store directly (`HomeProject.tsx` through `dexie`'s
+`liveQuery`, `auth/deviceId.ts` through `offline/db`; `SyncIssues.tsx` only by type).
+
+**Decision.**
+1. **Drawer close button.** A 44 px icon button labelled `nav.close` (en "Close menu", ar draft «إغلاق القائمة»), the
+   first focusable element, so the native `showModal` focuses it; logical `ms-auto` placement; closing returns focus to
+   the menu button (`AppShell` test).
+2. **Status link in the support dialog.** "Service status" with "Check for outages" (`support.status`,
+   `support.statusLink`), opened in a new tab with `rel="noopener noreferrer"`. It reads the same
+   `supportConfig().statusUrl` as the landing footer (D-179: `VITE_STATUS_URL`, `https://host(/path)` only), and is
+   hidden while the variable is unset (R15). The owner sets `https://raseed.betteruptime.com` on the `web` service.
+3. **Offline isolation.** `offline/device.ts` (`readStoredDeviceId`, `storeDeviceId`) and `offline/reference.ts`
+   `watchReference` wrap what the two files used. An `@typescript-eslint/no-restricted-imports` block in
+   `apps/web/eslint.config.mjs` refuses `dexie` and a value import of `offline/db` outside `src/offline`; type-only
+   imports, test files and the `src/test/**` helpers are allowed. `lint-guards.test.ts` "the offline store is reached
+   only through src/offline (M19)" pins it from both sides.
+
+**Consequences.** A new component that needs offline data goes through a function in `src/offline`. Known gaps
+(deferred): the pattern `**/offline/db` does not match an `offline/db.ts` or `offline/db/index` spelling or a dynamic
+`import()`, and the guard test's allow cases would pass without the block (only the refuse case discriminates). The
+Arabic strings are owed a native read (D-029). Cost if wrong: none to users; a looser guard than it looks.
 
 ---
 
@@ -313,8 +348,11 @@ native read (D-029).
 ## D-177 — One origin: the landing is indexable, the app is not (M19)
 
 **Date:** 2026-12-18
-**Status:** Decided (the M19 plan's Task 1, rulings M19-a, M19-b, M19-d; audit-23 rows 4, 20, 30; owner question
-Q-origin, answered "the recommendation stands unless they object"). The Caddyfile, `apps/web/src/seo/site.ts`,
+**Status:** Decided on the controller's recommendation (the M19 plan's Task 1, rulings M19-a, M19-b, M19-d; audit-23
+rows 4, 20, 30). Owner question Q-origin: the owner asked whether noindexing the app is the best move or whether to
+index everything; the controller answered with this recommendation and proceeded on it unless the owner objects. The
+owner has not objected, and has **not** confirmed it either: the confirmation is asked in `docs/M19-CLOSEOUT.md`
+("Owed to you"). The Caddyfile, `apps/web/src/seo/site.ts`,
 `public/robots.txt`, `public/sitemap.xml`, `index.html`, `scripts/staging-smoke.sh`.
 
 **Context.** Checklist 23 wants the marketing page in Google and the signed-in app kept out, and proposed a separate
@@ -334,7 +372,11 @@ app subdomain. D-175 keeps everything on `raseedstock.com`.
   `noindex` is never seen. Keeping the app out is the header's job.
 - **`robotsTag` is the spec model only.** No runtime code calls it. `seo.test.ts` pins its table,
   `security-headers.test.ts` pins that the Caddyfile lines are built from the same constants, and Caddy's real
-  behaviour is checked by the curl block in `scripts/staging-smoke.sh` (section 4b), run by the controller.
+  behaviour is checked by `scripts/ci/web-image-smoke.sh`, which CI's `images` job runs against the built web image
+  on every run (step "web image serves the indexing rule", first green at M19 CP4). `scripts/staging-smoke.sh`
+  section 4b calls the same script and adds the one check that needs the API: noindex on `/api/*`
+  (`/api/health`). (Update, M19 close-out: this bullet first said the staging-smoke curls, run by the controller,
+  were the proof; T6 moved them into CI.)
 - **No static canonical** in `index.html` (M19-b): one shell serves every route, so the landing sets canonical,
   hreflang and JSON-LD at runtime (T2).
 - **Favicon and social image use existing assets** (M19-d): `<link rel="icon">` is `/icons/icon-192.png`, there is no static `og:url` (scrapers run no JS, so a fixed `/` would mislabel shared `/ar` and `/terms` links),
@@ -345,8 +387,11 @@ app subdomain. D-175 keeps everything on `raseedstock.com`.
 
 **Consequences.** The owner's DNS note: `www` already resolves to Railway (`docs/DEPLOY-RAILWAY.md` §4), so no DNS
 change; the `www` domain must stay attached to the `web` service or the redirect disappears. After release the owner
-submits the sitemap in Search Console. Until the `images` job runs the same curls (planned with the T6 `ci.yml`
-edit), the controller's local smoke run is the only proof of Caddy's behaviour.
+submits the sitemap in Search Console. CI's `images` job proves Caddy's behaviour on every run
+(`scripts/ci/web-image-smoke.sh --image`). Only the `/api/*` noindex line rests on `scripts/staging-smoke.sh`, which
+needs Docker and has not yet run (a release gate in `docs/M19-CLOSEOUT.md`). (Update, M19 close-out: this paragraph
+first said the controller's local smoke run was the only proof until the `images` job ran the curls; the local run
+never happened, and CI took over at CP4.)
 
 ---
 
@@ -434,7 +479,9 @@ item below keeps the line's wording in its checklist; the M18 close-out (Task 13
   `api` container, one render per company at a time (D-033, D-111). `docs/INFRASTRUCTURE.md` is the inventory.
 - **No `app.` or `api.` subdomain (checklist 20, "Custom domains"; **pending owner confirmation**).** `raseedstock.com` and `www` serve the PWA, whose
   signed-out `/` is the marketing page, and the API has no public domain: the browser calls `/api` on the web origin
-  (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit").
+  (`docs/DEPLOY-RAILWAY.md`, "How the pieces fit"). (Update, M19: for search indexing this point is superseded by
+  D-177, one origin with the app noindexed by header and `www` redirected to the apex. D-177 rests on the controller's
+  recommendation; the owner's yes is still awaited, asked again in `docs/M19-CLOSEOUT.md`.)
 - **The checklist-20 note "email is unset on staging and Railway until a domain is verified" is out of date:** Resend
   has sent from `raseedstock.com` since 2026-12-12 (`docs/DEPLOY-RAILWAY.md` §3).
 - **The Arabic glossary is a draft (checklist 19, `docs/glossary-ar-en.md`).** An agent built it from the shipped locale

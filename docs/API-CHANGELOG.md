@@ -30,6 +30,35 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M19 (branch `m19-checklists-23-24`, not released)
+
+Additive only; `CLIENT_LEVEL` stays 2. No new route, error code, request or response schema.
+
+**New audit `action` values** (plain strings: neither `audit_logs.action` nor `platform_audit_logs.action` has a
+CHECK, the platform list schema is `action: z.string()`, and the web labels fall back to the raw code, so an older web
+or a rolled-back API shows the code and nothing fails):
+- `GET /audit-logs` (tenant audit list, and the audit report) can return `SUBSCRIPTION_OVERRIDDEN`, written by the
+  operator CLI `billing:override` (D-180). Its `after` holds the changed subscription columns plus
+  `{ via: 'cli', ops }`, never the operator's reason or name (amendment A3). Labelled en+ar in `settings.json` and
+  `report-labels.ts`.
+- `GET /platform/audit` can return five new values (appended to `PLATFORM_AUDIT_ACTIONS`): `SUBSCRIPTION_OVERRIDDEN`
+  (`details`: `via`, `by`, `reason`, `ops`, `voidedInvoices`), `PLATFORM_ADMIN_CREATED`, `BILLING_EXPORT_SERVED`,
+  `PERSONAL_DATA_EXPORTED` and `VALUATION_RECOMPUTED` (D-181; `details` hold ids and counts only). All five come from
+  operator CLIs, never from a route.
+- **`INVOICE_VOIDED` gains the `after.reason` value `OVERRIDDEN`:** `billing:override` voids the company's open
+  invoices on a plan or period change (never on a trial change). A new value, not a new action.
+
+**Changed behaviour of existing routes**
+- `GET /legal/terms` (the version list) now sends `Cache-Control: public, max-age=60`, like `GET /legal/terms/current/meta`;
+  before it was the API's default `no-store`. `GET /legal/terms/current` and `GET /legal/terms/:version` stay `no-store`
+  (D-183).
+- The invoice PDF (`GET /billing/invoices/:id.pdf`) carries a new notes line above the VAT
+  note: en "Issued by Raseed Stock, info@raseedstock.com", ar draft «صادرة عن رصيد، info@raseedstock.com» (`report-labels.ts`
+  `invoice.issuedBy`; D-179, ruling R2). The answer's type and headers are unchanged.
+- The billing refund CLI (`billing:refund`) counts unused months only to the end of the paid period, never into time
+  granted by `billing:override` (D-180, amending D-162). Not a route; listed because it changes a refund amount an
+  operator may quote.
+
 ### M18 (branch `m18-checklists-19-22`, not released)
 
 Additive only; `CLIENT_LEVEL` stays 2.
