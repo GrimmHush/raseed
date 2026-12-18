@@ -146,6 +146,17 @@
   }
 }
 
+/* M23: a long table scrolls inside a box at most 70% of the screen tall, from sm up, its header stuck to the top
+   (TableWrap `sticky`, THEAD_STICKY). Below sm the table is cards and the box is unbounded. A plain class; its vh
+   fallback sits in the dvh block below (pwaConfig.test.ts allows vh nowhere else). Printing turns the bound off
+   (rule after that block), so a printed report still has every row (D-176). */
+@media (min-width: 640px) {
+  .table-scroll-y {
+    max-block-size: 70dvh;
+    overflow-y: auto;
+  }
+}
+
 /* Final review M1: dvh needs Chrome/Edge 108, Firefox 101 and Samsung Internet 21, above the floor (D-102). Below
    them the dvh declaration is dropped, so each dvh utility the app uses takes the vh value there instead: the full
    screen, without the dynamic toolbar adjustment. pwaConfig.test.ts checks every dvh utility has its line here, and
@@ -159,6 +170,19 @@
   }
   .max-h-\[90dvh\] {
     max-height: 90vh;
+  }
+  @media (min-width: 640px) {
+    .table-scroll-y {
+      max-block-size: 70vh;
+    }
+  }
+}
+
+/* After the fallback above, so a printed page is unbounded in every browser. */
+@media print {
+  .table-scroll-y {
+    max-block-size: none;
+    overflow: visible;
   }
 }
 

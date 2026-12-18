@@ -51,4 +51,21 @@ describe('TableWrap', () => {
     render(<TableWrap label="Log" className="rounded-card border">{table}</TableWrap>);
     expect(screen.getByRole('region', { name: 'Table: Log' })).toHaveClass('overflow-x-auto', 'rounded-card', 'border');
   });
+
+  it('sticky bounds the box vertically', () => {
+    render(<TableWrap label="Log" sticky>{table}</TableWrap>);
+    expect(screen.getByRole('region', { name: 'Table: Log' })).toHaveClass('table-scroll-y');
+  });
+
+  it('is not bounded unless asked', () => {
+    render(<TableWrap label="Log">{table}</TableWrap>);
+    expect(screen.getByRole('region', { name: 'Table: Log' })).not.toHaveClass('table-scroll-y');
+  });
+
+  it('a windowed table keeps its own height and no bound class', () => {
+    render(<TableWrap label="Log" sticky maxHeight={400}>{table}</TableWrap>);
+    const region = screen.getByRole('region', { name: 'Table: Log' });
+    expect(region).not.toHaveClass('table-scroll-y');
+    expect(region).toHaveStyle({ maxHeight: '400px', overflowY: 'auto' });
+  });
 });
