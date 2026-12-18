@@ -135,6 +135,16 @@ the heartbeat table), set its URL on the service (`backup` or `synthetic`), pres
 new one, then delete the old heartbeat. If the free plan has no spare slot, delete the old one first and accept a gap of
 one run. Rotate on suspicion only (a URL in a log, a screenshot or a commit).
 
+## Better Stack Logs source token (`BETTERSTACK_LOGS_TOKEN`, D-188)
+
+The source token lets anyone holding it write lines into the `raseed-api` log source (whether it can also read them
+was not checked). Better Stack shows the token on the source's page; if it offers no way to regenerate it (not checked when this was written), create
+a new source with the same region and retention, set its ingesting host and token on `api` (`BETTERSTACK_LOGS_URL`,
+`BETTERSTACK_LOGS_TOKEN`, both at once: one without the other refuses to boot), redeploy, confirm a new line arrives in
+the new source, then delete the old source (its lines go with it, so wait out the retention if the history matters).
+Set both variables in the same change. A wrong token shows on stderr as the `log shipping failing` warning with
+`failures: {"403": …}` (`docs/runbooks/monitoring.md` "Logs"); the API itself is unaffected.
+
 ## Platform admin passwords
 
 `platform:reset-mfa` with `--password-stdin` replaces an admin's password in the same statement that resets their MFA,
@@ -209,6 +219,7 @@ rotates whatever is due.
 | `TENANT_MFA_KEY` | `api` | yes | on suspicion or holder change | [owner] |
 | The `age` key pair | `backup` (public); the owner (private) | yes | on suspicion or holder change | [owner] |
 | Heartbeat URLs | `backup`, `synthetic` | yes | on suspicion | [owner] |
+| `BETTERSTACK_LOGS_TOKEN` (M20, D-188) | `api` | yes | yearly | [owner] |
 | Sentry DSNs | `api`, `web` | public by design | on abuse | n/a |
 | `gh` and `railway` logins | the owner's machine | yes | on suspicion or a lost machine | [owner] |
 

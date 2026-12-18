@@ -28,7 +28,7 @@ Under the Kenya Data Protection Act 2019, a **controller** decides why and how p
     devices, sign-in IPs, failed-sign-in and abuse records, security logs, the token and two-step sign-in tables, the
     platform operators and their audit trail;
   - support conversations;
-  - its own logs and error reports (Railway logs, Sentry).
+  - its own logs and error reports (Railway logs, Better Stack Logs since M20, Sentry).
 - **Raseed is processor (P)** for everything a tenant enters: the company's users as they exist in that tenant (name,
   email or phone, role, permissions), movements, transfers, assets and who holds them, imports, custom fields and
   free-text notes.
@@ -77,7 +77,8 @@ After that, copies remain outside the live database until they age out (see "Out
 - Railway logs 7 days (Hobby plan; Pro keeps 30) and Sentry events 30 days (Developer plan, the free plan the owner
   confirmed). Source: https://docs.railway.com/reference/logging ;
   https://docs.sentry.io/security-legal-pii/security/data-retention-periods/ (checked 2026-12-15;
-  `docs/runbooks/monitoring.md` "Log retention and drain").
+  `docs/runbooks/monitoring.md` "Logs"). Since M20 (D-188) a copy of every API log line also goes to Better Stack
+  Logs, kept for the plan's retention (**[owner]**, `docs/INFRASTRUCTURE.md` §2).
 
 One user's erasure is de-identification, never deletion (M16 O4, D-147; `apps/api/scripts/privacy-anonymise-user.ts`,
 the script keeps its name): the name becomes `Former user #<n>`, email, phone, the last sign-in details and the active
@@ -160,15 +161,17 @@ Two things to state plainly:
 - **The request log keeps the raw user-agent** on every line (`apps/api/src/common/logging/pino-options.ts`, the
   `userAgent` field), while the database stores only the coarse "Browser · OS" label. It is kept on purpose for
   debugging (Ruling M16-i). API Sentry drops the `user-agent` header (Ruling M16-i, **(M16)**: the target state of M16
-  Task 7, which removes it from `KEPT_HEADERS` in `apps/api/src/common/errors/sentry-scrub.ts`).
+  Task 7, which removes it from `KEPT_HEADERS` in `apps/api/src/common/errors/sentry-scrub.ts`). Since M20 (D-188) the
+  same line, user-agent included, is also sent to Better Stack Logs.
 - **`import_jobs.rows` keeps the whole parsed upload** for the company's life (no DELETE grant, D-039).
 
 ## Outside the database
 
 | Where | What | How long | Source |
 |---|---|---|---|
-| Railway request logs | Request id, method, path (no query string), route, status, time, raw user-agent, `companyId`, `userId` | 7 days (Hobby plan; Pro keeps 30; https://docs.railway.com/reference/logging); no drain | `apps/api/src/common/logging/pino-options.ts`; `docs/runbooks/monitoring.md` |
-| Railway app logs | User and company ids in error lines (pseudonymous by design); the platform operator's IP on sign-in, on purpose; Paystack references. An email-send failure logs the error class only, never a message that may quote an address (Ruling M16-i, **(M16)**, Task 7) | 7 days (Hobby plan; Pro keeps 30; https://docs.railway.com/reference/logging) | `apps/api/src/platform/platform.service.ts` (sign-in log lines); D-087 |
+| Railway request logs | Request id, method, path (no query string), route, status, time, raw user-agent, `companyId`, `userId` | 7 days (Hobby plan; Pro keeps 30; https://docs.railway.com/reference/logging); a copy goes to Better Stack Logs (below) | `apps/api/src/common/logging/pino-options.ts`; `docs/runbooks/monitoring.md` |
+| Railway app logs | User and company ids in error lines (pseudonymous by design); platform admin ids; Paystack references. No IP address since M20: the platform sign-in lines no longer carry the operator's IP. `platform_audit_logs` keeps it for a completed sign-in and every failure; a correct password abandoned at the second-factor step no longer leaves one (D-188, amending D-087). An email-send failure logs the error class only, never a message that may quote an address (Ruling M16-i, **(M16)**, Task 7) | 7 days (Hobby plan; Pro keeps 30; https://docs.railway.com/reference/logging) | `apps/api/src/platform/platform.service.ts` (sign-in log lines); D-087, D-188 |
+| Better Stack Logs (M20) | A copy of both rows above: every API log line, the request lines (request id, method, path without query, route, status, time, raw user-agent, `companyId`, `userId`) and every app line. No body, header, cookie, query string, email, phone, name or IP | The Better Stack plan's log retention, **[owner]** (`docs/INFRASTRUCTURE.md` §2); data region chosen when the source is created, **[owner]** (M20 close-out) | D-188; `apps/api/src/common/logging/log-shipper.ts`; `docs/privacy/subprocessors.md` |
 | Sentry (EU) | User id, company id, route, method, scrubbed message and stack; no IP, body, cookie or query | 30 days on the Developer (free) plan, confirmed by the owner (Team and Business 90); stored in Frankfurt (https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) | D-079; `apps/api/src/instrument.ts`; `apps/api/src/common/errors/sentry-scrub.ts`; `apps/web/src/observability/sentry.ts` |
 | Resend | Recipient address and the message | 30 days for content, metadata, events and logs; backups 7 days; deleted within 90 days of termination; held in the United States (https://resend.com/docs/knowledge-base/account-quotas-and-limits ; https://resend.com/security) | `docs/privacy/subprocessors.md` |
 | Paystack | Payer email; the M-Pesa phone | Not stated in the Paystack pages checked (2026-12-15), **[owner]**; servers in Ireland | `paystack.provider.ts` `initiate` |

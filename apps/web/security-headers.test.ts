@@ -72,8 +72,30 @@ describe('Caddyfile: /api/jobs is blocked (D-122)', () => {
 /**
  * M19 T1 (M19-a, D-177): one origin, so the landing is indexable and the app is not. The lines are built from
  * src/seo/site.ts so the Caddyfile cannot drift from the spec model that seo.test.ts pins. Caddy's real behaviour is
- * checked with curl by scripts/ci/web-image-smoke.sh (CI's `images` job; staging-smoke.sh section 4b).
+ * checked with curl by scripts/ci/web-image-smoke.sh (CI's `images` job; staging-smoke.sh section 5).
  */
+/** The headers of the blocks open just before `index`, outermost first: [] outside every block. */
+export function openBlocksAt(text: string, index: number): string[] {
+  const open: string[] = [];
+  for (const raw of text.slice(0, index).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith('#')) continue;
+    if (line.endsWith('{')) open.push(line);
+    else if (line === '}') open.pop();
+  }
+  return open;
+}
+
+describe('openBlocksAt', () => {
+  const sample = '{\n\tadmin off\n}\n:8080 {\n\t# a { comment\n\tredir a b\n\thandle {\n\t\tredir c d\n\t}\n\tredir e f\n}\n';
+  it('names the site block at the site level, the global block, and a handle inside it', () => {
+    expect(openBlocksAt(sample, sample.indexOf('admin'))).toEqual(['{']);
+    expect(openBlocksAt(sample, sample.indexOf('redir a'))).toEqual([':8080 {']);
+    expect(openBlocksAt(sample, sample.indexOf('redir c'))).toEqual([':8080 {', 'handle {']);
+    expect(openBlocksAt(sample, sample.indexOf('redir e'))).toEqual([':8080 {']);
+  });
+});
+
 describe('Caddyfile: indexing (M19-a, D-177)', () => {
   const lines = caddyfile.split(/\r?\n/).map((l) => l.trim());
   const firstHandle = caddyfile.search(/^\s*handle(_path)?\b/m);
@@ -90,6 +112,16 @@ describe('Caddyfile: indexing (M19-a, D-177)', () => {
   it.each(siteLevel)('has the line "%s", before the first handle', (line) => {
     expect(lines).toContain(line);
     expect(caddyfile.indexOf(line)).toBeLessThan(firstHandle);
+  });
+
+  // "Before the first handle" alone passes a line that sits in the global options block or the site block's own
+  // braces earlier on; the rule needs the line directly inside the site block (the site block `:{$PORT:8080} {`, see the Caddyfile comment).
+  it.each(siteLevel)('has the line "%s" at the site level, not inside a braced block', (line) => {
+    const at = caddyfile.search(new RegExp(`^[ \\t]*${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[ \\t]*$`, 'm'));
+    expect(at).toBeGreaterThan(-1);
+    const open = openBlocksAt(caddyfile, at);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatch(/^:\{\$PORT/); // the site block, not the global options block `{`
   });
 
   it('serves robots.txt, sitemap.xml and favicon.ico as plain files, never the shell', () => {

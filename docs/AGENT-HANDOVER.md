@@ -6,7 +6,19 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M19 merged, not released; M19 merged as PR #40)
+## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M19 merged, M20 built, none released; M19 merged as PR #40)
+
+> **Update 2026-12-18 (M20 built; supersedes the "M20 candidate" bullet below):**
+> - **M20 (API log shipping to Better Stack Logs, and the M19 carries) is built on `m20-log-shipping-and-carries`;
+>   not pushed, not released.** Plan: `docs/superpowers/plans/2026-12-18-m20-log-shipping-and-carries.md`. Record:
+>   `docs/M20-CLOSEOUT.md`, decision D-188 (and a dated update to D-180). No migration.
+> - **Log shipping** is `apps/api/src/common/logging/log-shipper.ts`, on only when `BETTERSTACK_LOGS_URL` and
+>   `BETTERSTACK_LOGS_TOKEN` are both set (optional; the API boots without them). It drops, never retries, and its
+>   own warning goes to stderr, never back through the logger. The platform sign-in "password accepted" and "signed in"
+>   log lines no longer carry `ip` (D-188). Sentry's fetch integration ignores the shipper URL.
+> - **Owed to the owner** (close-out "Owed to you"): the source's data region (recommended europe), the sign-in IP
+>   trade-off, the retention number, the DPA question; then checklist 16 line 16 is ticked with the date.
+> - M19 is merged (PR #40), as the update below says.
 
 > **Update 2026-12-18 (M19 merged; supersedes everything below where they differ):**
 > - **M19 (checklists 23 and 24, the M18 carry list, the open `[v1]` sweep) is merged to master (PR #40); not

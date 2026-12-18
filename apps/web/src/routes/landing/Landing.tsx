@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { useErrorText } from '../../auth/formErrors';
 import { Alert } from '../../components/ui/Alert';
 import { useHead } from '../../seo/head';
+import { isArabicLandingPath } from '../../seo/site';
 import { softwareApplicationJsonLd } from '../../seo/jsonLd';
 import { LandingContact } from './LandingContact';
 import { LandingFeatures } from './LandingFeatures';
@@ -24,12 +25,13 @@ export function Landing() {
 
   const { plans, failed } = usePublicPlans();
   const { pathname } = useLocation();
+  const arabicPath = isArabicLandingPath(pathname);
   // Canonical follows the path, not the language: a stored Arabic choice at / still canonicalises to / (M19-c).
   useHead({
     title: t('landing:meta.title'),
     description: t('landing:meta.description'),
-    canonicalPath: pathname === '/ar' ? '/ar' : '/',
-    jsonLd: plans ? softwareApplicationJsonLd(plans, pathname === '/ar' ? 'ar' : 'en') : null,
+    canonicalPath: arabicPath ? '/ar' : '/',
+    jsonLd: plans ? softwareApplicationJsonLd(plans, arabicPath ? 'ar' : 'en') : null,
   });
 
   return (

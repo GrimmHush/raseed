@@ -11,6 +11,68 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-188 — The API ships its log lines to Better Stack Logs with its own small sink; drop, never retry (M20)
+
+**Date:** 2026-12-18
+**Status:** Decided (the owner's M19 answer: "Better Stack Logs, yes", moved to M20 as a code task). The M20 plan's
+Task 1; checklist 16 line 16 stays open until the owner creates the source and sees a line arrive. Amends D-087 on one
+point (the platform sign-in log lines no longer carry the IP).
+
+**Context.** Checklist 16 wants logs retained and searchable. Railway keeps them 7 days (Hobby) and has no log-drain
+setting; Better Stack has no Railway guide (M19 close-out). The API already writes one JSON object per line to stdout
+through pino (nestjs-pino), the Nest `Logger` included. Better Stack's HTTP ingest takes a JSON array with a bearer
+source token, `dt` as the timestamp and `message` as the text; 202 means accepted.
+
+**Decision.**
+1. **Our own sink, not `@logtail/pino`.** `apps/api/src/common/logging/log-shipper.ts` `LogShipper` (about 300 lines with comments,
+   Node `fetch` and `AbortController`) sits beside stdout in a `pino.multistream` (`buildPinoHttpOptions`'s third
+   parameter). No new dependency: each is a supply-chain review (D-158 lineage), and a pino transport runs in a worker
+   thread we would not control. Each shipped item keeps every key of the line and adds `dt` (pino's `time`) and
+   `message` (a copy of `msg` when absent).
+2. **Stdout is the record.** It is unchanged (`pino.destination(1)`, as before). The shipper is best-effort.
+3. **Drop, never retry.** A batch answered non-2xx, failed on the network, or timed out (5 s, `AbortController`) is
+   dropped and counted. A retry would hold memory for as long as Better Stack is down, and stdout already has every line.
+4. **Bounded.** One request in flight; a batch is at most 500 lines and 1 MB (Better Stack takes 10 MiB); the queue is
+   at most 8 MB of queued lines (a line is released as soon as it is sent or dropped), plus the batch in flight, and
+   drops its OLDEST line first; a timer sends a partial batch every second. Every timer is `unref`'d. Sentry's fetch
+   integration ignores the shipper's URL, so its POSTs add no breadcrumb and no trace header (M20 fix wave).
+5. **Warnings on stderr, never through pino.** At most one line a minute, JSON, `level: "warn"`,
+   `msg: "log shipping failing"`, with failure counts by status (`403`, `500`, …, `network`, `timeout`), `queueFull`,
+   and the running `sent`, `dropped`, `failedBatches`. Never the token, a line or an error message. Through pino it
+   would be shipped, fail and warn again.
+6. **Shutdown.** `LogShipper.close(2_000)` runs beside Sentry's 2 s flush (`app-shutdown.ts` `flushOnShutdown`,
+   `Promise.allSettled`), inside `SHUTDOWN_TIMEOUT_MS`; at its deadline it aborts the request in flight and drops the rest.
+7. **Configuration.** `BETTERSTACK_LOGS_URL` (https, no credentials, query or hash; a path is allowed) and
+   `BETTERSTACK_LOGS_TOKEN` (no whitespace), both or neither, refused at boot otherwise (`config/env.ts`). Unset: off.
+   `logShipperFromEnv` is memoised, so the logger and the shutdown flush share one instance.
+8. **Only `api` ships.** The `backup` and `synthetic` crons stay on Railway's log view: their lines are few, and their
+   failures already page through the heartbeats.
+9. **Leaks are fixed at the call site, never filtered in the shipper.** The `Logger` call sites were checked in M20:
+   ids, counts, references and error classes only, except the platform admin sign-in lines (`platform.service.ts`,
+   "platform admin password accepted" and "platform admin signed in"), which carried `ip`. D-087 kept that field only
+   for `scripts/staging-up.sh`'s advisory `TRUST_PROXY` probe, and D-063 already said to drop it once the platform
+   audit table existed; the local staging stack is retired (D-175), so the field is removed. That probe now reports
+   "skipped", as D-063 foresaw. The trade-off: a completed sign-in and every failure keep the address in
+   `platform_audit_logs`, but a correct password abandoned at the second-factor step (no audit row on that success)
+   now leaves no address anywhere; the admin id and request id remain in the log line. Adding an audit row for that
+   step is the owner's call (M20 close-out).
+10. **Retention and region are the owner's.** The retention is the Better Stack plan's setting, and the source's data
+    region is chosen at creation and cannot change: both **[owner]**, recorded in `docs/INFRASTRUCTURE.md` §2 once the
+    source exists (region: see the M20 close-out).
+
+**Consequences.** Better Stack becomes a recipient of pseudonymous customer data (user and company ids, user-agents):
+`docs/privacy/subprocessors.md`, `data-inventory.md`, `transfer-impact-assessments.md`, `dpia-screening.md`, the
+privacy and DPA drafts, the counsel brief and `docs/THREAT-MODEL.md` §14 say so. A Better Stack outage costs a gap in
+Better Stack, never a request or a line in Railway. Runbooks: `docs/DEPLOY-RAILWAY.md` (the owner's setup steps),
+`docs/runbooks/monitoring.md` "Logs" (searching, the warning), `docs/runbooks/credential-rotation.md` (the token).
+
+**Update (2026-12-18, owner's answers, M20 close-out "Owed to you" §1):** the source is created in the `europe` region;
+the platform sign-in IP gap is accepted (the lines stay without `ip`); retention is the free plan's 3 days for the pilot,
+moving to a paid 30 days before public signups; Better Stack's DPA is accepted in the account before the two variables
+are set.
+
+---
+
 ## D-187 — The pilot gate counts decided lines as met; 01:14 is amended; the phone-only reset and the CLAUDE.md lines are confirmed (M19)
 
 **Date:** 2026-12-18
@@ -118,7 +180,7 @@ log).
 9. **CI (M19-h, amendment A2).** `ci.yml` `check` runs `pnpm ops:test` (`node --test "scripts/ops/*.test.mjs"`), so a
    later script test joins with no workflow edit; `docs/operations-calendar.md` is in `TEST_READ_DOCS`. The `images` job
    runs the built web image with no API and checks Caddy's indexing behaviour (`scripts/ci/web-image-smoke.sh`, D-177);
-   `staging-smoke.sh` section 4b calls the same script, so the expectations live in one place.
+   `staging-smoke.sh` section 5 calls the same script, so the expectations live in one place.
 
 **Consequences.** Editing `docs/operations-calendar.md` is a code change for CI (the calendar test reads it). The owner
 re-runs `pnpm ops:calendar` and re-imports after each edit. Every line in the logs is the owner's act; the cadence lines
@@ -215,7 +277,7 @@ and three web files outside `src/offline` reached the offline store directly (`H
    only through src/offline (M19)" pins it from both sides.
 
 **Consequences.** A new component that needs offline data goes through a function in `src/offline`. Known gaps
-(deferred): the pattern `**/offline/db` does not match an `offline/db.ts` or `offline/db/index` spelling or a dynamic
+(deferred; the `offline/db.ts`, `offline/db.js` and `offline/db/index` spellings were closed in M20 T4): the pattern `**/offline/db` did not match those spellings, and still does not match a dynamic
 `import()`, and the guard test's allow cases would pass without the block (only the refuse case discriminates). The
 Arabic strings are owed a native read (D-029). Cost if wrong: none to users; a looser guard than it looks.
 
@@ -317,6 +379,18 @@ production access can grant time without a second approver; the audit rows are t
 lack its platform row, and the command says so. Tests: `apps/api/scripts/billing-override.test.ts` (each refusal, the
 trial and period arithmetic, the command line, the exit path) and `apps/api/test/billing-override-cli.e2e-spec.ts` (CI).
 
+**Update, 2026-12-18 (M20, ruling M20-a; M19 final review M6).** An override period shows in MRR at list price; MRR is
+an estimate, not revenue. The override writes only the `subscriptions` columns (`status`, `periodEndsAt`, `planId`,
+`trialEndsAt`, `graceEndsAt`, `cancelsAt`, the export flags): no column or row says "the current period was granted,
+not paid", and the tenant `SUBSCRIPTION_OVERRIDDEN` audit row cannot stand in for one (it does not say whether a later
+payment superseded it, and a plan override grants no period). Adding a marker needs a migration, which M20 does not
+carry, so the rollup and `GET /platform/metrics` are unchanged. A trial extension is already outside MRR (TRIALING is
+not in `MRR_STATUSES`); a period extension of a company that has paid counts at list price like any ACTIVE company,
+and a plan override counts at the new plan's list price. A period override can also bring a READ_ONLY company (one
+that has paid before) back to ACTIVE (`planOverride` in `scripts/billing-override.ts`); from then on it counts in MRR
+at list price too, although nothing new was paid. A marker is a candidate for a later milestone if the owner
+wants MRR to be paid-only.
+
 ---
 
 ## D-179 — Landing content, brand wording and price evidence (M19)
@@ -411,7 +485,7 @@ app subdomain. D-175 keeps everything on `raseedstock.com`.
   `security-headers.test.ts` pins that the Caddyfile lines are built from the same constants, and Caddy's real
   behaviour is checked by `scripts/ci/web-image-smoke.sh`, which CI's `images` job runs against the built web image
   on every run (step "web image serves the indexing rule", first green at M19 CP4). `scripts/staging-smoke.sh`
-  section 4b calls the same script and adds the one check that needs the API: noindex on `/api/*`
+  section 5 calls the same script and adds the one check that needs the API: noindex on `/api/*`
   (`/api/health`). (Update, M19 close-out: this bullet first said the staging-smoke curls, run by the controller,
   were the proof; T6 moved them into CI.)
 - **No static canonical** in `index.html` (M19-b): one shell serves every route, so the landing sets canonical,

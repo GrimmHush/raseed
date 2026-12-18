@@ -415,6 +415,53 @@ describe('parseEnv', () => {
       },
     );
   });
+
+  describe('Better Stack log shipping (M20, D-188)', () => {
+    const url = 'https://in.logs.example.test';
+    const token = 'src-token-123';
+    const failure = (source: Record<string, string>): string => {
+      try {
+        parseEnv({ ...base, ...source });
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return '';
+    };
+
+    it('is off when both are unset or both empty', () => {
+      for (const env of [parseEnv(base), parseEnv({ ...base, BETTERSTACK_LOGS_URL: '', BETTERSTACK_LOGS_TOKEN: '' })]) {
+        expect([env.BETTERSTACK_LOGS_URL, env.BETTERSTACK_LOGS_TOKEN]).toEqual([undefined, undefined]);
+      }
+    });
+
+    it('accepts an https URL with a token, with or without a path', () => {
+      expect(parseEnv({ ...base, BETTERSTACK_LOGS_URL: url, BETTERSTACK_LOGS_TOKEN: token })).toMatchObject({ BETTERSTACK_LOGS_URL: url, BETTERSTACK_LOGS_TOKEN: token });
+      expect(parseEnv({ ...base, BETTERSTACK_LOGS_URL: `${url}/ingest`, BETTERSTACK_LOGS_TOKEN: token }).BETTERSTACK_LOGS_URL).toBe(`${url}/ingest`);
+    });
+
+    it.each([
+      ['only the URL', { BETTERSTACK_LOGS_URL: url }],
+      ['only the token', { BETTERSTACK_LOGS_TOKEN: token }],
+      ['the URL and an empty token', { BETTERSTACK_LOGS_URL: url, BETTERSTACK_LOGS_TOKEN: '' }],
+    ])('refuses %s, naming both keys', (_name, source) => {
+      expect(failure(source)).toMatch(/BETTERSTACK_LOGS_URL and BETTERSTACK_LOGS_TOKEN must be set together/);
+    });
+
+    it.each(['http://in.logs.example.test', 'https://u:p@in.logs.example.test', 'https://in.logs.example.test/?x=1', 'https://in.logs.example.test/?', 'https://in.logs.example.test/#h', 'not-a-url'])(
+      'refuses the URL %s without echoing it',
+      (bad) => {
+        const message = failure({ BETTERSTACK_LOGS_URL: bad, BETTERSTACK_LOGS_TOKEN: token });
+        expect(message).toMatch(/BETTERSTACK_LOGS_URL: must be an https:\/\/ URL/);
+        expect(message).not.toContain(bad);
+      },
+    );
+
+    it('refuses a token with whitespace without echoing it', () => {
+      const message = failure({ BETTERSTACK_LOGS_URL: url, BETTERSTACK_LOGS_TOKEN: 'abc def' });
+      expect(message).toMatch(/BETTERSTACK_LOGS_TOKEN: must have no whitespace/);
+      expect(message).not.toContain('abc def');
+    });
+  });
   describe('scheduled jobs (M15, C17, A1, D-122)', () => {
     const token = 't'.repeat(32);
     const a = '11111111-1111-4111-8111-111111111111';

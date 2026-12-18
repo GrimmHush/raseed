@@ -209,8 +209,10 @@ it is a well-formed UUID; it is the `reqId` field.
 - The audit log (Settings, Audit) is the record of who did what; its `ip` is the client address as seen
   through `TRUST_PROXY`. On Railway (Railway's edge counts as two hops, then Caddy) that is `TRUST_PROXY=3`
   (D-077); local stacks use 2.
-- **Retention:** Railway keeps logs for a period that depends on the plan; a log drain is an owner choice and
-  is not set up. Errors are kept in Sentry, and who-did-what in the audit log.
+- **Retention:** Railway keeps logs for a period that depends on the plan. Since M20 the API also sends a copy
+  of every line to Better Stack Logs once the owner sets `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` on
+  `api` (D-188; searching and the shipper's warning: `docs/runbooks/monitoring.md` "Logs"). Errors are kept in
+  Sentry, and who-did-what in the audit log.
 
 **Health endpoints.** `GET /api/health` is `{status, db}` (in production it does not name the database); the
 Railway deploy gate uses it. `GET /api/health/live` is `{"status":"ok"}` with no database call. `GET
@@ -364,7 +366,8 @@ bash scripts/staging-down.sh --destroy   # also delete the database and out/stag
   `X-Forwarded-For: 198.51.100.9` recorded: at `TRUST_PROXY=1` the Docker gateway `172.19.0.1`; at `2`
   the workstation's public IP; at `3` the forged value. Every start repeats this check with the
   platform admin (its own realm, never handed to the client, so no tenant session is touched and a
-  password the client changes does not matter), reading the address from the API's sign-in log line.
+  password the client changes does not matter), reading the address from the API's sign-in log line. Since M20
+  (D-188) that line no longer carries the address, so the probe reports "skipped".
   A forged result exits 1 with the value to use; a too-low result (Docker, Cloudflare or private
   address) is repeated as a `!!` line under the final banner; a probe that cannot run prints
   `TRUST_PROXY check skipped: <reason>` and the start goes on. `STAGING_TRUST_PROXY=<n>` overrides the

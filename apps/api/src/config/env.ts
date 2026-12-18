@@ -30,6 +30,24 @@ function checkSentryDsn(value: string, ctx: z.RefinementCtx): void {
   else if (!url!.hostname.endsWith(SENTRY_EU_HOST)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: SENTRY_EU_MESSAGE });
 }
 
+const BETTERSTACK_URL_MESSAGE = 'must be an https:// URL with no user, password, query or hash (the ingesting host of the Better Stack source)';
+
+/**
+ * M20 (D-188): Better Stack's ingest URL. https only (a bearer token rides on it), no credentials, query or hash; a path
+ * is allowed (their docs post to `/`, and do not rule one out). Never echoed. `?` and `#` are tested on the raw string:
+ * a bare trailing `?` leaves `url.search` empty.
+ */
+function checkBetterStackUrl(value: string, ctx: z.RefinementCtx): void {
+  let url: URL | undefined;
+  try {
+    url = new URL(value);
+  } catch {
+    url = undefined;
+  }
+  const ok = url !== undefined && url.protocol === 'https:' && url.hostname !== '' && url.username === '' && url.password === '' && !/[?#]/.test(value);
+  if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: BETTERSTACK_URL_MESSAGE });
+}
+
 /**
  * The argon2id cost (M14-a, docs/DECISIONS.md D-113). The defaults are OWASP's minimum profile (19 MiB, 2 passes)
  * and are also the floor: a lower value is refused at boot. Raising either is an env change; every password hashed
@@ -79,6 +97,15 @@ const envObject = z.object({
     SENTRY_ENVIRONMENT: z.preprocess((v) => (v === '' ? undefined : v), z.string().max(64).optional()),
     /** The release Sentry groups errors under. Railway sets it to the deployed commit; unset: `dev`. */
     RAILWAY_GIT_COMMIT_SHA: z.preprocess((v) => (v === '' ? undefined : v), z.string().max(64).optional()),
+
+    /**
+     * M20 (checklist 16, D-188): log shipping to Better Stack Logs. Both set: the API sends a copy of every log line to
+     * the source (`common/logging/log-shipper.ts`); both unset (or empty): off, stdout only. One without the other is
+     * refused at boot. The URL is the source's ingesting host, https; the token is the source token, a secret, never
+     * logged or echoed.
+     */
+    BETTERSTACK_LOGS_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().superRefine(checkBetterStackUrl).optional()),
+    BETTERSTACK_LOGS_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^\S+$/, 'must have no whitespace').optional()),
 
     /**
      * Number of reverse-proxy hops whose X-Forwarded-For to trust (Express
@@ -280,6 +307,10 @@ const envSchema = envObject
     if (v.TENANT_MFA_KEY_PREVIOUS !== undefined && v.TENANT_MFA_KEY_PREVIOUS === v.TENANT_MFA_KEY) {
       // D-110: a rotation names two different keys; the same one twice is a mistake that hides a missed step.
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['TENANT_MFA_KEY_PREVIOUS'], message: 'must differ from TENANT_MFA_KEY' });
+    }
+    if ((v.BETTERSTACK_LOGS_URL === undefined) !== (v.BETTERSTACK_LOGS_TOKEN === undefined)) {
+      // D-188: half a configuration is a mistake; refuse it rather than silently ship nothing.
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['BETTERSTACK_LOGS_URL'], message: 'BETTERSTACK_LOGS_URL and BETTERSTACK_LOGS_TOKEN must be set together (both or neither)' });
     }
     // The fake provider's NODE_ENV rule is in parseEnv: it needs the raw value, before the default.
     if (v.PAYMENT_PROVIDER === 'fake' && !v.FAKE_PAYMENT_SECRET) {

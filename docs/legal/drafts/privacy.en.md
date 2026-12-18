@@ -88,7 +88,9 @@ Legal bases for each purpose: **[counsel]**.
 ## 5. Who receives it
 
 The subprocessors in `docs/privacy/subprocessors.md`: Railway (hosting), Cloudflare R2 (encrypted backups), Sentry
-(error reports), Resend (email), Paystack (payments), Better Stack (uptime; no customer personal data), ImprovMX and
+(error reports), Resend (email), Paystack (payments), Better Stack (uptime monitoring, and a copy of the service's
+technical logs: user and company ids, the pages requested and the browser's user-agent, never names, contact details or
+what a customer enters), ImprovMX and
 Gmail (inbound email), WhatsApp (support). **[counsel]**: whether the policy lists them by name or by category.
 
 Law-enforcement or other third-party requests: **[counsel]** (the privacy-requests runbook sends them to the owner and
@@ -99,7 +101,7 @@ counsel).
 - Hosting in Amsterdam (Railway), though Railway's DPA states primary processing is in the United States; backups in
   an EU-jurisdiction bucket (Cloudflare R2); error reports stored in Frankfurt (Sentry); email sent from `eu-west-1`
   but stored in the United States (Resend); payments stored in Ireland (Paystack); uptime monitoring processed in the
-  United States and other locations (Better Stack); inbound mail handled in France (ImprovMX). Gmail's location is
+  United States and other locations, and technical logs in the region chosen for them (Better Stack, **[owner]**); inbound mail handled in France (ImprovMX). Gmail's location is
   not stated by Google (**[owner]**). The providers state transfers under the SCCs, the EU-US DPF or, for Paystack,
   Binding Corporate Rules. Source: `docs/privacy/subprocessors.md`.
 - The data is therefore processed outside Kenya. Railway is counted as a transfer to the United States (D-147). Facts

@@ -9,6 +9,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { PgThrottlerStorage } from './auth/pg-throttler.storage';
 import { UserThrottlerGuard } from './common/user-throttler.guard';
+import { logShipperFromEnv } from './common/logging/log-shipper';
 import { buildPinoHttpOptions } from './common/logging/pino-options';
 import { getEnv } from './config/env';
 import { RequestIdMiddleware } from './common/logging/request-id.middleware';
@@ -44,7 +45,7 @@ import { PdfModule } from './reports/pdf/pdf.module';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
-  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv()) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule, ResendWebhookModule],
+  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv(), undefined, logShipperFromEnv(getEnv())) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule, ResendWebhookModule],
   providers: [
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.

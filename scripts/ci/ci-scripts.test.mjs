@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkDrift, parseAllow, statements } from './check-drift.mjs';
-import { classify, isDocsOnly, TEST_READ_DOCS } from './changes.mjs';
+import { calendarRunbooks, classify, isDocsOnly, TEST_READ_DOCS } from './changes.mjs';
 import { checkGate, CODE_JOBS, MIGRATION_JOBS } from './gate.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -202,6 +202,27 @@ test('changes: a .md under apps/, packages/ or e2e/ is code; a test-read docs/ f
   assert.equal(classify('e2e/NOTES.md\n').code, true);
   for (const d of TEST_READ_DOCS) assert.equal(classify(`${d}\n`).code, true, d);
   assert.equal(classify('docs/OPERATIONS.md\nREADME.md\n').code, false);
+});
+
+// M20 T4 (a): ops-calendar.test.mjs checks that every runbook the calendar names exists, so a docs-only rename of one
+// would skip `check` and break master later. The named set is read from the calendar itself.
+test('changes: a runbook the calendar names is code; one it does not name stays docs-only', () => {
+  const calendar = readFileSync(join(root, 'docs', 'operations-calendar.md'), 'utf8');
+  const named = [...calendarRunbooks(calendar)];
+  assert.ok(named.length > 0, 'the calendar names no runbook');
+  const live = readdirSync(join(root, 'docs', 'runbooks')).map((f) => `docs/runbooks/${f}`);
+  const unnamed = live.find((p) => !named.includes(p)) ?? 'docs/runbooks/made-up-unnamed.md';
+  for (const p of named) {
+    assert.equal(isDocsOnly(p), false, `${p} is named by the calendar`);
+    assert.equal(classify(`${p}\n`).code, true);
+  }
+  assert.equal(isDocsOnly(unnamed), true, `${unnamed} is not named by the calendar`);
+  assert.equal(classify(`${unnamed}\n`).code, false);
+});
+
+test('changes: calendarRunbooks reads runbook paths out of text and nothing else', () => {
+  assert.deepEqual([...calendarRunbooks('| a | `docs/runbooks/x-y.md` | docs/operations-log.md | docs/runbooks/x-y.md')], ['docs/runbooks/x-y.md']);
+  assert.deepEqual([...calendarRunbooks('no paths')], []);
 });
 
 // Guard: every docs file a test or check reads, and every toMatchFileSnapshot target, must classify as code. A new

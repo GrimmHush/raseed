@@ -15,6 +15,7 @@ Paths are under `apps/api/` unless they start with another top folder. The audit
 - [x] Log levels sensible; debug off in production — evidence: `LOG_LEVEL`, default `info`, `silent` under test (`apps/api/src/config/env.ts`); `69b8c3d`
 - [ ] Logs retained and searchable (Railway logs plus a log drain such as Better Stack or Axiom) (owner: Railway's retention depends on the plan, and a log drain such as Better Stack Logs or Axiom is an owner choice; nothing is set up)
   - M19 (owner answer, 2026-12-18): Better Stack Logs, yes. The first plan, that the owner sets up a Railway log drain after the release, was dropped the same day: Railway has no log-drain setting (its docs: "Railway does not have a log drain setting, but you can forward stdout using a log forwarder (Vector, Fluent Bit) or emit logs from your app via a vendor SDK or OpenTelemetry"), and Better Stack has no Railway guide. **Moved to M20 as a code task, by the owner's decision:** the API sends its logs straight to Better Stack Logs over HTTPS, with a source token in an env var on the Railway `api` service; the owner creates the Better Stack source and pastes the token. Open until it exists.
+  - M20 (D-188): built. `common/logging/log-shipper.ts` sends a copy of every API log line (the request lines and every Nest `Logger` line) to Better Stack Logs when `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are set on `api`; stdout is unchanged. Bounded queue, one request in flight, 5 s timeout, dropped and counted rather than retried, at most one stderr warning a minute (`log-shipper.test.ts`). Only `api` ships; `backup` and `synthetic` stay on Railway's log view. Stays `[ ]` until **[owner]** creates the source (region: see the M20 close-out), sets the two variables (`docs/DEPLOY-RAILWAY.md`) and sees one line arrive in Better Stack; retention is the plan's (`docs/INFRASTRUCTURE.md`).
   - M16: still **[owner]**. The logs are one JSON object per line, so any drain ingests them as they are. Until a drain exists, `scripts/perf/log-latency-report.mjs` reads an export (D-139), and its window is the plan's retention.
 
 ## Error tracking [v1]
@@ -73,12 +74,14 @@ Paths are under `apps/api/` unless they start with another top folder. The audit
   - Amended (D-145; audit-16 found it already done). Every outbound call has a timeout:
     - Paystack and Resend 10 s (`billing/providers/paystack.provider.ts`, `email/resend.provider.ts`);
     - HIBP 3 s (`auth/breached-password/breached-password.checker.ts`);
+    - the Better Stack log shipper 5 s per batch, and 2 s for the whole flush at shutdown (`common/logging/log-shipper.ts`, M20, D-188);
     - the ops scripts use `curl --max-time`.
 
     Retries only where a retry is safe:
     - a charge is never retried automatically (the 180 s hold, `PAYMENT_HOLD_MS`);
     - billing emails retry once on 429/5xx;
     - auth emails are asked for again by the user.
+    - log batches are never retried: stdout holds every line, and a retry would grow memory while Better Stack is down (D-188).
 
     There is no SMS provider.
 - [x] Circuit breaking or fallback when the payment provider is down (users can still work; payment retried)

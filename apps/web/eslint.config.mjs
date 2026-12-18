@@ -48,7 +48,7 @@ export default [
           message: 'The offline store is reached only through src/offline (M19 T7): add a function there and call it.',
         }],
         patterns: [{
-          group: ['**/offline/db'],
+          group: ['**/offline/db', '**/offline/db.*', '**/offline/db/**'],
           allowTypeImports: true,
           message: 'The offline store is reached only through src/offline (M19 T7): add a function there and call it. A type import is fine.',
         }],

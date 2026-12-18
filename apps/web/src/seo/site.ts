@@ -23,6 +23,15 @@ export const CRAWLER_FILES = ['/robots.txt', '/sitemap.xml'] as const;
 
 export const NOINDEX = 'noindex';
 
+/**
+ * The Arabic landing URL: `/ar`, any case, one optional trailing slash (`/AR`, `/ar/`). Not `/ar/x` or `/arx`. The
+ * router serves all three spellings; only `/ar` is canonical and indexable (D-177), and `public/locale-boot.js` holds
+ * a copy of this rule (it is a classic script and cannot import).
+ */
+export function isArabicLandingPath(pathname: string): boolean {
+  return /^\/ar\/?$/i.test(pathname);
+}
+
 function matches(pattern: string, path: string): boolean {
   if (pattern.endsWith('/*')) return path.startsWith(pattern.slice(0, -1));
   return pattern === path;

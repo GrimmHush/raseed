@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -8,7 +9,10 @@ import { pathToFileURL } from 'node:url';
 //   code=true        when any path is code. Docs-only means docs/**, out/** or a *.md OUTSIDE apps/, packages/ and
 //                    e2e/, minus the docs/ files a test reads (TEST_READ_DOCS): those are code, because editing one
 //                    can fail a suite. A *.md under apps/, packages/ or e2e/ is always code (a vitest
-//                    toMatchFileSnapshot target, for one). scripts/ci/ci-scripts.test.mjs greps the test sources and
+//                    toMatchFileSnapshot target, for one). Every docs/runbooks/*.md that docs/operations-calendar.md names
+//                    is code too (M20 T4: scripts/ops/ops-calendar.test.mjs checks those paths exist, so a docs-only
+//                    rename would skip `check` and break master later); the set is read from the calendar, not listed
+//                    here. scripts/ci/ci-scripts.test.mjs greps the test sources and
 //                    fails when a test reads a doc this classifies as docs-only;
 //   migrations=true  when any path can change what the upgrade job tests: apps/api/prisma/** (the schema and the seed
 //                    as well as migrations/), the upgrade fixture, apps/api/package.json (the Prisma version),
@@ -28,10 +32,19 @@ export const TEST_READ_DOCS = [
   'docs/runbooks/platform-mfa.md', // apps/api/test/platform-admin-cli.e2e-spec.ts
 ];
 
+// The runbook paths a calendar text names: the ones its tests check exist.
+export function calendarRunbooks(text) {
+  return new Set(text.match(/docs\/runbooks\/[A-Za-z0-9_.-]+\.md/g) ?? []);
+}
+
+const CALENDAR_RUNBOOKS = calendarRunbooks(
+  readFileSync(new URL('../../docs/operations-calendar.md', import.meta.url), 'utf8'),
+);
+
 const CODE_TREES = ['apps/', 'packages/', 'e2e/'];
 
 export function isDocsOnly(path) {
-  if (TEST_READ_DOCS.includes(path)) return false;
+  if (TEST_READ_DOCS.includes(path) || CALENDAR_RUNBOOKS.has(path)) return false;
   if (CODE_TREES.some((t) => path.startsWith(t))) return false;
   return path.startsWith('docs/') || path.startsWith('out/') || path.endsWith('.md');
 }

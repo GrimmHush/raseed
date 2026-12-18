@@ -471,5 +471,23 @@ describe('platform MFA sign-in (M10 gap 7)', () => {
         expect(leaves.filter((leaf) => alone.test(leaf))).toEqual([]);
       }
     });
+
+    it('M20 (D-188): no log line carries an `ip` key at any depth (log lines are shipped to Better Stack)', () => {
+      // Runs after the test above, so `lines` holds this file's whole run: password steps, full sign-ins and failures.
+      expect(lines.some((l) => l.includes('platform admin password accepted'))).toBe(true);
+      expect(lines.some((l) => l.includes('platform admin signed in'))).toBe(true);
+      const keys: string[] = [];
+      const walkKeys = (v: unknown): void => {
+        if (v && typeof v === 'object') {
+          for (const [k, child] of Object.entries(v)) {
+            keys.push(k);
+            walkKeys(child);
+          }
+        }
+      };
+      lines.forEach((l) => walkKeys(JSON.parse(l)));
+      expect(keys.length).toBeGreaterThan(100); // the walk sees the lines' keys
+      expect(keys.filter((k) => k.toLowerCase() === 'ip')).toEqual([]);
+    });
   });
 });

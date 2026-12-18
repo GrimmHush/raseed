@@ -108,7 +108,7 @@ From `docs/privacy/subprocessors.md` (the source of truth; copy at approval time
 | Sentry | Error reports (scrubbed) | EU region, stored in Frankfurt, Germany |
 | Resend | Service emails | Sent from `eu-west-1`; stored data is held in the United States |
 | Paystack | Payments (customer billing; Raseed is controller there) | Ireland |
-| Better Stack | Uptime monitoring (no customer personal data) | United States and other locations |
+| Better Stack | Uptime monitoring; a copy of the service's technical logs (user and company ids, requested paths, user-agents; no names, contact details or entered data) | Uptime: United States and other locations; logs: the region chosen for the source, **[owner]** |
 | ImprovMX, Gmail | Inbound email to `info@` and `security@` | ImprovMX: France (transient); Gmail: not stated by Google, **[owner]** |
 | WhatsApp | Support conversations | Meta infrastructure, including the United States |
 
@@ -118,7 +118,7 @@ DPA, and keep customer data out of the personal WhatsApp account or move to the 
 (`docs/privacy/subprocessors.md`).
 
 **[counsel]**: which of these are subprocessors of customer data in the legal sense (Paystack and Better Stack
-receive no customer-entered data).
+receive no customer-entered data; since M20 Better Stack receives user and company ids and user-agents in the logs).
 
 A transfer impact assessment for each of these providers, with the safeguard each relies on and the open points for
 counsel, is in `docs/privacy/transfer-impact-assessments.md`.

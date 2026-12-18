@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { BillingPlan } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../../auth/AuthProvider';
@@ -265,5 +265,61 @@ describe('Landing at /ar (M19 T2)', () => {
     unmount();
     expect(document.head.querySelector('script[type="application/ld+json"]')).toBeNull();
     expect(document.head.querySelector('link[rel=canonical]')).toBeNull();
+  });
+});
+
+function Where() {
+  const { pathname, hash } = useLocation();
+  return <output data-testid="where">{pathname + hash}</output>;
+}
+function renderWithLocation(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Where />
+      <Routes>
+        <Route path="/ar" element={<LandingGate locale="ar" />} />
+        <Route path="/" element={<Landing />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('Landing language toggle and the /ar spellings (M20 T2)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    mockAuth();
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); window.history.replaceState(null, '', '/'); });
+
+  it('keeps the hash when the top bar toggle goes from /#pricing to /ar#pricing', async () => {
+    renderWithLocation('/#pricing');
+    await userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /Switch to/ }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/ar#pricing'));
+  });
+
+  it('keeps the hash when the footer toggle goes from /#pricing to /ar#pricing', async () => {
+    renderWithLocation('/#pricing');
+    await userEvent.click(within(screen.getByRole('contentinfo')).getByRole('button', { name: /Switch to/ }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/ar#pricing'));
+  });
+
+  it('lands on exactly /ar, with no stray #, when the toggle is pressed at / with no hash', async () => {
+    renderWithLocation('/');
+    await userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /Switch to/ }));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/ar'));
+  });
+
+  it('goes back to /#pricing from /ar#pricing', async () => {
+    await setLocale('ar');
+    renderWithLocation('/ar#pricing');
+    await userEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: /English/ }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/#pricing'));
+  });
+
+  it.each(['/AR', '/ar/'])('canonicalises %s to /ar', async (path) => {
+    renderWithLocation(path);
+    await waitFor(() => expect(document.head.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe('https://raseedstock.com/ar'));
   });
 });

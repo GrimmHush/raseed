@@ -92,6 +92,12 @@ live, strike its section in the next close-out.
   Railway presents a different host and the landing is noindexed), and `curl -sI -H 'Host: raseedstock.com' https://raseedstock.com/items` shows `x-robots-tag:
   noindex` and `/` shows none; `www` answers 301 to the apex; submit `/sitemap.xml` in Google Search Console.
 
+### M20 checks (`docs/M20-CLOSEOUT.md` "Owed to you" §2; D-188)
+- **Optional: ship the API's logs to Better Stack.** Create the Logs source (region as the close-out recommends), then
+  set `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` on the Railway `api` service, both or neither. The API boots
+  without them and the release does not wait on them. After the deploy, confirm one line arrives, then tick checklist
+  16 line 16 with the date. M20 adds no migration and changes no ops image.
+
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
    `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**

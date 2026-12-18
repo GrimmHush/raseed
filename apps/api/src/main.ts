@@ -5,9 +5,10 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger as PinoLogger } from 'nestjs-pino';
-import { gracefulShutdown, installShutdownHandlers } from './app-shutdown';
+import { flushOnShutdown, gracefulShutdown, installShutdownHandlers } from './app-shutdown';
 import { AppModule } from './app.module';
 import { configureApp } from './common/configure-app';
+import { logShipperFromEnv } from './common/logging/log-shipper';
 import { getEnv } from './config/env';
 
 async function bootstrap(): Promise<void> {
@@ -30,13 +31,16 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', env.TRUST_PROXY);
   configureApp(app);
   // M16-j (audit-16 L38): on a deploy Railway sends SIGTERM (the Dockerfile CMD is exec form, so node is PID 1). app.close()
-  // stops the server, lets the requests in flight finish, then closes the pools (AppShutdown); then Sentry flushes; all
+  // stops the server, lets the requests in flight finish, then closes the pools (AppShutdown); then Sentry and the log shipper flush; all
   // within SHUTDOWN_TIMEOUT_MS, or the process exits 1 with a log line. Not enableShutdownHooks: it re-raises the signal
   // straight after the hooks, before the flush, and has no deadline.
+  // M20 (D-188): the queued log lines go to Better Stack beside the Sentry flush, within their own 2 s deadline. The same
+  // instance the logger writes to (memoised); null when log shipping is off.
+  const shipper = logShipperFromEnv(env);
   const logger = new Logger('shutdown');
   const shutdown = gracefulShutdown({
     close: () => app.close(),
-    flushErrors: closeSentry,
+    flushErrors: () => flushOnShutdown({ flushErrors: closeSentry, flushLogs: shipper ? () => shipper.close(2_000) : undefined }),
     exit: (code) => process.exit(code),
     log: (line) => logger.error(line),
   });
