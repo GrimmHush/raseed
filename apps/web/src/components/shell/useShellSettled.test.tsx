@@ -8,7 +8,8 @@ import { clearKnown } from '../../auth/alertStore';
 import { SubscriptionProvider } from '../../auth/SubscriptionProvider';
 import { RouteFocus } from '../RouteFocus';
 import { AppShell } from './AppShell';
-import { resetShellSettledForTests, SHELL_SETTLE_CAP_MS, ShellSettleProvider } from './useShellSettled';
+import { LegalStatusProvider } from './LegalStatus';
+import { resetShellSettled, SHELL_SETTLE_CAP_MS, ShellSettleProvider } from './useShellSettled';
 
 interface Deferred { resolve: (v: unknown) => void; reject: (e: unknown) => void }
 
@@ -23,11 +24,11 @@ function deferredFetch(path: string) {
   });
 }
 
-function signInAs(userId = 'u', offline = false) {
+function signInAs(userId = 'u', offline = false, role = 'STOREKEEPER') {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: {
       accessToken: 't',
-      user: { id: userId, name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: null },
+      user: { id: userId, name: 'Saif', role, locale: 'en', homeProjectId: null },
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     },
     loading: false, restoring: false, offline, notice: null,
@@ -62,12 +63,14 @@ function tree() {
     <MemoryRouter initialEntries={['/a']}>
       <RouteFocus />
       <SubscriptionProvider>
-        <ShellSettleProvider>
-          <Routes>
-            <Route path="/a" element={<Screen name="A" />} />
-            <Route path="/b" element={<Screen name="B" />} />
-          </Routes>
-        </ShellSettleProvider>
+        <LegalStatusProvider>
+          <ShellSettleProvider>
+            <Routes>
+              <Route path="/a" element={<Screen name="A" />} />
+              <Route path="/b" element={<Screen name="B" />} />
+            </Routes>
+          </ShellSettleProvider>
+        </LegalStatusProvider>
       </SubscriptionProvider>
     </MemoryRouter>
   );
@@ -92,7 +95,7 @@ describe('useShellSettled (M22 T15)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: false, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     pending = {};
     calls = [];
-    resetShellSettledForTests();
+    resetShellSettled();
     clearKnown();
   });
   afterEach(() => {
@@ -133,6 +136,18 @@ describe('useShellSettled (M22 T15)', () => {
     await answer('/alerts', { alerts: [] });
     expect(content()).toHaveAttribute('hidden');
     await answer('/me', {});
+    expect(content()).not.toHaveAttribute('hidden');
+  });
+
+  it('holds a manager until the terms status read settles too (it can raise TermsNotice)', async () => {
+    signInAs('u', false, 'MANAGEMENT');
+    renderApp();
+    await flush();
+    expect(calls).toContain('/legal/status');
+    await answer('/me', {});
+    await answer('/alerts', { alerts: [] });
+    expect(content()).toHaveAttribute('hidden');
+    await answer('/legal/status', null);
     expect(content()).not.toHaveAttribute('hidden');
   });
 
@@ -241,7 +256,7 @@ describe('useShellSettled (M22 T15)', () => {
     await answer('/me', {});
     await answer('/alerts', { alerts: [] });
     // A fresh page view for the same owner would not hold, so reset and navigate before settling.
-    resetShellSettledForTests();
+    resetShellSettled();
     clearKnown();
     fireEvent.keyDown(document.body, { key: 'Tab' });
     fireEvent.click(screen.getByRole('button', { name: 'Go' }));

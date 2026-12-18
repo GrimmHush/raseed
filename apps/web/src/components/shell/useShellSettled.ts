@@ -16,8 +16,8 @@ let settledFor: string | null = null;
 /** When the first shell for this owner started holding: a remount mid-hold keeps counting from here. */
 let heldSince: { owner: string; at: number } | null = null;
 
-/** For tests: a fresh page load. */
-export function resetShellSettledForTests(): void {
+/** A fresh page view: the provider calls it at sign-out, so the next sign-in is a first load again. */
+export function resetShellSettled(): void {
   settledFor = null;
   heldSince = null;
 }
@@ -45,7 +45,7 @@ export function ShellSettleProvider({ children }: { children: ReactNode }) {
 
   // A sign-out ends the page view's session: the next sign-in is a first load again.
   useEffect(() => {
-    if (owner === null) resetShellSettledForTests();
+    if (owner === null) resetShellSettled();
   }, [owner]);
 
   return createElement(ShellSettleContext.Provider, { value: { owner, ready } }, children);

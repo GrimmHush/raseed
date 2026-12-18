@@ -11,6 +11,7 @@ import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
 import { CodeInput, QrImage, RecoveryCodes, SetupKey, useCodeForm, useQrDataUrl } from './MfaParts';
 import { MFA_SETTINGS_ANCHOR } from './MfaNudgeBanner';
+import { useShellSettled } from './shell/useShellSettled';
 import { Alert } from './ui/Alert';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -45,9 +46,11 @@ export function MfaSettings() {
   const shown = !!session && !session.user.mustChangePassword && !offline && mfaEnrolled != null;
 
   // The nudge links to `#two-step`: the router does not scroll to a hash, so the card does, once it is there.
+  // M22 T15: not while the shell holds the page on a cold load (a hidden element does not scroll); once it shows.
+  const pageShown = useShellSettled();
   useEffect(() => {
-    if (shown && hash === `#${MFA_SETTINGS_ANCHOR}`) anchorRef.current?.scrollIntoView?.({ block: 'start' });
-  }, [shown, hash]);
+    if (shown && pageShown && hash === `#${MFA_SETTINGS_ANCHOR}`) anchorRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [shown, pageShown, hash]);
 
   if (!session || session.user.mustChangePassword || offline || (mfaEnrolled == null && phase.kind === 'idle')) return null;
 
