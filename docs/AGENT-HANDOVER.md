@@ -8,8 +8,9 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
-> **Update 2026-12-18 (M21 built):** M21 (a UX pass inside the design kit: alert tiers, stock on the item list, one place
-> for every movement, signed-out pages that apply a waiting update) is on branch `m21-ux-pass`, PR pending; not released.
+> **Update 2026-12-18 (M21 merged):** M21 (a UX pass inside the design kit: alert tiers, stock on the item list, one place
+> for every movement, signed-out pages that apply a waiting update) is merged to `master` (PR #46); not released.
+> The second checklist audit is `docs/raseed-checklists/00-AUDIT-2026-12-18.md`.
 > Record: `docs/M21-CLOSEOUT.md`, decision D-189. Web only: no migration, no API change.
 
 > **Update 2026-12-18 (release; supersedes everything below where they differ):** **Released 2026-12-18 at about 10:00 UTC** (the owner's "merge it and release"): `release` moved from `bccc4f98` (M13, tag `release-2026-12-13`) to `a0d8dad3` (M14 to M20, tag `release-2026-12-18`).

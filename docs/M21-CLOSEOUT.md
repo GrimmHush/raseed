@@ -13,8 +13,8 @@ every movement, and public pages that no longer serve an old release. Web only.
 - **Process:** subagent-driven, one fresh implementer and one fresh reviewer per task; fix rounds where a review found
   something (Tasks 2, 3, 4 and 8).
 
-**Status:** built and reviewed; on branch `m21-ux-pass`, PR pending (the controller updates this line on merge). Not
-released.
+**Status:** merged to `master` on 2026-12-18 (PR #46). Not released: on the owner's word, after the phone screenshots
+and the native Arabic read below.
 
 ## Release position
 
@@ -67,7 +67,11 @@ The controller's rulings, in ledger order (the ledger has the cost if wrong for 
 
 ## Gates
 
-- **CI is the gate** (the owner's rule). The result of the `gate` check on the PR is for the controller to add here.
+- **CI is the gate** (the owner's rule). `gate` green on PR #46 at its final head (run 50300089236, 2026-12-18) after
+  four rounds: a 320 px landing overflow, the favicon smoke expectation, the Plan default overriding a pick and a
+  same-project re-pick that never reloaded (both fixed with tests), and the stale upgrade fixture (rewritten in the PR,
+  release-qa Gate 1). One API timing test ran 1,045 ms against its 1,000 ms budget once and passed on the re-run.
+- **Local at the final head:** web vitest 142 files, lint and typecheck exit 0.
 - **Run locally for Task 7:** `vitest run` on `Plan.test.tsx`, `Transfers.test.tsx` and `contrast.test.ts` (70 tests,
   the contrast snapshot regenerated for the new pair), root `pnpm lint` and `pnpm typecheck`, exit 0.
 - **Not run:** Playwright and the API suites (not run locally). The e2e specs M21 touched (`a11y`, `m1-flow`,
