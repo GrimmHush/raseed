@@ -44,6 +44,7 @@
 
 ## Documentation
 - [ ] OpenAPI spec generated from NestJS decorators/Zod schemas, published for internal use
+  - N/A today (owner, 2026-12-18): not built by decision (C8, D-127); reopen when an outside integration is committed.
   - Not built by decision (C8, D-127): no OpenAPI until an outside integration is committed. The route inventory (`test/helpers/route-inventory.ts`) and the shared schemas are the groundwork (gap 23).
 - [x] Typed client for the web app generated or shared from `packages/shared`
   - M15 evidence (`4a4ce33`, D-129, C8): request bodies were already the shared zod schemas; the main resources' responses are now shared strict schemas, and `apps/web/src/api/queries.ts` types them with `z.infer` (`ItemResponse`, `ItemCardResponse`, `ProjectResponse`, `UserResponse`, `TransferViewResponse`, `InvoicePage`). Report results and smaller lists are still typed by hand in `queries.ts` (C8 scoped the move to the main resources).
@@ -59,6 +60,7 @@
 
 ## Verify before done
 - [ ] OpenAPI spec validates and covers every route
+  - N/A today (owner, 2026-12-18): no OpenAPI spec by decision (C8, D-127); reopen with the line above.
   - Not built by decision (C8, D-127), as above.
 - [x] Test asserting every error response matches the shared error schema
   - M15 evidence (`1789830`, D-127): `test/helpers/app.ts` `createTestApp` records every response with status 400 or more that does not parse with `apiErrorSchema` (`test/helpers/error-contract.ts`), and `test/setup-error-contract.ts` fails the file in `afterAll`. A stray key planted in the filter failed the suite. `/health/ready` is the one allowlisted body.

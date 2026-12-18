@@ -51,6 +51,7 @@ pointer: a `file:symbol`, a test name, a commit or a D-number. The audit is
   - M16 (audit-17): still not rehearsed as a whole. Its restore half is what `scripts/offsite-drill.sh` rehearses at each quarterly drill (D-141). The DNS cutover to another provider is not rehearsed.
 - [ ] Lost access to Railway account: owner and backup owner, 2FA recovery codes stored safely (owner: name a backup owner and store the 2FA recovery codes)
   - M16: still **[owner]**. `docs/runbooks/region-outage.md` and `docs/runbooks/restore.md` no longer assume a password manager: the owner has none (`docs/AGENT-HANDOVER.md` §1). The account list is in `docs/runbooks/access-review.md`. A second sealed copy of the `age` private key with the backup owner is recommended (audit-17).
+  - *2026-12-18 audit: OWNER (name backup owner, store recovery codes).*
 - [x] Leaked credentials: rotation runbook for DB, JWT keys, payment keys, email/SMS keys — evidence: `docs/runbooks/credential-rotation.md` (DB roles, JWT, Paystack, Resend, Sentry, bucket keys, age key). It has no SMS keys because the app sends no SMS.
 
 ## Verify before done
@@ -58,3 +59,4 @@ pointer: a `file:symbol`, a test name, a commit or a D-number. The audit is
 - [x] Offsite backup file listing and decryption test — evidence (2026-12-11): the real offsite drill listed and fetched `daily/2026-12-11.dump.age` from R2 with rclone and decrypted it with the owner's age key before restoring (`docs/runbooks/restore.md` drill log)
 - [ ] Single-tenant extraction tested on staging (owner: extraction is tested locally against `raseed_test` in `scripts/ops-job-test.sh`; staging needs a restored side database)
   - M16: there is no staging, so this means "on a restored real offsite backup" (D-145). At the next quarterly drill (due 2027-03-11), `scripts/offsite-drill.sh --keep` leaves the restored copy running. Run `scripts/extract-tenant.sh` against it for the synthetic company. **[owner]**: the R2 fetch and the `age` key.
+  - *2026-12-18 audit: OWNER; next quarterly drill due 2027-03-11 (production backups are running: `daily/2026-12-18T12.dump.age`, `docs/runbooks/release-qa.md` items 21-22).*

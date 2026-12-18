@@ -18,7 +18,7 @@ their wording and are ticked "Amended" (or N/A) with the D-entry. Each done item
   - N/A (D-170): there is no tool to disable. The rollup runs only when called: the production cron will call `POST /jobs/metrics-rollup` daily once released (`docker/ops/backup.sh` `run_jobs`), and tests call it explicitly.
 
 ## Key metrics
-- [ ] Trial signups per week, by source
+- [ ] Trial signups per week, by source — *2026-12-18 audit: PARTIAL; per week built (`GET /platform/metrics`, D-172); by source not built (signup has no source field).*
   - M18 status: per week is built (`signups` in `GET /platform/metrics`, from `companies.createdAt`; D-172). **By source is not:** signup asks nothing about it, and the signup-source select was out of the M18 cut (controller scope ruling). **Deferred (M18 close-out).**
 - [x] Activation rate (definition from checklist 21)
   - M18 evidence (D-170, D-172): `activated`, `activationRate` and `activationPending` per signup week, from `company_milestones.activatedAt` (checklist 21's definition, owner answers O2 and Q3). Tests: `src/metrics/activation.test.ts`, `src/platform/platform-metrics.test.ts`, `test/metrics-rollup.e2e-spec.ts`; CI runs 50071035607 and 50083355723.
@@ -32,7 +32,7 @@ their wording and are ticked "Amended" (or N/A) with the D-entry. Each done item
   - M18 evidence (D-170): `movements`, `activeProjects` and `movementsPerActiveProject`; imports, VOID rows, correction replacements and edit-request rows are left out (`COUNTED_MOVEMENT_WHERE`).
 - [x] Share of movements recorded offline
   - M18 evidence (D-170): `movementsViaQueue` and `viaQueueShare`. The marker is the audit row's `requestId` of the form `<request>:<command>`, written only by `/sync/commands`, so it means "through the offline queue". The discriminating pair (a `/sync/commands` movement counts, an online POST with a `clientCommandId` does not) is in `test/metrics-rollup.e2e-spec.ts` (Review Focus 2).
-- [ ] Sync issue rate
+- [ ] Sync issue rate — *2026-12-18 audit: GAP; rejected sync commands are not stored server-side (only the 7-day `sync batch` log line).*
   - M18 status (audit-22 row 12): not built. Rejected commands are not stored on the server; the `sync batch` log line (kept 7 days) is the only record. A per-day counter table was out of the M18 cut. **Deferred (M18 close-out).**
 - [x] Time to first movement after signup
   - M18 evidence (D-170, D-172): `company_milestones.firstMovementAt` (the first counted movement) and `medianHoursToFirstMovement` per signup week.
@@ -50,11 +50,11 @@ their wording and are ticked "Amended" (or N/A) with the D-entry. Each done item
 ## Business reporting
 - [x] Platform admin dashboard with the key metrics above, computed from the database where possible
   - M18 evidence (D-172): `GET /platform/metrics?weeks=1..26` and the console page `apps/web/src/platform/Metrics.tsx` (a KPI row for the last full week, a 12-week table, the cancel reasons; no chart library). Tests: `test/platform-metrics.e2e-spec.ts`, `Metrics.test.tsx`, the a11y scans `platform-metrics-{ar,en}`, the role-matrix row; CI run 50083355723, with the review fixes in 50090891430.
-- [ ] Monthly review with the business partner
+- [ ] Monthly review with the business partner — *2026-12-18 audit: OWNER; `docs/SLO.md` defines it; not held and no partner or day named.*
   - M18 status: `docs/SLO.md` "The monthly review" item 5 makes the error-budget meeting the monthly review with the partner, read from `/platform/metrics`. Not held yet. **[owner]:** name the partner and the day.
 
 ## Verify before done
-- [ ] Trigger each core event in staging; screenshot in the analytics tool
+- [ ] Trigger each core event in staging; screenshot in the analytics tool — *2026-12-18 audit: PARTIAL; `test/metrics-rollup.e2e-spec.ts` covers the core actions; OWNER: screenshot of the production Metrics page after the 2026-12-18 release (none recorded).*
   - M18 status (no staging, no tool; D-170, D-175): the equivalent check is half done. `test/metrics-rollup.e2e-spec.ts` runs the core actions on a fixture company, then the job, and asserts each count (CI run 50071035607, with the edge-week and decoy tests in 50078089606). **[owner]:** after the release, a screenshot of the Metrics page on production.
 - [x] Event payload sample reviewed: no personal or business values
   - **Amended (D-170, D-172): the rollup columns and the route's answer are what was reviewed.** The catalog test pins the columns; the platform e2e checks the answer carries no company id or name; the T7 and T8 reviews read both.

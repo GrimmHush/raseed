@@ -8,7 +8,7 @@ Spec targets: movement save under 500ms p95 online; item card for 10k movements 
 - [x] Composite indexes match the real query patterns, starting with `(companyId, projectId, itemId, occurredAt)` on Movement
   - Evidence: the replay index `(companyId, projectId, itemId, occurredAt, createdAt, id)` in `apps/api/prisma/schema.prisma` (Movement). Its EXPLAIN (`item-card-ledger`, Bitmap Index Scan, 6 ms) was captured in `1369e60`; M13 added three more by migration (`6532a18`, D-105).
 - [ ] Every foreign key indexed
-  - Done for `movements` (`createdById` and `editRequestId`, `6532a18`, `20261213100000_m13_indexes`). The other tables' foreign keys were not audited in M13.
+  - Done for `movements` (`createdById` and `editRequestId`, `6532a18`, `20261213100000_m13_indexes`). The other tables' foreign keys were not audited in M13. *2026-12-18 audit: not true; a scan of `schema.prisma` finds about 54 FK columns that lead no index (e.g. `Movement.itemId`, `Movement.projectId`, `Transfer.fromProjectId`, `PlanLine.itemId`, `Payment.invoiceId`); some are covered by `companyId`-led composites, none audited.*
 - [x] `companyId` leads composite indexes on tenant tables (matches RLS filtering)
   - Evidence: every `@@index` in `schema.prisma` on a tenant table leads with `companyId`, including the three from `6532a18`. Exceptions, on purpose: `users (homeProjectId, active)`, `subscriptions (status, periodEndsAt)` (the subscription clock reads across tenants) and the platform audit log.
 - [x] Partial indexes for hot filtered queries (e.g. `pricePending = true`, `status = 'DISPATCHED'`)
@@ -34,9 +34,9 @@ Spec targets: movement save under 500ms p95 online; item card for 10k movements 
 - [ ] `EXPLAIN ANALYZE` reviewed for every report and list endpoint on realistic data volume
   - Partly (`1369e60`): 36 plans under `raseed_app` with the tenant set, covering the dashboard, stock lines, issued-by-item, consumption, alerts, catalog search, item card ledger, transfers list, audit log and the sync reference. Not every report and list was captured, and the transfers plans ran on empty tables.
 - [ ] Statement timeout set at the DB role level to stop runaway queries **[owner]**
-  - Built (`8143635`, D-101): a per-transaction `statement_timeout` from `runInTenant`, and the role backstops (`raseed_app` 30 s, `raseed_auth` 10 s, `raseed_platform` 120 s, idle-in-transaction 60 s) in `docker/init-db.sql`, `docker/provision-roles.sql` and both CI role steps. **The production role SQL (`docs/DEPLOY-RAILWAY.md` §2) has not been run; it is the owner's.**
+  - Built (`8143635`, D-101): a per-transaction `statement_timeout` from `runInTenant`, and the role backstops (`raseed_app` 30 s, `raseed_auth` 10 s, `raseed_platform` 120 s, idle-in-transaction 60 s) in `docker/init-db.sql`, `docker/provision-roles.sql` and both CI role steps. **The production role SQL (`docs/DEPLOY-RAILWAY.md` §2) has not been run; it is the owner's.** *2026-12-18 audit: no dated record that `DEPLOY-RAILWAY.md` §2 `ALTER ROLE ... statement_timeout` was run on production (not in `release-qa.md`, `operations-log.md` or any close-out). Owner: run it and record the date.*
 - [ ] Slow query logging enabled (`log_min_duration_statement`) and reviewed **[owner]**
-  - The optional `ALTER DATABASE … SET log_min_duration_statement = '500ms'` is written in `docs/DEPLOY-RAILWAY.md` §2; the owner enables it on production.
+  - The optional `ALTER DATABASE … SET log_min_duration_statement = '500ms'` is written in `docs/DEPLOY-RAILWAY.md` §2; the owner enables it on production. *2026-12-18 audit: `docs/runbooks/ops-review.md` (monthly "slow-queries") says it was set at the M13 release, but no dated record of the `ALTER DATABASE` exists. Owner: confirm with `SHOW log_min_duration_statement` on production and record it.*
 
 ## Valuation replay
 - [ ] Replay limited to one item/project from the affected `occurredAt` forward

@@ -8,6 +8,7 @@
 - [ ] States TRIALING, ACTIVE, GRACE, READ_ONLY, CANCELLED implemented as an explicit state machine with allowed transitions only
   - Deferred (M15 close-out, audit-13 task 2): the clock-driven transitions are one pure table (`packages/shared/src/subscription.ts` `resolveSubscription`, D-048), but the event transitions (payment, cancel, refusals) are coded in `BillingService`, and no `(from, event) → to` table refuses every other pair.
   - M17 status (`12b7f3c`, D-148, audit 11h): the cancel and undo decisions are now shared pure functions the service runs (`planCancel`, `canUndoCancel`, `cancelScheduled` in `packages/shared/src/subscription.ts`), and `packages/shared/src/subscription-transitions.test.ts` checks every from-state × event (time, cancel, undo, pay renewal), with a scheduled cancel as its own state. The payment refusals are still coded in `BillingService.applyPayment`, so the line stays open.
+  - *2026-12-18 audit: PARTIAL, unchanged since M17 (`BillingService.applyPayment` still codes the payment refusals; no M18-M21 change to it).*
 - [x] Every transition audited with reason and actor (system, payment, admin)
   - M15 evidence (audit-13): `SUBSCRIPTION_STATUS_CHANGED` (system, `after.source: 'clock'`), `SUBSCRIPTION_RENEWED` (null actor for a webhook, the platform admin for a manual payment), `SUBSCRIPTION_CANCELLED`, `SUBSCRIPTION_PLAN_CHANGED` with its reason. Test: `test/subscriptions.e2e-spec.ts` "3 days on (unverified), /me reports READ_ONLY, the row is written through and audited once with a system actor".
 - [x] Transitions driven by a scheduled job using server time; job idempotent and safe with multiple instances
@@ -41,6 +42,7 @@
   - M15 (D-117): the USD columns moved into `plan_prices` with the KES ones; `GET /public/plans` keeps its shape (`test/public-plans.e2e-spec.ts`).
 - [ ] Charging currency decided: KES only (USD shown for reference) or real USD billing; prices, invoices and proration stay in one currency per invoice **[owner]** *(added 2026-12-10, partner feedback)*
   - M8 evidence: the interim rule is D-072 (R6), under which every invoice, payment and Paystack charge stays in KES and USD is for display. Still open **[owner]**: the final decision after Paystack answers.
+  - *2026-12-18 audit: OWNER. No D-number records a KES-versus-USD ruling; D-072 / gap 32 still open.*
 
 ## Upgrades and downgrades
 - [x] Upgrade immediate with prorated charge; proration formula documented and tested
@@ -58,16 +60,20 @@
 ## Payments
 - [ ] `PaymentProvider` interface; Paystack chosen (M6-f); merchant account and live sandbox verification **[owner]**
   - Built (D-052): `src/billing/providers/payment-provider.ts`, now with `verifyTransaction` and `listTransactions` (D-123). **[owner]**: the merchant account and a test-mode run on staging.
+  - *2026-12-18 audit: OWNER. Interface exists; no live merchant verification recorded in `docs/runbooks/release-qa.md` or M19-M21 closeouts.*
 - [ ] Paystack webhook signature scheme confirmed (`x-paystack-signature` vs newer `Paystack-Signature`) before go-live **[owner]**
   - Built for `x-paystack-signature` (D-052). **[owner]**: confirm which scheme the live dashboard sends.
+  - *2026-12-18 audit: OWNER. Code uses `x-paystack-signature` (`PAYSTACK_SIGNATURE_HEADER`); no dated confirmation against the live dashboard.*
 - [x] M-Pesa STK push flow: pending state, timeout, user cancellation, wrong PIN, insufficient funds, all handled with clear messages
   - M15 evidence (`159a57e`, `2e2337a`, D-123, C21, P-d): the pay panel polls `GET /billing/invoices/:id/attempt`, which asks Paystack `GET /transaction/verify/:reference` for an M-Pesa attempt older than 15 s and records a FAILED outcome with Paystack's reason; the web stops waiting and shows that reason. Paystack's `failed` is FAILED at once; `abandoned` (a cancelled or ignored prompt) counts only once the attempt is 180 s old, since Paystack may still be prompting. The web gives up after 3 minutes with a timeout message. Paystack documents no failure webhook. Only a wrong-PIN fixture is tested; cancel and insufficient funds go through the same path with Paystack's own reason text, unverified until the sandbox run. Tests: `test/payments-paystack.e2e-spec.ts` "the attempt route reports FAILED with Paystack's reason (wrong PIN fixture); the call holds no transaction; the hold is released"; `apps/web/src/routes/Billing.test.tsx` "stops polling and shows the failure reason (%s; M15, C21)" (en and ar), "M-Pesa: gives up after 3 minutes (the server hold) with a timeout message"; `test/payments.e2e-spec.ts` "an abandoned M-Pesa push counts as failed only once the attempt is 180 s old (Paystack may still be prompting)". The sandbox run is owed (Verify, below).
 - [x] Card payments through the provider's hosted fields/checkout only; no card data touches Raseed servers (keeps PCI scope minimal)
   - M15 evidence (audit-13): CARD is `POST /transaction/initialize` → a redirect to Paystack's `authorization_url` (`src/billing/providers/paystack.provider.ts`); `payInvoiceSchema` carries only `method`, `phone` and `email`.
 - [ ] Card payment from Egypt and Turkey tested with real cards against the Kenyan Paystack account (international payments enabled; Egyptian banks have capped foreign online spend at times, Turkish cards may decline cross-border charges) *(added 2026-12-10, partner feedback)*
   - **[owner]**: a manual test with real cards (D-072, gap 32).
+  - *2026-12-18 audit: OWNER (real cards needed).*
 - [ ] USD acceptance on the Paystack Kenya account confirmed with Paystack, or a second provider chosen for USD/EGP/TRY **[owner]** *(added 2026-12-10, partner feedback)*
   - **[owner]**: D-072, gap 32.
+  - *2026-12-18 audit: OWNER (ask Paystack).*
 - [x] M-Pesa shown only where it applies (Kenyan customers); non-Kenyan customers see card or bank transfer *(added 2026-12-10, partner feedback)*
   - M8: not done then; the pay form offered M-Pesa to every company.
   - M15 evidence (`159a57e`, D-123, C18): `companies.country` (nullable, backfilled KE for Africa/Nairobi, set at signup, edited by the platform admin). M-Pesa is hidden only when the country is set and is not KE: the summary's `paymentMethods` drives the form, and the API refuses with 422 `PAYMENT_METHOD_UNAVAILABLE`. Tests: `test/payments.e2e-spec.ts` "a non-KE company's MPESA pay is PAYMENT_METHOD_UNAVAILABLE; null country is accepted"; `test/auth.e2e-spec.ts` "signup in Africa/Nairobi sets KE (M15, C18, D-123): the zone and the country come from one constant, through raseed_auth"; `test/platform-admin.e2e-spec.ts` "the platform admin sets and clears country, audited"; `Billing.test.tsx` "hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen". **[owner]**: confirm who counts as Kenyan (who-sees-what ruling).
@@ -91,23 +97,28 @@
   - M15 evidence (`c335b5e`, `dc3f631`, `14bff23`, D-124, O2, C14): `src/jobs/paystack-reconcile.ts` `PaystackReconcileJob`, called once a day (the 00 UTC cron run) through `POST /jobs/paystack-reconcile`. It reads Paystack's list for the last 48 hours and reports `PAID_NOT_RECORDED`, `AMOUNT_MISMATCH`, `UNAPPLIED` (recent) and `RECORDED_NOT_PAID`, plus `UNKNOWN_REFERENCE` for Raseed-format references no company owns; it alerts only. Tests: `src/jobs/paystack-reconcile.test.ts` "comparePaystack (C14, D-124)"; `test/jobs.e2e-spec.ts` "paystack-reconcile pages the provider list (2 pages) and reports one finding per mismatch", "a provider outage makes the job call 503 and the cron pings /fail".
 - [ ] Replay tool for failed webhooks in platform admin
   - No ruling: the platform console lists unmatched events (`GET /platform/payment-events/unmatched`), and `docs/runbooks/payment-outage.md` replays missed events from the Paystack dashboard, each applied once (idempotent by event id, D-052). Audit-13 recommends accepting that as the replay tool; an in-app replay would need the raw body, which Raseed does not keep. Open for the owner's or the controller's call.
+  - *2026-12-18 audit: PARTIAL, as noted; unmatched-events list and the runbook replay exist, no in-app replay; needs the owner's call to accept that.*
 
 ## Invoices and receipts
 - [x] Every charge produces an invoice/receipt with sequential number, company details, plan, period, amount, payment reference
   - M15 evidence (`5d11ba8`, D-131, C20): `GET /billing/invoices/:id.pdf` (`src/reports/pdf/invoice.view.ts` `invoiceReport`) prints the company name, the per-company number (`INV-000123`), what it is for, the period (for a paid subscription the period the payment applied), the amount in KES, the status and the payment's method, reference and day. Tests: `test/billing.e2e-spec.ts` "the invoice PDF names company, number, period, amount, status (en and ar)"; `src/reports/pdf/invoice.view.test.ts` "invoiceReport (C20, D-131)".
 - [ ] Invoice currency decided: KES, USD or the customer's currency **[owner]**; the currency code is printed on every invoice and receipt *(added 2026-12-10, partner feedback)*
   - The invoice PDF prints `KES` on every amount, whatever currency the company keeps its stock in (D-131; `billing.e2e-spec.ts` "a company billed in another currency still reads KES on its invoice"). **[owner]**: the currency decision itself (D-072, gap 32).
+  - *2026-12-18 audit: OWNER. Invoice PDFs print KES (D-072 area); no ruling on other currencies.*
 - [x] Receipts downloadable as PDF in AR/EN and emailed
   - M15 evidence (`5d11ba8`, `6d2639e`, D-131, D-125, C20, P-a, P-b): every invoice row on the Billing page downloads its PDF in the reader's language, READ_ONLY and CANCELLED included; an applied payment sends a "payment received" email to the company's MANAGEMENT users in their language, exempt from the daily cap. Tests: `Billing.test.tsx` "each invoice row downloads its PDF under the server filename"; `test/billing-sweep.e2e-spec.ts` "a payment applied sends one receipt; UNAPPLIED and DUPLICATE send none". **[owner]**: P-b (a read-only company downloads its invoices) is a who-sees-what confirmation.
 - [ ] KRA eTIMS requirements for subscription invoices confirmed (Q8) and implemented if required **[owner]**
   - **[owner]**: Q8. The invoice PDF is not a tax invoice and says nothing about tax (D-131).
+  - *2026-12-18 audit: OWNER. Q8 open; invoices carry nullable `taxAmountKes`/`taxRef` only; the document is not a tax invoice (`docs/DECISIONS.md`).*
 - [ ] VAT registration status and VAT handling decided (16% VAT if registered) **[owner]**
   - **[owner]**: D-050 has no tax lines.
   - M17 status (D-147, D-148): decided for now: not registered for VAT (threshold KES 5 million of taxable supplies in 12 months), prices exclude VAT, and the line "Prices exclude VAT. Raseed Stock is not registered for VAT." is on the landing pricing, Billing, the invoice PDF and the receipt email (`f622b2f`). VAT at 16% once registered stays future work, and KRA PIN and eTIMS stay **[owner]** (previous line), so the line stays open.
+  - *2026-12-18 audit: OWNER. No VAT ruling found; the invoice carries no tax lines.*
 - [ ] Refund policy defined and supported by admin tooling **[owner]**
   - **[owner]**: refunds are outside the app (ruling M6-b); the Paystack reconciliation lists unapplied payments to refund (D-124). No customer policy text exists.
   - **M17b (owner answer O1, D-159) supersedes the policy below where they differ:** refunds are for disputes only (forgot to cancel before a renewal, wrong plan, the app not as promised) and for an annual customer who rejects new terms (the unused whole months back; a monthly plan just ends at the end of the paid month). They are paid by hand in the Paystack dashboard and recorded in the app with `billing:refund` (`apps/api/scripts/billing-refund.ts`, one `payment_refunds` row per refund tied to its payment (M17c C8), audit `SUBSCRIPTION_REFUND_RECORDED`; runbook `docs/runbooks/refunds.md`). Tests: `test/billing-refund-cli.e2e-spec.ts`, `packages/shared/src/refunds.test.ts`.
   - M17 status (O1, D-148, `f622b2f`; the "no refund of unused time" rule is amended by D-159): the policy is defined (D-147: no refund of unused time; the setup fee not refundable once setup is done; pro-rata only where Raseed ends the service, breaches the terms or the law requires it, or a customer objects to a material terms change, D-151) and shown before payment: `billing:refundRule` in the pending-quote card and the pay panel above Pay. Test: `apps/web/src/routes/Billing.test.tsx` "O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay". Refunds themselves stay outside the app (M6-b), and the Terms text is unpublished (checklist 15), so the line stays open.
+  - *2026-12-18 audit: PARTIAL. Refunds are paid by hand in Paystack and recorded with the `billing:refund` CLI (D-159, `docs/runbooks/refunds.md`; `docs/runbooks/release-qa.md`); no platform-admin UI and the policy itself is the owner's.*
 
 ## Cancellation
 - [x] MANAGEMENT can cancel; clear confirmation of what happens
@@ -118,6 +129,7 @@
   - M17 (D-149, `5a281be`): a READ_ONLY company may take its one export too, without cancelling; one per lapse (`exportAllowed`, in `packages/shared/src/subscription.ts` since M18, D-166). Tests: `test/billing.e2e-spec.ts` "M17-f: one export for a READ_ONLY company, without cancelling"; `test/platform-export.e2e-spec.ts` "M17-f: a READ_ONLY company, without cancelling".
 - [ ] Data retention after cancellation defined (checklist 15) **[owner]**
   - **[owner]**: checklist 15.
+  - *2026-12-18 audit: OWNER (checklist 15).*
 - [x] Reactivation path documented
   - Not built in M15: D-050 and D-051 document it for developers (a checkout from CANCELLED restores ACTIVE), but no customer-facing text says it (audit-13: one line in `billing.cancel.warning`, en and ar, and a runbook line).
   - M17 evidence (audit 11a, D-150, ruling M17-j): any MANAGEMENT user reactivates by paying from READ_ONLY or CANCELLED, at the prices in effect when the new period starts (D-050, D-117). Customer text: `billing:cancel.warning` (en and ar) ends "You can pay again at any time to reactivate." (`abc1f01`). Operator text: `docs/runbooks/tenant-deletion.md` "When a company may be deleted" (paying again stops the clock). Tests: `test/billing.e2e-spec.ts` "M17-d: cancel on TRIALING, GRACE or READ_ONLY is CANCELLED at once (no paid time left); a later checkout restores ACTIVE from now"; `apps/web/src/routes/Billing.test.tsx` "CANCELLED can resubscribe: Renew now and Renew on this plan post /billing/checkout". Final review M7: the immediate-cancel text (`billing:cancel.warningNow`) and the cancelled company's export card (`billing:export.intro`, now worded for any lapsed company) end with the same sentence; `Billing.test.tsx` "TRIALING: the warning says the cancel takes effect at once" and "CANCELLED keeps the general intro, which says paying again reactivates".
@@ -128,6 +140,7 @@
   - M17 evidence (audit 11h, D-148, `12b7f3c`): the table is `packages/shared/src/subscription-transitions.test.ts` `TABLE` (6 from-states × 4 events, each outcome the effective status or the refusal), run by "subscription transitions (O1, M17-d, M17-e)" with "the table covers every from-state x event exactly once". The clock tests above still pass.
 - [ ] Sandbox payment run: successful STK push, cancelled push, timeout, card success, card failure
   - **[owner]**: a Paystack test-mode run on staging, now that a failed push shows its reason (D-123).
+  - *2026-12-18 audit: OWNER. No dated record of a test-mode run in `docs/runbooks/release-qa.md` or M19-M21 closeouts.*
 - [x] Duplicate webhook test creates one payment
   - M15 evidence (audit-13): `test/payments.e2e-spec.ts` "the same signed body twice: one payment; the replay leaves the event APPLIED".
 - [x] Proration test cases with expected amounts

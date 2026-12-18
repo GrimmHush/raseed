@@ -31,6 +31,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
   - Evidence: `Dialog` is a native `<dialog>` opened with `showModal()` (focus trapped, Esc closes); M12 (`34122be`): `returns focus to the trigger when closed`, `returns focus when the parent unmounts it`.
 - [ ] Menus, tabs, and segmented controls follow ARIA Authoring Practices patterns
   - Partly: the movement-type `SegmentedControl` is an APG radiogroup with roving tabindex and direction-aware arrows (`ad55cd2`). The Transfers tabs have `role="tab"` and `aria-selected` but no arrow keys or `aria-controls` (not built in M12).
+  - 2026-12-18 audit: PARTIAL, unchanged: `Transfers.tsx` tabs still have `role="tab"` with no arrow-key handling or `aria-controls`.
 - [ ] Keyboard shortcuts for power users (accountants) are documented and do not clash with screen reader keys
   - Deferred (M12 close-out): optional in this checklist.
 
@@ -39,6 +40,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
   - Evidence: `Field` ties each label to its control by `htmlFor`; axe's `label` rule passes on every route in en and ar (`07ab98c`).
 - [ ] Required fields indicated in text
   - Not built in M12.
+  - 2026-12-18 audit: GAP: only custom-field labels add " *" (`CustomFieldInputs.tsx`); `Field` has no required prop and optional fields say "(optional)" in places only.
 - [ ] Errors announced and linked via `aria-describedby`; error summary on submit for long forms
   - Partly: `Field` links errors through `aria-describedby`, and movement entry focuses the first invalid field (`on submit with errors focus moves to the first invalid field`, `ad55cd2`). No error summary on long forms (ItemForm, TransferNew, Signup).
 - [x] Units and currency included in the accessible name or description ("Quantity, bags")
@@ -57,8 +59,10 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
   - M12 evidence (`50d3f56`, `a1586d4`): every table is in a `TableWrap` region named "Table: …" with an `sr-only` caption (`TableWrap.test.tsx`).
 - [ ] Mobile card view keeps label/value pairs readable by screen readers
   - N/A today: there are no mobile card views. They are Deferred (M12 close-out); this applies when they land.
-- [ ] Virtualized lists keep correct `aria-rowcount` / `aria-rowindex`
+  - 2026-12-18 audit: PARTIAL: M21 stacked item list (`Catalog.tsx`) keeps `role="table"/"row"/"cell"` with an sr-only column header row and `aria-label`s; `Catalog.test.tsx` finds rows and columnheader by role. No screen reader pass (owner), and no other table has a card view. Supersedes the N/A note above for that screen.
+- [x] Virtualized lists keep correct `aria-rowcount` / `aria-rowindex`
   - N/A today: no list is virtualized. Item card windowing is Deferred (M12 close-out); this applies when it lands.
+  - 2026-12-18 audit: Reports are windowed since M18 (D-176): `Reports.tsx` sets `aria-rowcount` on the table and `aria-rowindex` on header, rows and totals row; `Reports.test.tsx` "a windowed table announces its full row count, and the header and totals rows their indexes" and a case with no totals row. Not windowed below 200 rows (`not.toHaveAttribute('aria-rowcount')`). Supersedes the N/A note above.
 
 ## Dynamic content
 - [ ] Toasts announced via a polite live region and stay long enough to read (or until dismissed)

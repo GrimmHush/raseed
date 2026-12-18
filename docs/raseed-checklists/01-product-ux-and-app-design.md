@@ -50,17 +50,21 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 - [ ] Sortable columns, sticky header, numeric columns aligned to the end (right in LTR, left in RTL)
   - Partly done (`7ab83d7`): numeric ledger columns are `text-end` (`numeric columns are end-aligned`). Sorting and sticky headers: Deferred (M12 close-out).
   - 2026-12-18 (M21, D-189): the new item-list "On hand" column and the item card's Running qty column are numeric columns end-aligned the same way (`TH_NUM`, `TD_NUM`); table text is 15 px (`text-md`). Sorting and sticky headers stay deferred.
+  - 2026-12-18 audit: PARTIAL: end-aligned numeric columns are in; no sorting and no sticky header in `components/ui/table.ts` or `TableWrap.tsx` (M21 deferred list).
 - [ ] Filters persist per user per screen and are visible as removable chips
   - Deferred (M12 close-out). Report and item-card filters now live in the URL (`fa838d2`).
 - [ ] Pagination or virtualization for long lists (see checklist 03)
   - Partly: the item card ledger is cursor-paginated (50 a page); assets, alerts and imports are unpaged. Item card windowing: Deferred (M12 close-out).
+  - 2026-12-18 audit: PARTIAL: now cursor-paginated with Load more: item card ledger, item list (`Catalog.tsx`), assets, transfers, edit requests, audit log; report tables over 200 rows are windowed (`useWindowedRows`, D-176, `Reports.test.tsx`). Still unpaged: alerts (grouped, five rows a project, Show all) and import history.
 - [ ] On mobile, tables become cards with the 3 to 4 most important fields
   - Deferred (M12 close-out). Wide tables scroll inside a focusable labelled region (`TableWrap`, `50d3f56`).
   - 2026-12-18 (M21, D-189): the item list is now a table from `sm` up and stacked rows below it (code, name, quantity and unit, Low mark). Still open: the other wide tables (reports, assets, audit log, users).
+  - 2026-12-18 audit: PARTIAL: `Catalog.tsx` stacks below `sm` and keeps table roles with an sr-only header (M21). Reports, assets, audit log, users and the other wide tables still scroll in `TableWrap`.
 - [x] Voided movements visible as struck through with reason
   - 2026-12-18 (M21, D-189): a voided row strikes through its figures and its type badge in `text-ink-subtle`, with the Voided badge and its reason under the row (`CardTable`, `MovementTypeBadge`; tests in `ItemCard.test.tsx`). Supersedes the earlier "not struck through" note (Ruling R27).
-- [ ] Running balance column on item card stays correct with filters applied
+- [x] Running balance column on item card stays correct with filters applied
   - Not verified in M12.
+  - 2026-12-18 audit: `apps/api/test/item-card.e2e-spec.ts` "continues the running balance across page boundaries, where client-side accumulation cannot" and "opens a window mid-ledger at the balance carried into it, and keeps the running balance" (the server computes it over the whole ledger, so the date window and project scope do not change it; D-020).
 - [x] Empty states explain why it is empty and what to do next
   - M12 evidence (`7ab83d7`): every list's `EmptyState` names the next step and offers the role's action; one test or more per screen (Catalog, Transfers, Assets, Alerts, EditRequests, ImportHistory, SyncIssues, AuditLog, Plan). Copy awaits the owner's review (R25).
 - [x] Bulk actions only where safe; destructive bulk actions confirmed
@@ -110,6 +114,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Deferred (M12 close-out). Confirmations are inline status plus the polite live region (`useAnnounce`).
 - [ ] Destructive actions (void, archive, cancel transfer) require a reason and confirmation, and say what will happen
   - Partly: void and cancel transfer take a reason in a dialog. Archive project and deactivate user or asset take no reason (not built in M12).
+  - 2026-12-18 audit: PARTIAL, unchanged: `ArchiveProject` in `Projects.tsx` is an inline confirm with no reason; `UserRow` deactivate acts at once with no confirm or reason; void and cancel transfer take a reason.
 - [x] Optimistic UI only where the server will almost certainly accept (never for over-issue checks)
   - Evidence: no optimistic UI; online saves wait for the server, and an offline entry shows as queued, not done (`MovementEntry.offline.test.tsx`).
 - [ ] Session replaced (`SESSION_REPLACED`), read-only (`SUBSCRIPTION_READ_ONLY`), seat and plan limit errors each have a dedicated, friendly screen or message with the next step
@@ -118,8 +123,9 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 ## Subscription and limits in the UI
 - [x] Seat counter ("2 of 3 used") wherever users are added
   - Evidence: the Users screen's seat usage beside Add user (`Users.tsx`, `AddUserForm.tsx`); projects show "N of M projects in use".
-- [ ] Disabled "Add project" / "Add user" explains why and links to upgrade
+- [x] Disabled "Add project" / "Add user" explains why and links to upgrade
   - Partly (`7ab83d7`): full seats explain and link MANAGEMENT to Billing (`seats full shows an upgrade link to MANAGEMENT only`). The Add project limit was not re-checked in M12.
+  - 2026-12-18 audit: Add project: `Projects.test.tsx` "at the limit on %s, links to billing to buy an extra project" (Add project disabled, hint, link to `/settings/billing`, upgrade text except on Enterprise); Add user: `AddUserForm.test.tsx` "seats full shows an upgrade link to MANAGEMENT only".
 - [x] Trial days remaining visible to MANAGEMENT only
   - M12 evidence (`7ab83d7`, D-096): `trial countdown shows to MANAGEMENT only`.
 - [x] Grace and read-only banners visible to all users, payment action shown to MANAGEMENT
@@ -130,6 +136,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Evidence: `apps/web/tailwind.config.ts`; M12 (`294e959`) adds `pnpm lint:tokens`, which fails on a raw hex colour or an arbitrary px class in the web app.
 - [ ] Component library (shadcn/ui or Radix-based) with app-specific variants: money, quantity, status badge, alert, movement type badge
   - Partly: own primitives in `components/ui/` (Badge, Alert, MovementTypeBadge `6ae6322`, TransferStatusBadge). Money and quantity are helpers (`formatMoney`, `formatQtyUnit`), not components; not Radix-based.
+  - 2026-12-18 audit: PARTIAL, unchanged: `components/ui/` holds Badge, Alert, MovementTypeBadge, StatTile (M21), Page; money and quantity stay helpers, not Radix-based.
 - [x] Movement types and statuses have consistent colors and icons app-wide, never color alone
   - M12 evidence (`6ae6322`): `MovementTypeBadge`, a colour and an icon per family plus the type's name, on the item card ledger; transfer statuses use `TransferStatusBadge` with text.
 - [x] Money always formatted the same way (KES, thousands separators, 2 decimals) through one helper

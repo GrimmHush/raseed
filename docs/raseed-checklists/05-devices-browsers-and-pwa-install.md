@@ -32,6 +32,7 @@
 ## PWA install
 - [ ] Web app manifest: name, short_name ("Raseed" / "رصيد"), icons (192, 512, maskable), `start_url`, `display: standalone`, `theme_color`, `background_color`, `lang`, `dir`
   - Open: the manifest is static, so `lang` is `en`, `dir` is `ltr` and the names are Latin only (a known limit, D-102). The rest is pinned in `pwaConfig.test.ts`.
+  - 2026-12-18 audit: PARTIAL, unchanged: `vite.config.ts` manifest has name and short_name "Raseed", icons 192, 512 and maskable, `start_url` `/login`, `display` standalone, colours, `lang` en, `dir` ltr, shortcuts and `id`; missing: Arabic short_name «رصيد» (static manifest, D-102).
 - [x] Custom install prompt for Android (`beforeinstallprompt`) shown at a sensible moment, not on first load
   - Evidence (`0d8ccd5`, fix `581659f`, D-104): `apps/web/src/pwa/installStore.ts` and `components/InstallBanner.tsx`. Shown after the first successful write of the session (any 2xx POST, PUT, PATCH or DELETE through `apiFetch` outside `/auth`, `/sync` and `/platform`, and not a language switch or a verification-email resend, final review M4; or a sync that applied commands), dismissible for 30 days per device, never in standalone mode, never on platform screens. Tests: `installStore.test.ts`, `InstallBanner.test.tsx`, `api/client.test.ts`. A synthetic event only; the real Android prompt is the owner's check.
 - [x] iOS install instructions screen (Share > Add to Home Screen) in both languages

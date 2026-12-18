@@ -25,7 +25,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
   - M14 evidence (audit-10): `src/reports/pdf/browser-pool.ts` `BrowserPool` renders in `newContext({ javaScriptEnabled: false, offline: true })` (D-033, D-115); the script variants of the SSRF spec fire only with JavaScript on.
 - [x] All network requests from the rendering page blocked except local fonts/assets (request interception), preventing SSRF to internal services or cloud metadata
   - M14 evidence (`9895154`, `894c7e7`, D-115): two guards, the `page.route` that aborts all but `data:` and an `offline: true` context. The real-Chromium spec found the route alone let `<link rel=prefetch>` out; it is now fixed. Test: `test/pdf-ssrf.e2e-spec.ts` (17 variants plus 4 nested in `data:` and `srcdoc` documents, a local proxy tap, a positive control; each guard removed alone fails it).
-- [ ] Rendering runs with a timeout, memory limit, and in a job queue, not inline in the request
+- [ ] Rendering runs with a timeout, memory limit, and in a job queue, not inline in the request — *2026-12-18 audit: PARTIAL; timeout, concurrency and per-company caps exist; no job queue or memory cap by D-111.*
   - M14 evidence (`52b535c`, D-111): a 20 s render timeout and a 20 s slot wait (`PDF_TIMEOUT_MS`, `queueTimeoutMs`), a wedged browser killed, `REPORT_MAX_ROWS`, the render after the commit with no database connection held (D-033), and since M14 at most one render per company (`PdfLimits.perCompany`; `browser-pool.test.ts` "one company cannot hold every slot").
   - **Not built by decision (D-111):** rendering stays in the request, not a job queue, and Chromium has no memory cap beyond the service's. A queue is deferred until renders get longer or instances many.
   - M19 (owner answer Q-gate, D-187): counts as met for checklist 23's pilot gate.
@@ -60,14 +60,14 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
   - M14 evidence (audit-10): `src/common/configure-app.ts` `enableCors` with `CORS_ORIGINS` (exact origins; production refuses non-https). Tests: `test/http-security.e2e-spec.ts` (a listed origin with credentials; an unlisted one refused; preflights).
 - [x] API responses `Cache-Control: no-store`
   - M14 evidence (audit-10, M13 `8143635`): `noStoreByDefault` in `src/common/configure-app.ts`, ETag off. Test: `test/http-security.e2e-spec.ts` "authenticated API responses are Cache-Control: no-store and carry no ETag".
-- [ ] TLS everywhere; HTTP redirects to HTTPS
+- [x] TLS everywhere; HTTP redirects to HTTPS — *2026-12-18 audit: `docs/runbooks/release-qa.md` item 23 records the live check after the release: HTTP to HTTPS 301, `www` 301 to the apex with path and query kept. Internal Railway hops stay plain (THREAT-MODEL section 7).*
   - M14 note (audit-10): TLS ends at Railway's edge (`apps/web/Caddyfile` `auto_https off`); HSTS is sent on both origins. Not in the repo: proof that `http://raseedstock.com` redirects. **[owner]:** confirm `http://raseedstock.com/` and `http://www.raseedstock.com/` answer 301/308 to https and record it in `docs/DEPLOY-RAILWAY.md`. The private-network hops (web to API, API to Postgres) are plain inside Railway's network (`docs/THREAT-MODEL.md` section 7).
 
 ## Rate limiting and abuse
 - [x] Global rate limit per IP and per user; stricter on auth, signup, reset, import, export, and sync
   - M10 evidence, partly done (`db5fd64`, `069e93a`, `24a07f2`, D-085, D-086): the throttle store is Postgres and shared by every API instance, and sign-in has a per-account limit on top of the per-IP one (`test/pg-throttler-storage.e2e-spec.ts`, `test/auth-account-lock.e2e-spec.ts`). **Still open:** no global per-user limit, and none on import, export or sync.
   - M14 evidence (`52b535c`, `f315797`, D-111, ruling M14-i): `src/common/user-throttler.guard.ts` `UserThrottlerGuard`, a second guard with its own buckets: `user` 600/60 s on every signed-in tenant route, `sync` 60/60 s and `import` 20/10 min per user, `export` 30/60 s per company (`src/common/throttle/tenant-throttle.ts` `TenantRateLimit`). **Scope as built:** per IP on the public pre-auth routes only (login, signup, reset, verify, public plans); signed-in routes are keyed per user or company and never per IP, because a site office's phones share one NAT address. Test: `test/tenant-throttle.e2e-spec.ts` (each bucket's N+1th call is 429; "two users behind one IP each get their own user bucket"; sign-in is not charged to the new buckets; the route inventory of tagged routes).
-- [ ] Signup abuse controls (CAPTCHA/Turnstile, email/phone verification) to stop fake trial farming
+- [ ] Signup abuse controls (CAPTCHA/Turnstile, email/phone verification) to stop fake trial farming — *2026-12-18 audit: PARTIAL; email verification, one trial per mailbox, disposable-domain refusal and per-IP throttle exist (D-090, D-095); no CAPTCHA or phone check by Ruling M11-b.*
   - M11 evidence, partly done (`e92d880`, `58aad4b`, D-090, `test/email-verification.e2e-spec.ts`): an unverified signup gets a 3-day trial and verifying the email restores 7 days; the per-IP signup throttle stays. **Still open:** no CAPTCHA (Ruling M11-b; revisit if the platform console shows farming), and no phone verification (D-094: signup now requires an email, so only owners who signed up phone-only before that keep 3 days).
   - D-095 (2026-12-12): one trial per mailbox (UNIQUE `companies."signupEmailKey"`: plus-tags on every domain and Gmail dots/googlemail.com count as one address, a variant is `EMAIL_TAKEN`; no backfill, so pre-change owners can reuse a variant once) and throwaway domains refused with `DISPOSABLE_EMAIL` (vendored CC0 list, refreshed quarterly, checklist 24). Evidence: `test/auth.e2e-spec.ts` "one mailbox, one trial". Custom-domain catch-all mailboxes are not covered.
   - M14: unchanged. No CAPTCHA by decision (Ruling M11-b); the owner watches the platform console.
@@ -95,7 +95,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 ## Dependencies and supply chain
 - [x] Lockfile committed; `pnpm install --frozen-lockfile` in CI
   - M14 evidence (audit-10): `pnpm-lock.yaml` is tracked; every install in `.github/workflows/ci.yml` and both app Dockerfiles is `--frozen-lockfile`.
-- [ ] `pnpm audit` and Dependabot/Renovate; zero high/critical at release
+- [ ] `pnpm audit` and Dependabot/Renovate; zero high/critical at release — *2026-12-18 audit: PARTIAL; `ci.yml` gates `pnpm audit --prod --audit-level high` and `.github/dependabot.yml` is live; one ignored high (zod, gap 26) remains.*
   - M11 evidence, partly done (`1c64f61`, `d3cce83`, D-092): `pnpm audit --prod --audit-level high` gates `ci.yml` (39 production findings down to 9), and `.github/dependabot.yml` is monthly and grouped. **Still open:** one high, zod GHSA-mrhx-c7xc-m3w5, is ignored until zod 4 (gap 26), so "zero high" is not literally true; six moderates and two lows remain.
   - M14: unchanged on 2026-12-13 (audit-10: exit 0; 2 low, 6 moderate, 1 high, the ignored zod advisory). **Deferred (gap 26, zod 4); [owner]:** accept the zod high until then. Dependabot gained a docker ecosystem and a playwright group (D-115).
 - [x] New dependencies reviewed (maintenance, downloads, install scripts)
@@ -108,7 +108,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 ## Security process
 - [x] Threat model written for: tenancy, offline sync, payments webhooks, imports, PDF rendering
   - M14 evidence: `docs/THREAT-MODEL.md` (those five, plus tenant MFA and sign-in/sessions): assets, entry points, STRIDE threats, controls as `file:symbol` and residual risk per area. `docs/AGENT-HANDOVER.md` §4 asks each change to a trust boundary to update it.
-- [ ] `security.txt` and a responsible disclosure email
+- [x] `security.txt` and a responsible disclosure email — *2026-12-18 audit: D-091 update (2026-12-12): `security@raseedstock.com` is live (ImprovMX forwarder, test message arrived) and is the first Contact; `apps/web/security-txt.test.ts` pins it.*
   - M11 evidence, partly done (`a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` is served by Caddy with the WhatsApp support line as contact. **Still open:** a monitored security mailbox, which the owner has not named (Ruling M11-f).
   - M14: unchanged. **[owner]:** name the mailbox; then one `Contact: mailto:` line and a test update.
 - [x] Security review of each milestone's diff before merge
@@ -119,7 +119,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 ## Verify before done
 - [x] OWASP ZAP baseline scan against staging; report
   - **M14 close-out:** done: the controller ran `zap-baseline.py` against the local production stack (never raseedstock.com, ruling O7) and records each WARN's disposition in `docs/M14-CLOSEOUT.md`.
-- [ ] securityheaders.com grade A for the web app origin (owner: run it against https://raseedstock.com after the first release that carries the CSP)
+- [x] securityheaders.com grade A for the web app origin — *2026-12-18 audit: `release-qa.md` item 23: grade A+ reported by the owner after the release.* (owner: run it against https://raseedstock.com after the first release that carries the CSP)
   - M14: unchanged, **[owner]**. The headers the grade needs are all sent (HTTP security above).
 - [x] Formula injection test: export an item named `=HYPERLINK("http://evil","x")`; confirm it renders as text
   - M14 evidence (`9895154`): `test/xlsx-formula-injection.test.ts` writes `=HYPERLINK("http://evil","x")`, `+1`, `-1`, `@SUM(1)`, tab and CR payloads into every user-text sink of the four xlsx writers, reloads each workbook with exceljs, and asserts no formula cell anywhere and each sink a string equal to the payload. Seven writer mutations each fail only their own writer's row (Task 11 report).
@@ -129,5 +129,5 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
   - M14 evidence (`2cea066`): `test/mass-assignment.e2e-spec.ts` (decoy values; the stored rows are unchanged, `role` on oneself is 403 `SELF_CHANGE`, the issue cost stays the weighted average).
 - [x] `pnpm audit` and gitleaks output attached
   - **M14 close-out:** done: `docs/M14-CLOSEOUT.md` "Gates" records `pnpm audit --prod --audit-level high` (exit 0) and gitleaks over the full history (653 commits, no leaks).
-- [ ] Live CSP check after the first release that carries it: sign in, Arabic, PDF and Excel export, a test-mode Paystack checkout, a clean browser console (owner: needs the release; rollback is redeploying the previous `web` deployment, `docs/runbooks/rollback.md`)
+- [ ] Live CSP check after the first release that carries it — *2026-12-18 audit: PARTIAL; `release-qa.md` item 23 records a live walk (sign-in, every sidebar page, Arabic switch, no `securitypolicyviolation`, 42 requests 200). Not walked: PDF and Excel downloads, a test-mode Paystack checkout, admin-only settings.* : sign in, Arabic, PDF and Excel export, a test-mode Paystack checkout, a clean browser console (owner: needs the release; rollback is redeploying the previous `web` deployment, `docs/runbooks/rollback.md`)
   - M14: unchanged, **[owner]**. The 2026-12-11 check covered `/`, `/login` and `/sw.js` (00-AUDIT gap 6); the sign-in, Arabic, exports, checkout and console walk-through is still owed.
