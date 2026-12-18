@@ -44,15 +44,17 @@ each quarter. Where the local copies of secrets are kept: `docs/AGENT-HANDOVER.m
 | Cloudflare R2, bucket `raseed-backups` (EU jurisdiction) | Offsite backups; lifecycle `daily/` 35 days, `monthly/` 400 days | A bucket-scoped key in the `backup` service's `RCLONE_CONFIG_OFFSITE_*` | `credential-rotation.md` |
 | `age` key pair | Encrypts the backups; only the private half decrypts | Public key on `backup` (`BACKUP_AGE_RECIPIENT`); the private key offline with the owner | `credential-rotation.md`, "The age key pair" |
 | Sentry, org `raseed-5y` (EU) | Error tracking, projects `raseed-api` and `raseed-web` | `SENTRY_DSN` on `api`; `VITE_SENTRY_DSN` and the build-time `SENTRY_AUTH_TOKEN` on `web` | `credential-rotation.md` |
-| Better Stack (free plan) | Uptime monitors, heartbeats, the status page; since M20, Logs: a copy of every `api` log line (D-188) | Heartbeat URLs on `backup` and `synthetic`; `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` (the source token) on `api` | `docs/runbooks/monitoring.md`; the source token in `credential-rotation.md` |
+| Better Stack (free plan) | Uptime monitors, heartbeats, the status page; since M20, Logs: a copy of every `api` log line (D-188) into the source `raseed-api`, region `us_west` (US), 3 days' retention | Heartbeat URLs on `backup` and `synthetic`; `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` (the source token) on `api` | `docs/runbooks/monitoring.md`; the source token in `credential-rotation.md` |
 | Resend (region `eu-west-1`) | Outgoing email from `no-reply@raseedstock.com`; the delivery webhook | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` on `api` | `credential-rotation.md` |
 | Paystack (test mode today) | Card payments and their webhook | `PAYSTACK_SECRET_KEY` on `api` | `credential-rotation.md`; `docs/runbooks/payment-outage.md` |
 | ImprovMX | Inbound mail: `info@` and `security@raseedstock.com` forward to the owner's mailbox | The ImprovMX login | `access-review.md` |
 | Hostinger | DNS for `raseedstock.com` (the domain's records, mail included) | The Hostinger login | `access-review.md`; the MX gotcha in `docs/DEPLOY-RAILWAY.md` §3 |
 
 **Better Stack Logs retention** (M20, D-188): the retention of the `raseed-api` log source is a setting of the owner's Better
-Stack plan, not of the code: **[owner]** days, data region **[owner]** (see the M20 close-out). Only `api` ships; `backup`
-and `synthetic` stay on Railway's log view.
+Stack plan, not of the code: **3 days** on the free plan (2026-12-18; a paid bundle keeps 30), data region **`us_west`**
+(United States; the only region the account offers, `europe` was refused; see the M20 close-out). The source is source id
+2989437, ingesting host `s2989437.us-west-2a.betterstackdata.com`; its variables are set on `api`, and it ships once the
+M14 to M20 release deploys. Only `api` ships; `backup` and `synthetic` stay on Railway's log view.
 
 The subprocessors as a privacy matter (what personal data each receives) are listed in `docs/privacy/subprocessors.md`.
 

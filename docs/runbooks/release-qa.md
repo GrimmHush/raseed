@@ -93,10 +93,11 @@ live, strike its section in the next close-out.
   noindex` and `/` shows none; `www` answers 301 to the apex; submit `/sitemap.xml` in Google Search Console.
 
 ### M20 checks (`docs/M20-CLOSEOUT.md` "Owed to you" §2; D-188)
-- **Optional: ship the API's logs to Better Stack.** Create the Logs source (region as the close-out recommends), then
-  set `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` on the Railway `api` service, both or neither. The API boots
-  without them and the release does not wait on them. After the deploy, confirm one line arrives, then tick checklist
-  16 line 16 with the date. M20 adds no migration and changes no ops image.
+- **Done 2026-12-18: the owner accepted Better Stack's DPA in the account.** The Logs source `raseed-api` (US region `us_west`;
+  `europe` was refused) exists and `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` are already set on the Railway
+  `api` service (2026-12-18, `--skip-deploys`), so the release starts shipping. After the deploy, confirm the boot line
+  `Raseed API listening on :3000 (production)` is in the `raseed-api` source, then tick checklist 16 line 16 with the
+  date. The API boots without the variables if they are removed. M20 adds no migration and changes no ops image.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in

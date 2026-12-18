@@ -195,8 +195,10 @@ against the Kenyan clauses; date checked.
   lines carry ids, counts, Paystack references and error classes. Pseudonymous, but personal data. No body, header,
   cookie, query string, email, phone, name or IP address (the logger's whitelist; the call sites checked in M20).
 - **Recipient and country.** Better Stack: "in the United States of America and other locations" (DPA s7.1). The
-  Logs source's data region (europe, us or singapore) is chosen when it is created and cannot change, **[owner]**
-  (see the M20 close-out).
+  Logs source `raseed-api` is in the **United States** (`us_west`, created 2026-12-18): the owner wanted `europe`, but
+  Better Stack's account offers only the US region, and the owner chose it (D-188 update). The region cannot change.
+  So the logs go to the US, under the DPA's DPF-with-SCCs-fallback transfer terms (below). The Sentry EU-only rule
+  (D-079) is not a precedent that binds Better Stack.
 - **The provider's safeguard.** A DPA, "Last updated: Feb 25, 2025", no version number (https://betterstack.com/dpa).
   It is "entered into by the Better Stack customer identified on the applicable Better Stack ordering document" and
   stays in effect while Better Stack processes personal data for the customer; whether it applies automatically to a
@@ -218,10 +220,10 @@ against the Kenyan clauses; date checked.
   or contact detail is logged; HTTPS with a source token; only the `api` service ships; the retention is the plan's
   (3 days free, 30 days on a paid bundle).
 - **Residual risk.** Uptime: negligible for customers. Logs: low. Ids and user-agents, kept for the plan's retention,
-  in a region the owner chooses; the content of a customer's records never leaves.
+  in the US region (the only one the account offers); the content of a customer's records never leaves.
 - **Check against the Kenyan clauses.** Uptime: not a transfer of customer data. For the owner's own address, a DPA
   with SCCs exists; whether that needs any further check is **[counsel]**. Logs: a transfer of pseudonymous customer
-  data under the DPA (DPF, SCCs as the fallback); whether the free account is covered is **[owner]**, and whether the
+  data under the DPA (DPF, SCCs as the fallback); the owner accepted the DPA in the account on 2026-12-18, and whether the
   DPA meets s48 is **[counsel]**, as for the other providers.
 - **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); the DPA, schedule and pricing pages re-read 2026-12-16 (O5).
 
@@ -326,8 +328,9 @@ against the Kenyan clauses; date checked.
 - **[owner]:** Cloudflare's and Sentry's terms and Better Stack's DPA are recorded (read 2026-12-16, O5) and are to
   be re-checked against the live pages. Still owed: accept Sentry's DPA in the account and record the date; read
   Paystack's pages in a browser and record the date, retention and transfer mechanism (they refused automated
-  fetches); ask Better Stack for its monitor and heartbeat retention if it matters; for Better Stack Logs (M20, D-188), record
-  the source's region and the plan's log retention, and confirm the DPA covers the account before the variables are set; record GitHub's data protection
+  fetches); ask Better Stack for its monitor and heartbeat retention if it matters; for Better Stack Logs (M20, D-188), the
+  source is in the US region with 3 days' retention (2026-12-18) and its variables are set; **accept the DPA and confirm it covers the account
+  BEFORE the M14 to M20 release, when shipping starts**; record GitHub's data protection
   terms (D-163); move the inbound mailbox; keep customer data out of the personal WhatsApp.
 - **[counsel]:** the processor-to-processor point; each verdict marked **[counsel]** above; whether s48's "proof to the
   Data Commissioner" means lodging proof before a transfer; the government-access statements marked *(general
