@@ -231,7 +231,9 @@ describe('EditRequests as a storekeeper', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Cancel this edit request?' });
     expect(dialog).toHaveTextContent('The movement stays as recorded. You can send a new request.');
     expect(callsTo(mock, '/edit-requests/r1/cancel')).toHaveLength(0);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    // The dismiss button does not read "Cancel" beside "Cancel request".
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keep request' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(callsTo(mock, '/edit-requests/r1/cancel')).toHaveLength(0);
     expect(within(screen.getByTestId('edit-request')).getByText('Pending')).toBeInTheDocument();

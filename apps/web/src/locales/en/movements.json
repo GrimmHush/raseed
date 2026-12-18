@@ -206,7 +206,8 @@
     "cancelConfirm": {
       "title": "Cancel this edit request?",
       "body": "The movement stays as recorded. You can send a new request.",
-      "confirm": "Cancel request"
+      "confirm": "Cancel request",
+      "keep": "Keep request"
     },
     "decisionNote": "Note",
     "status": { "PENDING": "Pending", "APPROVED": "Approved", "REJECTED": "Rejected", "CANCELLED": "Cancelled" }

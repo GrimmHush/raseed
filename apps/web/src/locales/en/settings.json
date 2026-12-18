@@ -241,7 +241,7 @@
     "removeShort": "Remove",
     "removeConfirm": {
       "title": "Remove {{value}} from the {{list}} list?",
-      "body": "It is no longer offered for new entries. Movements already tagged with it keep it, and you can add it again.",
+      "body": "It is no longer offered for new entries. Movements already tagged with it keep it, and you can add it again. If it is the last value, issues accept free text for this again.",
       "confirm": "Remove"
     }
   },

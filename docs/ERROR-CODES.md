@@ -38,7 +38,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `RESET_LINK_INVALID` | 400 | This link has expired or was already used. Ask for a new one. | انتهت صلاحية هذا الرابط أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/ResetPassword.tsx` |
 | `PLAN_PROJECT_LIMIT` | 409 | Your plan does not allow more projects. Upgrade to add another. | خطتك لا تسمح بمزيد من المشاريع. قم بالترقية لإضافة مشروع آخر. | `routes/Projects.tsx` |
 | `SEAT_LIMIT` | 409 | All seats for this project are in use. Add an extra seat or deactivate a user. | جميع المقاعد لهذا المشروع مستخدمة. أضف مقعداً إضافياً أو أوقف مستخدماً. | `components/AddUserForm.tsx`, `routes/Users.tsx` |
-| `SUBSCRIPTION_READ_ONLY` | 403 | Your subscription has expired. You can view data but not change it. A manager can renew it under Billing. | انتهى اشتراكك. يمكنك عرض البيانات دون تعديلها. يمكن للمدير تجديده من صفحة الفوترة. | `api/client.ts`, `offline/sync.ts` |
+| `SUBSCRIPTION_READ_ONLY` | 403 | Your subscription has expired. You can view data but not change it. Management can renew it under Billing. | انتهى اشتراكك. يمكنك عرض البيانات دون تعديلها. يمكن للإدارة تجديده من صفحة الفوترة. | `api/client.ts`, `offline/sync.ts` |
 | `TENANT_CONTEXT_MISSING` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | (text only) |
 | `ITEM_CODE_TAKEN` | 409 | That item code is already in use. | هذا الرمز مستخدم بالفعل لصنف آخر. | `routes/ItemForm.tsx` |
 | `ITEM_CODE_IMMUTABLE` | 409 | An item code cannot change once the item has movements. | لا يمكن تغيير رمز الصنف بعد تسجيل أول حركة. | `routes/ItemForm.tsx` |

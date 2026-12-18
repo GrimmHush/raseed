@@ -18,7 +18,7 @@
   "CANNOT_RESET_OWN_PASSWORD": "You cannot reset your own password. Change it from your account instead.",
   "PLAN_PROJECT_LIMIT": "Your plan does not allow more projects. Upgrade to add another.",
   "SEAT_LIMIT": "All seats for this project are in use. Add an extra seat or deactivate a user.",
-  "SUBSCRIPTION_READ_ONLY": "Your subscription has expired. You can view data but not change it. A manager can renew it under Billing.",
+  "SUBSCRIPTION_READ_ONLY": "Your subscription has expired. You can view data but not change it. Management can renew it under Billing.",
   "TENANT_CONTEXT_MISSING": "Something went wrong. Please try again.",
   "ITEM_CODE_TAKEN": "That item code is already in use.",
   "ITEM_CODE_IMMUTABLE": "An item code cannot change once the item has movements.",

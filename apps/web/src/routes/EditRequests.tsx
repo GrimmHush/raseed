@@ -311,6 +311,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
           title={t('movements:editRequests.cancelConfirm.title')}
           body={t('movements:editRequests.cancelConfirm.body')}
           confirm={t('movements:editRequests.cancelConfirm.confirm')}
+          dismiss={t('movements:editRequests.cancelConfirm.keep')}
           confirmVariant="danger"
           busy={busy}
           onCancel={() => setConfirming(false)}

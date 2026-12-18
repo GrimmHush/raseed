@@ -104,7 +104,7 @@ describe('ProjectLists', () => {
     const deletes = () => callsTo(mock, `${LISTS}/b1`).filter(([, i]) => i?.method === 'DELETE');
     await u.click(await screen.findByRole('button', { name: 'Remove Block A' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Block A from the Blocks list?' });
-    expect(dialog).toHaveTextContent('It is no longer offered for new entries. Movements already tagged with it keep it, and you can add it again.');
+    expect(dialog).toHaveTextContent('It is no longer offered for new entries. Movements already tagged with it keep it, and you can add it again. If it is the last value, issues accept free text for this again.');
     expect(deletes()).toHaveLength(0);
     await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
