@@ -26,6 +26,11 @@ and an operations calendar with a generated `.ics`.
 **Status:** built and reviewed; **PR #40 is open and approved for merge by the owner (2026-12-18, "yes to all and
 merge"); not released.** Every pending question was answered the same day ("Owed to you" §1).
 
+**Update (2026-12-18, after the merge):** PR #40 is merged to master (the M19 merge). The two Docker release gates ran
+locally on master and passed: `bash scripts/ops-job-test.sh` (exit 0) and `bash scripts/staging-smoke.sh` (exit 0);
+results in §6. The owner checked the installed app's address: it is `raseedstock.com` (the apex), so the `www`
+redirect is safe and that check is done. The log drain (16:16) moves to M20 as a code task (§1). Still not released.
+
 ## Release position
 
 - **Production still runs M13.** `release` is the M13 tree (force-pushed after the history rewrite, D-163). No tag
@@ -92,6 +97,11 @@ owner's own answers.
    > OWNER (2026-12-18): "yes to all and merge" — to the recommendations: www redirect kept (owner checks the installed app's address; reinstall from the apex if it shows www); refund change (D-180) confirmed; both CLAUDE.md lines confirmed; override reason/by platform-only (A3) confirmed; R8 rotation schedule confirmed; R18 phone-only reset confirmed; Better Stack Logs yes, set up by the owner after the release; metrics-rollup outside the heartbeat confirmed. Merge PR #40 after the answers commit is green.
 
    Cost if wrong: see "Answered by the owner" in §1; each is reversible.
+5. **[owner]**
+   > OWNER (2026-12-18): installed app address is raseedstock.com; log drain moved to M20 as a code task.
+
+   This closes the installed-app check (answer 3) and replaces the "set up by the owner after the release" part of
+   answer 4: Railway has no log-drain setting, so the API sends its logs to Better Stack Logs itself (§1).
 
 ### Controller rulings R1 to R18 and the indexing ruling (surfaced to the owner here; reversible)
 
@@ -243,8 +253,8 @@ Cost if wrong: `/login` and `/signup` in search results (intended).
 
 > - **A2 Caddy and ops proofs (T1, T5, T6).** The staging-smoke curl block for the robots header and the www redirect moves into CI: the `images` job (or a step after it) runs the built web image and the same curls, added in the T6 `ci.yml` edit so the workflow-scope push happens once (CP4). Until CP4, the controller's local smoke run is the evidence, logged in the workspace. `ops-job-test.sh` stays local (controller); if it cannot run, the close-out says so and the checklist line stays unticked.
 
-Cost if wrong: none seen; CI took over the proof at CP4. `ops-job-test.sh` did not run, and checklist 24's job lines
-stay unticked (I2).
+Cost if wrong: none seen; CI took over the proof at CP4. `ops-job-test.sh` did not run at the close-out (I2); it ran
+and passed on master on 2026-12-18, after the merge (§6), and checklist 24's job lines are ticked on that evidence.
 
 > - **A3 Override (T4) — rule additions.**
 >   - `--period-ends` earlier than the current `periodEndsAt` is refused (`PERIOD_SHORTENS`) unless `--allow-shorten` is passed; e2e case "refuses a shorter period".
@@ -281,7 +291,7 @@ T10 fix wave. No Critical.
 | Finding | What | Where it went |
 |---|---|---|
 | I1 | `CLAUDE.md` edited on two lines without the owner answer A5 requires | Kept (ruling 15); put to you; confirmed 2026-12-18 ("Owed to you" §1); D-187 |
-| I2 | `scripts/ops-job-test.sh` and `scripts/staging-smoke.sh` (the T5 `run_jobs` change, the `/api/health` noindex line) never ran | Release gate (ruling 16); checklist 24's job lines unticked |
+| I2 | `scripts/ops-job-test.sh` and `scripts/staging-smoke.sh` (the T5 `run_jobs` change, the `/api/health` noindex line) never ran | Release gate (ruling 16); both ran and passed on master 2026-12-18 (§6); checklist 24's job lines ticked |
 | M1 | D-177 still said the staging-smoke curls were the Caddy proof | Fix wave: D-177 points at `web-image-smoke.sh` and the CI step |
 | M2 | D-177 recorded Q-origin as an owner answer; D-175 still said "no subdomain" alone | Fix wave: both reworded; Q-origin asked, then answered yes 2026-12-18 |
 | M3 | `/AR` and `/ar/` spellings (case-insensitive Caddy, exact JS checks) | Deferred |
@@ -316,8 +326,8 @@ gitleaks (`secrets.yml`) passed on every push so far.
 - **Run locally during the build:** each task's touched unit files, the `node --test` script tests, the real web build
   (T1 fix 2), the `--url` mode of `web-image-smoke.sh` against fake servers with negative controls (T6). Each RED step
   and mutation is in the task reports in the SDD folder.
-- **Not run anywhere: `bash scripts/ops-job-test.sh` and `bash scripts/staging-smoke.sh`** (Docker Desktop was down
-  all milestone). Both are release gates (§6).
+- **Not run during the milestone: `bash scripts/ops-job-test.sh` and `bash scripts/staging-smoke.sh`** (Docker Desktop
+  was down all milestone). Both ran locally on master after the merge, on 2026-12-18, and passed (§6).
 
 ## Deferred (not blocking)
 
@@ -354,15 +364,15 @@ From the final review and the task reviews (the "minor (deferred)" lines are quo
 
 #### Still open
 
-- **One owner act before the release: the installed app's address (found after the final review; blocks the release,
-  not the merge).** The `www` redirect is kept. You said typing `www.raseedstock.com` on a phone already lands on
-  `raseedstock.com`, and that you installed the app on your personal phone. Open the installed app and check its
-  address. If it shows `www.raseedstock.com`, uninstall it and reinstall from `https://raseedstock.com` (the 301 also
-  covers `/api/*` and `sw.js` on `www`, so a `www` install would stop syncing and keep queued offline movements where
-  the apex cannot read them). Sync first if it holds any. There are no pilot users otherwise
-  (`docs/runbooks/release-qa.md`, "M19 checks").
-- **Better Stack Logs, after the release (16:16).** Set up the Railway log drain once the release is live; the
-  line stays open until then.
+- **Done 2026-12-18: the installed app's address.** The `www` redirect is kept. You checked the app installed on your
+  personal phone: its address is `raseedstock.com` (the apex), so the 301 from `www` (which also covers `/api/*` and
+  `sw.js`) cannot strand it. Nothing more to do (`docs/runbooks/release-qa.md`, "M19 checks").
+- **Moved to M20 as a code task: the log drain (16:16).** Railway has no log-drain setting (its docs: "Railway does not
+  have a log drain setting, but you can forward stdout using a log forwarder (Vector, Fluent Bit) or emit logs from
+  your app via a vendor SDK or OpenTelemetry"), and Better Stack has no Railway guide. By your decision the API sends
+  its logs straight to Better Stack Logs over HTTPS, with a source token held in an env var on the Railway `api`
+  service. Your part: create the Better Stack source and paste the token when M20 asks. The line stays open until
+  then. This replaces "you set up the Railway log drain after the release".
 - **Still open from the audits:** the external pen test before GA (budget and vendor, R12); signup source and demo
   data after the release (R17); the optional babel-only dedupe PR (R16); two of the three D-175 calls the M18
   close-out put to you (release notes hand-written; the rollback drill's scope). The third, no `app.`/`api.`
@@ -377,7 +387,7 @@ The answer, "yes to all and merge", to the recommendations below:
   noindexed)". Checklist 23's two noindex lines are ticked Amended. Indexed: `/`, `/ar`, `/terms`, `/terms/*`, `/login`,
   `/signup`; noindex: the signed-in app, every other path and every non-apex host.
 - **The `www` redirect: kept.** Quoted: "www redirect kept (owner checks the installed app's address; reinstall from the
-  apex if it shows www)". The one remaining act is the first item under "Still open".
+  apex if it shows www)". The installed app's address is `raseedstock.com`, checked 2026-12-18: nothing remains.
 - **The refund arithmetic change (D-180, amends D-162): confirmed.** Quoted: "refund change (D-180) confirmed".
   `billing:refund` counts unused months only to the paid end, so time granted by `billing:override` is never refunded.
 - **The tenant audit row for an override (A3): confirmed.** Quoted: "override reason/by platform-only (A3) confirmed". The
@@ -389,7 +399,8 @@ The answer, "yes to all and merge", to the recommendations below:
 - **R18, the phone-only reset: confirmed.** Quoted: "R18 phone-only reset confirmed". 08:64 is ticked Amended (D-187)
   and leaves the pilot gate's open lines (six remain).
 - **The log drain (16:16): Better Stack Logs.** Quoted: "Better Stack Logs yes, set up by the owner after the
-  release". See "Still open".
+  release". Superseded the same day: moved to M20 as a code task, because Railway has no log-drain setting; see "Still
+  open".
 - **`metrics-rollup` outside the reconcile heartbeat (ruling 10): confirmed.** Quoted: "metrics-rollup outside the
   heartbeat confirmed". A failing rollup is seen only in Sentry.
 - **The two `CLAUDE.md` lines (final review I1): confirmed.** Quoted: "both CLAUDE.md lines confirmed". As kept:
@@ -449,8 +460,10 @@ their English):
   `www` answers an error (`docs/DEPLOY-RAILWAY.md`).
 - **After the release:** submit `https://raseedstock.com/sitemap.xml` in Google Search Console and request indexing
   of `/` and `/ar`.
-- **After the release: set up the Railway log drain to Better Stack Logs** (free tier; 16:16, answered yes on
-  2026-12-18). Record the choice and the retention in `docs/INFRASTRUCTURE.md` and tick 16:16 with the date.
+- **Log drain (16:16): moved to M20 as a code task** (answered yes to Better Stack Logs on 2026-12-18). Railway has no
+  log-drain setting, so the API ships its logs to Better Stack Logs over HTTPS with a source token in an env var on the
+  Railway `api` service. You create the Better Stack source and paste the token. M20 records the choice and the
+  retention in `docs/INFRASTRUCTURE.md` and ticks 16:16 with the date.
 - **A designed 1200×630 social image** (en and ar if you like), to replace the 512 px icon in `og:image`.
 
 ### 4. Owner acts (no code)
@@ -484,14 +497,22 @@ their English):
 ### 6. Merge and release
 
 - **Merge:** PR #40 is approved for merge by the owner (2026-12-18), once the answers commit is green.
-- **Release gates M19 adds:**
-  - **`bash scripts/ops-job-test.sh` with Docker up** (the T5 `run_jobs` change; the `jobs-sweepfail`, `jobs-termsfail`
-    and `jobs-metricsfail` cases). Log the result in the ledger. Checklist 24's job lines stay unticked until it passes.
-  - **`bash scripts/staging-smoke.sh` with Docker up** (release-qa item 2), which now runs the indexing smoke through
-    `web-image-smoke.sh --url` and keeps the one check CI cannot make: `/api/health` carries `X-Robots-Tag: noindex`.
+- **Release gates M19 adds: both PASSED on 2026-12-18**, run locally on master (the M19 merge) with Docker up:
+  - **`bash scripts/ops-job-test.sh`: exit 0**, "PASS: ops image (backup, restore, offsite drill, extraction,
+    synthetic, scheduled jobs, database-size alert)". It includes the new cases "jobs-sweepfail: a failed company in
+    billing-sweep (findings 1): reconcile /fail, backup OK, exit 0"; "jobs-termsfail: a failed company in terms-notice
+    (findings 1): reconcile /fail, backup OK, exit 0"; and "jobs-metricsfail: a metrics-rollup finding is not counted
+    (D-170): reconcile OK, exit 0". Checklist 24's job lines are ticked on this.
+  - **`bash scripts/staging-smoke.sh`: exit 0**, "PASS: staging smoke test" (release-qa item 2). Its indexing section:
+    noindex on `/items`, `/settings/billing`, `/platform/login`, `/forgot-password`, static files, `/termsx` and `/ar/`;
+    200 and no `x-robots-tag` on `/`, `/ar`, `/terms`, `/terms/<date>`, `/login`, `/signup`, `/robots.txt`,
+    `/sitemap.xml`; `robots.txt` is `text/plain` with the Sitemap line and the sitemap is XML;
+    `www.raseedstock.com/x?y=1` answers 301 to `https://raseedstock.com/x?y=1`; `GET /` on a non-apex host is noindex;
+    `/api/health` is noindex.
   - No migration, so nothing new to rehearse.
-- **The M14 to M18 gates still apply** (`docs/M18-CLOSEOUT.md` §6 and release-qa §A): the release rehearsal with its
-  numbers recorded, the one-time `release-2026-12-13` tag, the stale `cancelledAt` count, and the API before `backup`.
+- **The M14 to M18 gates still apply and are the remaining ones** (`docs/M18-CLOSEOUT.md` §6 and release-qa §A): the
+  release rehearsal with its numbers recorded, the one-time `release-2026-12-13` tag, the M14 to M17 Railway settings,
+  the stale `cancelledAt` count, and the API before `backup`.
 - Release only on your word, after release-qa.
 
 ## Release notes: the M14 to M19 release
@@ -530,15 +551,16 @@ their English):
 ### Operator steps (from `docs/runbooks/release-qa.md`, which owns them)
 
 1. **§A Gates:** the PR's `gate` and `secrets` green; `upgrade from release` green against today's `release`; a real
-   `scripts/staging-smoke.sh` run (item 2); the release rehearsal for the M14 to M18 migrations (item 3).
+   `scripts/staging-smoke.sh` run (item 2; passed 2026-12-18 on master); the release rehearsal for the M14 to M18 migrations (item 3).
 2. **§A M18 checks:** push the one-time `release-2026-12-13` tag; the repository-private check (your call while it is
    public); the stale `cancelledAt` count (expect `0`).
 3. **§A M14 to M17c prerequisites:** `TENANT_MFA_KEY` and `AUTH_DATABASE_URL`'s `connection_limit` (items 4, 5);
    `JOBS_TOKEN`, `JOBS_URL`, `RECONCILE_HEARTBEAT_URL`, `JOBS_SKIP_COMPANY_IDS`, `EMAIL_PROVIDER=resend` (items 7 to
    10); `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`, the optional database-size alert, the release order (items 11 to
    13); terms stay dormant (item 14); no production `tenant:delete --execute` yet (item 15).
-4. **M19 additions:** `bash scripts/ops-job-test.sh` with Docker up; `VITE_STATUS_URL`, `VITE_SUPPORT_WHATSAPP`,
-   `VITE_SUPPORT_EMAIL` on `web` before its build; `www` attached to `web`; check the installed app's address on your phone (§1).
+4. **M19 additions:** `bash scripts/ops-job-test.sh` (passed 2026-12-18; re-run if `docker/ops` changes);
+   `VITE_STATUS_URL`, `VITE_SUPPORT_WHATSAPP`, `VITE_SUPPORT_EMAIL` on `web` before its build; `www` attached to `web`.
+   The installed-app address check is done (`raseedstock.com`, 2026-12-18).
 5. **§B The release (items 16, 17):** merge, `git push origin origin/master:release`, tag it; deploy `api` and `web`
    together, and `api` before `backup`.
 6. **§C After the deploy (items 18 to 24):** health and monitors; the price list shows only the baseline rows; time
