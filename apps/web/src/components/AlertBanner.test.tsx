@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +14,9 @@ const session = reply(200, {
   user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
   company: { id: 'c', name: 'X', defaultLocale: 'en', timezone: COMPANY_ZONE },
 });
-const alerts = (n: number) => reply(200, { alerts: Array.from({ length: n }, () => ({ type: 'MIN_QTY', projectId: 'p', projectName: 'P' })), counts: {} });
+const rows = (type: string, n: number) => Array.from({ length: n }, () => ({ type, projectId: 'p', projectName: 'P' }));
+const alerts = (n: number) => reply(200, { alerts: rows('MIN_QTY', n), counts: {} });
+const mixed = (urgent: number, followUps: number) => reply(200, { alerts: [...rows('MIN_QTY', urgent), ...rows('PRICE_PENDING', followUps)], counts: {} });
 
 describe('AlertBanner announcements', () => {
   beforeEach(async () => {
@@ -25,7 +27,7 @@ describe('AlertBanner announcements', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('announces when the open-alert count rises, not on first render or a fall', async () => {
+  it('announces when the urgent count rises, not on first render or a fall', async () => {
     const counts = [2, 3, 1, 1];
     let n = 0;
     const mock = stubApi({ '/auth/refresh': session, '/alerts': () => alerts(counts[n++]!) });
@@ -49,18 +51,18 @@ describe('AlertBanner announcements', () => {
     );
 
     // First read: 2. Shown, not announced.
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('2 alerts');
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
     expect(announce).not.toHaveBeenCalled();
 
     // A rise to 3 is announced, once.
     await userEvent.click(screen.getByText('go'));
-    await waitFor(() => expect(screen.getByTestId('alert-banner')).toHaveTextContent('3 alerts'));
+    await waitFor(() => expect(screen.getByTestId('alert-banner')).toHaveTextContent('3 urgent alerts'));
     expect(announce).toHaveBeenCalledTimes(1);
-    expect(announce).toHaveBeenLastCalledWith('3 alerts need attention');
+    expect(announce).toHaveBeenLastCalledWith('3 urgent alerts');
 
     // A fall to 1, then the same 1 again: nothing more.
     await userEvent.click(screen.getByText('go'));
-    await waitFor(() => expect(screen.getByTestId('alert-banner')).toHaveTextContent('1 alert'));
+    await waitFor(() => expect(screen.getByTestId('alert-banner')).toHaveTextContent('1 urgent alert'));
     await userEvent.click(screen.getByText('go'));
     await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(4));
     await new Promise((r) => setTimeout(r, 20));
@@ -86,13 +88,99 @@ describe('AlertBanner announcements', () => {
         </AnnounceContext.Provider>
       </AuthProvider>,
     );
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('2 alerts');
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
     await userEvent.click(screen.getByText('go'));
     await new Promise((r) => setTimeout(r, 20));
     expect(announce).not.toHaveBeenCalled();
     await userEvent.click(screen.getByText('go'));
-    await waitFor(() => expect(screen.getByTestId('alert-banner')).toHaveTextContent('5 alerts'));
+    await waitFor(() => expect(screen.getByTestId('alert-banner')).toHaveTextContent('5 urgent alerts'));
     expect(announce).toHaveBeenCalledTimes(1);
-    expect(announce).toHaveBeenLastCalledWith('5 alerts need attention');
+    expect(announce).toHaveBeenLastCalledWith('5 urgent alerts');
+  });
+
+  it('a rise in follow-ups alone is not announced', async () => {
+    const reads = [mixed(1, 2), mixed(1, 9)];
+    let n = 0;
+    const mock = stubApi({ '/auth/refresh': session, '/alerts': () => reads[n++]! });
+    const announce = vi.fn();
+    function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/b')}>go</button>; }
+    render(
+      <AuthProvider>
+        <AnnounceContext.Provider value={announce}>
+          <MemoryRouter initialEntries={['/a']}>
+            <AlertBanner />
+            <Routes>
+              <Route path="/a" element={<Go />} />
+              <Route path="/b" element={<p>b</p>} />
+            </Routes>
+          </MemoryRouter>
+        </AnnounceContext.Provider>
+      </AuthProvider>,
+    );
+    expect(await screen.findByTestId('alert-banner-more')).toHaveTextContent('2 more to check');
+    await userEvent.click(screen.getByText('go'));
+    await waitFor(() => expect(screen.getByTestId('alert-banner-more')).toHaveTextContent('9 more to check'));
+    expect(callsTo(mock, '/alerts')).toHaveLength(2);
+    expect(announce).not.toHaveBeenCalled();
+  });
+});
+
+describe('AlertBanner tiers', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    resetAlertBannerStore();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const show = (list: unknown[]) => {
+    const mock = stubApi({ '/auth/refresh': session, '/alerts': reply(200, { alerts: list, counts: {} }) });
+    render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
+    return mock;
+  };
+
+  it('only follow-ups: no bar at all', async () => {
+    const mock = show(rows('PRICE_PENDING', 246));
+    await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('alert-banner-unknown')).not.toBeInTheDocument();
+  });
+
+  it('2 shortages and 246 prices to enter: red, "2 urgent alerts", and "246 more to check" as its own element', async () => {
+    show([...rows('MIN_QTY', 2), ...rows('PRICE_PENDING', 246)]);
+    const banner = await screen.findByTestId('alert-banner');
+    expect(banner.className).toContain('bg-danger-700');
+    expect(banner).toHaveTextContent('2 urgent alerts');
+    expect(banner).not.toHaveTextContent('248');
+    const more = within(banner).getByTestId('alert-banner-more');
+    expect(more).toHaveTextContent('246 more to check');
+    expect(more.textContent).toBe('246 more to check');
+    expect(banner).toHaveAttribute('href', '/alerts');
+  });
+
+  it('urgent alone: red, with no "more to check"', async () => {
+    show(rows('TRANSFER_SHORT', 1));
+    const banner = await screen.findByTestId('alert-banner');
+    expect(banner).toHaveTextContent('1 urgent alert');
+    expect(within(banner).queryByTestId('alert-banner-more')).not.toBeInTheDocument();
+  });
+
+  it('no urgent but alerts to check: an amber bar counting only those', async () => {
+    show([...rows('EXPIRY_SOON', 2), ...rows('PLAN_REACHED', 1), ...rows('PRICE_PENDING', 40)]);
+    const banner = await screen.findByTestId('alert-banner');
+    expect(banner.className).toContain('bg-warning-50');
+    expect(banner.className).toContain('text-warning-700');
+    expect(banner.className).not.toContain('danger');
+    expect(banner).toHaveTextContent('3 alerts to check');
+  });
+
+  it('Arabic: the urgent bar and the rest in their plural forms', async () => {
+    await setLocale('ar');
+    show([...rows('MIN_QTY', 2), ...rows('PRICE_PENDING', 246)]);
+    const banner = await screen.findByTestId('alert-banner');
+    expect(banner).toHaveTextContent('تنبيهان عاجلان');
+    expect(within(banner).getByTestId('alert-banner-more')).toHaveTextContent('246 تنبيها آخر للمراجعة');
   });
 });

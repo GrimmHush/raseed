@@ -10,14 +10,15 @@
 | ink-muted (#44546f) | slate-200 (#e2e8f0) | text | 6.21:1 | 4.5:1 | AlertBanner (no alerts) on hover |
 | slate-600 (#475569) | white (#fff) | text | 7.58:1 | 4.5:1 | SignOutButton, SyncIndicator, ItemPicker and CardTable secondary text |
 | success-700 (#15803d) | success-50 (#f0fdf4) | text | 4.79:1 | 4.5:1 | Badge, Alert, receipt MovementTypeBadge |
-| warning-700 (#b45309) | warning-50 (#fffbeb) | text | 4.84:1 | 4.5:1 | Badge, Alert, SubscriptionBanner (warning), VerificationBanner, return MovementTypeBadge |
-| danger-700 (#b91c1c) | danger-50 (#fef2f2) | text | 5.91:1 | 4.5:1 | Badge, Alert, void MovementTypeBadge |
+| warning-700 (#b45309) | warning-50 (#fffbeb) | text | 4.84:1 | 4.5:1 | Badge, Alert, SubscriptionBanner (warning), VerificationBanner, AlertBanner (to check), alerts page to-check rows, return MovementTypeBadge |
+| danger-700 (#b91c1c) | danger-50 (#fef2f2) | text | 5.91:1 | 4.5:1 | Badge, Alert, alerts page urgent rows, void MovementTypeBadge |
 | info-700 (#0369a1) | info-50 (#f0f9ff) | text | 5.57:1 | 4.5:1 | Badge, Alert, transfer MovementTypeBadge |
 | brand-800 (#115e59) | brand-50 (#f0fdfa) | text | 7.27:1 | 4.5:1 | issue MovementTypeBadge |
 | brand-700 (#0f766e) | brand-50 (#f0fdfa) | text | 5.25:1 | 4.5:1 | UpdateBanner, ghost Button on hover |
 | navy (#0c4a6e) | slate-100 (#f1f5f9) | text | 8.63:1 | 4.5:1 | adjustment MovementTypeBadge |
 | brand-700 (#0f766e) | white (#fff) | text | 5.47:1 | 4.5:1 | ghost Button, skip link, the header password link |
-| danger-700 (#b91c1c) | white (#fff) | text | 6.47:1 | 4.5:1 | Field error, StatTile danger value |
+| danger-700 (#b91c1c) | white (#fff) | text | 6.47:1 | 4.5:1 | Field error, StatTile danger value, alerts page urgent type heading |
+| warning-700 (#b45309) | white (#fff) | text | 5.02:1 | 4.5:1 | alerts page to-check type heading |
 | brand-800 (#115e59) | white (#fff) | text | 7.58:1 | 4.5:1 | text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan) |
 | white (#fff) | brand-700 (#0f766e) | text | 5.47:1 | 4.5:1 | primary Button, SegmentedControl checked, top bar Record link |
 | white (#fff) | brand-800 (#115e59) | text | 7.58:1 | 4.5:1 | primary Button on hover |
@@ -33,7 +34,7 @@
 | white (#fff) | brand-700 (#0f766e) | ui | 5.47:1 | 3:1 | focus outline on the gradient, start |
 | white (#fff) | navy (#0c4a6e) | ui | 9.46:1 | 3:1 | focus outline on the gradient, end |
 | white (#fff) | danger-700 (#b91c1c) | ui | 6.47:1 | 3:1 | focus outline on the danger banners |
-| brand-700 (#0f766e) | warning-50 (#fffbeb) | ui | 5.28:1 | 3:1 | focus outline in the warning banners (SubscriptionBanner, VerificationBanner) |
+| brand-700 (#0f766e) | warning-50 (#fffbeb) | ui | 5.28:1 | 3:1 | focus outline in the warning banners (SubscriptionBanner, VerificationBanner, AlertBanner to check) |
 | brand-700 (#0f766e) | brand-50 (#f0fdfa) | ui | 5.25:1 | 3:1 | focus outline in the UpdateBanner |
 | brand-700 (#0f766e) | slate-100 (#f1f5f9) | ui | 5.00:1 | 3:1 | focus outline on the AlertBanner (no alerts) |
 | brand-600 (#0d9488) | white (#fff) | ui | 3.74:1 | 3:1 | focus ring of Input, SelectField, StatTile, and Button (over its white ring-offset) |

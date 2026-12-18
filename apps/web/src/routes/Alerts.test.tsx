@@ -34,7 +34,7 @@ describe('alerts', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('banner hidden at zero, red with the count otherwise', async () => {
+  it('banner hidden at zero, red with the urgent count otherwise', async () => {
     const mock = stubApi({ '/auth/refresh': session, '/alerts': body([]) });
     const { unmount } = render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
     await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(1));
@@ -44,7 +44,9 @@ describe('alerts', () => {
     stubApi({ '/auth/refresh': session, '/alerts': body(ALERTS) });
     render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
     const banner = await screen.findByTestId('alert-banner');
-    expect(banner).toHaveTextContent('5 alerts need attention');
+    // MIN_QTY, TRANSFER_OVERDUE and PLAN_EXCEEDED are urgent; EXPIRY_SOON and the edit requests are not.
+    expect(banner).toHaveTextContent('3 urgent alerts');
+    expect(within(banner).getByTestId('alert-banner-more')).toHaveTextContent('2 more to check');
     expect(banner.className).toContain('bg-danger-700');
     expect(banner).toHaveAttribute('href', '/alerts');
   });
@@ -65,13 +67,13 @@ describe('alerts', () => {
     render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
     await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(1));
     await userEvent.click(screen.getByText('go'));
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('1 alert needs attention');
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('1 urgent alert');
     resolvers.forEach((r) => r());
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId('alert-banner')).toHaveTextContent('1 alert needs attention');
+    expect(screen.getByTestId('alert-banner')).toHaveTextContent('1 urgent alert');
   });
 
-  it('a failed refetch keeps the last known count; a first-load failure shows a muted marker', async () => {
+  it('a failed refetch keeps the last known counts; a first-load failure shows a muted marker', async () => {
     let fail = false;
     const mock = stubApi({
       '/auth/refresh': session,
@@ -79,12 +81,13 @@ describe('alerts', () => {
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/x')}>go</button>; }
     render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('3 alerts');
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
     fail = true;
     await userEvent.click(screen.getByText('go'));
     await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId('alert-banner')).toHaveTextContent('3 alerts');
+    expect(screen.getByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
+    expect(screen.getByTestId('alert-banner-more')).toHaveTextContent('1 more to check');
   });
 
   it('first-load failure shows a muted could-not-check marker', async () => {
@@ -117,7 +120,7 @@ describe('alerts', () => {
     await screen.findByTestId('alert-banner');
     await userEvent.click(screen.getByText('go'));
     // The second read never settles, so the count shown is the carried-over one.
-    expect(screen.getByTestId('alert-banner')).toHaveTextContent('5 alerts');
+    expect(screen.getByTestId('alert-banner')).toHaveTextContent('3 urgent alerts');
   });
 
   it('one user count is never shown to the next user who signs in', async () => {
@@ -143,7 +146,7 @@ describe('alerts', () => {
       );
     }
     render(<AuthProvider><MemoryRouter><AlertBanner /><Controls /></MemoryRouter></AuthProvider>);
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('5 alerts');
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('3 urgent alerts');
     await userEvent.click(screen.getByText('out'));
     await waitFor(() => expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument());
     await userEvent.click(screen.getByText('in'));
@@ -162,16 +165,18 @@ describe('alerts', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('page groups by type with translated headings and links', async () => {
+  it('page groups by tier, then type, with translated headings and links', async () => {
     openPage(ALERTS);
     const groups = await screen.findAllByTestId('alert-group');
-    expect(groups.map((g) => within(g).getByRole('heading', { level: 2 }).textContent)).toEqual([
-      'Below minimum quantity(1)', 'Expiring soon(1)', 'Plan exceeded(1)', 'Transfer not received(1)', 'Edit requests awaiting approval(1)',
+    // Tiers most pressing first, each with its own heading; inside a tier, the types in the enum's order.
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Urgent', 'To check', 'Follow-ups']);
+    expect(groups.map((g) => within(g).getByRole('heading', { level: 3 }).textContent)).toEqual([
+      'Below minimum quantity(1)', 'Plan exceeded(1)', 'Transfer not received(1)', 'Expiring soon(1)', 'Edit requests awaiting approval(1)',
     ]);
     const hrefs = screen.getAllByTestId('alert-row').map((r) => within(r).getByRole('link').getAttribute('href'));
     // A plan alert opens the plan of ITS project, and an item alert the card of ITS project: both pages
     // preselect the project from the query.
-    expect(hrefs).toEqual(['/items/i1/card?projectId=p1', '/items/i2/card?projectId=p1', '/plan?projectId=p1', '/transfers/t1', '/edit-requests']);
+    expect(hrefs).toEqual(['/items/i1/card?projectId=p1', '/plan?projectId=p1', '/transfers/t1', '/items/i2/card?projectId=p1', '/edit-requests']);
     const min = groups[0]!;
     expect(min).toHaveTextContent('Quantity: 1,234.5');
     expect(min).toHaveTextContent('Minimum: 2,000');
@@ -219,8 +224,9 @@ describe('alerts', () => {
     openPage(types.map((type) => ({ type, ...base, itemId: 'i1', itemCode: 'CEM', itemNameEn: 'Cement' })));
     const groups = await screen.findAllByTestId('alert-group');
     expect(groups).toHaveLength(types.length);
-    for (const [i, type] of types.entries()) {
-      expect.soft(within(groups[i]!).getByTestId('alert-todo'), type).toHaveTextContent(TODO[type]!);
+    for (const type of types) {
+      const group = groups.find((g) => g.getAttribute('aria-labelledby') === `alert-h-${type}`)!;
+      expect.soft(within(group).getByTestId('alert-todo'), type).toHaveTextContent(TODO[type]!);
     }
   });
 
@@ -251,13 +257,13 @@ describe('alerts', () => {
     openPage([min('p1', 'Westlands', 'a'), min('p2', 'Karen', 'b'), min('p1', 'Westlands', 'c'), ALERTS[4]]);
     const groups = await screen.findAllByTestId('alert-group');
     const projects = within(groups[0]!).getAllByTestId('alert-project');
-    expect(projects.map((p) => within(p).getByRole('heading', { level: 3 }).textContent)).toEqual(['Westlands', 'Karen']);
+    expect(projects.map((p) => within(p).getByRole('heading', { level: 4 }).textContent)).toEqual(['Westlands', 'Karen']);
     expect(within(projects[0]!).getAllByTestId('alert-row').map((r) => r.textContent?.slice(0, 1))).toEqual(['A', 'C']);
     expect(within(projects[1]!).getAllByTestId('alert-row').map((r) => r.textContent?.slice(0, 1))).toEqual(['B']);
     // The project is the sub-heading now, so the row does not repeat it.
     expect(projects[0]).not.toHaveTextContent('Project:');
     // A company-wide alert has no project: its rows sit under the type with no sub-heading.
-    expect(within(groups[1]!).queryByRole('heading', { level: 3 })).not.toBeInTheDocument();
+    expect(within(groups[1]!).queryByRole('heading', { level: 4 })).not.toBeInTheDocument();
     expect(within(groups[1]!).getAllByTestId('alert-row')).toHaveLength(1);
   });
 
@@ -274,5 +280,70 @@ describe('alerts', () => {
     const rows = await screen.findAllByTestId('alert-row');
     expect(rows).toHaveLength(2);
     expect(screen.getByText(/Other alert \(FUTURE_THING\)/)).toBeInTheDocument();
+  });
+
+  it('each tier takes its own tone: red urgent, amber to check, plain follow-ups', async () => {
+    openPage([ALERTS[0], ALERTS[1], { type: 'PRICE_PENDING', ...base, itemId: 'i3', itemCode: 'STL', movementId: 'm2' }]);
+    const tiers = await screen.findAllByTestId('alert-tier');
+    expect(tiers.map((t) => t.getAttribute('data-severity'))).toEqual(['urgent', 'attention', 'followUp']);
+    const row = (tier: HTMLElement) => within(tier).getByTestId('alert-row');
+    expect(row(tiers[0]!).className).toContain('text-danger-700');
+    expect(row(tiers[0]!).parentElement!.className).toContain('bg-danger-50');
+    expect(row(tiers[1]!).className).toContain('text-warning-700');
+    expect(row(tiers[1]!).parentElement!.className).toContain('bg-warning-50');
+    expect(row(tiers[2]!).className).toContain('text-ink');
+    expect(row(tiers[2]!).parentElement!.className).toContain('bg-white');
+    expect(row(tiers[2]!).parentElement!.className).toContain('border-slate-200');
+    expect(tiers[2]!.innerHTML).not.toContain('danger');
+  });
+
+  it('a company with only prices to enter: no banner, but the follow-ups are listed', async () => {
+    const pending = Array.from({ length: 3 }, (_, i) => ({ type: 'PRICE_PENDING', ...base, itemId: `i${i}`, itemCode: `P${i}`, movementId: `m${i}` }));
+    stubApi({ '/auth/refresh': session, '/alerts': body(pending) });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/alerts']}>
+          <AlertBanner />
+          <Routes><Route path="/alerts" element={<Alerts />} /></Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    const tiers = await screen.findAllByTestId('alert-tier');
+    expect(tiers).toHaveLength(1);
+    expect(within(tiers[0]!).getByRole('heading', { level: 2 })).toHaveTextContent('Follow-ups');
+    expect(within(tiers[0]!).getAllByTestId('alert-row')).toHaveLength(3);
+    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
+  });
+
+  it('a project shows its first 5 rows and a Show all button that reveals the rest and keeps the focus', async () => {
+    const pending = (projectId: string, projectName: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ type: 'PRICE_PENDING', projectId, projectName, itemId: `${projectId}-${i}`, itemCode: `${projectName.slice(0, 1)}${i + 1}`, movementId: `m${i}` }));
+    openPage([...pending('p1', 'Westlands', 7), ...pending('p2', 'Karen', 5)]);
+    const projects = await screen.findAllByTestId('alert-project');
+    expect(within(projects[0]!).getAllByTestId('alert-row')).toHaveLength(5);
+    // Five or fewer: nothing hidden, no button.
+    expect(within(projects[1]!).getAllByTestId('alert-row')).toHaveLength(5);
+    expect(within(projects[1]!).queryByRole('button')).not.toBeInTheDocument();
+    await userEvent.click(within(projects[0]!).getByRole('button', { name: 'Show all 7' }));
+    const rows = within(projects[0]!).getAllByTestId('alert-row');
+    expect(rows).toHaveLength(7);
+    expect(rows[5]).toHaveFocus();
+    expect(within(projects[0]!).queryByRole('button')).not.toBeInTheDocument();
+    // Per project: the other project is untouched.
+    expect(within(projects[1]!).getAllByTestId('alert-row')).toHaveLength(5);
+  });
+
+  it('Arabic: the tiers and their groups in Arabic', async () => {
+    await setLocale('ar');
+    openPage(ALERTS);
+    await screen.findAllByTestId('alert-group');
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['عاجلة', 'للمراجعة', 'للمتابعة']);
+    expect(screen.getAllByRole('heading', { level: 3 })[0]).toHaveTextContent('أقل من الحد الأدنى للكمية');
+  });
+
+  it('an unknown future type is listed with the alerts to check, not as urgent', async () => {
+    openPage([{ type: 'FUTURE_THING', projectId: null, projectName: null }]);
+    const tier = await screen.findByTestId('alert-tier');
+    expect(tier).toHaveAttribute('data-severity', 'attention');
   });
 });

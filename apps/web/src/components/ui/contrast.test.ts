@@ -80,15 +80,16 @@ const PAIRS: Pair[] = [
   { fg: 'slate-600', bg: 'white', kind: 'text', where: 'SignOutButton, SyncIndicator, ItemPicker and CardTable secondary text' },
   // Status 700 on 50: Badge, Alert, the warning banners, the MovementTypeBadge families.
   { fg: 'success-700', bg: 'success-50', kind: 'text', where: 'Badge, Alert, receipt MovementTypeBadge' },
-  { fg: 'warning-700', bg: 'warning-50', kind: 'text', where: 'Badge, Alert, SubscriptionBanner (warning), VerificationBanner, return MovementTypeBadge' },
-  { fg: 'danger-700', bg: 'danger-50', kind: 'text', where: 'Badge, Alert, void MovementTypeBadge' },
+  { fg: 'warning-700', bg: 'warning-50', kind: 'text', where: 'Badge, Alert, SubscriptionBanner (warning), VerificationBanner, AlertBanner (to check), alerts page to-check rows, return MovementTypeBadge' },
+  { fg: 'danger-700', bg: 'danger-50', kind: 'text', where: 'Badge, Alert, alerts page urgent rows, void MovementTypeBadge' },
   { fg: 'info-700', bg: 'info-50', kind: 'text', where: 'Badge, Alert, transfer MovementTypeBadge' },
   { fg: 'brand-800', bg: 'brand-50', kind: 'text', where: 'issue MovementTypeBadge' },
   { fg: 'brand-700', bg: 'brand-50', kind: 'text', where: 'UpdateBanner, ghost Button on hover' },
   { fg: 'navy', bg: 'slate-100', kind: 'text', where: 'adjustment MovementTypeBadge' },
   // Coloured text on white.
   { fg: 'brand-700', bg: 'white', kind: 'text', where: 'ghost Button, skip link, the header password link' },
-  { fg: 'danger-700', bg: 'white', kind: 'text', where: 'Field error, StatTile danger value' },
+  { fg: 'danger-700', bg: 'white', kind: 'text', where: 'Field error, StatTile danger value, alerts page urgent type heading' },
+  { fg: 'warning-700', bg: 'white', kind: 'text', where: 'alerts page to-check type heading' },
   { fg: 'brand-800', bg: 'white', kind: 'text', where: 'text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan)' },
   // White on the filled controls and banners.
   { fg: 'white', bg: 'brand-700', kind: 'text', where: 'primary Button, SegmentedControl checked, top bar Record link' },
@@ -107,7 +108,7 @@ const PAIRS: Pair[] = [
   { fg: 'white', bg: 'brand-700', kind: 'ui', where: 'focus outline on the gradient, start' },
   { fg: 'white', bg: 'navy', kind: 'ui', where: 'focus outline on the gradient, end' },
   { fg: 'white', bg: 'danger-700', kind: 'ui', where: 'focus outline on the danger banners' },
-  { fg: 'brand-700', bg: 'warning-50', kind: 'ui', where: 'focus outline in the warning banners (SubscriptionBanner, VerificationBanner)' },
+  { fg: 'brand-700', bg: 'warning-50', kind: 'ui', where: 'focus outline in the warning banners (SubscriptionBanner, VerificationBanner, AlertBanner to check)' },
   { fg: 'brand-700', bg: 'brand-50', kind: 'ui', where: 'focus outline in the UpdateBanner' },
   { fg: 'brand-700', bg: 'slate-100', kind: 'ui', where: 'focus outline on the AlertBanner (no alerts)' },
   { fg: 'brand-600', bg: 'white', kind: 'ui', where: 'focus ring of Input, SelectField, StatTile, and Button (over its white ring-offset)' },

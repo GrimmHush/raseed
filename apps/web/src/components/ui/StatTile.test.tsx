@@ -30,6 +30,11 @@ describe('StatTile', () => {
     expect(screen.getByRole('link', { name: /Provisional/ })).toHaveTextContent('10.00');
   });
 
+  it('a danger note is a danger badge', () => {
+    render(<StatTile label="Open alerts" value="248" tone="danger" note="2 urgent" noteTone="danger" noteTestId="n" />);
+    expect(screen.getByTestId('n').firstElementChild!.className).toContain('text-danger-700');
+  });
+
   it('has no note by default', () => {
     render(<StatTile label="Items" value="40" />);
     expect(screen.queryByText('Provisional')).toBeNull();

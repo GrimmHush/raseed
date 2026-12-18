@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
+import { resetAlertBannerStore } from '../components/AlertBanner';
 import { qu, quN } from '../test/qtyUnit';
 
 const session = {
@@ -33,6 +34,7 @@ describe('Dashboard', () => {
   };
   beforeEach(async () => {
     localStorage.clear();
+    resetAlertBannerStore();
     localStorage.setItem('raseed.locale', 'ar'); // written Arabic-first; the product default is English
     await initI18n();
     fetcher = vi.fn((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: [], counts: {} }));
@@ -50,16 +52,46 @@ describe('Dashboard', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('marks open alerts as a danger tile only when there are some', async () => {
+  // M21 severity tiers: the tile counts every open alert, but is red, with an "N urgent" note, only when some are urgent.
+  const alertRows = (type: string, n: number) => Array.from({ length: n }, () => ({ type, projectId: 'p1', projectName: 'Site A' }));
+  it('marks open alerts as a danger tile, with the urgent count, only when some are urgent', async () => {
     await setLocale('en');
     signIn('MANAGEMENT', 'en');
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard'
+      ? dashboard
+      : { alerts: [...alertRows('MIN_QTY', 2), ...alertRows('PRICE_PENDING', 5)], counts: {} }));
     const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    expect((await screen.findByText('7')).className).toContain('text-danger-700');
+    const note = await screen.findByTestId('urgent-alerts');
+    expect(note).toHaveTextContent('2 urgent');
+    expect(note.firstElementChild!.className).toContain('text-danger-700');
+    expect(within(screen.getByRole('main')).getByText('7').className).toContain('text-danger-700');
     view.unmount();
-    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, openAlertsCount: 0 } : { alerts: [], counts: {} }));
+    resetAlertBannerStore();
+
+    // Only follow-ups: the total still shows, but plain, with no urgent note.
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: alertRows('PRICE_PENDING', 7), counts: {} }));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByText('1,234,567.50');
-    expect(screen.getByText('Open alerts').nextElementSibling!.className).not.toContain('text-danger-700');
+    // The nav count shows once the banner's read of the alerts has landed in the store.
+    expect((await screen.findAllByTestId('alerts-count'))[0]).toHaveAttribute('data-urgent', 'false');
+    expect(within(screen.getByRole('main')).getByText('7').className).not.toContain('text-danger-700');
+    expect(screen.queryByTestId('urgent-alerts')).not.toBeInTheDocument();
+  });
+
+  it('while the alert tiers are unknown the tile is neither red nor says 0 urgent', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    fetcher.mockImplementation((path: string) => (path === '/dashboard' ? Promise.resolve(dashboard) : Promise.reject(new Error('offline'))));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect((await within(await screen.findByRole('main')).findByText('7')).className).not.toContain('text-danger-700');
+    expect(screen.queryByTestId('urgent-alerts')).not.toBeInTheDocument();
+  });
+
+  it('Arabic: the urgent note in its plural form', async () => {
+    signIn('MANAGEMENT', 'ar');
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: alertRows('EXPIRED', 2), counts: {} }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(await screen.findByTestId('urgent-alerts')).toHaveTextContent('اثنان عاجلان');
   });
 
   // Checklist 01: every number links to the report behind it. STOCK_VALUATION is the valuation report's id (Reports.tsx
