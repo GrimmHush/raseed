@@ -54,6 +54,14 @@ describe('security headers (M9 checklist 10)', () => {
  * Caddy 2.11.9 when written (case, `//` and `..` variants all 404); this keeps the block from being dropped or moved
  * after the `/api/*` proxy, where it would never match.
  */
+describe('Caddyfile: manifests (M22 Task 14)', () => {
+  it('revalidates both manifests', () => {
+    const line = /^\s*@revalidate path (.*)$/m.exec(caddyfile)?.[1]?.split(/\s+/) ?? [];
+    expect(line).toContain('/manifest.webmanifest');
+    expect(line).toContain('/manifest-ar.webmanifest');
+  });
+});
+
 describe('Caddyfile: /api/jobs is blocked (D-122)', () => {
   it('declares @jobs for /api/jobs and /api/jobs/*, answered with a plain 404', () => {
     expect(caddyfile).toMatch(/^\s*@jobs path \/api\/jobs \/api\/jobs\/\*\s*$/m);
