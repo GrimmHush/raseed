@@ -1,3 +1,5 @@
+/* Explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -9,7 +11,10 @@ import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { TableWrap } from './ui/TableWrap';
-import { TABLE, TD, TD_NUM, TH, TH_END } from './ui/table';
+import { cellLabel } from './ui/cellLabel';
+import {
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, TH_END,
+} from './ui/table';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
 
 const DASH = '—';
@@ -103,9 +108,9 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   // with the reading order). The date never wraps, and the running quantity, the figure a bin card is read for, is
   // set apart: heavier, on the brand tint, header and cells alike.
   const th = TH;
-  const td = `${TD} text-start align-top tabular-nums`;
+  const td = `${STACK_TD} text-start align-top tabular-nums`;
   const thNum = TH_END;
-  const tdNum = `${TD_NUM} align-top`;
+  const tdNum = `${STACK_TD_NUM} align-top`;
   const tdDate = `${td} whitespace-nowrap`;
   const thRun = `${thNum} bg-brand-50`;
   const tdRun = `${tdNum} bg-brand-50 font-semibold`;
@@ -123,25 +128,26 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const columns = 8 + (projectName ? 1 : 0) + (tagged ? 1 : 0) + (actions ? 1 : 0);
 
   return (
-    <TableWrap label={t('card.ledger')} className="rounded-card border border-slate-200 bg-white shadow-card">
-      <table className={TABLE}>
+    <TableWrap label={t('card.ledger')} sticky className="rounded-card border border-slate-200 bg-white shadow-card">
+      {/* Explicit roles: display:block on table parts drops their semantics in Safari (as on the item list, M21). */}
+      <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
         <caption className="sr-only">{t('card.ledger')}</caption>
-        <thead className="bg-slate-50">
-          <tr>
-            <th scope="col" className={th}>{t('card.date')}</th>
-            {projectName && <th scope="col" className={th}>{t('card.project')}</th>}
-            <th scope="col" className={th}>{t('card.type')}</th>
-            {tagged && <th scope="col" className={th}>{t('card.place')}</th>}
-            <th scope="col" className={thNum}>{t('card.in')}</th>
-            <th scope="col" className={thNum}>{t('card.out')}</th>
-            <th scope="col" className={thNum}>{t('card.unitCost')}</th>
-            <th scope="col" className={thNum}>{t('card.total')}</th>
-            <th scope="col" className={thRun}>{t('card.runningQty')}</th>
-            <th scope="col" className={thNum}>{t('card.runningValue')}</th>
-            {actions && <th scope="col" className={th}>{t('card.actions')}</th>}
+        <thead role="rowgroup" className={STACK_THEAD_STICKY}>
+          <tr role="row">
+            <th role="columnheader" scope="col" className={th}>{t('card.date')}</th>
+            {projectName && <th role="columnheader" scope="col" className={th}>{t('card.project')}</th>}
+            <th role="columnheader" scope="col" className={th}>{t('card.type')}</th>
+            {tagged && <th role="columnheader" scope="col" className={th}>{t('card.place')}</th>}
+            <th role="columnheader" scope="col" className={thNum}>{t('card.in')}</th>
+            <th role="columnheader" scope="col" className={thNum}>{t('card.out')}</th>
+            <th role="columnheader" scope="col" className={thNum}>{t('card.unitCost')}</th>
+            <th role="columnheader" scope="col" className={thNum}>{t('card.total')}</th>
+            <th role="columnheader" scope="col" className={thRun}>{t('card.runningQty')}</th>
+            <th role="columnheader" scope="col" className={thNum}>{t('card.runningValue')}</th>
+            {actions && <th role="columnheader" scope="col" className={th}>{t('card.actions')}</th>}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className={STACK_TBODY}>
           {rows.map((row) => {
             const qty = formatQty(row.qty, locale);
             const offer = offersPrice(row);
@@ -149,16 +155,17 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
             return (
               <Fragment key={row.id}>
               <tr
+                role="row"
                 id={row.id === anchor ? FIRST_PENDING_ROW_ID : undefined}
                 // Focusable only programmatically, for the notice's own control: it is a row, not a
                 // stop on the way to the save button.
                 tabIndex={row.id === anchor ? -1 : undefined}
-                className={row.voided ? 'text-ink-subtle line-through' : 'text-ink'}
+                className={`${STACK_TR} ${row.voided ? 'text-ink-subtle line-through' : 'text-ink'}`}
               >
-                <td className={tdDate}>{dayInZone(row.occurredAt, timeZone)}</td>
+                <td role="cell" className={`${tdDate} ${STACK_LABEL}`} {...cellLabel(t('card.date'), t)}>{dayInZone(row.occurredAt, timeZone)}</td>
                 {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
-                {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
-                <td className={td}>
+                {projectName && <td role="cell" className={`${td} ${STACK_HIDE}`}><bdi>{projectName(row.projectId)}</bdi></td>}
+                <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.type'), t)}>
                   <div className="space-y-1">
                     <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} voided={row.voided} /></span>
                     {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
@@ -182,15 +189,26 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                   </div>
                 </td>
                 {/* Tags are user text of unknown direction: isolated like a project name. */}
-                {tagged && <td className={td}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
-                <td className={tdNum} data-cell={row.direction === 'IN' ? 'qty' : undefined}>{row.direction === 'IN' ? qty : ''}</td>
-                <td className={tdNum} data-cell={row.direction === 'OUT' ? 'qty' : undefined}>{row.direction === 'OUT' ? qty : ''}</td>
-                <td className={tdNum}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>
-                <td className={tdNum}>{row.totalValue === null ? DASH : formatMoney(row.totalValue, locale)}</td>
-                <td className={tdRun} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
-                <td className={tdNum} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
+                {tagged && <td role="cell" className={`${td} ${STACK_HIDE}`}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
+                {/* One quantity on a card, labelled by its direction; the other column is empty and stays out of it. */}
+                <td
+                  role="cell"
+                  className={row.direction === 'IN' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
+                  data-cell={row.direction === 'IN' ? 'qty' : undefined}
+                  {...(row.direction === 'IN' ? cellLabel(t('card.in'), t) : {})}
+                >{row.direction === 'IN' ? qty : ''}</td>
+                <td
+                  role="cell"
+                  className={row.direction === 'OUT' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
+                  data-cell={row.direction === 'OUT' ? 'qty' : undefined}
+                  {...(row.direction === 'OUT' ? cellLabel(t('card.out'), t) : {})}
+                >{row.direction === 'OUT' ? qty : ''}</td>
+                <td role="cell" className={`${tdNum} ${STACK_HIDE}`}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>
+                <td role="cell" className={`${tdNum} ${STACK_HIDE}`}>{row.totalValue === null ? DASH : formatMoney(row.totalValue, locale)}</td>
+                <td role="cell" className={`${tdRun} ${STACK_LABEL}`} {...cellLabel(t('card.runningQty'), t)} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
+                <td role="cell" className={`${tdNum} ${STACK_HIDE}`} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
                 {actions && (
-                  <td className={td}>
+                  <td role="cell" className={`${td} ${STACK_FULL}`}>
                     <div className="flex flex-wrap gap-1" data-testid="row-actions">
                     {offer && !open && (
                       <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setPricing(row.id)}>
@@ -227,8 +245,8 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
               {/* The form sits under its own row, across the table: a price input inside one cell of a
                   ledger is unusable on a phone. */}
               {open && onPriceSettled && (
-                <tr>
-                  <td colSpan={columns} className="px-3 py-3">
+                <tr role="row" className="block sm:table-row">
+                  <td role="cell" colSpan={columns} className="block px-3 py-3 sm:table-cell">
                     <PriceEntry row={row} onSettled={onPriceSettled} onCancel={() => setPricing(null)} />
                   </td>
                 </tr>
