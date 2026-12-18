@@ -2,6 +2,7 @@ import i18next, { type i18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { LOCALES, Locale, dirFor, type LocaleValue } from '@raseed/shared';
 import { loadOnce } from '../lazyRoute';
+import { isArabicLandingPath } from '../seo/site';
 
 /** Also read by the inline script in index.html; a test pins the two together. */
 export const LOCALE_STORAGE_KEY = 'raseed.locale';
@@ -46,7 +47,7 @@ function isLocale(value: unknown): value is LocaleValue {
  * the stored choice wins; otherwise English (spec 2026-12-04).
  */
 export function detectLocale(pathname: string = window.location.pathname): LocaleValue {
-  if (pathname === '/ar') return Locale.AR;
+  if (isArabicLandingPath(pathname)) return Locale.AR;
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (isLocale(stored)) return stored;

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import localeBoot from '../../public/locale-boot.js?raw';
 import { LOCALE_STORAGE_KEY, applyDocumentDirection, detectLocale, initI18n, setLocale } from './index';
+import { isArabicLandingPath } from '../seo/site';
 
 describe('i18n', () => {
   beforeEach(async () => {
@@ -67,12 +68,24 @@ describe('i18n', () => {
     expect(detectLocale('/ar')).toBe('ar');
     expect(detectLocale('/')).toBe('en');
     expect(detectLocale('/arabic')).toBe('en');
+    expect(detectLocale('/AR')).toBe('ar');
+    expect(detectLocale('/ar/')).toBe('ar');
+    expect(detectLocale('/ar/x')).toBe('en');
     localStorage.setItem('raseed.locale', 'ar');
     expect(detectLocale('/')).toBe('ar');
   });
 
   it('boots Arabic at /ar in the boot script too', () => {
-    expect(localeBoot).toContain("location.pathname === '/ar'");
+    // Run the script itself against each path: it must agree with isArabicLandingPath, the rule it copies.
+    const bootsArabic = (pathname: string): boolean => {
+      const documentElement = { lang: 'en', dir: 'ltr' };
+      new Function('location', 'localStorage', 'document', localeBoot)({ pathname }, { getItem: () => null }, { documentElement });
+      return documentElement.lang === 'ar';
+    };
+    for (const path of ['/ar', '/AR', '/ar/', '/', '/ar/x', '/arx', '/ar//', '/arabic']) {
+      expect(bootsArabic(path), path).toBe(isArabicLandingPath(path));
+    }
+    expect(bootsArabic('/AR')).toBe(true);
   });
 
   it('uses the storage key that the boot script (public/locale-boot.js) reads', () => {

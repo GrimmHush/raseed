@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import robotsTxt from '../../public/robots.txt?raw';
 import sitemapXml from '../../public/sitemap.xml?raw';
-import { CANONICAL_HOST, CANONICAL_ORIGIN, INDEXABLE_PATHS, NOINDEX, SITEMAP_PATHS, robotsTag } from './site';
+import { CANONICAL_HOST, CANONICAL_ORIGIN, INDEXABLE_PATHS, NOINDEX, SITEMAP_PATHS, isArabicLandingPath, robotsTag } from './site';
 
 const APEX = CANONICAL_HOST;
 const RAILWAY = 'web-production-b9b533dd.up.railway.app';
@@ -73,5 +73,14 @@ describe('sitemap.xml', () => {
       ]);
     }
     expect(urls).toHaveLength(SITEMAP_PATHS.length);
+  });
+});
+
+describe('isArabicLandingPath (M20 T2; D-177: only /ar is canonical, the spellings are served)', () => {
+  it.each(['/ar', '/AR', '/Ar', '/ar/'])('is true for %s', (path) => {
+    expect(isArabicLandingPath(path)).toBe(true);
+  });
+  it.each(['/', '/ar/x', '/arx', '/ar//', '/arabic', '/x/ar', ''])('is false for %j', (path) => {
+    expect(isArabicLandingPath(path)).toBe(false);
   });
 });

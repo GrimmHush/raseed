@@ -6,6 +6,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { useErrorText } from '../../auth/formErrors';
 import { Alert } from '../../components/ui/Alert';
 import { useHead } from '../../seo/head';
+import { isArabicLandingPath } from '../../seo/site';
 import { softwareApplicationJsonLd } from '../../seo/jsonLd';
 import { LandingContact } from './LandingContact';
 import { LandingFeatures } from './LandingFeatures';
@@ -28,8 +29,8 @@ export function Landing() {
   useHead({
     title: t('landing:meta.title'),
     description: t('landing:meta.description'),
-    canonicalPath: pathname === '/ar' ? '/ar' : '/',
-    jsonLd: plans ? softwareApplicationJsonLd(plans, pathname === '/ar' ? 'ar' : 'en') : null,
+    canonicalPath: isArabicLandingPath(pathname) ? '/ar' : '/',
+    jsonLd: plans ? softwareApplicationJsonLd(plans, isArabicLandingPath(pathname) ? 'ar' : 'en') : null,
   });
 
   return (
