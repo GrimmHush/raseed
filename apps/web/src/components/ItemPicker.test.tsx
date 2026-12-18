@@ -29,23 +29,23 @@ const session = sessionFor();
 
 const submitted = vi.fn();
 
-function Harness({ projectId: initialProject }: { projectId?: string }) {
+function Harness({ projectId: initialProject, inputId }: { projectId?: string; inputId?: string }) {
   const [picked, setPicked] = useState<Item | null>(null);
   const [projectId, setProjectId] = useState(initialProject);
   // Inside a form, as on every screen that uses it: Enter on the list must pick, never submit.
   const onSubmit = (event: FormEvent) => { event.preventDefault(); submitted(); };
   return (
     <form onSubmit={onSubmit}>
-      <ItemPicker selected={picked} onSelect={setPicked} onClear={() => setPicked(null)} projectId={projectId} />
+      <ItemPicker selected={picked} onSelect={setPicked} onClear={() => setPicked(null)} projectId={projectId} inputId={inputId} />
       {/* The entry screen's project select, reduced to the one change these tests need. */}
       {projectId && <button type="button" onClick={() => setProjectId('p2')}>Switch project</button>}
     </form>
   );
 }
 
-function open(handlers: Parameters<typeof stubApi>[0], projectId?: string) {
+function open(handlers: Parameters<typeof stubApi>[0], projectId?: string, inputId?: string) {
   const mock = stubApi({ '/auth/refresh': session, ...handlers });
-  render(<LiveAnnouncer><AuthProvider><Harness projectId={projectId} /></AuthProvider></LiveAnnouncer>);
+  render(<LiveAnnouncer><AuthProvider><Harness projectId={projectId} inputId={inputId} /></AuthProvider></LiveAnnouncer>);
   return mock;
 }
 
@@ -69,6 +69,18 @@ describe('ItemPicker', () => {
     await setLocale('en');
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('takes the input id it is given', async () => {
+    open({}, undefined, 'transfer-item-7');
+    const box = await screen.findByRole('combobox', { name: 'Find an item' });
+    expect(box).toHaveAttribute('id', 'transfer-item-7');
+    expect(document.getElementById('movement-item')).toBeNull();
+  });
+
+  it('defaults to movement-item', async () => {
+    open({});
+    expect(await screen.findByRole('combobox', { name: 'Find an item' })).toHaveAttribute('id', 'movement-item');
+  });
 
   it('searches code, English name and Arabic name through one query, with a code that holds an underscore sent literally', async () => {
     const mock = open({

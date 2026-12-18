@@ -16,9 +16,11 @@ import { Input } from './ui/Input';
 import { useAnnounce } from './ui/LiveAnnouncer';
 
 const SEARCH_DELAY_MS = 300;
-const INPUT_ID = 'movement-item';
+const DEFAULT_INPUT_ID = 'movement-item';
 
 interface ItemPickerProps {
+  /** The search box's id (and its label's target). A form with several pickers gives each its own. */
+  inputId?: string;
   selected: Item | null;
   onSelect: (item: Item) => void;
   onClear: () => void;
@@ -43,7 +45,7 @@ type Option = { kind: 'result'; item: Item } | { kind: 'recent'; item: RecentIte
  * Arabic: the list runs top to bottom in both directions), Enter picks it, Escape closes the list and
  * keeps the text. Each result set's size is announced through the app's polite live region.
  */
-export function ItemPicker({ selected, onSelect, onClear, error, required, projectId }: ItemPickerProps) {
+export function ItemPicker({ selected, onSelect, onClear, error, required, projectId, inputId = DEFAULT_INPUT_ID }: ItemPickerProps) {
   const { t, i18n } = useTranslation('movements');
   const api = useApi();
   const userId = useAuth().session?.user.id;
@@ -231,7 +233,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
 
   return (
     <div className="space-y-2">
-      <Field id={INPUT_ID} label={t('picker.label')} hint={t('picker.hint')} error={error} required={required}>
+      <Field id={inputId} label={t('picker.label')} hint={t('picker.hint')} error={error} required={required}>
         <Input
           ref={inputRef}
           type="search"
