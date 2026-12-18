@@ -68,8 +68,8 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | 23 | No OpenAPI spec | 12 | Low priority while the only client is the PWA and schemas are shared. Useful if integrations come. **Still not built, by decision in M15** (ruling C8, D-127): no OpenAPI and no `/v1` until an outside integration is committed. M15 built the groundwork instead: a shared strict error schema checked on every e2e error answer (D-127) and shared strict response schemas for the main resources (D-129). |
 | 24 | No `security.txt` | 10 | Five-minute fix once the domain (Q7) exists. **Done in M11** (not yet merged; `a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` with the support line as contact, and a CI reminder before it expires on 2027-12-11. |
 | 25 | No Android install prompt or iOS install guide | 05 | Helps storekeepers get the app onto their home screens. **Addressed in M13** (not yet merged; `0d8ccd5`, `581659f`, D-104): an install banner after the first successful write (every tenant role, 30-day dismissal, never on platform screens) and a text guide for iOS Safari, in both languages. Unit-tested with synthetic events only: **real-device checks on Android Chrome and iOS Safari are owed (owner).** |
-| 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. **ESLint done in M18** (branch `m18-checklists-19-22`, not yet merged; D-164): ESLint 9.39 with flat config, one `eslint.config.mjs` per package plus `eslint-shared.cjs`, every lint guard pinned by `apps/api/test/lint-guards.test.ts`. ESLint 10 waits for `eslint-plugin-react` and `jsx-a11y` to declare it. React, NestJS, Prisma and Vite are still open. |
-| 27 | No product analytics | 22 | Activation and conversion metrics matter once there is more than one tenant. **Built in M18** (not yet merged; D-170, D-172): no third-party tool (owner answer O1); a nightly count-only rollup and the platform console's Metrics page, defined in `docs/analytics-events.md`. Signups by source and the sync issue rate are not built. |
+| 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. **ESLint done in M18** (merged, PR #38; D-164): ESLint 9.39 with flat config, one `eslint.config.mjs` per package plus `eslint-shared.cjs`, every lint guard pinned by `apps/api/test/lint-guards.test.ts`. ESLint 10 waits for `eslint-plugin-react` and `jsx-a11y` to declare it. React, NestJS, Prisma and Vite are still open. |
+| 27 | No product analytics | 22 | Activation and conversion metrics matter once there is more than one tenant. **Built in M18** (merged, PR #38; D-170, D-172): no third-party tool (owner answer O1); a nightly count-only rollup and the platform console's Metrics page, defined in `docs/analytics-events.md`. Signups by source and the sync issue rate are not built. |
 | 28 | Native Arabic review of strings from M4a to M7 | 06 | Welcome, not blocking (D-029). |
 
 ### Added 2026-12-10: business partner's feedback on the Arabic manual
@@ -240,7 +240,7 @@ screenshots and the D-142 deferrals (M18); checklists 19 to 24 (M18+).
 
 ### Checklists 19 to 22 (M18, 2026-12-17)
 
-Branch `m18-checklists-19-22` (PR #38, not yet merged), record in `docs/M18-CLOSEOUT.md`, decisions D-163 to D-176.
+PR #38, merged 2026-12-18 (`ed38db27`), not released; record in `docs/M18-CLOSEOUT.md`, decisions D-163 to D-176.
 - Each checklist is ticked item by item with an evidence pointer (a file, a test, a CI run id or a D-number).
 - Lines a decision meets differently keep their wording and are ticked "Amended" with the D-entry (D-175 collects the
   checklist 19 and 20 ones; D-170 and D-172 the analytics ones). N/A lines are ticked with their reason.

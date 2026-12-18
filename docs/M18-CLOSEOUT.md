@@ -12,7 +12,7 @@ workbooks in it (Task 0, D-163).
 - **Branches:**
   - Task 0 was `m18-scrub-source`, PR #37, merged on the owner's word.
   - History was then rewritten. Master is `24d1f37` after the rewrite.
-  - The rest is `m18-checklists-19-22`, cut from `24d1f37`. It is draft PR #38, with 79 commits before this close-out.
+  - The rest is `m18-checklists-19-22`, cut from `24d1f37`. It is PR #38, with 79 commits before this close-out and 83 at merge.
 - **Process:** subagent-driven.
   - Each task had a fresh implementer and a fresh reviewer.
   - **No fix round had a scoped re-review.** Each was accepted on the implementer's evidence (RED logs, mutation
@@ -21,7 +21,12 @@ workbooks in it (Task 0, D-163).
   - A whole-branch review ran at `274b1e1`. Its code fixes (`5c6c758..f2393b2`) were not re-reviewed either; CI run
     50110954041 is their check, and it is green.
 
-**Status:** built and reviewed, **not merged** and **not released**. PR #38 stays a draft until the owner says to merge.
+**Status:** built, reviewed and **merged** (2026-12-18, PR #38, merge commit `ed38db27`); **not released**.
+
+> **Update 2026-12-18 (after merge):** CP8 was pushed on the owner's "continue" (push 20, `e0893357`); CI run
+> 50201108966 passed all nine checks. PR #38 was merged on the owner's "merge after", with a merge commit, and the
+> branch was deleted. Where this file says CP8 is held or PR #38 is a draft, that was true when it was written; this
+> note supersedes it. This note came in a docs-only PR after the merge (push 21).
 
 ## Release position
 
@@ -206,9 +211,10 @@ repository was public for the whole build, so the minutes cost nothing.
 | 16 | `274b1e1` | T14 minors | 50108170888 | green |
 | 17 | `f2393b2` | final-review code fixes | 50110954041 | green |
 
-- **Totals:** 19 pushes so far (2 + 17).
-- **CP8 (this close-out) is held for the owner's word.** The close-out commits are local only. A successor must not
-  push them without the owner's word. Pushed, CP8 would be the 20th push.
+| 18 | `e0893357` | CP8: this close-out (pushed on the owner's word) | 50201108966 | green (9/9) |
+
+- **Totals:** 20 pushes to merge (2 + 18), plus push 21 for the post-merge note (a docs-only PR).
+- **CP8 (this close-out)** was held for the owner's word, then pushed on it as the 20th push. It ran in full and passed.
 - **gitleaks** (`secrets.yml`) passed on every push.
 
 ## Gates
@@ -358,9 +364,8 @@ repository was public for the whole build, so the minutes cost nothing.
 
 ### 6. Merge and release
 
-- PR #38 is a draft. Merge only on your word. Merging releases nothing.
+- PR #38 is merged (`ed38db27`, 2026-12-18). Merging released nothing.
 - **No release push until the release rehearsal has run and its numbers are recorded** (release-qa §A item 3,
   `docs/runbooks/release-rehearsal.md`). It restores the newest offsite backup, runs the M14 to M18 migrations, and
   records each migration's duration and locks. Pick the window from it.
 - Release only on your word, after release-qa: the M14 to M17c prerequisites plus the M18 checks.
-- CP8 (these close-out commits) is not pushed: push only on your word.

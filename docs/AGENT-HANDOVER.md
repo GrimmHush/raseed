@@ -6,11 +6,11 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-17, M13 released; M14 to M17c merged, not released; M18 built on a branch, not merged)
+## 1. Where the build stands (updated 2026-12-18, M13 released; M14 to M18 merged, not released)
 
-> **Update 2026-12-17 (M18 built; supersedes everything below where they differ):**
-> - **M18 (checklists 19–22 and the M17 carry list) is built and reviewed** on branch `m18-checklists-19-22`, draft PR
->   #38, **not merged and not released**. Plan: `docs/superpowers/plans/2026-12-17-m18-checklists-19-22.md`. Record:
+> **Update 2026-12-18 (M18 merged; supersedes everything below where they differ):**
+> - **M18 (checklists 19–22 and the M17 carry list) is merged** (PR #38, merge commit `ed38db27` on master, CI run
+>   50201108966 green) and **not released**. Plan: `docs/superpowers/plans/2026-12-17-m18-checklists-19-22.md`. Record:
 >   `docs/M18-CLOSEOUT.md`, decisions D-163 to D-176. Its "Owed to you" list is the owner's queue.
 > - **M17 (PR #35) and M17b plus M17c (PR #36) are merged**, after M14 to M16. Nothing after M13 is released.
 > - **History was rewritten on 2026-12-17** to remove the pilot originals (D-163; Task 0, PR #37). Every SHA quoted in
@@ -27,9 +27,8 @@ from it.
 >   - A code change runs everything: about 15 minutes elapsed, about 30 billable minutes across the jobs. A
 >     migration change adds `upgrade`.
 >   - Read the `gate` check (`docs/OPERATIONS.md` §8).
-> - **Next:** CP8 (the M18 close-out commits) is local only and held for the owner's word: do not push it without
->   that word. Then the owner's items in `docs/M18-CLOSEOUT.md`, the merge, and the M14 to M18 release (after the
->   release rehearsal), each on the owner's word. Checklists 23 and 24 are not started.
+> - **Next:** the owner's items in `docs/M18-CLOSEOUT.md`, then the M14 to M18 release, on the owner's word and only
+>   after the release rehearsal, the `ops-job-test` re-run and the `release-2026-12-13` tag push. Checklists 23 and 24 are not started.
 
 > **Update 2026-12-16 (M17 started):** M17 is in progress on branch `m17-carryover`; plan
 > `docs/superpowers/plans/2026-12-16-m17-carryover.md`. The owner's answers O1–O4: cancellation at the end of the paid
