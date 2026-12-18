@@ -38,6 +38,7 @@ CI, not on a workstation.*
 - [x] Transactions handled through one helper that also sets tenant context
   - M18 evidence (audit-19): `PrismaService.runInTenant` (`apps/api/src/prisma/prisma.service.ts`) and the request-scoped `TenantTransactionInterceptor`; the only other `$transaction` is signup on `unsafeCrossTenantAuth` (D-003), and the scoped client hides `$transaction` (`tenancy/tenant.extension.ts`).
 - [ ] Domain events (movement posted, transfer received, price set) used to trigger alerts and replays rather than scattered calls
+  - N/A today (owner, 2026-12-18): not built by decision (D-175): alerts derive on read (D-027) and replays run inside the posting transaction (D-012, D-016).
   - Not built by decision (D-175): alerts are derived on read (D-027), and a replay runs inside the posting transaction under the ledger lock because the negative-stock check needs it before the commit (D-012, D-016). There is no event emitter in `apps/api/src`.
 - [x] Config validated at boot
   - M18 evidence (audit-19): `apps/api/src/config/env.ts` `parseEnv` (zod plus the production guards), run first by `main.ts` and `instrument.ts`.
@@ -63,6 +64,7 @@ CI, not on a workstation.*
 - [x] Rule or check banning hardcoded UI strings and physical direction utilities
   - M18 evidence (audit-19): `react/jsx-no-literals` on `apps/web/src/**/*.tsx` (`apps/web/eslint.config.mjs`; `lint-guards.test.ts` "refuses a word as JSX text in apps/web/src") and `scripts/check-logical-css.mjs` (`pnpm lint:rtl`). Props are not checked by the rule.
 - [ ] Prettier with Tailwind plugin
+  - N/A today (owner, 2026-12-18): no Prettier by decision (O8, D-175).
   - Not built by decision (owner answer O8, D-175): no Prettier. `.editorconfig`, typed lint and review keep style; CI is the gate.
 - [x] Pre-commit hooks (lint-staged); CI fails on warnings
   - **Amended (owner answer O8, D-175): no hooks; CI is the one gate.** CI fails on warnings: every ESLint call is `--max-warnings 0` (`apps/*/package.json`, `packages/shared/package.json`, root `lint:root`), and ESLint 9 reports unused disable directives, which then fail too (D-164).
