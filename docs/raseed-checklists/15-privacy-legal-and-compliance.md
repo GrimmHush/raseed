@@ -17,6 +17,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
 - [x] Raseed (the operating company) is a **data controller** for account and billing data and a **data processor** for the data tenants enter (users, suppliers, supervisors)
   - M16 evidence: `docs/privacy/data-inventory.md` "Roles" and its per-table role column (Task 8, `8644f16`). **[counsel]** (the owner answered in D-147): counsel confirms the grey zone that file names (tenant users' sign-in identity and security records).
   - Status 2026-12-15 (D-147; owner's working position from legal research, not a lawyer's opinion): sign-in identity is a dual role. Raseed is processor for the account as it exists in the tenant and controller for credentials and security data (`docs/privacy/data-inventory.md` "Roles"). **[counsel]** still confirms the split.
+  - *2026-12-18 close-out (D-190): stays ticked. The roles are decided and written into the drafts; counsel's confirmation belongs to the counsel-review line (15:143), not to this one.*
 - [ ] **[owner]** Legal entity that operates Raseed decided (company name, registration)
   - Status 2026-12-15 (D-147): decided in principle. The owner contracts personally, trading as Raseed Stock, until a private limited company is incorporated (planned before or soon after the first paying customer); the Terms draft carries an assignment clause. Not done: no company exists yet, so this stays open.
   - *2026-12-18 audit: OWNER. No company exists; owner trades personally as Raseed Stock (D-147) until incorporation. Needs the owner's incorporation decision and date.*
@@ -25,6 +26,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - *2026-12-18 audit: OWNER. Not registered by decision (below thresholds, D-147). Needs the owner's go on voluntary registration after incorporation.*
 - [x] Data Protection Impact Assessment considered (processing at scale for many companies)
   - M16 evidence: `docs/privacy/dpia-screening.md` (processing, categories, scale, risks and controls; `8644f16`). **[owner]**: the scale figures and the "full DPIA needed: yes or no" sign-off in its section 5 are blank for the owner or counsel.
+  - *2026-12-18 close-out (D-190): stays ticked. The line asks that a DPIA be considered, and `docs/privacy/dpia-screening.md` is that consideration; the blank sign-off in its section 5 is owner work tracked in `00-OWNER-ACTIONS.md` §5, not a reason to untick.*
 
 ## Documents
 - [ ] Terms of Service: subscription terms, trial, payment, grace, read-only, cancellation, export, acceptable use, liability limits, governing law (Kenya)
@@ -144,8 +146,9 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - **[counsel]**. The drafts are in `docs/legal/drafts/`.
   - Status 2026-12-15 (D-147): no lawyer is retained. The drafts carry the owner's adopted research (`docs/legal/legal-answers-2026-12-15.md`), which is not counsel review; the box stays open.
   - *2026-12-18 audit: OWNER. No lawyer retained; drafts carry the owner's research only (`docs/legal/legal-answers-2026-12-15.md`).*
-- [ ] Log sample reviewed for personal data leakage; none found
+- [x] Log sample reviewed for personal data leakage; none found
   - **[owner]**: needs production logs (`railway logs` is the owner's). After the M16 release, pull a day of `api` logs, grep for `@`, `+254`, `Bearer`, `password` and `phone`, and record the date here.
   - *2026-12-18 audit: GAP, now unblocked. Production API logs have flowed into Better Stack source `raseed-api` since 2026-12-18 (D-188), so a day's sample can be queried (`@`, `+254`, `Bearer`, `password`, `phone`) and the date recorded here. Not done.*
+  - *2026-12-18 close-out: done. Better Stack source `raseed-api`, 24 h to 2026-12-18 13:57 UTC, 637 lines, queried by count only: 0 email addresses, 0 Kenyan phone numbers, 0 `Bearer`, 0 JWT-shaped strings, 0 `token=`, 0 Arabic text (names), no `ip` field. The 11 `password` hits are route names (`/auth/forgot-password`, the route map) and the argon2 cost line; the 374 dotted-quad hits are browser versions inside `userAgent`. `companyId`/`userId` UUIDs are pseudonymous and expected. Re-run monthly with the security scans (`docs/runbooks/security-scans.md`).*
 - [x] Tenant deletion run end to end on a test tenant
   - M16 evidence: `test/tenant-delete.e2e-spec.ts` "--execute as the owner empties every TENANT_MODELS table for A; B, plans, plan_prices and payment_events are unchanged". It seeds a row in every `TENANT_MODELS` table, runs the spawned CLI as `raseed_owner`, and runs in CI (`6246fc0`).

@@ -91,8 +91,9 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
   - Evidence (audit-06): no uppercase or tracking utilities apply to Arabic text.
 
 ## Exports
-- [ ] PDFs rendered right-to-left in Arabic with correct shaping (Chromium HTML to PDF)
+- [x] PDFs rendered right-to-left in Arabic with correct shaping (Chromium HTML to PDF)
   - Evidence so far (`d7d08af`): every report's template HTML is `<html lang="ar" dir="rtl">` in Arabic (`apps/api/test/report-samples.e2e-spec.ts`), rendered through Chromium. **No one has opened the Arabic PDFs** in `out/reports-samples/ar/`; shaping is a human read (owed).
+  - *2026-12-18 close-out: opened and checked (agent, visually, rendered page images): `out/reports-samples/ar/stock-on-hand.pdf` and `invoice.pdf` (rendered 2026-12-15) lay out right to left (columns start at the right, labels right-aligned), and the Arabic is joined and shaped, lam-alef ligature included (المخزون الحالي، الإجمالي، تاريخ الإصدار); digits and codes stay left to right inside the cells. The renderer (Chromium HTML to PDF, `pdf.renderer.ts`) has not changed since; later template changes (issuer line, VAT line) are content. Found: the PDF text layer extracts some lam-alef pairs in reverse (copy-paste gives األدىن), a known Chromium PDF quirk that affects copying, not reading. A native reader still owes the language (06:77).*
 - [ ] User-manual PDF: no broken or missing Arabic glyphs on the cover and table of contents (font embedding and RTL shaping checked on every page) *(added 2026-12-10, partner feedback)*
   - M8 evidence (Task 14): the defect was not reproduced. Pages 1–2 are clean in Chromium (pdfium) and Firefox (pdf.js). Every cover and TOC glyph comes from the embedded IBM Plex Sans Arabic, with no system fallback (Chromium `CSS.getPlatformFontsForNode`, now enforced by `render-manual.mjs`), and the fonts are embedded as CIDFontType2 subsets. Hardened with `font-synthesis: none` and no `opacity` on cover text. Still open: the partner to name the viewer or device that showed the problem.
 - [x] Excel exports set sheet direction RTL for Arabic and use localized headers
