@@ -55,6 +55,50 @@ const FILTER_ACTIONS = [
 /** The filters the device remembers per user (M23). The dates are address-only: a stored window would go stale. */
 const PERSISTED = ['entity', 'action'] as const;
 
+/** How long the entity box waits after a keystroke before it writes the address (and so asks the server). */
+const ENTITY_COMMIT_DELAY_MS = 300;
+
+/**
+ * The entity box's own text. Typing never writes the address directly: the router commits a navigation in a
+ * transition, and an input driven only by the address can drop characters or move the caret on a slow device or
+ * mid-composition (IME). The text is committed after a pause and on blur, one address write each, and is replaced
+ * only when the address changes from elsewhere (a chip, Clear filters, a restore), never by the echo of its own write.
+ */
+function useEntityDraft(entity: string, commit: (value: string) => void) {
+  const [draft, setDraft] = useState(entity);
+  const committed = useRef(entity);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  const cancel = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  const flush = (value: string) => {
+    cancel();
+    if (value === committed.current) return;
+    committed.current = value;
+    commitRef.current(value);
+  };
+  useEffect(() => {
+    if (entity === committed.current) return;
+    cancel();
+    committed.current = entity;
+    setDraft(entity);
+  }, [entity, cancel]);
+  // A pause still running when the screen goes is dropped: leaving must not write the address it left.
+  useEffect(() => cancel, [cancel]);
+  return {
+    draft,
+    change: (value: string) => {
+      setDraft(value);
+      cancel();
+      timer.current = setTimeout(() => flush(value), ENTITY_COMMIT_DELAY_MS);
+    },
+    blur: () => flush(draft),
+  };
+}
+
 const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
 
 /**
@@ -71,6 +115,7 @@ export function AuditLog() {
   const persisted = usePersistedFilters('audit', PERSISTED);
   const entity = persisted.values.entity ?? '';
   const action = persisted.values.action ?? '';
+  const entityBox = useEntityDraft(entity, (value) => persisted.set('entity', value === '' ? null : value));
   const [params, setParams] = useSearchParams();
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
@@ -153,7 +198,7 @@ export function AuditLog() {
 
         <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Field id="audit-entity" label={t('settings:audit.filter.entity')}>
-            <Input value={entity} onChange={(event) => persisted.set('entity', event.target.value === '' ? null : event.target.value)} className="min-h-11" />
+            <Input value={entityBox.draft} onChange={(event) => entityBox.change(event.target.value)} onBlur={entityBox.blur} className="min-h-11" />
           </Field>
           <SelectField id="audit-action" label={t('settings:audit.filter.action')} value={action} onChange={(event) => persisted.set('action', event.target.value === '' ? null : event.target.value)} className="min-h-11">
             <option value="">{t('settings:audit.filter.allActions')}</option>
