@@ -91,9 +91,10 @@ grep -q '<urlset' "$WORK/body" || fail "GET /sitemap.xml is not a sitemap"
 pass "GET /robots.txt text/plain with the Sitemap line, /sitemap.xml xml"
 
 code=$(get -H "$APEX_HOST" "$WEB/favicon.ico")
-[ "$code" = 404 ] || fail "GET /favicon.ico answered $code"
+[ "$code" = 200 ] || fail "GET /favicon.ico answered $code"
+header "$WORK/h" content-type | grep -Eqi 'image/(x-icon|vnd\.microsoft\.icon)' || fail "GET /favicon.ico content-type '$(header "$WORK/h" content-type)'"
 ! grep -qi '<!doctype html' "$WORK/body" || fail "GET /favicon.ico answered the app shell"
-pass "GET /favicon.ico 404, not the app shell"
+pass "GET /favicon.ico 200 with an icon content type, not the app shell"
 
 code=$(get -H 'Host: www.raseedstock.com' "$WEB/x?y=1")
 [ "$code" = 301 ] || fail "GET www.raseedstock.com/x?y=1 answered $code"
