@@ -17,7 +17,7 @@ Quality and best-practice checklists for Raseed, the multi-tenant warehouse and 
 
 ## Checklists
 
-Start with `00-AUDIT.md`: the status of every checklist against the code as of 2026-12-07 (after M7), with gaps 29–37 added on 2026-12-10 from the business partner's feedback. Items added then are tagged *(added 2026-12-10, partner feedback)*.
+Start with `00-AUDIT-2026-12-18.md`, the second full pass (after M21): the pilot gate, the gaps to GA and the owner's list. `00-AUDIT.md` is the first: the status of every checklist against the code as of 2026-12-07 (after M7), with gaps 29–37 added on 2026-12-10 from the business partner's feedback. Items added then are tagged *(added 2026-12-10, partner feedback)*.
 
 | # | File | Covers |
 |---|------|--------|

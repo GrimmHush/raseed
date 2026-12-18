@@ -53,6 +53,7 @@ Raseed reports stock value in money. Customers will make purchasing and accounti
   - M15 evidence (audit-11, D-018): `ValuationService.carryTransferCosts`. Test: `test/transfers.e2e-spec.ts` "a late price keeps an in-transit line's unitCost equal to its TRANSFER_OUT". The ledger reconciliation checks both copies (D-122).
 - [ ] Return-from-site valuation rule decided (Q6) and tested **[owner]**
   - Built and tested (D-019): `replay.test.ts` "a RETURN_FROM_SITE that names its issue (D-019)"; `test/returns-adjustments.e2e-spec.ts`. **[owner]**: Q6 still needs the client's confirmation (C6, D-132).
+  - *2026-12-18 audit: OWNER. D-019 / the Q6 ruling in `docs/DECISIONS.md` keeps the rule as built (replayed cost of the named issue, else current average, else zero); owner and client confirmation still not recorded.*
 - [x] Zero-quantity edge cases handled (avg cost when balance returns to zero, then a new receipt)
   - M15 evidence (`3136590`, C3): `src/valuation/replay.test.ts` "returns to the new receipt's price after the balance reaches zero" (100 @ 800, issue 100, receive 10 @ 900, average 900), and the same as a property in `replay.property.test.ts`.
 
@@ -99,6 +100,7 @@ Raseed reports stock value in money. Customers will make purchasing and accounti
   - M15 evidence (`c703206`): `replay.property.test.ts` runs 10,000 sequences per property (seed 20261214); seven properties passed in the Task 14 fix-round run (controller log `t14-fr1-unit-api.log`), carried into `docs/M15-CLOSEOUT.md`.
 - [ ] Reconciliation job run on the migrated pilot data; zero mismatches
   - **[owner]**: the job exists (D-122); its first production run over the pilot company, with zero findings, is owed after release.
+  - *2026-12-18 audit: PARTIAL. `pilot:reconcile` ran locally 2026-12-16, 178 items, 0 differences (`docs/M17-CLOSEOUT.md` O6; M18 repeated it). The daily ledger-reconcile cron and its heartbeat are up in production (`docs/runbooks/release-qa.md` items 21-22), but no pilot data has been loaded there; the run on the real company is still owed.*
 - [x] Attempted UPDATE on a movement's qty via SQL as the app role fails
   - M15 evidence (audit-11): `test/append-only.e2e-spec.ts` "refuses to rewrite a movement quantity" (`permission denied`).
 - [x] Concurrency test output for last-unit issue

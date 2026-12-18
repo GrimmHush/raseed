@@ -93,17 +93,17 @@ where. The suites run in CI, not on a workstation.*
   - M16 evidence:
     - `e2e/m6-subscriptions.spec.ts` "a trial lapses to read-only, is paid by card, and the platform admin sees it active";
     - (audit-18 B6) "the grace banner shows the days left, and the stores manager still records a receipt" (`aca1fe3`).
-- [ ] Mobile viewport runs for storekeeper flows
+- [ ] Mobile viewport runs for storekeeper flows — *2026-12-18 audit: PARTIAL; still no mobile Playwright project (`playwright.config.ts` has one `chromium` project); `e2e/m1-flow.spec.ts` (360 px) and `e2e/a11y.spec.ts` (320 px forms) are the only narrow runs. M21's 390 px screenshots (release-qa M21 checks) are unrecorded.*
   - Deferred to M17 (ruling M16-p, D-142). Today `e2e/m1-flow.spec.ts` resizes to 360 px and `e2e/a11y.spec.ts` checks the movement forms at 320 px. There is no mobile Playwright project.
 - [x] axe checks inside E2E runs
   - M16 evidence (audit-18; `00-AUDIT.md` gap 14): `e2e/a11y.spec.ts` (`@axe-core/playwright`, WCAG 2.2, every route in en and ar), part of the CI browser job.
 
 ## Visual regression
-- [ ] Screenshots of key screens in AR/EN, mobile/desktop compared on each PR
+- [ ] Screenshots of key screens in AR/EN, mobile/desktop compared on each PR — *2026-12-18 audit: GAP; `pnpm screens:capture` is manual and no `toHaveScreenshot` exists in `e2e/`.*
   - Deferred to M17 (ruling M16-p, D-142). `pnpm screens:capture` (`playwright.screens.config.ts`) captures screens for a manual before and after; nothing compares them.
 
 ## Load
-- [ ] k6/Artillery scripts for movement save, sync, item card, dashboard (checklist 04)
+- [ ] k6/Artillery scripts for movement save, sync, item card, dashboard (checklist 04) — *2026-12-18 audit: GAP as worded (no k6/Artillery); `test/perf/load.e2e-spec.ts` is the substitute (D-142).*
   - Deferred (ruling M16-p, D-142), as in checklist 04: no k6 or Artillery. The in-spec runner `test/perf/load.e2e-spec.ts` covers these four endpoints, and it must never point at production.
 
 ## Test data
@@ -118,15 +118,15 @@ where. The suites run in CI, not on a workstation.*
   - M18 evidence (D-163, owner rulings 2026-12-17): the repository had been public since 2026-11-19; it was made private on 2026-12-17 and public again the same day for CI, by the owner's choice (D-163). `docs/source/` is no longer tracked; the originals are kept locally, git-ignored, in `out/pilot-original/`; the pilot e2e specs (`imports-pilot`, `load-pilot`, `migrate-pilot`) run on the synthetic fixture `apps/api/test/fixtures/pilot-synthetic/generate.ts`, written to a temporary folder at test time. History is rewritten after the M18 merge to remove `docs/source/` from every commit.
 
 ## Manual QA before each release
-- [ ] Release checklist run on staging on a real Android phone and a desktop
+- [ ] Release checklist run on staging on a real Android phone and a desktop — *2026-12-18 audit: OWNER; the M14 to M20 release went live 2026-12-18 but `release-qa.md` item 25 has no record of a phone or desktop run.*
   - **[owner]** (the partner on Android, the owner on desktop). The checklist is `docs/runbooks/release-qa.md` §D item 25. There is no staging, so it runs on `raseedstock.com`. Ticked with the first release record.
-- [ ] Arabic walkthrough by the business partner
+- [ ] Arabic walkthrough by the business partner — *2026-12-18 audit: OWNER; no record for `release-qa.md` item 26.*
   - **[owner]** (partner): `docs/runbooks/release-qa.md` item 26.
-- [ ] Exploratory session on the newest feature
+- [ ] Exploratory session on the newest feature — *2026-12-18 audit: OWNER; no record for `release-qa.md` item 27.*
   - **[owner]**: `docs/runbooks/release-qa.md` item 27, recorded in the release's close-out.
 
 ## Coverage
-- [ ] Coverage reported; domain modules (valuation, limits, subscriptions, sync) at 90%+ line and branch
+- [ ] Coverage reported; domain modules (valuation, limits, subscriptions, sync) at 90%+ line and branch — *2026-12-18 audit: PARTIAL; reported in CI (`ci.yml` "Upload coverage", `test:coverage` for api and shared), not gated, not 90% (50.4% API statements at M16, D-142); no newer measurement found.*
   - Reported, not gated (ruling M16-o, D-142). `jest.config.js` (domain paths) and `packages/shared/vitest.config.ts` (`@vitest/coverage-v8`) collect it, and CI uploads the `coverage` artifact (`.github/workflows/ci.yml` "Upload coverage", `b0470cb`). First measurement: API unit 50.4% of statements, shared 99.7%. The API's database logic is covered by e2e, which is not measured. Not at 90%; the gate is M17's choice.
   - M17 status: M17 left the gate deferred, with the other D-142 deferrals, to M18 (ruling M17-c, CI minutes).
 - [x] Coverage is a guide, not a target for UI code
@@ -137,5 +137,5 @@ where. The suites run in CI, not on a workstation.*
   - M16 evidence: PR #33 head `17ab553`, https://github.com/GrimmHush/raseed/actions/runs/49576170307 (all 5 jobs green), recorded in `docs/M16-CLOSEOUT.md` "Evidence".
 - [x] Coverage report for domain modules
   - M16 evidence (D-142): the CI `coverage` artifact (API Jest unit `coverage/` and shared Vitest, kept 14 days; `b0470cb`). Summary measured in Task 17: API domain paths 50.4% statements, 47.4% branches; shared 99.7% statements, 97.0% branches. The M16 close-out links the artifact of the PR's run.
-- [ ] Playwright HTML report for the release
+- [ ] Playwright HTML report for the release — *2026-12-18 audit: PARTIAL; `ci.yml` "Upload Playwright report" (`playwright-report`, `if: always()`) exists; no release run's artifact is linked in a close-out.*
   - `.github/workflows/ci.yml` "Upload Playwright report" now runs `if: always()` and keeps the report 14 days (`b0470cb`), so a green run has one too. Ticked when the release run's artifact is linked in the release's close-out.

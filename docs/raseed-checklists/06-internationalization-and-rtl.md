@@ -37,6 +37,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
   - N/A: Raseed has no toast or popover component (toasts are deferred, M12 close-out).
 - [ ] Animations with horizontal direction respect `dir`
   - Not checked in M13.
+  - 2026-12-18 audit: N/A today, nothing to respect: `apps/web/src` has no translate, slide or keyframe animation (only colour `transition` utilities and `motion-safe:animate-pulse` on `PageSkeleton`), and `index.css` disables all motion under `prefers-reduced-motion`. Apply if a sliding drawer or panel is added.
 
 ## Mixed-direction text (bidi)
 - [x] Item codes, document numbers, phone numbers, and emails wrapped in `<bdi>` or `dir="ltr"` spans inside Arabic text
@@ -51,10 +52,12 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
 ## Numbers, money, dates
 - [x] Western digits (0-9) in both languages, as specified, via `Intl.NumberFormat` with `numberingSystem: 'latn'`
   - Evidence: `packages/shared/src/format.ts`; the generic plural test also asserts Western digits and no Eastern ones for every plural form (`locales.test.ts`, `c5566d0`); the new relative time and timestamps use `numberingSystem: 'latn'` (`components/relativeTime.ts`, `16484c2`).
-- [ ] Thousands separators and decimals consistent
+- [x] Thousands separators and decimals consistent
   - Not checked in M13.
+  - 2026-12-18 audit: `packages/shared/src/format.test.ts`: `formatMoney` gives `123,000.00` in both `ar` and `en`, 2 places half-up; `formatQty` up to 3 places without trailing zeros; no Eastern digits; one `Intl.NumberFormat` with Latin digits in `format.ts`; `pnpm lint:tokens` bans formatting elsewhere.
 - [ ] Currency label "KES" / "شلن" from translations, placement correct in each direction
   - Not checked in M13 (the per-company currency work is below).
+  - 2026-12-18 audit: PARTIAL: labels come from translations (`common:currency.*`: KES / شلن, EGP / جنيه and so on), joined through `{{currency}}` (`PriceEntry.tsx`, `MovementEntry.tsx`, `ItemCard.tsx`); `ItemCard.test.tsx` checks the company currency and the KES fallback. No test or screenshot checks placement in RTL.
 - [x] Currency set per company (KES, EGP, TRY, USD) for markets beyond Kenya: labels such as «سعر الوحدة (شلن)» are built from the company currency, never a fixed "شلن"; the same in PDFs, Excel exports and import templates; no exchange-rate conversion inside a company *(added 2026-12-10, partner feedback)*
   - M8 evidence (`d8b0623`, `d8e08d8`, `50b5481`, D-073): `companies.currency` with a CHECK. Labels interpolate `{{currency}}`. The PDF header carries «العملة: …» and every Excel sheet a currency line. Import templates carry no currency word. No conversion; locked after the first movement (`CURRENCY_LOCKED`). Tests: `test/company.e2e-spec.ts`, `excel.renderer.test.ts`, browser `m8-partner-feedback.spec.ts` (d).
 - [x] Company timezone selectable (Africa/Cairo, Europe/Istanbul, ...) for companies outside Kenya *(added 2026-12-10, partner feedback)*
@@ -75,6 +78,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
   - M13 added Arabic copy written by an agent (install banner and guide, update-required, offline status, last refreshed, quota, the facts labels, six-form plurals). Native read owed (audit gap 28), and of the new PDFs.
 - [ ] Domain terms consistent in Arabic across the app (glossary in `docs/glossary-ar-en.md`)
   - **Deferred (M13 close-out):** the glossary needs the partner. The two fixed terms are below.
+  - 2026-12-18 audit: PARTIAL: `docs/glossary-ar-en.md` exists (M18) but is a draft by an agent with several terms still marked "Inconsistent: pick one"; the partner read is owed (D-029).
 - [x] One term per concept, in the app and the manual: «المؤسسات» (not «المؤسسية») for the Enterprise plan; «قيد الشحن» (not «قيد النقل») for in-transit, including the stray «قيد النقل» in `locales/ar` *(added 2026-12-10, partner feedback)*
   - M8 evidence (`0dc90a4`): `apps/web/src/locales/locales.test.ts` "uses one Arabic term per concept" bans «المؤسسية» and «قيد النقل» in every `ar/*.json`. The API report labels were fixed too, and the manual was updated (Task 14). `check-labels` finds 0 missing.
 
@@ -99,6 +103,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
 ## Verify before done
 - [ ] Screenshot every screen in Arabic and English at 360px and 1440px
   - M12's `pnpm screens:capture` takes 272 screens (`out/evidence/m12-screens/`); the 360 px and 1440 px matrix was not rerun for M13's new screens (install banner, guide).
+  - 2026-12-18 audit: PARTIAL: `e2e/capture-screens.ts` covers 360x800 and 1440x900 in both languages but is not in CI and was not rerun after M13; M21 owes 390 px screenshots, en and ar, of six screens (`docs/M21-CLOSEOUT.md`, "Your actions" 1).
 - [x] Grep for physical direction utilities; report count (target zero)
   - Evidence: `pnpm lint:rtl` (`scripts/check-logical-css.mjs`) reports zero (audit-06 count 0; root lint exit 0 at `59c6f3e`).
 - [x] Translation key parity check output

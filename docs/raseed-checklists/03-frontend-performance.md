@@ -10,7 +10,7 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [x] INP under 200ms on movement entry and item picker
   - M12 evidence (`scripts/perf/inp-trace.mjs`): INP **48 ms** (good) at 4x CPU slowdown on a 412x915 viewport, three storekeeper issues (type, picker search by code, pick, recent pick, quantity, record, Record another); the slowest interaction was Record another (48 ms). A desktop CPU at 4x is not a mid-range phone; the owner's Android run is the real check.
 - [ ] CLS under 0.1
-  - Lab: `/login` 0.000, signed-in dashboard **0.164** (a gap): `<main>` shifts twice while the dashboard loads, about 0.10 and 0.07 (Lighthouse `layout-shifts`), about 95 px and 69 px, 164 px in all. That matches the banner stack (subscription, verify-email, alert strip) mounting after `/api/me` and `/api/alerts` answer; Lighthouse's web-font attribution of the larger shift is proximity (the fonts arrive next to the `/api/me` answer). Measured with the seeded founder's verify-email banner showing. Not fixed in M12: the fix is to reserve the banner space or settle `/me` and `/alerts` before the first paint.
+  - Lab: `/login` 0.000, signed-in dashboard **0.164** (a gap): `<main>` shifts twice while the dashboard loads, about 0.10 and 0.07 (Lighthouse `layout-shifts`), about 95 px and 69 px, 164 px in all. That matches the banner stack (subscription, verify-email, alert strip) mounting after `/api/me` and `/api/alerts` answer; Lighthouse's web-font attribution of the larger shift is proximity (the fonts arrive next to the `/api/me` answer). Measured with the seeded founder's verify-email banner showing. Not fixed in M12: the fix is to reserve the banner space or settle `/me` and `/alerts` before the first paint. *2026-12-18 audit: not re-measured since M12; M21 tiered the alerts banner (D-189) but no Lighthouse rerun is recorded, so the 0.164 stands.*
 - [x] Initial JS under 200KB gzipped; each lazy route chunk under 100KB where possible
   - M12 evidence (`983125a`, `21d4360`, D-098): initial JS **170.38 KB** gzip (from 281 KB before M12); the largest lazy chunks are the language catalogs, 26.86 KB (ar) and 22.47 KB (en).
 - [x] Performance budget enforced in CI (bundle size check)
@@ -28,13 +28,13 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [x] Bundle analyzed (`rollup-plugin-visualizer`); top 10 modules reviewed
   - M12 evidence (`983125a`): `ANALYZE=1 pnpm --filter @raseed/web build`. Top 10 of the entry at `c97a5c9` (161 modules, gzip per module): dexie 50.3 KiB, react-dom 41.7, decimal.js 31.3, react-router (production build) 20.8, i18next 17.5, zod 16.3, shared `errors.ts` 5.3, `api/queries.ts` 3.5, shared import templates 3.1, `offline/sync.ts` 2.9. All are needed by the shell or the offline engine on first paint.
 - [ ] Dependencies checked for duplicates in the lockfile
-  - Checked 2026-12-13: `pnpm dedupe --check` fails (80 lockfile lines would change, among them a second `decimal.js` 10.4.3 and duplicate `browserslist`, `rollup`, `lru-cache`). Not applied in M12 (a lockfile change wants its own gated PR).
+  - Checked 2026-12-13: `pnpm dedupe --check` fails (80 lockfile lines would change, among them a second `decimal.js` 10.4.3 and duplicate `browserslist`, `rollup`, `lru-cache`). Not applied in M12 (a lockfile change wants its own gated PR). *2026-12-18 audit: still open; two `@babel/types` versions remain (M18 close-out, D-158 own-PR dedupe not done).*
 
 ## Rendering
-- [ ] Long lists (item catalog with 600+ items, item card with 10k movements) virtualized or paginated
-  - Partly: the catalog and the item card ledger are cursor-paginated (the ledger 50 a page). Item card windowing and the 10k-movement fixture: Deferred (M12 close-out).
-- [ ] Expensive derived values memoized; no recalculation of balances in render
-  - Not verified in M12 beyond the offline search keys (memoised per snapshot, `f4a7f25`). Balances come from the server.
+- [x] Long lists (item catalog with 600+ items, item card with 10k movements) virtualized or paginated
+  - Partly: the catalog and the item card ledger are cursor-paginated (the ledger 50 a page). Item card windowing and the 10k-movement fixture: Deferred (M12 close-out). *2026-12-18 audit: ticked on the "or paginated" reading. Catalog and item card are cursor-paged with Load more (`routes/Catalog.tsx`, `routes/ItemCard.tsx`, 50 a ledger page), assets and transfers too (`Assets.tsx`, `Transfers.tsx`), and report tables over 200 rows are windowed (`components/useWindowedRows.ts`, D-176). The 10k-movement render timing stays open on its own line below.*
+- [x] Expensive derived values memoized; no recalculation of balances in render
+  - Not verified in M12 beyond the offline search keys (memoised per snapshot, `f4a7f25`). Balances come from the server. *2026-12-18 audit: balances are never computed in the client (`ItemCard.tsx` renders `data.balance` from the API; D-129 shared responses); derived lists use `useMemo` (`ItemPicker.tsx`, `Reports.tsx`, `ImportPreview.tsx`), offline search keys memoised (`f4a7f25`).*
 - [x] Item picker search debounced and runs against an indexed in-memory or IndexedDB structure
   - Evidence: the picker waits `SEARCH_DELAY_MS` before searching; offline, the folded keys are memoised once per reference snapshot (`offline search folds the query once and reuses item keys`, `f4a7f25`).
 - [ ] No unnecessary re-renders on keystroke in large forms (React DevTools profiler checked)
@@ -46,7 +46,7 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [ ] Server state layer (`apps/web/src/api`) deduplicates requests and invalidates the right data after mutations
   - Deferred (M12 close-out): a server-state cache is an architecture change with no measured pain yet.
 - [ ] Paginated or cursor-based fetching for lists
-  - Partly: the catalog, item card and audit log page; assets, alerts and imports are unpaged.
+  - Partly: the catalog, item card and audit log page; assets, alerts and imports are unpaged. *2026-12-18 audit: assets, transfers and invoices now page too (D-129, `Assets.tsx`, `Transfers.tsx`); alerts, imports, users and projects lists are still unpaged.*
 - [ ] Prefetch next likely screen data on hover/intent where cheap
   - Deferred (M12 close-out). Only the offline screens' code is preloaded at idle (`preloadOfflineRoutes`, `983125a`).
 - [ ] No waterfalls: parallel requests for independent data
@@ -67,8 +67,8 @@ Target devices are mid-range and low-end Android phones on mobile data.
 ## IndexedDB
 - [ ] Indexed lookups for item search and balances
   - Not verified in M12. Offline search scans the cached reference with memoised folded keys (`f4a7f25`), not an IndexedDB index.
-- [ ] Bulk reads/writes in transactions; no per-row transactions for large syncs
-  - Not verified in M12.
+- [x] Bulk reads/writes in transactions; no per-row transactions for large syncs
+  - Not verified in M12. *2026-12-18 audit: `offline/sync.ts` `applyResults` applies a whole answered batch in one `db.transaction`; `offline/reference.ts` `refreshReference` writes the snapshot as one row in one transaction. No per-row transactions.*
 - [ ] Storage usage measured for the largest pilot tenant
   - Deferred (M12 close-out): needs the pilot data loaded in a browser.
 

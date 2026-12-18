@@ -45,6 +45,7 @@
 - [ ] Post-migration reconciliation: totals per project match the source workbooks (or differences explained)
   - Deferred (M15 close-out, audit-14 T-14c): a `pilot:reconcile` script comparing per-project totals with the source files.
   - M17 status (audit 11l, D-158, `656525c`, `b583196`): `pnpm --filter @raseed/api pilot:reconcile` (`apps/api/scripts/pilot/reconcile.ts`) values the original workbook through the loader's own pipeline, replayed per project and item ledger, and compares quantity and value per item code with the loaded `item_balances`, exactly. Tests: `apps/api/scripts/pilot/reconcile.test.ts`. Not run yet against the real workbooks (it needs the operator's `out/pilot-original/`, D-135), so the line stays open.
+  - *2026-12-18 audit: PARTIAL. Local run 2026-12-16 against the real workbooks: 178 items, 0 differences, 88 template rows excluded by the loader (`docs/M17-CLOSEOUT.md` O6). It compares per item code across projects, not per project, and not against a production load.*
 
 ## Exports
 - [x] Every report exportable to PDF and Excel (blocked in READ_ONLY)
@@ -95,6 +96,7 @@
 - [ ] Import with deliberately broken rows; screenshot of row-level errors in Arabic and English
   - Deferred (M15 close-out): the en and ar captures of an import preview with errors.
   - M17 status: deferred again to M18 (ruling M17-c): the captures come from a CI Playwright artifact run.
+  - *2026-12-18 audit: GAP. Carried in `docs/M18-CLOSEOUT.md` (11o); no capture in `e2e/capture-screens.ts`.*
 - [x] Every report exported to PDF and Excel in both languages; attached
   - M15 evidence (M13 Task 10, `5d11ba8`): `pnpm --filter @raseed/api reports:samples` writes every report in PDF and Excel in en and ar under `out/reports-samples/` (`test/report-samples.e2e-spec.ts`); attached in the M13 and M15 close-outs. **[owner]**: a native Arabic speaker's read of the Arabic files.
 - [x] Spot check: three report numbers traced to item card values
