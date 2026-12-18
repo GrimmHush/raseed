@@ -21,10 +21,12 @@ CI, not on a workstation.*
 ## TypeScript
 - [ ] `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` where practical
   - M18 status (audit-19 row 5): `tsconfig.base.json` sets `strict` and `noUncheckedIndexedAccess`; `exactOptionalPropertyTypes` is off everywhere. Turning it on gave shared 2 errors, api 171 and web 138 (measured in the audit). **Deferred (M18 close-out):** shared-only was offered as a small step and not built in M18.
+  - *2026-12-18 close-out: N/A today (D-190): `strict` and `noUncheckedIndexedAccess` are on; `exactOptionalPropertyTypes` is not practical (309 errors for no behaviour change).*
 - [x] No `any`; `unknown` with narrowing
   - M18 evidence (audit-19): `@typescript-eslint/no-explicit-any: 'error'` in `eslint-shared.cjs` `baseConfig` (every package, D-164), and lint is clean. The one `any` in source is `apps/web/src/lazyRoute.ts` `ComponentType<any>`, with a reasoned `eslint-disable-next-line`.
 - [ ] Shared Zod schemas are the single source of types for DTOs
   - M18 status (audit-19 row 7): every request body goes through a shared schema (`ZodValidationPipe`); response shapes are partly shared (`packages/shared/src/schemas/responses.ts`), but `apps/web/src/api/queries.ts` still declares about 32 local response interfaces. **Deferred (M18 close-out):** move them one domain at a time.
+  - *2026-12-18 close-out: Amended (D-190): every request body is a shared schema; response types move to `packages/shared` when their screen changes, not in one sweep (33 local interfaces in `apps/web/src/api/queries.ts` today).*
 - [x] Enums (roles, movement types, error codes, statuses) defined once in shared
   - M18 evidence (audit-19): `packages/shared/src/enums.ts` and `errors.ts` `ERROR_CODES`; the Prisma enums are a forced second copy, pinned by `apps/api/src/prisma/enums-mirror.test.ts`.
 
@@ -46,6 +48,7 @@ CI, not on a workstation.*
 ## Web architecture (React + Vite)
 - [ ] Feature folders mirror API domains
   - M18 status (audit-19 row 15): `apps/web/src` is split by layer (`routes/`, `components/`, `api/`, `offline/`, `platform/`, …), not by feature. **Deferred (M18 close-out):** about 200 file moves for no behaviour change.
+  - *2026-12-18 close-out: N/A today (D-190): about 200 file moves for no behaviour change.*
 - [x] Server state through one API layer (`apps/web/src/api`); local UI state in components
   - M18 evidence (audit-19): `apps/web/src/api/client.ts` and `queries.ts`; the one raw `fetch(` outside `api/` is the injectable connectivity probe (`offline/connectivity.ts`).
 - [x] Offline data layer (Dexie + outbox) isolated behind one module
@@ -53,12 +56,14 @@ CI, not on a workstation.*
   - M19 evidence (D-182): `offline/device.ts` (`readStoredDeviceId`, `storeDeviceId`) and `offline/reference.ts` `watchReference` now serve `auth/deviceId.ts` and `HomeProject.tsx`; `SyncIssues.tsx` keeps a type-only import, which is allowed. An `@typescript-eslint/no-restricted-imports` block in `apps/web/eslint.config.mjs` refuses `dexie` and a value import of `offline/db` outside `src/offline` (tests and `src/test/**` exempt); `lint-guards.test.ts` "the offline store is reached only through src/offline (M19)" pins it from both sides.
 - [ ] Permission checks in the UI use the same permission matrix as the API (shared)
   - M18 status (audit-19 row 18): only the `Role` enum is shared; each side lists its own roles. The shared matrix was the plan's optional Task 15, dropped first for size (M18 close-out). `test/role-matrix.e2e-spec.ts` covers the API side only.
+  - *2026-12-18 close-out: Amended (D-190): the API is the authority (57 `@Roles` sites, `test/role-matrix.e2e-spec.ts`); the web's role checks only hide what the API would refuse.*
 - [x] No business calculations in the client beyond pre-validation (spec: formulas protected)
   - M18 evidence (audit-19): the web's decimal arithmetic is pre-validation only (`components/movementBody.ts`, `offline/outbox.ts`, `routes/TransferDetail.tsx`, `routes/EditRequests.tsx`); the dashboard setup card (M18, D-173) shows counts the API computes.
 
 ## Linting and formatting
 - [ ] ESLint with TypeScript, React, React Hooks, jsx-a11y, import rules
   - M18 evidence (D-164): `@typescript-eslint` (with type-aware promise rules), `eslint-plugin-react`, `react-hooks` and, new in M18, `eslint-plugin-jsx-a11y` `recommended` on `apps/web/src/**/*.tsx` (`apps/web/eslint.config.mjs`). Left open for the "import rules": there is no import plugin. The boundaries that matter are TypeScript's resolution plus `no-restricted-imports` (the controller guard, D-169); no D-entry rules out a plugin.
+  - *2026-12-18 close-out: Amended (D-190): TypeScript resolution plus `no-restricted-imports` (D-169, D-182) are the import rules; no import plugin.*
 - [x] ESLint 8 is end-of-life: plan the move to ESLint 9 flat config
   - M18 evidence (D-164, owner answer O5): ESLint 9.39.5 with flat config, one `eslint.config.mjs` per package plus the root's, and `eslint-shared.cjs` for what they share; the `.eslintrc.cjs` files and `eslint-browser-floor.cjs` are gone. Characterization first: `apps/api/test/lint-guards.test.ts` pins every guard from both sides, green on ESLint 8 and unchanged on 9. ESLint 10 waits for `eslint-plugin-react` and `jsx-a11y` to declare it. CI run 50040737697.
 - [x] Rule or check banning hardcoded UI strings and physical direction utilities

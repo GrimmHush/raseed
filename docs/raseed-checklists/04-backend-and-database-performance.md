@@ -9,6 +9,7 @@ Spec targets: movement save under 500ms p95 online; item card for 10k movements 
   - Evidence: the replay index `(companyId, projectId, itemId, occurredAt, createdAt, id)` in `apps/api/prisma/schema.prisma` (Movement). Its EXPLAIN (`item-card-ledger`, Bitmap Index Scan, 6 ms) was captured in `1369e60`; M13 added three more by migration (`6532a18`, D-105).
 - [ ] Every foreign key indexed
   - Done for `movements` (`createdById` and `editRequestId`, `6532a18`, `20261213100000_m13_indexes`). The other tables' foreign keys were not audited in M13. *2026-12-18 audit: not true; a scan of `schema.prisma` finds about 54 FK columns that lead no index (e.g. `Movement.itemId`, `Movement.projectId`, `Transfer.fromProjectId`, `PlanLine.itemId`, `Payment.invoiceId`); some are covered by `companyId`-led composites, none audited.*
+  - *2026-12-18 close-out: recounted: **27 of 97** foreign keys have no index whose leading columns are the key (20 tenant keys, e.g. `Movement (companyId, itemId)`, `EditRequest` x6, `Transfer` x3; 7 into small platform tables), not "about 54": most are covered by a `(companyId, X)` prefix. The migration and a guard test are M24 (D-190).*
 - [x] `companyId` leads composite indexes on tenant tables (matches RLS filtering)
   - Evidence: every `@@index` in `schema.prisma` on a tenant table leads with `companyId`, including the three from `6532a18`. Exceptions, on purpose: `users (homeProjectId, active)`, `subscriptions (status, periodEndsAt)` (the subscription clock reads across tenants) and the platform audit log.
 - [x] Partial indexes for hot filtered queries (e.g. `pricePending = true`, `status = 'DISPATCHED'`)
@@ -61,14 +62,17 @@ Spec targets: movement save under 500ms p95 online; item card for 10k movements 
 ## Background jobs
 - [ ] Long work (exports, PDF generation, imports, replays, subscription clock) bounded by timeouts and safe to retry; move to a queue (pg-boss on Postgres, or BullMQ once Redis exists) when a second API instance or heavier load arrives
   - Bounded: the import upload (60 s) and commit (120 s) carry their own transaction and statement timeouts (`8143635`), the platform export 120 s. **The queue is deferred** (no second instance, no measured load).
+  - *2026-12-18 close-out: Amended (D-190): bounded by timeouts and safe to retry (D-111); the queue comes with a second instance. The replay part moves with M24.*
 - [ ] Jobs idempotent and retryable; dead-letter handling and alerting
   - Deferred with the queue.
+  - *2026-12-18 close-out: Amended (D-190): the daily jobs are idempotent per company and report through the `reconcile` heartbeat (D-181, live 2026-12-18); no dead-letter store by design (D-122, D-145).*
 - [x] Scheduled jobs (trial end, grace end, expiry alerts) run once per schedule even with multiple instances
   - N/A by decision: there is no scheduler. The subscription clock is lazy (D-048) and the alerts are derived on read (D-027); Railway crons run only the backup and the synthetic check.
 
 ## Caching
 - [ ] Reference data (plans, catalog, project lists) cached with explicit invalidation
   - **Deferred (M13 close-out):** no application cache; no cache pain was measured.
+  - *2026-12-18 close-out: N/A today (D-190): no application cache until a measured slowness needs one.*
 - [x] HTTP caching headers on static assets; `no-store` on authenticated API responses
   - Evidence: `8143635` (`apps/api/src/common/configure-app.ts`: ETag off, `Cache-Control: no-store` unless a handler set its own; test `authenticated API responses are Cache-Control: no-store and carry no ETag`, `apps/api/test/http-security.e2e-spec.ts`). Static assets: `apps/web/Caddyfile` serves `/assets/*` `immutable` for a year and `index.html`, `sw.js` and the manifest `no-cache`.
 - [x] No cross-tenant cache keys (every key includes `companyId`)
@@ -79,6 +83,7 @@ Spec targets: movement save under 500ms p95 online; item card for 10k movements 
   - Evidence (`1369e60`): `apps/api/test/perf/large-tenant.ts` `buildLargeTenant` (default 2,000 items, 10 projects, 50,000 movements, one hot ledger of 10,000), about 30 s to build.
 - [ ] Load test (k6 or Artillery) on movement save, sync endpoint, item card, and dashboard
   - Open as written: **no k6 or Artillery** (deferred, M13 close-out). What exists instead (`1369e60`): `apps/api/test/perf/load.e2e-spec.ts`, 200 requests per endpoint at concurrency 10, a distinct user per slot, a dependency-free runner inside the spec. It gives the p95 report below; unticked because the item names the tool (final review I5).
+  - *2026-12-18 close-out: Amended (D-142, D-190): `apps/api/test/perf/load.e2e-spec.ts` is the load test.*
 - [ ] Capacity estimate: how many tenants the current Railway plan supports
   - Not done.
 

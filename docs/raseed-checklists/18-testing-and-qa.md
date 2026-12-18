@@ -105,6 +105,7 @@ where. The suites run in CI, not on a workstation.*
 ## Load
 - [ ] k6/Artillery scripts for movement save, sync, item card, dashboard (checklist 04) — *2026-12-18 audit: GAP as worded (no k6/Artillery); `test/perf/load.e2e-spec.ts` is the substitute (D-142).*
   - Deferred (ruling M16-p, D-142), as in checklist 04: no k6 or Artillery. The in-spec runner `test/perf/load.e2e-spec.ts` covers these four endpoints, and it must never point at production.
+  - *2026-12-18 close-out: Amended (D-142, D-190), as checklist 04.*
 
 ## Test data
 - [x] Seed scripts: small demo tenant, large performance tenant, pilot-like tenant from anonymized data
@@ -129,6 +130,7 @@ where. The suites run in CI, not on a workstation.*
 - [ ] Coverage reported; domain modules (valuation, limits, subscriptions, sync) at 90%+ line and branch — *2026-12-18 audit: PARTIAL; reported in CI (`ci.yml` "Upload coverage", `test:coverage` for api and shared), not gated, not 90% (50.4% API statements at M16, D-142); no newer measurement found.*
   - Reported, not gated (ruling M16-o, D-142). `jest.config.js` (domain paths) and `packages/shared/vitest.config.ts` (`@vitest/coverage-v8`) collect it, and CI uploads the `coverage` artifact (`.github/workflows/ci.yml` "Upload coverage", `b0470cb`). First measurement: API unit 50.4% of statements, shared 99.7%. The API's database logic is covered by e2e, which is not measured. Not at 90%; the gate is M17's choice.
   - M17 status: M17 left the gate deferred, with the other D-142 deferrals, to M18 (ruling M17-c, CI minutes).
+  - *2026-12-18 close-out: Amended (D-142, D-190): reported in CI, not gated.*
 - [x] Coverage is a guide, not a target for UI code
   - M16 evidence (D-142): no threshold anywhere, and UI code (`apps/web`) is never gated.
 

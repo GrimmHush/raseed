@@ -90,6 +90,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 - [ ] Alerts can be acknowledged; acknowledged alerts move out of the main view but stay findable
   - Deferred (M12 close-out): derived alerts (D-027) have no identity to acknowledge.
   - 2026-12-18 (M21, D-189): not done, but the alerts are now tiered (urgent, to check, follow-ups) so a backlog of follow-ups no longer buries the urgent ones: the banner is red only for urgent alerts, and groups show five rows a project with "Show all". Acknowledging stays deferred.
+  - *2026-12-18 close-out: N/A today (D-190): derived alerts have no identity to acknowledge (D-027); the tiers (D-189) move follow-ups out of the urgent view.*
 - [x] Alert fatigue avoided: grouped by type and project, not one row per movement
   - M12 evidence (`7ab83d7`): `groups each type by project`.
 
@@ -112,9 +113,11 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Partly (`983125a`): `PageSkeleton` is the route-chunk fallback. Skeletons beyond it: Deferred (M12 close-out).
 - [ ] Toasts for non-blocking confirmations; dialogs only when a decision is needed
   - Deferred (M12 close-out). Confirmations are inline status plus the polite live region (`useAnnounce`).
+  - *2026-12-18 close-out: Amended (D-190): inline status plus the one polite live region (`LiveAnnouncer`, R14) are the non-blocking confirmations; dialogs are kept for decisions. No toast component.*
 - [ ] Destructive actions (void, archive, cancel transfer) require a reason and confirmation, and say what will happen
   - Partly: void and cancel transfer take a reason in a dialog. Archive project and deactivate user or asset take no reason (not built in M12).
   - 2026-12-18 audit: PARTIAL, unchanged: `ArchiveProject` in `Projects.tsx` is an inline confirm with no reason; `UserRow` deactivate acts at once with no confirm or reason; void and cancel transfer take a reason.
+  - *2026-12-18 close-out: Amended (D-190): a reason only where the ledger or money changes (void, correction, transfer cancel, import undo: built); reversible actions get a confirmation that says what happens, no reason. The missing confirmations (deactivate user, deactivate asset, remove list entry, cancel own edit request) are M22.*
 - [x] Optimistic UI only where the server will almost certainly accept (never for over-issue checks)
   - Evidence: no optimistic UI; online saves wait for the server, and an offline entry shows as queued, not done (`MovementEntry.offline.test.tsx`).
 - [ ] Session replaced (`SESSION_REPLACED`), read-only (`SUBSCRIPTION_READ_ONLY`), seat and plan limit errors each have a dedicated, friendly screen or message with the next step

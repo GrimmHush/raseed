@@ -77,6 +77,7 @@ open until the owner confirms. What is left is **[owner]** or
 - [ ] Feature flags for risky features, controllable per tenant (useful for pilot-only features)
   - M18 status (audit-20 row 22): none. Risky features ship dormant until data or a variable turns them on (D-161, the optional providers, `MIN_CLIENT_LEVEL`). **Deferred (M18 close-out):** out of the M18 cut; build it with checklist 24's platform tools when a first pilot-only feature is named.
   - *2026-12-18 audit: GAP. Deferred (D-186; M18 close-out): none built; risky features ship dormant behind data or variables.*
+  - *2026-12-18 close-out: N/A today (D-186, D-190).*
 - [ ] Maintenance window policy and customer notice for any downtime **[owner]**
   - M18 status: none written. Release-qa item 3 says to pick the window from the rehearsal's numbers. **[owner].**
   - *2026-12-18 audit: OWNER/GAP. No policy written. The rehearsal runbook says a long migration needs a window and 48 h notice (`release-rehearsal.md`); the Terms draft's availability clause is a target only.*

@@ -32,6 +32,7 @@ M19 note (D-177, Q-origin confirmed by the owner on 2026-12-18): there is no sep
   - **M19 evidence (ruling R3, D-179): ticked Amended.** The contact block (`LandingContact.tsx`, `landing:contact.setupTitle`, `setupBody`) offers setup, migration and training "on request", with no price and no digits, through the WhatsApp or demo CTA until the pilot sets a price. `Landing.test.tsx` "offers setup on request, with no price in the block".
 - [ ] Real screenshots in both languages — *2026-12-18 audit: GAP by decision (R1, D-179); the landing hero still uses the CSS preview (`LandingPreview.tsx`).*
   - M19: **not built by decision (ruling R1, D-179).** The hero keeps the CSS preview for launch (nothing to go stale, nothing for a screen reader); real screenshots wait for the owner's art.
+  - *2026-12-18 close-out: counts as met (D-179 R1, D-190): the landing keeps the CSS preview by decision.*
 - [ ] Testimonials only from real customers with permission — *2026-12-18 audit: OWNER; none on the page (nothing to publish before the pilot).*
   - M19: owner, after the pilot, with written permission. None are on the page.
 - [x] Clear CTA: start 7-day trial; secondary: book a demo / WhatsApp

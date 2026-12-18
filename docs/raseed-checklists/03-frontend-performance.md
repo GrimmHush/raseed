@@ -39,16 +39,19 @@ Target devices are mid-range and low-end Android phones on mobile data.
   - Evidence: the picker waits `SEARCH_DELAY_MS` before searching; offline, the folded keys are memoised once per reference snapshot (`offline search folds the query once and reuses item keys`, `f4a7f25`).
 - [ ] No unnecessary re-renders on keystroke in large forms (React DevTools profiler checked)
   - Not profiled in M12. The INP run shows no slow keystroke on movement entry (at 4x CPU the quantity keystroke took 40 ms; no picker keystroke was among the ten slowest interactions).
+  - *2026-12-18 close-out: Amended (D-190): the M12 INP run at 4x CPU (40 ms per keystroke on movement entry) is the evidence; no separate profiler session.*
 - [x] Charts render with sampled data when ranges are large
   - N/A: the one chart shows a fixed number of top movers, whatever the range.
 
 ## Data fetching
 - [ ] Server state layer (`apps/web/src/api`) deduplicates requests and invalidates the right data after mutations
   - Deferred (M12 close-out): a server-state cache is an architecture change with no measured pain yet.
+  - *2026-12-18 close-out: N/A today (D-190): no server-state cache until a measured slowness needs one.*
 - [ ] Paginated or cursor-based fetching for lists
   - Partly: the catalog, item card and audit log page; assets, alerts and imports are unpaged. *2026-12-18 audit: assets, transfers and invoices now page too (D-129, `Assets.tsx`, `Transfers.tsx`); alerts, imports, users and projects lists are still unpaged.*
 - [ ] Prefetch next likely screen data on hover/intent where cheap
   - Deferred (M12 close-out). Only the offline screens' code is preloaded at idle (`preloadOfflineRoutes`, `983125a`).
+  - *2026-12-18 close-out: N/A today (D-190), as the line above.*
 - [ ] No waterfalls: parallel requests for independent data
   - Not verified in M12.
 - [ ] Responses compressed (gzip/brotli) and only include needed fields

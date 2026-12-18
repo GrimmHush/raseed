@@ -43,6 +43,7 @@
 - [ ] Charging currency decided: KES only (USD shown for reference) or real USD billing; prices, invoices and proration stay in one currency per invoice **[owner]** *(added 2026-12-10, partner feedback)*
   - M8 evidence: the interim rule is D-072 (R6), under which every invoice, payment and Paystack charge stays in KES and USD is for display. Still open **[owner]**: the final decision after Paystack answers.
   - *2026-12-18 audit: OWNER. No D-number records a KES-versus-USD ruling; D-072 / gap 32 still open.*
+  - *2026-12-18 close-out: decided (D-190): KES only, USD shown for reference. Delegated ruling; reverse it if a customer must be billed in another currency.*
 
 ## Upgrades and downgrades
 - [x] Upgrade immediate with prorated charge; proration formula documented and tested
@@ -98,6 +99,7 @@
 - [ ] Replay tool for failed webhooks in platform admin
   - No ruling: the platform console lists unmatched events (`GET /platform/payment-events/unmatched`), and `docs/runbooks/payment-outage.md` replays missed events from the Paystack dashboard, each applied once (idempotent by event id, D-052). Audit-13 recommends accepting that as the replay tool; an in-app replay would need the raw body, which Raseed does not keep. Open for the owner's or the controller's call.
   - *2026-12-18 audit: PARTIAL, as noted; unmatched-events list and the runbook replay exist, no in-app replay; needs the owner's call to accept that.*
+  - *2026-12-18 close-out: N/A today (D-190): the runbook replay and the unmatched-events list are enough at pilot volume.*
 
 ## Invoices and receipts
 - [x] Every charge produces an invoice/receipt with sequential number, company details, plan, period, amount, payment reference
@@ -105,6 +107,7 @@
 - [ ] Invoice currency decided: KES, USD or the customer's currency **[owner]**; the currency code is printed on every invoice and receipt *(added 2026-12-10, partner feedback)*
   - The invoice PDF prints `KES` on every amount, whatever currency the company keeps its stock in (D-131; `billing.e2e-spec.ts` "a company billed in another currency still reads KES on its invoice"). **[owner]**: the currency decision itself (D-072, gap 32).
   - *2026-12-18 audit: OWNER. Invoice PDFs print KES (D-072 area); no ruling on other currencies.*
+  - *2026-12-18 close-out: decided (D-190): KES; the invoice PDF prints the currency (`KES 10,000` on `out/reports-samples/ar/invoice.pdf`).*
 - [x] Receipts downloadable as PDF in AR/EN and emailed
   - M15 evidence (`5d11ba8`, `6d2639e`, D-131, D-125, C20, P-a, P-b): every invoice row on the Billing page downloads its PDF in the reader's language, READ_ONLY and CANCELLED included; an applied payment sends a "payment received" email to the company's MANAGEMENT users in their language, exempt from the daily cap. Tests: `Billing.test.tsx` "each invoice row downloads its PDF under the server filename"; `test/billing-sweep.e2e-spec.ts` "a payment applied sends one receipt; UNAPPLIED and DUPLICATE send none". **[owner]**: P-b (a read-only company downloads its invoices) is a who-sees-what confirmation.
 - [ ] KRA eTIMS requirements for subscription invoices confirmed (Q8) and implemented if required **[owner]**
@@ -119,6 +122,7 @@
   - **M17b (owner answer O1, D-159) supersedes the policy below where they differ:** refunds are for disputes only (forgot to cancel before a renewal, wrong plan, the app not as promised) and for an annual customer who rejects new terms (the unused whole months back; a monthly plan just ends at the end of the paid month). They are paid by hand in the Paystack dashboard and recorded in the app with `billing:refund` (`apps/api/scripts/billing-refund.ts`, one `payment_refunds` row per refund tied to its payment (M17c C8), audit `SUBSCRIPTION_REFUND_RECORDED`; runbook `docs/runbooks/refunds.md`). Tests: `test/billing-refund-cli.e2e-spec.ts`, `packages/shared/src/refunds.test.ts`.
   - M17 status (O1, D-148, `f622b2f`; the "no refund of unused time" rule is amended by D-159): the policy is defined (D-147: no refund of unused time; the setup fee not refundable once setup is done; pro-rata only where Raseed ends the service, breaches the terms or the law requires it, or a customer objects to a material terms change, D-151) and shown before payment: `billing:refundRule` in the pending-quote card and the pay panel above Pay. Test: `apps/web/src/routes/Billing.test.tsx` "O3, O1: the plan prices state the VAT position; the pay panel states the refund rule above Pay". Refunds themselves stay outside the app (M6-b), and the Terms text is unpublished (checklist 15), so the line stays open.
   - *2026-12-18 audit: PARTIAL. Refunds are paid by hand in Paystack and recorded with the `billing:refund` CLI (D-159, `docs/runbooks/refunds.md`; `docs/runbooks/release-qa.md`); no platform-admin UI and the policy itself is the owner's.*
+  - *2026-12-18 close-out: tooling part decided (D-190): the `billing:refund` CLI (D-159). The policy text waits on counsel (`00-OWNER-ACTIONS.md` §4).*
 
 ## Cancellation
 - [x] MANAGEMENT can cancel; clear confirmation of what happens
