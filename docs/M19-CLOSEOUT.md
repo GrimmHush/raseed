@@ -349,6 +349,14 @@ From the final review and the task reviews (the "minor (deferred)" lines are quo
   everything. Our answer stands as built: index `/`, `/ar`, `/terms`, `/terms/*`, `/login`, `/signup`; noindex the
   signed-in app, every other path and every non-apex host; `www` 301 to the apex. A yes ticks checklist 23's two
   noindex lines Amended. "Index everything" would surface sign-in-only screens as thin pages and is not recommended.
+- **The `www` redirect and installed phones (found after the final review; blocks the release, not the merge).** The
+  301 covers `/api/*` and `sw.js` on `www` too. A phone that installed or signed in on `www.raseedstock.com` would
+  stop syncing and keep its queued offline movements where the apex cannot read them. `CORS_ORIGINS` lists `www`, so
+  it may have been used. Which address were pilot users given? If `www` cannot be ruled out, we narrow or drop the
+  redirect before the release (`docs/runbooks/release-qa.md`, "M19 checks").
+- **The refund arithmetic change (D-180, amends D-162).** `billing:refund` now counts unused months only to the paid
+  end, so time granted by `billing:override` is never refunded. It changes no result for a subscription never
+  overridden (traced against every refund e2e fixture). It is money logic changed outside T4's file list: confirm it.
 - **The two `CLAUDE.md` lines (final review I1).** Kept, pending your yes; a no reverts them:
   - "Running and releasing", before:
     ```
