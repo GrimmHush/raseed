@@ -223,8 +223,11 @@ jest …` do not find the runner. The form that works is `cd apps/web && pnpm ex
   passed (8m25s); upgrade from release passed, with the drift check clean; production build passed; production images
   passed; gitleaks passed. "lint, typecheck, unit tests" **failed** on one test, `apps/web/src/pwa/pwaConfig.test.ts`
   "every dvh utility in src has a vh fallback" (`GlobalSearchDialog` used `max-h-[50dvh]`), so `gate` failed. The fix
-  wave above takes it. The fix wave has landed and was re-reviewed; CI has not yet run on it.
-- **Final CI run:** to be filled in by the controller after the push.
+  wave above takes it. The fix wave has landed and was re-reviewed; the final run below covers it.
+- **Final CI run (run 50440326881, with the fix wave and the records):** every job passed on the first attempt: lint,
+  typecheck and unit tests; API e2e against Postgres; browser e2e (Playwright); production build; production images;
+  upgrade from release (migrations); gitleaks; `gate`. That was the second of the four budgeted runs. The commit that
+  writes this line is docs only and starts a third.
 - **Local, per task:** the focused vitest or jest files, root `pnpm lint` and root `pnpm typecheck`, as each task report
   records. The drift check was not run locally (no local Postgres); CI's upgrade job proved it.
 - **Not run locally:** Playwright, the API suites, a production build.
