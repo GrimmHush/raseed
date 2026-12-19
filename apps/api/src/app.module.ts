@@ -22,6 +22,7 @@ import { CustomFieldsModule } from './custom-fields/custom-fields.module';
 import { AssetsModule } from './assets/assets.module';
 import { AlertsModule } from './alerts/alerts.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { SearchModule } from './search/search.module';
 import { ReportsModule } from './reports/reports.module';
 import { ImportsModule } from './imports/imports.module';
 import { ProjectListsModule } from './project-lists/project-lists.module';
@@ -45,7 +46,7 @@ import { PdfModule } from './reports/pdf/pdf.module';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
-  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv(), undefined, logShipperFromEnv(getEnv())) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule, ResendWebhookModule],
+  imports: [LoggerModule.forRootAsync({ useFactory: () => buildPinoHttpOptions(getEnv(), undefined, logShipperFromEnv(getEnv())) }), PrismaModule, ClockModule, AuditModule, BillingModule, PlatformModule, AuthModule, MeModule, CompanyModule, LegalModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, CustomFieldsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, ReportsModule, DashboardModule, SearchModule, ImportsModule, SyncModule, HealthModule, PublicModule, JobsModule, PdfModule, ResendWebhookModule],
   providers: [
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.

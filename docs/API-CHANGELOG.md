@@ -30,6 +30,24 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M23-b (branch `m23b-global-search`, not released)
+
+Additive only; `CLIENT_LEVEL` stays 2.
+
+- New route `GET /search?q=`, for MANAGEMENT and STORES_MANAGER (an ACCOUNTANT or STOREKEEPER gets 403). `q` is trimmed,
+  then 2 to 100 characters; a missing, shorter or longer `q` is `422 VALIDATION_FAILED` with `details.fields` naming
+  `q`. Other query keys are ignored.
+- The answer is `{ items, transfers, movements }`, each group at most 5 rows:
+  - `items`: `{ id, code, nameEn, nameAr, active }` (either name may be null), whose code or either name contains the
+    term under the Arabic search fold, code matches starting with the term first, then by code; inactive items are
+    included. A term that folds to nothing (only tatweel, say) gives `items: []`.
+  - `transfers`: `{ id, docNo, status, fromProjectName, toProjectName, day }`, whose document number starts with the
+    term in any case, newest dispatch first.
+  - `movements`: `{ id, docNo, type, itemId, itemCode, itemNameEn, itemNameAr, projectId, projectName, day }`, whose
+    document number starts with the term in any case, newest first; voided rows, VOID rows and a transfer's own
+    movements are left out. `day` is the company's calendar day.
+- Schemas: `globalSearchQuerySchema` and `globalSearchResponseSchema` in `@raseed/shared`.
+
 ### M23 (branch `m23-tables-and-lists`, not released)
 
 Additive only; `CLIENT_LEVEL` stays 2.

@@ -222,6 +222,33 @@ describe('AppShell', () => {
     expect(menu).toHaveFocus();
   });
 
+  // M23-b: global search, for the company-wide roles (the server decides as well).
+  it.each(['STORES_MANAGER', 'MANAGEMENT'])('a stores manager and management get the search button (%s)', (role) => {
+    renderShell(role);
+    const button = screen.getByRole('button', { name: 'Search' });
+    expect(button).toBe(screen.getByTestId('topbar-search'));
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(within(screen.getByRole('banner')).getByTestId('topbar-search')).toBe(button);
+  });
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('a storekeeper and an accountant do not (%s)', (role) => {
+    renderShell(role);
+    expect(screen.queryByTestId('topbar-search')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
+  });
+
+  it('the button opens the search dialog and focus returns to it on close', async () => {
+    renderShell('MANAGEMENT');
+    const button = screen.getByTestId('topbar-search');
+    button.focus();
+    fireEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Search' });
+    expect(within(dialog).getByRole('combobox')).toHaveFocus();
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Close' })); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
   it('hides settings from a storekeeper', () => {
     renderShell('STOREKEEPER');
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });

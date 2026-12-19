@@ -72,6 +72,7 @@ import type {
   StockBalanceLookupResponse,
   StockBalanceResponse,
   TransferViewResponse,
+  GlobalSearchResponse,
   UserChangeResponse,
   UserListResponse,
   UserResponse,
@@ -645,6 +646,8 @@ export function createApi(fetcher: Fetcher) {
     /** The active projects a transfer from `fromProjectId` may go to: id and name only, and the only list a storekeeper can read. */
     transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
     getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),
+    /** M23-b: management and stores manager only. Up to five items, transfers and movements matching `q` (2 to 100 characters). */
+    search: (q: string) => fetcher<GlobalSearchResponse>(`/search${qs({ q })}`),
     dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
     receiveTransfer: (id: string, input: ReceiveTransferBody, options?: FetchOptions) =>
       fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input), options),

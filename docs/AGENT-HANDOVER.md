@@ -8,15 +8,40 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-19 (M23-b built):** M23-b (global search) is built on branch `m23b-global-search`, draft pull request
+> #51. It is not merged and not released. Record: `docs/M23B-CLOSEOUT.md`; decision D-193; plan
+> `docs/superpowers/plans/2026-12-19-m23b-global-search.md`.
+> - **What it built:** a search button in the top bar for MANAGEMENT and STORES_MANAGER, opening a dialog that finds
+>   items (code or name, through the Arabic fold), transfers and movements (the start of the document number). Five a
+>   group; online only. A pick opens the item card, the transfer, or the item card on the movement's project and day.
+> - **The API:** one new route, `GET /search?q=` (`apps/api/src/search/`; `docs/API-CHANGELOG.md` "M23-b"). Additive:
+>   no new error code, no new dependency, `CLIENT_LEVEL` stays 2.
+> - **The migration:** `20261219100000_m23b_docno_search` adds two partial indexes on `lower("docNo")`
+>   (`transfers_companyId_docNo_search_idx`, `movements_companyId_docNo_search_idx`). It only adds indexes, so it is
+>   expand-only and either deploy order is safe. It is plain `CREATE INDEX IF NOT EXISTS`, which blocks writes to
+>   `movements` while it builds (`docs/runbooks/release-qa.md` "M23-b checks").
+> - **Easy to break:**
+>   - The two queries on `docNo` repeat `"docNo" IS NOT NULL AND lower("docNo") LIKE …` and a lower-cased pattern, so
+>     the partial indexes can serve them. Change the predicate and the planner stops using them. Raw SQL in the
+>     service states `"companyId"` itself, because the tenancy extension does not rewrite raw SQL.
+>   - `like.ts` escapes `\`, `%` and `_` after any folding; a term with one of them must stay literal.
+>   - The search box is `type="text"`, not `type="search"`: Chromium's search box eats an Escape to clear its text, and
+>     the dialog's two-step Escape (list, then dialog) would become three presses.
+>   - The dialog is a static import in `AppShell` (D-193 ruling 1), and the button's role gate must stay equal to the
+>     route's `@Roles`.
+> - **Open for the owner:** the release checks and the `EXPLAIN` of the two queries; the Arabic copy; and the two notes
+>   queued for M23-b that have no record (D-193, "Not built").
+
 > **Update 2026-12-19 (M23 built):** M23 (tables and lists) is built on branch `m23-tables-and-lists`, pull request #50.
-> It is not merged and not released. Record: `docs/M23-CLOSEOUT.md`; decision D-192.
+> It merged to `master` on 2026-12-19; it is not released. Record: `docs/M23-CLOSEOUT.md`; decision D-192.
 > - **What it built:** sorting with `aria-sort` on flat reports and the plan; sticky headers inside a bounded box; cards
 >   below `sm` for assets, the audit log, the plan, the item card ledger and import history; filters remembered per
 >   user per screen, shown as chips; date presets and a dashboard movers range; import-history paging; and a bottom
 >   navigation bar below `lg`. It also pays M22's four debts.
 > - **The API:** two additive, opt-in changes (`GET /dashboard?from=&to=`, `GET /imports?limit=&cursor=`;
 >   `docs/API-CHANGELOG.md`). No migration, no new route, no new error code.
-> - **Still to build:** global search moved to **M23-b** (D-192 ruling 3: a new route and a migration).
+> - **Still to build:** global search moved to **M23-b** (D-192 ruling 3: a new route and a migration); built, see the
+>   M23-b block above.
 > - **Easy to break:**
 >   - `usePersistedFilters` (`components/usePersistedFilters.ts`) takes module-constant keys. It never stores dates, a
 >     link always beats a stored filter, and offline it is off.

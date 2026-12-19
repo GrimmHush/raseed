@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { KeyRound, Menu } from 'lucide-react';
+import { KeyRound, Menu, Search } from 'lucide-react';
+import { COMPANY_WIDE_ROLES, type RoleValue } from '@raseed/shared';
+import { useAuth } from '../../auth/AuthProvider';
 import { AlertBanner } from '../AlertBanner';
 import { InstallBanner } from '../InstallBanner';
 import { LanguageToggle } from '../LanguageToggle';
@@ -16,6 +18,7 @@ import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
 import { BottomNav } from './BottomNav';
 import { BrandMark } from './BrandMark';
+import { GlobalSearchDialog } from './GlobalSearchDialog';
 import { useHomeProjectName } from './HomeProject';
 import { MobileDrawer } from './MobileDrawer';
 import { Sidebar } from './Sidebar';
@@ -32,6 +35,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   // M18 Task 10: held here, not in the drawer, whose content unmounts as it closes.
   const [supportOpen, setSupportOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const role = useAuth().session?.user.role;
   const menuRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // From TenantApp's HomeProjectProvider: read once per session, so the chip is there on the first paint of every route.
@@ -153,6 +158,20 @@ export function AppShell({ children }: { children: ReactNode }) {
             </p>
           )}
           <div className="ms-auto flex flex-wrap items-center gap-2">
+            {/* M23-b: global search, for the company-wide roles; the server decides too. */}
+            {role && COMPANY_WIDE_ROLES.includes(role as RoleValue) && (
+              <button
+                type="button"
+                data-testid="topbar-search"
+                aria-label={t('search.open')}
+                title={t('search.open')}
+                aria-haspopup="dialog"
+                onClick={() => setSearchOpen(true)}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 text-brand-700 hover:bg-brand-50"
+              >
+                <Search aria-hidden className="h-5 w-5" />
+              </button>
+            )}
             <SyncIndicator />
             <LanguageToggle />
             {/* M8 Task 10: the user's own password. An icon alone at every width (the text is its accessible name and title), so the bar stays short. */}
@@ -193,6 +212,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MobileDrawer open={drawerOpen} onClose={closeDrawer} onSupport={openSupportFromDrawer} />
       {/* After the drawer: its effect closes the drawer first, so the dialog takes the menu button as its opener. */}
       {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
+      {searchOpen && <GlobalSearchDialog open onClose={() => setSearchOpen(false)} />}
     </div>
   );
 }

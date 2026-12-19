@@ -219,6 +219,8 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /reports/:id.pdf': tenant('ANY'),
   'GET /reports/:id.xlsx': tenant('ANY'),
 
+  'GET /search': tenant([M, SM]),
+
   'GET /stock/balance': tenant('ANY'),
 
   // Sync (D-044, D-045): every role; each command is held to its online route's roles.
