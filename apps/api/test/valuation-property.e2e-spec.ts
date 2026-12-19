@@ -3,13 +3,16 @@ import request from 'supertest';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
-import { replay } from '../src/valuation/replay';
+import { resetEnvCache } from '../src/config/env';
+import { WHOLE_LEDGER, ZERO_STATE, replay, replayFrom } from '../src/valuation/replay';
 import { toEngine } from '../src/valuation/valuation.service';
 
 const PASSWORD = 'correct horse battery';
 const HOUR = 3_600_000;
 const SEED = 20_261_214;
 const RUNS = 60;
+/** M24 (D-195): a checkpoint every 3 contributing rows, so most generated ledgers store some. */
+const CHECKPOINT_EVERY = 3;
 
 /**
  * The valuation through HTTP under generated histories (M15 Task 14, audit-11 C3). Each run drives one new item's
@@ -49,7 +52,12 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
     return forgeAccess(founderToken, { sub: user.id, role, hpid: projectId, sv: 1, did: 'device-x' });
   }
 
+  // Jest shares one process across spec files, so the variable is put back in afterAll.
+  const savedCheckpointEvery = process.env.LEDGER_CHECKPOINT_EVERY;
+
   beforeAll(async () => {
+    process.env.LEDGER_CHECKPOINT_EVERY = String(CHECKPOINT_EVERY);
+    resetEnvCache();
     ctx = await createTestApp();
     await resetDb(ctx);
     const email = 'founder@example.com';
@@ -63,7 +71,15 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
     sm = await userToken(login.body.accessToken, 'STORES_MANAGER');
     categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }).expect(201)).body.id;
   });
-  afterAll(() => ctx.close());
+  afterAll(async () => {
+    try {
+      await ctx.close();
+    } finally {
+      if (savedCheckpointEvery === undefined) delete process.env.LEDGER_CHECKPOINT_EVERY;
+      else process.env.LEDGER_CHECKPOINT_EVERY = savedCheckpointEvery;
+      resetEnvCache();
+    }
+  });
 
   /** A non-negative integer count of 10^-dp units as a fixed-point string, so no float is ever sent. */
   const fixed = (units: number, dp: number) => {
@@ -107,12 +123,16 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
   /** The domain refusals a generated history may meet. Anything else (a 400, a 403, a 5xx) is a broken run. */
   const EXPECTED_REFUSALS: readonly string[] = [ERROR_CODES.INSUFFICIENT_STOCK, ERROR_CODES.PRICE_NOT_PENDING];
 
-  /** Every column a request could change for this item, as strings, plus the company's audit count. */
+  /** Every column a request could change for this item, as strings, plus its ledger checkpoints and the company's audit count. */
   async function stored(itemId: string) {
-    const [rows, balance, audits] = await Promise.all([
+    const [rows, balance, audits, checkpoints] = await Promise.all([
       ctx.owner.movement.findMany({ where: { itemId }, orderBy: { id: 'asc' } }),
       ctx.owner.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId } } }),
       ctx.owner.auditLog.count({ where: { companyId } }),
+      ctx.owner.ledgerCheckpoint.findMany({
+        where: { itemId },
+        orderBy: [{ occurredAt: 'asc' }, { movementCreatedAt: 'asc' }, { movementId: 'asc' }],
+      }),
     ]);
     return {
       rows: rows.map((r) =>
@@ -120,6 +140,8 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
       ),
       balance: balance && [balance.qty.toFixed(3), balance.avgCost.toFixed(4), balance.value.toFixed(2)].join(' '),
       audits,
+      // In ledger order, so a refused request that left a checkpoint behind, or a write that missed one, shows here.
+      checkpoints: checkpoints.map((c) => `${c.movementId} ${c.rowsFolded} ${c.qty.toFixed(3)} ${c.avgCost} ${c.pricePendingCount}`),
     };
   }
 
@@ -127,6 +149,38 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
     id: string;
     type: 'RECEIPT' | 'ISSUE';
     voided: boolean;
+  }
+
+  interface WalkedRow {
+    id: string;
+    unitCost: string | null;
+    runningBalance: { qty: string } | null;
+  }
+
+  /** Every page of the item's card in this project, `limit` rows a page, following `nextCursor`; the last page's figures. */
+  async function walkCard(itemId: string, limit: number) {
+    const rows: WalkedRow[] = [];
+    let body: { rows: WalkedRow[]; balance: { qty: string }; pricePendingCount: number; nextCursor: string | null };
+    let cursor: string | null = null;
+    do {
+      const query = `projectId=${projectId}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      body = (await http().get(`/items/${itemId}/card?${query}`).set('authorization', `Bearer ${sm}`).expect(200)).body;
+      rows.push(...body.rows);
+      cursor = body.nextCursor;
+    } while (cursor !== null);
+    return { rows, balance: body.balance, pricePendingCount: body.pricePendingCount };
+  }
+
+  /**
+   * What the card must show, in ledger order: each row's running quantity from the whole replay as the API writes it
+   * (`Decimal#toString`), '-' for a row the replay leaves out, and the replay's unit cost, else the stored one.
+   */
+  function expectedCard(fresh: ReturnType<typeof replay>, ledger: readonly { id: string; unitCost: { toString(): string } | null }[]): string[] {
+    const valued = new Map(fresh.movements.map((m) => [m.id, m]));
+    return ledger.map((row) => {
+      const v = valued.get(row.id);
+      return `${row.id} ${v ? v.balanceQty.toString() : '-'} ${v ? v.unitCost.toString() : (row.unitCost?.toString() ?? null)}`;
+    });
   }
 
   const tally: Record<string, number> = {};
@@ -240,6 +294,19 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
               fresh.value.toFixed(2),
             ]);
           }
+          // M24 (D-195): the stored checkpoints are the whole replay's, every CHECKPOINT_EVERY contributing rows, each
+          // with the unrounded average written by toFixed().
+          const expected = replayFrom(ZERO_STATE, toEngine(ledger), { ...WHOLE_LEDGER, checkpointEvery: CHECKPOINT_EVERY }).checkpoints;
+          expect((await stored(itemId)).checkpoints).toEqual(
+            expected.map((c) => `${c.id} ${c.state.rowsFolded} ${c.state.qty.toFixed(3)} ${c.state.avgCost.toFixed()} ${c.state.pricePendingCount}`),
+          );
+          // M24 Task 6: the card, walked two rows a page from checkpoints, shows the whole replay's running balance and
+          // cost on every row, and its closing figures.
+          const walked = await walkCard(itemId, 2);
+          expect(walked.rows.map((r) => `${r.id} ${r.runningBalance?.qty ?? '-'} ${r.unitCost}`)).toEqual(expectedCard(fresh, ledger));
+          expect(walked.balance.qty).toBe(fresh.qty.toString());
+          expect(walked.pricePendingCount).toBe(fresh.pricePendingCount);
+          count(expected.length > 0 ? 'ledger with checkpoints' : 'ledger without checkpoints');
           count(fresh.pricePendingCount > 0 ? 'ledger provisional' : 'ledger priced');
           // The shapes the run reached. A balance that reached zero and was then received into: a valued row at zero
           // followed by an inbound one. A back-dated row that landed before rows entered earlier: in ledger order,
@@ -268,6 +335,7 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
       expect(tally[`price refused ${ERROR_CODES.PRICE_NOT_PENDING}`]).toBeGreaterThan(0);
       expect(tally['zero then received into']).toBeGreaterThan(0);
       expect(tally['back-dated before existing rows']).toBeGreaterThan(0);
+      expect(tally['ledger with checkpoints']).toBeGreaterThan(0);
     },
     240_000,
   );

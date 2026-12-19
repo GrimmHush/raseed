@@ -466,6 +466,11 @@ describe('sync reference snapshot', () => {
       const available = (await db.$queryRawUnsafe<{ available: boolean }[]>('SELECT pg_jit_available() AS available'))[0]?.available ?? false;
       await db.$executeRawUnsafe('SET LOCAL jit = on');
       await db.$executeRawUnsafe('SET LOCAL jit_above_cost = 0');
+      // One untimed JIT-compiled statement first: the first JIT query in a backend loads the LLVM library (about
+      // 190 MB in the CI image), which took 700 to 900 ms on a cold runner in about one CI run in five and failed this
+      // budget with no change to the snapshot. The leg measures the per-execution JIT cost, which a rescanned subplan
+      // pays every time; a pooled connection loads the library once.
+      await db.$queryRawUnsafe('SELECT count(*)::int AS n FROM pg_class WHERE relpages >= 0');
       const t0 = performance.now();
       await service.snapshot();
       return { available, ms: Math.round(performance.now() - t0) };

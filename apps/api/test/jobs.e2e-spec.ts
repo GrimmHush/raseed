@@ -39,7 +39,7 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
   let ctx: TestApp;
   const lines: string[] = [];
   const reports: { err: unknown; ctx: errorReporter.ErrorReportContext }[] = [];
-  const saved = { token: process.env.JOBS_TOKEN, skip: process.env.JOBS_SKIP_COMPANY_IDS };
+  const saved = { token: process.env.JOBS_TOKEN, skip: process.env.JOBS_SKIP_COMPANY_IDS, checkpointEvery: process.env.LEDGER_CHECKPOINT_EVERY };
   const http = () => request(ctx.app.getHttpServer());
   const job = (name = 'ledger-reconcile', body: Record<string, unknown> = {}, token: string | null = TOKEN) => {
     const req = http().post(`/jobs/${name}`);
@@ -66,6 +66,9 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
   };
 
   beforeAll(async () => {
+    // M24 (D-195): a checkpoint every 3 contributing rows, so the seeded ledgers store some and the reconcile checks them.
+    process.env.LEDGER_CHECKPOINT_EVERY = '3';
+    resetEnvCache();
     const stream = new Writable({
       write(chunk: Buffer, _enc, done) {
         lines.push(...chunk.toString().split('\n').filter(Boolean));
@@ -77,6 +80,8 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
   });
   afterAll(async () => {
     jest.restoreAllMocks();
+    if (saved.checkpointEvery === undefined) delete process.env.LEDGER_CHECKPOINT_EVERY;
+    else process.env.LEDGER_CHECKPOINT_EVERY = saved.checkpointEvery;
     setEnv({ token: saved.token, skip: saved.skip });
     await ctx.close();
   });
@@ -221,6 +226,29 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       // Alert only (C7): the corrupted row, and every other row of the company, as they were.
       expect(await snapshotTenant(ctx, f.companyId)).toEqual(before);
       expect(await ctx.owner.itemBalance.findUniqueOrThrow({ where: { projectId_itemId: { projectId: projectP2, itemId: item } } })).toEqual(corrupted);
+    });
+
+    it('ledger-reconcile reports a corrupted checkpoint and repairs nothing', async () => {
+      await seedBusyLedger();
+      // The seed's ledgers are long enough to store checkpoints at K = 3, under balances this release stamped.
+      const checkpoint = await ctx.owner.ledgerCheckpoint.findFirstOrThrow({ where: { companyId: f.companyId }, orderBy: { rowsFolded: 'asc' } });
+      const balance = await ctx.owner.itemBalance.findUniqueOrThrow({
+        where: { projectId_itemId: { projectId: checkpoint.projectId, itemId: checkpoint.itemId } },
+      });
+      expect(balance.checkpointStamp?.getTime()).toBe(balance.updatedAt.getTime());
+      await ctx.owner.$executeRaw`UPDATE ledger_checkpoints SET qty = qty + 1 WHERE "movementId" = ${checkpoint.movementId}::uuid`;
+      const corrupted = await ctx.owner.ledgerCheckpoint.findUniqueOrThrow({ where: { movementId: checkpoint.movementId } });
+      expect(corrupted.qty.toString()).not.toBe(checkpoint.qty.toString());
+
+      const calls = await runAll();
+      expect(calls).toEqual([{ job: 'ledger-reconcile', processed: 1, findings: 1, nextCursor: null }]);
+      const line = `reconcile mismatch company=${f.companyId} project=${checkpoint.projectId} item=${checkpoint.itemId} field=checkpoint.qty movement=${checkpoint.movementId}`;
+      expect(lines.filter((l) => l.includes('reconcile mismatch')).map((l) => JSON.parse(l).msg)).toEqual([line]);
+      expect(reports).toHaveLength(1);
+      expect((reports[0]!.err as Error).message).toContain('fields=checkpoint.qty:1');
+
+      // Alert only (C7): the corrupted checkpoint as it was.
+      expect(await ctx.owner.ledgerCheckpoint.findUniqueOrThrow({ where: { movementId: checkpoint.movementId } })).toEqual(corrupted);
     });
 
     it("finds a stale movement cost, a stale transfer copy and a missing balance row, each naming its ledger", async () => {

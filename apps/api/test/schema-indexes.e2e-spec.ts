@@ -15,6 +15,8 @@ import { PrismaClient } from '@prisma/client';
  * M17 Task 1 (migration 20261216100000_m17_carryover): the createdBy and committedBy foreign keys to users are
  * NoAction too, so each gets its (companyId, userId) index (audit build 9); and the project_item_settings version
  * sequence (M17-m): raseed_app may use it, and it starts above every existing version (M17-s).
+ * M24 Task 8 (migration 20261220120000_m24_explain_indexes, D-195): two partial movements indexes, SQL only, each
+ * asserted on its predicate and on being usable by the statement it serves as raseed_app under RLS.
  */
 describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', () => {
   let admin: PrismaClient;
@@ -44,6 +46,14 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
     [
       'platform_audit_logs_company_id_unapplied_resolved_idx',
       "ON public.platform_audit_logs USING btree (company_id) WHERE ((action)::text = 'PAYMENT_UNAPPLIED_RESOLVED'::text)",
+    ],
+    [
+      'movements_companyId_expiryDate_receipt_idx',
+      `ON public.movements USING btree ("companyId", "expiryDate") WHERE ((type = 'RECEIPT'::"MovementType") AND (NOT voided) AND ("expiryDate" IS NOT NULL))`,
+    ],
+    [
+      'movements_companyId_projectId_itemId_void_idx',
+      `ON public.movements USING btree ("companyId", "projectId", "itemId") WHERE (type = 'VOID'::"MovementType")`,
     ],
   ])('%s', async (name, on) => {
     expect(await indexdef(name)).toMatch(new RegExp(` INDEX "?${name}"? ${on.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
@@ -97,6 +107,120 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
 
     it('a forced generic plan cannot (recorded result: it filters through the (at) index instead)', async () => {
       expect(await explain('force_generic_plan')).not.toContain('platform_audit_logs_company_id_unapplied_resolved_idx');
+    });
+  });
+
+  // M24 Task 8: each partial movements index under the statement it serves, run as raseed_app with the tenant GUC set
+  // (so the RLS policy's qual is in the plan, as in production). Both predicates are literals in the SQL the service
+  // sends (type, voided, "expiryDate" IS NOT NULL), so both a custom and a generic plan can prove the index's WHERE,
+  // unlike the M17 resolve-marker lookup above. Each statement is the movements read of its caller, written as the
+  // service writes it: the expiry alert's dated live receipts (AlertsService, the movements side of its join), and a
+  // ledger's VOIDs that the item card's segment read probes for every row (ValuationService.readSegments, the
+  // `reversed` EXISTS, which the planner runs as one pass over the ledger's VOIDs).
+  // M24 final review (CI run 2): on a near-empty movements table every index whose leading columns match costs the
+  // same, so the planner picked movements_companyId_itemId_idx for the VOID statement and the case failed. Each case now
+  // seeds, as the admin role inside its own transaction, one ledger of 4,000 receipts (20 of them dated) and 5 VOIDs,
+  // runs ANALYZE movements, then explains as raseed_app; the transaction is rolled back, so nothing is left behind
+  // (ANALYZE's row estimate in pg_class is written in place and outlives the rollback; that only describes rows the
+  // table still physically holds until vacuum). On that data each partial index is the cheapest path: the probe of these
+  // exact statements on the local test database chose it in both plan modes with enable_seqscan on and off, and with the
+  // two indexes dropped the same plans named other indexes. enable_seqscan = off stays, so the case is about which
+  // index serves the statement, not about the table's size.
+  describe('the M24 partial movements indexes as raseed_app, custom and generic plans (M24 Task 8)', () => {
+    const company = '00000000-0000-4000-8000-000000000024';
+    const project = '00000000-0000-4000-8000-000000000025';
+    const item = '00000000-0000-4000-8000-000000000026';
+    const user = '00000000-0000-4000-8000-000000000027';
+    const category = '00000000-0000-4000-8000-000000000028';
+    const statements = {
+      expiry: {
+        index: 'movements_companyId_expiryDate_receipt_idx',
+        types: '(uuid, date)',
+        sql: `SELECT m."id", m."projectId", m."itemId", m."qty" FROM "movements" m
+          WHERE m."companyId" = $1::uuid AND m."type" = 'RECEIPT' AND m."voided" = false
+            AND m."expiryDate" IS NOT NULL AND m."expiryDate" <= $2::date`,
+        args: `('${company}', '2026-12-31')`,
+      },
+      void: {
+        index: 'movements_companyId_projectId_itemId_void_idx',
+        types: '(uuid, uuid, uuid)',
+        sql: `SELECT v."voidsMovementId" FROM "movements" v
+          WHERE v."companyId" = $1::uuid AND v."projectId" = $2::uuid AND v."itemId" = $3::uuid
+            AND v."type" = 'VOID' AND NOT v."voided"`,
+        args: `('${company}', '${project}', '${item}')`,
+      },
+    } as const;
+
+    /** Thrown to roll the seeding transaction back once the plan is captured. */
+    class RollBack extends Error {
+      constructor(readonly plan: string) {
+        super('roll back the seeded ledger');
+      }
+    }
+
+    const explain = async (which: keyof typeof statements, mode: 'force_custom_plan' | 'force_generic_plan'): Promise<string> => {
+      try {
+        await admin.$transaction(
+          async (tx) => {
+            // The seed, as the admin role (it bypasses RLS and the append-only grants), raw SQL as in
+            // test/helpers/ledger-fixture.ts.
+            await tx.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt")
+              VALUES (${company}::uuid, 'M24 index probe', 'en', now(), now())`;
+            await tx.$executeRaw`INSERT INTO projects (id, "companyId", name, status, "extraSeats",
+                "storekeeperCanEnterPrices", "requireApprovalOverPlan", "createdAt", "updatedAt")
+              VALUES (${project}::uuid, ${company}::uuid, 'Site', 'ACTIVE', 0, false, false, now(), now())`;
+            await tx.$executeRaw`INSERT INTO users (id, "companyId", role, name, email, "passwordHash", "createdAt", "updatedAt")
+              VALUES (${user}::uuid, ${company}::uuid, 'STORES_MANAGER', 'Probe', 'm24-index-probe@fixture.test', 'x', now(), now())`;
+            await tx.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "createdAt", "updatedAt")
+              VALUES (${category}::uuid, ${company}::uuid, 'Cement', now(), now())`;
+            await tx.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
+              VALUES (${item}::uuid, ${company}::uuid, 'CEM-1', 'Cement', ${category}::uuid, 'bag', now(), now())`;
+            // 4,000 receipts on one ledger; every 200th carries an expiry date (20 dated receipts).
+            await tx.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
+                "unitPrice", "occurredAt", "createdById", "expiryDate")
+              SELECT gen_random_uuid(), ${company}::uuid, ${project}::uuid, ${item}::uuid, 'RECEIPT', 'IN', 1, 10,
+                timestamp '2026-01-01' + n * interval '1 minute', ${user}::uuid,
+                CASE WHEN n % 200 = 0 THEN date '2026-06-01' + (n / 200) ELSE NULL END
+              FROM generate_series(1, 4000) AS n`;
+            // 5 live VOIDs of undated receipts, and the receipts they reverse marked voided.
+            await tx.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
+                "occurredAt", "createdById", "voidsMovementId", reason)
+              SELECT gen_random_uuid(), r."companyId", r."projectId", r."itemId", 'VOID', 'OUT', r.qty, r."occurredAt",
+                r."createdById", r.id, 'Index probe'
+              FROM (SELECT * FROM movements WHERE "companyId" = ${company}::uuid AND "expiryDate" IS NULL
+                    ORDER BY "occurredAt" LIMIT 5) r`;
+            await tx.$executeRaw`UPDATE movements SET voided = true WHERE id IN (
+              SELECT "voidsMovementId" FROM movements WHERE "companyId" = ${company}::uuid AND type = 'VOID')`;
+            await tx.$executeRawUnsafe('ANALYZE movements');
+
+            const { types, sql, args } = statements[which];
+            await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+            await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = ${mode}`);
+            await tx.$executeRawUnsafe('SET LOCAL ROLE raseed_app');
+            await tx.$executeRaw`SELECT set_config('app.current_company_id', ${company}, true)`;
+            const stmt = `m24_t8_${which}_${mode}`;
+            await tx.$executeRawUnsafe(`PREPARE ${stmt}${types} AS ${sql}`);
+            const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(`EXPLAIN EXECUTE ${stmt}${args}`);
+            // PREPARE is session state, not transactional, so the rollback would keep it: deallocate it first.
+            await tx.$executeRawUnsafe(`DEALLOCATE ${stmt}`);
+            throw new RollBack(rows.map((r) => r['QUERY PLAN']).join('\n'));
+          },
+          { timeout: 60_000 },
+        );
+      } catch (e) {
+        if (e instanceof RollBack) return e.plan;
+        throw e;
+      }
+      throw new Error('the seeding transaction committed; it must roll back');
+    };
+
+    it.each([
+      ['expiry', 'force_custom_plan'],
+      ['expiry', 'force_generic_plan'],
+      ['void', 'force_custom_plan'],
+      ['void', 'force_generic_plan'],
+    ] as const)('%s, %s: the plan uses its partial index', async (which, mode) => {
+      expect(await explain(which, mode)).toContain(statements[which].index);
     });
   });
 });

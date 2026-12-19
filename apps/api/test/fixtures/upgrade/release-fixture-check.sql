@@ -27,7 +27,7 @@ BEGIN
   IF n <> 4 THEN RAISE EXCEPTION 'upgrade check: % of the 4 fixture movements survived', n; END IF;
 
   -- The tables the release added (M14 to M18) keep the fixture's rows. scripts/ci/upgrade-from-release.sh step 4
-  -- asserts only the 18 tables older than this release.
+  -- asserts only the 19 tables older than this release.
   IF (SELECT count(*) FROM "user_mfa") <> 1 OR (SELECT count(*) FROM "billing_notices") <> 2
      OR (SELECT count(*) FROM "payment_attempt_outcomes") <> 1 OR (SELECT count(*) FROM "terms_versions") <> 1
      OR (SELECT count(*) FROM "terms_acceptances") <> 1 OR (SELECT count(*) FROM "terms_banner_states") <> 1
@@ -100,6 +100,15 @@ BEGIN
   SELECT count(*) INTO n FROM "items"
   WHERE ("id", "version") IN (('a0000000-0000-4000-8000-000000000007', 2), ('b0000000-0000-4000-8000-000000000007', 0));
   IF n <> 2 THEN RAISE EXCEPTION 'upgrade check: % of the 2 items kept their versions', n; END IF;
+
+  -- m24_ledger_checkpoints: the release-written balance row survives the new column unchanged, with no stamp (no write
+  -- of this release has recomputed its ledger yet), and no checkpoint appeared.
+  SELECT count(*) INTO n FROM "item_balances"
+  WHERE "projectId" = 'a0000000-0000-4000-8000-000000000003' AND "itemId" = 'a0000000-0000-4000-8000-000000000007'
+    AND "qty" = 90 AND "avgCost" = 505.5556 AND "value" = 50500.00 AND "checkpointStamp" IS NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the fixture item_balances row did not come through with a NULL checkpointStamp'; END IF;
+  SELECT count(*) INTO n FROM "ledger_checkpoints";
+  IF n <> 0 THEN RAISE EXCEPTION 'upgrade check: % ledger checkpoints appeared without a write', n; END IF;
 END $$;
 
 \echo 'release-fixture-check: the fixture rows came through every backfill'

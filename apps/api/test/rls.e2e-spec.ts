@@ -878,6 +878,46 @@ describe('Postgres Row Level Security', () => {
     });
   });
 
+  describe('M24 ledger checkpoints', () => {
+    // Two companies of their own, each with a movement (insertLedgerFixture): a checkpoint names a movement.
+    let fa: LedgerFixture;
+    let fb: LedgerFixture;
+    const asApp = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+    const insertCheckpoint = (tx: Prisma.TransactionClient, f: LedgerFixture) =>
+      tx.$executeRaw`INSERT INTO ledger_checkpoints ("movementId", "companyId", "projectId", "itemId", "occurredAt",
+          "movementCreatedAt", "rowsFolded", qty, "avgCost", "pricePendingCount")
+        VALUES (${f.movementId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, now(), now(), 1, 100, '800', 0)`;
+
+    beforeAll(async () => {
+      fa = await insertLedgerFixture(admin);
+      fb = await insertLedgerFixture(admin);
+    });
+    afterAll(async () => {
+      await deleteLedgerFixture(admin, fa);
+      await deleteLedgerFixture(admin, fb);
+    });
+
+    it("the app role inserts, reads and deletes its own company's checkpoints, cannot update one, and sees no other company's", async () => {
+      expect(await asApp(fa.companyId, (tx) => insertCheckpoint(tx, fa))).toBe(1);
+      expect(await asApp(fb.companyId, (tx) => insertCheckpoint(tx, fb))).toBe(1);
+      const seen = await asApp(fa.companyId, (tx) => tx.$queryRaw<{ movementId: string }[]>`SELECT "movementId"::text AS "movementId" FROM ledger_checkpoints`);
+      expect(seen.map((r) => r.movementId)).toEqual([fa.movementId]);
+      // A checkpoint is replaced, never edited: no UPDATE grant.
+      await expect(asApp(fa.companyId, (tx) => tx.$executeRaw`UPDATE ledger_checkpoints SET "rowsFolded" = 2`)).rejects.toThrow(/permission denied/i);
+      // A row for the other company is refused by the policy's WITH CHECK.
+      await expect(asApp(fa.companyId, (tx) => insertCheckpoint(tx, fb))).rejects.toThrow(/row-level security/i);
+      // DELETE reaches only the company's own rows.
+      expect(await asApp(fa.companyId, (tx) => tx.$executeRaw`DELETE FROM ledger_checkpoints`)).toBe(1);
+      const [left] = await admin.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM ledger_checkpoints WHERE "companyId" = ${fb.companyId}::uuid`;
+      expect(left?.n).toBe(1);
+    });
+  });
+
   describe('coverage guard: every tenant table must be protected', () => {
     // Derived from the live catalog, never hardcoded, so it also catches tables
     // that do not exist yet: a future migration that adds a table with a

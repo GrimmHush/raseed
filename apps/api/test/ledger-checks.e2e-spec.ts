@@ -55,6 +55,33 @@ describe('ledger and catalog CHECK constraints', () => {
     });
   });
 
+  describe('ledger_checkpoints (M24, D-195)', () => {
+    /** A checkpoint on a fresh movement of the fixture ledger (the movement id is the primary key). */
+    const insertCheckpoint = async (rowsFolded: number, pricePendingCount: number, avgCost: string) => {
+      const movementId = randomUUID();
+      await admin.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
+          "unitPrice", "occurredAt", "createdById")
+        VALUES (${movementId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid,
+          'RECEIPT', 'IN', 1, 1, now(), ${f.userId}::uuid)`;
+      return admin.$executeRaw`INSERT INTO ledger_checkpoints ("movementId", "companyId", "projectId", "itemId", "occurredAt",
+          "movementCreatedAt", "rowsFolded", qty, "avgCost", "pricePendingCount")
+        VALUES (${movementId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, now(), now(),
+          ${rowsFolded}::int, 1, ${avgCost}, ${pricePendingCount}::int)`;
+    };
+
+    it('ledger_checkpoints: refuses rowsFolded 0, a negative pricePendingCount and an avgCost in exponent notation, accepts the boundary values', async () => {
+      await expect(insertCheckpoint(0, 0, '1')).rejects.toThrow(/ledger_checkpoints_rows_folded_positive/);
+      await expect(insertCheckpoint(1, -1, '1')).rejects.toThrow(/ledger_checkpoints_price_pending_nonnegative/);
+      for (const bad of ['1e-7', '1E+3', '1.', '.5', '', ' 1', '+1', 'NaN']) {
+        await expect(insertCheckpoint(1, 0, bad)).rejects.toThrow(/ledger_checkpoints_avg_cost_decimal/);
+      }
+      // The boundaries: one row folded, no pending price, and every shape Decimal#toFixed() writes.
+      for (const good of ['0', '-0', '820', '533.3333333333333333333333333', '-12.5']) {
+        await expect(insertCheckpoint(1, 0, good)).resolves.toBe(1);
+      }
+    });
+  });
+
   describe('sync_commands_type_known (M15 Task 10, D-126)', () => {
     afterAll(() => admin.$executeRaw`DELETE FROM sync_commands WHERE "companyId" = ${f.companyId}::uuid`);
 

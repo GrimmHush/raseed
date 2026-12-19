@@ -41,6 +41,11 @@ describe('deleting a company cascades through the catalog and ledger', () => {
       VALUES (${f.companyId}::uuid, '2027-03-08', 3, now())`;
     await admin.$executeRaw`INSERT INTO company_milestones ("companyId", "firstMovementAt") VALUES (${f.companyId}::uuid, now())`;
 
+    // M24 (D-195): a ledger checkpoint on the receipt, referencing project, item and movement.
+    await admin.$executeRaw`INSERT INTO ledger_checkpoints ("movementId", "companyId", "projectId", "itemId", "occurredAt",
+        "movementCreatedAt", "rowsFolded", qty, "avgCost", "pricePendingCount")
+      VALUES (${f.movementId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, now(), now(), 1, 100, '800', 0)`;
+
     const [before] = await admin.$queryRaw<{ users: number }[]>`
       SELECT count(*)::int AS users FROM users WHERE "companyId" = ${f.companyId}::uuid AND "homeProjectId" IS NOT NULL`;
     expect(before?.users).toBe(1);
@@ -64,7 +69,8 @@ describe('deleting a company cascades through the catalog and ledger', () => {
         (SELECT count(*) FROM users WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM projects WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM company_activity_weeks WHERE "companyId" = ${f.companyId}::uuid) +
-        (SELECT count(*) FROM company_milestones WHERE "companyId" = ${f.companyId}::uuid)
+        (SELECT count(*) FROM company_milestones WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM ledger_checkpoints WHERE "companyId" = ${f.companyId}::uuid)
       )::int AS n`;
     expect(left?.n).toBe(0);
   });

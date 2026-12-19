@@ -11,6 +11,377 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-195 — M24: database and ledger: every foreign key indexed, saves replay from the affected row, the item card from checkpoints, a payment table, a connections check (M24)
+
+**Date:** 2026-12-19
+**Status:** Decided. D-190 part 4 set the scope. The plan's thirteen rulings
+(`docs/superpowers/plans/2026-12-19-m24-database-and-ledger.md`) and the controller's `Ruling:` lines in the SDD ledger
+(`.superpowers/sdd/2026-12-19-m24-database-and-ledger/progress.md`) were made under D-190's delegation, and the owner
+can reverse any of them. Record: `docs/M24-CLOSEOUT.md`. Draft pull request #53. Not merged, not released.
+
+**In plain words.**
+
+- **What changes for a person using Raseed:** nothing on screen. No response, screen or error message changed (one edge
+  is the plan's note 11: a VOID whose target sits in another ledger is honoured only in its own ledger, as the whole
+  replay already treated it). Saving
+  a movement onto an item with a long history is faster, because the server now recalculates costs only from the
+  changed row onward instead of from the item's first movement. The item card opens faster on a long history for the
+  same reason. Back-dated entries, late prices, voids and returns give the same costs as before; the tests below
+  compare the new path with the old whole-history calculation, and those comparisons passed in CI run 2
+  (`valuation-property.e2e-spec.ts` at K = 3, `ledger-checkpoints.e2e-spec.ts`, the card's trusted-against-untrusted
+  cases in `item-card.e2e-spec.ts`).
+- **What was measured** (local workstation, a 10,001-row ledger, `apps/api/test/perf/perf.e2e-spec.ts`): the first
+  save onto a ledger that was loaded by SQL and never valued fell from 13,306 ms to about 1.1 s, and a back-dated
+  receipt at row 1 fell from 5,165 ms to about 0.6 s. The first of these is still just over one second, so checklist
+  04's "over 1 s moves to a background job" line is **not met**; it is marked `Amended (D-195)` with the figures, and
+  no queue was built (D-190 part 2). The item card's default page fell from about 250 ms to about 60 ms.
+- **What is still owed:** CI run 2 covered Tasks 5 to 9 and failed one case (an index test on near-empty data, fixed in
+  the final fix wave, see item 10); the final run's result is recorded in `docs/M24-CLOSEOUT.md` "Gates". The owner
+  fills five blanks in the capacity estimate and sets `DB_CONN_ALERT_PCT` on the backup service; and the M23-b
+  document-number indexes turned out not to help the app (see "Correction to M23-b" below), which is a fix for a later
+  milestone.
+
+**What it supersedes or amends** (each earlier entry was read before this was written):
+
+- **Supersedes D-012** ("A recomputation replays the whole ledger, never part of it"). D-012 decided: "Every
+  recomputation replays the whole `(project, item)` ledger from its first movement, under the ledger lock, and rewrites
+  what it finds." A write now replays from the last trusted checkpoint before its earliest affected row (ruling 5
+  below), which returns to HANDOVER §7.3. D-012's reason, that a partial replay "has to trust the stored balance of the
+  row before it ... so the cheap path is the one that cannot heal", is answered by trusting only checkpoints that the
+  current release wrote together with the balance (ruling 12), by reconcile's new checkpoint check, and by the full
+  replay that `valuation:recompute` still performs. D-012's consequence "A `(companyId, itemId)` index on `movements`
+  is deliberately not added ... Revisit when M4's historical import raises per-company movements" is also overtaken:
+  `movements_companyId_itemId_idx` is one of the 27 foreign-key indexes below.
+- **Amends D-105** ("Indexes go in a plain migration at pilot size, and only those the EXPLAIN run justifies"). D-105's
+  rule for a new index was "a captured plan with a Seq Scan, or a filter over 1,000 rows, that the index removes". An
+  index is now also justified, whatever the plans show, by a foreign key with no covering index (the rule below).
+- **Supersedes D-105 Ruling T3-b for one row.** T3-b recorded "the `alerts-expiry` Seq Scan on `movements` ... and the
+  RETURN_FROM_SITE branch of `consumption`" as "Recorded, not indexed". The expiry read now has an index
+  (`movements_companyId_expiryDate_receipt_idx`). T3-b still stands for the consumption RETURN_FROM_SITE branch.
+- **Does not change D-190.** Part 2's "04 job queue, dead letters: Amended ... A queue comes with a second instance"
+  is why line 47 is amended rather than met with a queue.
+
+**Decision: what was built.**
+
+1. **Every foreign key has an index** (migration `20261220100000_m24_fk_indexes`, 27 plain `CREATE INDEX IF NOT
+   EXISTS`, mirrored as `@@index` in `schema.prisma`). The coverage rule, as `apps/api/test/fk-indexes.e2e-spec.ts`
+   states it: "a foreign key is covered when a non-partial, non-expression, valid index has, among its first n key
+   columns, as a set, exactly the foreign key's n columns; or, for a two-column foreign key that contains "companyId"
+   (the tenant keys of D-014), when an index's first column is the other column." The spec's first test applies the
+   rule to the whole catalog, so a later table with an unindexed key fails CI; `reports an unindexed foreign key
+   (negative control)` proves the guard can fail. Plain, not `CONCURRENTLY`: production `movements` held 1,983 rows and
+   `transfers` 0 on 2026-12-19.
+2. **Billing's payment outcomes are one typed table** (`packages/shared/src/payment-transitions.ts`:
+   `PAYMENT_TRANSITIONS`, `paymentGate`, `effectiveState`, `UNAPPLIED_REASONS`). Rows are invoice kinds, columns the
+   subscription's effective state (TRIALING, ACTIVE, ACTIVE_CANCEL_SCHEDULED, GRACE, READ_ONLY, CANCELLED):
+   - SUBSCRIPTION and SETUP_FEE apply in every state;
+   - UPGRADE, EXTRA_SEAT and EXTRA_PROJECT apply in ACTIVE and ACTIVE_CANCEL_SCHEDULED, and are `SUBSCRIPTION_CHANGED`
+     in the other four.
+   `BillingService.planEffect` asks `paymentGate` first; the plan, interval and period checks stay in the service as
+   `subscriptionHeld`. Behaviour is unchanged. `UnappliedReason` moved to `@raseed/shared`.
+   `subscription-transitions.test.ts` has 48 rows and "the pay rows reach every PAYMENT_TRANSITIONS cell";
+   `billing.e2e-spec.ts` adds "an UPGRADE paid while a cancel is scheduled is applied and keeps the scheduled cancel"
+   and "an UPGRADE paid in GRACE is SUBSCRIPTION_CHANGED with status GRACE".
+3. **One fold that can resume** (`apps/api/src/valuation/replay.ts`): `replayFrom(initial, rows, context)`;
+   `replay(rows)` is `replayFrom(ZERO_STATE, rows, WHOLE_LEDGER)`. A VOID and its target count only when both sides of
+   the pair are seen over the whole ledger (`context.reversed`, `context.voidsOfLedgerRows`). Pinned by the fast-check
+   property `replayFrom from any split equals the whole replay's tail` (1,000 runs; six mutants and one control red,
+   Task 3 report).
+4. **Checkpoints** (migration `20261220110000_m24_ledger_checkpoints`). The tenant table `ledger_checkpoints` holds the
+   fold's state after every K-th contributing row of a `(projectId, itemId)` ledger, K = 256 (`LEDGER_CHECKPOINT_EVERY`,
+   default `DEFAULT_CHECKPOINT_EVERY`; tests set 3).
+   - Columns: the position (`occurredAt`, `movementCreatedAt`, `movementId`, which is the primary key), `rowsFolded`,
+     `qty`, `avgCost` and `pricePendingCount`.
+   - `avgCost` is the unrounded average as `Decimal#toFixed()` writes it (every digit, never exponent notation; the
+     CHECK `ledger_checkpoints_avg_cost_decimal` enforces the form), read back with `new Decimal(text)`.
+   - **The stamp trust rule.** `item_balances` gains `checkpointStamp`. The write path writes `updatedAt` and
+     `checkpointStamp` to the same instant in one raw upsert (`writeBalance`). A ledger's checkpoints are trusted only
+     while the two are equal. Why: the previous release's API (during a rolling deploy, or after a rollback) writes
+     `item_balances` through Prisma, whose `@updatedAt` moves `updatedAt` alone, and never touches checkpoints. The
+     inequality then retires that ledger's checkpoints automatically, so a stale checkpoint is never resumed from.
+   - Written only by `ValuationService`, under the item lock, on the write path. `raseed_app` has SELECT, INSERT and
+     DELETE, no UPDATE: a checkpoint is replaced, never edited. Derived data: not in the platform export, nothing to
+     backfill, and a lost row costs only speed.
+   - On the 10,000-row perf ledger: 39 checkpoints (Task 4's read-back).
+5. **The write rule** (`ValuationService.recompute(projectId, itemId, from)`, `from` a `ReplayStart`: `{ movementIds }`
+   or `'FULL'`, required at every call site).
+   - The replay starts at the earliest row among the ids the write touched.
+   - It resumes from the last trusted checkpoint strictly before that row (`<`, never `<=`): a checkpoint at the
+     affected row itself holds a state the write has changed.
+   - **The return restart:** a RETURN_FROM_SITE takes its issue's cost from the fold it is replayed in (D-019). When a
+     live return in the window names an issue at or before the chosen checkpoint, the read is repeated from before that
+     issue (`readSegments` reports `returnSourceBefore`).
+   - Checkpoints after the resume checkpoint (strictly `>`) are deleted and rewritten (`replaceCheckpoints`).
+   - The whole ledger is replayed in four cases only: no usable checkpoint (none before the row, an unstamped balance,
+     or ids not in the ledger); `valuation:recompute` (`'FULL'`); `ledger-reconcile` (its own read-only replay); and the
+     refusal path, where a resumed window shows a negative position and `assertNoNewNegatives` judges the whole ledger
+     (D-016, D-037). The report samples and the perf seed also pass `'FULL'`.
+   - `propagate` replays each transfer destination from the TRANSFER_INs it re-sourced, merged per project.
+6. **The batched write.** Changed rows are written in one `UPDATE … FROM unnest(...)` (`writeValuations`), which
+   throws if it touches fewer rows than it was given. Before M24 each changed row was its own `updateMany`.
+7. **The item card from checkpoints** (`ItemCardService.card`). Per project, one `readSegments` statement reads the
+   page, the closing segment and, with a cursor and a `from`, the opening segment, each a checkpoint plus its tail;
+   projects are merged for the consolidated card. `SegmentRequest.checkpointBefore` was added so the return restart
+   moves only the checkpoint and not the page (the plan's restart rule would have paged the wrong rows). **The closing
+   balance does not read `item_balances`:** the existing test `is not a write: stored valuation is neither refreshed
+   nor repaired by reading` corrupts `item_balances.qty` and expects the card's own figure, and reading the closing
+   state from checkpoints keeps `pricePendingCount` exact and in the same statement as the page. `item_balances` is
+   read only for the trust stamp. **A known property (corrected by the final review, I1):** a movement inserted or
+   changed outside the write path (an admin's SQL, bypassing `ValuationService`) does not move a trusted checkpoint.
+   Every figure AFTER that stale checkpoint is then wrong: the card's balances that resume from it, and, worse, the next
+   save on that ledger, which RESUMES from the stale checkpoint and stores wrong balances and costs for the rows after
+   it. The earlier text here said the next save would repair it; it does not. Only a full replay does.
+   `ledger-reconcile` reports the ledger as `checkpoint.*` findings (and `balance.*` when the final balance moved). **The
+   response to a `checkpoint.*` finding**, once its cause is found, is a full recompute of the item with the CLI:
+   `valuation:recompute --company <companyId> --item <itemId>` (a dry run), then the same with `--execute`
+   (`docs/runbooks/replay-failure.md` step 5 has the production form, `node dist/scripts/valuation-recompute.js …`).
+   **The drift rule the final fix wave added:** the CLI counts a ledger as drifted when its balance figures agree with
+   a whole replay but its balance is stamped (`isTrusted`, so a save would resume from its checkpoints) and its stored
+   checkpoints differ from that replay (`staleCheckpoints` in `apps/api/scripts/valuation-recompute.ts`, which calls
+   `compareCheckpoints`, the reconcile job's own comparison, exported from `apps/api/src/jobs/ledger-reconcile.ts`).
+   The dry run prints such a ledger with equal stored and replayed figures and the line `checkpoints N mismatch(es)
+   with a whole replay: the next save would resume from a stale checkpoint`; `--execute` rewrites it by the full path,
+   which replaces its checkpoints and stamps the balance. Before the fix wave an out-of-band change that left the final
+   balance unchanged was never repaired by the CLI. The CLI also builds `ValuationService` with the configured
+   `LEDGER_CHECKPOINT_EVERY` now, as the app does, instead of always 256.
+8. **Reconcile checks checkpoints.** `compareLedger` gains `checkpoint.qty`, `checkpoint.avgCost`,
+   `checkpoint.pricePendingCount`, `checkpoint.rowsFolded` and `checkpoint.orphan`, compared only while the ledger is
+   trusted; a missing checkpoint is not a finding. It repairs nothing: the response is `valuation:recompute` (item 7).
+   Pinned by `ledger-reconcile.test.ts` "stored checkpoints (M24, D-195)" and `jobs.e2e-spec.ts` "ledger-reconcile
+   reports a corrupted checkpoint and repairs nothing". The final fix wave split the checkpoint branch out as
+   `compareCheckpoints` and the trust test as `isTrusted` (both unit-tested), so the CLI shares them.
+9. **The connections check** (`docker/ops/backup.sh` `check_db_connections`, `report_db_checks`). With
+   `DB_CONN_ALERT_PCT` (a whole number from 1 to 100) and `DB_SIZE_HEARTBEAT_URL` set on the `backup` service, each run
+   counts `pg_stat_activity` rows with `usesysid IS NOT NULL`, server-wide, against `max_connections` minus
+   `superuser_reserved_connections` (only that: Postgres 16's `reserved_connections`, default 0, is not subtracted). No
+   new privilege for `raseed_backup`. Its four log lines: `database connections U
+   of N usable (alert at P%)`; `database connections U of N usable is over DB_CONN_ALERT_PCT=P%`; `could not read the
+   database connections (alert at P%)`; and `DB_CONN_ALERT_PCT is not a whole number from 1 to 100; connections were
+   not checked`. The last three fail the `db-size` heartbeat. Size and connections send **one** ping per run: `/fail`
+   with every failure message as the body, a plain ping when a check ran and passed. A leading zero is read as decimal
+   (`010` is 10%); the same octal defect in `JOBS_DEADLINE_SECONDS` was fixed (over 9 digits falls back to 2700). A
+   6-hourly sample catches mis-sized pools and leaked connections, not spikes.
+10. **Indexes from the EXPLAIN run** (migration `20261220120000_m24_explain_indexes`, two partial indexes on
+    `movements`, SQL only):
+    - `movements_companyId_expiryDate_receipt_idx`: the expiry alert's Seq Scan removing 50,554 rows became an index
+      scan of 1,402 rows (execution 38.9 to 22.1 ms).
+    - `movements_companyId_projectId_itemId_void_idx`: the card's live-VOID lookup, a filter removing 10,000 rows on the
+      hot ledger, became an index scan (statement 7.15 to 1.35 ms; consolidated card 6.05 to 1.63 ms).
+    - A third, returns by time, was written and removed: no measured gain, and T3-b stands for it.
+    Both were checked usable by `raseed_app` under RLS with leakproof index conditions; `schema-indexes.e2e-spec.ts`
+    pins them. In CI run 2 three of its four plan cases passed and "void, force_generic_plan" failed: on a near-empty
+    table the planner chose `movements_companyId_itemId_idx`. The final fix wave makes each case seed a 4,000-row ledger
+    with 5 VOIDs and 20 dated receipts in its own rolled-back transaction, `ANALYZE movements`, and keep the strict
+    assertion; the statements and seed were proved by hand on the local test database (both plan modes, with and
+    without `enable_seqscan`), and the spec itself has not run yet.
+11. **EXPLAIN coverage.** `apps/api/test/perf/load.e2e-spec.ts` "every GET route has an EXPLAIN source or a reasoned
+    exemption": 51 sources (Task 8's 50, plus the import template added in its fix round) and 18 reasoned exemptions,
+    over a broader fixture (`addBreadth`: transfers, VOIDs, returns, plan lines, assets, an import). Plans go to
+    `out/perf/m24/` (git-ignored). It runs only in the opt-in perf spec, not in CI.
+12. **The capacity estimate** is `docs/INFRASTRUCTURE.md` §5, a formula over four ceilings with five owner blanks
+    (`RAILWAY_PLAN`, `VCPU`, `RAM_GB`, `MAX_CONNECTIONS`, `MONTHLY_BILL_USD`). In its worked example
+    C_cpu (about 59, from the slowest of four runs) binds, with C_conn (66) close behind, on two assumptions (`k` = 0.5, `r` = 0.15). **59 is not a bound:** the
+    sustained rate at which the dashboard holds p95 under 500 ms was not found, and the four runs disagree (two at 19.4
+    requests/s had p95 555 to 592 ms, one at 17.7 requests/s had p95 617 ms, one at 30.9 requests/s had p95 366 ms). Do not plan on more than 59. Checklist 04
+    "Capacity estimate" is therefore `Amended (D-195)`, not ticked: the model exists, the figure waits on the blanks and
+    a load run against Railway.
+
+**Line 47's outcome.** "Replay time measured for 10k movements; moved to a background job if over 1s" is **not met**.
+Measured on a 10,001-row ledger, local workstation, `perf.e2e-spec.ts`:
+
+| Case | Before M24 | At the branch head, without the Task 8 indexes (Task 8, 5 runs) | With them (controller, 3 runs) |
+|---|---|---|---|
+| First save onto a ledger loaded by SQL and never valued (full replay and write-back) | 13,306 ms (1 run; M13 recorded 9.4 s for the same case) | 975, 646, 1,089, 1,077, 1,106 ms | 1,065, 1,114, 1,092 ms |
+| Back-dated priced receipt at row 1 | 5,165 ms (1 run) | 497, 387, 610, 543, 527 ms | 601, 624, 632 ms |
+
+Both cases have no checkpoint before the affected row, so both are full replays by construction; the batched write is
+what shrank them. The first case is over 1,000 ms in 6 of 8 runs. No queue was built (ruling 7; D-190 part 2): one API
+instance, and a bulk SQL load is the only way to meet an unvalued ledger. The "before" figures are in the body of the
+commit `test(perf): time a back-dated receipt at row 1 of a 10k ledger (M24 T4, before)`; its first attempt hit the
+15 s request-transaction timeout.
+
+Other figures (same harness): movement save p95 at n = 200 was 55, 47, 64, 64, 63 ms without the Task 8 indexes (Task 8)
+and 75, 61, 62 ms with all three; one of the three has since been dropped, so the figure with the two that remain is
+not measured. The item card's default page on the 10k ledger was about 250 ms before M24 (sequential, M13), 108 ms
+after Task 6 (one run) and 58, 60, 60 ms with the ledger-VOID index. In the load run (concurrency 10, four runs) the
+card's p95 was 75, 70, 144 and 171 ms, against M13's 1,633 ms. Bytes per movement: `movements` 851, 977 and 960 B a row;
+`audit_logs` 390, 391 and 385 B a movement; `ledger_checkpoints` 65,536 B for 39 rows.
+
+**Decision: the plan's thirteen rulings** (each with its alternative and its cost if wrong; where the plan names no
+alternative, the one given is the obvious other choice, marked "implied"):
+
+1. **Index exactly the 27 foreign keys the coverage rule finds uncovered**, one plain migration, a catalog guard with a
+   negative control. *Alternative:* index all 97 or none. *Cost if wrong:* an unused index costs write time and disk; a
+   missing one costs a sequential scan when a parent row is deleted or locked.
+2. **An exhaustive typed payment table in `@raseed/shared`**, used by `planEffect`. *Alternative:* a test-only table.
+   *Cost if wrong:* nothing at runtime (the cells encode today's rules); a missed cell fails the coverage test.
+3. **One engine, `replayFrom`;** a VOID counts only when both sides of its pair are seen over the whole ledger, in both
+   directions; a return before the window moves the start back. *Alternative (implied):* a second, partial fold beside
+   `replay`. *Cost if wrong:* wrong costs from a partial replay; the property and the e2e oracle are the net.
+4. **Sparse checkpoints in their own tenant table,** K = 256, configurable. *Alternative:* a checkpoint column on
+   `movements`. *Cost if wrong:* a stale checkpoint gives wrong costs; hence ruling 12 and reconcile's check.
+5. **The write path resumes from the last trusted checkpoint strictly before the earliest affected row,** with the four
+   full-replay cases and the batched write. *Alternative:* keep the full replay with only the batched write. *Cost if
+   wrong:* as ruling 3.
+6. **The item card from checkpoints,** one statement per project, response unchanged. *Alternative (implied):* keep the
+   whole-ledger replay per page (about 250 ms then on the 10k ledger). *Cost if wrong:* a card figure that differs from
+   the full read; `item-card.e2e-spec.ts` "a deep consolidated page from checkpoints equals the same page read in full"
+   is the net.
+7. **Line 47: no queue;** measure the two worst cases, tick under 1 s, otherwise amend with the figure. *Alternative
+   (implied):* a background valuation job with the valuation marked provisional. *Cost if wrong:* a bulk-loaded 10k
+   ledger's first save takes about 1.1 s on the workstation.
+8. **EXPLAIN coverage of every GET route, an index only where D-105's rule is met.** *Alternative (implied):* cover only
+   "list" routes (no path rule separates them: `GET /reports/:id`). *Cost if wrong:* an index too many or too few on
+   `movements`; one line in a migration either way.
+9. **`db-size` connections: count-only, no new privilege, one heartbeat.** *Alternative (implied):* grant
+   `pg_read_all_stats` and count by `backend_type`. *Cost if wrong:* the alert fires a little early (the count runs
+   slightly high).
+10. **The capacity estimate as a formula with named owner blanks.** *Alternative (implied):* wait for production
+    figures. *Cost if wrong:* an estimate read as more certain than it is; §5 says how to replace each assumption.
+11. **Records last** (this entry, the close-out, the checklists). *Cost if wrong:* none at runtime.
+12. **The `checkpointStamp` trust rule** (forced by expand-only). *Alternative:* a schema-version flag. *Cost if wrong:*
+    after a rollback and a roll-forward, the next save on each touched ledger is a full replay; that is the intended
+    price.
+13. **The card never reads `item_balances` for a figure** (forced by its existing test). *Alternative (implied):* take
+    the closing balance from `item_balances`. *Cost if wrong:* none found; the trusted and untrusted reads are compared
+    in `item-card.e2e-spec.ts`.
+
+The plan author's notes 1 to 15 were accepted as a whole (ledger ruling 2 below). Notes 1, 2, 3, 4, 5, 8 and 10 are
+written into the decisions above; the rest are recorded in the plan.
+
+**The controller's rulings during the build and the final review** (the ledger's twenty `Ruling:` lines, in order,
+verbatim, each with the alternative it set aside; the cost is in the line; 17 to 20 came after Task 9):
+
+1. plan written by an opus subagent from the controller's 11 rulings, no advisor (off) — keeps controller context —
+   cost if wrong: a plan defect found in a task review.
+   - *Alternative:* an advisor read of the plan before building.
+2. accept plan author's notes 1-15 (VOID rule generalised both ways; checkpointStamp trust rule; card closing balance
+   from checkpoints not item_balances; avg stored with toFixed(); K configurable via LEDGER_CHECKPOINT_EVERY; one ping
+   per run for the db checks; recompute gains a required third parameter; EXPLAIN check covers every GET route) — each
+   is forced by code or an existing test — cost if wrong: see the plan's rulings 12, 13.
+   - *Alternative:* reopen any note before building; none was.
+3. line 47 will be marked Amended (D-195) if either worst case stays >= 1 s; no queue (D-190 part 2).
+   - *Alternative:* build the background job. It was amended: the first-save case is over 1 s.
+4. carry Task 3 minor 1 into Task 5's dispatch — one unit case in replay.test.ts: resume from the state after a row
+   that empties the stock, then an outbound, plus running the "checkpoint captured before the zero reset" mutant red —
+   money-critical and cheap — cost if wrong: a stale average after a zero crossing would go unnoticed until reconcile.
+   - *Alternative:* leave it as a parked minor. Done: the case is in `replay.test.ts` and the mutant ran red.
+5. push after Task 4 and open draft PR (CI run 1 of 5) — Tasks 1, 2 and 4 carry e2e specs and two migrations no local
+   run can prove, and Task 5 builds on them — cost if wrong: one CI run.
+   - *Alternative:* push once at the end.
+6. carry Task 4 minor 1 into Task 5 — one e2e assertion that item_balances.updatedAt equals checkpointStamp after a
+   save — an unequal pair silently turns checkpoints off — cost if wrong: a regression shows only as slowness.
+   - *Alternative:* leave it parked. Done: `ledger-checkpoints.e2e-spec.ts` checks it after every case.
+7. diagnose locally with an uncommitted perf-style probe (opt-in local perf runs are allowed; the e2e suite is not)
+   after Task 5's implementer releases the local raseed_test, rather than spending CI runs on diagnostics — cost if
+   wrong: the local plan differs from CI's and a CI run is spent anyway.
+   - *Alternative:* diagnose with CI runs.
+8. take Task 5 minors 1-3 in the final fix wave (pure isTrusted + unit test in ledger-reconcile; an e2e refusal case
+   asserting negativeAt includes a position before the window; pass each ledger only its own ids in ledger-import /
+   assertNoNewNegatives) — none is wrong data today — cost if wrong: reconcile noise after a rollback; a slow large
+   import.
+   - *Alternative:* fix them in Task 5's own round. Done in the final fix wave: `isTrusted` with its unit test; the
+     e2e "a refusal reports an old negative position before the resume checkpoint in negativeAt"; per-ledger ids in
+     `apps/api/src/imports/pipeline/ledger-import.ts` and `ValuationService.assertNoNewNegatives` (`idsByLedger`).
+9. fix the test, not the code — one untimed JIT statement before the timed snapshot in sync-reference.e2e-spec.ts
+   (controller commit) — the leg still catches a per-execution JIT cost, which is what it was written for — cost if
+   wrong: the flake recurs and a CI run is re-spent.
+   - *Alternative:* raise the leg's budget, or change the snapshot queries. The diagnosis found the leg bimodal in CI
+     before M24 (slow in 3 of the last 15 runs, two on M22) and no plan using a new index; the cause (the first JIT
+     query loading the LLVM library) is of medium confidence.
+10. count pg_stat_activity rows with usesysid IS NOT NULL, server-wide, against max_connections minus reserved
+    (fallback: datname = current_database()); no new privilege; plus an ops-test case holding a second role's session
+    open and asserting a count of at least 2 — max_connections is server-wide and a slight over-count is the safe
+    direction — cost if wrong: the alert fires a little early.
+    - *Alternative:* the brief's `backend_type` filter, which as `raseed_backup` saw only the job's own session.
+11. accept the SegmentRequest.checkpointBefore extension — the brief's rule would page the wrong rows — cost if wrong:
+    none found; the write path renders AND TRUE.
+    - *Alternative:* a separate card-only reader.
+12. final fix wave takes Task 6 minors: (a) item-card e2e case 3 asserts every page's openingBalance and balance equal
+    page 1's; (b) remove ValuationService.project() if it has no production caller; (c) an e2e comparing nextCursor
+    with one built from findMany dates. Deferred to close-out: the closing segment folding from an old issue when a
+    recent return names it (performance only).
+    - *Alternative:* fix the closing-segment cost now. (a) and (c) were done in the final fix wave (`item-card.e2e-spec.ts`
+      "nextCursor names the page's last row by the dates findMany reads for it"); (b) was withdrawn by ruling 19.
+13. Task 7 minor 2 (INFRASTRUCTURE.md row: default unset, no new privilege, usesysid basis) and the monitoring.md gaps
+    (db-size row line ~70, env table, "Database size" section) go to Task 9 — Task 8 has uncommitted edits in
+    INFRASTRUCTURE.md — cost if wrong: none, same PR.
+    - *Alternative:* a Task 7 fix round on those files. Done in Task 9.
+14. keep the expiry-receipt index (removes a 50k-row Seq Scan on the dashboard's alert read, supersedes T3-b for that
+    row, recorded in D-195); DROP the returns-by-time index from the unreleased migration (no measured gain, T3-b
+    stands); keep the ledger-VOID index (the card's reversed lookup) — cost if wrong: one index too many or too few on
+    movements, a one-line migration either way.
+    - *Alternative:* keep all three, as Task 8 first wrote, or none (T3-b throughout).
+15. M23-b docNo index finding confirmed in substance by the reviewer (lower/LIKE not leakproof, so under RLS the
+    condition cannot be an index condition; the tenant's rows are still reached through a companyId index, so "scans
+    every tenant" was overstated). Not fixed in M24: recorded in the close-out as owed (pin with an EXPLAIN-as-raseed_app
+    e2e, then drop or replace the two expression indexes) and corrected in release-qa, where the controller's own M23-b
+    check was run without RLS and is therefore wrong — cost if wrong: search slows as one tenant's movements grow.
+    - *Alternative:* fix it in M24.
+16. Prisma enum-cast finding recorded in the close-out as a rule (type-filtered indexes need tagged raw SQL with enum
+    literals); no code change.
+    - *Alternative:* rewrite `ReportsService.returns()` in raw SQL now (7 to 9 ms today, bounded).
+17. Task 9 fixes go into the single final fix wave with the whole-branch review's findings and CI run 2's results, not a
+    separate round — one docs pass instead of two — cost if wrong: none, same PR. Checklist 04 line 43 stays ticked only
+    if CI run 2 is green, else reverts to open. Production count of 1,983 movements WAS re-queried by the controller on
+    2026-12-19 (read-only).
+    - *Alternative:* a Task 9 fix round before the final review. CI run 2's one failure was the index case of ruling 20,
+      not the write path, whose e2e net passed, so line 43 stays ticked.
+18. fix I1 in code as well as docs — valuation-recompute counts a trusted ledger whose stored checkpoints differ from a
+    fresh replay as drifted (reusing compareLedger's checkpoint branch), and the runbooks name that command as the
+    response to checkpoint.* findings — the design's named risk needs a working repair — cost if wrong: a small CLI
+    change that needs its own test.
+    - *Alternative:* correct the docs only. Done: item 7's drift rule, unit-tested in
+      `scripts/valuation-recompute.test.ts`, with a CI-only case in `valuation-recompute-cli.e2e-spec.ts`.
+19. fix wave also takes final-review minors 2, 3, 4 (comment only), 5, 6 and withdraws the earlier "remove
+    ValuationService.project()" item — all small — cost if wrong: fix wave grows; residuals get parked, no second wave.
+    - *Alternative:* park the minors.
+20. fix that test by seeding realistic data + ANALYZE and keeping the strict assertion, not by weakening it to 'no Seq
+    Scan' — the claim worth pinning is that the app role's statement uses the partial index — cost if wrong: the case
+    stays planner-sensitive and a CI run is re-spent.
+    - *Alternative:* assert only "no Seq Scan".
+
+**Correction to M23-b (the controller's own error).** The controller's M23-b release check on 2026-12-19 found that
+both document-number queries used the new indexes, and `docs/AGENT-HANDOVER.md` said the partial indexes "can serve
+them". That check ran in a throwaway `postgres:16` container as the owner role,
+without `raseed_app` and without FORCE row-level security, so it did not test what the app does. Task 8's EXPLAIN as
+`raseed_app` shows that under RLS the condition `lower("docNo") LIKE …` cannot be an index condition, because
+`lower(text)` and `textlike` are not leakproof. The two expression indexes from `20261219100000_m23b_docno_search`
+are therefore not used for the match; the tenant's rows are still reached through a `companyId` index and filtered.
+The pattern is also a bound parameter, so a prefix bound needs a custom plan even for the owner. What stays true: on
+2026-12-19 production held 1,983 movements (168 with a `docNo`) and 0 transfers, so the plain index build was safe and
+the effect today is negligible. The fix is owed (`docs/M24-CLOSEOUT.md`): pin the behaviour with an EXPLAIN-as-`raseed_app`
+e2e, then drop the two indexes or replace them with a stored folded column compared with leakproof operators (check
+`proleakproof` first; never mark a function LEAKPROOF). D-193 carries an update note.
+
+**A rule learnt.** An index on `type` is not usable from a Prisma enum filter: Prisma sends `CAST($1 AS
+"MovementType")`, which the planner does not fold to a constant, so a partial or full index on `type` is not chosen.
+A query that needs a type-filtered index is written as tagged raw SQL with enum literals.
+`ReportsService.returns()` is the one current case (7 to 9 ms, bounded).
+
+**Consequences.**
+
+- The save and card paths depend on checkpoints being right. The nets: the property test, the checkpoint oracle in
+  `valuation-property.e2e-spec.ts` at K = 3, `ledger-checkpoints.e2e-spec.ts` (Task 5's eight cases, each ending in a whole
+  replay comparison, plus the final fix wave's two; all passed in CI run 3), the card's trusted-against-untrusted
+  comparisons, reconcile's checkpoint check every run, and `valuation:recompute` as the repair.
+- After a rollback and a roll-forward, the first save on each ledger the old release touched is a full replay.
+- A recent return naming an old issue makes a card request with no `to` fold its closing segment from that issue:
+  on the 10k ledger the default page went from 100 to 184 ms to 286 to 471 ms (medians, five runs). Performance only,
+  deferred.
+- **Tests.** Tasks 1 to 4's e2e specs passed in CI run 1, which failed only on the forced-JIT leg of
+  `sync-reference.e2e-spec.ts` (ledger ruling 9 added a warm-up statement; the leg measured 157 ms in CI run 2, the one
+  run since, so the failure is not seen since, and the cause stays of medium confidence). CI run 2, on the Task 9
+  commit: API e2e 2,142 of 2,143 passed; the one failure was `schema-indexes.e2e-spec.ts` "void, force_generic_plan"
+  (item 10, fixed in the final fix wave); unit, browser, build, images, upgrade-from-release and gitleaks passed. The
+  final fix wave's e2e cases first ran, and passed, in CI run 3 (API e2e 2,147 of 2,147); the runs are recorded in `docs/M24-CLOSEOUT.md` "Gates". Locally,
+  the unit files and mutation runs in each task report, the opt-in perf spec (`perf.e2e-spec.ts`, `load.e2e-spec.ts`)
+  and `bash scripts/ops-job-test.sh` (passed in Task 7, then again in the controller's run on the Task 8 commit, which
+  included the four cases Task 7's fix round added; the controller's first run there failed only because the local
+  test database lacked the Task 8 migration).
+
+---
+
 ## D-194 — Three minors parked by M23's final review: the audit entity box, the invalid-period notes, the catalogue's quantity cell
 
 **Date:** 2026-12-19. **Status:** accepted. **Scope:** web only; no API, schema or migration change.
@@ -230,6 +601,15 @@ listed in `docs/M23B-CLOSEOUT.md` "Deferred").
   role=status notes") have no record in D-192, `docs/M23-CLOSEOUT.md` or any workspace. Nothing was built for them. The
   question for the owner: what were they? (Update, D-194: they were minors parked by M23's final re-review, recorded
   only in that plan's deleted ledger. D-194 states and fixes them.)
+
+**Update, D-195 (2026-12-19): a correction.** The two partial indexes under "What was built" were added to serve the
+document-number queries, and the controller's M23-b release check on 2026-12-19 found that both queries used them.
+That check was wrong: it ran as the owner role in a throwaway container, without `raseed_app` and without FORCE
+row-level security. Under RLS, as the app runs, `lower("docNo") LIKE …` cannot be an index condition (`lower(text)` and
+`textlike` are not leakproof), so neither index is used for the match; each tenant's rows are reached through a
+`companyId` index and filtered. The route's answers are unaffected, and at today's size (1,983 movements, 168 with a
+`docNo`, and 0 transfers on 2026-12-19) so is its speed. The fix is owed in `docs/M24-CLOSEOUT.md`; D-195 has the
+detail.
 
 ---
 
@@ -5046,7 +5426,8 @@ check it.
 
 **Date:** 2026-12-13
 **Status:** Decided (Ruling M13-c, with rulings T3-a and T3-b made in Task 3). Built on `m13-checklists-04-07`
-(`6532a18`). Migration `20261213100000_m13_indexes`.
+(`6532a18`). Migration `20261213100000_m13_indexes`. **Amended by D-195** (M24): an uncovered foreign key justifies
+an index by itself, and the expiry read of Ruling T3-b now has one (`movements_companyId_expiryDate_receipt_idx`).
 
 **Context.** `docs/OPERATIONS.md` §4 says a new index on a large table (`movements`, `audit_logs`) is created by hand with
 `CREATE INDEX CONCURRENTLY`, outside a transaction, and that a measured need comes first. Production is pilot-sized (a few
@@ -9144,7 +9525,8 @@ invisible beside the trust cost of a column that does not multiply out.
 ## D-012 — A recomputation replays the whole ledger, never part of it
 
 **Date:** 2026-11-08
-**Status:** Accepted for M1, on the measurement below
+**Status:** Accepted for M1, on the measurement below. **Superseded by D-195** (M24): a write replays from the last
+trusted checkpoint before its earliest affected row; the whole ledger only in D-195's four cases.
 
 **Context.** The moving average is order-dependent, and three things reorder a ledger after
 the fact: a back-dated entry, a price set late on a pending receipt, and a void (section

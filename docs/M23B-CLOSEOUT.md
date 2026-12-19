@@ -184,7 +184,8 @@ important issue:
 
 **The final review's two open questions,** both for the release checks (`docs/runbooks/release-qa.md` "M23-b checks"):
 - the generic plan: whether a prepared statement can use the prefix index (`PREPARE`, `EXECUTE` six times, `EXPLAIN
-  EXECUTE` on rehearsal data);
+  EXECUTE` on rehearsal data); *note (M24): under RLS as `raseed_app` neither index is used for the match at all, see
+  D-195 "Correction to M23-b";*
 - the plain `CREATE INDEX` blocks writes to `movements` while it builds: the owner confirms the table is small, or builds
   the two indexes `CONCURRENTLY` by hand first (the migration's `IF NOT EXISTS` allows it).
 
@@ -269,7 +270,8 @@ The release checks are in `docs/runbooks/release-qa.md` "M23-b checks":
 - **The `EXPLAIN` of the two document-number queries** on production-sized data (or a rehearsal's), including the
   prepared-statement check: `PREPARE`, `EXECUTE` six times, then `EXPLAIN EXECUTE`. A generic plan cannot use a prefix
   index for a parameterised `LIKE`, so the sixth plan may be a sequential scan. The route still works then; it is
-  slower on a large table.
+  slower on a large table. *Note (M24): as `raseed_app` under RLS neither index serves the match in any plan; see D-195
+  "Correction to M23-b" and the corrected step in `docs/runbooks/release-qa.md`.*
 - **Confirm that `movements` is still small at release,** or build the two indexes `CONCURRENTLY` by hand first, under
   the migration's names (its `IF NOT EXISTS` then does nothing). Otherwise the migration blocks writes to `movements`
   while its index builds.

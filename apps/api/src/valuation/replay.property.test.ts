@@ -7,7 +7,19 @@ import {
   type MovementDirectionValue,
   type MovementTypeValue,
 } from '@raseed/shared';
-import { replay, type LedgerMovement, type ReplayResult } from './replay';
+import {
+  WHOLE_LEDGER,
+  ZERO_STATE,
+  replay,
+  replayFrom,
+  voidTargets,
+  type LedgerMovement,
+  type LedgerState,
+  type ReplayContext,
+  type ReplayFromResult,
+  type ReplayResult,
+  type StateAt,
+} from './replay';
 
 /**
  * Properties of the valuation replay (M15 Task 14, audit-11 C3), each checked on 10,000 generated ledgers.
@@ -358,6 +370,75 @@ function snapshot(result: ReplayResult) {
     negativeAt: result.negativeAt,
   };
 }
+
+/**
+ * Lowers `split` until no RETURN_FROM_SITE at or after it names a row before it. A return takes its issue's cost only
+ * from the fold it is replayed in (D-019), so a resumed fold starts at or before every issue its returns name.
+ */
+function backPastReturnSources(rows: readonly LedgerMovement[], split: number): number {
+  let s = split;
+  for (;;) {
+    const before = new Set(rows.slice(0, s).map((r) => r.id));
+    const named = rows
+      .slice(s)
+      .some((r) => r.type === MovementType.RETURN_FROM_SITE && r.sourceMovementId !== null && before.has(r.sourceMovementId));
+    if (!named) return s;
+    s -= 1;
+  }
+}
+
+/** What a window of `rows` must know about the rest of the ledger, worked out here without `replayFrom`. */
+function contextIn(rows: readonly LedgerMovement[], window: readonly LedgerMovement[]): ReplayContext {
+  const reversedAnywhere = voidTargets(rows);
+  const ledgerIds = new Set(rows.map((r) => r.id));
+  return {
+    reversed: new Set(window.filter((r) => reversedAnywhere.has(r.id)).map((r) => r.id)),
+    voidsOfLedgerRows: new Set(
+      window
+        .filter((r) => r.type === MovementType.VOID && r.voidsMovementId !== null && ledgerIds.has(r.voidsMovementId))
+        .map((r) => r.id),
+    ),
+    checkpointEvery: null,
+  };
+}
+
+/** The state after the last row of `window` the whole fold (checkpointing every row) counted, if any. */
+function lastStateIn(whole: ReplayFromResult, window: readonly LedgerMovement[]): LedgerState | undefined {
+  const ids = new Set(window.map((r) => r.id));
+  return [...whole.checkpoints].reverse().find((c) => ids.has(c.id))?.state;
+}
+
+/** A state as text, the average with every digit as a checkpoint stores it (D-013). */
+const stateText = (s: LedgerState) => `${s.qty.toFixed()} ${s.avgCost.toFixed()} ${s.pricePendingCount} ${s.rowsFolded}`;
+const cpText = (c: StateAt) => `${c.id} ${stateText(c.state)}`;
+
+describe(`replayFrom properties (fast-check, seed ${SEED}, ${RUNS / 10} runs)`, () => {
+  it(
+    `replayFrom from any split equals the whole replay's tail (seed ${SEED})`,
+    () => {
+      fc.assert(
+        fc.property(ledgerArb, fc.nat(), (rows0, cut) => {
+          const rows = [...rows0].sort(byLedgerOrder);
+          const whole = replayFrom(ZERO_STATE, rows, { ...WHOLE_LEDGER, checkpointEvery: 1 });
+          const wholeK3 = replayFrom(ZERO_STATE, rows, { ...WHOLE_LEDGER, checkpointEvery: 3 });
+          for (let split = 0; split <= rows.length; split++) {
+            const s = backPastReturnSources(rows, split);
+            const prefixIds = new Set(rows.slice(0, s).map((r) => r.id));
+            const window = rows.slice(s, s + (cut % (rows.length - s + 1)));
+            const at = [...whole.checkpoints].reverse().find((c) => prefixIds.has(c.id))?.state ?? ZERO_STATE;
+            const tail = replayFrom(at, window, { ...contextIn(rows, window), checkpointEvery: 3 });
+            const ids = new Set(window.map((r) => r.id));
+            expect(snapshot(tail).movements).toEqual(snapshot(whole).movements.filter((m) => ids.has(m.split(' ')[0]!)));
+            expect(stateText(tail.final)).toEqual(stateText(lastStateIn(whole, window) ?? at));
+            expect(tail.checkpoints.map(cpText)).toEqual(wholeK3.checkpoints.filter((c) => ids.has(c.id)).map(cpText));
+          }
+        }),
+        { seed: SEED, numRuns: RUNS / 10 },
+      );
+    },
+    TIMEOUT_MS,
+  );
+});
 
 describe(`replay properties (fast-check, seed ${SEED}, ${RUNS} runs each)`, () => {
   it(

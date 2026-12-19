@@ -67,7 +67,7 @@ on the phone, or move to a paid plan for calls (checklist 16).
 | `backup` | Heartbeat | the cron service pings it | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
 | `synthetic` | Heartbeat | the cron service pings it | period 15 minutes, grace 10 minutes | no ping in 25 minutes, or a `/fail` ping |
 | `reconcile` | Heartbeat | the `backup` service pings it after its scheduled jobs (D-122) | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
-| `db-size` | Heartbeat | the `backup` service pings it after each backup, when `DB_SIZE_ALERT_MB` and `DB_SIZE_HEARTBEAT_URL` are set (audit-16 L20, M16-l) | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping (the database is over the limit) |
+| `db-size` | Heartbeat | the `backup` service pings it once after each backup, when `DB_SIZE_HEARTBEAT_URL` is set with `DB_SIZE_ALERT_MB`, `DB_CONN_ALERT_PCT` or both (audit-16 L20, M16-l; connections M24, D-195) | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping: the database is over its size limit, connections are over their percentage, or a check could not run (the body says which) |
 
 - `GET /api/health` is what Railway uses to gate deploys; do not point the monitor at it. `GET
   /api/health/live` only says the process is up (no database); `/ready` checks the database with a 2 second
@@ -117,7 +117,8 @@ Variables (set with `--stdin` or the dashboard; never in git):
 | `RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET` | `true` if the key cannot create buckets |
 | `BACKUP_HEARTBEAT_URL` | the Better Stack `backup` heartbeat URL |
 | `DB_SIZE_ALERT_MB` | optional: a whole number of MB, about 80% of the Postgres volume (see "Database size") |
-| `DB_SIZE_HEARTBEAT_URL` | optional: the Better Stack `db-size` heartbeat URL (a separate heartbeat, never the backup's) |
+| `DB_SIZE_HEARTBEAT_URL` | optional: the Better Stack `db-size` heartbeat URL (a separate heartbeat, never the backup's); without it neither database check runs |
+| `DB_CONN_ALERT_PCT` | optional: a whole number from 1 to 100, suggested `80`; with `DB_SIZE_HEARTBEAT_URL`, the connections check (see "Database size"). Unset: no connections check |
 
 Leave `BACKUP_DATE` and `BACKUP_HOUR` unset in production (they exist for tests).
 
@@ -214,6 +215,21 @@ drift that wide still shows as findings; a tail with no findings beside it was m
 the scan. Nothing is fixed automatically (C7): a mismatch means a
 stored balance or cost disagrees with the replayed ledger, so find the cause (a hand edit, a bug) before anything is
 rewritten; the replay is the truth, and the next movement on that ledger rewrites its balance from it.
+Since M24 (D-195) there is one exception: a `movement.*` finding on a row that sits before the ledger's last checkpoint
+is not rewritten by the next movement, which resumes after it, and `valuation:recompute` does not list that ledger
+while its balance and checkpoints agree. The wrong cost stays on that row and does not spread; the repair for it is
+owed (`docs/M24-CLOSEOUT.md`, Deferred).
+**A `checkpoint.*` finding is different (M24, D-195): the next movement does NOT heal it.** A stored checkpoint that
+disagrees with the replay (usually a movement inserted or changed by SQL, outside the app) is still trusted, so the
+next save resumes from it and stores wrong balances and costs for every row after it. Once the cause is found, rewrite
+the item by a full replay with the `valuation:recompute` CLI: a dry run first,
+`node dist/scripts/valuation-recompute.js --company <companyId> --item <itemId>`, then the same with `--execute`
+(on Railway, as in `docs/runbooks/replay-failure.md` step 5). The dry run lists a ledger as drifted when its stored
+figures differ from a whole replay, and also when the figures agree but the balance is stamped (so a save would
+resume from its checkpoints) and its checkpoints differ from the replay; such a ledger shows equal stored and replayed
+figures and the line `checkpoints N mismatch(es) with a whole replay: the next save would resume from a stale
+checkpoint`. `--execute` rewrites each drifted ledger, checkpoints included. Run the dry run again: it should report
+`0 ledger(s) drifted`.
 
 `paystack-reconcile` (00 UTC run, D-124) compares Paystack's last 48 h with the payments: ONE `PaystackMismatchError`
 event per company (counts by kind, the first 10 references or payment ids) and log lines `paystack mismatch
@@ -232,20 +248,49 @@ successes in other reference formats (another integration on the same Paystack a
 characters is logged as `<invalid len=N>`; look it up in the dashboard by date. A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
 was compared; the next 00 UTC run tries again. Nothing is fixed automatically.
 
-#### Database size (audit-16 L20, M16-l)
+#### Database size (audit-16 L20, M16-l; the connections check, M24, D-195)
 
 With both `DB_SIZE_ALERT_MB` and `DB_SIZE_HEARTBEAT_URL` set on the `backup` service, each run, after the backup is
 uploaded and its heartbeat pinged (and before the scheduled jobs), reads `pg_database_size(current_database())` as
 `raseed_backup` (it needs only CONNECT, which the role has) and logs `backup: database size N MB (limit L MB)`, which
 gives a growth series in the service log. Over the limit it logs `backup: database size N MB is over
-DB_SIZE_ALERT_MB=L MB (B bytes)` and pings the `db-size` heartbeat's `/fail` with that text as the body; under it, a
-success ping. A limit that is not a whole number, or a size that cannot be read, is also a `/fail`. Either variable
-unset: no check and no ping. The size never changes the backup's heartbeat or exit status.
+DB_SIZE_ALERT_MB=L MB (B bytes)`. A limit that is not a whole number, or a size that cannot be read, is also a failure.
+`DB_SIZE_ALERT_MB` unset: no size check.
 
-Set `DB_SIZE_ALERT_MB` to about 80% of the Postgres volume (Railway, Postgres service, Metrics or volume settings).
-**Response to a `/fail`:** read the `backup:` line in the service log; then either grow the volume in Railway and raise
-`DB_SIZE_ALERT_MB` with it, or find what grew (`SELECT relname, pg_total_relation_size(oid) FROM pg_class WHERE relkind = 'r' ORDER BY 2
-DESC LIMIT 10` as the superuser). Nothing is deleted automatically.
+**Connections (M24).** With `DB_CONN_ALERT_PCT` (1 to 100) and `DB_SIZE_HEARTBEAT_URL` set, the same run counts the
+sessions logged in as a role on the whole server (`pg_stat_activity` rows with `usesysid IS NOT NULL`;
+`max_connections` is server-wide) against `max_connections` minus `superuser_reserved_connections`. It needs no
+privilege beyond what `raseed_backup` has. Postgres's own background processes are not counted; parallel workers and
+replication senders are, so the count runs slightly high, the safe side. Its log lines:
+- `backup: database connections U of N usable (alert at P%)`: under the line, a pass;
+- `backup: database connections U of N usable is over DB_CONN_ALERT_PCT=P%`: over it, a failure;
+- `backup: could not read the database connections (alert at P%)`: the count failed, a failure;
+- `backup: DB_CONN_ALERT_PCT is not a whole number from 1 to 100; connections were not checked`: a failure.
+A value with a leading zero is read as decimal (`080` is 80%, `050` is 50%, `08` is 8%); more than three characters is
+rejected (`0100` is not checked). **It is a 6-hourly sample:** it catches pools sized
+past the server and connections that leak and stay, not a burst between two runs. A burst shows as Prisma `P2028`
+errors in the API's log; between runs, Railway's Postgres Metrics tab is the only view.
+
+**One ping for both checks.** A run sends the `db-size` heartbeat exactly one ping: `/fail` with every failure message
+as the body (one per line) if either check failed, a success ping if at least one check ran and none failed, nothing
+if neither ran. `DB_SIZE_HEARTBEAT_URL` unset: neither check runs. The checks never change the backup's heartbeat or
+exit status.
+
+Set `DB_SIZE_ALERT_MB` to about 80% of the Postgres volume (Railway, Postgres service, Metrics or volume settings), and
+`DB_CONN_ALERT_PCT` to `80`.
+**Response to a `/fail`:** read the `/fail` body in Better Stack, or the `backup:` lines in the service log; each line
+names its check.
+- **Size:** either grow the volume in Railway and raise `DB_SIZE_ALERT_MB` with it, or find what grew (`SELECT relname,
+  pg_total_relation_size(oid) FROM pg_class WHERE relkind = 'r' ORDER BY 2 DESC LIMIT 10` as the superuser). Nothing is
+  deleted automatically.
+- **Connections over:** as the superuser, `SELECT usename, application_name, state, count(*) FROM pg_stat_activity
+  GROUP BY 1, 2, 3 ORDER BY 4 DESC` shows who holds them. The app's ceiling is its pools: `raseed_app` 10, `raseed_auth`
+  10 and `raseed_platform` 5 per API replica, and a deploy briefly runs two replicas (`docs/INFRASTRUCTURE.md` §5).
+  Many `idle in transaction` sessions point at a leak (the role backstop in `docs/DEPLOY-RAILWAY.md` §2, once it is run
+  on production, ends them after 60 s, D-101). A total near the pools' sum at a quiet hour means the pools are too
+  large for `max_connections`: lower a `connection_limit` or raise `max_connections` in Railway. Nothing is ended
+  automatically.
+- **Could not read, or a bad value:** check `BACKUP_DATABASE_URL` and the variable's value; the next run checks again.
 
 ### Synthetic service
 

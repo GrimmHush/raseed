@@ -135,17 +135,18 @@ model Company {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  subscription  Subscription?
-  projects      Project[]
-  users         User[]
-  auditLogs     AuditLog[]
-  categories    Category[]
-  items         Item[]
-  movements     Movement[]
-  itemBalances  ItemBalance[]
-  transfers     Transfer[]
-  transferLines TransferLine[]
-  editRequests  EditRequest[]
+  subscription      Subscription?
+  projects          Project[]
+  users             User[]
+  auditLogs         AuditLog[]
+  categories        Category[]
+  items             Item[]
+  movements         Movement[]
+  itemBalances      ItemBalance[]
+  ledgerCheckpoints LedgerCheckpoint[]
+  transfers         Transfer[]
+  transferLines     TransferLine[]
+  editRequests      EditRequest[]
 
   projectListEntries      ProjectListEntry[]
   planLines               PlanLine[]
@@ -256,6 +257,7 @@ model Subscription {
   plan    Plan    @relation(fields: [planId], references: [id])
 
   @@index([status, periodEndsAt])
+  @@index([planId])
   @@map("subscriptions")
 }
 
@@ -274,13 +276,14 @@ model Project {
   createdAt                 DateTime      @default(now())
   updatedAt                 DateTime      @updatedAt
 
-  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  users        User[]
-  movements    Movement[]
-  itemBalances ItemBalance[]
-  transfersOut Transfer[]    @relation("TransferFrom")
-  transfersIn  Transfer[]    @relation("TransferTo")
-  editRequests EditRequest[]
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users             User[]
+  movements         Movement[]
+  itemBalances      ItemBalance[]
+  ledgerCheckpoints LedgerCheckpoint[]
+  transfersOut      Transfer[]         @relation("TransferFrom")
+  transfersIn       Transfer[]         @relation("TransferTo")
+  editRequests      EditRequest[]
 
   listEntries      ProjectListEntry[]
   planLines        PlanLine[]
@@ -451,14 +454,15 @@ model Item {
   /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
   importJobId  String?  @db.Uuid
 
-  company         Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  category        Category             @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
-  importJob       ImportJob?           @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
-  movements       Movement[]
-  itemBalances    ItemBalance[]
-  transferLines   TransferLine[]
-  planLines       PlanLine[]
-  projectSettings ProjectItemSetting[]
+  company           Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category          Category             @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
+  importJob         ImportJob?           @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
+  movements         Movement[]
+  itemBalances      ItemBalance[]
+  ledgerCheckpoints LedgerCheckpoint[]
+  transferLines     TransferLine[]
+  planLines         PlanLine[]
+  projectSettings   ProjectItemSetting[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -530,25 +534,26 @@ model Movement {
   /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
   importJobId        String?           @db.Uuid
 
-  company                Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  project                Project       @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
-  item                   Item          @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
-  createdBy              User          @relation(fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
-  voidsMovement          Movement?     @relation("MovementVoid", fields: [companyId, voidsMovementId], references: [companyId, id], onDelete: NoAction)
+  company                Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project                Project            @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item                   Item               @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  createdBy              User               @relation(fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
+  voidsMovement          Movement?          @relation("MovementVoid", fields: [companyId, voidsMovementId], references: [companyId, id], onDelete: NoAction)
   // Modelled as a list only because a composite (companyId, voidsMovementId) relation must be
   // non-unique to Prisma; voidsMovementId @unique above still allows at most one void per movement.
-  voidedBy               Movement[]    @relation("MovementVoid")
-  sourceMovement         Movement?     @relation("MovementSource", fields: [companyId, sourceMovementId], references: [companyId, id], onDelete: NoAction)
-  derivedMovements       Movement[]    @relation("MovementSource")
-  replacesMovement       Movement?     @relation("MovementReplacement", fields: [companyId, replacesMovementId], references: [companyId, id], onDelete: NoAction)
+  voidedBy               Movement[]         @relation("MovementVoid")
+  sourceMovement         Movement?          @relation("MovementSource", fields: [companyId, sourceMovementId], references: [companyId, id], onDelete: NoAction)
+  derivedMovements       Movement[]         @relation("MovementSource")
+  replacesMovement       Movement?          @relation("MovementReplacement", fields: [companyId, replacesMovementId], references: [companyId, id], onDelete: NoAction)
   // A list for the same reason as voidedBy: replacesMovementId @unique still allows at most one.
-  replacedBy             Movement[]    @relation("MovementReplacement")
-  transferLine           TransferLine? @relation(fields: [companyId, transferLineId], references: [companyId, id], onDelete: NoAction)
-  editRequest            EditRequest?  @relation("EditRequestMovements", fields: [companyId, editRequestId], references: [companyId, id], onDelete: NoAction)
-  editRequests           EditRequest[] @relation("EditRequestTarget")
-  voidForRequests        EditRequest[] @relation("EditRequestVoid")
-  replacementForRequests EditRequest[] @relation("EditRequestReplacement")
-  importJob              ImportJob?    @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
+  replacedBy             Movement[]         @relation("MovementReplacement")
+  transferLine           TransferLine?      @relation(fields: [companyId, transferLineId], references: [companyId, id], onDelete: NoAction)
+  editRequest            EditRequest?       @relation("EditRequestMovements", fields: [companyId, editRequestId], references: [companyId, id], onDelete: NoAction)
+  editRequests           EditRequest[]      @relation("EditRequestTarget")
+  voidForRequests        EditRequest[]      @relation("EditRequestVoid")
+  replacementForRequests EditRequest[]      @relation("EditRequestReplacement")
+  importJob              ImportJob?         @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
+  ledgerCheckpoints      LedgerCheckpoint[]
 
   @@unique([companyId, id])
   // The replay read order, so a 10k-movement item card needs no sort.
@@ -567,20 +572,29 @@ model Movement {
   @@index([companyId, editRequestId])
   // The rows one import wrote (C24): its undo finds them by this.
   @@index([companyId, importJobId])
+  // Every item's movements (M24 Task 1): the (companyId, itemId) foreign key.
+  @@index([companyId, itemId])
   // Also on movements, in SQL only (Prisma cannot model a partial index), migration 20261213100000_m13_indexes:
   // "movements_companyId_occurredAt_issue_idx" ("companyId", "occurredAt") WHERE type = 'ISSUE' AND NOT voided.
+  // And two from migration 20261220120000_m24_explain_indexes (M24 Task 8):
+  // "movements_companyId_expiryDate_receipt_idx" ("companyId", "expiryDate") WHERE type = 'RECEIPT' AND NOT voided
+  //   AND "expiryDate" IS NOT NULL;
+  // "movements_companyId_projectId_itemId_void_idx" ("companyId", "projectId", "itemId") WHERE type = 'VOID'.
   @@map("movements")
 }
 
 model ItemBalance {
-  projectId String   @db.Uuid
-  itemId    String   @db.Uuid
-  companyId String   @db.Uuid
-  qty       Decimal  @db.Decimal(18, 3)
-  avgCost   Decimal  @db.Decimal(18, 4)
-  value     Decimal  @db.Decimal(18, 2)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  projectId       String    @db.Uuid
+  itemId          String    @db.Uuid
+  companyId       String    @db.Uuid
+  qty             Decimal   @db.Decimal(18, 3)
+  avgCost         Decimal   @db.Decimal(18, 4)
+  value           Decimal   @db.Decimal(18, 2)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  /// M24 (D-195): the instant the full replay last wrote this row and its ledger's checkpoints. NULL until a write
+  /// of this release recomputes the ledger.
+  checkpointStamp DateTime?
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
@@ -588,7 +602,39 @@ model ItemBalance {
 
   @@id([projectId, itemId])
   @@index([companyId])
+  @@index([companyId, itemId])
   @@map("item_balances")
+}
+
+/// M24 (D-195): the replay's running state after every `LEDGER_CHECKPOINT_EVERY`th contributing row of one
+/// (projectId, itemId) ledger, so a later write can resume the fold instead of replaying from the start. Derived
+/// data: any full replay deletes and rewrites a ledger's rows. The app role may SELECT, INSERT and DELETE, never
+/// UPDATE (a checkpoint is replaced, never edited); see the m24_ledger_checkpoints migration, which also holds the
+/// CHECKs. Not in the platform export.
+model LedgerCheckpoint {
+  /// The contributing row the state was taken after; its ledger position is (occurredAt, movementCreatedAt, movementId).
+  movementId        String   @id @db.Uuid
+  companyId         String   @db.Uuid
+  projectId         String   @db.Uuid
+  itemId            String   @db.Uuid
+  occurredAt        DateTime
+  movementCreatedAt DateTime
+  rowsFolded        Int
+  /// Unrounded running quantity (D-013).
+  qty               Decimal  @db.Decimal(18, 3)
+  /// Unrounded running average as `Decimal#toFixed()`: every digit, never exponent notation (D-013).
+  avgCost           String
+  pricePendingCount Int
+  createdAt         DateTime @default(now())
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project  Project  @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item     Item     @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  movement Movement @relation(fields: [companyId, movementId], references: [companyId, id], onDelete: NoAction)
+
+  @@index([companyId, projectId, itemId, occurredAt, movementCreatedAt, movementId], map: "ledger_checkpoints_lookup_idx")
+  @@index([companyId, itemId], map: "ledger_checkpoints_companyId_itemId_idx")
+  @@map("ledger_checkpoints")
 }
 
 /// Stock moved between two projects of one company (HANDOVER 7.4). Dispatch writes the
@@ -628,6 +674,9 @@ model Transfer {
   @@index([companyId, status])
   @@index([companyId, toProjectId, status])
   @@index([companyId, fromProjectId, status])
+  @@index([dispatchedById])
+  @@index([receivedById])
+  @@index([cancelledById])
   @@map("transfers")
 }
 
@@ -651,6 +700,7 @@ model TransferLine {
   @@unique([transferId, itemId])
   // Target of movements' composite (companyId, transferLineId) foreign key.
   @@unique([companyId, id])
+  @@index([companyId, itemId])
   @@map("transfer_lines")
 }
 
@@ -692,6 +742,12 @@ model EditRequest {
   // Target of movements' composite (companyId, editRequestId) foreign key.
   @@unique([companyId, id])
   @@index([companyId, status, createdAt])
+  @@index([projectId])
+  @@index([movementId])
+  @@index([requestedById])
+  @@index([decidedById])
+  @@index([voidMovementId])
+  @@index([replacementMovementId])
   @@map("edit_requests")
 }
 
@@ -739,6 +795,7 @@ model PlanLine {
   @@unique([companyId, id])
   @@index([companyId, projectId, itemId])
   @@index([companyId, importJobId])
+  @@index([companyId, itemId])
   @@map("plan_lines")
 }
 
@@ -760,6 +817,7 @@ model ProjectItemSetting {
 
   @@id([projectId, itemId])
   @@index([companyId])
+  @@index([companyId, itemId])
   @@map("project_item_settings")
 }
 
@@ -823,6 +881,8 @@ model AssetAssignment {
   @@unique([companyId, id])
   @@index([companyId, assetId, returnedAt])
   @@index([companyId, projectId])
+  @@index([issuedById])
+  @@index([returnedById])
   @@map("asset_assignments")
 }
 
@@ -925,6 +985,7 @@ model ImportJob {
   // The NoAction createdBy and committedBy foreign keys (M17 Task 1, audit build 9).
   @@index([companyId, createdById])
   @@index([companyId, committedById])
+  @@index([companyId, projectId])
   @@map("import_jobs")
 }
 
@@ -945,6 +1006,7 @@ model SyncCommand {
   user    User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: NoAction)
 
   @@id([companyId, id])
+  @@index([companyId, userId])
   @@map("sync_commands")
 }
 
@@ -1035,6 +1097,8 @@ model Payment {
   /// M17c (C8): the composite key a refund names (D-014).
   @@unique([companyId, id])
   @@index([companyId, invoiceId])
+  @@index([companyId, recordedById])
+  @@index([platformAdminId])
   @@map("payments")
 }
 
@@ -1077,6 +1141,7 @@ model PaymentAttemptOutcome {
   company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   attempt PaymentAttempt @relation(fields: [companyId, attemptId], references: [companyId, id], onDelete: NoAction)
 
+  @@index([companyId])
   @@map("payment_attempt_outcomes")
 }
 
@@ -1103,6 +1168,7 @@ model BillingNotice {
   @@unique([companyId, kind, key])
   /// M17c fix round 1 (I1): the composite key a terms email names its notice by (D-014).
   @@unique([companyId, id])
+  @@index([planPriceId])
   @@map("billing_notices")
 }
 
@@ -1250,6 +1316,7 @@ model PlatformAuditLog {
   // Also in SQL only (Prisma cannot model a partial index), migration 20261215190000_m16_legal_acceptance:
   // "platform_audit_logs_company_id_unapplied_resolved_idx" ("company_id") WHERE action = 'PAYMENT_UNAPPLIED_RESOLVED',
   // the resolve-marker lookup (PlatformDirectoryService.listUnappliedResolutions).
+  @@index([platformAdminId])
   @@map("platform_audit_logs")
 }
 
@@ -1296,6 +1363,7 @@ model TermsAcceptance {
 
   @@unique([userId, version])
   @@index([companyId, userId])
+  @@index([version])
   @@map("terms_acceptances")
 }
 
@@ -1318,6 +1386,7 @@ model TermsBannerState {
 
   @@unique([userId, version])
   @@index([companyId, userId])
+  @@index([version])
   @@map("terms_banner_states")
 }
 
@@ -1351,6 +1420,7 @@ model TermsEmailSend {
   @@unique([userId, version])
   @@index([companyId, userId])
   @@index([noticeId])
+  @@index([version])
   @@map("terms_email_sends")
 }
 

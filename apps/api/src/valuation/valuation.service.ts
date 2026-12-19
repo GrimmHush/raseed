@@ -1,12 +1,27 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Decimal, ERROR_CODES, MovementType, TransferStatus, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
-import { tenantCreate } from '../tenancy/tenant-create';
-import { compareMovements } from './movement-order';
-import { replay, type LedgerMovement, type ReplayResult } from './replay';
+import { compareMovements, type MovementOrderKey } from './movement-order';
+import {
+  WHOLE_LEDGER,
+  ZERO_STATE,
+  replay,
+  replayFrom,
+  type LedgerMovement,
+  type LedgerState,
+  type ReplayContext,
+  type ReplayResult,
+  type StateAt,
+  type ValuedMovement,
+} from './replay';
+
+/** The injection token of the checkpoint interval (M24, D-195); `ValuationModule` provides it from the environment. */
+export const LEDGER_CHECKPOINT_EVERY = Symbol('LEDGER_CHECKPOINT_EVERY');
+/** The interval when none is injected (a CLI or a unit test that builds the service by hand); env.ts's default too. */
+export const DEFAULT_CHECKPOINT_EVERY = 256;
 
 /** Everything `replay` reads, and nothing else; the engine takes no database types. */
 const LEDGER_SELECT = {
@@ -53,13 +68,186 @@ function distinct(keys: readonly LedgerKey[]): LedgerKey[] {
 }
 
 /** A TRANSFER_OUT whose replayed unit cost differs from what was stored, with the new cost. */
-interface ChangedTransferOut {
+export interface ChangedTransferOut {
   id: string;
   unitCost: Decimal;
 }
 
+/** One movement's new valuation pair, as the batched write sends it: decimals as strings. */
+export interface ValuationWrite {
+  id: string;
+  unitCost: string;
+  totalValue: string;
+}
+
+/**
+ * Pure: the rows whose stored pair differs from `valued`, and the TRANSFER_OUTs whose unit cost moved (today's rules).
+ *
+ * Only rows whose stored pair differs are written. Appending a movement leaves every earlier row unchanged, so the
+ * common case writes one row instead of the whole ledger, which is what keeps section 13's 500ms movement save
+ * reachable once an item has thousands of movements. A late price entry or a back-dated movement still rewrites
+ * everything from its own position onward.
+ *
+ * Only a moved UNIT cost is reported for a TRANSFER_OUT: the copies D-018 keeps hold the unit cost, not the total.
+ */
+export function diffValuations(
+  stored: readonly LedgerRow[],
+  valued: readonly ValuedMovement[],
+): { writes: ValuationWrite[]; changedTransferOuts: ChangedTransferOut[] } {
+  const byId = new Map(stored.map((row) => [row.id, row]));
+  const writes: ValuationWrite[] = [];
+  const changedTransferOuts: ChangedTransferOut[] = [];
+  for (const v of valued) {
+    const before = byId.get(v.id);
+    if (
+      before &&
+      before.unitCost !== null &&
+      before.totalValue !== null &&
+      v.unitCost.equals(before.unitCost.toString()) &&
+      v.totalValue.equals(before.totalValue.toString())
+    ) {
+      continue;
+    }
+    writes.push({ id: v.id, unitCost: v.unitCost.toString(), totalValue: v.totalValue.toString() });
+    if (
+      before?.type === MovementType.TRANSFER_OUT &&
+      (before.unitCost === null || !v.unitCost.equals(before.unitCost.toString()))
+    ) {
+      changedTransferOuts.push({ id: v.id, unitCost: v.unitCost });
+    }
+  }
+  return { writes, changedTransferOuts };
+}
+
 /** A replay plus the ledger rows it was computed from, in ledger order. */
 export type ProjectedLedger = ReplayResult & { rows: readonly LedgerRow[] };
+
+/**
+ * Where a write's recompute may resume (M24, D-195): from the rows it inserted or whose valuation inputs it changed
+ * (a price, a void flag, a TRANSFER_IN's source cost), or from the ledger's start.
+ */
+export type ReplayStart = { readonly movementIds: readonly string[] } | 'FULL';
+
+/** A position bound: "position < bound". */
+export type LedgerBound =
+  | { kind: 'START' } // nothing is before it
+  | { kind: 'BEFORE_DATE'; date: Date } // occurredAt < date
+  | { kind: 'BEFORE_ROW'; key: MovementOrderKey } // (occurredAt, createdAt, id) < key
+  | { kind: 'AFTER_ROW'; key: MovementOrderKey } // (occurredAt, createdAt, id) <= key
+  | { kind: 'END' }; // everything is before it
+
+export interface SegmentRequest {
+  /** The replay resumes from the latest trusted checkpoint whose position is before this bound. */
+  stateAt: LedgerBound;
+  /** Rows not before `stateAt` to include, the first ones in ledger order; null = all of them. */
+  rowsAfter: number | null;
+  /** Only rows before this bound. */
+  until: LedgerBound;
+  /**
+   * The checkpoint must also be before this bound; absent: `stateAt` alone decides. A reader that must restart a
+   * segment before a return's issue without moving where its tail ends (the item card, M24 Task 6) sets this instead
+   * of `stateAt`.
+   */
+  checkpointBefore?: LedgerBound;
+}
+
+/** A ledger row with what the rows outside its segment say about it, worked out over the whole ledger. */
+export interface SegmentRow extends LedgerRow {
+  /** A live VOID of the same ledger reverses this row, wherever that VOID sorts. */
+  reversed: boolean;
+  /** This row is a VOID whose target is a row of the same ledger, wherever that target sorts. */
+  voidOfLedgerRow: boolean;
+}
+
+export interface LedgerSegment {
+  /** The checkpoint the segment resumes from; null: the segment starts at the ledger's first row. */
+  from: (MovementOrderKey & { state: LedgerState }) | null;
+  /** After `from`, before `until`, in ledger order. */
+  rows: SegmentRow[];
+  /** How many of `rows` are before `stateAt`. */
+  tailLength: number;
+  /** The earliest position of a same-ledger row that a RETURN_FROM_SITE in `rows` names and that is at or before `from`. */
+  returnSourceBefore: MovementOrderKey | null;
+}
+
+/**
+ * The context `replayFrom` needs for a segment's rows: the VOID pairs that cross the segment's edge, as `readSegments`
+ * worked them out over the whole ledger (Task 3's obligation: never over the window alone).
+ */
+export function segmentContext(rows: readonly SegmentRow[], checkpointEvery: number | null): ReplayContext {
+  return {
+    reversed: new Set(rows.filter((row) => row.reversed).map((row) => row.id)),
+    voidsOfLedgerRows: new Set(rows.filter((row) => row.voidOfLedgerRow).map((row) => row.id)),
+    checkpointEvery,
+  };
+}
+
+/** The three SQL columns a ledger position is made of, in order. */
+interface PositionColumns {
+  occurredAt: Prisma.Sql;
+  createdAt: Prisma.Sql;
+  id: Prisma.Sql;
+}
+
+const MOVEMENT_POSITION: PositionColumns = {
+  occurredAt: Prisma.sql`m."occurredAt"`,
+  createdAt: Prisma.sql`m."createdAt"`,
+  id: Prisma.sql`m."id"`,
+};
+
+const CHECKPOINT_POSITION: PositionColumns = {
+  occurredAt: Prisma.sql`c."occurredAt"`,
+  createdAt: Prisma.sql`c."movementCreatedAt"`,
+  id: Prisma.sql`c."movementId"`,
+};
+
+/** A ledger position as SQL literals. Timestamps cross as ISO strings cast to `timestamp(3)`, as `replaceCheckpoints` writes them. */
+function positionOf(key: MovementOrderKey): Prisma.Sql {
+  return Prisma.sql`(${key.occurredAt.toISOString()}::timestamp(3), ${key.createdAt.toISOString()}::timestamp(3), ${key.id}::uuid)`;
+}
+
+/** "The position in `cols` is before `bound`", as one SQL predicate: the only place a bound becomes SQL. */
+function before(bound: LedgerBound, cols: PositionColumns): Prisma.Sql {
+  const position = Prisma.sql`(${cols.occurredAt}, ${cols.createdAt}, ${cols.id})`;
+  switch (bound.kind) {
+    case 'START':
+      return Prisma.sql`FALSE`;
+    case 'END':
+      return Prisma.sql`TRUE`;
+    case 'BEFORE_DATE':
+      return Prisma.sql`${cols.occurredAt} < ${bound.date.toISOString()}::timestamp(3)`;
+    case 'BEFORE_ROW':
+      return Prisma.sql`${position} < ${positionOf(bound.key)}`;
+    case 'AFTER_ROW':
+      return Prisma.sql`${position} <= ${positionOf(bound.key)}`;
+  }
+}
+
+/** One row of `readSegments`' statement: a segment row, the checkpoint it resumes from, or its return source. */
+interface SegmentSqlRow {
+  req: number;
+  kind: 'row' | 'from' | 'returnSource';
+  id: string;
+  occurredAt: Date;
+  createdAt: Date;
+  type: string | null;
+  direction: string | null;
+  qty: Prisma.Decimal | null;
+  unitPrice: Prisma.Decimal | null;
+  pricePending: boolean | null;
+  sourceUnitCost: Prisma.Decimal | null;
+  voided: boolean | null;
+  voidsMovementId: string | null;
+  sourceMovementId: string | null;
+  unitCost: Prisma.Decimal | null;
+  totalValue: Prisma.Decimal | null;
+  reversed: boolean | null;
+  voidOfLedgerRow: boolean | null;
+  inTail: boolean | null;
+  rowsFolded: number | null;
+  checkpointAvgCost: string | null;
+  pricePendingCount: number | null;
+}
 
 /**
  * Persists what the pure engine computes (HANDOVER section 7.3).
@@ -68,16 +256,30 @@ export type ProjectedLedger = ReplayResult & { rows: readonly LedgerRow[] };
  * until that transaction commits, which is the only thing that makes read-replay-write
  * safe under concurrency.
  *
- * D-012: the whole (projectId, itemId) ledger is replayed, not just the window from a
- * changed movement's `occurredAt` forward as HANDOVER section 7.3's wording suggests. The
- * engine is pure and the ledger is indexed for exactly this read, so a partial replay buys
- * a constant factor in exchange for a second code path that can disagree with the first.
- * Revisit if section 13's 2s item-card target is missed at 10k movements -- measure first
- * and record the measurement.
+ * D-195 (replacing D-012): HANDOVER section 7.3 is restored. A write replays one (projectId,
+ * itemId) ledger from the latest trusted checkpoint before its earliest affected row, not the
+ * whole ledger. The fold is the same one (`replayFrom`), resumed from a stored state, so there
+ * is still one engine. The whole ledger is replayed only in ruling 5's four cases: no usable
+ * checkpoint (none before that row, the balance not stamped, or the write's rows not in the
+ * ledger), `valuation:recompute` ('FULL'), `ledger-reconcile` (a read-only replay of its own),
+ * and the refusal path (a resumed window that reads a negative position, so
+ * `assertNoNewNegatives` judges the whole ledger, D-016 and D-037). The report samples and the
+ * perf seed also pass 'FULL'.
  */
 @Injectable()
 export class ValuationService {
-  constructor(private readonly prisma: PrismaService) {}
+  /** Contributing rows between two stored ledger checkpoints (M24, D-195). */
+  private readonly checkpointEvery: number;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(LEDGER_CHECKPOINT_EVERY) checkpointEvery?: number,
+  ) {
+    const every = checkpointEvery ?? DEFAULT_CHECKPOINT_EVERY;
+    // The engine does not guard it: 0 would divide by zero and a fraction would never checkpoint.
+    if (!Number.isInteger(every) || every < 1) throw new Error(`checkpointEvery must be a positive integer, got ${every}`);
+    this.checkpointEvery = every;
+  }
 
   /**
    * Takes the ledger write lock for one (projectId, itemId) and returns the quantity
@@ -209,7 +411,7 @@ export class ValuationService {
   /**
    * Replays the ledger WITHOUT writing anything.
    *
-   * Separate from `recompute` so a read path (the item card) cannot accidentally write:
+   * Separate from `recompute` so a read path cannot accidentally write:
    * after Task 3's `REVOKE UPDATE ON "movements"` a GET that called `recompute` would fail
    * at the database, and the distinction has to be visible at the call site rather than
    * remembered.
@@ -217,7 +419,7 @@ export class ValuationService {
   async project(projectId: string, itemId: string): Promise<ProjectedLedger> {
     const rows = await this.readLedger(projectId, itemId);
     // The rows come back with the result because the engine omits voided rows and cancelled
-    // VOID pairs from `movements`: a reader that must show them (the item card) needs the
+    // VOID pairs from `movements`: a reader that must show them needs the
     // very rows that were replayed, not a second read that a concurrent commit could skew.
     return { ...replay(toEngine(rows)), rows };
   }
@@ -233,7 +435,12 @@ export class ValuationService {
    *
    *  - A ledger that reads no negative position after the write cannot have gained one, so it
    *    passes on the recompute alone. That is the healthy save, outbound included: one read and
-   *    one replay, which is all M1 paid.
+   *    one replay, which is all M1 paid. The recompute resumes from the latest checkpoint before the
+   *    earliest row the request inserted or voided (D-195). Rows before that row keep their running
+   *    balance, so a replayed window with no negative position adds none.
+   *  - A resumed window that does read a negative position is replayed again from the ledger's start
+   *    ('FULL'), and everything below is judged on that whole replay and its rows: a negative before
+   *    the window may be one the request did not add, and the window alone cannot tell.
    *  - Otherwise the pre-request ledger is rebuilt in memory from the SAME rows the recompute
    *    read -- the rows in `insertedIds` dropped, the rows in `voidedIds` read as not voided --
    *    and replayed. That is exact because the caller holds the item lock (`lockLedgers`) for the
@@ -270,8 +477,18 @@ export class ValuationService {
     const inserted = new Set(delta.insertedIds);
     const voided = new Set(delta.voidedIds);
     const targetOf = new Map(delta.replaces.map((r) => [r.replacementId, r.targetId]));
-    for (const { projectId, itemId } of distinct(delta.keys)) {
-      const { result, rows } = await this.recomputeLedger(projectId, itemId);
+    const keys = distinct(delta.keys);
+    const touched = [...delta.insertedIds, ...delta.voidedIds];
+    // Each ledger is told only its own rows (as import-undo does), so a request over many ledgers (an import, a transfer)
+    // does not send every id to every ledger's earliest-row lookup. The lookup ignores ids of other ledgers, so the
+    // window each ledger resumes from is the same either way. One ledger needs no lookup.
+    const idsOf = keys.length > 1 ? await this.idsByLedger(touched) : null;
+    for (const { projectId, itemId } of keys) {
+      const movementIds = idsOf === null ? touched : (idsOf.get(ledgerKey({ projectId, itemId })) ?? []);
+      const first = await this.recomputeLedger(projectId, itemId, { movementIds });
+      if (first.result.negativeAt.length === 0) continue;
+      // The refusal path judges the whole ledger. A recompute that already replayed it whole is reused, not repeated.
+      const { result, rows } = first.whole ? first : await this.recomputeLedger(projectId, itemId, 'FULL');
       if (result.negativeAt.length === 0) continue;
 
       const beforeRows = rows
@@ -310,8 +527,15 @@ export class ValuationService {
   }
 
   /**
-   * Replays the whole (projectId, itemId) ledger and writes the result: every movement's
-   * `unitCost` and `totalValue`, plus the `ItemBalance` row. A write path only.
+   * Replays the (projectId, itemId) ledger and writes the result: every changed movement's
+   * `unitCost` and `totalValue`, the ledger's checkpoints, and the `ItemBalance` row. A write
+   * path only.
+   *
+   * `from` is required, so every caller states where the replay may resume (D-195). A caller
+   * passes the ids of the rows it inserted or whose valuation inputs it changed; the replay then
+   * resumes from the latest trusted checkpoint before the earliest of them, and the returned
+   * `movements` and `negativeAt` cover only the replayed rows (the balance figures are the whole
+   * ledger's). 'FULL' replays from the ledger's start.
    *
    * Takes the ledger lock itself rather than documenting that the caller should hold one.
    * This is a read-replay-write of shared state, so running it unlocked loses a concurrent
@@ -327,8 +551,8 @@ export class ValuationService {
    * UPDATE on, so a mistake that tried to rewrite `qty`, `occurredAt`, `projectId` or
    * `itemId` fails loudly at the database rather than quietly rewriting history.
    */
-  async recompute(projectId: string, itemId: string): Promise<ReplayResult> {
-    return (await this.recomputeLedger(projectId, itemId)).result;
+  async recompute(projectId: string, itemId: string, from: ReplayStart): Promise<ReplayResult> {
+    return (await this.recomputeLedger(projectId, itemId, from)).result;
   }
 
   /**
@@ -347,10 +571,11 @@ export class ValuationService {
   private async recomputeLedger(
     projectId: string,
     itemId: string,
-  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[] }> {
-    const first = await this.recomputeOne(projectId, itemId);
+    from: ReplayStart,
+  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[]; whole: boolean }> {
+    const first = await this.recomputeOne(projectId, itemId, from);
     await this.propagate(projectId, itemId, first.changedTransferOuts);
-    return { result: first.result, rows: first.rows };
+    return { result: first.result, rows: first.rows, whole: first.whole };
   }
 
   /**
@@ -376,12 +601,19 @@ export class ValuationService {
    * every project, and propagation never leaves the item.
    */
   private async propagate(projectId: string, itemId: string, changed: readonly ChangedTransferOut[]): Promise<void> {
-    const pending: string[] = [];
-    const enqueue = (projectIds: readonly string[]) => {
-      for (const id of projectIds) if (!pending.includes(id)) pending.push(id);
+    // The worklist: each project still to replay, in first-reached order, with the TRANSFER_INs re-sourced in it since
+    // it was queued. A project reached again while still queued gains ids, not a second entry; its replay resumes from
+    // before the earliest of them (D-195).
+    const pending = new Map<string, Set<string>>();
+    const enqueue = (resourced: readonly { projectId: string; movementId: string }[]) => {
+      for (const { projectId: id, movementId } of resourced) {
+        const ids = pending.get(id) ?? new Set<string>();
+        ids.add(movementId);
+        pending.set(id, ids);
+      }
     };
     enqueue(await this.carryTransferCosts(changed));
-    if (pending.length === 0) return;
+    if (pending.size === 0) return;
 
     // Read once, only when propagation has somewhere to go: a save that moves no transfer cost
     // pays nothing for the bound.
@@ -390,8 +622,9 @@ export class ValuationService {
         where: { itemId, transfer: { status: { not: TransferStatus.CANCELLED } } },
       })) + 1;
     const replays = new Map<string, number>([[projectId, 1]]);
-    while (pending.length > 0) {
-      const next = pending.shift()!;
+    while (pending.size > 0) {
+      const [next, ids] = pending.entries().next().value!;
+      pending.delete(next);
       const count = (replays.get(next) ?? 0) + 1;
       if (count > bound) {
         throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, {
@@ -403,19 +636,22 @@ export class ValuationService {
         });
       }
       replays.set(next, count);
-      const replayed = await this.recomputeOne(next, itemId);
+      const replayed = await this.recomputeOne(next, itemId, { movementIds: [...ids] });
       enqueue(await this.carryTransferCosts(replayed.changedTransferOuts));
     }
   }
 
   /**
    * Writes each changed TRANSFER_OUT's new cost onto its transfer line and onto the line's live
-   * TRANSFER_IN, returning the projects whose ledger must now be replayed. A line still in
+   * TRANSFER_IN, returning each TRANSFER_IN it re-sourced with its project: those ledgers must now be
+   * replayed, each from before the rows named. A line still in
    * transit has no TRANSFER_IN, so only its `unitCost` moves; a line received at zero has none
    * either. A cancelled line's TRANSFER_OUT is voided, so the replay never values it and it is
    * never reported here.
    */
-  private async carryTransferCosts(changed: readonly ChangedTransferOut[]): Promise<string[]> {
+  private async carryTransferCosts(
+    changed: readonly ChangedTransferOut[],
+  ): Promise<{ projectId: string; movementId: string }[]> {
     if (changed.length === 0) return [];
     const costs = new Map(changed.map((c) => [c.id, c.unitCost]));
     const links = await this.prisma.db.movement.findMany({
@@ -423,7 +659,7 @@ export class ValuationService {
       select: { id: true, transferLineId: true },
     });
 
-    const destinations: string[] = [];
+    const destinations: { projectId: string; movementId: string }[] = [];
     for (const link of links) {
       const unitCost = costs.get(link.id)!;
       const transferLineId = link.transferLineId!;
@@ -441,68 +677,198 @@ export class ValuationService {
         where: { id: received.id },
         data: { sourceUnitCost: unitCost.toString() },
       });
-      destinations.push(received.projectId);
+      destinations.push({ projectId: received.projectId, movementId: received.id });
     }
     return destinations;
   }
 
-  /** One ledger's read-replay-write, reporting the TRANSFER_OUT rows whose unit cost it moved. */
+  /**
+   * One ledger's read-replay-write, reporting the TRANSFER_OUT rows whose unit cost it moved, and whether it replayed
+   * the whole ledger (`whole`; `rows` is then the whole ledger too).
+   *
+   * With movement ids, it resumes (D-195):
+   *  1. The earliest of those rows in this ledger, by ledger position. None (the ids are all in other ledgers, or
+   *     there are none) means nothing here says where to resume, so the whole ledger is replayed.
+   *  2. The segment from the latest trusted checkpoint strictly BEFORE that row. A checkpoint at the row itself holds
+   *     the row's old contribution, so it is never used.
+   *  3. While a RETURN_FROM_SITE in the segment names a row of this ledger at or before the checkpoint, the segment
+   *     is read again from before that row: the fold carries no issue costs (D-019), so the return must be replayed in
+   *     the same fold as its issue. Each round moves the bound strictly earlier, so the loop ends.
+   *  4. No such checkpoint (none stored before the row, or the balance not stamped by this release) means the segment
+   *     already is the whole ledger, from its first row, and it is replayed as such.
+   *  5. Otherwise the fold resumes from the checkpoint's state over the segment's rows, with the VOID pairs that cross
+   *     the segment's edge from `segmentContext`. The changed rows are written, the checkpoints after the resumed one
+   *     are replaced, and the balance is written with both stamps.
+   */
   private async recomputeOne(
     projectId: string,
     itemId: string,
-  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[]; changedTransferOuts: ChangedTransferOut[] }> {
+    from: ReplayStart,
+  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[]; changedTransferOuts: ChangedTransferOut[]; whole: boolean }> {
     await this.takeLock(itemId);
-    const rows = await this.readLedger(projectId, itemId);
-    const result = replay(toEngine(rows));
+    const key = { projectId, itemId };
+    if (from === 'FULL') return this.replayWhole(key, await this.readLedger(projectId, itemId));
 
-    const stored = new Map(rows.map((row) => [row.id, row]));
-    const changedTransferOuts: ChangedTransferOut[] = [];
-    for (const valued of result.movements) {
-      const before = stored.get(valued.id);
-      // Only rows whose stored pair differs are written. Appending a movement leaves
-      // every earlier row unchanged, so the common case writes one row instead of the
-      // whole ledger -- which is what keeps section 13's 500ms movement save reachable
-      // once an item has thousands of movements. A late price entry or a back-dated
-      // movement still rewrites everything from its own position onward.
-      if (
-        before &&
-        before.unitCost !== null &&
-        before.totalValue !== null &&
-        valued.unitCost.equals(before.unitCost.toString()) &&
-        valued.totalValue.equals(before.totalValue.toString())
-      ) {
-        continue;
-      }
-      await this.prisma.db.movement.updateMany({
-        where: { id: valued.id },
-        data: { unitCost: valued.unitCost.toString(), totalValue: valued.totalValue.toString() },
-      });
-      // Only a moved UNIT cost is carried: the copies hold the unit cost, not the total.
-      if (
-        before?.type === MovementType.TRANSFER_OUT &&
-        (before.unitCost === null || !valued.unitCost.equals(before.unitCost.toString()))
-      ) {
-        changedTransferOuts.push({ id: valued.id, unitCost: valued.unitCost });
-      }
+    const earliest = await this.earliestRow(key, from.movementIds);
+    if (earliest === null) return this.replayWhole(key, await this.readLedger(projectId, itemId));
+
+    let [segment] = await this.readSegments(key, [{ stateAt: { kind: 'BEFORE_ROW', key: earliest }, rowsAfter: null, until: { kind: 'END' } }]);
+    while (segment!.returnSourceBefore !== null) {
+      [segment] = await this.readSegments(key, [
+        { stateAt: { kind: 'BEFORE_ROW', key: segment!.returnSourceBefore }, rowsAfter: null, until: { kind: 'END' } },
+      ]);
     }
+    const { from: start, rows } = segment!;
+    // No checkpoint to resume from: the segment holds every row of the ledger, so it is the whole replay's input.
+    if (start === null) return this.replayWhole(key, rows);
 
-    await this.prisma.db.itemBalance.upsert({
-      where: { projectId_itemId: { projectId, itemId } },
-      create: tenantCreate<Prisma.ItemBalanceUncheckedCreateInput>({
-        projectId,
-        itemId,
-        qty: result.qty.toString(),
-        avgCost: result.avgCost.toString(),
-        value: result.value.toString(),
-      }),
-      update: {
-        qty: result.qty.toString(),
-        avgCost: result.avgCost.toString(),
-        value: result.value.toString(),
-      },
-    });
+    const { final: _final, checkpoints, ...result } = replayFrom(start.state, toEngine(rows), segmentContext(rows, this.checkpointEvery));
+    const { writes, changedTransferOuts } = diffValuations(rows, result.movements);
+    await this.writeValuations(writes);
+    await this.replaceCheckpoints(key, start, checkpoints);
+    await this.writeBalance(key, result, new Date());
+    return { result, rows, changedTransferOuts, whole: false };
+  }
 
-    return { result, rows, changedTransferOuts };
+  /**
+   * The whole-ledger replay of `rows` (the ledger's every row, in ledger order) and its writes (M24, Task 4's path): from
+   * the empty state, so `WHOLE_LEDGER`'s empty void sets are exact, since every VOID and its target are among the rows.
+   * The checkpoints it emits replace all the ledger's stored ones.
+   */
+  private async replayWhole(
+    key: LedgerKey,
+    rows: readonly LedgerRow[],
+  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[]; changedTransferOuts: ChangedTransferOut[]; whole: true }> {
+    const full = replayFrom(ZERO_STATE, toEngine(rows), { ...WHOLE_LEDGER, checkpointEvery: this.checkpointEvery });
+    const { final: _final, checkpoints, ...result } = full;
+
+    const { writes, changedTransferOuts } = diffValuations(rows, result.movements);
+    await this.writeValuations(writes);
+    await this.replaceCheckpoints(key, null, checkpoints);
+    await this.writeBalance(key, result, new Date());
+
+    return { result, rows, changedTransferOuts, whole: true };
+  }
+
+  /** `ids` grouped by the ledger (`ledgerKey`) each is a row of, in ONE read; an id that is no movement is left out. */
+  private async idsByLedger(ids: readonly string[]): Promise<Map<string, string[]>> {
+    const byLedger = new Map<string, string[]>();
+    if (ids.length === 0) return byLedger;
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<{ id: string; projectId: string; itemId: string }[]>`
+      SELECT "id"::text AS id, "projectId"::text AS "projectId", "itemId"::text AS "itemId" FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ANY(${[...ids]}::uuid[])`;
+    for (const row of rows) {
+      const key = ledgerKey(row);
+      const list = byLedger.get(key);
+      if (list) list.push(row.id);
+      else byLedger.set(key, [row.id]);
+    }
+    return byLedger;
+  }
+
+  /** The earliest of `ids` that is a row of this ledger, by ledger position; null when none is. */
+  private async earliestRow(key: LedgerKey, ids: readonly string[]): Promise<MovementOrderKey | null> {
+    if (ids.length === 0) return null;
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<MovementOrderKey[]>`
+      SELECT "occurredAt", "createdAt", "id"::text AS id FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid AND "projectId" = ${key.projectId}::uuid AND "itemId" = ${key.itemId}::uuid
+        AND "id" = ANY(${[...ids]}::uuid[])
+      ORDER BY "occurredAt", "createdAt", "movements"."id"
+      LIMIT 1`;
+    return rows[0] ?? null;
+  }
+
+  /**
+   * Every changed movement's `unitCost` and `totalValue` in ONE statement (M24), where there was one `updateMany` per
+   * row. `unitCost` and `totalValue` are in the app role's column-level UPDATE grant on `movements`; no other column
+   * is named. The company is stated as well as enforced by RLS: the tenancy extension does not rewrite raw SQL.
+   *
+   * Every id is a row of this ledger just read under the ledger lock, so the statement must touch exactly as many rows
+   * as it was given. Anything else means the ledger changed under the lock or a row was hidden from the app role, and
+   * the request is rolled back rather than left half-valued.
+   */
+  private async writeValuations(writes: readonly ValuationWrite[]): Promise<void> {
+    if (writes.length === 0) return;
+    const { companyId } = currentTenant();
+    const ids = writes.map((w) => w.id);
+    const costs = writes.map((w) => w.unitCost);
+    const totals = writes.map((w) => w.totalValue);
+    const touched = await this.prisma.db.$executeRaw`
+      UPDATE "movements" AS m
+      SET "unitCost" = v."unitCost", "totalValue" = v."totalValue"
+      FROM unnest(${ids}::uuid[], ${costs}::numeric[], ${totals}::numeric[]) AS v(id, "unitCost", "totalValue")
+      WHERE m."companyId" = ${companyId}::uuid AND m.id = v.id`;
+    if (touched !== writes.length) {
+      throw new Error(`batched valuation write touched ${touched} of ${writes.length} rows`);
+    }
+  }
+
+  /**
+   * The ledger's `item_balances` row, inserted or updated in one statement. `updatedAt` and `checkpointStamp` take the
+   * same instant, on insert as on update: a row whose two stamps match was last written by this release's full
+   * replay together with its checkpoints (M24, D-195). `createdAt` keeps its column default on insert and is never
+   * updated. Both columns are `timestamp(3)` holding UTC, so the instant is converted to UTC whatever the session's
+   * zone (the `utc` idiom of `jobs/metrics-rollup.ts`).
+   */
+  private async writeBalance(key: LedgerKey, result: ReplayResult, stamp: Date): Promise<void> {
+    const { companyId } = currentTenant();
+    await this.prisma.db.$executeRaw`
+      INSERT INTO "item_balances" ("projectId", "itemId", "companyId", "qty", "avgCost", "value", "updatedAt", "checkpointStamp")
+      VALUES (${key.projectId}::uuid, ${key.itemId}::uuid, ${companyId}::uuid, ${result.qty.toString()}::numeric,
+        ${result.avgCost.toString()}::numeric, ${result.value.toString()}::numeric,
+        (${stamp}::timestamptz AT TIME ZONE 'UTC'), (${stamp}::timestamptz AT TIME ZONE 'UTC'))
+      ON CONFLICT ("projectId", "itemId") DO UPDATE SET
+        "qty" = EXCLUDED."qty",
+        "avgCost" = EXCLUDED."avgCost",
+        "value" = EXCLUDED."value",
+        "updatedAt" = EXCLUDED."updatedAt",
+        "checkpointStamp" = EXCLUDED."checkpointStamp"`;
+  }
+
+  /**
+   * Replaces one ledger's stored checkpoints from `after` on (every one, when `after` is null) with `checkpoints`: one
+   * DELETE, then one INSERT from arrays. A checkpoint's position is ("occurredAt", "movementCreatedAt", "movementId"),
+   * compared as a row the way the ledger orders movements. The average is written as `toFixed()`, every digit and
+   * never exponent notation (D-013), and read back with `new Decimal(text)`.
+   *
+   * Timestamps cross as ISO strings cast to `timestamp(3)`: a time zone in the input is ignored by that cast, so the
+   * stored value is the UTC wall time Prisma writes for a `DateTime`, whatever the session's zone.
+   */
+  private async replaceCheckpoints(
+    key: LedgerKey,
+    after: MovementOrderKey | null,
+    checkpoints: readonly StateAt[],
+  ): Promise<void> {
+    const { companyId } = currentTenant();
+    if (after === null) {
+      await this.prisma.db.$executeRaw`
+        DELETE FROM "ledger_checkpoints"
+        WHERE "companyId" = ${companyId}::uuid AND "projectId" = ${key.projectId}::uuid AND "itemId" = ${key.itemId}::uuid`;
+    } else {
+      await this.prisma.db.$executeRaw`
+        DELETE FROM "ledger_checkpoints"
+        WHERE "companyId" = ${companyId}::uuid AND "projectId" = ${key.projectId}::uuid AND "itemId" = ${key.itemId}::uuid
+          AND ("occurredAt", "movementCreatedAt", "movementId")
+            > (${after.occurredAt.toISOString()}::timestamp(3), ${after.createdAt.toISOString()}::timestamp(3), ${after.id}::uuid)`;
+    }
+    if (checkpoints.length === 0) return;
+    const ids = checkpoints.map((c) => c.id);
+    const occurredAt = checkpoints.map((c) => c.occurredAt.toISOString());
+    const createdAt = checkpoints.map((c) => c.createdAt.toISOString());
+    const rowsFolded = checkpoints.map((c) => String(c.state.rowsFolded));
+    const qty = checkpoints.map((c) => c.state.qty.toFixed());
+    const avgCost = checkpoints.map((c) => c.state.avgCost.toFixed());
+    const pricePending = checkpoints.map((c) => String(c.state.pricePendingCount));
+    await this.prisma.db.$executeRaw`
+      INSERT INTO "ledger_checkpoints" ("companyId", "projectId", "itemId", "movementId", "occurredAt",
+        "movementCreatedAt", "rowsFolded", "qty", "avgCost", "pricePendingCount")
+      SELECT ${companyId}::uuid, ${key.projectId}::uuid, ${key.itemId}::uuid, v."movementId", v."occurredAt",
+        v."movementCreatedAt", v."rowsFolded", v."qty", v."avgCost", v."pricePendingCount"
+      FROM unnest(${ids}::uuid[], ${occurredAt}::timestamp(3)[], ${createdAt}::timestamp(3)[], ${rowsFolded}::integer[],
+        ${qty}::numeric[], ${avgCost}::text[], ${pricePending}::integer[])
+        AS v("movementId", "occurredAt", "movementCreatedAt", "rowsFolded", "qty", "avgCost", "pricePendingCount")`;
   }
 
   /**
@@ -542,6 +908,148 @@ export class ValuationService {
     });
     for (const { projectId, itemId, ...row } of rows) out.get(ledgerKey({ projectId, itemId }))?.push(row);
     return out;
+  }
+
+  /**
+   * Segments of one ledger, one per request, in ONE statement (M24, D-195). Read-only, no lock: a caller that writes on
+   * what it reads holds the ledger lock itself (`recomputeOne` takes it first).
+   *
+   * For each request, the statement finds the latest checkpoint before `stateAt` (and before `checkpointBefore`, when
+   * set), then the rows after it (all rows when
+   * there is none) and before `until`: every row before `stateAt` (the tail), then the first `rowsAfter` rows not
+   * before it. Checkpoints count only while the ledger's balance is stamped by this release (`checkpointStamp =
+   * updatedAt`, set together by `writeBalance`); an unstamped balance, or no balance row, reads as no checkpoint, so the
+   * segment starts at the ledger's first row. Each row carries `reversed` and `voidOfLedgerRow`, worked out over the
+   * whole ledger, which is what `segmentContext` needs for a fold over the segment alone.
+   *
+   * Every CTE states the company and the ledger (the tenancy extension does not rewrite raw SQL; RLS applies as well).
+   * The checkpoint lookup walks `ledger_checkpoints_lookup_idx` backwards, and the rows come off the movements replay
+   * index `(companyId, projectId, itemId, occurredAt, createdAt, id)`: the lower bound is always a row comparison (an
+   * empty one when there is no checkpoint), never an OR.
+   */
+  async readSegments(key: LedgerKey, requests: readonly SegmentRequest[]): Promise<LedgerSegment[]> {
+    if (requests.length === 0) return [];
+    const { companyId } = currentTenant();
+    const { projectId, itemId } = key;
+    // The ledger, stated per table alias (aliases are SQL text, so each is written out rather than spliced in).
+    const ledger = {
+      b: Prisma.sql`b."companyId" = ${companyId}::uuid AND b."projectId" = ${projectId}::uuid AND b."itemId" = ${itemId}::uuid`,
+      c: Prisma.sql`c."companyId" = ${companyId}::uuid AND c."projectId" = ${projectId}::uuid AND c."itemId" = ${itemId}::uuid`,
+      m: Prisma.sql`m."companyId" = ${companyId}::uuid AND m."projectId" = ${projectId}::uuid AND m."itemId" = ${itemId}::uuid`,
+      t: Prisma.sql`t."companyId" = ${companyId}::uuid AND t."projectId" = ${projectId}::uuid AND t."itemId" = ${itemId}::uuid`,
+      v: Prisma.sql`v."companyId" = ${companyId}::uuid AND v."projectId" = ${projectId}::uuid AND v."itemId" = ${itemId}::uuid`,
+    };
+    const rowColumns = Prisma.sql`m."id", m."occurredAt", m."createdAt", m."type", m."direction", m."qty", m."unitPrice", m."pricePending",
+      m."sourceUnitCost", m."voided", m."voidsMovementId", m."sourceMovementId", m."unitCost", m."totalValue"`;
+
+    // One parenthesised query per request, each with its own CTEs (their names are scoped to it), tagged with the
+    // request's index; all of them see `trust`.
+    const parts = requests.map(
+      (request, i) => Prisma.sql`(
+        WITH
+        -- The latest checkpoint before stateAt and checkpointBefore, or none when the balance is not stamped.
+        cp AS (
+          SELECT c."movementId" AS id, c."occurredAt", c."movementCreatedAt" AS "createdAt", c."rowsFolded", c."qty",
+            c."avgCost", c."pricePendingCount"
+          FROM "ledger_checkpoints" c
+          WHERE ${ledger.c} AND (SELECT trusted FROM trust) AND ${before(request.stateAt, CHECKPOINT_POSITION)}
+            AND ${before(request.checkpointBefore ?? { kind: 'END' }, CHECKPOINT_POSITION)}
+          ORDER BY c."occurredAt" DESC, c."movementCreatedAt" DESC, c."movementId" DESC
+          LIMIT 1),
+        -- Exactly one row: the checkpoint's position, or one before every row when there is none.
+        lo AS (
+          SELECT COALESCE(cp."occurredAt", '-infinity'::timestamp) AS "occurredAt",
+            COALESCE(cp."createdAt", '-infinity'::timestamp) AS "createdAt",
+            COALESCE(cp.id, '00000000-0000-0000-0000-000000000000'::uuid) AS id
+          FROM (SELECT 1) AS one LEFT JOIN cp ON TRUE),
+        -- The tail (rows before stateAt), then the first rowsAfter rows not before it; all after lo, before until.
+        seg AS (
+          (SELECT ${rowColumns}, TRUE AS "inTail"
+            FROM lo JOIN "movements" m
+              ON ${ledger.m} AND (m."occurredAt", m."createdAt", m."id") > (lo."occurredAt", lo."createdAt", lo.id)
+            WHERE ${before(request.stateAt, MOVEMENT_POSITION)} AND ${before(request.until, MOVEMENT_POSITION)})
+          UNION ALL
+          (SELECT ${rowColumns}, FALSE AS "inTail"
+            FROM lo JOIN "movements" m
+              ON ${ledger.m} AND (m."occurredAt", m."createdAt", m."id") > (lo."occurredAt", lo."createdAt", lo.id)
+            WHERE NOT (${before(request.stateAt, MOVEMENT_POSITION)}) AND ${before(request.until, MOVEMENT_POSITION)}
+            ORDER BY m."occurredAt", m."createdAt", m."id"
+            LIMIT ${request.rowsAfter}::integer)),
+        -- The earliest row of this ledger that a live return in the segment names and that is at or before the checkpoint.
+        rs AS (
+          SELECT m."id", m."occurredAt", m."createdAt"
+          FROM seg r JOIN cp ON TRUE
+            JOIN "movements" m ON ${ledger.m} AND m."id" = r."sourceMovementId"
+          WHERE r."type" = 'RETURN_FROM_SITE' AND NOT r."voided"
+            AND (m."occurredAt", m."createdAt", m."id") <= (cp."occurredAt", cp."createdAt", cp.id)
+          ORDER BY m."occurredAt", m."createdAt", m."id"
+          LIMIT 1)
+        SELECT ${i}::integer AS req, 'row' AS kind, s."id"::text AS id, s."occurredAt", s."createdAt",
+          s."type"::text AS type, s."direction"::text AS direction, s."qty", s."unitPrice", s."pricePending",
+          s."sourceUnitCost", s."voided", s."voidsMovementId"::text AS "voidsMovementId",
+          s."sourceMovementId"::text AS "sourceMovementId", s."unitCost", s."totalValue",
+          EXISTS (SELECT 1 FROM "movements" v WHERE ${ledger.v} AND v."type" = 'VOID' AND NOT v."voided"
+            AND v."voidsMovementId" = s."id") AS reversed,
+          (s."type" = 'VOID' AND EXISTS (SELECT 1 FROM "movements" t WHERE ${ledger.t} AND t."id" = s."voidsMovementId"))
+            AS "voidOfLedgerRow",
+          s."inTail", NULL::integer AS "rowsFolded", NULL::text AS "checkpointAvgCost", NULL::integer AS "pricePendingCount"
+        FROM seg s
+        UNION ALL
+        SELECT ${i}::integer, 'from', cp.id::text, cp."occurredAt", cp."createdAt", NULL::text, NULL::text, cp."qty",
+          NULL::numeric, NULL::boolean, NULL::numeric, NULL::boolean, NULL::text, NULL::text, NULL::numeric, NULL::numeric,
+          NULL::boolean, NULL::boolean, NULL::boolean, cp."rowsFolded", cp."avgCost", cp."pricePendingCount"
+        FROM cp
+        UNION ALL
+        SELECT ${i}::integer, 'returnSource', rs."id"::text, rs."occurredAt", rs."createdAt", NULL::text, NULL::text,
+          NULL::numeric, NULL::numeric, NULL::boolean, NULL::numeric, NULL::boolean, NULL::text, NULL::text, NULL::numeric,
+          NULL::numeric, NULL::boolean, NULL::boolean, NULL::boolean, NULL::integer, NULL::text, NULL::integer
+        FROM rs)`,
+    );
+
+    const found = await this.prisma.db.$queryRaw<SegmentSqlRow[]>`
+      WITH trust AS (
+        SELECT EXISTS (SELECT 1 FROM "item_balances" b WHERE ${ledger.b} AND b."checkpointStamp" = b."updatedAt") AS trusted)
+      SELECT * FROM (${Prisma.join(parts, '\nUNION ALL\n')}) AS segments`;
+
+    const segments: LedgerSegment[] = requests.map(() => ({ from: null, rows: [], tailLength: 0, returnSourceBefore: null }));
+    for (const row of found) {
+      const segment = segments[row.req]!;
+      const position = { id: row.id, occurredAt: row.occurredAt, createdAt: row.createdAt };
+      if (row.kind === 'from') {
+        segment.from = {
+          ...position,
+          state: {
+            qty: new Decimal(row.qty!.toString()),
+            avgCost: new Decimal(row.checkpointAvgCost!),
+            pricePendingCount: row.pricePendingCount!,
+            rowsFolded: row.rowsFolded!,
+          },
+        };
+      } else if (row.kind === 'returnSource') {
+        segment.returnSourceBefore = position;
+      } else {
+        segment.rows.push({
+          ...position,
+          type: row.type as LedgerRow['type'],
+          direction: row.direction as LedgerRow['direction'],
+          qty: row.qty!,
+          unitPrice: row.unitPrice,
+          pricePending: row.pricePending!,
+          sourceUnitCost: row.sourceUnitCost,
+          voided: row.voided!,
+          voidsMovementId: row.voidsMovementId,
+          sourceMovementId: row.sourceMovementId,
+          unitCost: row.unitCost,
+          totalValue: row.totalValue,
+          reversed: row.reversed!,
+          voidOfLedgerRow: row.voidOfLedgerRow!,
+        });
+        if (row.inTail) segment.tailLength += 1;
+      }
+    }
+    // The statement's UNION ALL promises no order; the ledger's is restored here.
+    for (const segment of segments) segment.rows.sort(compareMovements);
+    return segments;
   }
 
   /**

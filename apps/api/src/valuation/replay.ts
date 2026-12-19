@@ -74,12 +74,80 @@ export interface ReplayResult {
 }
 
 /**
+ * The running state of the fold after some prefix of a ledger: everything the next row needs to be valued (M24).
+ *
+ * `qty` and `avgCost` are unrounded (D-013: the average is carried at full precision). `rowsFolded` counts the
+ * contributing rows from the ledger's start, so a fold resumed from a stored state keeps counting where it stopped.
+ */
+export interface LedgerState {
+  qty: Decimal;
+  avgCost: Decimal;
+  pricePendingCount: number;
+  rowsFolded: number;
+}
+
+/** The state of an empty ledger: the start of every whole replay. */
+export const ZERO_STATE: LedgerState = Object.freeze({
+  qty: dec(0),
+  avgCost: dec(0),
+  pricePendingCount: 0,
+  rowsFolded: 0,
+});
+
+/**
+ * What a fold over a window of the ledger must know about the rows outside it (M24).
+ *
+ * A window that is the whole ledger needs nothing, which is `WHOLE_LEDGER`. A window that resumes from a stored state
+ * needs to know which of its rows a VOID elsewhere in the ledger cancels, and which of its VOIDs cancel a row
+ * elsewhere, because a VOID and its target cancel wherever each sorts.
+ */
+export interface ReplayContext {
+  /** Window rows a live VOID of the same ledger reverses, wherever that VOID sorts. A superset is harmless. */
+  readonly reversed: ReadonlySet<string>;
+  /** Window VOID rows whose target is a row of the same ledger, wherever it sorts. Such a VOID never contributes. */
+  readonly voidsOfLedgerRows: ReadonlySet<string>;
+  /** Emit a checkpoint after each contributing row whose `rowsFolded % checkpointEvery === 0`; null for none. */
+  readonly checkpointEvery: number | null;
+}
+
+/** The context of a window that is the whole ledger: every VOID and its target are both in it, and no checkpoints. */
+export const WHOLE_LEDGER: ReplayContext = Object.freeze({
+  reversed: new Set<string>(),
+  voidsOfLedgerRows: new Set<string>(),
+  checkpointEvery: null,
+});
+
+/** The fold's state just after a contributing row, at that row's place in ledger order. `id` is the movement's. */
+export interface StateAt extends MovementOrderKey {
+  state: LedgerState;
+}
+
+export type ReplayFromResult = ReplayResult & { final: LedgerState; checkpoints: StateAt[] };
+
+/**
+ * A row's stored balance triple, as replay computes balanceQty/balanceAvgCost/balanceValue. One definition for both.
+ *
+ * One rounding rule, for both pairs a row stores: every money figure is derived from the rounded unit cost printed
+ * beside it, so any pair a user can see multiplies out by hand. HANDOVER 7.3 persists the cost and the value together,
+ * and two stored numbers that disagree cost more trust than a cent of accuracy. The value is still *derived* rather
+ * than accumulated from earlier rows, so a cached balance can never drift from the quantity and average it describes.
+ */
+export function balanceOf(state: LedgerState): Pick<ValuedMovement, 'balanceQty' | 'balanceAvgCost' | 'balanceValue'> {
+  const storedAvgCost = roundUnitCost(state.avgCost);
+  return {
+    balanceQty: roundQty(state.qty),
+    balanceAvgCost: storedAvgCost,
+    balanceValue: roundMoney(state.qty.times(storedAvgCost)),
+  };
+}
+
+/**
  * The ids that a live VOID row in this window reverses.
  *
  * A VOID row that is itself voided has been undone and reverses nothing, so the
  * movement it pointed at stands.
  */
-function voidTargets(movements: readonly LedgerMovement[]): ReadonlySet<string> {
+export function voidTargets(movements: readonly LedgerMovement[]): ReadonlySet<string> {
   const targets = new Set<string>();
   for (const m of movements) {
     if (!m.voided && m.type === MovementType.VOID && m.voidsMovementId !== null) {
@@ -162,15 +230,41 @@ function inboundCost(
  * The running quantity and average are carried at full precision for the whole fold, so
  * a long ledger does not accumulate rounding error; rounding happens only on the way
  * out, where every money figure is derived from the rounded unit cost stored beside it.
+ *
+ * This is `replayFrom` from the empty state over the whole ledger: one fold, not a copy.
  */
 export function replay(movements: readonly LedgerMovement[]): ReplayResult {
-  const idsInWindow = new Set(movements.map((m) => m.id));
-  const voidedInWindow = voidTargets(movements);
-  const ordered = [...movements].sort(compareMovements);
+  const { final: _final, checkpoints: _checkpoints, ...result } = replayFrom(ZERO_STATE, movements, WHOLE_LEDGER);
+  return result;
+}
 
-  let qty = dec(0);
-  let avgCost = dec(0);
-  let pricePendingCount = 0;
+/**
+ * The fold of `replay`, resumed from `initial`, the state the ledger's rows before `rows` left behind (M24).
+ *
+ * `rows` is a window of the ledger: every row from some position on, up to some later one. It is sorted into ledger
+ * order (a copy) like `replay`'s input. A row contributes iff `contributes` holds within the window, it is not in
+ * `context.reversed`, and it is not a VOID in `context.voidsOfLedgerRows`. `movements` and `negativeAt` hold window
+ * rows only; `qty`, `avgCost`, `value` and `pricePendingCount` describe `final`, the state after the whole window.
+ *
+ * Two things a resumed fold cannot see, and the caller must arrange instead:
+ *  - a RETURN_FROM_SITE takes its issue's cost only from this fold (D-019), so a window must start at or before every
+ *    issue a return in it names, or the return falls through to the average where the whole replay would not;
+ *  - `initial` must be the state the whole replay reached just before the window's first row.
+ */
+export function replayFrom(
+  initial: LedgerState,
+  rows: readonly LedgerMovement[],
+  context: ReplayContext,
+): ReplayFromResult {
+  const idsInWindow = new Set(rows.map((m) => m.id));
+  const voidedInWindow = voidTargets(rows);
+  const ordered = [...rows].sort(compareMovements);
+
+  let qty = initial.qty;
+  let avgCost = initial.avgCost;
+  let pricePendingCount = initial.pricePendingCount;
+  let rowsFolded = initial.rowsFolded;
+  const checkpoints: StateAt[] = [];
   const negativeAt: string[] = [];
   const valued: ValuedMovement[] = [];
   // The unrounded unit cost of every row that has contributed so far, so a later row can take
@@ -180,6 +274,10 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
 
   for (const movement of ordered) {
     if (!contributes(movement, idsInWindow, voidedInWindow)) continue;
+    // A VOID and its target cancel wherever each sorts, so the half of a pair that lies outside the window still
+    // takes this half out.
+    if (context.reversed.has(movement.id)) continue;
+    if (movement.type === MovementType.VOID && context.voidsOfLedgerRows.has(movement.id)) continue;
 
     const moveQty = dec(movement.qty);
     let unitCost: Decimal;
@@ -218,35 +316,38 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
     // next outbound at a price none of the stock on hand was bought at.
     if (qty.isZero()) avgCost = dec(0);
 
-    // One rounding rule, for both pairs this row stores: every money figure is derived
-    // from the rounded unit cost printed beside it, so any pair a user can see
-    // multiplies out by hand. HANDOVER 7.3 persists the cost and the value together, and
-    // two stored numbers that disagree cost more trust than a cent of accuracy. The
-    // values are still *derived* rather than accumulated from earlier rows, so a cached
-    // balance can never drift from the quantity and average it describes.
+    rowsFolded += 1;
+    const state: LedgerState = { qty, avgCost, pricePendingCount, rowsFolded };
+
+    // The row's unit cost and value follow the same rule as its balance (`balanceOf`): the value is derived from the
+    // rounded unit cost stored beside it.
     const storedUnitCost = roundUnitCost(unitCost);
-    const storedAvgCost = roundUnitCost(avgCost);
 
     valued.push({
       id: movement.id,
       unitCost: storedUnitCost,
       totalValue: roundMoney(moveQty.times(storedUnitCost)),
-      balanceQty: roundQty(qty),
-      balanceAvgCost: storedAvgCost,
-      balanceValue: roundMoney(qty.times(storedAvgCost)),
+      ...balanceOf(state),
     });
+
+    if (context.checkpointEvery !== null && rowsFolded % context.checkpointEvery === 0) {
+      checkpoints.push({ id: movement.id, occurredAt: movement.occurredAt, createdAt: movement.createdAt, state });
+    }
   }
 
+  const final: LedgerState = { qty, avgCost, pricePendingCount, rowsFolded };
   // The ItemBalance row this ledger leaves behind, under the same rule as each movement:
   // qty x the average stored beside it reproduces the value stored beside them both.
-  const finalAvgCost = roundUnitCost(avgCost);
+  const { balanceQty, balanceAvgCost, balanceValue } = balanceOf(final);
 
   return {
     movements: valued,
-    qty: roundQty(qty),
-    avgCost: finalAvgCost,
-    value: roundMoney(qty.times(finalAvgCost)),
+    qty: balanceQty,
+    avgCost: balanceAvgCost,
+    value: balanceValue,
     pricePendingCount,
     negativeAt,
+    final,
+    checkpoints,
   };
 }

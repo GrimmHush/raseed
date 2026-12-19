@@ -311,15 +311,17 @@ offsite backup and the 15-minute synthetic login check. Their settings, variable
 `raseed_backup` role and the Better Stack heartbeats are in `docs/runbooks/monitoring.md`. They are
 created only with the owner's go and are not needed for the app to run.
 
-**Backup objects and the database-size alert (M16-l).** Each run writes `daily/YYYY-MM-DDTHH.dump.age` (the UTC date
-and hour), so all four runs a day are kept; the bucket's `daily/` lifecycle rule (35 days) still applies. Two optional
-variables on the `backup` service turn on the database-size alert; both must be set, and neither touches the backup's
-own heartbeat or result:
+**Backup objects and the database alerts (M16-l; connections M24, D-195).** Each run writes
+`daily/YYYY-MM-DDTHH.dump.age` (the UTC date and hour), so all four runs a day are kept; the bucket's `daily/` lifecycle
+rule (35 days) still applies. Optional variables on the `backup` service turn on the database-size alert and the
+connections alert. Each needs `DB_SIZE_HEARTBEAT_URL`; both report on that one heartbeat with one ping a run, and
+neither touches the backup's own heartbeat or result:
 
 | Variable | Service | Value |
 |---|---|---|
 | `DB_SIZE_ALERT_MB` | `backup` | a whole number of MB, about 80% of the Postgres volume |
-| `DB_SIZE_HEARTBEAT_URL` | `backup` | a SEPARATE Better Stack heartbeat (`db-size`, period 6 h, grace 1 h); `/fail` when the database is over the limit |
+| `DB_CONN_ALERT_PCT` | `backup` | a whole number from 1 to 100; suggested `80`. Fails the heartbeat when sessions on the server pass that percentage of `max_connections` minus the reserved slots. Unset: no connections check. Needs no new privilege for `raseed_backup` |
+| `DB_SIZE_HEARTBEAT_URL` | `backup` | a SEPARATE Better Stack heartbeat (`db-size`, period 6 h, grace 1 h); `/fail` when the database is over the limit, connections are over their percentage, or a check could not run |
 | `BACKUP_HOUR` | leave unset | tests only, like `BACKUP_DATE`: the hour in the object name |
 
 Response to an alert: `docs/runbooks/monitoring.md` ("Database size").

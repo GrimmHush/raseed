@@ -158,6 +158,11 @@ to the table until it finishes. That is invisible at pilot size and matters late
   brief. That was a pilot-size exception: once `movements` is large, the `CONCURRENTLY` steps above are
   the rule again. One of the three is partial and lives in SQL only (Prisma cannot model it); see the
   comment in `schema.prisma`.
+- M24 (D-195) made the same pilot-size exception for two partial `movements` indexes
+  (`20261220120000_m24_explain_indexes`, plain `CREATE INDEX IF NOT EXISTS`): production `movements`
+  held 1,983 rows when it was written. Both live in SQL only; see the same `schema.prisma` comment.
+  The next index on `movements` follows the `CONCURRENTLY` steps above unless the table is still that
+  small and a ruling says so.
 - Take the section 2 dump before any of this.
 
 ## 5. Platform admin
@@ -229,8 +234,8 @@ HANDOVER section 13 targets, with the numbers measured on a local machine (Postg
 
 | Target | Measured |
 |---|---|
-| Movement save, p95 under 500 ms | p50 26 ms, p95 37 ms (200 sequential saves) |
-| Item card on a 10,000-row ledger, under 2 s | about 250 ms (first page of 50; the full ledger is replayed server-side) |
+| Movement save, p95 under 500 ms | p95 47 to 75 ms over 200 sequential saves (M24, 2026-12-19, eight runs) |
+| Item card on a 10,000-row ledger, under 2 s | 58 to 60 ms (default page of 50, from ledger checkpoints; M24, three runs). Before M24 the full ledger was replayed: about 250 ms |
 
 ```bash
 pnpm db:up
@@ -239,12 +244,18 @@ pnpm --filter @raseed/api test:perf     # about 30 s; excluded from test:e2e and
 ```
 
 It writes to the test database only. Re-run it on production-class hardware before a larger rollout;
-the margins here are 13x and 8x.
+the margins here are about 6x and 30x.
 
-Known cost: the FIRST save onto a large ledger (10,000 rows) that has no valuation state written
-replays the whole ledger and writes the values back, about 9.4 s. It is one-off per ledger; steady-state
-saves are about 270 ms. It affects only a bulk path that leaves a big ledger unvalued. The pilot load
-goes through the API, so it does not hit it. If you ever bulk-insert movements by SQL, make one real
+Known cost (M24, D-195): two saves still replay a whole 10,000-row ledger, because no checkpoint lies
+before the row they change. Measured on the same machine with `perf.e2e-spec.ts`:
+- the FIRST save onto a ledger that was bulk-inserted by SQL and never valued: 975, 646, 1,089, 1,077
+  and 1,106 ms, then 1,065, 1,114 and 1,092 ms with the M24 indexes (13,306 ms before M24, one run; M13 recorded 9.4 s for the same case). This is over
+  one second in 6 of 8 runs; checklist 04's replay line is amended for it, with no background job;
+- a priced receipt back-dated to before the ledger's first row: 387 to 632 ms over the same 8 runs
+  (5,165 ms before M24, one run).
+A save that lands after the ledger's last checkpoint resumes from it and took 56 to 84 ms on that
+ledger in the runs recorded. The first case is one-off per ledger and affects only a bulk path that leaves a big ledger
+unvalued; the pilot load goes through the API. If you ever bulk-insert movements by SQL, make one real
 movement save afterwards, off-hours.
 
 A full-ledger PDF of 10,000 rows is refused with `REPORT_TOO_LARGE` (D-032, 5,000-row cap); use a date

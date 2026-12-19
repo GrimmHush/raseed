@@ -78,6 +78,11 @@ describe('writeImportedLedgers (D-043, A3 backstop)', () => {
     expect(d.valuation.assertNoNewNegatives).not.toHaveBeenCalled();
     // C24: the rows are written tagged with the job.
     expect(d.movements.insertImportedMovements).toHaveBeenCalledWith(plan.rows, 'job-1');
+    // Task 5 minor 3: each ledger is told only its own rows, where its replay may resume (D-195).
+    expect(d.valuation.recompute.mock.calls).toEqual([
+      [P, I1, { movementIds: ['m1', 'm2'] }],
+      [P, I2, { movementIds: ['m3', 'm4'] }],
+    ]);
   });
 
   it('without it, judges the recomputed ledgers against the written ids, as a row-by-row write is', async () => {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { InvoiceKind, type InvoiceKindValue } from './enums';
+import { PAYMENT_TRANSITIONS, effectiveState, paymentGate } from './payment-transitions';
 import { DAY_MS, addInterval, canUndoCancel, planCancel, renewedTimes, resolveSubscription, type SubscriptionTimes } from './subscription';
 
 /**
@@ -21,10 +23,18 @@ const FROM: Record<string, { row: SubscriptionTimes; boundary: Date | null }> = 
   CANCELLED: { row: { ...base, status: 'CANCELLED', periodEndsAt: later(-10) }, boundary: null },
 };
 
-type Event = 'time passes the boundary' | 'cancel' | 'undo' | 'pay renewal';
+type Event = 'time passes the boundary' | 'cancel' | 'undo' | 'pay renewal' | 'pay UPGRADE' | 'pay EXTRA_SEAT' | 'pay EXTRA_PROJECT' | 'pay SETUP_FEE';
+const PAY_KIND: Partial<Record<Event, InvoiceKindValue>> = {
+  'pay renewal': InvoiceKind.SUBSCRIPTION,
+  'pay UPGRADE': InvoiceKind.UPGRADE,
+  'pay EXTRA_SEAT': InvoiceKind.EXTRA_SEAT,
+  'pay EXTRA_PROJECT': InvoiceKind.EXTRA_PROJECT,
+  'pay SETUP_FEE': InvoiceKind.SETUP_FEE,
+};
 type Outcome = string; // the effective status, or `refused <reason>`
 
 function apply(row: SubscriptionTimes, boundary: Date | null, event: Event): Outcome {
+  const state = effectiveState(resolveSubscription(row, NOW).status, row.cancelsAt, NOW);
   switch (event) {
     case 'time passes the boundary':
       return resolveSubscription(row, boundary ?? later(400)).status;
@@ -38,8 +48,16 @@ function apply(row: SubscriptionTimes, boundary: Date | null, event: Event): Out
       if (!canUndoCancel(row, NOW)) return 'refused CANCEL_NOT_SCHEDULED';
       return resolveSubscription({ ...row, cancelsAt: null }, NOW).status;
     case 'pay renewal': {
+      if (paymentGate('SUBSCRIPTION', state) === 'SUBSCRIPTION_CHANGED') return 'unapplied SUBSCRIPTION_CHANGED';
       return resolveSubscription(renewedTimes(row, { start: NOW, end: addInterval(NOW, 'MONTHLY') }), NOW).status;
     }
+    case 'pay UPGRADE':
+    case 'pay EXTRA_SEAT':
+    case 'pay EXTRA_PROJECT':
+    case 'pay SETUP_FEE':
+      // An add-on changes no status or `cancelsAt`.
+      if (paymentGate(PAY_KIND[event]!, state) === 'SUBSCRIPTION_CHANGED') return 'unapplied SUBSCRIPTION_CHANGED';
+      return `${resolveSubscription(row, NOW).status} applied`;
   }
 }
 
@@ -68,11 +86,35 @@ const TABLE: [from: string, event: Event, outcome: Outcome][] = [
   ['CANCELLED', 'cancel', 'refused ALREADY_CANCELLED'],
   ['CANCELLED', 'undo', 'refused CANCEL_NOT_SCHEDULED'],
   ['CANCELLED', 'pay renewal', 'ACTIVE'],
+  ['TRIALING', 'pay UPGRADE', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['TRIALING', 'pay EXTRA_SEAT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['TRIALING', 'pay EXTRA_PROJECT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['TRIALING', 'pay SETUP_FEE', 'TRIALING applied'],
+  ['ACTIVE', 'pay UPGRADE', 'ACTIVE applied'],
+  ['ACTIVE', 'pay EXTRA_SEAT', 'ACTIVE applied'],
+  ['ACTIVE', 'pay EXTRA_PROJECT', 'ACTIVE applied'],
+  ['ACTIVE', 'pay SETUP_FEE', 'ACTIVE applied'],
+  ['ACTIVE (cancel scheduled)', 'pay UPGRADE', 'ACTIVE applied'],
+  ['ACTIVE (cancel scheduled)', 'pay EXTRA_SEAT', 'ACTIVE applied'],
+  ['ACTIVE (cancel scheduled)', 'pay EXTRA_PROJECT', 'ACTIVE applied'],
+  ['ACTIVE (cancel scheduled)', 'pay SETUP_FEE', 'ACTIVE applied'],
+  ['GRACE', 'pay UPGRADE', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['GRACE', 'pay EXTRA_SEAT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['GRACE', 'pay EXTRA_PROJECT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['GRACE', 'pay SETUP_FEE', 'GRACE applied'],
+  ['READ_ONLY', 'pay UPGRADE', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['READ_ONLY', 'pay EXTRA_SEAT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['READ_ONLY', 'pay EXTRA_PROJECT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['READ_ONLY', 'pay SETUP_FEE', 'READ_ONLY applied'],
+  ['CANCELLED', 'pay UPGRADE', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['CANCELLED', 'pay EXTRA_SEAT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['CANCELLED', 'pay EXTRA_PROJECT', 'unapplied SUBSCRIPTION_CHANGED'],
+  ['CANCELLED', 'pay SETUP_FEE', 'CANCELLED applied'],
 ];
 
 describe('subscription transitions (O1, M17-d, M17-e)', () => {
   it('the table covers every from-state x event exactly once', () => {
-    const events: Event[] = ['time passes the boundary', 'cancel', 'undo', 'pay renewal'];
+    const events: Event[] = ['time passes the boundary', 'cancel', 'undo', 'pay renewal', 'pay UPGRADE', 'pay EXTRA_SEAT', 'pay EXTRA_PROJECT', 'pay SETUP_FEE'];
     const keys = TABLE.map(([from, event]) => `${from} / ${event}`).sort();
     expect(keys).toEqual(Object.keys(FROM).flatMap((from) => events.map((e) => `${from} / ${e}`)).sort());
   });
@@ -80,6 +122,14 @@ describe('subscription transitions (O1, M17-d, M17-e)', () => {
   it.each(TABLE)('%s, %s: %s', (from, event, outcome) => {
     const { row, boundary } = FROM[from]!;
     expect(apply(row, boundary, event)).toBe(outcome);
+  });
+
+  it('the pay rows reach every PAYMENT_TRANSITIONS cell', () => {
+    const INVOICE_KINDS = Object.keys(PAYMENT_TRANSITIONS) as InvoiceKindValue[];
+    const reached = new Set(
+      Object.values(FROM).flatMap(({ row }) => INVOICE_KINDS.map((k) => `${k} ${effectiveState(resolveSubscription(row, NOW).status, row.cancelsAt, NOW)}`)),
+    );
+    expect(reached.size).toBe(Object.keys(PAYMENT_TRANSITIONS).length * 6);
   });
 
   it('cancel on ACTIVE schedules the end at periodEndsAt; the trial, grace and read-only end at once', () => {

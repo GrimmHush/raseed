@@ -24,15 +24,15 @@
 --
 -- Content rule: at least one row in every table a migration after this release may alter, so a later backfill or
 -- constraint meets data, not an empty table. No migration after this release exists yet (M21 adds none), so this
--- covers the 18 tables step 4 of the script asserts (keep that list and this one in step) plus every table the
+-- covers the 19 tables step 4 of the script asserts (keep that list and this one in step) plus every table the
 -- release added:
---   plans, plan_prices, companies, subscriptions, users, projects, categories, items, movements, plan_lines, assets,
---   project_item_settings, import_jobs, sync_commands, invoices, payments, payment_attempts, audit_logs,
---   platform_audit_logs; added by the release: user_mfa (m14), billing_notices (m15), payment_attempt_outcomes (m15),
+--   plans, plan_prices, companies, subscriptions, users, projects, categories, items, movements, item_balances
+--   (M24 adds "checkpointStamp"), plan_lines, assets, project_item_settings, import_jobs, sync_commands, invoices,
+--   payments, payment_attempts, audit_logs, platform_audit_logs; added by the release: user_mfa (m14), billing_notices (m15), payment_attempt_outcomes (m15),
 --   terms_versions, terms_acceptances, terms_banner_states (m16), terms_email_sends, payment_refunds (m17c),
 --   company_activity_weeks, company_milestones (m18). release-fixture-check.sql asserts the release-added ones.
 -- Not covered (unchanged since M13, empty here as before): transfers, transfer_lines, edit_requests,
--- project_list_entries, item_balances, field_definitions, asset_assignments, payment_events, platform_admins,
+-- project_list_entries, field_definitions, asset_assignments, payment_events, platform_admins,
 -- password_reset_tokens, email_verification_tokens, rate_limit_buckets.
 -- Two companies: A is ACTIVE (monthly, renewed early, MFA on its manager), B is CANCELLED (annual).
 --
@@ -153,6 +153,13 @@ VALUES ('a0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-0000000
        ('a0000000-0000-4000-8000-00000000000c', 'a0000000-0000-4000-8000-000000000001',
         'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000007', 'ISSUE', 'OUT', 30, NULL,
         false, 650, 19500, now() - INTERVAL '60 days', 'a0000000-0000-4000-8000-000000000005', NULL, NULL, NULL);
+
+-- The ledger's balance as the release's recompute leaves it (M24 alters item_balances: "checkpointStamp", which the
+-- release schema does not have). 100 at 650, 30 out, 20 still pending at zero: 90 at (70 x 650) / 90.
+INSERT INTO "item_balances" ("projectId", "itemId", "companyId", "qty", "avgCost", "value", "createdAt", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000007',
+        'a0000000-0000-4000-8000-000000000001', 90, 505.5556, 50500.00, now() - INTERVAL '70 days',
+        now() - INTERVAL '10 days');
 
 INSERT INTO "sync_commands" ("companyId", "id", "userId", "deviceId", "type", "resultId")
 VALUES ('a0000000-0000-4000-8000-000000000001', 'cmd-0001', 'a0000000-0000-4000-8000-000000000005', 'device-1',

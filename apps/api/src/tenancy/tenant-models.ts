@@ -48,6 +48,8 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   // M18 (T7, M18-c, D-170): the metrics-rollup job's count-only weekly rows and milestone dates.
   CompanyActivityWeek: 'companyId',
   CompanyMilestone: 'companyId',
+  // M24 (D-195): the replay's state every LEDGER_CHECKPOINT_EVERY contributing rows of a ledger (derived data).
+  LedgerCheckpoint: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

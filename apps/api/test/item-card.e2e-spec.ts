@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, formatMoney, formatQty, itemCardResponseSchema, stockBalanceLookupSchema, type RoleValue } from '@raseed/shared';
+import { resetEnvCache } from '../src/config/env';
 import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { readPdfText } from './helpers/pdf-text';
@@ -45,11 +46,25 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
   let skToken: string;
   let accToken: string;
 
+  // M24 Task 6 (D-195): a checkpoint every 3 contributing rows, so every case in this file reads the card from
+  // checkpoints and short tails. Jest shares one process across spec files, so the variable is put back in afterAll.
+  const savedCheckpointEvery = process.env.LEDGER_CHECKPOINT_EVERY;
+
   beforeAll(async () => {
+    process.env.LEDGER_CHECKPOINT_EVERY = '3';
+    resetEnvCache();
     ctx = await createTestApp();
     app = ctx.app;
   });
-  afterAll(() => ctx.close());
+  afterAll(async () => {
+    try {
+      await ctx.close();
+    } finally {
+      if (savedCheckpointEvery === undefined) delete process.env.LEDGER_CHECKPOINT_EVERY;
+      else process.env.LEDGER_CHECKPOINT_EVERY = savedCheckpointEvery;
+      resetEnvCache();
+    }
+  });
 
   const http = () => request(app.getHttpServer());
   const post = (path: string, body: object, t = smToken) =>
@@ -686,6 +701,157 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       const res = await balance(`&projectId=${projectId}`).expect(200);
 
       expect(res.body).toEqual({ qty: '0', avgCost: '0', value: '0', provisional: false, inTransitQty: '0' });
+    });
+  });
+
+  // M24 Task 6 (D-195): the card's opening, page and closing balances come from ledger checkpoints plus short tails. A
+  // balance whose two stamps differ makes its checkpoints untrusted, and the card reads that ledger in full: the
+  // untrusted bodies are the full read every case compares against.
+  describe('from ledger checkpoints (M24 Task 6)', () => {
+    type Body = { rows: CardRow[]; openingBalance: unknown; balance: { qty: string }; pricePendingCount: number; nextCursor: string | null };
+
+    /** Every page of one card query, following `nextCursor`. */
+    async function walk(query: string, limit: number): Promise<Body[]> {
+      const bodies: Body[] = [];
+      let cursor: string | null = null;
+      do {
+        const body = (await card(`?limit=${limit}${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`).expect(200)).body as Body;
+        bodies.push(body);
+        cursor = body.nextCursor;
+      } while (cursor !== null);
+      return bodies;
+    }
+
+    /** Every balance's checkpoints made untrusted: `updatedAt` moved off `checkpointStamp`. */
+    const distrust = () => ctx.owner.$executeRaw`UPDATE item_balances SET "updatedAt" = "updatedAt" + interval '1 millisecond'`;
+    const checkpointCount = () => ctx.owner.ledgerCheckpoint.count({ where: { companyId, itemId } });
+    const voidMovement = (id: string) => post(`/movements/${id}/void`, { reason: 'entered by mistake' }).expect(201);
+
+    it('a deep consolidated page from checkpoints equals the same page read in full', async () => {
+      // About 30 rows over two projects, interleaved by date. Every fourth is entered back-dated, before rows already
+      // saved; issues stay well inside the stock on hand.
+      const ids: string[] = [];
+      for (let i = 0; i < 30; i++) {
+        const project = i % 2 === 0 ? projectId : otherProjectId;
+        const days = i % 4 === 3 ? 40 - i : 30 - i;
+        const res = i % 3 === 2 ? await issue(days, '3', project) : await receipt(days, String(10 + i), String(100 + 7 * i), project);
+        ids.push(res.body.id);
+      }
+      await voidMovement(ids[4]!);
+      expect(await checkpointCount()).toBeGreaterThan(4);
+
+      const trusted = await walk('', 4);
+      expect(trusted.length).toBeGreaterThan(5);
+      expect(trusted.flatMap((b) => b.rows).map((r) => r.id)).toHaveLength(31);
+      await distrust();
+      const untrusted = await walk('', 4);
+
+      expect(untrusted).toEqual(trusted);
+    });
+
+    it('reads balances from checkpoints: a corrupted checkpoint changes the answer', async () => {
+      // Seven rows at K = 3: checkpoints after the 3rd and the 6th, so the closing balance resumes from the 6th.
+      for (let i = 0; i < 7; i++) {
+        if (i % 2 === 1) await issue(20 - i, '2');
+        else await receipt(20 - i, '10', '100');
+      }
+      const before = (await card(`?projectId=${projectId}`).expect(200)).body as Body;
+      expect(before.balance.qty).toBe('34');
+
+      await ctx.owner.$executeRaw`UPDATE ledger_checkpoints SET qty = qty + 1000`;
+      const after = (await card(`?projectId=${projectId}`).expect(200)).body as Body;
+
+      expect(Number(after.balance.qty) - Number(before.balance.qty)).toBe(1000);
+    });
+
+    it('a window and a cursor resume from checkpoints: opening, page and closing equal the full read', async () => {
+      for (let i = 0; i < 20; i++) {
+        if (i % 4 === 3) await issue(25 - i, '4');
+        else await receipt(25 - i, String(5 + i), String(200 - 3 * i));
+      }
+      // The window holds rows 8 to 17 of 20, and every page after the first has a cursor.
+      const query = `&projectId=${projectId}&from=${dayAgo(18)}&to=${dayAgo(9)}`;
+      const trusted = await walk(query, 3);
+      expect(trusted.length).toBeGreaterThan(2);
+      expect(trusted[0]!.openingBalance).not.toEqual({ qty: '0', avgCost: '0', value: '0' });
+      expect(trusted.flatMap((b) => b.rows)).toHaveLength(10);
+      // Task 6 (a): the opening and closing balances describe the window, not the page, so every page carries page 1's.
+      for (const page of trusted) {
+        expect({ opening: page.openingBalance, closing: page.balance }).toEqual({ opening: trusted[0]!.openingBalance, closing: trusted[0]!.balance });
+      }
+      await distrust();
+
+      expect(await walk(query, 3)).toEqual(trusted);
+    });
+
+    // Task 6 (c): the cursor is the page's last row by its stored (occurredAt, createdAt, id), the same instants a
+    // findMany reads, so a page boundary never drifts by a rounding of either date.
+    it("nextCursor names the page's last row by the dates findMany reads for it", async () => {
+      for (let i = 0; i < 7; i++) await receipt(10 - i, '10', '100');
+      const stored = await ctx.owner.movement.findMany({
+        where: { companyId, itemId, projectId },
+        orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, occurredAt: true, createdAt: true },
+      });
+      const cursorOf = (m: { id: string; occurredAt: Date; createdAt: Date }) =>
+        Buffer.from(JSON.stringify([m.occurredAt.toISOString(), m.createdAt.toISOString(), m.id])).toString('base64url');
+
+      const pages = await walk(`&projectId=${projectId}`, 3);
+      expect(pages).toHaveLength(3);
+      expect(pages.map((p) => p.nextCursor)).toEqual([cursorOf(stored[2]!), cursorOf(stored[5]!), null]);
+      expect(pages[0]!.rows.at(-1)!.id).toBe(stored[2]!.id);
+    });
+
+    it('a VOID on a later page strikes its target on this page and leaves it out of the running balance', async () => {
+      const first = (await receipt(10, '100')).body.id as string; // price pending for now
+      const target = (await receipt(9, '5', '800')).body.id as string;
+      await issue(8, '10');
+      await receipt(7, '20', '900');
+      await issue(6, '5');
+      // The API dates a VOID at its target, right behind it. This one is written by the admin client four days later,
+      // so it sorts last, two pages after its target and outside the first page's rows; the target's own flag is never
+      // set, so only the VOID says it is voided.
+      await raw({ type: 'VOID', direction: 'OUT', qty: '5', reason: 'Entered twice', voidsMovementId: target, occurredAt: new Date(daysAgo(5)) });
+      // Pricing the first row replays the whole ledger (no checkpoint is before it), so the checkpoints include the VOID.
+      await http().patch(`/movements/${first}/price`).set('authorization', `Bearer ${accToken}`).send({ unitPrice: '800' }).expect(200);
+      expect(await checkpointCount()).toBe(1);
+
+      const pages = await walk(`&projectId=${projectId}`, 2);
+
+      expect(pages).toHaveLength(3);
+      expect(pages[0]!.rows.map((r) => [r.id, r.voided, r.inBalance, r.runningBalance?.qty ?? null])).toEqual([
+        [first, false, true, '100'],
+        [target, true, false, null],
+      ]);
+      expect(pages[1]!.rows.map((r) => r.runningBalance!.qty)).toEqual(['90', '110']);
+      expect(pages[2]!.rows.map((r) => [r.type, r.runningBalance?.qty ?? null])).toEqual([['ISSUE', '105'], ['VOID', null]]);
+      expect(pages[2]!.balance.qty).toBe('105');
+    });
+
+    it("a return whose issue sorts before the page's checkpoint takes the issue's cost", async () => {
+      // Ten rows with rising prices, so the average moves; checkpoints after the 3rd, 6th and 9th.
+      const ids: string[] = [];
+      for (let i = 0; i < 10; i++) {
+        const res = i % 2 === 1 ? await issue(20 - i, '5') : await receipt(20 - i, '20', String(100 + 50 * i));
+        ids.push(res.body.id);
+      }
+      const issued = ids[3]!;
+      const returned = (
+        await post('/movements/return-from-site', { projectId, itemId, qty: '2', occurredAt: daysAgo(0), returnReason: 'EXCESS', sourceMovementId: issued }).expect(201)
+      ).body.id as string;
+
+      // The return is alone on the last page; that page resumes from the checkpoint after the 9th row, past the issue.
+      const pages = await walk(`&projectId=${projectId}`, 2);
+      const rows = pages.flatMap((b) => b.rows);
+      const last = pages.at(-1)!.rows;
+      expect(last.map((r) => r.id)).toEqual([returned]);
+      const issueRow = rows.find((r) => r.id === issued)!;
+
+      expect(last[0]!.unitCost).toBe(issueRow.unitCost);
+      // Not vacuous: the average just before the return is a different number.
+      expect(rows.at(-2)!.runningBalance!.avgCost).not.toBe(issueRow.unitCost);
+      const stored = await ctx.owner.movement.findUniqueOrThrow({ where: { id: returned } });
+      expect(stored.unitCost!.toString()).toBe(issueRow.unitCost);
     });
   });
 

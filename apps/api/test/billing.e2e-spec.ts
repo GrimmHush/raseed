@@ -566,6 +566,21 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
         expect((unapplied!.after as { required: number }).required).toBeGreaterThan(inv.amountKes);
         expect((await sub()).planId).toBe('PROFESSIONAL');
       });
+
+      it('an UPGRADE paid while a cancel is scheduled is applied and keeps the scheduled cancel', async () => {
+        const inv = await quoteUpgrade();
+        const cancelsAt = new Date(T0.getTime() + 15 * DAY_MS);
+        await ctx.owner.subscription.update({ where: { companyId }, data: { cancelsAt } });
+        expect(await pay(inv.id, inv.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+        expect(await sub()).toMatchObject({ planId: 'ENTERPRISE', cancelsAt });
+      });
+
+      it('an UPGRADE paid in GRACE is SUBSCRIPTION_CHANGED with status GRACE', async () => {
+        const inv = await quoteUpgrade();
+        ctx.clock.set(new Date(T0.getTime() + 16 * DAY_MS));
+        await expectUnapplied(inv.id, inv.amountKes, 'SUBSCRIPTION_CHANGED', { status: 'GRACE', fromPlanId: 'PROFESSIONAL' });
+        expect((await sub()).planId).toBe('PROFESSIONAL');
+      });
     });
 
     it('Review Focus 4: a downgrade between quote and payment leaves the upgrade unapplied', async () => {

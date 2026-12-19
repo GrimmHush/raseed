@@ -268,6 +268,12 @@ const envObject = z.object({
     MIN_CLIENT_LEVEL: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).default(CLIENT_LEVEL)),
 
     /**
+     * M24 (D-195): the full replay stores a ledger checkpoint after every this-many contributing rows of a ledger.
+     * A positive integer: the engine does not guard it. Leave unset in production; tests set it lower.
+     */
+    LEDGER_CHECKPOINT_EVERY: z.coerce.number().int().min(1).max(65_536).default(256),
+
+    /**
      * M10 gap 10 (Ruling M10-f): refuse passwords found in known breaches (HIBP range API, fail-open).
      * `hibp` | `off`. Unset (or empty): `hibp` when NODE_ENV=production, `off` otherwise, so tests and local
      * development never call out. Resolved to one of the two by the transform at the end of this schema.
