@@ -3,9 +3,10 @@
 -- prisma/migrations, so lint:migrations never reads it), and never run anywhere but the job's throwaway service
 -- container.
 --
--- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`. Rewritten on
--- 2026-12-18 for the release of that day (M14 to M20; newest migration 20261218100000_m18_metrics_rollup), which
--- replaced the M13 release this file was first written against (2026-12-17). When `release` moves, rewrite it again
+-- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`, as tagged
+-- release-2026-12-19 (M21 to M24; 54 migrations, newest 20261220120000_m24_explain_indexes). Rewritten on 2026-12-19;
+-- the release before it was 2026-12-18 (M14 to M20), and the first was the M13 release of 2026-12-17. When `release`
+-- moves, rewrite it again
 -- (docs/runbooks/release-qa.md "### Gates" item 1): a column the release does not have fails the load, and a table a
 -- new migration alters needs a row here.
 --
@@ -20,20 +21,24 @@
 --                         m15_earlier_period_starts' rule (A: the period in progress; B: empty); cancelsAt NULL
 --   companies             country KE for Africa/Nairobi only (m15_country_attempt_outcomes)
 --   project_item_settings version from project_item_settings_version_seq, as the app writes it (m17_carryover)
+--   item_balances        "checkpointStamp" equals "updatedAt" and the ledger's checkpoint is written, as the release's
+--                         full replay leaves them (M24, D-195): the checkpoint is trusted
 -- and the columns and tables the release added carry what the running app writes into them.
 --
 -- Content rule: at least one row in every table a migration after this release may alter, so a later backfill or
--- constraint meets data, not an empty table. No migration after this release exists yet (M21 adds none), so this
--- covers the 19 tables step 4 of the script asserts (keep that list and this one in step) plus every table the
--- release added:
---   plans, plan_prices, companies, subscriptions, users, projects, categories, items, movements, item_balances
---   (M24 adds "checkpointStamp"), plan_lines, assets, project_item_settings, import_jobs, sync_commands, invoices,
---   payments, payment_attempts, audit_logs, platform_audit_logs; added by the release: user_mfa (m14), billing_notices (m15), payment_attempt_outcomes (m15),
---   terms_versions, terms_acceptances, terms_banner_states (m16), terms_email_sends, payment_refunds (m17c),
---   company_activity_weeks, company_milestones (m18). release-fixture-check.sql asserts the release-added ones.
--- Not covered (unchanged since M13, empty here as before): transfers, transfer_lines, edit_requests,
--- project_list_entries, field_definitions, asset_assignments, payment_events, platform_admins,
--- password_reset_tokens, email_verification_tokens, rate_limit_buckets.
+-- constraint meets data, not an empty table. Every one of the release schema's 42 tables has a row here (keep step 4
+-- of scripts/ci/upgrade-from-release.sh, which asserts them, and this list in step):
+--   plans, plan_prices, companies, subscriptions, users, projects, categories, items, movements, item_balances,
+--   ledger_checkpoints (M24), transfers, transfer_lines, edit_requests, project_list_entries, plan_lines,
+--   project_item_settings, assets, asset_assignments, field_definitions, import_jobs, sync_commands, invoices,
+--   payments, payment_attempts, payment_events, platform_admins, password_reset_tokens, email_verification_tokens,
+--   rate_limit_buckets, audit_logs, platform_audit_logs; added since M13: user_mfa (m14), billing_notices (m15),
+--   payment_attempt_outcomes (m15), terms_versions, terms_acceptances, terms_banner_states (m16), terms_email_sends,
+--   payment_refunds (m17c), company_activity_weeks, company_milestones (m18).
+--   release-fixture-check.sql asserts the tables a later migration is most likely to meet.
+-- Limits: the transfer holds no TRANSFER_OUT/TRANSFER_IN movement (no movement names its line), no edit request is
+-- approved (so no movement names one), and the one checkpoint sits after the ledger's second row, where a checkpoint
+-- interval of 2 would put it (the app's default is 256, longer than this ledger).
 -- Two companies: A is ACTIVE (monthly, renewed early, MFA on its manager), B is CANCELLED (annual).
 --
 -- Loaded as raseed_owner (NOBYPASSRLS, so FORCE ROW LEVEL SECURITY binds it), in one transaction (so now() is one
@@ -93,7 +98,8 @@ VALUES ('a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-0000000
         ARRAY[(now() + INTERVAL '45 days' - INTERVAL '2 months')::timestamp(3)], 1, now() - INTERVAL '90 days', now());
 
 INSERT INTO "projects" ("id", "companyId", "name", "updatedAt")
-VALUES ('a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'Site One', now());
+VALUES ('a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'Site One', now()),
+       ('a0000000-0000-4000-8000-000000000019', 'a0000000-0000-4000-8000-000000000001', 'Site Three', now());
 
 -- The manager signed up under the 2026-12-16 terms and turned MFA on; the storekeeper has neither.
 INSERT INTO "users" ("id", "companyId", "homeProjectId", "role", "name", "email", "passwordHash", "locale",
@@ -154,12 +160,23 @@ VALUES ('a0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-0000000
         'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000007', 'ISSUE', 'OUT', 30, NULL,
         false, 650, 19500, now() - INTERVAL '60 days', 'a0000000-0000-4000-8000-000000000005', NULL, NULL, NULL);
 
--- The ledger's balance as the release's recompute leaves it (M24 alters item_balances: "checkpointStamp", which the
--- release schema does not have). 100 at 650, 30 out, 20 still pending at zero: 90 at (70 x 650) / 90.
-INSERT INTO "item_balances" ("projectId", "itemId", "companyId", "qty", "avgCost", "value", "createdAt", "updatedAt")
+-- The ledger's balance as the release's full replay leaves it. 100 at 650, 30 out, 20 still pending at zero: 90 at
+-- (70 x 650) / 90 = 505.5556, valued at 90 x 505.5556 = 45500.00. "checkpointStamp" equals "updatedAt" (the replay
+-- writes both in one statement, valuation.service.ts), which is what makes the ledger's checkpoints trusted.
+INSERT INTO "item_balances" ("projectId", "itemId", "companyId", "qty", "avgCost", "value", "createdAt", "updatedAt",
+                             "checkpointStamp")
 VALUES ('a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000007',
-        'a0000000-0000-4000-8000-000000000001', 90, 505.5556, 50500.00, now() - INTERVAL '70 days',
-        now() - INTERVAL '10 days');
+        'a0000000-0000-4000-8000-000000000001', 90, 505.5556, 45500.00, now() - INTERVAL '70 days',
+        now() - INTERVAL '10 days', now() - INTERVAL '10 days');
+
+-- The replay's state after the ledger's second contributing row (the issue, rowsFolded 2), as a checkpoint interval of
+-- 2 writes it: 70 on hand at 650, no pending receipt yet. The row's position is that movement's own occurredAt and
+-- createdAt, read back so they cannot drift from it. avgCost is Decimal#toFixed(), every digit.
+INSERT INTO "ledger_checkpoints" ("movementId", "companyId", "projectId", "itemId", "occurredAt", "movementCreatedAt",
+                                  "rowsFolded", "qty", "avgCost", "pricePendingCount", "createdAt")
+SELECT "id", "companyId", "projectId", "itemId", "occurredAt", "createdAt", 2, 70, '650', 0, now() - INTERVAL '10 days'
+FROM "movements"
+WHERE "id" = 'a0000000-0000-4000-8000-00000000000c';
 
 INSERT INTO "sync_commands" ("companyId", "id", "userId", "deviceId", "type", "resultId")
 VALUES ('a0000000-0000-4000-8000-000000000001', 'cmd-0001', 'a0000000-0000-4000-8000-000000000005', 'device-1',
@@ -177,6 +194,58 @@ VALUES ('a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-0000000
 INSERT INTO "assets" ("id", "companyId", "name", "category", "unitPrice", "totalQty", "updatedAt")
 VALUES ('a0000000-0000-4000-8000-00000000000e', 'a0000000-0000-4000-8000-000000000001', 'Mixer', 'Plant', 85000, 2,
         now());
+
+-- One unit out on site, one returned (returnedAt and condition together: asset_assignments_return_consistent).
+INSERT INTO "asset_assignments" ("id", "companyId", "assetId", "qty", "projectId", "personName", "issuedAt",
+                                 "expectedReturn", "returnedAt", "condition", "notes", "returnNotes", "issuedById",
+                                 "returnedById")
+VALUES ('a0000000-0000-4000-8000-00000000001f', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-00000000000e', 1, 'a0000000-0000-4000-8000-000000000003', NULL,
+        now() - INTERVAL '30 days', (now() + INTERVAL '30 days')::date, NULL, NULL, 'Fixture issue', NULL,
+        'a0000000-0000-4000-8000-000000000005', NULL),
+       ('a0000000-0000-4000-8000-000000000020', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-00000000000e', 1, NULL, 'Fixture Foreman', now() - INTERVAL '40 days', NULL,
+        now() - INTERVAL '35 days', 'GOOD', NULL, 'Fixture return', 'a0000000-0000-4000-8000-000000000005',
+        'a0000000-0000-4000-8000-000000000005');
+
+-- A dispatched transfer of the cement between the two sites, and a pending request to void the issue.
+INSERT INTO "transfers" ("id", "companyId", "fromProjectId", "toProjectId", "status", "occurredAt", "dispatchedById",
+                         "docNo", "note", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-00000000001a', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000019', 'DISPATCHED',
+        now() - INTERVAL '2 days', 'a0000000-0000-4000-8000-000000000005', 'TRF-1', 'Fixture transfer', now());
+
+INSERT INTO "transfer_lines" ("id", "companyId", "transferId", "itemId", "sentQty", "receivedQty", "unitCost")
+VALUES ('a0000000-0000-4000-8000-00000000001b', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-00000000001a', 'a0000000-0000-4000-8000-000000000007', 10, NULL, 650);
+
+INSERT INTO "edit_requests" ("id", "companyId", "projectId", "movementId", "kind", "status", "proposed", "reason",
+                             "requestedById", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-00000000001c', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-00000000000c', 'VOID', 'PENDING', NULL,
+        'Fixture: issued to the wrong block', 'a0000000-0000-4000-8000-000000000005', now());
+
+INSERT INTO "project_list_entries" ("id", "companyId", "projectId", "kind", "value")
+VALUES ('a0000000-0000-4000-8000-00000000001d', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000003', 'BLOCK', 'B1');
+
+INSERT INTO "field_definitions" ("id", "companyId", "entity", "key", "labelEn", "labelAr", "type", "required",
+                                 "options", "sortOrder", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-00000000001e', 'a0000000-0000-4000-8000-000000000001', 'ITEM', 'grade', 'Grade',
+        NULL, 'SELECT', false, ARRAY['A', 'B'], 1, now());
+
+-- A reset link still to be used, and an address-verification link that was used (digests are 64 hex characters, not
+-- digests of anything). expiresAt must be after createdAt, so both are written.
+INSERT INTO "password_reset_tokens" ("id", "companyId", "userId", "tokenHash", "expiresAt", "usedAt", "createdAt")
+VALUES ('a0000000-0000-4000-8000-000000000021', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000004', repeat('e', 64), now() + INTERVAL '25 minutes', NULL,
+        now() - INTERVAL '5 minutes');
+
+INSERT INTO "email_verification_tokens" ("id", "companyId", "userId", "tokenHash", "email", "expiresAt", "usedAt",
+                                         "createdAt")
+VALUES ('a0000000-0000-4000-8000-000000000022', 'a0000000-0000-4000-8000-000000000001',
+        'a0000000-0000-4000-8000-000000000004', repeat('f', 64), 'manager-a@upgrade.invalid',
+        now() - INTERVAL '87 days', now() - INTERVAL '89 days', now() - INTERVAL '89 days' - INTERVAL '1 hour');
 
 INSERT INTO "invoices" ("id", "companyId", "number", "kind", "status", "amountKes", "effect", "description",
                         "createdAt", "paidAt", "provider", "providerRef")
@@ -297,8 +366,18 @@ VALUES ('b0000000-0000-4000-8000-000000000001', now() - INTERVAL '400 days', NUL
 SELECT set_config('app.current_company_id', '', false);
 
 -- ---------------------------------------------------------------------------
--- Platform-global, no RLS: a resolve marker the m16 partial index covers.
+-- Platform-global, no RLS: a resolve marker the m16 partial index covers; the operator account; the webhook event
+-- the payment above came in on; one rate-limit counter (the key is a digest, not a plaintext identifier).
 -- ---------------------------------------------------------------------------
+INSERT INTO "platform_admins" ("id", "email", "name", "passwordHash")
+VALUES ('c0000000-0000-4000-8000-000000000002', 'admin@upgrade.invalid', 'Fixture Admin', 'not-a-real-hash');
+
+INSERT INTO "payment_events" ("provider", "eventId", "reference", "outcome", "updatedAt")
+VALUES ('fake', 'fixture-event-1', 'fixture-ref-1', 'paid', now() - INTERVAL '15 days');
+
+INSERT INTO "rate_limit_buckets" ("key", "hits", "expires_at", "blocked_until")
+VALUES (repeat('a', 64), 3, now() + INTERVAL '1 hour', NULL);
+
 INSERT INTO "platform_audit_logs" ("id", "action", "company_id", "details")
 VALUES ('c0000000-0000-4000-8000-000000000001', 'PAYMENT_UNAPPLIED_RESOLVED', 'a0000000-0000-4000-8000-000000000001',
         '{"paymentId": "a0000000-0000-4000-8000-000000000011"}');

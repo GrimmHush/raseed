@@ -54,6 +54,9 @@ live, strike its section in the next close-out.
      - Done for the 2026-12-18 release (M14 to M20), on 2026-12-18: the fixture writes the release's backfilled values
        directly and fills every table the release added; `release-fixture-check.sql` is re-based to survival checks
        (its header says why).
+     - Done for the 2026-12-19 release (M21 to M24; tag `release-2026-12-19`), on 2026-12-19: the fixture matches that
+       schema (54 migrations) and holds a row in every one of its 42 tables, including `ledger_checkpoints` with the
+       balance's `"checkpointStamp"` set; step 4 of `scripts/ci/upgrade-from-release.sh` asserts all 42.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).

@@ -92,8 +92,12 @@ fixture=apps/api/test/fixtures/upgrade/release-fixture.sql
 pgrun "$OWNER/$UP" 'psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -1 -f -' <"$fixture"
 # The content rule (M18-f step 4): a row in every table a migration since release alters, backfills or constrains.
 # Keep this list and the fixture's header list in step.
-for t in plans companies subscriptions users projects categories items movements item_balances plan_lines assets \
-  project_item_settings import_jobs sync_commands invoices payments payment_attempts audit_logs platform_audit_logs; do
+for t in plans plan_prices companies subscriptions users projects categories items movements item_balances ledger_checkpoints \
+  transfers transfer_lines edit_requests project_list_entries plan_lines project_item_settings assets asset_assignments \
+  field_definitions import_jobs sync_commands invoices payments payment_attempts payment_events platform_admins \
+  password_reset_tokens email_verification_tokens rate_limit_buckets audit_logs platform_audit_logs user_mfa \
+  billing_notices payment_attempt_outcomes terms_versions terms_acceptances terms_banner_states terms_email_sends \
+  payment_refunds company_activity_weeks company_milestones; do
   # q puts the SQL inside double quotes for sh -c, so no double-quoted identifiers here (every name is lower case).
   n=$(q "$SUPER/$UP" "SELECT count(*) FROM public.$t")
   [ "$n" -gt 0 ] || fail "the fixture left $t empty"
