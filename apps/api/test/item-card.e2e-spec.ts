@@ -775,9 +775,31 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(trusted.length).toBeGreaterThan(2);
       expect(trusted[0]!.openingBalance).not.toEqual({ qty: '0', avgCost: '0', value: '0' });
       expect(trusted.flatMap((b) => b.rows)).toHaveLength(10);
+      // Task 6 (a): the opening and closing balances describe the window, not the page, so every page carries page 1's.
+      for (const page of trusted) {
+        expect({ opening: page.openingBalance, closing: page.balance }).toEqual({ opening: trusted[0]!.openingBalance, closing: trusted[0]!.balance });
+      }
       await distrust();
 
       expect(await walk(query, 3)).toEqual(trusted);
+    });
+
+    // Task 6 (c): the cursor is the page's last row by its stored (occurredAt, createdAt, id), the same instants a
+    // findMany reads, so a page boundary never drifts by a rounding of either date.
+    it("nextCursor names the page's last row by the dates findMany reads for it", async () => {
+      for (let i = 0; i < 7; i++) await receipt(10 - i, '10', '100');
+      const stored = await ctx.owner.movement.findMany({
+        where: { companyId, itemId, projectId },
+        orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, occurredAt: true, createdAt: true },
+      });
+      const cursorOf = (m: { id: string; occurredAt: Date; createdAt: Date }) =>
+        Buffer.from(JSON.stringify([m.occurredAt.toISOString(), m.createdAt.toISOString(), m.id])).toString('base64url');
+
+      const pages = await walk(`&projectId=${projectId}`, 3);
+      expect(pages).toHaveLength(3);
+      expect(pages.map((p) => p.nextCursor)).toEqual([cursorOf(stored[2]!), cursorOf(stored[5]!), null]);
+      expect(pages[0]!.rows.at(-1)!.id).toBe(stored[2]!.id);
     });
 
     it('a VOID on a later page strikes its target on this page and leaves it out of the running balance', async () => {

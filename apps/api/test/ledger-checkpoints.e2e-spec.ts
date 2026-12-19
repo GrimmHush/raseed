@@ -26,6 +26,7 @@ describe('ledger checkpoints on the write path (M24, D-195)', () => {
   let projectB: string;
   let categoryId: string;
   let sm: string;
+  let smUserId: string;
   let items = 0;
 
   const http = () => request(ctx.app.getHttpServer());
@@ -69,6 +70,7 @@ describe('ledger checkpoints on the write path (M24, D-195)', () => {
         activeDeviceId: 'device-x',
       },
     });
+    smUserId = user.id;
     sm = forgeAccess(login.body.accessToken, { sub: user.id, role: 'STORES_MANAGER', hpid: projectA, sv: 1, did: 'device-x' });
     categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }).expect(201)).body.id;
   });
@@ -295,6 +297,67 @@ describe('ledger checkpoints on the write path (M24, D-195)', () => {
     // Repaired: the whole ledger was replayed, the canary row with it.
     expect(await costOf(ids[0]!)).toBe('10.0000');
     await expectWholeReplay(itemId);
+  });
+
+  // M24 final review minor 3: the trust rule through Prisma's own `@updatedAt`, the path any later code that writes the
+  // balance with Prisma would take, not a hand-written UPDATE of "updatedAt".
+  it('a balance touched through Prisma (@updatedAt) makes the next save replay the whole ledger', async () => {
+    const itemId = await newItem();
+    const ids = await build(itemId, STANDARD);
+    await canary(ids[0]!);
+    const where = { projectId_itemId: { projectId: projectA, itemId } };
+    const stamped = await ctx.owner.itemBalance.findUniqueOrThrow({ where });
+    // The same quantity written back: nothing changes but what @updatedAt sets.
+    await ctx.owner.itemBalance.update({ where, data: { qty: stamped.qty } });
+    const touched = await ctx.owner.itemBalance.findUniqueOrThrow({ where });
+    expect(touched.checkpointStamp?.getTime()).toBe(stamped.checkpointStamp?.getTime());
+    expect(touched.updatedAt.getTime()).not.toBe(touched.checkpointStamp?.getTime());
+
+    await save(itemId, R('5', '40'), ago(0));
+
+    // Repaired: the whole ledger was replayed, the canary row with it, and the stamps agree again.
+    expect(await costOf(ids[0]!)).toBe('10.0000');
+    await expectWholeReplay(itemId);
+  });
+
+  // Task 5 minor 2: a refusal judged on the whole ledger names an old negative position that sits BEFORE the checkpoint
+  // the window resumed from, in `negativeAt`, and does not count it as added.
+  it('a refusal reports an old negative position before the resume checkpoint in negativeAt', async () => {
+    const itemId = await newItem();
+    // Old history with a negative position, written by the owner as an import of historical rows delivers it:
+    // receipt 10, issue 15 (-5), receipt 20 (15). The write path would refuse the issue, so it is not sent through it.
+    const raw = (type: 'RECEIPT' | 'ISSUE', qty: string, hoursAgo: number) =>
+      ctx.owner.movement.create({
+        data: {
+          companyId,
+          projectId: projectA,
+          itemId,
+          createdById: smUserId,
+          type,
+          direction: type === 'RECEIPT' ? 'IN' : 'OUT',
+          qty,
+          ...(type === 'RECEIPT' ? { unitPrice: '10' } : {}),
+          occurredAt: new Date(ago(hoursAgo)),
+        },
+      });
+    const old = [(await raw('RECEIPT', '10', 100)).id, (await raw('ISSUE', '15', 99)).id, (await raw('RECEIPT', '20', 98)).id];
+    const oldNegative = old[1]!;
+    // Then through the API: running balance 25, 20, 30, 28, 33. The first save replays the whole ledger (no balance row
+    // yet), which writes the checkpoints after the 3rd and 6th rows and stamps the balance.
+    const api = await build(itemId, [R('10', '10'), I('5'), R('10', '10'), I('2'), R('5', '10')], 97);
+    const ids = [...old, ...api];
+    expect(await checkpointRows(itemId, ids)).toEqual([2, 5]);
+    const balance = await ctx.owner.itemBalance.findUniqueOrThrow({ where: { projectId_itemId: { projectId: projectA, itemId } } });
+    expect(balance.checkpointStamp?.getTime()).toBe(balance.updatedAt.getTime());
+
+    // 31 of the 33 on hand passes the door; dated after the 6th row (30 on hand), it reads -1 there. The window resumes
+    // from the checkpoint after the 6th row, past the old negative, reads a negative, and the whole ledger is judged.
+    const res = await post('/movements/issue', { projectId: projectA, itemId, qty: '31', occurredAt: ago(94.5) });
+    expect({ status: res.status, code: res.body.code }).toEqual({ status: 409, code: ERROR_CODES.INSUFFICIENT_STOCK });
+    const details = res.body.details as { negativeAt: string[]; addedAt: string[] };
+    expect(details.negativeAt).toContain(oldNegative);
+    expect(details.addedAt).not.toContain(oldNegative);
+    expect(details.addedAt.length).toBeGreaterThan(0);
   });
 
   it('an outbound refused on a ledger with checkpoints leaves rows, balance and checkpoints unchanged', async () => {
