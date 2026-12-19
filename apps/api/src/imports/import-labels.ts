@@ -1,4 +1,4 @@
-import { ImportIssueCode, type ImportIssueCodeValue, type LocaleValue } from '@raseed/shared';
+import { type ImportIssueCodeValue, type LocaleValue } from '@raseed/shared';
 
 /**
  * The words of every import issue code, in both languages, for the downloadable issue report (the
@@ -38,9 +38,6 @@ export const ISSUE_SEVERITY_WORDS: Record<'ERROR' | 'WARNING', { en: string; ar:
   ERROR: { en: 'Error', ar: 'خطأ' },
   WARNING: { en: 'Warning', ar: 'تحذير' },
 };
-
-/** Every code the product knows (used by the parity test). */
-export const IMPORT_ISSUE_CODES = Object.values(ImportIssueCode) as ImportIssueCodeValue[];
 
 export function issueWord(code: ImportIssueCodeValue, locale: LocaleValue): string {
   return IMPORT_ISSUE_LABELS[code]?.[locale] ?? code;
