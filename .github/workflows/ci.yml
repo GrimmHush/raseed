@@ -277,6 +277,17 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+      # The screenshot baselines (e2e/visual.spec.ts, docs/runbooks/visual-baselines.md). A run with a missing baseline
+      # writes it here and fails; this artifact is where the new baseline is fetched from, never a developer machine.
+      # An empty upload is an error: the committed baselines are always there, so empty means the suite never ran.
+      - name: Upload screenshot baselines
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-snapshots
+          path: e2e/**/*-snapshots/
+          retention-days: 14
+          if-no-files-found: error
 
   build:
     name: production build

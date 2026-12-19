@@ -41,6 +41,11 @@ export default defineConfig({
   // and a single retry would turn into a 429.
   workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  // M25 (e2e/visual.spec.ts, docs/runbooks/visual-baselines.md): one set of baselines, made on the Linux CI runner, so
+  // no platform in the name. `updateSnapshots` is left at its default on purpose: a missing baseline is written and its
+  // test fails, which is how a new baseline is fetched from CI. Never 'missing' (writes and passes) or 'all'.
+  snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-{projectName}{ext}',
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled', caret: 'hide' } },
   use: {
     baseURL: 'http://localhost:5173',
     // The specs were written Arabic-first; the product default is now English (spec 2026-12-04).
