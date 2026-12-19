@@ -19,6 +19,7 @@ and factories. Arabic/English, offline-capable PWA, subscription-billed.
 
 ## First run
 
+<!-- setup:start -->
 ```bash
 cp .env.example .env
 cp .env.test.example .env.test              # only needed for the API e2e suite
@@ -28,6 +29,12 @@ pnpm --filter @raseed/shared build          # the seed imports @raseed/shared at
 pnpm --filter @raseed/api db:generate       # the Prisma client
 pnpm --filter @raseed/api db:deploy         # applies the committed migrations to raseed_dev
 pnpm --filter @raseed/api db:seed           # inserts the plans
+```
+<!-- setup:end -->
+
+Then start both apps:
+
+```bash
 pnpm dev                                    # API :3000, web :5173
 ```
 

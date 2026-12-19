@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 //
 //   NEEDS='${{ toJSON(needs) }}' node scripts/ci/gate.mjs
 
-export const CODE_JOBS = ['check', 'e2e', 'browser', 'build', 'images'];
+export const CODE_JOBS = ['check', 'e2e', 'browser', 'build', 'images', 'fresh-clone'];
 export const MIGRATION_JOBS = ['upgrade'];
 
 // Returns the list of problems; empty when the gate passes.

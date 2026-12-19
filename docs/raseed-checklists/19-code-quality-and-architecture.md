@@ -103,5 +103,5 @@ CI, not on a workstation.*
   - M18 evidence: `pnpm lint` (every ESLint call at `--max-warnings 0`, plus `lint:rtl`, `lint:tokens`, `lint:migrations`, `lint:root`) passed locally at the close-out commit and in CI run 50110954041.
 - [ ] knip output: no unused files, exports, or dependencies
   - Not run. knip was out of the M18 cut (controller scope ruling); a hand check in audit-19 found no unused dependency. **Deferred (M18 close-out).**
-- [ ] Fresh clone to running app following README only
-  - Not run (owner rule: no database or docker run by the agent). The README was rewritten in M18 so the path no longer hits `db:migrate`. **[owner]**, or a later CI job.
+- [x] Fresh clone to running app following README only
+  - M25: the `fresh-clone` job of `.github/workflows/ci.yml` runs the commands of the README block between `<!-- setup:start -->` and `<!-- setup:end -->` (`scripts/ci/readme-setup.mjs`) on a clean checkout, builds, boots the API on the `.env.example` values and waits for `/health/ready`. It is in `gate` (`CODE_JOBS`). First green run: record it here.

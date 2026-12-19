@@ -8,10 +8,10 @@ name: CI
 # M18 (D-165): every pull request runs this workflow; there is no paths-ignore, so the `gate` check always reports.
 #   - `changes` diffs the PR against its base and sets two outputs (scripts/ci/changes.mjs):
 #     `code` (anything but docs-only paths: docs/**, out/** and *.md outside apps/, packages/ and e2e/, minus the
-#     docs a test reads) and `migrations` (apps/api/prisma/**, the upgrade fixture, apps/api/package.json,
+#     docs a test reads and the root README.md, whose setup block the fresh-clone job runs) and `migrations` (apps/api/prisma/**, the upgrade fixture, apps/api/package.json,
 #     packages/shared/**, pnpm-lock.yaml, scripts/ci/**, scripts/lib/pg-compare.sh or this file). workflow_dispatch
 #     sets both to true.
-#   - check, e2e, browser, build and images run when `code` is true; `upgrade` (upgrade from the `release` branch with
+#   - check, e2e, browser, build, images and fresh-clone run when `code` is true; `upgrade` (upgrade from the `release` branch with
 #     data, plus the drift check) runs when `migrations` is true. A docs-only PR runs only `changes` and `gate`.
 #   - `gate` always runs and fails unless every job it needs succeeded, or was skipped because its output was false
 #     (scripts/ci/gate.mjs). With gitleaks (secrets.yml), it is what master requires (docs/OPERATIONS.md section 8).
@@ -417,12 +417,57 @@ jobs:
       - name: Upgrade release to HEAD, compare with a fresh deploy, check the drift
         run: bash scripts/ci/upgrade-from-release.sh
 
+  # A fresh clone to a running API, by the README alone (M25, checklist 19). The other database jobs use a service
+  # container on 5432, scripts/ci/create-roles.sh and write-env.sh, so none of them ever reads .env.example or
+  # docker/init-db.sql. This one has no service container: it runs the commands of the README's setup block
+  # (scripts/ci/readme-setup.mjs), which brings up docker-compose.yml on 5433, creates the roles through
+  # docker/init-db.sql and uses the .env.example values as they are, then boots the built API on them. A README or
+  # .env.example that no longer reaches a running app fails here.
+  fresh-clone:
+    name: fresh clone to a running app, by the README
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc }
+      # The README's prerequisite line; the setup block starts at `cp .env.example .env`.
+      - run: npm i -g pnpm@9.12.0
+      - name: Run the README's setup block
+        run: |
+          node scripts/ci/readme-setup.mjs README.md > "$RUNNER_TEMP/setup.sh"
+          cat "$RUNNER_TEMP/setup.sh"
+          bash -euo pipefail "$RUNNER_TEMP/setup.sh"
+      - run: pnpm build
+      # `start` is plain `node dist/main.js` and reads no file, so load the README's .env the way dotenv-cli does for
+      # the db scripts. Every line of .env.example is a plain or double-quoted assignment, which bash can source.
+      - name: Start the API and wait for /health/ready
+        run: |
+          set -euo pipefail
+          set -a; . ./.env; set +a
+          node apps/api/dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          pid=$!
+          ok=
+          for _ in $(seq 60); do
+            if curl -fsS http://localhost:3000/health/ready; then ok=1; break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          echo
+          kill "$pid" 2>/dev/null || true
+          [ -n "$ok" ] || { cat "$RUNNER_TEMP/api.log"; exit 1; }
+      # The runner is thrown away; this only keeps a re-run on the same host clean.
+      - if: always()
+        run: docker compose down -v
+
   # With gitleaks, the check to require on master once branch protection is on (an owner item tied to the GitHub plan).
   # Always runs, also when the jobs it needs were skipped or failed; scripts/ci/gate.mjs decides.
   gate:
     name: gate
     if: always()
-    needs: [changes, check, e2e, browser, build, images, upgrade]
+    needs: [changes, check, e2e, browser, build, images, fresh-clone, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

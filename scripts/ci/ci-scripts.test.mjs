@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { checkDrift, parseAllow, statements } from './check-drift.mjs';
 import { calendarRunbooks, classify, isDocsOnly, TEST_READ_DOCS } from './changes.mjs';
 import { checkGate, CODE_JOBS, MIGRATION_JOBS } from './gate.mjs';
+import { extractSetup } from './readme-setup.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
@@ -81,7 +82,7 @@ test('drift: a column named twice in the allow-list fails', () => {
 // ---- changes ----
 
 test('changes: docs, markdown and out/ only is neither code nor migrations', () => {
-  assert.deepEqual(classify('docs/OPERATIONS.md\nREADME.md\nscripts/NOTES.md\nout/report.html\ndocs/x/y.png\n'), {
+  assert.deepEqual(classify('docs/OPERATIONS.md\nscripts/NOTES.md\nout/report.html\ndocs/x/y.png\n'), {
     code: false,
     migrations: false,
   });
@@ -201,7 +202,7 @@ test('changes: a .md under apps/, packages/ or e2e/ is code; a test-read docs/ f
   assert.equal(classify('packages/shared/README.md\n').code, true);
   assert.equal(classify('e2e/NOTES.md\n').code, true);
   for (const d of TEST_READ_DOCS) assert.equal(classify(`${d}\n`).code, true, d);
-  assert.equal(classify('docs/OPERATIONS.md\nREADME.md\n').code, false);
+  assert.equal(classify('docs/OPERATIONS.md\n').code, false);
 });
 
 // M20 T4 (a): ops-calendar.test.mjs checks that every runbook the calendar names exists, so a docs-only rename of one
@@ -303,4 +304,35 @@ test('no package.json script runs prisma migrate dev or migrate reset (D-183)', 
   }
   assert.ok(seen >= 4, 'the scan sees the root and the workspace package.json files');
   assert.deepEqual(offenders, []);
+});
+
+// ---- fresh-clone job: the README's setup block ----
+
+const FENCE = '```';
+const sample = (body) => `intro\n<!-- setup:start -->\n${FENCE}bash\n${body}${FENCE}\n<!-- setup:end -->\nafter\n`;
+
+test('readme-setup: extractSetup returns the commands, without blanks and comment lines', () => {
+  assert.deepEqual(extractSetup(sample('# a comment\ncp a b\n\npnpm install   # trailing\n')), ['cp a b', 'pnpm install   # trailing']);
+});
+
+test('readme-setup: extractSetup throws on missing, repeated or empty markers', () => {
+  assert.throws(() => extractSetup('no markers'), /setup:start/);
+  assert.throws(() => extractSetup(sample('x\n') + sample('y\n')), /twice|more than once/);
+  assert.throws(() => extractSetup('<!-- setup:start -->\nno block\n<!-- setup:end -->\n'), /block/);
+});
+
+test('readme-setup: the real README has the install and deploy steps and no watcher', () => {
+  const lines = extractSetup(readFileSync(join(root, 'README.md'), 'utf8'));
+  assert.ok(lines.includes('pnpm install'));
+  assert.ok(lines.some((l) => l.includes('db:deploy')));
+  for (const l of lines) assert.ok(!/pnpm dev|--watch/.test(l), `a watcher in the setup block: ${l}`);
+});
+
+test('changes: README.md is code (the fresh-clone job runs its commands)', () => {
+  assert.equal(isDocsOnly('README.md'), false);
+  assert.equal(classify('README.md\n').code, true);
+});
+
+test('gate: fresh-clone is a code job', () => {
+  assert.ok(CODE_JOBS.includes('fresh-clone'));
 });

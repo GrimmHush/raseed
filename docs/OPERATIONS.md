@@ -281,8 +281,8 @@ one update per batch. Each update brings one set of migrations and one "new vers
 
   | Job | Runs when | What it proves |
   |---|---|---|
-  | `changes` | always | Classifies the changed paths (`scripts/ci/changes.mjs`): `code` is anything but `docs/**`, `out/**` and `*.md` outside `apps/`, `packages/` and `e2e/`; the docs a test reads (`TEST_READ_DOCS`) count as code. `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`, `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` or `ci.yml` |
-  | `check`, `e2e`, `browser`, `build`, `images` | `code` | Lint, types, unit tests, the API and browser suites, the build and the images |
+  | `changes` | always | Classifies the changed paths (`scripts/ci/changes.mjs`): `code` is anything but `docs/**`, `out/**` and `*.md` outside `apps/`, `packages/` and `e2e/`; the docs a test reads (`TEST_READ_DOCS`) and the root `README.md` (the `fresh-clone` job runs its setup block) count as code. `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`, `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` or `ci.yml` |
+  | `check`, `e2e`, `browser`, `build`, `images`, `fresh-clone` | `code` | Lint, types, unit tests, the API and browser suites, the build, the images, and the README's setup block run on a clean checkout (compose Postgres, `.env.example`, a booted API answering `/health/ready`) |
   | `upgrade` | `migrations` | Release's migrations, the fixture data, then this branch's migrations, give the same schema as a fresh deploy; the drift is D-144's eight `plans` columns only |
   | `gate` | always | Fails unless each job above passed, or was skipped because its flag was false (`scripts/ci/gate.mjs`) |
 
