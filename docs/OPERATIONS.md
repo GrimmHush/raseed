@@ -307,7 +307,9 @@ To release:
 2. Run `bash scripts/staging-smoke.sh` if the images changed (`docs/DEPLOY-RAILWAY.md` section 10).
 3. If the release carries a migration, rehearse it on a restored copy first (`docs/runbooks/release-rehearsal.md`),
    and take the section 2 dump just before the push.
-4. Move the branch forward. It must be a fast-forward, never a force push:
+4. Write the release notes from the commit subjects: `pnpm release:notes <previous release tag>`
+   (`docs/runbooks/release-qa.md` item 16). Read them and keep them with the release record.
+   Move the branch forward. It must be a fast-forward, never a force push:
    `git fetch origin && git push origin origin/master:release`. Then tag it `release-YYYY-MM-DD`
    (`docs/runbooks/release-qa.md` item 16 has the commands). The first time, tag the live M13 release before this
    push (`release-qa.md` §A, "M18 checks").

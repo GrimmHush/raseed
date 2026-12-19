@@ -25,6 +25,7 @@
     "ops:calendar": "node scripts/ops/ops-calendar.mjs",
     "ops:test": "node --test \"scripts/ops/*.test.mjs\"",
     "locale:diff": "node scripts/ops/locale-diff.mjs",
+    "release:notes": "node scripts/ops/release-notes.mjs",
     "docs:errors:test": "node --test scripts/error-code-table.test.mjs",
     "typecheck": "pnpm -r typecheck && pnpm typecheck:root",
     "db:up": "docker compose up -d --wait",

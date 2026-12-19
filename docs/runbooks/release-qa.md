@@ -382,6 +382,9 @@ run `billing:set-price` between a partial deploy and that check.
 ## B. The release
 
 16. The owner merges the PR, then `git push origin origin/master:release`.
+    - **Before the push, write the release notes**: `git fetch origin && pnpm release:notes <previous release tag>`
+      (to `origin/master` by default). Read them: a line under "Unlabelled" is a commit with no conventional subject,
+      and "Breaking" must match what the close-out says. Keep the output with the release record.
     - **Tag it** (checklist 20, "Release tags"), once the push is accepted:
       ```bash
       git fetch origin
