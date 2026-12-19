@@ -363,7 +363,7 @@ which only the staging scripts set.
    `companies."signupEmailKey"` (no backfill), and throwaway domains are `DISPOSABLE_EMAIL` (D-095). `email_verification_tokens` is a tenant table. `/me` carries `emailVerified` and `trialVerification`.
    The signup owner is the earliest MANAGEMENT user (D-090).
 2. **Gap 14:** `e2e/a11y.spec.ts`, axe over 11 screens in en and ar, plus a guard for text on the brand gradient.
-3. **Gap 15:** `pnpm audit --prod --audit-level high` in `ci.yml` (zod GHSA-mrhx-c7xc-m3w5 ignored until zod 4), gitleaks in
+3. **Gap 15:** `pnpm audit --prod --audit-level high` in `ci.yml` (zod GHSA-mrhx-c7xc-m3w5 ignored until zod 4; since M25, 2026-12-20, zod 4.6.7 and nothing ignored), gitleaks in
    `.github/workflows/secrets.yml` over full history on every PR, monthly grouped Dependabot (D-092).
 4. **Gap 24:** `/.well-known/security.txt`, Expires 2027-12-11. CI goes red from about 2027-11-11 until it is renewed (D-091,
    checklist 24).
@@ -415,7 +415,7 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
   - Yearly: renew `security.txt` before 2027-12-11 (CI goes red from about 2027-11-11).
   - Monthly: one grouped Dependabot PR, minor and patch updates only.
 - **Open M11 items worth knowing** (full list in `docs/M11-CLOSEOUT.md`):
-  - The zod advisory stays until zod 4.
+  - The zod advisory stays until zod 4. *Closed in M25 (2026-12-20): zod 4.6.7, the ignore list is empty.*
   - `railway ssh` stdin forwarding is unconfirmed.
   - A verification in another tab leaves the banner up until refresh.
   - Turnstile is deferred until the platform console shows junk signups.

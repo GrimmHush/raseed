@@ -17,7 +17,7 @@ import {
   returnDetailsSchema,
   voidMovementSchema,
 } from '@raseed/shared';
-import type { ZodTypeAny } from 'zod';
+import type { ZodString, ZodType } from 'zod';
 
 // Ties the shared validation layer to the migrated column types, in both
 // dimensions that can disagree: numeric precision/scale, and text length. A
@@ -43,26 +43,34 @@ const DECIMAL_COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'transfer_lines', column: 'unitCost', dp: UNIT_COST_DP },
 ];
 
-/** The max() of a string field, looking through optional / transform / refine wrappers. */
-function maxLength(schema: ZodTypeAny): number {
-  let node: ZodTypeAny = schema;
+/**
+ * The max() of a string field, looking through optional / nullable / default / transform wrappers. Read through zod 4's
+ * public introspection (`def.type`, `ZodString.maxLength`); throws rather than guess when it cannot descend.
+ */
+function maxLength(schema: ZodType): number {
+  let node: ZodType = schema;
   for (;;) {
-    const def = node._def as { typeName: string; innerType?: ZodTypeAny; schema?: ZodTypeAny; checks?: { kind: string; value: number }[] };
-    if (def.typeName === 'ZodString') {
-      const max = def.checks?.find((c) => c.kind === 'max');
-      if (!max) throw new Error('string field has no max()');
-      return max.value;
+    const def = node.def as { type: string; innerType?: ZodType; in?: ZodType };
+    if (def.type === 'string') {
+      const max = (node as ZodString).maxLength;
+      if (max === null) throw new Error('string field has no max()');
+      return max;
     }
-    const next = def.innerType ?? def.schema;
-    if (!next) throw new Error(`cannot find a string inside ${def.typeName}`);
+    // A transform is a pipe whose input is the string; optional, nullable and default wrap an innerType.
+    const next = def.type === 'pipe' ? def.in : def.innerType;
+    if (!next) throw new Error(`cannot find a string inside ${def.type}`);
     node = next;
   }
 }
-/** The object shape under a schema that may be wrapped in .refine(). */
-function shapeOf(schema: ZodTypeAny): Record<string, ZodTypeAny> {
-  let node: ZodTypeAny = schema;
-  while (!('shape' in node)) node = (node._def as { schema: ZodTypeAny }).schema;
-  return (node as unknown as { shape: Record<string, ZodTypeAny> }).shape;
+/** The object shape of a schema. zod 4's .refine() keeps the object, so only a pipe (a transform) is looked through. */
+function shapeOf(schema: ZodType): Record<string, ZodType> {
+  let node: ZodType = schema;
+  for (;;) {
+    const def = node.def as { type: string; in?: ZodType };
+    if (def.type === 'object') return (node as unknown as { shape: Record<string, ZodType> }).shape;
+    if (def.type !== 'pipe' || !def.in) throw new Error(`no object shape inside ${def.type}`);
+    node = def.in;
+  }
 }
 const item = shapeOf(createItemSchema);
 const category = shapeOf(createCategorySchema);
@@ -73,7 +81,7 @@ const dispatch = shapeOf(dispatchTransferSchema);
 
 // exact: the column must equal the validator. Not exact: it may be wider (returnNote
 // is deliberately wider than the 500 the validator allows).
-const TEXT_COLUMNS: { table: string; column: string; schema: ZodTypeAny; exact: boolean }[] = [
+const TEXT_COLUMNS: { table: string; column: string; schema: ZodType; exact: boolean }[] = [
   { table: 'categories', column: 'nameEn', schema: category.nameEn!, exact: true },
   { table: 'categories', column: 'nameAr', schema: category.nameAr!, exact: true },
   { table: 'items', column: 'code', schema: item.code!, exact: true },

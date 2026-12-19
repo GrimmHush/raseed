@@ -72,11 +72,6 @@
       "path-to-regexp@<0.2": "0.1.13",
       "express": "4.22.3",
       "react-router": "7.18.7"
-    },
-    "auditConfig": {
-      "ignoreGhsas": [
-        "GHSA-mrhx-c7xc-m3w5"
-      ]
     }
   }
 }

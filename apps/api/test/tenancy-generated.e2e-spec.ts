@@ -2,7 +2,6 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { DiscoveryModule } from '@nestjs/core';
-import type { z } from 'zod';
 import {
   createEditRequestSchema,
   createReturnFromSiteSchema,
@@ -362,34 +361,37 @@ export const NO_BODY_IDS = new Set([
   'POST /imports/:id/undo',
 ]);
 
-/** Every path in a zod schema whose last key ends in `Id` or `Ids` (`lines[].itemId` for an array of objects). */
+/**
+ * Every path in a zod schema whose last key ends in `Id` or `Ids` (`lines[].itemId` for an array of objects). Read
+ * through zod 4's public `def` (`def.type`); a `.refine()` keeps its object, so there is no effects wrapper.
+ */
 export function bodyIdPaths(schema: unknown, prefix = ''): string[] {
-  const def = (schema as { _def: Record<string, unknown> & { typeName: string } })._def;
+  const def = (schema as { def: Record<string, unknown> & { type: string } }).def;
   const inner = (s: unknown, p = prefix) => bodyIdPaths(s, p);
-  switch (def.typeName) {
-    case 'ZodObject': {
-      const shape = (schema as z.AnyZodObject).shape as Record<string, unknown>;
+  switch (def.type) {
+    case 'object': {
+      const shape = (schema as { shape: Record<string, unknown> }).shape;
       return Object.entries(shape).flatMap(([key, value]) => [...(/Ids?$/.test(key) ? [`${prefix}${key}`] : []), ...inner(value, `${prefix}${key}.`)]);
     }
-    case 'ZodEffects':
-      return inner(def.schema);
-    case 'ZodOptional':
-    case 'ZodNullable':
-    case 'ZodDefault':
-    case 'ZodCatch':
-    case 'ZodReadonly':
+    case 'optional':
+    case 'nullable':
+    case 'nonoptional':
+    case 'default':
+    case 'prefault':
+    case 'catch':
+    case 'readonly':
       return inner(def.innerType);
-    case 'ZodBranded':
-      return inner(def.type);
-    case 'ZodArray':
-      return inner(def.type, `${prefix.replace(/\.$/, '')}[].`);
-    case 'ZodUnion':
-    case 'ZodDiscriminatedUnion':
+    case 'array':
+      return inner(def.element, `${prefix.replace(/\.$/, '')}[].`);
+    case 'union':
       return [...new Set((def.options as unknown[]).flatMap((o) => inner(o)))];
-    case 'ZodIntersection':
+    case 'intersection':
       return [...inner(def.left), ...inner(def.right)];
-    case 'ZodPipeline':
-      return inner(def.in);
+    case 'pipe': {
+      // `.transform()` and `.pipe()` read their input; `z.preprocess()` is a pipe whose input is the transform.
+      const input = def.in as { def: { type: string } };
+      return inner(input.def.type === 'transform' ? def.out : input);
+    }
     default:
       return [];
   }

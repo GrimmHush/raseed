@@ -40,7 +40,7 @@ export const itemSchema = z
     m2PerBox: decimal.nullable(),
     imageUrl: z.string().nullable(),
     notes: z.string().nullable(),
-    customFields: z.record(z.string().nullable()).nullable(),
+    customFields: z.record(z.string(), z.string().nullable()).nullable(),
     active: z.boolean(),
     version,
     createdAt: instant,
@@ -95,7 +95,7 @@ export const cardRowSchema = z
     apartment: z.string().nullable(),
     element: z.string().nullable(),
     supervisor: z.string().nullable(),
-    customFields: z.record(z.string().nullable()).nullable(),
+    customFields: z.record(z.string(), z.string().nullable()).nullable(),
     /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
     voided: z.boolean(),
     voidReason: z.string().nullable(),

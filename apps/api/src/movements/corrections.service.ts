@@ -11,7 +11,7 @@ import {
   type MovementDirectionValue,
   type MovementTypeValue,
 } from '@raseed/shared';
-import { ZodError } from 'zod';
+import { ZodRealError } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PlansService } from '../plans/plans.service';
@@ -440,7 +440,8 @@ function parseReplacement(type: MovementTypeValue, replacement: unknown): EntryI
   const schema = movementInputByType[type as keyof typeof movementInputByType];
   const parsed = schema.safeParse(replacement);
   if (!parsed.success) {
-    throw new ZodError(parsed.error.issues.map((issue) => ({ ...issue, path: ['replacement', ...issue.path] })));
+    // ZodRealError, what zod 4's parse throws: an Error (as zod 3's ZodError was) that is still `instanceof ZodError`.
+    throw new ZodRealError(parsed.error.issues.map((issue) => ({ ...issue, path: ['replacement', ...issue.path] })));
   }
   return { type, input: parsed.data } as EntryInput;
 }

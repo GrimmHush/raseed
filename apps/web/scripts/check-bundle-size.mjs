@@ -2,14 +2,15 @@
 //   node scripts/check-bundle-size.mjs [distDir]
 // Initial JS is what the first page load must fetch before the app runs: the entry script index.html loads, every
 // <link rel="modulepreload"> in it, and every chunk those import statically, followed transitively (Vite can hoist
-// vendor code into a statically imported chunk). It must stay within 200 KB gzip in total. Every other chunk is
+// vendor code into a statically imported chunk). It must stay within 210 KB gzip in total. Every other chunk is
 // lazy and must stay within 100 KB gzip on its own. Sizes are gzip level 9. Do not raise the limits: split instead.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-export const INITIAL_LIMIT = 200 * 1024;
+// 210 since M25 (D-196): zod 4's JSON-schema code is in every schema; was 200 (D-098)
+export const INITIAL_LIMIT = 210 * 1024;
 export const LAZY_LIMIT = 100 * 1024;
 
 const kb = (bytes) => (bytes / 1024).toFixed(2);

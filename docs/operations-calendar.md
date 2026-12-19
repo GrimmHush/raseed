@@ -145,7 +145,7 @@ release page, and name the milestone that takes the next upgrade.
 | React | 18.3.1 | `apps/web/package.json` | | [read at the review] |
 | Vite | 6.4.6 | `apps/web/package.json` | | [read at the review] |
 | Prisma (`prisma`, `@prisma/client`) | 6.1.0 | `apps/api/package.json` | **Held at 6.1**: 6.19 pulls in high advisories (`dependabot.yml`, gap 26); D-144's drop of the old price columns is its own PR | [read at the review] |
-| zod | 3.25.76 | `packages/shared`, `apps/api`, `apps/web` | The advisory `GHSA-mrhx-c7xc-m3w5` is ignored in `pnpm.auditConfig` until zod 4 (D-092) | [read at the review] |
+| zod | 4.6.7 (since 2026-12-20, M25) | `packages/shared`, `apps/api` (the web gets it through `@raseed/shared`) | Was 3.25.76 with `GHSA-mrhx-c7xc-m3w5` ignored (D-092); the ignore list is gone since zod 4. zod 4 costs about 14 KB of the initial JS (budget 210 KB, D-196) | [read at the review] |
 | Node.js (LTS) | 24.17 | `engines` (root `package.json`), `ARG NODE_IMAGE` in both app Dockerfiles, CI `node-version` | The `ARG NODE_IMAGE` bump is manual (`docs/AGENT-HANDOVER.md` section 4, D-115) | [read at the review] |
 | Base images | `node:24.17-bookworm-slim`, `caddy:2.11.9-alpine`, `postgres:16.16-alpine3.25` (ops) | the Dockerfiles | Dependabot's docker ecosystem proposes the next tag | [read at the review] |
 | PostgreSQL server | 16 (Railway) | `docs/DEPLOY-RAILWAY.md` | A major moves with a dump and restore (`docs/runbooks/restore.md`) | [read at the review] |

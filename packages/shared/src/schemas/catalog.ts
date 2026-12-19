@@ -49,8 +49,14 @@ const codeField = z
   .max(50)
   .transform((v) => v.toUpperCase());
 
+// A key over 100 characters is `too_big` on that key, as zod 3 reported it; zod 4's key schema would say `invalid_key`.
 export const customFieldsSchema = z
-  .record(z.string().max(100), z.union([z.string().max(1000), z.null()]))
+  .record(z.string(), z.union([z.string().max(1000), z.null()]))
+  .superRefine((r, ctx) => {
+    for (const key of Object.keys(r)) {
+      if (key.length > 100) ctx.addIssue({ code: 'too_big', origin: 'string', maximum: 100, inclusive: true, input: key, path: [key] });
+    }
+  })
   .refine((r) => Object.keys(r).length <= 50, { message: 'Too many custom fields' });
 
 // M1 has no upload endpoint or object storage, so a client supplies a URL. http(s) only:

@@ -48,9 +48,9 @@ describe('apiFetch', () => {
   });
 
   it('exposes validation field details', async () => {
-    vi.stubGlobal('fetch', mockFetch(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'email', code: 'invalid_string' }] } }));
+    vi.stubGlobal('fetch', mockFetch(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'email', code: 'invalid_format' }] } }));
     const error = await apiFetch('/auth/signup', { method: 'POST' }).catch((e: unknown) => e as ApiError);
-    expect((error as ApiError).details).toEqual({ fields: [{ path: 'email', code: 'invalid_string' }] });
+    expect((error as ApiError).details).toEqual({ fields: [{ path: 'email', code: 'invalid_format' }] });
   });
 
   it('maps a network failure to the NETWORK code', async () => {

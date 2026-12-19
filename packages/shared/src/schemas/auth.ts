@@ -37,7 +37,8 @@ export const passwordField = z.string().min(12).max(128);
  */
 const signupEmailField = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-  z.string({ required_error: ERROR_CODES.EMAIL_REQUIRED }).pipe(emailField),
+  // Only an absent value is EMAIL_REQUIRED; any other wrong type keeps zod's own message (zod 3's `required_error`).
+  z.string({ error: (issue) => (issue.input === undefined ? ERROR_CODES.EMAIL_REQUIRED : undefined) }).pipe(emailField),
 );
 
 export const signupSchema = z.object({

@@ -5751,6 +5751,8 @@ The reload flag can outlive a reload that lands on a screen with no lazy chunk; 
 the error instead of reloading). **Cost if wrong:** a slow first visit to a screen on a bad network, shown as the page
 skeleton.
 
+**Update 2026-12-20 (M25):** the initial-JS budget is 210 KB, see D-196 (zod 4's JSON-schema code is in every schema).
+
 ---
 
 ## D-097 — Over-issue warns, and the server decides (M12; an intentional deviation from checklist 01)
@@ -5923,6 +5925,10 @@ M11, 11 high react-router ones among them.
 | GHSA | Package | Why acceptable | Gap-26 upgrade |
 |---|---|---|---|
 | GHSA-mrhx-c7xc-m3w5 | zod 3.23.8 | Advisory targets zod 4 `$ZodArray.handleArrayResult`, absent from 3.23.8 (flagged by version range only). Zod 3 has an analogous no-early-exit issue build, but it is reachable unauthenticated only under the 100 kb limit (few MB). Authenticated `/sync/commands` allows 2 MB (est. ~100 MB transient per request, no persistence). | zod 4 (>=4.6.6) |
+
+  **Update 2026-12-20 (M25 Task 5):** done. zod is 4.6.7 (the row's 3.23.8 was 3.25.76 by then), and the ignore list and
+  `pnpm.auditConfig` are removed from the root `package.json`; the audit gate passes with nothing ignored. An oversized
+  array now stops at its length check, so the reachability note below no longer applies.
 
   Reachability, for the one ignored high: `/sync/commands` is authenticated and its outer array is capped at 50, but zod 3 still
   visits every element of an oversized array before reporting the cap. A body of tiny failing elements could allocate on

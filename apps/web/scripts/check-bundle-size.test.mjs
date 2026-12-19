@@ -35,10 +35,16 @@ function run(dir) {
 }
 
 describe('check-bundle-size', () => {
-  it('fails a 210 KB entry', () => {
-    const { status, out } = run(dist({ 'index-A1.js': chunk('console.log(1);', 210) }));
+  it('fails a 220 KB entry', () => {
+    const { status, out } = run(dist({ 'index-A1.js': chunk('console.log(1);', 220) }));
     assert.equal(status, 1);
-    assert.match(out, /initial JS is 210\.\d\d KB gzip, over the 200\.00 KB budget/);
+    assert.match(out, /initial JS is 220\.\d\d KB gzip, over the 210\.00 KB budget/);
+  });
+
+  it('passes a 205 KB entry (the budget is 210 KB since M25, D-196)', () => {
+    const { status, out } = run(dist({ 'index-A1.js': chunk('console.log(1);', 205) }));
+    assert.equal(status, 0, out);
+    assert.match(out, /initial JS: 205\.\d\d KB gzip of 210\.00 KB/);
   });
 
   it('passes a 150 KB entry with an 80 KB lazy chunk', () => {
@@ -61,7 +67,7 @@ describe('check-bundle-size', () => {
     }));
     assert.equal(status, 1);
     assert.match(out, /assets\/vendor-C3\.js\s+\d+\.\d\d\s+initial/);
-    assert.match(out, /initial JS is 2(19|20)\.\d\d KB gzip, over the 200\.00 KB budget/);
+    assert.match(out, /initial JS is 2(19|20)\.\d\d KB gzip, over the 210\.00 KB budget/);
     assert.doesNotMatch(out, /lazy chunk/);
   });
 

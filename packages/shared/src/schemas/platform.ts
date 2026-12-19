@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { BillingInterval, PaymentMethod, PlanId, SubscriptionStatus } from '../enums';
 import { emailField } from './auth';
 import { invoiceSchema } from './billing';
+import { offsetDateTime } from './movement';
 
 /**
  * D-053: the platform-admin console. A separate realm from the tenant app: its own table
@@ -14,7 +15,7 @@ export const PLATFORM_TOKEN_TTL_SECONDS = 3_600;
 /** Whole KES, at most ten million in one entry: a typo guard, not a business rule. */
 const amountKes = z.number().int().positive().max(10_000_000);
 const reference = z.string().trim().min(1).max(100);
-const paidAt = z.string().datetime({ offset: true });
+const paidAt = offsetDateTime();
 
 /** `POST /platform/auth/login`. The password is only capped, so a long body cannot burn argon2 CPU. */
 export const platformLoginSchema = z
@@ -146,7 +147,7 @@ export const platformPaymentResultSchema = z
     paymentId: z.string().uuid(),
     invoiceId: z.string().uuid(),
     reason: z.string().optional(),
-    details: z.record(z.unknown()).optional(),
+    details: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 export type PlatformPaymentResult = z.infer<typeof platformPaymentResultSchema>;
@@ -336,7 +337,7 @@ export const platformAuditEntrySchema = z
     companyId: z.string().uuid().nullable(),
     /** Null when the company no longer exists (the column has no foreign key). */
     companyName: z.string().nullable(),
-    details: z.record(z.unknown()).nullable(),
+    details: z.record(z.string(), z.unknown()).nullable(),
     ip: z.string().nullable(),
     requestId: z.string().nullable(),
   })
