@@ -1,3 +1,5 @@
+// First: no schema may be built before zod is jitless (zod-config.ts).
+import './zod-config';
 export * from './enums';
 export * from './subscription';
 export * from './payment-transitions';
