@@ -140,7 +140,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 | `JOBS_TOKEN` | R | The same value as on `api` |
 | `RECONCILE_HEARTBEAT_URL` | R | The jobs' own heartbeat |
 | `DB_SIZE_ALERT_MB`, `DB_SIZE_HEARTBEAT_URL` | O, as a pair | The database-size alert (D-140) |
-| `DB_CONN_ALERT_PCT` | O, with `DB_SIZE_HEARTBEAT_URL` | Connections alert, 1 to 100: sessions logged in as a role, server-wide, over this percent of `max_connections` minus reserved. One ping with the size check. A 6-hourly sample catches mis-sized pools and leaks, not spikes. Counts parallel workers and replication senders too (slightly high) |
+| `DB_CONN_ALERT_PCT` | O, with `DB_SIZE_HEARTBEAT_URL` | Connections alert (D-195), 1 to 100, suggested `80`; unset means no connections check. Counts `pg_stat_activity` rows with `usesysid IS NOT NULL` (sessions logged in as a role), server-wide, against `max_connections` minus `superuser_reserved_connections`; no extra privilege for `raseed_backup`. One ping with the size check. A 6-hourly sample catches mis-sized pools and leaks, not spikes. Counts parallel workers and replication senders too (slightly high, the safe side) |
 | `JOBS_DEADLINE_SECONDS` | D | 2700: no job call starts after it |
 | `BACKUP_DATE`, `BACKUP_HOUR`, `JOBS_HOUR_UTC` | T | Tests only |
 
@@ -232,7 +232,7 @@ time in C_conn.
 
 ```
 C_conn  = (10 x 1) / (r x t)                   = 10 / (0.15 x 1.0)                     = 10 / 0.15     = 66 tenants
-C_cpu   = (19.4 x k) / r                       = (19.4 x 0.5) / 0.15                   = 9.7 / 0.15    = 64 tenants (at most)
+C_cpu   = (19.4 x k) / r                       = (19.4 x 0.5) / 0.15                   = 9.7 / 0.15    = 64 tenants (not the p95 rate; see below)
 C_disk  = (4,000 MiB - 13 MiB) / (b x m x n)   = 3,987 MiB / (1,368 B x 500 x 24)      = 3,987 / 15.65 = 254 tenants
           (to the full volume: 4,987 / 15.65 = 318 if its 5,000 MB are MiB; 4,755 / 15.65 = 303 if they are 10^6 B)
 C_spend = 30 / (MONTHLY_BILL_USD / tenants today)
@@ -243,11 +243,12 @@ C_spend = 30 / (MONTHLY_BILL_USD / tenants today)
 - **C_cpu and C_conn bind together today, at about 64 to 66 tenants**, if every tenant peaks in the same hour. They
   are one limit seen twice: 10 connections each held 1.0 s carry 10 requests/s, and the dashboard at `k` = 0.5 carries
   9.7.
-- **Both are upper bounds, not the p95 < 500 ms rate the formula asks for.** In the two runs that gave 19.4 requests/s
-  the dashboard's p95 was 555 to 592 ms; the third run gave 30.9 requests/s at p95 366 ms. The sustained rate at which
-  the dashboard holds p95 under 500 ms was not found: no run at a lower concurrency was made. Until one is, read 64 as
-  "fewer than 64". The dashboard is the heaviest request a manager makes often, so the figure is low on purpose; a mix
-  of saves and card reads runs four to eight times faster. It is also the most uncertain input: `k` is a guess, and the
+- **Neither is the p95 < 500 ms rate the formula asks for, and the runs disagree.** In the two runs that gave 19.4
+  requests/s the dashboard's p95 was 555 to 592 ms, over the line; the third run gave 30.9 requests/s at p95 366 ms,
+  under it. The sustained rate at which the dashboard holds p95 under 500 ms was not found: no run at a lower
+  concurrency was made, and the workstation was shared. Until it is found, 64 is a working figure from the slower runs,
+  not a bound in either direction; do not plan on more. The dashboard is the heaviest request a manager makes often,
+  so the figure is low on purpose; a mix of saves and card reads runs four to eight times faster. It is also the most uncertain input: `k` is a guess, and the
   workstation shares one Node event loop between the test client and the API.
 - **Connections, separately:** the pools must fit the server. One replica opens up to 25 connections (`raseed_app` 10,
   `raseed_auth` 10, `raseed_platform` 5), a deploy briefly runs two, so `MAX_CONNECTIONS` must exceed 50 plus the

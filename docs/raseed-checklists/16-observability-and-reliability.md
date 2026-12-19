@@ -40,9 +40,11 @@ Paths are under `apps/api/` unless they start with another top folder. The audit
 - [ ] Database: connections, slow queries, storage growth
   - Slow queries: `log_min_duration_statement = '500ms'`, applied at the M13 release (`docs/DEPLOY-RAILWAY.md`).
   - Storage growth: M16 evidence (ruling M16-l, D-140). `docker/ops/backup.sh` `check_db_size` logs `backup: database size N MB (limit L MB)` on every run and pings the `db-size` heartbeat's `/fail` over `DB_SIZE_ALERT_MB`. Test: `scripts/ops-job-test.sh` §9 (`cb3b96b`). Response: `docs/runbooks/monitoring.md` "Database size".
+  - Connections: M24 evidence (2026-12-19, D-195). `docker/ops/backup.sh` `check_db_connections` counts sessions logged in as a role (`pg_stat_activity`, `usesysid IS NOT NULL`), server-wide, against `max_connections` minus `superuser_reserved_connections`, on every 6-hourly run, and logs `backup: database connections U of N usable (alert at P%)`. Over `DB_CONN_ALERT_PCT`, or when the count cannot be read, it fails the same `db-size` heartbeat; size and connections send one ping per run (`report_db_checks`). No new privilege for `raseed_backup`. A 6-hourly sample catches mis-sized pools and leaks, not spikes. Test: `scripts/ops-job-test.sh` "backup.sh connections check (DB_CONN_ALERT_PCT)" (conn-over holds a second role's session open and asserts a count of at least 2), run locally, not in CI. Response: `docs/runbooks/monitoring.md` "Database size".
   - **[owner]**:
-    - connections are watched only on Railway's Postgres Metrics tab (each pool's ceiling is its `connection_limit`);
-    - create the `db-size` heartbeat and set the two variables (`docs/runbooks/release-qa.md` item 12).
+    - connections between the 6-hourly samples are watched only on Railway's Postgres Metrics tab (each pool's ceiling is its `connection_limit`);
+    - create the `db-size` heartbeat and set the two variables (`docs/runbooks/release-qa.md` item 12);
+    - set `DB_CONN_ALERT_PCT=80` on the `backup` service (`docs/runbooks/release-qa.md` "M24 checks").
   - *2026-12-18 audit: PARTIAL. Storage growth is live: the `db-size` heartbeat exists with `DB_SIZE_ALERT_MB=4000`, and the 2026-12-18 12:30 UTC run logged `database size 13 MB (limit 4000 MB)` and pinged it (`docs/runbooks/release-qa.md` item 22). Slow queries: `log_min_duration_statement` per `docs/DEPLOY-RAILWAY.md`. Connections: only Railway's Postgres Metrics tab (a manual look, no alert).*
 
 ## Health and uptime [v1]

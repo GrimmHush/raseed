@@ -248,6 +248,41 @@ live, strike its section in the next close-out.
 - **M23-b adds no breaking change**, so the timed rollback drill (section A) can run on this release. The route is
   new and additive, and an older web never calls it. Rolling the API back leaves the two indexes in place; nothing
   else reads them.
+- **The controller's results, 2026-12-19, with a correction (D-195; update note under D-193).**
+  - Production `movements` held 1,983 rows (1.3 MB), 168 of them with a `docNo`, and `transfers` held 0 rows. The
+    plain index build is therefore safe: the write block lasts a fraction of a second.
+  - **Correction:** the `EXPLAIN` check above was run by the controller in a throwaway `postgres:16` container as the
+    owner role, without `raseed_app` and without FORCE row-level security. There both document-number queries used the
+    new indexes with a literal pattern, and still did on the seventh prepared execution; under
+    `plan_cache_mode = force_generic_plan` the movements query fell back to the company-and-date index and took about
+    0.2 s at 100,000 rows for one company, and a prefix matching 50,000 rows took about 0.25 s. **Those results do not
+    describe the app.** M24's `EXPLAIN` as `raseed_app` (Task 8) shows that under RLS `lower("docNo") LIKE …` cannot be
+    an index condition (`lower(text)` and `textlike` are not leakproof): neither index is used for the match, and the
+    tenant's rows are reached through a `companyId` index and filtered. The search answers correctly; at today's size
+    the cost is negligible. The fix is owed (`docs/M24-CLOSEOUT.md`). The `EXPLAIN` step above, if repeated, must run
+    as `raseed_app` with the tenant set (`SET ROLE raseed_app; SELECT set_config('app.current_company_id', …)`) to mean
+    anything.
+  - **Still owed by the owner:** the search pass on a real phone, after the release.
+  - **The Arabic copy was approved by the owner on 2026-12-19** (M23-b, and D-194's phrase).
+
+### M24 checks (`docs/M24-CLOSEOUT.md` "Owed to you"; D-195)
+- **The migrations.** `20261220100000_m24_fk_indexes`, `20261220110000_m24_ledger_checkpoints` and
+  `20261220120000_m24_explain_indexes` are expand-only: either deploy order with the API is safe, and the previous
+  release's API runs on them. All indexes are plain `CREATE INDEX IF NOT EXISTS`; confirm `movements` is still about the
+  size above (1,983 rows on 2026-12-19) before the release, or build the two partial `movements` indexes by hand first
+  with `CONCURRENTLY` under the migration's names (`docs/OPERATIONS.md` §4).
+- **After the deploy, `ledger-reconcile` reports no `checkpoint.*` field.** After the next 6-hourly run, the `reconcile`
+  heartbeat is green and the API's log has no `reconcile mismatch … field=checkpoint.` line. A
+  `checkpoint.*` finding means a stored checkpoint disagrees with a fresh replay; nothing is repaired automatically
+  (`docs/runbooks/monitoring.md` "Scheduled jobs").
+- **Set `DB_CONN_ALERT_PCT=80` on the `backup` service** (`DB_SIZE_HEARTBEAT_URL` must already be set), then read the
+  next run's log: one line `backup: database connections U of N usable (alert at 80%)`, and the `db-size` heartbeat
+  green. Note the two figures in `docs/operations-log.md`.
+- **Fill the capacity estimate's five blanks** in `docs/INFRASTRUCTURE.md` §5: `RAILWAY_PLAN`, `VCPU`, `RAM_GB`,
+  `MAX_CONNECTIONS` (`SHOW max_connections;` as the owner) and `MONTHLY_BILL_USD`.
+- **Nothing changes on screen,** so there is no Arabic copy to read. The first save on a large ledger after a rollback
+  and roll-forward is a full replay (D-195 ruling 12): slower once, never wrong. The timed rollback drill (section A) can
+  run on this release.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in

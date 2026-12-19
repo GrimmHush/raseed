@@ -136,7 +136,7 @@ Role: C = Raseed is controller, P = processor for the tenant. Sources for the co
 | `plan_prices` | `createdBy` = `cli:<operator>` (may hold an operator's email) | Price history | C | Forever; append-only | D-117 |
 | `rate_limit_buckets` | SHA-256 keys only | Throttling | C | Purged on expiry | D-085 |
 | `payment_events` | Provider event id and reference only; no company column | Webhook idempotency | C | Forever; survives a tenant deletion | `docs/runbooks/tenant-deletion.md` "What remains" |
-| `subscriptions`, `projects`, `item_balances`, `transfer_lines`, `project_item_settings`, `plans` | None | | | Company life (O1); `plans` global | |
+| `subscriptions`, `projects`, `item_balances`, `ledger_checkpoints` (M24, derived from `movements`), `transfer_lines`, `project_item_settings`, `plans` | None | | | Company life (O1); `plans` global | |
 
 ## Minimisation: why each field beyond identity is kept
 

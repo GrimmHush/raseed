@@ -8,6 +8,25 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-19 (M24 built):** M24 (database and ledger) is built on branch `m24-database-and-ledger`, draft
+> pull request #53. Not merged, not released; CI has not yet covered Tasks 5 to 8. Record: `docs/M24-CLOSEOUT.md`;
+> decision D-195; plan `docs/superpowers/plans/2026-12-19-m24-database-and-ledger.md`.
+> - **What it built:** an index for every foreign key, with a catalog guard (`test/fk-indexes.e2e-spec.ts`); the payment
+>   outcomes as one table (`packages/shared/src/payment-transitions.ts`); ledger checkpoints (`ledger_checkpoints`, one
+>   every 256 contributing rows), so a save replays only from the affected row and the item card reads checkpoints
+>   instead of replaying the ledger; reconcile checks checkpoints; a connections check on the `db-size` heartbeat
+>   (`DB_CONN_ALERT_PCT`); EXPLAIN coverage of every GET route in the perf spec; the capacity estimate
+>   (`docs/INFRASTRUCTURE.md` §5).
+> - **Migrations (all expand-only):** `20261220100000_m24_fk_indexes`, `20261220110000_m24_ledger_checkpoints`,
+>   `20261220120000_m24_explain_indexes`. No API response, screen or error code changed.
+> - **Line 47 is not met:** the first save onto a 10k ledger loaded by SQL and never valued takes about 1.1 s; amended,
+>   no queue (D-195).
+> - **Easy to break:** see §4, "Ledger checkpoints".
+> - **A correction to the M23-b block below:** under RLS its two `docNo` indexes are not used for the match (D-195,
+>   and the update note under D-193). The fix is owed in `docs/M24-CLOSEOUT.md`.
+> - **Open for the owner:** the capacity estimate's five blanks, `DB_CONN_ALERT_PCT=80` on `backup`, and the
+>   release-qa "M24 checks".
+
 > **Update 2026-12-19 (M23-b merged):** M23-b (global search) is merged into `master` (pull request #51). It is not
 > released. Record: `docs/M23B-CLOSEOUT.md`; decision D-193; plan
 > `docs/superpowers/plans/2026-12-19-m23b-global-search.md`.
@@ -22,8 +41,9 @@ from it.
 >   `movements` while it builds (`docs/runbooks/release-qa.md` "M23-b checks").
 > - **Easy to break:**
 >   - The two queries on `docNo` repeat `"docNo" IS NOT NULL AND lower("docNo") LIKE …` and a lower-cased pattern, so
->     the partial indexes can serve them. Change the predicate and the planner stops using them. Raw SQL in the
->     service states `"companyId"` itself, because the tenancy extension does not rewrite raw SQL.
+>     the partial indexes can serve them. Change the predicate and the planner stops using them. **Correction (D-195):**
+>     as `raseed_app` under RLS they cannot serve the match (`lower` and `textlike` are not leakproof); the fix is owed.
+>     Raw SQL in the service states `"companyId"` itself, because the tenancy extension does not rewrite raw SQL.
 >   - `like.ts` escapes `\`, `%` and `_` after any folding; a term with one of them must stay literal.
 >   - The search box is `type="text"`, not `type="search"`: Chromium's search box eats an Escape to clear its text, and
 >     the dialog's two-step Escape (list, then dialog) would become three presses.
@@ -449,6 +469,21 @@ and "What is deferred" sections.
   - the `raseed_auth` DO-block;
   - an entry in `apps/api/src/tenancy/tenant-models.ts` `TENANT_MODELS`;
   - an entry in the TRUNCATE list in `apps/api/test/helpers/app.ts`.
+- **Ledger checkpoints (M24, D-195).**
+  - A write path calls `recompute(projectId, itemId, { movementIds })` with the rows it touched; `'FULL'` only in the
+    four ruling-5 cases (no usable checkpoint, which the service detects itself; `valuation:recompute`;
+    `ledger-reconcile`'s own replay; the refusal path inside `assertNoNewNegatives`). The report samples and the perf
+    seed pass `'FULL'` too. The parameter is required on purpose: an omission must show at the call site.
+  - `ledger_checkpoints` is written only by `ValuationService` (`replaceCheckpoints`, under the item lock). Any other
+    writer of `movements` or `item_balances` that bypasses `recompute` leaves checkpoints the card and the next save
+    still trust.
+  - `item_balances` is written only through `writeBalance`, which sets `updatedAt` and `checkpointStamp` to the same
+    instant. Checkpoints are trusted only while the two are equal; never write `item_balances` through Prisma's
+    `@updatedAt` path in the new code.
+  - The item card never reads a figure from `item_balances` (its test corrupts that row and expects the card's own
+    figure).
+  - A type-filtered index is not usable from a Prisma enum filter (`CAST($1 AS "MovementType")`); use tagged raw SQL
+    with enum literals for such a query.
 - **Error codes are append-only.** Never rename one, because offline phones may hold older
   commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`, and a
   line in `ERROR_HTTP_STATUS` (`packages/shared/src/errors.ts`, D-127) with the status it is answered with, chosen
