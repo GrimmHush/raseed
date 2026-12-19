@@ -240,7 +240,7 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
   // they are its text exactly; DDL is transactional, so creating them here works after the drop too. As the app role
   // under RLS the planner may still pick such an index as a small companyId index, but `lower("docNo") LIKE` can
   // never be an Index Cond (lower(text) and textlike are not leakproof): it stays a Filter. That is why they went.
-  // "Without them" is the state this milestone's migration leaves: no sequential scan of the table.
+  // That the migration dropped them is its own case, last.
   describe('document-number search under RLS (M25 Task 2)', () => {
     const company = '00000000-0000-4000-8000-000000000124';
     const project = '00000000-0000-4000-8000-000000000125';
@@ -272,7 +272,6 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
     const explain = async (
       which: keyof typeof statements,
       mode: 'force_custom_plan' | 'force_generic_plan',
-      withIndexes: boolean,
     ): Promise<string> => {
       const query: Prisma.Sql = statements[which].build(company, likePrefix('dn-'));
       try {
@@ -305,20 +304,24 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
               FROM generate_series(1, 4000) AS n`;
             await tx.$executeRawUnsafe('ANALYZE movements');
             await tx.$executeRawUnsafe('ANALYZE transfers');
-            if (withIndexes) for (const ddl of m23bIndexes) await tx.$executeRawUnsafe(ddl);
+            for (const ddl of m23bIndexes) await tx.$executeRawUnsafe(ddl);
 
             await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
             await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = ${mode}`);
             await tx.$executeRawUnsafe('SET LOCAL ROLE raseed_app');
             await tx.$executeRaw`SELECT set_config('app.current_company_id', ${company}, true)`;
-            const stmt = `m25_t2_${which}_${mode}`;
+            // Unique per run: PREPARE is session state, not transactional, so a leftover would break the next case.
+            const stmt = `m25_t2_${which}_${mode}_${Date.now()}`;
             await tx.$executeRawUnsafe(`PREPARE ${stmt}(text, text, bigint) AS ${query.text}`);
-            const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
-              `EXPLAIN EXECUTE ${stmt}(${query.values.map(literal).join(', ')})`,
-            );
-            // PREPARE is session state, not transactional, so the rollback would keep it: deallocate it first.
-            await tx.$executeRawUnsafe(`DEALLOCATE ${stmt}`);
-            throw new RollBack(rows.map((r) => r['QUERY PLAN']).join('\n'));
+            try {
+              const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+                `EXPLAIN EXECUTE ${stmt}(${query.values.map(literal).join(', ')})`,
+              );
+              throw new RollBack(rows.map((r) => r['QUERY PLAN']).join('\n'));
+            } finally {
+              // Best effort: after a failed EXPLAIN the transaction is aborted and this fails too, which the unique name covers.
+              await tx.$executeRawUnsafe(`DEALLOCATE ${stmt}`).catch(() => undefined);
+            }
           },
           { timeout: 60_000 },
         );
@@ -337,7 +340,7 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
     ] as const;
 
     it.each(cases)('%s, %s, with the M23-b indexes: the docNo match is a Filter, never an Index Cond', async (which, mode) => {
-      const plan = await explain(which, mode, true);
+      const plan = await explain(which, mode);
       expect(plan).toContain(statements[which].table);
       expect(plan).toMatch(/Filter: .*lower\(/);
       const indexConds = plan.split('\n').filter((line) => line.includes('Index Cond:'));
@@ -345,10 +348,17 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       for (const line of indexConds) expect(line).not.toMatch(/docNo|lower\(/);
     });
 
-    it.each(cases)('%s, %s, without them: no sequential scan of the table', async (which, mode) => {
-      const plan = await explain(which, mode, false);
-      expect(plan).toContain(statements[which].table);
-      expect(plan).not.toMatch(new RegExp(`Seq Scan on ${statements[which].table}\\b`));
+    // The state after migration 20261221100000_m25_drop_docno_search_indexes. The cases above create the indexes inside
+    // their own transaction, which is rolled back (DDL is transactional), so they never leave one behind.
+    it('the M23-b docNo indexes are gone', async () => {
+      for (const name of ['movements_companyId_docNo_search_idx', 'transfers_companyId_docNo_search_idx']) {
+        const def = await indexdef(name);
+        if (def !== null) {
+          throw new Error(
+            `${name} exists: the M25 migration drops it. Under RLS lower("docNo") LIKE cannot use it; a new index on docNo needs the leakproof check in D-195.`,
+          );
+        }
+      }
     });
   });
 });
