@@ -13,7 +13,7 @@
     "build": "pnpm -r build",
     "dev": "pnpm --filter @raseed/shared build && pnpm -r --parallel dev",
     "test": "pnpm -r --workspace-concurrency=1 test && pnpm --filter @raseed/web test:scripts && pnpm docs:errors:test",
-    "lint": "pnpm -r lint && pnpm lint:rtl && pnpm lint:tokens && pnpm lint:migrations && pnpm lint:root",
+    "lint": "pnpm -r lint && pnpm lint:rtl && pnpm lint:tokens && pnpm lint:migrations && pnpm lint:root && pnpm lint:unused",
     "lint:rtl": "node scripts/check-logical-css.mjs",
     "lint:rtl:test": "node --test scripts/check-logical-css.test.mjs",
     "lint:tokens": "node scripts/check-design-tokens.mjs",
@@ -37,6 +37,7 @@
     "guide:screenshots": "playwright test -c playwright.guide.config.ts",
     "screens:capture": "playwright test -c playwright.screens.config.ts",
     "test:e2e:guard": "node --test e2e/assert-test-database.test.ts",
+    "lint:unused": "knip",
     "lint:root": "eslint --max-warnings 0 e2e playwright.config.ts playwright.guide.config.ts playwright.screens.config.ts",
     "typecheck:root": "tsc -p tsconfig.json --noEmit"
   },
@@ -53,6 +54,7 @@
     "eslint-plugin-react-hooks": "5.2.0",
     "exceljs": "4.4.0",
     "globals": "17.15.0",
+    "knip": "6.57.0",
     "typescript": "5.9.3",
     "web-vitals": "6.2.3"
   },
