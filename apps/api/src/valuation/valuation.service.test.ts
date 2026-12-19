@@ -2,8 +2,17 @@ import { Prisma } from '@prisma/client';
 import { ERROR_CODES } from '@raseed/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
-import { replay } from './replay';
-import { ValuationService, diffValuations, ledgerKey, parseLedgerKey, toEngine, type LedgerRow } from './valuation.service';
+import { WHOLE_LEDGER, ZERO_STATE, replay, replayFrom } from './replay';
+import {
+  ValuationService,
+  diffValuations,
+  ledgerKey,
+  parseLedgerKey,
+  segmentContext,
+  toEngine,
+  type LedgerRow,
+  type LedgerSegment,
+} from './valuation.service';
 
 const COMPANY = '00000000-0000-4000-8000-000000000000';
 
@@ -44,13 +53,25 @@ async function executeRaw(strings: TemplateStringsArray, ...values: unknown[]): 
   return sqlOf(strings).includes('UPDATE "movements"') ? (values[0] as unknown[]).length : 1;
 }
 
+/**
+ * What `$queryRaw` answers by default: the earliest-affected-row query finds none of the ids in the ledger (so a recompute
+ * with movement ids takes the whole-ledger path, as every test written before M24 expects), and every other query (the
+ * item lock, a balance read) gets the item row.
+ */
+async function queryRaw(strings: TemplateStringsArray): Promise<unknown[]> {
+  return sqlOf(strings).includes('"id" = ANY(') ? [] : [{ id: ITEM, qty: '0' }];
+}
+
+/** A recompute's `from` naming a row the fixture ledgers hold, which the default `$queryRaw` reports as absent. */
+const SOME_ROWS = { movementIds: [B] };
+
 function setup(stored: { unitCost: string | null; totalValue: string | null }[]) {
   /** Each $queryRaw call as its tagged-template text, so a test can see what was locked. */
   const raw: string[] = [];
   const db = {
     $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
       raw.push(sqlOf(strings));
-      return [{ id: ITEM, qty: '0' }];
+      return queryRaw(strings);
     }),
     $executeRaw: jest.fn(executeRaw),
     movement: {
@@ -125,7 +146,7 @@ describe('ValuationService.recompute', () => {
    */
   it('takes the ledger lock itself, before reading the ledger', async () => {
     const { service, db, raw } = setup(PRICED);
-    await run(() => service.recompute(PROJECT, ITEM));
+    await run(() => service.recompute(PROJECT, ITEM, SOME_ROWS));
     expect(locks(raw)).toHaveLength(1);
     expect(locks(raw)[0]).toContain('FROM "items"');
     expect(db.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(
@@ -201,7 +222,7 @@ describe('ValuationService.recompute', () => {
       { unitCost: null, totalValue: null },
       { unitCost: null, totalValue: null },
     ]);
-    await run(() => service.recompute(PROJECT, ITEM));
+    await run(() => service.recompute(PROJECT, ITEM, SOME_ROWS));
     const updates = executed(db, 'UPDATE "movements"');
     expect(updates).toHaveLength(1);
     expect(updates[0]!.sql).toContain('unnest');
@@ -213,7 +234,7 @@ describe('ValuationService.recompute', () => {
 
   it('recompute issues no movement write when nothing changed', async () => {
     const { service, db } = setup(PRICED);
-    await run(() => service.recompute(PROJECT, ITEM));
+    await run(() => service.recompute(PROJECT, ITEM, SOME_ROWS));
     expect(executed(db, 'UPDATE "movements"')).toHaveLength(0);
   });
 
@@ -225,14 +246,14 @@ describe('ValuationService.recompute', () => {
     db.$executeRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) =>
       sqlOf(strings).includes('UPDATE "movements"') ? 1 : executeRaw(strings, ...values),
     );
-    await expect(run(() => service.recompute(PROJECT, ITEM))).rejects.toThrow(
+    await expect(run(() => service.recompute(PROJECT, ITEM, SOME_ROWS))).rejects.toThrow(
       'batched valuation write touched 1 of 2 rows',
     );
   });
 
   it('recompute stamps updatedAt and checkpointStamp with the same instant', async () => {
     const { service, db } = setup(PRICED);
-    await run(() => service.recompute(PROJECT, ITEM));
+    await run(() => service.recompute(PROJECT, ITEM, SOME_ROWS));
     const balances = executed(db, 'item_balances');
     expect(balances).toHaveLength(1);
     const { sql, values } = balances[0]!;
@@ -247,7 +268,7 @@ describe('ValuationService.recompute', () => {
 
   it('recompute replaces the whole ledger checkpoints, stating the company', async () => {
     const { service, db } = setup(PRICED);
-    await run(() => service.recompute(PROJECT, ITEM));
+    await run(() => service.recompute(PROJECT, ITEM, SOME_ROWS));
     const deletes = executed(db, 'DELETE FROM "ledger_checkpoints"');
     expect(deletes).toHaveLength(1);
     expect(deletes[0]!.sql).toContain('"companyId" = ?');
@@ -259,7 +280,7 @@ describe('ValuationService.recompute', () => {
   it('recompute inserts a checkpoint every checkpointEvery contributing rows, in one statement', async () => {
     const { db } = setup(PRICED);
     const service = new ValuationService({ db } as unknown as PrismaService, 1);
-    await run(() => service.recompute(PROJECT, ITEM));
+    await run(() => service.recompute(PROJECT, ITEM, SOME_ROWS));
     const inserts = executed(db, 'INSERT INTO "ledger_checkpoints"');
     expect(inserts).toHaveLength(1);
     expect(inserts[0]!.sql).toContain('unnest');
@@ -615,8 +636,15 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
     );
     const reads: string[] = [];
     type Where = Record<string, unknown>;
+    /** Each earliest-affected-row query as `projectId:ids`, in order: where each replay was asked to resume from. */
+    const resumes: string[] = [];
     const db = {
-      $queryRaw: jest.fn(async () => [{ id: ITEM, qty: '0' }]),
+      $queryRaw: jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        if (!sqlOf(strings).includes('"id" = ANY(')) return [{ id: ITEM, qty: '0' }];
+        resumes.push(`${String(values[1])}:${(values[3] as string[]).join(',')}`);
+        // None found: every replay here is a whole one, so the tests below keep their pre-M24 meaning.
+        return [];
+      }),
       // The batched movement write (`writeValuations`): ids, unit costs and totals as three arrays. It answers every id
       // as touched, because one test below replays rows that are not in `rows`. The balance and checkpoint statements
       // change nothing these tests read.
@@ -660,14 +688,14 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
       },
       itemBalance: { upsert: jest.fn(async () => undefined) },
     };
-    return { rows, lines, reads, db, service: new ValuationService({ db } as unknown as PrismaService) };
+    return { rows, lines, reads, resumes, db, service: new ValuationService({ db } as unknown as PrismaService) };
   }
 
   const cost = (rows: Row[], id: string) => rows.find((r) => r.id === id)!.unitCost!.toString();
 
   it('propagation stops at a fixpoint across A->B then B->A', async () => {
     const { service, rows, lines, reads } = world();
-    const result = await run(() => service.recompute(P_A, ITEM));
+    const result = await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
 
     // A, then B (its TRANSFER_IN re-sourced), then A again (B's dispatch back changed) -- and stop.
     expect(reads).toEqual([P_A, P_B, P_A]);
@@ -687,12 +715,33 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
 
   it('does no propagation work when no TRANSFER_OUT changed', async () => {
     const { service, db, reads } = world();
-    await run(() => service.recompute(P_A, ITEM));
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
     db.movement.findFirst.mockClear();
     reads.length = 0;
-    await run(() => service.recompute(P_A, ITEM));
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
     expect(reads).toEqual([P_A]);
     expect(db.movement.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('replays each destination from the TRANSFER_IN it re-sourced (D-195)', async () => {
+    const { service, resumes } = world();
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
+    // A from the priced receipt, B from its re-sourced TRANSFER_IN, then A again from the one B's dispatch re-sourced.
+    expect(resumes).toEqual([`${P_A}:a-receipt`, `${P_B}:b-in`, `${P_A}:a-in`]);
+  });
+
+  it('merges the TRANSFER_INs re-sourced in one queued destination into one replay from the earliest', async () => {
+    const LINE_2 = 'a2000000-0000-4000-8000-000000000000';
+    const { service, resumes, reads } = stub([
+      row(P_A, 'a-receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(100), unitPrice: new Prisma.Decimal(10) }, 1),
+      row(P_A, 'a-out-1', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(10), transferLineId: LINE_AB }, 2),
+      row(P_A, 'a-out-2', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(10), transferLineId: LINE_2 }, 3),
+      row(P_B, 'b-in-1', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(10), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_AB }, 4),
+      row(P_B, 'b-in-2', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(10), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_2 }, 5),
+    ]);
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
+    expect(resumes).toEqual([`${P_A}:a-receipt`, `${P_B}:b-in-1,b-in-2`]);
+    expect(reads).toEqual([P_A, P_B]);
   });
 
   /**
@@ -715,7 +764,7 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
       );
     }
     const { service, lines, reads } = stub(rows);
-    await run(() => service.recompute(P_A, ITEM));
+    await run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }));
 
     const last = rows.find((r) => r.id === `in-${HOPS - 1}`)!;
     expect(last.sourceUnitCost!.toString()).toBe('10');
@@ -742,12 +791,252 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
     }) as never);
     db.movement.findFirst.mockImplementation((async () => ({ id: 'in', projectId: P_B, sourceUnitCost: new Prisma.Decimal(-1) })) as never);
     // Two live lines: no ledger may be replayed more than 3 times.
-    await expect(run(() => service.recompute(P_A, ITEM))).rejects.toMatchObject({
+    await expect(run(() => service.recompute(P_A, ITEM, { movementIds: ['a-receipt'] }))).rejects.toMatchObject({
       code: ERROR_CODES.INTERNAL,
       details: { projectId: P_B, replays: 4, bound: 3 },
     });
     // A, then B three times; the fourth replay of B is refused before it runs.
     expect(flip).toBe(4);
+  });
+});
+
+describe('ValuationService partial replay (M24, D-195)', () => {
+  const R = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+  const priced = (id: string, qty: string, price: string, day: number) => ({ ...ledgerRow(id, 'IN', qty, day), unitPrice: new Prisma.Decimal(price) });
+  /** Six rows; at checkpointEvery 2 the whole replay stores states after R(2), R(4) and R(6). */
+  const fixture = () => [
+    priced(R(1), '10', '10', 1),
+    priced(R(2), '10', '20', 2),
+    ledgerRow(R(3), 'OUT', '5', 3),
+    priced(R(4), '10', '40', 4),
+    ledgerRow(R(5), 'OUT', '5', 5),
+    priced(R(6), '10', '16', 6),
+  ];
+  type Row = ReturnType<typeof fixture>[number];
+  const keyOf = (row: Row) => ({ id: row.id, occurredAt: row.occurredAt, createdAt: row.createdAt });
+  const whole = (rows: Row[], every: number | null = 2) =>
+    replayFrom(ZERO_STATE, toEngine(rows as unknown as LedgerRow[]), { ...WHOLE_LEDGER, checkpointEvery: every });
+
+  /** The segment `readSegments` would return for a resume from the whole replay's state after `afterId` (null: from the start). */
+  function segmentAfter(rows: Row[], afterId: string | null, returnSourceBefore: Row | null = null): LedgerSegment {
+    const states = new Map(whole(rows, 1).checkpoints.map((c) => [c.id, c.state]));
+    const at = afterId === null ? -1 : rows.findIndex((r) => r.id === afterId);
+    const after = afterId === null ? null : rows[at]!;
+    return {
+      from: after === null ? null : { ...keyOf(after), state: states.get(after.id)! },
+      rows: rows.slice(at + 1).map((r) => ({ ...(r as unknown as LedgerRow), reversed: false, voidOfLedgerRow: false })),
+      tailLength: 0,
+      returnSourceBefore: returnSourceBefore === null ? null : keyOf(returnSourceBefore),
+    };
+  }
+
+  /** A service at checkpointEvery 2 over `rows`, whose earliest-affected-row query finds `earliest`. */
+  function partial(rows: Row[], earliest: Row | null) {
+    const ctx = setup(PRICED);
+    ctx.db.movement.findMany.mockImplementation((async () => rows) as never);
+    ctx.db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
+      ctx.raw.push(sqlOf(strings));
+      if (sqlOf(strings).includes('"id" = ANY(')) return earliest === null ? [] : [keyOf(earliest)];
+      return [{ id: ITEM, qty: '0' }];
+    });
+    const service = new ValuationService({ db: ctx.db } as unknown as PrismaService, 2);
+    const readSegments = jest.spyOn(service, 'readSegments');
+    return { ...ctx, service, readSegments };
+  }
+
+  /** Every row stored exactly as the whole replay values it, except the ids in `stale`, stored unvalued. */
+  function valued(rows: Row[], stale: string[] = []) {
+    const byId = new Map(whole(rows).movements.map((m) => [m.id, m]));
+    return rows.map((r) =>
+      stale.includes(r.id)
+        ? r
+        : { ...r, unitCost: new Prisma.Decimal(byId.get(r.id)!.unitCost.toString()), totalValue: new Prisma.Decimal(byId.get(r.id)!.totalValue.toString()) },
+    ) as Row[];
+  }
+
+  const ledgerOf = { projectId: PROJECT, itemId: ITEM };
+  const request = (row: Row) => [{ stateAt: { kind: 'BEFORE_ROW', key: keyOf(row) }, rowsAfter: null, until: { kind: 'END' } }];
+
+  it('recompute with movement ids that are not in the ledger replays the whole ledger', async () => {
+    const rows = valued(fixture());
+    const { service, db, readSegments } = partial(rows, null);
+    await run(() => service.recompute(PROJECT, ITEM, { movementIds: ['99999999-9999-4999-8999-999999999999'] }));
+    expect(readSegments).not.toHaveBeenCalled();
+    expect(db.movement.findMany).toHaveBeenCalledTimes(1);
+    const deletes = executed(db, 'DELETE FROM "ledger_checkpoints"');
+    expect(deletes.map((d) => d.values)).toEqual([[COMPANY, PROJECT, ITEM]]);
+    expect(executed(db, 'INSERT INTO "ledger_checkpoints"')[0]!.values[3]).toEqual([R(2), R(4), R(6)]);
+  });
+
+  it('resumes from the checkpoint strictly before the earliest affected row and writes only the window', async () => {
+    const rows = valued(fixture(), [R(5), R(6)]);
+    const { service, db, readSegments } = partial(rows, rows[4]!);
+    readSegments.mockResolvedValue([segmentAfter(rows, R(4))]);
+    const result = await run(() => service.recompute(PROJECT, ITEM, { movementIds: [R(6), R(5)] }));
+    const expected = whole(rows);
+
+    // The bound is BEFORE the earliest row (R5), never at or after it.
+    expect(readSegments.mock.calls).toEqual([[ledgerOf, request(rows[4]!)]]);
+    expect(db.movement.findMany).not.toHaveBeenCalled();
+    // Only the window's stale rows are written, with the whole replay's figures.
+    const byId = new Map(expected.movements.map((m) => [m.id, m]));
+    expect(executed(db, 'UPDATE "movements"')[0]!.values.slice(0, 3)).toEqual([
+      [R(5), R(6)],
+      [byId.get(R(5))!.unitCost.toString(), byId.get(R(6))!.unitCost.toString()],
+      [byId.get(R(5))!.totalValue.toString(), byId.get(R(6))!.totalValue.toString()],
+    ]);
+    // replaceCheckpoints with a resumed-from position: only checkpoints AFTER R4 are deleted, and the one after R6 is
+    // written, numbered as the whole replay numbers it.
+    const deletes = executed(db, 'DELETE FROM "ledger_checkpoints"');
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.sql).toContain('("occurredAt", "movementCreatedAt", "movementId")\n            > (?::timestamp(3), ?::timestamp(3), ?::uuid)');
+    expect(deletes[0]!.values).toEqual([COMPANY, PROJECT, ITEM, rows[3]!.occurredAt.toISOString(), rows[3]!.createdAt.toISOString(), R(4)]);
+    const cp6 = expected.checkpoints.find((c) => c.id === R(6))!;
+    expect(executed(db, 'INSERT INTO "ledger_checkpoints"')[0]!.values.slice(3)).toEqual([
+      [R(6)],
+      [rows[5]!.occurredAt.toISOString()],
+      [rows[5]!.createdAt.toISOString()],
+      ['6'],
+      [cp6.state.qty.toFixed()],
+      [cp6.state.avgCost.toFixed()],
+      ['0'],
+    ]);
+    // The balance is the whole ledger's, both stamps one instant.
+    const balance = executed(db, 'item_balances')[0]!.values;
+    expect(balance).toEqual(expect.arrayContaining([expected.qty.toString(), expected.avgCost.toString(), expected.value.toString()]));
+    expect(result.movements.map((m) => m.id)).toEqual([R(5), R(6)]);
+  });
+
+  it('restarts before the issue a return in the window names, until no return reaches past the checkpoint', async () => {
+    const rows = valued(fixture());
+    const { service, db, readSegments } = partial(rows, rows[5]!);
+    readSegments
+      .mockResolvedValueOnce([segmentAfter(rows, R(4), rows[2]!)])
+      .mockResolvedValueOnce([segmentAfter(rows, R(2), rows[1]!)])
+      .mockResolvedValueOnce([segmentAfter(rows, R(1))]);
+    await run(() => service.recompute(PROJECT, ITEM, { movementIds: [R(6)] }));
+    expect(readSegments.mock.calls).toEqual([
+      [ledgerOf, request(rows[5]!)],
+      [ledgerOf, request(rows[2]!)],
+      [ledgerOf, request(rows[1]!)],
+    ]);
+    // The last segment is the one replayed: resumed from R1, so checkpoints after R1 are replaced.
+    expect(executed(db, 'DELETE FROM "ledger_checkpoints"')[0]!.values.slice(3)).toEqual([
+      rows[0]!.occurredAt.toISOString(),
+      rows[0]!.createdAt.toISOString(),
+      R(1),
+    ]);
+    expect(executed(db, 'INSERT INTO "ledger_checkpoints"')[0]!.values[3]).toEqual([R(2), R(4), R(6)]);
+  });
+
+  it('a segment with no checkpoint before the row is the whole ledger, replayed from the empty state', async () => {
+    const rows = valued(fixture(), [R(1)]);
+    const { service, db, readSegments } = partial(rows, rows[0]!);
+    readSegments.mockResolvedValue([segmentAfter(rows, null)]);
+    await run(() => service.recompute(PROJECT, ITEM, { movementIds: [R(1)] }));
+    expect(db.movement.findMany).not.toHaveBeenCalled();
+    expect(executed(db, 'DELETE FROM "ledger_checkpoints"').map((d) => d.values)).toEqual([[COMPANY, PROJECT, ITEM]]);
+    expect(executed(db, 'INSERT INTO "ledger_checkpoints"')[0]!.values[3]).toEqual([R(2), R(4), R(6)]);
+    expect(executed(db, 'UPDATE "movements"')[0]!.values[0]).toEqual([R(1)]);
+  });
+
+  describe('assertNoNewNegatives on a resumed window', () => {
+    /** Receipt 10, issue 15 (-5, already negative), receipt 20 (15), then the request's issue. */
+    const ledger = (issueQty: string) => [
+      priced(R(1), '10', '10', 1),
+      ledgerRow(R(2), 'OUT', '15', 2),
+      priced(R(3), '20', '10', 3),
+      ledgerRow(R(4), 'OUT', issueQty, 4),
+    ];
+
+    it('passes a window with no negative position without replaying the whole ledger', async () => {
+      const rows = valued(ledger('1'));
+      const { service, db, readSegments } = partial(rows, rows[3]!);
+      readSegments.mockResolvedValue([segmentAfter(rows, R(3))]);
+      await run(() => service.assertNoNewNegatives({ keys: [ledgerOf], insertedIds: [R(4)], voidedIds: [], replaces: [] }));
+      expect(db.movement.findMany).not.toHaveBeenCalled();
+      expect(readSegments).toHaveBeenCalledTimes(1);
+    });
+
+    it('judges a window that reads negative on a whole replay, so negatives before the window are known', async () => {
+      const rows = valued(ledger('20'));
+      const { service, db, readSegments } = partial(rows, rows[3]!);
+      readSegments.mockResolvedValue([segmentAfter(rows, R(3))]);
+      await expect(
+        run(() => service.assertNoNewNegatives({ keys: [ledgerOf], insertedIds: [R(4)], voidedIds: [], replaces: [] })),
+      ).rejects.toMatchObject({
+        code: ERROR_CODES.INSUFFICIENT_STOCK,
+        // R2 is before the window: only the whole replay sees it.
+        details: { negativeAt: [R(2), R(4)], addedAt: [R(4)] },
+      });
+      expect(db.movement.findMany).toHaveBeenCalledTimes(1);
+      // The resumed window, then the whole ledger: one checkpoint delete of each kind.
+      expect(executed(db, 'DELETE FROM "ledger_checkpoints"').map((d) => d.values.length)).toEqual([6, 3]);
+    });
+
+    it('passes the ids it inserted and voided as where the window may start', async () => {
+      const rows = valued(ledger('1'));
+      const { service, db } = partial(rows, null);
+      await run(() => service.assertNoNewNegatives({ keys: [ledgerOf], insertedIds: [R(4)], voidedIds: [R(1)], replaces: [] }));
+      const earliest = (db.$queryRaw.mock.calls as [TemplateStringsArray, ...unknown[]][]).find(([strings]) => sqlOf(strings).includes('"id" = ANY('))!;
+      expect(earliest.slice(1)).toEqual([COMPANY, PROJECT, ITEM, [R(4), R(1)]]);
+    });
+  });
+
+  describe('readSegments', () => {
+    it('bounds each request as one statement and maps its rows, checkpoint and return source', async () => {
+      const { db, service } = setup(PRICED);
+      const k = { id: R(4), occurredAt: new Date(4), createdAt: new Date(40) };
+      const avg = '533.3333333333333333333333333';
+      db.$queryRaw.mockImplementation((async () => [
+        { req: 1, kind: 'returnSource', id: R(1), occurredAt: new Date(1), createdAt: new Date(1) },
+        { ...ledgerRow(R(6), 'IN', '3', 6), req: 0, kind: 'row', reversed: false, voidOfLedgerRow: false, inTail: false },
+        { ...ledgerRow(R(5), 'OUT', '2', 5), req: 0, kind: 'row', reversed: true, voidOfLedgerRow: false, inTail: true },
+        { req: 0, kind: 'from', id: R(4), occurredAt: new Date(4), createdAt: new Date(40), qty: new Prisma.Decimal('7.5'), checkpointAvgCost: avg, rowsFolded: 512, pricePendingCount: 2 },
+      ]) as never);
+      const segments = await run(() =>
+        service.readSegments(ledgerOf, [
+          { stateAt: { kind: 'BEFORE_ROW', key: k }, rowsAfter: null, until: { kind: 'END' } },
+          { stateAt: { kind: 'AFTER_ROW', key: k }, rowsAfter: 2, until: { kind: 'BEFORE_DATE', date: new Date(9) } },
+        ]),
+      );
+
+      expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+      const [strings, ...values] = db.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+      const sql = Prisma.sql(strings, ...(values as Prisma.Sql[])).sql;
+      // Checkpoints count only under a stamped balance.
+      expect(sql).toContain('b."checkpointStamp" = b."updatedAt"');
+      expect(sql.match(/AND \(SELECT trusted FROM trust\) AND/g)).toHaveLength(2);
+      // Request 0: the checkpoint strictly before the row (`<`); request 1: at or before it (`<=`), and rows before a date.
+      expect(sql).toContain('(c."occurredAt", c."movementCreatedAt", c."movementId") < (?::timestamp(3), ?::timestamp(3), ?::uuid)');
+      expect(sql).toContain('(c."occurredAt", c."movementCreatedAt", c."movementId") <= (?::timestamp(3), ?::timestamp(3), ?::uuid)');
+      expect(sql).toContain('m."occurredAt" < ?::timestamp(3)');
+      // The rows after the checkpoint come off a row comparison, the return source at or before it.
+      expect(sql).toContain('(m."occurredAt", m."createdAt", m."id") > (lo."occurredAt", lo."createdAt", lo.id)');
+      expect(sql).toContain('(m."occurredAt", m."createdAt", m."id") <= (cp."occurredAt", cp."createdAt", cp.id)');
+      expect(Prisma.sql(strings, ...(values as Prisma.Sql[])).values).toEqual(expect.arrayContaining([COMPANY, PROJECT, ITEM, R(4), null, 2]));
+
+      expect(segments).toHaveLength(2);
+      const [first, second] = segments;
+      expect(first!.from).toEqual({ id: R(4), occurredAt: new Date(4), createdAt: new Date(40), state: expect.anything() });
+      // Every digit of the stored average survives the read.
+      expect(first!.from!.state.avgCost.toFixed()).toBe(avg);
+      expect([first!.from!.state.qty.toString(), first!.from!.state.rowsFolded, first!.from!.state.pricePendingCount]).toEqual(['7.5', 512, 2]);
+      expect(first!.rows.map((r) => `${r.id} ${r.reversed}`)).toEqual([`${R(5)} true`, `${R(6)} false`]);
+      expect(first!.tailLength).toBe(1);
+      expect(first!.returnSourceBefore).toBeNull();
+      expect(second).toEqual({ from: null, rows: [], tailLength: 0, returnSourceBefore: { id: R(1), occurredAt: new Date(1), createdAt: new Date(1) } });
+
+      // segmentContext reads the two flags off the rows.
+      const context = segmentContext([{ ...first!.rows[0]!, voidOfLedgerRow: true }, first!.rows[1]!], 3);
+      expect([[...context.reversed], [...context.voidsOfLedgerRows], context.checkpointEvery]).toEqual([[R(5)], [R(5)], 3]);
+    });
+
+    it('issues no statement for no requests', async () => {
+      const { db, service } = setup(PRICED);
+      expect(await run(() => service.readSegments(ledgerOf, []))).toEqual([]);
+      expect(db.$queryRaw).not.toHaveBeenCalled();
+    });
   });
 });
 

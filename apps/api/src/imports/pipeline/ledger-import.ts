@@ -122,7 +122,8 @@ export async function writeImportedLedgers(
   const { acceptNegative, jobId } = opts;
   const written = await movements.insertImportedMovements(plan.rows, jobId);
   if (acceptNegative) {
-    for (const { projectId, itemId } of plan.keys) await valuation.recompute(projectId, itemId);
+    const ids = plan.rows.map((r) => r.id);
+    for (const { projectId, itemId } of plan.keys) await valuation.recompute(projectId, itemId, { movementIds: ids });
     return written;
   }
   try {

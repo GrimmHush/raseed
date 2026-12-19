@@ -464,7 +464,7 @@ export class MovementsService {
       // and is not judged at all. `setPrice` exempts itself on the same argument. A non-empty
       // `negativeAt` here says the ledger was already negative, and this receipt is what repairs
       // it (HANDOVER section 14's imported ledger: reported, not refused).
-      await this.valuation.recompute(projectId, itemId);
+      await this.valuation.recompute(projectId, itemId, { movementIds: [created.id] });
     } else {
       // The authoritative outbound check. The compare inside `insertMovement` is against the
       // CURRENT balance, which a back-dated outbound can satisfy while still driving the running
@@ -677,7 +677,7 @@ export class MovementsService {
     // No negativeAt gate here: a price changes no quantity, so it cannot make a ledger
     // negative, and refusing the entry would leave an already-negative imported ledger
     // unpriceable as well as negative.
-    await this.valuation.recompute(target.projectId, target.itemId);
+    await this.valuation.recompute(target.projectId, target.itemId, { movementIds: [id] });
 
     const movement = await this.read(id);
     await this.audit.record({

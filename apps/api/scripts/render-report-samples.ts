@@ -100,7 +100,7 @@ export async function renderReportSamples(ctx: TestApp, opts: SampleTenantOption
       },
     ],
   });
-  await prisma.runInTenant(tenant, () => ctx.app.get(ValuationService).recompute(fromProject, built.hotItemId), { timeoutMs: 120_000 });
+  await prisma.runInTenant(tenant, () => ctx.app.get(ValuationService).recompute(fromProject, built.hotItemId, 'FULL'), { timeoutMs: 120_000 });
 
   const samples: ReportSample[] = [];
   for (const id of Object.values(ReportId)) {

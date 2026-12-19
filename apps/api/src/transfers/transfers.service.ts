@@ -266,6 +266,8 @@ export class TransfersService {
       ]),
     );
 
+    // The TRANSFER_INs written per destination ledger: each ledger's recompute resumes from before them (D-195).
+    const received = new Map<string, string[]>(keys.map((key) => [ledgerKey(key), []]));
     let complete = true;
     const discrepancies: { lineId: string; itemId: string; shortQty: string; shortValue: string }[] = [];
     for (const l of input.lines) {
@@ -275,13 +277,14 @@ export class TransfersService {
       if (receivedQty.greaterThan(0)) {
         if (unitCost === null) throw new Error(`transfer line ${line.id} has no unit cost after dispatch`);
         const out = await this.liveOut(line.id);
-        await this.movements.insertMovement(
+        const { id: inId } = await this.movements.insertMovement(
           MovementType.TRANSFER_IN,
           MovementDirection.IN,
           { projectId: toProjectId, itemId: line.itemId, qty: l.receivedQty, occurredAt: input.occurredAt },
           { transferLineId: line.id, sourceUnitCost: unitCost.toString(), sourceMovementId: out },
           { skipActiveCheck: true },
         );
+        received.get(ledgerKey({ projectId: toProjectId, itemId: line.itemId }))!.push(inId);
       }
       await this.prisma.db.transferLine.update({ where: { id: line.id }, data: { receivedQty: receivedQty.toString() } });
 
@@ -301,7 +304,7 @@ export class TransfersService {
     });
 
     // Inbound only, so no position can turn negative (D-016's cheap half); a plain recompute.
-    for (const key of keys) await this.valuation.recompute(key.projectId, key.itemId);
+    for (const key of keys) await this.valuation.recompute(key.projectId, key.itemId, { movementIds: received.get(ledgerKey(key))! });
 
     await this.audit.record({
       action: 'TRANSFER_RECEIVED',

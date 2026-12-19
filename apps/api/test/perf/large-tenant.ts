@@ -125,7 +125,7 @@ export async function buildLargeTenant(
       context,
       async () => {
         for (const { projectId, itemId } of keys) {
-          const result = await valuation.recompute(projectId, itemId);
+          const result = await valuation.recompute(projectId, itemId, 'FULL');
           if (result.negativeAt.length > 0) throw new Error(`fixture ledger ${projectId}:${itemId} reads negative`);
         }
       },

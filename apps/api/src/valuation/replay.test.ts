@@ -678,6 +678,29 @@ describe('replayFrom (M24)', () => {
     expect(stateText(result.final)).toBe('6 10 0 2');
   });
 
+  it('resuming from the state after a row that empties the stock equals the whole replay (the average reset is in the state)', () => {
+    const rows = [
+      inbound('r1', 'RECEIPT', { qty: '10', unitPrice: '10', occurredAt: day(1) }),
+      // Issues exactly what is on hand: balance zero, so the average resets to zero.
+      outbound('i1', 'ISSUE', { qty: '10', occurredAt: day(2) }),
+      outbound('i2', 'ISSUE', { qty: '3', occurredAt: day(3) }),
+      inbound('r2', 'RECEIPT', { qty: '5', unitPrice: '20', occurredAt: day(4) }),
+    ];
+    const whole = replayFrom(ZERO_STATE, rows, { ...WHOLE_LEDGER, checkpointEvery: 1 });
+    const atZero = whole.checkpoints.find((c) => c.id === 'i1')!;
+    expect(stateText(atZero.state)).toBe('0 0 0 2');
+
+    const tail = rows.slice(2);
+    const resumed = replayFrom(atZero.state, tail, { ...WHOLE_LEDGER, checkpointEvery: 1 });
+    const tailIds = new Set(tail.map((m) => m.id));
+    expect(snapshot(resumed).movements).toEqual(snapshot(whole).movements.filter((m) => tailIds.has(m.split(' ')[0]!)));
+    expect(stateText(resumed.final)).toBe(stateText(whole.final));
+    expect(resumed.negativeAt).toEqual(['i2']);
+    expect(resumed.checkpoints.map((c) => `${c.id} ${stateText(c.state)}`)).toEqual(
+      whole.checkpoints.filter((c) => tailIds.has(c.id)).map((c) => `${c.id} ${stateText(c.state)}`),
+    );
+  });
+
   it('emits a checkpoint after every Kth contributing row, counting from initial.rowsFolded', () => {
     const initial: LedgerState = { qty: dec(10), avgCost: dec(10), pricePendingCount: 0, rowsFolded: 2 };
     const rows = [

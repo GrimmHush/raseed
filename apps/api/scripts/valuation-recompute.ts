@@ -170,7 +170,7 @@ export async function recomputeCompany(
             });
             if (args.execute) {
               before ??= await pairs();
-              await valuation.recompute(projectId, itemId);
+              await valuation.recompute(projectId, itemId, 'FULL');
               itemWritten += 1;
             }
           }
