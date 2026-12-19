@@ -3,7 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { DiscoveryModule } from '@nestjs/core';
 import type { z } from 'zod';
-import { movementInputByType, Role, type RoleValue } from '@raseed/shared';
+import {
+  createEditRequestSchema,
+  createReturnFromSiteSchema,
+  dispatchTransferSchema,
+  movementInputByType,
+  Role,
+  syncTransferReceivePayloadSchema,
+  type RoleValue,
+} from '@raseed/shared';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { discoverRoutes, pathParams, type Route } from './helpers/route-inventory';
 import { withoutRequestId } from './helpers/error-contract';
@@ -745,6 +753,15 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     const route = routes.find((r) => r.key === 'POST /edit-requests')!;
     expect(bodyIdPaths(route.body!.schema).sort()).toEqual(['movementId', 'proposed.clientCommandId', 'proposed.itemId', 'proposed.projectId'].sort());
     expect(bodyIdPaths(routes.find((r) => r.key === 'POST /transfers')!.body!.schema)).toEqual(['fromProjectId', 'toProjectId', 'clientCommandId', 'lines[].itemId']);
+  });
+
+  // M25 Task 5: pinned on zod 3 and unchanged on zod 4. The reader returns [] where it cannot descend, so these exact
+  // lists are what shows it still enters a refined object, an array, a discriminated union and an intersection.
+  it('the schema reader, read straight from the shared schemas (zod 4 move)', () => {
+    expect(bodyIdPaths(dispatchTransferSchema)).toEqual(['fromProjectId', 'toProjectId', 'clientCommandId', 'lines[].itemId']);
+    expect(bodyIdPaths(createReturnFromSiteSchema)).toEqual(['projectId', 'itemId', 'clientCommandId', 'sourceMovementId']);
+    expect(bodyIdPaths(createEditRequestSchema)).toEqual(['movementId', 'proposed.projectId', 'proposed.itemId', 'proposed.clientCommandId']);
+    expect(bodyIdPaths(syncTransferReceivePayloadSchema)).toEqual(['transferId', 'clientCommandId', 'lines[].lineId']);
   });
 
   const tokenOf = (route: Route, f: TenantFixture) => {

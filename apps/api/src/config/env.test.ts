@@ -494,4 +494,73 @@ describe('parseEnv', () => {
       expect(messageOf({ ...base, JOBS_SKIP_COMPANY_IDS: `${a},not-a-uuid` })).toMatch(/JOBS_SKIP_COMPANY_IDS: /);
     });
   });
+
+  /**
+   * M25 Task 5: pinned on zod 3 before the zod 4 move, unchanged after it. One key of each shape: absent, empty and
+   * set. A boot that reads a value differently breaks every deploy, and typecheck cannot see it.
+   */
+  describe('each key shape: absent, empty and set (zod 4 move)', () => {
+    const outcome = (source: Record<string, string | undefined>, key: string): unknown => {
+      try {
+        return { value: (parseEnv(source) as Record<string, unknown>)[key] };
+      } catch (e) {
+        const line = (e as Error).message.split('\n').find((l) => l.startsWith(`  ${key}:`));
+        return { refused: line !== undefined };
+      }
+    };
+
+    it.each([
+      // z.preprocess('' -> undefined, z.string().max(64).optional())
+      ['SENTRY_ENVIRONMENT', { value: undefined }, { value: undefined }, 'staging', { value: 'staging' }],
+      // z.preprocess('' -> undefined, z.enum([...]).optional()), resolved after the object: the local boolean
+      ['BREACHED_PASSWORD_CHECK', { value: 'off' }, { value: 'off' }, 'hibp', { value: 'hibp' }],
+      // z.preprocess('' -> undefined, z.coerce.number().int().min(0).default(CLIENT_LEVEL))
+      ['MIN_CLIENT_LEVEL', { value: CLIENT_LEVEL }, { value: CLIENT_LEVEL }, '7', { value: 7 }],
+      // z.coerce.number().int().min(1).max(65_536).default(256): an empty string coerces to 0, below the minimum
+      ['LEDGER_CHECKPOINT_EVERY', { value: 256 }, { refused: true }, '16', { value: 16 }],
+      // z.string().regex(digits).default('0').transform(Number)
+      ['TRUST_PROXY', { value: 0 }, { refused: true }, '2', { value: 2 }],
+      // z.string().min(1).optional(), no preprocess: empty is refused
+      ['PAYSTACK_SECRET_KEY', { value: undefined }, { refused: true }, 'sk_test_x', { value: 'sk_test_x' }],
+      // z.preprocess('' -> undefined, z.string().max(320).optional()).refine(sender address)
+      ['EMAIL_FROM', { value: undefined }, { value: undefined }, 'Raseed <no-reply@raseed.local>', { value: 'Raseed <no-reply@raseed.local>' }],
+      // z.string().min(1), required
+      ['DATABASE_URL', { refused: true }, { refused: true }, base.DATABASE_URL, { value: base.DATABASE_URL }],
+    ] as const)('%s', (key, absent, empty, set, setOutcome) => {
+      const { [key]: _drop, ...without } = { ...base } as Record<string, string | undefined>;
+      expect(outcome(without, key)).toEqual(absent);
+      expect(outcome({ ...without, [key]: '' }, key)).toEqual(empty);
+      expect(outcome({ ...without, [key]: set }, key)).toEqual(setOutcome);
+    });
+
+    it('an unset optional key is absent from the parsed env, not present as undefined', () => {
+      const env = parseEnv(base) as Record<string, unknown>;
+      for (const key of ['SENTRY_DSN', 'SENTRY_ENVIRONMENT', 'LOG_LEVEL', 'PAYMENT_PROVIDER', 'EMAIL_PROVIDER', 'TENANT_MFA_KEY', 'JOBS_TOKEN']) {
+        expect(Object.prototype.hasOwnProperty.call(env, key)).toBe(false);
+      }
+    });
+
+    it('the superRefine failure text for half a Better Stack configuration, and for equal tenant keys', () => {
+      expect(() => parseEnv({ ...base, BETTERSTACK_LOGS_TOKEN: 'tok' })).toThrow(
+        'Invalid environment configuration:\n  BETTERSTACK_LOGS_URL: BETTERSTACK_LOGS_URL and BETTERSTACK_LOGS_TOKEN must be set together (both or neither)',
+      );
+      const key = Buffer.alloc(32, 1).toString('base64');
+      expect(() => parseEnv({ ...base, TENANT_MFA_KEY: key, TENANT_MFA_KEY_PREVIOUS: key })).toThrow(
+        'Invalid environment configuration:\n  TENANT_MFA_KEY_PREVIOUS: must differ from TENANT_MFA_KEY',
+      );
+    });
+
+    it('a missing required key does not run the object refinements (one line, not two)', () => {
+      const { DATABASE_URL: _d, ...without } = base;
+      const message = (() => {
+        try {
+          parseEnv({ ...without, BETTERSTACK_LOGS_TOKEN: 'tok' });
+          return '';
+        } catch (e) {
+          return (e as Error).message;
+        }
+      })();
+      expect(message.split('\n').slice(1).map((l) => l.split(':')[0]!.trim())).toEqual(['DATABASE_URL']);
+    });
+  });
 });
