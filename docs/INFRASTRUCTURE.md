@@ -200,6 +200,19 @@ hour. By Little's law it is that tenant's peak requests per second times the mea
 | `MAX_CONNECTIONS` | Postgres `max_connections` | `SHOW max_connections;` as the owner |
 | `MONTHLY_BILL_USD` | The last full month's Railway bill | Railway, billing |
 
+**Recorded on 2026-12-19** (the owner's answers, and one read-only query on production):
+
+- `RAILWAY_PLAN`: Hobby.
+- `VCPU`: up to 8 for a service. This is the plan's ceiling, not an allocation, and Hobby vCPUs are shared, so it does
+  not replace `k` below; only a load run against Railway does.
+- `RAM_GB`: up to 8 GB for a service, also a ceiling. The database is 13 MiB, so memory is not a limit today.
+- `MAX_CONNECTIONS`: 500 (`SHOW max_connections`; `superuser_reserved_connections` 3, `reserved_connections` 0), so
+  497 are usable. The pools need about 50 (see "Connections, separately" below), so the server is not the limit;
+  `connection_limit` in C_conn still is. `shared_buffers` is 128 MB.
+- `MONTHLY_BILL_USD`: none yet; no full month has been billed. C_spend stays blank.
+
+None of these changes the worked example's figure.
+
 ### Today's inputs
 
 | Input | Value | Tag and source |
@@ -263,7 +276,7 @@ C_spend = 30 / (MONTHLY_BILL_USD / tenants today)
 - **Memory:** the measured latencies assume the working set is cached. Once the database outgrows `RAM_GB` the card and
   report reads start reading from disk; compare the `db-size` figure with `RAM_GB` at each review.
 
-**Before the first figure here is relied on:** fill the five blanks, replace `k` with a load run against Railway (or the
+**Before the first figure here is relied on:** fill the one blank left (`MONTHLY_BILL_USD`, after the first full month), replace `k` with a load run against Railway (or the
 `api` service's CPU at a known request rate), find the dashboard's rate at p95 < 500 ms by stepping the concurrency
 down, and replace `r` and `m` with a month of production traffic (the platform
 metrics' movements per company, D-170).

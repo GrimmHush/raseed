@@ -261,8 +261,8 @@ D-195 holds every ruling, each reversible. The ones most worth a glance:
 ### 2. Your actions
 
 In `docs/runbooks/release-qa.md` "M24 checks":
-- fill the capacity estimate's five blanks (`docs/INFRASTRUCTURE.md` §5): `RAILWAY_PLAN`, `VCPU`, `RAM_GB`,
-  `MAX_CONNECTIONS`, `MONTHLY_BILL_USD`;
+- fill the capacity estimate's last blank (`docs/INFRASTRUCTURE.md` §5): `MONTHLY_BILL_USD`, after the first full
+  billed month. (The other four were recorded on 2026-12-19; they do not change the working figure.)
 - set `DB_CONN_ALERT_PCT=80` on the `backup` service and read the next run's connections line;
 - after the deploy, confirm `ledger-reconcile` reports no `checkpoint.*` field;
 - from M23-b, still: the search pass on a real phone after the release.

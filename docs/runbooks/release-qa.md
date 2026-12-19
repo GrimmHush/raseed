@@ -283,8 +283,8 @@ live, strike its section in the next close-out.
 - **Set `DB_CONN_ALERT_PCT=80` on the `backup` service** (`DB_SIZE_HEARTBEAT_URL` must already be set), then read the
   next run's log: one line `backup: database connections U of N usable (alert at 80%)`, and the `db-size` heartbeat
   green. Note the two figures in `docs/operations-log.md`.
-- **Fill the capacity estimate's five blanks** in `docs/INFRASTRUCTURE.md` §5: `RAILWAY_PLAN`, `VCPU`, `RAM_GB`,
-  `MAX_CONNECTIONS` (`SHOW max_connections;` as the owner) and `MONTHLY_BILL_USD`.
+- **Fill the capacity estimate's last blank** in `docs/INFRASTRUCTURE.md` §5: `MONTHLY_BILL_USD`, after the first full
+  billed month. The other four were recorded there on 2026-12-19 (`max_connections` is 500).
 - **Nothing changes on screen,** so there is no Arabic copy to read. The first save on a large ledger after a rollback
   and roll-forward is a full replay (D-195 ruling 12): slower once, never wrong. The timed rollback drill (section A) can
   run on this release.
