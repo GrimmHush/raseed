@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   dayInZone,
   GLOBAL_SEARCH_GROUP_LIMIT,
@@ -100,10 +101,26 @@ export class SearchService {
       LIMIT ${GLOBAL_SEARCH_GROUP_LIMIT}`;
   }
 
-  /** The document number starts with the term, in any case (`transfers_companyId_docNo_search_idx` serves this predicate). */
+  /** The document number starts with the term, in any case (`transfersQuery`). */
   private async transfers(companyId: string, q: string): Promise<TransferRow[]> {
-    const pattern = likePrefix(q);
-    return this.prisma.db.$queryRaw<TransferRow[]>`
+    return this.prisma.db.$queryRaw<TransferRow[]>(transfersQuery(companyId, likePrefix(q)));
+  }
+
+  /**
+   * Movements by document number. A voided row, a VOID row and a transfer's own movements (the transfer is found in
+   * its own group) are left out; a correction's replacement stays (`movementsQuery`).
+   */
+  private async movements(companyId: string, q: string): Promise<MovementRow[]> {
+    return this.prisma.db.$queryRaw<MovementRow[]>(movementsQuery(companyId, likePrefix(q)));
+  }
+}
+
+/**
+ * The document-number queries, exported so `schema-indexes.e2e-spec.ts` explains the text production runs. No index
+ * serves the `lower("docNo") LIKE` match: as `raseed_app` under RLS `lower(text)` and `textlike` are not leakproof, so
+ * the condition is a filter over the tenant's rows reached through a `companyId` index (D-195, M25 Task 2).
+ */
+export const transfersQuery = (companyId: string, pattern: string): Prisma.Sql => Prisma.sql`
       SELECT t."id", t."docNo", t."status"::text AS "status", t."occurredAt",
              pf."name" AS "fromProjectName", pt."name" AS "toProjectName"
       FROM "transfers" t
@@ -113,16 +130,8 @@ export class SearchService {
         AND t."docNo" IS NOT NULL AND lower(t."docNo") LIKE ${pattern}
       ORDER BY t."occurredAt" DESC, t."id" DESC
       LIMIT ${GLOBAL_SEARCH_GROUP_LIMIT}`;
-  }
 
-  /**
-   * Movements by document number. A voided row, a VOID row and a transfer's own movements (the transfer is found in
-   * its own group) are left out; a correction's replacement stays. `movements_companyId_docNo_search_idx` serves the
-   * document-number predicate.
-   */
-  private async movements(companyId: string, q: string): Promise<MovementRow[]> {
-    const pattern = likePrefix(q);
-    return this.prisma.db.$queryRaw<MovementRow[]>`
+export const movementsQuery = (companyId: string, pattern: string): Prisma.Sql => Prisma.sql`
       SELECT m."id", m."docNo", m."type"::text AS "type", m."occurredAt",
              i."id" AS "itemId", i."code" AS "itemCode", i."nameEn" AS "itemNameEn", i."nameAr" AS "itemNameAr",
              p."id" AS "projectId", p."name" AS "projectName"
@@ -134,5 +143,3 @@ export class SearchService {
         AND NOT m."voided" AND m."type" <> 'VOID' AND m."transferLineId" IS NULL
       ORDER BY m."occurredAt" DESC, m."id" DESC
       LIMIT ${GLOBAL_SEARCH_GROUP_LIMIT}`;
-  }
-}
