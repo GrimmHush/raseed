@@ -232,7 +232,7 @@ time in C_conn.
 
 ```
 C_conn  = (10 x 1) / (r x t)                   = 10 / (0.15 x 1.0)                     = 10 / 0.15     = 66 tenants
-C_cpu   = (19.4 x k) / r                       = (19.4 x 0.5) / 0.15                   = 9.7 / 0.15    = 64 tenants (not the p95 rate; see below)
+C_cpu   = (17.7 x k) / r                       = (17.7 x 0.5) / 0.15                   = 8.85 / 0.15   = 59 tenants (the slowest run; not the p95 rate; see below)
 C_disk  = (4,000 MiB - 13 MiB) / (b x m x n)   = 3,987 MiB / (1,368 B x 500 x 24)      = 3,987 / 15.65 = 254 tenants
           (to the full volume: 4,987 / 15.65 = 318 if its 5,000 MB are MiB; 4,755 / 15.65 = 303 if they are 10^6 B)
 C_spend = 30 / (MONTHLY_BILL_USD / tenants today)
@@ -240,13 +240,13 @@ C_spend = 30 / (MONTHLY_BILL_USD / tenants today)
 
 (1,368 B x 500 x 24 = 16,416,000 B = 15.65 MiB a tenant over 24 months.)
 
-- **C_cpu and C_conn bind together today, at about 64 to 66 tenants**, if every tenant peaks in the same hour. They
-  are one limit seen twice: 10 connections each held 1.0 s carry 10 requests/s, and the dashboard at `k` = 0.5 carries
-  9.7.
+- **C_cpu binds today, at about 59 tenants**, if every tenant peaks in the same hour; C_conn (66) is close behind.
+  They are nearly one limit seen twice: 10 connections each held 1.0 s carry 10 requests/s, and the dashboard at
+  `k` = 0.5 carried 8.85 in the slowest run.
 - **Neither is the p95 < 500 ms rate the formula asks for, and the runs disagree.** In the two runs that gave 19.4
   requests/s the dashboard's p95 was 555 to 592 ms, over the line; the third run gave 30.9 requests/s at p95 366 ms,
-  under it; a fourth gave 17.7 requests/s at p95 617 ms, over it (at 17.7, C_cpu would be 17.7 x 0.5 / 0.15 = 59). The sustained rate at which the dashboard holds p95 under 500 ms was not found: no run at a lower
-  concurrency was made, and the workstation was shared. Until it is found, 64 is a working figure from the slower runs,
+  under it; a fourth gave 17.7 requests/s at p95 617 ms, over it (at 19.4, C_cpu would be 19.4 x 0.5 / 0.15 = 64). The sustained rate at which the dashboard holds p95 under 500 ms was not found: no run at a lower
+  concurrency was made, and the workstation was shared. Until it is found, 59 is a working figure from the slowest run,
   not a bound in either direction; do not plan on more. The dashboard is the heaviest request a manager makes often,
   so the figure is low on purpose; a mix of saves and card reads runs four to eight times faster. It is also the most uncertain input: `k` is a guess, and the
   workstation shares one Node event loop between the test client and the API.

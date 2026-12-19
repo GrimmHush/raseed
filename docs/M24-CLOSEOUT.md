@@ -80,10 +80,10 @@ production.
 is over 1,000 ms in 6 of 8 runs. Both worst cases have no checkpoint before the affected row, so they are full replays
 by construction. No queue was built (D-190 part 2).
 
-**The capacity estimate** (`docs/INFRASTRUCTURE.md` §5): C_cpu about 64 and C_conn 66 bind together. 64 is a working
+**The capacity estimate** (`docs/INFRASTRUCTURE.md` §5): C_cpu (about 59, from the slowest of four runs) binds, with C_conn (66) close behind. 59 is a working
 figure, not a bound: it rests on two assumptions, the dashboard's rate at p95 under 500 ms was not found, and the runs
 disagree (two at 19.4 requests/s had p95 555 to 592 ms; one at 17.7 requests/s had p95 617 ms; one at 30.9 requests/s
-had p95 366 ms). Do not plan on more.
+had p95 366 ms). Do not plan on more than 59.
 
 ## Lines touched
 
@@ -139,6 +139,13 @@ M23-b expression indexes or replace them with a stored folded column compared wi
 `proleakproof` first; never mark a function LEAKPROOF).
 
 **Parked minors:**
+- **A stale stored cost before a checkpoint has no repair command yet.** If a `movement.*` reconcile finding names a
+  row that sits before its ledger's last checkpoint, an ordinary save no longer rewrites that row (it resumes after
+  it), and `valuation:recompute` does not list the ledger while its balance and checkpoints agree. The wrong cost does
+  not spread to later rows. Owed: the CLI also comparing each stored movement cost with the replay. Found by the fix
+  wave's re-review; no code path produces this today.
+- The four reseeded `schema-indexes` cases run `ANALYZE movements` inside a rolled-back transaction, which leaves the
+  table's row estimate changed until autovacuum; later specs' plan costs can shift slightly.
 - **A rule learnt:** an index on `type` is not usable from a Prisma enum filter (`CAST($1 AS "MovementType")` is not
   folded to a constant); a type-filtered index needs tagged raw SQL with enum literals. `ReportsService.returns()` is the
   one current case (7 to 9 ms, bounded).
@@ -192,7 +199,7 @@ One wave (ledger ruling 17), from the whole-branch review, Task 9's review and C
   was withdrawn (ledger ruling 19): the CLI calls it.
 - **Task 9's review findings:** these records.
 
-Not done: none of the wave's items was left. The wave's e2e cases are CI-only and had not run when this was written.
+Not done: none of the wave's items was left. The wave's e2e cases are CI-only; they first ran, and passed, in CI run 3 (see Gates).
 
 ## E2E specs touched
 
@@ -212,7 +219,7 @@ Not done: none of the wave's items was left. The wave's e2e cases are CI-only an
 
 ## Gates
 
-- **CI is the gate** (the owner's rule). This file is written before the final run.
+- **CI is the gate** (the owner's rule).
 - **CI run 1 (on the Task 4 commit):** every job passed except API e2e, where 2,122 of 2,123 passed. The one failure
   was the forced-JIT leg of `sync-reference.e2e-spec.ts` (1,048 ms against 1,000), a timing leg that was slow in 3 of
   the last 15 CI runs, two of them before M24. `test(sync): load JIT before timing the forced-JIT snapshot leg` added a
@@ -221,9 +228,16 @@ Not done: none of the wave's items was left. The wave's e2e cases are CI-only an
 - **CI run 2 (on the Task 9 commit):** API e2e 2,142 of 2,143 passed; unit, browser, build, images,
   upgrade-from-release and gitleaks passed. The one failure was `schema-indexes.e2e-spec.ts` "the M24 partial movements
   indexes as raseed_app, custom and generic plans (M24 Task 8) › void, force_generic_plan: the plan uses its partial
-  index": on a near-empty table the planner chose `movements_companyId_itemId_idx`. Fixed in the final fix wave. The
+  index": on a near-empty table the planner chose `movements_companyId_itemId_idx`. Addressed in the final fix wave; the reseeded cases passed in CI run 3. The
   forced-JIT leg measured 157 ms.
-- **Final run (after the final fix wave):** _the controller records it here._
+- **CI run 3 (after the final fix wave, on the `docs(m24): the stale-checkpoint repair, CI run 2, the fix wave and
+  corrected figures` commit):** every job passed, `gate` included. API e2e 2,147 of 2,147 in 105 suites; unit, browser,
+  build, images, upgrade-from-release and gitleaks passed. That run is the first execution of the fix wave's e2e cases
+  (the four reseeded `schema-indexes` plan cases, the recompute CLI's stale-checkpoint case, the two new
+  `ledger-checkpoints` cases and the two item-card additions), and all passed. The forced-JIT leg measured 106 ms.
+- **After run 3:** one documentation-only commit (this line, the capacity working figure lowered to 59, and the
+  stale-cost note in `docs/runbooks/monitoring.md` and Deferred above). It changes no code or test; its own CI run is
+  the pull request's last check.
 - **Local, per task:** the focused jest and vitest files with their mutation runs, root `pnpm lint` and root `pnpm
   typecheck`, as each report records; the opt-in perf specs; `bash scripts/ops-job-test.sh` (passed in Task 7, and again
   at the controller's run on the Task 8 commit with the four cases Task 7's fix round added).
@@ -239,7 +253,7 @@ D-195 holds every ruling, each reversible. The ones most worth a glance:
    such ledger, only after a bulk SQL load.
 2. **Checkpoints are trusted only while the balance's two stamps agree** (ruling 12). *Cost:* after a rollback, one full
    replay per touched ledger.
-3. **The capacity figure is a working figure** (ruling 10): 64 tenants, not a bound.
+3. **The capacity figure is a working figure** (ruling 10): 59 tenants, not a bound.
 4. **The connections check counts sessions server-wide with no new privilege** (ledger ruling 10): it runs slightly high,
    so it may warn a little early.
 5. **The expiry-alert index replaces D-105 T3-b for that read; the returns index was dropped** (ledger ruling 14).

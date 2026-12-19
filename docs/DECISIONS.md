@@ -180,9 +180,9 @@ can reverse any of them. Record: `docs/M24-CLOSEOUT.md`. Draft pull request #53.
     `out/perf/m24/` (git-ignored). It runs only in the opt-in perf spec, not in CI.
 12. **The capacity estimate** is `docs/INFRASTRUCTURE.md` §5, a formula over four ceilings with five owner blanks
     (`RAILWAY_PLAN`, `VCPU`, `RAM_GB`, `MAX_CONNECTIONS`, `MONTHLY_BILL_USD`). In its worked example
-    C_cpu about 64 and C_conn 66 bind together, on two assumptions (`k` = 0.5, `r` = 0.15). **64 is not a bound:** the
+    C_cpu (about 59, from the slowest of four runs) binds, with C_conn (66) close behind, on two assumptions (`k` = 0.5, `r` = 0.15). **59 is not a bound:** the
     sustained rate at which the dashboard holds p95 under 500 ms was not found, and the four runs disagree (two at 19.4
-    requests/s had p95 555 to 592 ms, one at 17.7 requests/s had p95 617 ms, one at 30.9 requests/s had p95 366 ms). Do not plan on more than 64. Checklist 04
+    requests/s had p95 555 to 592 ms, one at 17.7 requests/s had p95 617 ms, one at 30.9 requests/s had p95 366 ms). Do not plan on more than 59. Checklist 04
     "Capacity estimate" is therefore `Amended (D-195)`, not ticked: the model exists, the figure waits on the blanks and
     a load run against Railway.
 
@@ -363,7 +363,7 @@ A query that needs a type-filtered index is written as tagged raw SQL with enum 
 
 - The save and card paths depend on checkpoints being right. The nets: the property test, the checkpoint oracle in
   `valuation-property.e2e-spec.ts` at K = 3, `ledger-checkpoints.e2e-spec.ts` (Task 5's eight cases, each ending in a whole
-  replay comparison, plus the final fix wave's two, unrun until the next CI run), the card's trusted-against-untrusted
+  replay comparison, plus the final fix wave's two; all passed in CI run 3), the card's trusted-against-untrusted
   comparisons, reconcile's checkpoint check every run, and `valuation:recompute` as the repair.
 - After a rollback and a roll-forward, the first save on each ledger the old release touched is a full replay.
 - A recent return naming an old issue makes a card request with no `to` fold its closing segment from that issue:
@@ -374,7 +374,7 @@ A query that needs a type-filtered index is written as tagged raw SQL with enum 
   run since, so the failure is not seen since, and the cause stays of medium confidence). CI run 2, on the Task 9
   commit: API e2e 2,142 of 2,143 passed; the one failure was `schema-indexes.e2e-spec.ts` "void, force_generic_plan"
   (item 10, fixed in the final fix wave); unit, browser, build, images, upgrade-from-release and gitleaks passed. The
-  final fix wave's e2e cases have not run yet; the final run is recorded in `docs/M24-CLOSEOUT.md` "Gates". Locally,
+  final fix wave's e2e cases first ran, and passed, in CI run 3 (API e2e 2,147 of 2,147); the runs are recorded in `docs/M24-CLOSEOUT.md` "Gates". Locally,
   the unit files and mutation runs in each task report, the opt-in perf spec (`perf.e2e-spec.ts`, `load.e2e-spec.ts`)
   and `bash scripts/ops-job-test.sh` (passed in Task 7, then again in the controller's run on the Task 8 commit, which
   included the four cases Task 7's fix round added; the controller's first run there failed only because the local
