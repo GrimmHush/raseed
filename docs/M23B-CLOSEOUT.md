@@ -20,8 +20,9 @@ A pick opens the item card, the transfer, or the item card on the movement's pro
   whole branch. Task 2 and Task 3 each had a fix round (T2: the movement type became a plain string; T3: the two-step
   Escape, a test that could not fail, and the order of closing and navigating). The final review found no critical and
   no important issue and called the branch ready to merge after CI. It found five minors and raised two open questions
-  (below). CI run 1 failed one unit test. One fix wave, run alongside this file, takes that failure, the final review's
-  first minor and three small clean-ups (below).
+  (below). CI run 1 failed one unit test. One fix wave takes that failure, the final review's
+  first minor and three small clean-ups (below). It has landed and been re-reviewed: all five findings are addressed
+  and there is no new critical or important issue.
 
 **Status:** built on the branch, not merged, not released.
 
@@ -50,7 +51,7 @@ A pick opens the item card, the transfer, or the item card on the movement's pro
 | 2 (`feat(api): GET /search for manager roles (M23-b T2)`, `fix(shared): search response types a movement type as a plain string (M23-b T2)`) | The route and its module; the shared schemas; the role matrix row, the tenancy probe entry and the changelog | `SearchController`, `SearchService`, `likePrefix`, `likeContains`; `search.ts` and `globalSearchResponseSchema` in `packages/shared`; `like.test.ts`; `search.e2e-spec.ts` |
 | 3 (`feat(web): global search dialog in the top bar (M23-b T3)`, `fix(web): search box is type=text so Escape is two steps; sharper unknown-type and close-order tests (M23-b T3)`) | The dialog, the top-bar button, `api.search`, the copy | `GlobalSearchDialog.tsx`, `AppShell.tsx` (`searchOpen`, `COMPANY_WIDE_ROLES`), `common:search.*` in `locales/en` and `locales/ar`; `GlobalSearchDialog.test.tsx`, `AppShell.test.tsx` |
 | 4 (`test(e2e): global search flow and a11y scan (M23-b T4)`) | A browser flow, and axe scans of the dialog | `e2e/m23b-search.spec.ts`; `searchDialog()` and the "global search dialog, empty and with results (M23-b)" test in `e2e/a11y.spec.ts` |
-| Final | The final review's fix wave (see "Deferred") | `GlobalSearchDialog.tsx`, `GlobalSearchDialog.test.tsx`, `index.css`, `e2e/m23b-search.spec.ts`, two code comments |
+| Final | The final review's fix wave (see "Deferred"). Its re-review: all five findings addressed, no new critical or important issue, two new minors parked (see "Deferred") | `GlobalSearchDialog.tsx` (`answeredTerm`), `index.css` (`.search-results`), `like.ts`, the `listQuery` comment in `tenancy-generated.e2e-spec.ts`, `e2e/m23b-search.spec.ts`; `GlobalSearchDialog.test.tsx` `while a new term is pending the old results cannot be picked` and `nothing-found names the term that was searched` |
 | 5 | D-193, the checklist tick, the handover block, the release checks and this file | docs only |
 
 **What the API tests pin** (`apps/api/test/search.e2e-spec.ts`, run by CI): a fragment, an English name and a folded
@@ -98,7 +99,7 @@ adding one more change to a stale figure would mislead. A recount belongs to the
 
 ## The controller's rulings
 
-The ten plan rulings, and the nine `Ruling:` lines of the ledger, in order, verbatim. D-193 holds each with its
+The ten plan rulings, and the eleven `Ruling:` lines of the ledger, in order, verbatim. D-193 holds each with its
 alternative and its cost.
 
 Plan rulings:
@@ -136,19 +137,44 @@ The ledger's `Ruling:` lines:
 9. the one fix wave takes final-review minor 1 (a stale option must not be pickable), the two comment fixes (listQuery
    probe scope; likePrefix doc), and explicit en-CA date options in m23b-search.spec.ts, plus whatever CI run 1 fails — a
    second push is needed for Task 5 anyway — a few lines; the other minors are left as triaged.
+10. Fix wave: parked — the count announcement depends on `data`, not on what is shown, so an answer arriving after
+    further typing is announced while hidden, and a re-fetch of the same term announces again — Ruling: real, minor,
+    deferred to a later touch of the dialog — a screen-reader user hears a count for a list that is not shown yet.
+    - *Alternative:* fix it in the fix wave; the re-review found it after that wave, and no second wave was opened.
+11. Fix wave: parked — during the pause after typing more, neither the list nor the loading status shows — Ruling:
+    real, cosmetic, deferred — a blank box for about a quarter of a second.
+    - *Alternative:* keep the loading status up through the pause.
 
 ## Deferred (not blocking)
 
-**The final review's fix wave** (a few lines, run alongside this file; it takes what CI run 1 failed with the final
-review's minor 1 and three clean-ups):
+**The final review's fix wave** (a few lines; it has landed and was re-reviewed). It takes what CI run 1 failed with,
+the final review's minor 1 and three clean-ups. The re-review found all five findings addressed and no new critical or
+important issue:
 - The dialog's list no longer uses the `max-h-[50dvh]` utility, which CI run 1's `pwaConfig.test.ts` rejects ("every
-  dvh utility in src has a vh fallback"). A CSS class in `index.css` carries a `vh` fallback.
-- An answer is showable and pickable only while the box's text equals the term it was fetched for (final review's minor
-  1: the previous term's results stayed visible and pickable while a new term was pending, and "Nothing found for
-  {term}" could name the new term against the old answer).
-- Two code comments are reworded: the tenancy probe's `listQuery` note, and `likePrefix`'s doc in `like.ts` (T2's two
-  deferred minors).
-- `e2e/m23b-search.spec.ts` passes explicit date-format options (T4's deferred minor, as the app's `dayInZone` does).
+  dvh utility in src has a vh fallback"). The list carries the class `.search-results` in `index.css`
+  (`max-block-size: 50dvh`), and the `@supports not (height: 1dvh)` block gives it `50vh`.
+- An answer is showable and pickable only while the box's text equals the term it was fetched for. The dialog keeps
+  `answeredTerm`, set with the answer, and `shown` is the answer only when `answeredTerm === trimmed` (final review's
+  minor 1: the previous term's results stayed visible and pickable while a new term was pending, and "Nothing found
+  for {term}" could name the new term against the old answer). The nothing-found line now names `answeredTerm`. Pinned
+  by two new tests in `GlobalSearchDialog.test.tsx`: `while a new term is pending the old results cannot be picked`
+  and `nothing-found names the term that was searched`.
+- Two code comments are reworded: the tenancy probe's `listQuery` note (it says the probe reaches only the items query,
+  and points to `search.e2e-spec.ts` "finds nothing of another company's" for the other two), and `likePrefix`'s doc in
+  `like.ts` (it says it serves the document numbers and the items query's code-prefix ordering). These were T2's two
+  deferred minors.
+- `e2e/m23b-search.spec.ts` passes explicit date-format options (`numberingSystem`, `calendar`, `year`, `month`, `day`
+  with `en-CA`, so the format does not rest on a default), and its first-option assertion keeps its `toContainText`
+  with a comment saying the URL assertion is what proves the shorter code came first.
+
+**Two new minors, found by the fix wave's re-review and left to a later touch of the dialog** (no second wave):
+- **The count announcement.** In `GlobalSearchDialog.tsx` the announcement (the `useEffect` on `[announce, data, t]`)
+  depends on `data`, not on what is shown. An answer that arrives after further typing is announced while its list is
+  hidden, and a re-fetch after deleting back to the same term announces again. A screen-reader user can hear a count
+  for a list that is not shown yet.
+- **A blank moment.** During the pause after typing more, neither the list nor the loading status shows, so the dialog
+  is briefly blank (about 0.3 s). The code is `loading && !shown` in the loading line, together with `shown` being null
+  while `answeredTerm !== trimmed`.
 
 **The final review's other four minors:**
 - **(2) No retry of the same term after an error.** Left: the box must change to ask again. Listed below as not built.
@@ -176,7 +202,7 @@ left as triaged"; where the ledger gives no separate reason, none is given here:
   that badge: left.
 - **T4:** `m23b-search.spec.ts` `toContainText(item.code)` also passes for the `-S` item, and the URL assertion is the
   real proof; the card check asserts the generic heading and the code anywhere on the page, with the address pinning the
-  item: both left. The date format is in the fix wave.
+  item: both left (the fix wave adds a comment to the first and changes neither assertion). The date format is in the fix wave.
 - **Cannot-verify items, answered by CI run 1:** T1's drift check (CI's upgrade job, step 7: clean); T4's axe scan of
   the results-showing dialog and the two-step Escape in Chromium (both passed).
 
@@ -197,7 +223,7 @@ jest …` do not find the runner. The form that works is `cd apps/web && pnpm ex
   passed (8m25s); upgrade from release passed, with the drift check clean; production build passed; production images
   passed; gitleaks passed. "lint, typecheck, unit tests" **failed** on one test, `apps/web/src/pwa/pwaConfig.test.ts`
   "every dvh utility in src has a vh fallback" (`GlobalSearchDialog` used `max-h-[50dvh]`), so `gate` failed. The fix
-  wave above takes it.
+  wave above takes it. The fix wave has landed and was re-reviewed; CI has not yet run on it.
 - **Final CI run:** to be filled in by the controller after the push.
 - **Local, per task:** the focused vitest or jest files, root `pnpm lint` and root `pnpm typecheck`, as each task report
   records. The drift check was not run locally (no local Postgres); CI's upgrade job proved it.
@@ -207,7 +233,7 @@ jest …` do not find the runner. The form that works is `cd apps/web && pnpm ex
 
 ### 1. Decisions
 
-D-193 holds the ten plan rulings and the nine ledger rulings, each reversible, with its alternative and cost. The ones most worth a glance:
+D-193 holds the ten plan rulings and the eleven ledger rulings, each reversible, with its alternative and cost. The ones most worth a glance:
 
 1. **The dialog is a static import** (ruling 1). *Alternative:* a lazy chunk, which could reload the page over a
    half-entered movement if the chunk fails after a deploy. *Cost:* a few KB in the shell chunk.

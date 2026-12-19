@@ -33,8 +33,10 @@ open as "Global search (items, transfers, documents) for manager roles".
     through the existing `ZodValidationPipe`. No error code was added.
   - The answer is `{ items, transfers, movements }` (`globalSearchResponseSchema` in
     `packages/shared/src/schemas/responses.ts`), at most five rows in each (`GLOBAL_SEARCH_GROUP_LIMIT`).
-  - Three plain reads run in turn on `this.prisma.db` inside the request's tenant transaction. Each raw query states
-    `"companyId"` itself, as `ItemsService.searchIds` does, and RLS applies as well.
+  - Four reads run in turn on `this.prisma.db` inside the request's tenant transaction. The first is a Prisma read of
+    the company's time zone (`company.findFirstOrThrow`, selecting `timezone`, under RLS), used to turn each
+    `occurredAt` into the company's `day`. The other three are the items, transfers and movements queries. Each raw
+    query states `"companyId"` itself, as `ItemsService.searchIds` does, and RLS applies as well.
   - **Items:** the code, the English name or the Arabic name contains the folded term (`searchFold` and its SQL twin
     `raseed_search_fold`, D-099). A code that starts with the term sorts first, then code order. Inactive items are
     included. A term that folds to nothing (two tatweels, say) answers `items: []`, not every item.
@@ -118,7 +120,7 @@ open as "Global search (items, transfers, documents) for manager roles".
     - *Alternative:* an advisor read before building. *Cost if wrong:* a flaw an advisor would have caught shows up
       during the build or review instead. The final review found no critical or important issue.
 
-**The controller's rulings during the build** (the ledger's nine `Ruling:` lines, in order, verbatim, each with the
+**The controller's rulings during the build** (the ledger's eleven `Ruling:` lines, in order, verbatim, each with the
 alternative it set aside; the cost is in the line):
 
 1. the shared query schema and constants go in a new packages/shared/src/schemas/search.ts — search is not a report —
@@ -151,10 +153,19 @@ alternative it set aside; the cost is in the line):
    probe scope; likePrefix doc), and explicit en-CA date options in m23b-search.spec.ts, plus whatever CI run 1 fails — a
    second push is needed for Task 5 anyway — a few lines; the other minors are left as triaged.
    - *Alternative:* take every minor. *Cost:* more code in a fix wave that no review has read.
+10. Fix wave: parked — the count announcement depends on `data`, not on what is shown, so an answer arriving after
+    further typing is announced while hidden, and a re-fetch of the same term announces again — Ruling: real, minor,
+    deferred to a later touch of the dialog — a screen-reader user hears a count for a list that is not shown yet.
+    - *Alternative:* fix it in the fix wave (the announcement would depend on what is shown). The fix wave's re-review
+      found it after the fix wave, and a second wave was not opened for it.
+11. Fix wave: parked — during the pause after typing more, neither the list nor the loading status shows — Ruling:
+    real, cosmetic, deferred — a blank box for about a quarter of a second.
+    - *Alternative:* keep the loading status up through the pause. *Cost:* as the line says, a blank box for a short
+      moment (the pause is 300 ms, `SEARCH_DELAY_MS`).
 
 **Other decisions of the build, owed to the owner as questions** (none was in the plan; each is small and reversible):
 
-- **The search box is `type="text"`** (ruling 7 above). It loses the browser's own clear "x".
+- **The search box is `type="text"`** (ledger ruling 7 above, not plan ruling 7). It loses the browser's own clear "x".
 - **A footer Close button, and two copy keys the plan did not list.** The plan's list of locale keys had no `close` and
   no `results`. The dialog has a footer Close button (`common:search.close`), and its listbox needs an accessible name
   (`common:search.results`). *Alternative:* no footer button (Escape and the dialog's own close only); the listbox name
@@ -167,7 +178,9 @@ were approved. The final review, over the whole branch at the commit before the 
 important issue and called it ready to merge after CI. Its five minors and two open questions are in
 `docs/M23B-CLOSEOUT.md`; the open questions went to `docs/runbooks/release-qa.md` "M23-b checks". CI run 1 failed one
 test (`pwaConfig.test.ts`: every `dvh` utility in `src` needs a `vh` fallback, and the dialog used `max-h-[50dvh]`); a
-fix wave takes that failure with the final review's first minor.
+fix wave, since landed, takes that failure with the final review's first minor. Its re-review found all five findings
+addressed and no new critical or important issue, and left two new minors parked (ledger rulings 10 and 11, above; both are
+listed in `docs/M23B-CLOSEOUT.md` "Deferred").
 
 **Not built, and why.**
 
