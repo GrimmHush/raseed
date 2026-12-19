@@ -25,7 +25,8 @@
 #                          Never changes the backup's heartbeat or exit.
 #   DB_CONN_ALERT_PCT      optional, a whole number from 1 to 100; with DB_SIZE_HEARTBEAT_URL, the connections check:
 #                          sessions logged in as a role, server-wide, against max_connections minus
-#                          superuser_reserved_connections. Over the percentage fails the same heartbeat; one run sends
+#                          superuser_reserved_connections (only that one: Postgres 16's reserved_connections, default 0,
+#                          is not subtracted). Over the percentage fails the same heartbeat; one run sends
 #                          one ping for both checks. A 6-hourly sample catches mis-sized pools and leaked connections,
 #                          not spikes (a spike shows as P2028 errors in the API logs).
 #

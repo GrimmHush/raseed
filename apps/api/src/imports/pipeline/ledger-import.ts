@@ -122,8 +122,19 @@ export async function writeImportedLedgers(
   const { acceptNegative, jobId } = opts;
   const written = await movements.insertImportedMovements(plan.rows, jobId);
   if (acceptNegative) {
-    const ids = plan.rows.map((r) => r.id);
-    for (const { projectId, itemId } of plan.keys) await valuation.recompute(projectId, itemId, { movementIds: ids });
+    // Each ledger is told only its own rows (as import-undo does), so its earliest-row lookup reads its own ids, not the
+    // whole file's. A ledger none of whose rows were written replays whole, exactly as an id list naming none of its rows
+    // did before (D-195).
+    const idsOf = new Map<string, string[]>();
+    for (const r of plan.rows) {
+      const key = ledgerKey({ projectId: r.entry.input.projectId, itemId: r.entry.input.itemId });
+      const ids = idsOf.get(key);
+      if (ids) ids.push(r.id);
+      else idsOf.set(key, [r.id]);
+    }
+    for (const { projectId, itemId } of plan.keys) {
+      await valuation.recompute(projectId, itemId, { movementIds: idsOf.get(ledgerKey({ projectId, itemId })) ?? [] });
+    }
     return written;
   }
   try {

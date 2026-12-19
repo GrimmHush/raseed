@@ -6,8 +6,10 @@ import { systemTenantContext, tenantStorage, type TenantContext } from '../tenan
 import type { ValuationService } from '../valuation/valuation.service';
 import { WHOLE_LEDGER, ZERO_STATE, replay, replayFrom, type LedgerMovement, type ReplayResult } from '../valuation/replay';
 import {
+  compareCheckpoints,
   compareLedger,
   EVENT_LEDGER_CAP,
+  isTrusted,
   LedgerReconcileJob,
   LOG_LINE_CAP,
   RECHECK_ITEM_CAP,
@@ -248,6 +250,31 @@ describe('compareLedger (C7, D-122)', () => {
       // The same rows under a stamped balance are findings: the flag is what decides.
       expect(fields(compareLedger(rows, balance, replayed, [], { trusted: true, rows: drifted }))).toContain('checkpoint.orphan');
     });
+  });
+});
+
+describe('isTrusted (M24, D-195; Task 5 minor 1)', () => {
+  const at = new Date('2026-12-19T10:00:00.123Z');
+
+  it('trusts a balance whose checkpointStamp equals its updatedAt', () => {
+    expect(isTrusted({ updatedAt: at, checkpointStamp: new Date(at.getTime()) })).toBe(true);
+  });
+
+  it('does not trust a NULL stamp, a stamp 1 ms off either way, or a missing balance row', () => {
+    expect(isTrusted({ updatedAt: at, checkpointStamp: null })).toBe(false);
+    expect(isTrusted({ updatedAt: new Date(at.getTime() + 1), checkpointStamp: at })).toBe(false);
+    expect(isTrusted({ updatedAt: at, checkpointStamp: new Date(at.getTime() + 1) })).toBe(false);
+    expect(isTrusted(null)).toBe(false);
+  });
+});
+
+describe('compareCheckpoints (M24 final review I1: shared with valuation:recompute)', () => {
+  it('is the checkpoint branch of compareLedger: the same findings for the same rows', () => {
+    const rows = source.map(toMovement);
+    const stored = storedCheckpoints(rows, 1).map((c) => (c.movementId === 'r2' ? { ...c, qty: '1' } : c));
+    expect(compareCheckpoints(rows, stored)).toEqual([{ field: 'checkpoint.qty', movementId: 'r2', stored: '1', expected: '150' }]);
+    expect(compareCheckpoints(rows, storedCheckpoints(rows, 1))).toEqual([]);
+    expect(compareCheckpoints(rows, [])).toEqual([]);
   });
 });
 

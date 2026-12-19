@@ -477,8 +477,15 @@ export class ValuationService {
     const inserted = new Set(delta.insertedIds);
     const voided = new Set(delta.voidedIds);
     const targetOf = new Map(delta.replaces.map((r) => [r.replacementId, r.targetId]));
-    for (const { projectId, itemId } of distinct(delta.keys)) {
-      const first = await this.recomputeLedger(projectId, itemId, { movementIds: [...delta.insertedIds, ...delta.voidedIds] });
+    const keys = distinct(delta.keys);
+    const touched = [...delta.insertedIds, ...delta.voidedIds];
+    // Each ledger is told only its own rows (as import-undo does), so a request over many ledgers (an import, a transfer)
+    // does not send every id to every ledger's earliest-row lookup. The lookup ignores ids of other ledgers, so the
+    // window each ledger resumes from is the same either way. One ledger needs no lookup.
+    const idsOf = keys.length > 1 ? await this.idsByLedger(touched) : null;
+    for (const { projectId, itemId } of keys) {
+      const movementIds = idsOf === null ? touched : (idsOf.get(ledgerKey({ projectId, itemId })) ?? []);
+      const first = await this.recomputeLedger(projectId, itemId, { movementIds });
       if (first.result.negativeAt.length === 0) continue;
       // The refusal path judges the whole ledger. A recompute that already replayed it whole is reused, not repeated.
       const { result, rows } = first.whole ? first : await this.recomputeLedger(projectId, itemId, 'FULL');
@@ -741,6 +748,23 @@ export class ValuationService {
     await this.writeBalance(key, result, new Date());
 
     return { result, rows, changedTransferOuts, whole: true };
+  }
+
+  /** `ids` grouped by the ledger (`ledgerKey`) each is a row of, in ONE read; an id that is no movement is left out. */
+  private async idsByLedger(ids: readonly string[]): Promise<Map<string, string[]>> {
+    const byLedger = new Map<string, string[]>();
+    if (ids.length === 0) return byLedger;
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<{ id: string; projectId: string; itemId: string }[]>`
+      SELECT "id"::text AS id, "projectId"::text AS "projectId", "itemId"::text AS "itemId" FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ANY(${[...ids]}::uuid[])`;
+    for (const row of rows) {
+      const key = ledgerKey(row);
+      const list = byLedger.get(key);
+      if (list) list.push(row.id);
+      else byLedger.set(key, [row.id]);
+    }
+    return byLedger;
   }
 
   /** The earliest of `ids` that is a row of this ledger, by ledger position; null when none is. */

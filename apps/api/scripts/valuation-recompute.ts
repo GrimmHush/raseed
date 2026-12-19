@@ -1,10 +1,12 @@
 import type { PlatformAuditAction } from '@raseed/shared';
 import { z } from 'zod';
 import { safeTrace } from '../src/common/errors/safe-error';
+import { getEnv } from '../src/config/env';
+import { compareCheckpoints, isTrusted, type StoredCheckpoint } from '../src/jobs/ledger-reconcile';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
-import { ValuationService } from '../src/valuation/valuation.service';
+import { toEngine, ValuationService, type LedgerRow } from '../src/valuation/valuation.service';
 import { logToStderr } from './privacy-user-export';
 
 /**
@@ -18,6 +20,14 @@ import { logToStderr } from './privacy-user-export';
  * correction calls; imports and corrections reach it through the same service), never a second copy of the replay. The
  * dry run uses `ValuationService.project`, the same replay with no write, and compares its qty, average cost and value
  * with the stored `item_balances` row (a ledger with movements and no row counts as drift, shown as `none`).
+ *
+ * M24 final review I1 (D-195): a ledger whose figures agree still counts as drift when its balance is stamped
+ * (`isTrusted`, so the next save would resume from its checkpoints) and its stored `ledger_checkpoints` differ from a
+ * whole replay of its rows (`staleCheckpoints`, which calls the reconcile job's `compareCheckpoints`). That is what an
+ * out-of-band write to `movements` that leaves the final balance unchanged looks like. The report prints it as a
+ * drift whose stored and replayed figures are equal, plus a `checkpoints` line; `--execute` rewrites it with the same
+ * full recompute as any other drift, which replaces the checkpoints. The CLI builds `ValuationService` with the
+ * configured `LEDGER_CHECKPOINT_EVERY`, as the app does.
  *
  * Role: the app role (`DATABASE_URL`), inside `runInTenant(systemTenantContext(companyId))`, exactly as a request writes.
  * It already holds SELECT, INSERT and UPDATE on `item_balances` and column-level UPDATE on `movements.unitCost` and
@@ -45,6 +55,7 @@ const RECOMPUTED: PlatformAuditAction = 'VALUATION_RECOMPUTED';
 export const USAGE = [
   'usage: valuation:recompute --company <companyId> [--item <itemId>] [--execute]',
   '  dry run by default: prints each drifted ledger (item id, stored vs replayed quantity / value / average cost) and a total',
+  '  a ledger whose figures agree but whose trusted checkpoints differ from a whole replay is drifted too (a "checkpoints" line)',
   '  --execute  recompute and write the drifted ledgers (one transaction per item, under the item lock); a second run reports 0',
   '             this rewrites item_balances AND the movements\' unit costs and values (and the dependent transfer ledgers) from the replay',
 ].join('\n');
@@ -91,6 +102,22 @@ export interface Drift {
   /** null: the ledger has movements and no `item_balances` row. */
   stored: Figures | null;
   replayed: Figures;
+  /**
+   * M24 final review I1: set only when the figures agree and the balance's checkpoints are trusted, yet this many
+   * checkpoint mismatches (`compareCheckpoints`, the reconcile job's rule) separate the stored checkpoints from a whole
+   * replay. Absent for every other drift.
+   */
+  staleCheckpoints?: number;
+}
+
+/**
+ * M24 final review I1, the drift rule for checkpoints (pure): how many mismatches separate a ledger's stored checkpoints
+ * from a whole replay of its rows, by the reconcile job's own comparison (`compareCheckpoints`). The caller applies it
+ * only to a ledger whose checkpoints are trusted (`isTrusted`), the only ones a save resumes from. More than 0 makes
+ * the ledger drifted, and `--execute` rewrites it by the full path, which stores fresh checkpoints.
+ */
+export function staleCheckpoints(rows: readonly LedgerRow[], checkpoints: readonly StoredCheckpoint[]): number {
+  return compareCheckpoints(toEngine(rows), checkpoints).length;
 }
 
 export interface RecomputeReport {
@@ -161,12 +188,27 @@ export async function recomputeCompany(
               replayed.avgCost.equals(stored.avgCost.toString());
             // A ledger with no balance row and no live quantity (every movement voided) replays to zero all the same: a row
             // is still missing, so it is drift, and writing it is what every save does.
-            if (same) continue;
+            // M24 final review I1: figures that agree are not enough when the checkpoints the next save resumes from are
+            // stale (an out-of-band write that left the final balance unchanged). Checked only when the figures agree: a
+            // ledger whose figures differ is drift already, and its full recompute rewrites the checkpoints too.
+            let checkpoints = 0;
+            if (same && isTrusted(stored)) {
+              const found = await db.ledgerCheckpoint.findMany({
+                where: { projectId, itemId },
+                select: { movementId: true, rowsFolded: true, qty: true, avgCost: true, pricePendingCount: true },
+              });
+              checkpoints = staleCheckpoints(
+                replayed.rows,
+                found.map((c) => ({ ...c, qty: c.qty.toString() })),
+              );
+            }
+            if (same && checkpoints === 0) continue;
             itemDrift.push({
               projectId,
               itemId,
               stored: stored && { qty: stored.qty.toString(), value: stored.value.toString(), avgCost: stored.avgCost.toString() },
               replayed: { qty: replayed.qty.toString(), value: replayed.value.toString(), avgCost: replayed.avgCost.toString() },
+              ...(checkpoints > 0 ? { staleCheckpoints: checkpoints } : {}),
             });
             if (args.execute) {
               before ??= await pairs();
@@ -278,6 +320,9 @@ function detailLines(args: RecomputeArgs, report: RecomputeReport): string[] {
       `  stored   qty ${s?.qty ?? 'none'}  value ${s?.value ?? 'none'}  avg ${s?.avgCost ?? 'none'}`,
       `  replayed qty ${d.replayed.qty}  value ${d.replayed.value}  avg ${d.replayed.avgCost}`,
     );
+    if (d.staleCheckpoints !== undefined) {
+      lines.push(`  checkpoints ${d.staleCheckpoints} mismatch(es) with a whole replay: the next save would resume from a stale checkpoint`);
+    }
   }
   lines.push(
     args.execute
@@ -297,7 +342,10 @@ async function main(): Promise<void> {
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard
-    const report = await recomputeAndRecord(prisma, new ValuationService(prisma), new PlatformDirectoryService(prisma), command.args, (line) => console.error(line));
+    // M24 final review minor 5: the configured checkpoint spacing, as the Nest provider (ValuationModule) reads it, so a
+    // recompute stores checkpoints where the app's own saves would.
+    const valuation = new ValuationService(prisma, getEnv().LEDGER_CHECKPOINT_EVERY);
+    const report = await recomputeAndRecord(prisma, valuation, new PlatformDirectoryService(prisma), command.args, (line) => console.error(line));
     console.log(formatReport(command.args, report));
   } finally {
     await prisma.close();

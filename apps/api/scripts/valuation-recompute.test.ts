@@ -1,6 +1,6 @@
 import type { PrismaService } from '../src/prisma/prisma.service';
-import type { ValuationService } from '../src/valuation/valuation.service';
-import { formatReport, recomputeAndRecord, recomputeCompany, USAGE } from './valuation-recompute';
+import type { LedgerRow, ValuationService } from '../src/valuation/valuation.service';
+import { formatReport, recomputeAndRecord, recomputeCompany, staleCheckpoints, USAGE } from './valuation-recompute';
 
 // M17 T12a/T12b: the report says what --execute rewrites, and a mid-run failure still prints what was done.
 const company = '11111111-1111-4111-8111-111111111111';
@@ -71,6 +71,101 @@ describe('valuation:recompute report', () => {
     expect(formatReport({ companyId: company, itemId: null, execute: false }, { ledgers: 2, checked: 2, drifted: [], written: 0, changedMovements: 0 }).split('\n')[0]).toBe(
       `company ${company}: 2 ledger(s) checked`,
     );
+  });
+});
+
+/**
+ * M24 final review I1 (D-195): figures that agree are not enough. A ledger whose balance is stamped (its checkpoints are
+ * trusted, so the next save resumes from them) and whose stored checkpoints differ from a whole replay is drifted, and
+ * `--execute` rewrites it by the full path. The rows are two receipts; a checkpoint after each is what a whole replay
+ * at K = 1 stores.
+ */
+describe('valuation:recompute: stale checkpoints under agreeing figures (M24 final review I1)', () => {
+  const r1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const r2 = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const row = (id: string, qty: string, price: string, n: number) =>
+    ({
+      id,
+      type: 'RECEIPT',
+      direction: 'IN',
+      qty,
+      unitPrice: price,
+      pricePending: false,
+      sourceUnitCost: null,
+      voided: false,
+      voidsMovementId: null,
+      sourceMovementId: null,
+      occurredAt: new Date(Date.UTC(2026, 0, n)),
+      createdAt: new Date(Date.UTC(2026, 0, n)),
+    }) as unknown as LedgerRow;
+  const rows = [row(r1, '100', '800', 1), row(r2, '50', '860', 2)];
+  /** What a whole replay stores: 100 @ 800, then 150 @ 820. */
+  const fresh = [
+    { movementId: r1, rowsFolded: 1, qty: '100.000', avgCost: '800', pricePendingCount: 0 },
+    { movementId: r2, rowsFolded: 2, qty: '150.000', avgCost: '820', pricePendingCount: 0 },
+  ];
+  const stamp = new Date('2026-12-19T10:00:00.000Z');
+  const same = (v: string) => ({ equals: (other: string) => Number(other) === Number(v), toString: () => v });
+
+  const world = (opts: { checkpoints: typeof fresh; checkpointStamp: Date | null }) => {
+    const recomputed: unknown[] = [];
+    const db = {
+      company: { findFirst: async () => ({ id: company }) },
+      movement: { findMany: async (q: { distinct?: unknown }) => (q.distinct ? [{ projectId: project, itemId: item1 }] : []) },
+      itemBalance: {
+        findMany: async () => [],
+        findUnique: async () => ({ qty: '150', value: '123000', avgCost: '820', updatedAt: stamp, checkpointStamp: opts.checkpointStamp }),
+      },
+      ledgerCheckpoint: { findMany: async () => opts.checkpoints },
+    };
+    const prisma = { runInTenant: async (_c: unknown, fn: (d: typeof db) => Promise<unknown>) => fn(db) } as unknown as PrismaService;
+    const valuation = {
+      lockLedgers: async () => undefined,
+      project: async () => ({ qty: same('150'), value: same('123000'), avgCost: same('820'), rows }),
+      recompute: async (...args: unknown[]) => void recomputed.push(args),
+    } as unknown as ValuationService;
+    return { prisma, valuation, recomputed };
+  };
+  const stale = fresh.map((c) => (c.movementId === r1 ? { ...c, qty: '90.000' } : c));
+
+  it('staleCheckpoints counts the mismatches by the reconcile rule', () => {
+    expect(staleCheckpoints(rows, fresh)).toBe(0);
+    expect(staleCheckpoints(rows, stale)).toBe(1);
+  });
+
+  it('a dry run reports the ledger as drifted, figures equal, with a checkpoints line; --execute recomputes it in full', async () => {
+    const dry = world({ checkpoints: stale, checkpointStamp: stamp });
+    const args = { companyId: company, itemId: null, execute: false };
+    const report = await recomputeCompany(dry.prisma, dry.valuation, args);
+    expect(report.drifted).toEqual([
+      { projectId: project, itemId: item1, stored: { qty: '150', value: '123000', avgCost: '820' }, replayed: { qty: '150', value: '123000', avgCost: '820' }, staleCheckpoints: 1 },
+    ]);
+    expect(formatReport(args, report).split('\n')).toEqual([
+      `company ${company}: 1 ledger(s) checked`,
+      `drift item ${item1} project ${project}`,
+      '  stored   qty 150  value 123000  avg 820',
+      '  replayed qty 150  value 123000  avg 820',
+      '  checkpoints 1 mismatch(es) with a whole replay: the next save would resume from a stale checkpoint',
+      '1 ledger(s) drifted. DRY RUN: nothing was changed. Add --execute to recompute.',
+    ]);
+    expect(dry.recomputed).toEqual([]);
+
+    const run = world({ checkpoints: stale, checkpointStamp: stamp });
+    const written = await recomputeCompany(run.prisma, run.valuation, { ...args, execute: true });
+    expect(written).toMatchObject({ written: 1 });
+    expect(run.recomputed).toEqual([[project, item1, 'FULL']]);
+  });
+
+  it('fresh checkpoints, or stale ones under an unstamped balance (never read), are not drift', async () => {
+    for (const opts of [
+      { checkpoints: fresh, checkpointStamp: stamp },
+      { checkpoints: stale, checkpointStamp: null },
+      { checkpoints: stale, checkpointStamp: new Date(stamp.getTime() + 1) },
+    ]) {
+      const w = world(opts);
+      const report = await recomputeCompany(w.prisma, w.valuation, { companyId: company, itemId: null, execute: true });
+      expect({ opts, drifted: report.drifted.length, recomputed: w.recomputed.length }).toEqual({ opts, drifted: 0, recomputed: 0 });
+    }
   });
 });
 

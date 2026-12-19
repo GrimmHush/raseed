@@ -981,6 +981,29 @@ describe('ValuationService partial replay (M24, D-195)', () => {
       const earliest = (db.$queryRaw.mock.calls as [TemplateStringsArray, ...unknown[]][]).find(([strings]) => sqlOf(strings).includes('"id" = ANY('))!;
       expect(earliest.slice(1)).toEqual([COMPANY, PROJECT, ITEM, [R(4), R(1)]]);
     });
+
+    it('over two ledgers, tells each ledger only its own ids (Task 5 minor 3)', async () => {
+      const rows = valued(ledger('1'));
+      const { service, db } = partial(rows, null);
+      const OTHER = '99999999-0000-4000-8000-000000000000';
+      db.$queryRaw.mockImplementation((async (strings: TemplateStringsArray) => {
+        const sql = sqlOf(strings);
+        // The one ledger-of-each-id read: R4 is a row of this ledger, R1 of the other project's.
+        if (sql.includes('AS "projectId"')) return [{ id: R(4), projectId: PROJECT, itemId: ITEM }, { id: R(1), projectId: OTHER, itemId: ITEM }];
+        if (sql.includes('"id" = ANY(')) return [];
+        return [{ id: ITEM, qty: '0' }];
+      }) as never);
+      await run(() =>
+        service.assertNoNewNegatives({ keys: [ledgerOf, { projectId: OTHER, itemId: ITEM }], insertedIds: [R(4)], voidedIds: [R(1)], replaces: [] }),
+      );
+      const lookups = (db.$queryRaw.mock.calls as [TemplateStringsArray, ...unknown[]][])
+        .filter(([strings]) => sqlOf(strings).includes('"id" = ANY(') && sqlOf(strings).includes('LIMIT 1'))
+        .map((call) => call.slice(1));
+      expect(lookups).toEqual([
+        [COMPANY, PROJECT, ITEM, [R(4)]],
+        [COMPANY, OTHER, ITEM, [R(1)]],
+      ]);
+    });
   });
 
   describe('readSegments', () => {

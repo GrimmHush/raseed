@@ -91,11 +91,9 @@ const same = (stored: Stored | null, expected: Stored): boolean => stored !== nu
  * - D-018's copies: a live TRANSFER_IN of this ledger carries its line's TRANSFER_OUT cost in `sourceUnitCost`, and a
  *   live TRANSFER_OUT of this ledger owns its line's `unitCost` (checked here, so a line is reported once).
  *
- * - The ledger's stored checkpoints (M24, D-195), only when `checkpoints.trusted` (the balance's `checkpointStamp`
- *   equals its `updatedAt`, the only state in which the write path reads them). Each is compared with the state a
- *   fresh replay of `rows` reaches just after that movement: `qty`, `avgCost`, `pricePendingCount` and `rowsFolded`. A
- *   checkpoint at a movement that does not contribute (a voided row, a cancelled VOID) is `checkpoint.orphan`. A
- *   missing checkpoint is not a finding: the write path only ever resumes from one that exists.
+ * - The ledger's stored checkpoints (M24, D-195), only when `checkpoints.trusted` (`isTrusted`: the balance's
+ *   `checkpointStamp` equals its `updatedAt`, the only state in which the write path reads them), by
+ *   `compareCheckpoints`.
  *
  * `transferLines` may hold lines of other ledgers; only those whose out or in is live HERE are read.
  */
@@ -157,29 +155,49 @@ export function compareLedger(
     }
   }
 
-  if (checkpoints.trusted && checkpoints.rows.length > 0) {
-    // A state after every contributing row, so any checkpoint position the write path could have stored has one.
-    const states = new Map(
-      replayFrom(ZERO_STATE, rows, { ...WHOLE_LEDGER, checkpointEvery: 1 }).checkpoints.map((c) => [c.id, c.state]),
-    );
-    for (const cp of checkpoints.rows) {
-      const state = states.get(cp.movementId);
-      if (state === undefined) {
-        found.push({ field: 'checkpoint.orphan', movementId: cp.movementId, stored: cp.qty, expected: null });
-        continue;
-      }
-      const figures = [
-        ['checkpoint.qty', cp.qty, state.qty.toString()],
-        ['checkpoint.avgCost', cp.avgCost, state.avgCost.toFixed()],
-        ['checkpoint.pricePendingCount', String(cp.pricePendingCount), String(state.pricePendingCount)],
-        ['checkpoint.rowsFolded', String(cp.rowsFolded), String(state.rowsFolded)],
-      ] as const;
-      for (const [field, stored, expected] of figures) {
-        if (!same(stored, expected)) found.push({ field, movementId: cp.movementId, stored, expected });
-      }
+  if (checkpoints.trusted) found.push(...compareCheckpoints(rows, checkpoints.rows));
+  return found;
+}
+
+/**
+ * The checkpoint branch of `compareLedger` (M24, D-195), on its own so `valuation:recompute` can apply the same rule
+ * (M24 final review I1). Pure. Compares each stored checkpoint of one ledger with the state a fresh replay of `rows`
+ * (the ledger's rows in engine form, ledger order) reaches just after that movement: `qty`, `avgCost`,
+ * `pricePendingCount` and `rowsFolded`. A checkpoint at a movement that does not contribute (a voided row, a cancelled
+ * VOID) is `checkpoint.orphan`. A missing checkpoint is not a finding: the write path only ever resumes from one that
+ * exists. The caller decides whether the checkpoints are trusted (`isTrusted`); this function does not.
+ */
+export function compareCheckpoints(rows: readonly LedgerMovement[], checkpoints: readonly StoredCheckpoint[]): LedgerMismatch[] {
+  if (checkpoints.length === 0) return [];
+  const found: LedgerMismatch[] = [];
+  // A state after every contributing row, so any checkpoint position the write path could have stored has one.
+  const states = new Map(replayFrom(ZERO_STATE, rows, { ...WHOLE_LEDGER, checkpointEvery: 1 }).checkpoints.map((c) => [c.id, c.state]));
+  for (const cp of checkpoints) {
+    const state = states.get(cp.movementId);
+    if (state === undefined) {
+      found.push({ field: 'checkpoint.orphan', movementId: cp.movementId, stored: cp.qty, expected: null });
+      continue;
+    }
+    const figures = [
+      ['checkpoint.qty', cp.qty, state.qty.toString()],
+      ['checkpoint.avgCost', cp.avgCost, state.avgCost.toFixed()],
+      ['checkpoint.pricePendingCount', String(cp.pricePendingCount), String(state.pricePendingCount)],
+      ['checkpoint.rowsFolded', String(cp.rowsFolded), String(state.rowsFolded)],
+    ] as const;
+    for (const [field, stored, expected] of figures) {
+      if (!same(stored, expected)) found.push({ field, movementId: cp.movementId, stored, expected });
     }
   }
   return found;
+}
+
+/**
+ * Whether a ledger's stored checkpoints are trusted (M24, D-195): its balance row exists and its `checkpointStamp`
+ * equals its `updatedAt` to the millisecond, exactly as `ValuationService.readSegments` trusts them. Any other writer of
+ * the row (Prisma's `@updatedAt`, a hand-written UPDATE) moves `updatedAt` alone, and the checkpoints stop being read.
+ */
+export function isTrusted(balance: { updatedAt: Date; checkpointStamp: Date | null } | null): boolean {
+  return balance?.checkpointStamp instanceof Date && balance.updatedAt instanceof Date && balance.checkpointStamp.getTime() === balance.updatedAt.getTime();
 }
 
 /**
@@ -425,9 +443,7 @@ export class LedgerReconcileJob implements JobRunner {
       const stored: readonly LedgerRow[] = rowsByKey.get(ledgerKey(key)) ?? [];
       const rows: ReconcileRow[] = toEngine(stored).map((m, i) => ({ ...m, unitCost: stored[i]!.unitCost, totalValue: stored[i]!.totalValue }));
       const balance = balances.get(ledgerKey(key)) ?? null;
-      // Trusted exactly as `ValuationService.readSegments` trusts them: both stamps present and equal.
-      const trusted = balance !== null && balance.checkpointStamp !== null && balance.checkpointStamp.getTime() === balance.updatedAt.getTime();
-      const checkpoints = { trusted, rows: checkpointsByKey.get(ledgerKey(key)) ?? [] };
+      const checkpoints = { trusted: isTrusted(balance), rows: checkpointsByKey.get(ledgerKey(key)) ?? [] };
       for (const mismatch of compareLedger(rows, balance, replays.get(ledgerKey(key))!, copiesByItem.get(key.itemId) ?? [], checkpoints)) {
         found.push({ ...key, ...mismatch });
       }

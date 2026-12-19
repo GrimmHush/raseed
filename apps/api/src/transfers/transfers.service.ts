@@ -303,8 +303,12 @@ export class TransfersService {
       select: { id: true },
     });
 
-    // Inbound only, so no position can turn negative (D-016's cheap half); a plain recompute.
-    for (const key of keys) await this.valuation.recompute(key.projectId, key.itemId, { movementIds: received.get(ledgerKey(key))! });
+    // Inbound only, so no position can turn negative (D-016's cheap half); a plain recompute. A ledger whose lines were all
+    // received at zero gained no row and is left alone: an empty id list would replay it whole (M24 final review).
+    for (const key of keys) {
+      const ids = received.get(ledgerKey(key))!;
+      if (ids.length > 0) await this.valuation.recompute(key.projectId, key.itemId, { movementIds: ids });
+    }
 
     await this.audit.record({
       action: 'TRANSFER_RECEIVED',
