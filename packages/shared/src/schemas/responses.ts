@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MovementDirection, MovementType, ProjectStatus, Role, TransferStatus } from '../enums';
+import { MovementDirection, ProjectStatus, Role, TransferStatus } from '../enums';
 import { invoiceSchema } from './billing';
 import { calendarDay } from './movement';
 import { nextCursorSchema } from './paging';
@@ -269,7 +269,7 @@ export const globalSearchResponseSchema = z
         .object({
           id: uuid,
           docNo: z.string(),
-          type: z.nativeEnum(MovementType),
+          type: z.string(),
           itemId: uuid,
           itemCode: z.string(),
           itemNameEn: z.string().nullable(),
