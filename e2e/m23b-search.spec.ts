@@ -95,7 +95,9 @@ test('the stores manager searches from the top bar and opens what it finds; a st
     await box.press('ArrowDown');
     // The first row of the list is the shortest code that starts with the term: the item itself, not "<code>-S".
     await expect(listbox.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
-    // (toContainText(item.code) would not prove the order: the "-S" item's code contains it too. The URL below does.)
+    // toContainText only shows the row is the item's: the "-S" item's code contains this code too. The toHaveURL
+    // assertion below is what proves the shorter code came first.
+    await expect(listbox.getByRole('option').first()).toContainText(item.code);
     await box.press('Enter');
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/items/${item.id}/card$`));
