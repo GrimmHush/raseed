@@ -210,6 +210,45 @@ live, strike its section in the next close-out.
   can run on this release. After a rollback of the web, stored filters (`raseed.filters.*`) are not cleared at sign-out
   until the newer web returns (`docs/M23-CLOSEOUT.md`).
 
+### M23-b checks (`docs/M23B-CLOSEOUT.md` "Owed to you"; D-193)
+- **The migration.** `20261219100000_m23b_docno_search` only adds two indexes, so it is expand-only: it may apply
+  before or after the new API, and the previous release's API runs on it unchanged.
+  - **Confirm that `movements` is still small** before the release. The migration is a plain `CREATE INDEX IF NOT
+    EXISTS`, which blocks writes to the table while the index builds (a brief pause at pilot size).
+  - If the table has grown, build the two indexes by hand first with `CREATE INDEX CONCURRENTLY` under the names the
+    migration uses (`transfers_companyId_docNo_search_idx`, `movements_companyId_docNo_search_idx`, definitions in the
+    migration file). The migration's `IF NOT EXISTS` then does nothing (the rule in `docs/OPERATIONS.md` §4).
+- **`EXPLAIN` of the two document-number queries** on production-sized data (the owner's or a rehearsal's job). The
+  queries are in `apps/api/src/search/search.service.ts` (`transfers` and `movements`). Neither the load test nor any
+  e2e checks this.
+  - Run each as written, with a literal pattern such as `'grn-%'`: the plan must show the matching new index (an
+    index or bitmap scan on `transfers_companyId_docNo_search_idx` or `movements_companyId_docNo_search_idx`), not a
+    sequential scan of the table.
+  - Then run the same query as a prepared statement, the way the API sends it: `PREPARE q (uuid, text) AS …`, then
+    `EXECUTE q(…)` six times, then `EXPLAIN EXECUTE q(…)`. Postgres may switch to a generic plan after the fifth
+    execution, and a generic plan cannot use a prefix index for a parameterised `LIKE`. If the sixth plan is a
+    sequential scan, write that down: the route still works, and it is slower on a large table.
+- **Search as a manager, on a phone (Android, Chrome, about 360 px wide), in English and then in Arabic.** Sign in as a
+  stores manager and again as management.
+  - Open the search button in the top bar. The box has the focus, and "Type at least 2 characters." reads under it.
+  - By item: type the start of an item's code, and then a word of its name. The Items group lists it; opening it shows
+    the item card.
+  - By transfer number: type the start of a transfer's document number, in lower case. The Transfers group shows the
+    number, the status, both project names and the day; opening it shows the transfer.
+  - By receipt number: type the start of a receipt's document number. The Movements group shows the number, the type,
+    the item, the project and the day; opening it shows that item's card on that project and that day.
+  - Escape once closes the result list and keeps the text; Escape again closes the dialog and the focus returns to the
+    button.
+  - Turn the network off (aeroplane mode): the dialog says "Search needs a connection." and sends nothing.
+  - In Arabic, the document numbers read left to right inside the right-to-left lines, and nothing scrolls sideways.
+- **A storekeeper and an accountant see no search button.**
+- **Arabic copy** added by M23-b is a draft awaiting the native read (D-029): the search button and title, the box
+  label and its hint, the group names, «غير نشط», the route line, the nothing-found line, the count announcement (six
+  plural forms), the offline line, the results label and «إغلاق».
+- **M23-b adds no breaking change**, so the timed rollback drill (section A) can run on this release. The route is
+  new and additive, and an older web never calls it. Rolling the API back leaves the two indexes in place; nothing
+  else reads them.
+
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
    `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**

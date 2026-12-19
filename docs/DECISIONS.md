@@ -11,6 +11,176 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-193 — M23-b: global search: one read route, two document-number indexes, a search dialog in the top bar (M23-b)
+
+**Date:** 2026-12-19
+**Status:** Decided. D-192 ruling 3 fixed the shape (the two roles, what is searched, five a group, online only, one
+route under RLS, expand-only indexes). The plan's ten rulings (`docs/superpowers/plans/2026-12-19-m23b-global-search.md`)
+and the controller's `Ruling:` lines in the SDD ledger (`.superpowers/sdd/2026-12-19-m23b-global-search/progress.md`) add
+to it. They were made under the same delegation as D-192's, and the owner can reverse any of them. Each has its
+alternative and its cost if wrong. The change is additive: one new route, one migration that only adds indexes, no new
+error code, no new dependency and no `CLIENT_LEVEL` bump (it stays 2). Record: `docs/M23B-CLOSEOUT.md`. Pull request #51.
+
+**Context.** D-192 ruling 3 moved global search out of M23 because it needs a route and a migration. Checklist 01 held it
+open as "Global search (items, transfers, documents) for manager roles".
+
+**What was built.**
+
+- **The route.** `GET /search?q=` (`apps/api/src/search/`: `SearchController`, `SearchService`, `like.ts`).
+  - It is open to MANAGEMENT and STORES_MANAGER (`@Roles`). An ACCOUNTANT or a STOREKEEPER gets 403.
+  - `q` is trimmed, then 2 to 100 characters (`globalSearchQuerySchema`, `GLOBAL_SEARCH_MIN`, `GLOBAL_SEARCH_MAX` in
+    `packages/shared/src/schemas/search.ts`). Anything else is `422 VALIDATION_FAILED` with `details.fields` naming `q`,
+    through the existing `ZodValidationPipe`. No error code was added.
+  - The answer is `{ items, transfers, movements }` (`globalSearchResponseSchema` in
+    `packages/shared/src/schemas/responses.ts`), at most five rows in each (`GLOBAL_SEARCH_GROUP_LIMIT`).
+  - Three plain reads run in turn on `this.prisma.db` inside the request's tenant transaction. Each raw query states
+    `"companyId"` itself, as `ItemsService.searchIds` does, and RLS applies as well.
+  - **Items:** the code, the English name or the Arabic name contains the folded term (`searchFold` and its SQL twin
+    `raseed_search_fold`, D-099). A code that starts with the term sorts first, then code order. Inactive items are
+    included. A term that folds to nothing (two tatweels, say) answers `items: []`, not every item.
+  - **Transfers and movements:** the document number starts with the term, in any case (`lower("docNo") LIKE`). Newest
+    first. A voided movement, a VOID movement and a transfer's own movements are left out of the movements group.
+  - `day` is the company's calendar day of `occurredAt` (`dayInZone`, D-024), not a UTC date.
+- **The migration** `20261219100000_m23b_docno_search`: two partial expression indexes,
+  `transfers_companyId_docNo_search_idx` and `movements_companyId_docNo_search_idx`, each on
+  `("companyId", lower("docNo") text_pattern_ops) WHERE "docNo" IS NOT NULL`.
+  - It only adds indexes, so it is expand-only: the previous release's API runs unchanged on it, and the migration may
+    run before or after the new API.
+  - Plain `CREATE INDEX IF NOT EXISTS`, not `CONCURRENTLY` (the M13 reason, `docs/OPERATIONS.md` §4). `IF NOT EXISTS`
+    makes it a no-op where an operator has already built an index of that name by hand.
+  - `text_pattern_ops`, because the database's collation is not `C`, so a plain btree cannot serve `LIKE 'abc%'`.
+  - SQL only. Prisma cannot express them, so `schema.prisma` documents them in `///` comments on `Movement` and
+    `Transfer`, and the drift check is not changed.
+- **The web** (`apps/web/src/components/shell/`): `GlobalSearchDialog` and a search button in `AppShell`'s top bar.
+  - The button (`data-testid="topbar-search"`) is shown only when `COMPANY_WIDE_ROLES` includes the session's role,
+    which is exactly the two roles the route admits. The server decides regardless.
+  - The dialog is the kit `Dialog` holding one combobox and one listbox of three labelled groups, with the focus kept in
+    the box (`aria-activedescendant`). Down and Up walk every option across the groups and wrap, Enter opens the active
+    one, and a click opens one.
+  - Nothing is asked below two characters after trimming, and nothing offline (the dialog says "Search needs a
+    connection."). The term is sent after 300 ms. An answer to an earlier term never replaces a later one. The count is
+    announced. User text (names, codes, document numbers, the typed term) sits in `<bdi>`.
+  - An item opens `/items/<id>/card`, a transfer opens `/transfers/<id>`, and a movement opens the item card on the
+    movement's project and day (`?projectId=&from=&to=`, the day as both ends).
+  - Escape has two steps (see the ruling on `type="text"` below): with the list open it closes the list and keeps the
+    text and the dialog; with the list closed it closes the dialog.
+  - Copy is in `locales/en` and `locales/ar` (`common:search.*`).
+- **Pinned by:** `apps/api/test/search.e2e-spec.ts`, `apps/api/src/search/like.test.ts`,
+  `apps/web/src/components/shell/GlobalSearchDialog.test.tsx`, `AppShell.test.tsx`, `e2e/m23b-search.spec.ts` and the
+  search cases in `e2e/a11y.spec.ts`. The role matrix row and the tenancy probe's `listQuery` entry for `GET /search`
+  are in `apps/api/test/fixtures/role-matrix.ts` and `apps/api/test/tenancy-generated.e2e-spec.ts`.
+
+**Decision: the plan's ten rulings.**
+
+1. **The dialog is a static import in `AppShell`, not a lazy chunk** (the M23 plan suggested lazy).
+   - A lazy chunk that fails after a deploy makes `lazyRoute`'s `loadOnce` reload the page, and the search button sits
+     above every form, so a reload could discard a half-entered movement. `AppShell` is already outside the initial JS,
+     and `SupportDialog` is imported the same way.
+   - *Alternative:* `lazyRoute(..., { clearsFlag: false })`. *Cost if wrong:* a few KB in the shell chunk. CI's
+     `check-bundle-size` (100 KB a lazy chunk, and the initial budget) is the proof.
+2. **Movement results leave out voided rows, VOID rows and transfer movements** (`voided`, `type = 'VOID'`,
+   `transferLineId IS NOT NULL`).
+   - A corrected receipt would otherwise show twice, and a transfer's document number already finds the transfer.
+   - *Alternative:* include them. *Cost if wrong:* a manager looking for a voided receipt by its number does not find it
+     here; the item card still shows it.
+3. **One result per movement, newest first.**
+   - A delivery note with twelve lines can fill the five rows with one document.
+   - *Alternative:* one row per document with a line count, but a document has no screen of its own to open. *Cost if
+     wrong:* the manager types more of the number, or opens one line and reads that day's ledger.
+4. **Document numbers match by `lower()` prefix, not through the D-099 fold.**
+   - An index on `raseed_search_fold` would go stale whenever the fold function is replaced. So Arabic-Indic digits do
+     not match: `٤٥` does not find document `45`.
+   - The term is lower-cased in the API with JavaScript's `toLowerCase()` and the column with Postgres's `lower()`
+     (the final review's minor 5). The two agree on ordinary letters, but they can differ on a few exotic ones, so a
+     document number written with such a letter may not match its own lower-case typing. No test covers it.
+   - *Alternative:* match through the fold. *Cost if wrong:* a new index and a `REINDEX` rule for fold changes.
+5. **Item results put a code-prefix match first, then code order; inactive items are included and marked.**
+   - The catalog shows inactive items to these roles too.
+   - *Alternative:* plain code order, or active items only. *Cost if wrong:* a code match sits among name matches, or a
+     manager cannot find a retired item by its code. Either is one line in the `ORDER BY` or the `WHERE`.
+6. **No keyboard shortcut.**
+   - A single-key shortcut needs an off switch (WCAG 2.1.4), and Ctrl+K belongs to the browser in Firefox.
+   - *Cost if wrong:* one `keydown` listener later.
+7. **No "see all" link and no paging.**
+   - Five a group is D-192's ruling, and the item list has its own search.
+   - *Alternative:* a link to the filtered list. *Cost if wrong:* a manager with a common term sees five rows and types
+     more.
+8. **The button shows offline too, and the dialog then says it needs a connection** (D-192 ruling 3), rather than the
+   button vanishing with the network.
+   - *Alternative:* hide the button offline. *Cost if wrong:* a tap that answers "Search needs a connection." instead
+     of nothing to tap.
+9. **`transfers` is not added to the upgrade fixture's table list** (`scripts/ci/upgrade-from-release.sh` step 4: "a row
+   in every table a migration since release alters, backfills or constrains").
+   - An index does none of the three, and `lower()` cannot fail on a `varchar`.
+   - *Alternative:* add a transfer row to the fixture. *Cost if wrong:* nothing at runtime; one fixture row later.
+10. **The plan gets no advisor review** (`docs/AGENT-HANDOVER.md` §6 step 3): the owner turned the advisor off for this
+    session. The plan's self-review stands in.
+    - *Alternative:* an advisor read before building. *Cost if wrong:* a flaw an advisor would have caught shows up
+      during the build or review instead. The final review found no critical or important issue.
+
+**The controller's rulings during the build** (the ledger's nine `Ruling:` lines, in order, verbatim, each with the
+alternative it set aside; the cost is in the line):
+
+1. the shared query schema and constants go in a new packages/shared/src/schemas/search.ts — search is not a report —
+   one more barrel line — nothing if wrong.
+   - *Alternative:* `report.ts`, which the plan's Files line also allowed.
+2. plan rulings 1-10 stand as written in the plan header (static dialog import; voided/VOID/transfer movements left
+   out; one row per movement; lower() prefix; code-prefix first; no shortcut; no see-all; button shown offline;
+   transfers not in the upgrade fixture; no advisor review).
+   - *Alternative:* revise any of them before building; none was.
+3. item and movement name fields are `string | null`, as the existing itemSchema — the brief delegated it — T3 must
+   render a null name — nothing if wrong.
+   - *Alternative:* non-null name strings, which would fail on an item with one name.
+4. movements[].type and transfers[].status follow responses.ts's own convention (plain strings where the file uses
+   them), not the brief's enums — a newer API must not break an older client that parses — none.
+   - *Alternative:* enums for both. The movement type is a plain string; the transfer status stays the enum, as
+     `transferViewSchema` has it.
+5. the prefix-order test uses A-9 "Cement board", not the plan's X-9 — X-9 sorts after CEM-1 by code, so the plan's test
+   could not fail — none.
+   - *Alternative:* the plan's X-9, a test that cannot fail.
+6. subagent commits keep a truthful `Claude Sonnet 5.5` trailer (M23 precedent), not the plan's Fable line — attribution
+   only.
+   - *Alternative:* the Fable trailer the plan names, which would misname the author.
+7. the search box is type="text" + inputMode="search", not type="search" — Chromium's type=search consumes an Escape to
+   clear the text, making three presses; T4 asserts two — loses the native clear "x" — one attribute.
+   - *Alternative:* `type="search"`, with the native clear button and three Escape presses.
+8. push and open a draft PR now (CI run 1 of 4), before Task 5 and alongside the final review — CI is the only test gate
+   and the close-out must quote its result — one run of the budget.
+   - *Alternative:* push once at the end, which would leave the close-out with no CI result to quote.
+9. the one fix wave takes final-review minor 1 (a stale option must not be pickable), the two comment fixes (listQuery
+   probe scope; likePrefix doc), and explicit en-CA date options in m23b-search.spec.ts, plus whatever CI run 1 fails — a
+   second push is needed for Task 5 anyway — a few lines; the other minors are left as triaged.
+   - *Alternative:* take every minor. *Cost:* more code in a fix wave that no review has read.
+
+**Other decisions of the build, owed to the owner as questions** (none was in the plan; each is small and reversible):
+
+- **The search box is `type="text"`** (ruling 7 above). It loses the browser's own clear "x".
+- **A footer Close button, and two copy keys the plan did not list.** The plan's list of locale keys had no `close` and
+  no `results`. The dialog has a footer Close button (`common:search.close`), and its listbox needs an accessible name
+  (`common:search.results`). *Alternative:* no footer button (Escape and the dialog's own close only); the listbox name
+  could not be dropped. *Cost if wrong:* two Arabic words more for the native read.
+- **An unknown movement type is shown as it came, in a neutral badge** (a newer API than the web). Pinned by
+  `GlobalSearchDialog.test.tsx` `an unknown movement type does not break the list`.
+
+**What the reviews found.** Each task had its own review. Task 1, 2 (after one fix commit), 3 (after one fix round) and 4
+were approved. The final review, over the whole branch at the commit before the fix wave, found no critical and no
+important issue and called it ready to merge after CI. Its five minors and two open questions are in
+`docs/M23B-CLOSEOUT.md`; the open questions went to `docs/runbooks/release-qa.md` "M23-b checks". CI run 1 failed one
+test (`pwaConfig.test.ts`: every `dvh` utility in `src` needs a `vh` fallback, and the dialog used `max-h-[50dvh]`); a
+fix wave takes that failure with the final review's first minor.
+
+**Not built, and why.**
+
+- A `/search` source in `apps/api/test/perf/load.e2e-spec.ts`, so no `EXPLAIN` of the new route is automated.
+- E2E cases for the items limit, the transfers limit and the transfers order.
+- A retry for the same term after an error (the box must change to ask again).
+- ACCOUNTANT access (D-192 ruling 3's alternative).
+- **The two notes an earlier session queued for M23-b** ("the audit-log entity-draft edge" and "the pre-filled
+  role=status notes") have no record in D-192, `docs/M23-CLOSEOUT.md` or any workspace. Nothing was built for them. The
+  question for the owner: what were they?
+
+---
+
 ## D-192 — M23: tables and lists: sorting, sticky headers, cards on phones, remembered filters, date ranges, import paging, bottom navigation (M23)
 
 **Date:** 2026-12-19
