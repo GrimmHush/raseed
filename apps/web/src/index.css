@@ -178,6 +178,12 @@
   }
 }
 
+/* M23-b: the global search results list scrolls inside a box at most half the screen tall. A plain class (not a dvh
+   utility); its vh fallback sits in the dvh block below. */
+.search-results {
+  max-block-size: 50dvh;
+}
+
 /* Final review M1: dvh needs Chrome/Edge 108, Firefox 101 and Samsung Internet 21, above the floor (D-102). Below
    them the dvh declaration is dropped, so each dvh utility the app uses takes the vh value there instead: the full
    screen, without the dynamic toolbar adjustment. pwaConfig.test.ts checks every dvh utility has its line here, and
@@ -191,6 +197,9 @@
   }
   .max-h-\[90dvh\] {
     max-height: 90vh;
+  }
+  .search-results {
+    max-block-size: 50vh;
   }
   @media (min-width: 640px) {
     .table-scroll-y {

@@ -228,6 +228,45 @@ describe('GlobalSearchDialog', () => {
     expect(screen.queryByRole('option')).toBeNull();
   });
 
+  it('while a new term is pending the old results cannot be picked', async () => {
+    renderDialog();
+    const u = user();
+    await typeAndWait(u, 'cem');
+    expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(2);
+    // More text typed, the pause not over: the answer on screen belongs to "cem", not to "ceme".
+    await u.type(box(), 'ceme');
+    await u.keyboard('{ArrowDown}{Enter}');
+    expect(where()).toBe('/');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('option')).toBeNull();
+    // The new answer arrives and can be picked.
+    await pause();
+    await u.keyboard('{ArrowDown}{Enter}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing-found names the term that was searched', async () => {
+    const pending = deferred<GlobalSearchResponse>();
+    authedFetch.mockImplementation(async (path: string) => {
+      if (path.endsWith('q=zzq')) return pending.promise;
+      return found({ items: [], transfers: [], movements: [] });
+    });
+    renderDialog();
+    const u = user();
+    await typeAndWait(u, 'zz');
+    expect(screen.getByText(/Nothing found for/)).toHaveTextContent('Nothing found for zz.');
+    await u.type(box(), 'zzq');
+    expect(screen.queryByText(/Nothing found/)).toBeNull();
+    await pause();
+    expect(searches()).toEqual(['/search?q=zz', '/search?q=zzq']);
+    expect(screen.queryByText(/Nothing found/)).toBeNull();
+    await act(async () => {
+      pending.resolve(found({ items: [], transfers: [], movements: [] }));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(screen.getByText(/Nothing found for/)).toHaveTextContent('Nothing found for zzq.');
+  });
+
   it('announces the count', async () => {
     renderDialog();
     await typeAndWait(user(), 'cem');

@@ -67,6 +67,8 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
   const [data, setData] = useState<GlobalSearchResponse | null>(null);
+  // The term `data` answers: it is shown only while the box still holds that term.
+  const [answeredTerm, setAnsweredTerm] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   // Escape closed the list; typing or Down opens it again.
@@ -111,6 +113,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
         const next = await api.search(term);
         if (run !== latest.current) return;
         setData(next);
+        setAnsweredTerm(term);
         setLoading(false);
       } catch (error) {
         if (run !== latest.current) return;
@@ -121,8 +124,9 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
     })();
   }, [api, forError, online, open, term]);
 
-  // The shown answer is the one for the box's own text: below two characters nothing shows, whatever came before.
-  const shown = searchable && online ? data : null;
+  // The shown answer is the one for the box's own text: below two characters, or while a different term is pending
+  // (the pause or the request), nothing shows, so an old answer can be neither picked nor named as the new term's.
+  const shown = searchable && online && answeredTerm === trimmed ? data : null;
   const options = optionsOf(shown);
   const listOpen = !dismissed && options.length > 0;
 
@@ -212,7 +216,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
       {online && !failure && searchable && loading && !shown && <LoadingStatus rows={2} />}
       {online && shown && options.length === 0 && (
         <p className="text-sm text-slate-600">
-          {isolateValues(t, 'search.none', { term: <bdi>{term}</bdi> })}
+          {isolateValues(t, 'search.none', { term: <bdi>{answeredTerm}</bdi> })}
         </p>
       )}
       <div
@@ -220,7 +224,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
         role="listbox"
         hidden={!listOpen}
         aria-label={t('search.results')}
-        className="max-h-[50dvh] divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 bg-white"
+        className="search-results divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 bg-white"
       >
         {listOpen && GROUP_ORDER.map((group) => {
           const rows = options.filter((option) => option.group === group);
