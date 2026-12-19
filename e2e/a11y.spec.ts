@@ -390,6 +390,42 @@ async function dialog(page: Page, screen: string, open: () => Promise<void>, clo
 type Copy = (typeof COPY)['en'];
 
 /**
+ * M23-b: the global search dialog, opened from the top bar and scanned, empty (`term` omitted) or with the results for
+ * `term` showing. With results the dialog closes in two steps (Escape closes the list and keeps the dialog, the second
+ * closes the dialog), so `dialog()`'s default one-Escape close would leave it open. `phone` scans at 320 px, where the
+ * brand gradient is not on show and the top bar, closed and with the dialog open, must not scroll sideways.
+ */
+async function searchDialog(page: Page, copy: Copy, screen: string, { term, itemCode, phone = false }: { term?: string; itemCode?: string; phone?: boolean }): Promise<void> {
+  const s = copy.common.search;
+  const listbox = page.getByRole('listbox', { name: s.results, exact: true });
+  const open = async () => {
+    await page.getByTestId('topbar-search').click();
+    if (term === undefined) return;
+    await page.getByRole('combobox', { name: s.label, exact: true }).fill(term);
+    await expect(listbox.getByRole('option', { name: new RegExp(escape(itemCode ?? term)) }).first()).toBeVisible();
+  };
+  const close = async () => {
+    if (term !== undefined) {
+      await page.keyboard.press('Escape');
+      await expect(listbox).toHaveCount(0); // a closed list is `hidden`: out of the role tree
+      await expect(page.getByRole('dialog')).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+  };
+  if (!phone) {
+    await dialog(page, screen, open, close);
+    return;
+  }
+  await open();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await settle(page);
+  verdict(`${screen} at 320 px: the page scrolls sideways with the search open`, await sidewaysOverflow(page));
+  await axe(page, screen, { gradient: false, phone: true });
+  await close();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+}
+
+/**
  * M18 Task 10 (D-167): Help & support in each of its modes (the channels, Report a problem, Suggest an improvement),
  * each scanned. A mode switch unmounts the button that had focus, so focus must land on the new mode's title (review
  * I1, WCAG 2.4.3). Escape closes it.
@@ -988,6 +1024,28 @@ for (const lang of ['en', 'ar'] as const) {
       await dialog(page, `asset-edit-dialog-${lang}`, () => page.getByRole('button', { name: assets.form.edit, exact: true }).click());
       await dialog(page, `asset-assign-dialog-${lang}`, () => page.getByRole('button', { name: assets.assign.open, exact: true }).click());
       await dialog(page, `asset-return-dialog-${lang}`, () => tableRegion(page, copy).getByRole('button', { name: assets.return.open, exact: true }).click());
+    });
+
+    // M23-b: the global search dialog, as the stores manager (the page above is still the stores manager's session).
+    // Empty, and with the results for a seeded item's code prefix (both seeded items start with it), at the desktop
+    // size and at 320 px. At 320 px the top bar, with the search button in it, must not scroll sideways either.
+    test('the global search dialog, empty and with results (M23-b)', async () => {
+      await page.goto('/');
+      await expect(page.getByRole('heading', { level: 1, name: common.dashboard.title })).toBeVisible();
+      const prefix = seeded.item.code.slice(0, -1);
+      await searchDialog(page, copy, `search-empty-${lang}`, {});
+      await searchDialog(page, copy, `search-results-${lang}`, { term: prefix, itemCode: seeded.item.code });
+      try {
+        await page.setViewportSize(PHONE);
+        await settle(page);
+        await expect(page.getByTestId('topbar-search')).toBeVisible();
+        verdict('the top bar at 320 px: the page scrolls sideways', await sidewaysOverflow(page));
+        await searchDialog(page, copy, `search-empty-320-${lang}`, { phone: true });
+        await searchDialog(page, copy, `search-results-320-${lang}`, { term: prefix, itemCode: seeded.item.code, phone: true });
+      } finally {
+        await page.setViewportSize(DESKTOP);
+        await settle(page);
+      }
     });
 
     // ---- STOREKEEPER ------------------------------------------------------------------------------------------------
