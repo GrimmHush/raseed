@@ -12,7 +12,9 @@ import { forgeAccess, makeTenant, type Tenant } from '../helpers/tenants';
  *   PERF movement-save p95=...ms     (200 sequential POST /movements receipts/issues, p95 < 500 ms)
  *   PERF item-card-10k=...ms         (median of 5 GETs of the card of an item with 10,000 movements, < 2,000 ms)
  *
- * The PDF timings are recorded only: reports refuse more than 5,000 rows by design (D-032).
+ * The PDF timings are recorded only: reports refuse more than 5,000 rows by design (D-032). So are the M24 lines: the
+ * first save onto the bulk-unvalued ledger, a back-dated priced receipt at row 1, and the card after a return that
+ * names the ledger's oldest issue.
  */
 
 const MOVEMENTS = 10_000;
@@ -169,6 +171,35 @@ describe('performance: HANDOVER section 13 targets', () => {
     t0 = performance.now();
     const pdfWin = await get(`/items/${big.id}/card.pdf?projectId=${a.projectId}&from=${from}&to=${to}`);
     log(`PERF item-card-pdf window ${from}..${to}: status ${pdfWin.status} ${pdfWin.body?.code ?? pdfWin.headers['content-type']} in ${ms(t0)}ms`);
+
+    // Recorded only (M24 Task 8, from Task 6's review): a return dated now that names the ledger's oldest issue. The card
+    // folds no issue costs, so a request with no `to` reads its closing segment from that issue onward, about the
+    // whole ledger, where it otherwise starts at the last checkpoint. The save is timed too (a write that replays from
+    // the issue).
+    const oldestIssue = await ctx.owner.movement.findFirstOrThrow({
+      where: { itemId: big.id, type: 'ISSUE' },
+      orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+    t0 = performance.now();
+    await post('/movements/return-from-site', {
+      projectId: a.projectId,
+      itemId: big.id,
+      qty: '1',
+      returnReason: 'EXCESS',
+      sourceMovementId: oldestIssue.id,
+      occurredAt: new Date().toISOString(),
+    }).expect(201);
+    log(`PERF return naming the oldest issue of the 10k-row ledger, saved in ${ms(t0)}ms`);
+    const returnRuns: number[] = [];
+    for (let k = 0; k < CARD_RUNS; k++) {
+      t0 = performance.now();
+      const res = await get(cardPath);
+      returnRuns.push(ms(t0));
+      expect(res.status).toBe(200);
+      expect(res.body.rows).toHaveLength(50);
+    }
+    const returnMedian = [...returnRuns].sort((x, y) => x - y)[Math.floor(returnRuns.length / 2)]!;
+    log(`PERF item-card-10k after a return naming the oldest issue=${returnMedian}ms (runs: ${returnRuns.join(', ')}; default page of 50)`);
 
     expect(p95).toBeLessThan(SAVE_P95_BUDGET_MS);
     expect(median).toBeLessThan(CARD_BUDGET_MS);

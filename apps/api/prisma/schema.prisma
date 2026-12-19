@@ -576,6 +576,12 @@ model Movement {
   @@index([companyId, itemId])
   // Also on movements, in SQL only (Prisma cannot model a partial index), migration 20261213100000_m13_indexes:
   // "movements_companyId_occurredAt_issue_idx" ("companyId", "occurredAt") WHERE type = 'ISSUE' AND NOT voided.
+  // And three from migration 20261220120000_m24_explain_indexes (M24 Task 8):
+  // "movements_companyId_expiryDate_receipt_idx" ("companyId", "expiryDate") WHERE type = 'RECEIPT' AND NOT voided
+  //   AND "expiryDate" IS NOT NULL;
+  // "movements_companyId_occurredAt_return_idx" ("companyId", "occurredAt") WHERE type IN ('RETURN_FROM_SITE',
+  //   'RETURN_TO_SUPPLIER') AND NOT voided;
+  // "movements_companyId_projectId_itemId_void_idx" ("companyId", "projectId", "itemId") WHERE type = 'VOID'.
   @@map("movements")
 }
 

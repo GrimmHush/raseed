@@ -164,3 +164,93 @@ Never set them on Railway, and never point a `TEST_*` URL at a database you care
 When a change adds a variable to `config/env.ts`, a Dockerfile `ARG` or an ops script, add it here, in the service's
 authoritative table and in `.env.example` where it applies, in the same pull request. When a service, an account or a
 schedule changes, update sections 1 and 2.
+
+## 5. Capacity estimate (M24, D-195)
+
+How many tenants the current Railway setup supports (checklist 04, "Capacity estimate"). It is a model, not a
+measurement of production: the throughput figures come from one workstation, and five inputs are the owner's. Refresh it
+at the monthly review (`docs/operations-calendar.md`) with the month's bill and the current tenant count.
+
+Every number is tagged:
+- **(M)** measured, with where and when;
+- **(A)** an assumption, to be replaced by a production figure when one exists;
+- **(O)** the owner's blank, left as a symbol.
+
+### The bound
+
+```
+tenants <= min(C_conn, C_cpu, C_disk, C_spend)
+
+C_conn  = (connection_limit x api replicas) / peak concurrent requests per tenant
+C_cpu   = sustained requests/s at p95 < 500 ms (load.md, concurrency 10) / peak requests/s per tenant
+C_disk  = (volume bytes - used bytes) / (bytes per movement x movements per tenant per month x months kept)
+C_spend = monthly budget / cost per tenant
+```
+
+"Peak concurrent requests per tenant" is the number of requests a tenant has in flight on average during its busiest
+hour. By Little's law it is that tenant's peak requests per second times the mean time a request holds a connection.
+
+### The owner's blanks (O)
+
+| Symbol | What it is | Where to read it |
+|---|---|---|
+| `RAILWAY_PLAN` | The workspace plan (Hobby or Pro) | Railway, workspace settings |
+| `VCPU` | vCPUs the `api` service may use | Railway, `api` service, settings and metrics |
+| `RAM_GB` | Memory of the `Postgres` service | Railway, `Postgres` service |
+| `MAX_CONNECTIONS` | Postgres `max_connections` | `SHOW max_connections;` as the owner |
+| `MONTHLY_BILL_USD` | The last full month's Railway bill | Railway, billing |
+
+### Today's inputs
+
+| Input | Value | Tag and source |
+|---|---|---|
+| `connection_limit` of `DATABASE_URL` (`raseed_app`, every tenant request) | 10 | (M) `docs/DEPLOY-RAILWAY.md` §3 |
+| `api` replicas | 1 | (M) section 1 above |
+| Throughput, `POST /movements/{receipt,issue}` at concurrency 10 | 78.2, 157.1 and 81.1 requests/s; p95 136 to 142 ms in the two slower runs | (M) `load.e2e-spec.ts`, three runs on 2026-12-19, local workstation (Ryzen 7 260, 16 threads, 15 GiB; API and Postgres on the same machine) |
+| Throughput, `GET /dashboard` at concurrency 10 | 19.4, 30.9 and 19.4 requests/s; p50 509 to 538 ms, p95 555 to 592 ms in the two slower runs | (M) same runs |
+| Throughput, `GET /items/:id/card` (10,000-row ledger) | 169.2, 168.3 and 84.3 requests/s; p95 70 to 144 ms | (M) same runs |
+| Bytes per movement row, `movements` with its TOAST and indexes | 851, 977 and 960 B | (M) same runs: `pg_total_relation_size('movements') / count(*)` on about 53,000 rows |
+| `audit_logs` bytes per movement | 390, 391 and 385 B | (M) same runs: `pg_total_relation_size('audit_logs') / count(*)` of movements |
+| `ledger_checkpoints` | 65,536 B for 39 rows (one row per 256 contributing rows of a ledger) | (M) same runs; negligible next to the two above |
+| Production database | 13 MB | (M) `backup` log, 2026-12-18 12:30 UTC (`docs/runbooks/release-qa.md` item 22) |
+| Production `movements` | 1,983 rows, 1.3 MB (about 690 B a row, under the fixture's figure) | (M) 2026-12-19 |
+| Postgres volume | 5,000 MB; the `db-size` alert at 4,000 MB | (M) `docs/runbooks/release-qa.md` item 12 |
+| Monthly budget | $30, the workspace's hard stop | (M) section 1 above |
+| Railway's speed per request relative to the workstation, `k` | 0.5 | (A) a shared vCPU against a desktop core; replace it with a load run against Railway or with `VCPU` and the service metrics |
+| A tenant's peak requests/s, `r` | 0.15: 3 users active at once, each one action a minute, 3 requests an action | (A) the pilot shape (a BASIC company has 3 seats a project) |
+| Mean time a request holds a connection, `t` | 0.5 s: the dashboard's p50 under load, the slowest common request | (M, chosen high) the runs above |
+| Movements per tenant per month, `m` | 500 | (A) the pilot's history is about 2,000 movements over three sites; its time span is not recorded |
+| Months kept, `n` | 24 | (A) nothing is ever deleted; 24 months is the horizon this estimate covers |
+
+### Worked example
+
+Bytes per movement, `b`: the largest of each measured figure, 977 B plus 391 B, so `b` = 1,368 B. MB here is 10^6
+bytes. Every result is rounded down.
+
+```
+C_conn  = (10 x 1) / (r x t)                 = 10 / (0.15 x 0.5)               = 10 / 0.075  = 133 tenants
+C_cpu   = (19.4 x k) / r                     = (19.4 x 0.5) / 0.15             = 9.7 / 0.15  = 64 tenants
+C_disk  = (5,000 MB - 13 MB) / (b x m x n)   = 4,987 MB / (1,368 B x 500 x 24) = 4,987 / 16.416 = 303 tenants
+          (to the 4,000 MB alert instead:      3,987 / 16.416                                  = 242 tenants)
+C_spend = 30 / (MONTHLY_BILL_USD / tenants today)
+```
+
+- **C_cpu binds today, at about 64 tenants** if every tenant peaks in the same hour. The 19.4 requests/s is the
+  dashboard, the heaviest request a manager makes often, so the figure is low on purpose; a mix of saves and card reads
+  runs four to eight times faster. It is also the most uncertain input: `k` is a guess, and the workstation shares one
+  Node event loop between the test client and the API.
+- **C_conn** follows from the same throughput (10 connections at 0.5 s each is 20 requests/s), so it moves with C_cpu.
+  Separately, the pools must fit the server: one replica opens up to 25 connections (`raseed_app` 10, `raseed_auth` 10,
+  `raseed_platform` 5), a deploy briefly runs two, so `MAX_CONNECTIONS` must exceed 50 plus the migration and backup
+  roles' sessions and the reserved superuser slots.
+- **C_disk** is far off: at 500 movements a month a tenant adds about 0.7 MB a month. The production figure per row is
+  lower than the fixture's, and the 13 MB used is mostly fixed overhead, so the estimate errs on the safe side.
+- **C_spend** needs the bill: with one paying tenant today, cost per tenant is the whole bill, which overstates it,
+  because most of the bill is the fixed cost of the services in section 1. Record cost per active company in
+  `docs/SLO.md` each month and put it here.
+- **Memory:** the measured latencies assume the working set is cached. Once the database outgrows `RAM_GB` the card and
+  report reads start reading from disk; compare the `db-size` figure with `RAM_GB` at each review.
+
+**Before the first figure here is relied on:** fill the five blanks, replace `k` with a load run against Railway (or the
+`api` service's CPU at a known request rate), and replace `r` and `m` with a month of production traffic (the platform
+metrics' movements per company, D-170).
