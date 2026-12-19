@@ -89,6 +89,29 @@ describe('performance: HANDOVER section 13 targets', () => {
     expect(await ctx.owner.movement.count({ where: { itemId: big.id } })).toBe(MOVEMENTS + 1);
     log(`PERF seed: ${MOVEMENTS} rows by SQL ${seedSqlMs} ms; first save onto the 10,001-row ledger (full replay and write-back) ${firstSaveMs} ms`);
 
+    // Back-dated case (M24): a second 10,000-row ledger seeded the same way and made valued by one current
+    // receipt (not timed). Then a priced receipt dated one minute before its first row is timed: it lands at
+    // row 1, so every later row is replayed and revalued.
+    const backdated = await makeItem('BIG-BACKDATED');
+    await ctx.owner.$executeRaw`
+      INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty, "unitPrice",
+        "occurredAt", "createdAt", "createdById", "docNo")
+      SELECT gen_random_uuid(), ${a.companyId}::uuid, ${a.projectId}::uuid, ${backdated.id}::uuid,
+        (CASE WHEN g % 2 = 1 THEN 'RECEIPT' ELSE 'ISSUE' END)::"MovementType",
+        (CASE WHEN g % 2 = 1 THEN 'IN' ELSE 'OUT' END)::"MovementDirection",
+        CASE WHEN g % 2 = 1 THEN 10 ELSE 5 END,
+        CASE WHEN g % 2 = 1 THEN 100 + (g % 50) ELSE NULL END,
+        now() - ((${MOVEMENTS} - g + 10) || ' minutes')::interval,
+        now() - ((${MOVEMENTS} - g + 10) || ' minutes')::interval,
+        ${a.userId}::uuid, 'DB-' || g
+      FROM generate_series(1, ${MOVEMENTS}) g`;
+    await post('/movements/receipt', { projectId: a.projectId, itemId: backdated.id, qty: '10', unitPrice: '120', occurredAt: new Date().toISOString() }).expect(201);
+    const firstRow = await ctx.owner.movement.findFirstOrThrow({ where: { itemId: backdated.id }, orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] });
+    const backdatedAt = new Date(firstRow.occurredAt.getTime() - 60_000).toISOString();
+    const backdatedStart = performance.now();
+    await post('/movements/receipt', { projectId: a.projectId, itemId: backdated.id, qty: '10', unitPrice: '90', occurredAt: backdatedAt }).expect(201);
+    log(`PERF back-dated priced receipt at row 1 of a 10,001-row ledger: ${ms(backdatedStart)} ms`);
+
     // (a) 200 sequential receipts/issues on the second item, each round trip timed.
     const times: number[] = [];
     for (let k = 0; k < SAVES; k++) {
