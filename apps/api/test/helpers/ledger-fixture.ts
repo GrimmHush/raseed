@@ -136,6 +136,8 @@ export async function deleteLedgerFixture(admin: PrismaClient, f: LedgerFixture)
     await tx.$executeRaw`DELETE FROM plan_lines WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM project_list_entries WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM edit_requests WHERE "companyId" = ${f.companyId}::uuid`;
+    // M24: checkpoints reference movements, so they go first; harmless when there are none.
+    await tx.$executeRaw`DELETE FROM ledger_checkpoints WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM movements WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM transfer_lines WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM transfers WHERE "companyId" = ${f.companyId}::uuid`;

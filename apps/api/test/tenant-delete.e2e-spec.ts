@@ -89,6 +89,22 @@ describe('tenant:delete (M16 Task 3)', () => {
     // M18 (T7, D-170): the metrics rollups.
     await ctx.owner.companyActivityWeek.create({ data: { companyId, weekStart: new Date('2027-03-08T00:00:00Z'), movements: 1, computedAt: ago(10) } });
     await ctx.owner.companyMilestone.create({ data: { companyId, firstMovementAt: ago(10) } });
+    // M24 (D-195): a ledger checkpoint on the fixture's movement.
+    const movement = await ctx.owner.movement.findUniqueOrThrow({ where: { id: f.ids.movement! }, select: { projectId: true, itemId: true, occurredAt: true, createdAt: true } });
+    await ctx.owner.ledgerCheckpoint.create({
+      data: {
+        companyId,
+        projectId: movement.projectId,
+        itemId: movement.itemId,
+        movementId: f.ids.movement!,
+        occurredAt: movement.occurredAt,
+        movementCreatedAt: movement.createdAt,
+        rowsFolded: 1,
+        qty: '1',
+        avgCost: '1',
+        pricePendingCount: 0,
+      },
+    });
 
     const seeded = await counts(companyId);
     expect(Object.keys(seeded).sort()).toEqual(tenantTables().map((t) => t.table).sort());

@@ -1,12 +1,25 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Decimal, ERROR_CODES, MovementType, TransferStatus, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
-import { tenantCreate } from '../tenancy/tenant-create';
-import { compareMovements } from './movement-order';
-import { replay, type LedgerMovement, type ReplayResult } from './replay';
+import { compareMovements, type MovementOrderKey } from './movement-order';
+import {
+  WHOLE_LEDGER,
+  ZERO_STATE,
+  replay,
+  replayFrom,
+  type LedgerMovement,
+  type ReplayResult,
+  type StateAt,
+  type ValuedMovement,
+} from './replay';
+
+/** The injection token of the checkpoint interval (M24, D-195); `ValuationModule` provides it from the environment. */
+export const LEDGER_CHECKPOINT_EVERY = Symbol('LEDGER_CHECKPOINT_EVERY');
+/** The interval when none is injected (a CLI or a unit test that builds the service by hand); env.ts's default too. */
+export const DEFAULT_CHECKPOINT_EVERY = 256;
 
 /** Everything `replay` reads, and nothing else; the engine takes no database types. */
 const LEDGER_SELECT = {
@@ -53,9 +66,55 @@ function distinct(keys: readonly LedgerKey[]): LedgerKey[] {
 }
 
 /** A TRANSFER_OUT whose replayed unit cost differs from what was stored, with the new cost. */
-interface ChangedTransferOut {
+export interface ChangedTransferOut {
   id: string;
   unitCost: Decimal;
+}
+
+/** One movement's new valuation pair, as the batched write sends it: decimals as strings. */
+export interface ValuationWrite {
+  id: string;
+  unitCost: string;
+  totalValue: string;
+}
+
+/**
+ * Pure: the rows whose stored pair differs from `valued`, and the TRANSFER_OUTs whose unit cost moved (today's rules).
+ *
+ * Only rows whose stored pair differs are written. Appending a movement leaves every earlier row unchanged, so the
+ * common case writes one row instead of the whole ledger, which is what keeps section 13's 500ms movement save
+ * reachable once an item has thousands of movements. A late price entry or a back-dated movement still rewrites
+ * everything from its own position onward.
+ *
+ * Only a moved UNIT cost is reported for a TRANSFER_OUT: the copies D-018 keeps hold the unit cost, not the total.
+ */
+export function diffValuations(
+  stored: readonly LedgerRow[],
+  valued: readonly ValuedMovement[],
+): { writes: ValuationWrite[]; changedTransferOuts: ChangedTransferOut[] } {
+  const byId = new Map(stored.map((row) => [row.id, row]));
+  const writes: ValuationWrite[] = [];
+  const changedTransferOuts: ChangedTransferOut[] = [];
+  for (const v of valued) {
+    const before = byId.get(v.id);
+    if (
+      before &&
+      before.unitCost !== null &&
+      before.totalValue !== null &&
+      v.unitCost.equals(before.unitCost.toString()) &&
+      v.totalValue.equals(before.totalValue.toString())
+    ) {
+      continue;
+    }
+    writes.push({ id: v.id, unitCost: v.unitCost.toString(), totalValue: v.totalValue.toString() });
+    if (
+      before?.type === MovementType.TRANSFER_OUT &&
+      (before.unitCost === null || !v.unitCost.equals(before.unitCost.toString()))
+    ) {
+      changedTransferOuts.push({ id: v.id, unitCost: v.unitCost });
+    }
+  }
+  return { writes, changedTransferOuts };
 }
 
 /** A replay plus the ledger rows it was computed from, in ledger order. */
@@ -77,7 +136,18 @@ export type ProjectedLedger = ReplayResult & { rows: readonly LedgerRow[] };
  */
 @Injectable()
 export class ValuationService {
-  constructor(private readonly prisma: PrismaService) {}
+  /** Contributing rows between two stored ledger checkpoints (M24, D-195). */
+  private readonly checkpointEvery: number;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(LEDGER_CHECKPOINT_EVERY) checkpointEvery?: number,
+  ) {
+    const every = checkpointEvery ?? DEFAULT_CHECKPOINT_EVERY;
+    // The engine does not guard it: 0 would divide by zero and a fraction would never checkpoint.
+    if (!Number.isInteger(every) || every < 1) throw new Error(`checkpointEvery must be a positive integer, got ${every}`);
+    this.checkpointEvery = every;
+  }
 
   /**
    * Takes the ledger write lock for one (projectId, itemId) and returns the quantity
@@ -452,57 +522,110 @@ export class ValuationService {
     itemId: string,
   ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[]; changedTransferOuts: ChangedTransferOut[] }> {
     await this.takeLock(itemId);
+    const key = { projectId, itemId };
     const rows = await this.readLedger(projectId, itemId);
-    const result = replay(toEngine(rows));
+    // The whole ledger from the empty state, so `WHOLE_LEDGER`'s empty void sets are exact: every VOID and its target
+    // are in the window. The checkpoints it emits replace the ledger's stored ones (M24, D-195).
+    const full = replayFrom(ZERO_STATE, toEngine(rows), { ...WHOLE_LEDGER, checkpointEvery: this.checkpointEvery });
+    const { final: _final, checkpoints, ...result } = full;
 
-    const stored = new Map(rows.map((row) => [row.id, row]));
-    const changedTransferOuts: ChangedTransferOut[] = [];
-    for (const valued of result.movements) {
-      const before = stored.get(valued.id);
-      // Only rows whose stored pair differs are written. Appending a movement leaves
-      // every earlier row unchanged, so the common case writes one row instead of the
-      // whole ledger -- which is what keeps section 13's 500ms movement save reachable
-      // once an item has thousands of movements. A late price entry or a back-dated
-      // movement still rewrites everything from its own position onward.
-      if (
-        before &&
-        before.unitCost !== null &&
-        before.totalValue !== null &&
-        valued.unitCost.equals(before.unitCost.toString()) &&
-        valued.totalValue.equals(before.totalValue.toString())
-      ) {
-        continue;
-      }
-      await this.prisma.db.movement.updateMany({
-        where: { id: valued.id },
-        data: { unitCost: valued.unitCost.toString(), totalValue: valued.totalValue.toString() },
-      });
-      // Only a moved UNIT cost is carried: the copies hold the unit cost, not the total.
-      if (
-        before?.type === MovementType.TRANSFER_OUT &&
-        (before.unitCost === null || !valued.unitCost.equals(before.unitCost.toString()))
-      ) {
-        changedTransferOuts.push({ id: valued.id, unitCost: valued.unitCost });
-      }
-    }
-
-    await this.prisma.db.itemBalance.upsert({
-      where: { projectId_itemId: { projectId, itemId } },
-      create: tenantCreate<Prisma.ItemBalanceUncheckedCreateInput>({
-        projectId,
-        itemId,
-        qty: result.qty.toString(),
-        avgCost: result.avgCost.toString(),
-        value: result.value.toString(),
-      }),
-      update: {
-        qty: result.qty.toString(),
-        avgCost: result.avgCost.toString(),
-        value: result.value.toString(),
-      },
-    });
+    const { writes, changedTransferOuts } = diffValuations(rows, result.movements);
+    await this.writeValuations(writes);
+    await this.replaceCheckpoints(key, null, checkpoints);
+    await this.writeBalance(key, result, new Date());
 
     return { result, rows, changedTransferOuts };
+  }
+
+  /**
+   * Every changed movement's `unitCost` and `totalValue` in ONE statement (M24), where there was one `updateMany` per
+   * row. `unitCost` and `totalValue` are in the app role's column-level UPDATE grant on `movements`; no other column
+   * is named. The company is stated as well as enforced by RLS: the tenancy extension does not rewrite raw SQL.
+   *
+   * Every id is a row of this ledger just read under the ledger lock, so the statement must touch exactly as many rows
+   * as it was given. Anything else means the ledger changed under the lock or a row was hidden from the app role, and
+   * the request is rolled back rather than left half-valued.
+   */
+  private async writeValuations(writes: readonly ValuationWrite[]): Promise<void> {
+    if (writes.length === 0) return;
+    const { companyId } = currentTenant();
+    const ids = writes.map((w) => w.id);
+    const costs = writes.map((w) => w.unitCost);
+    const totals = writes.map((w) => w.totalValue);
+    const touched = await this.prisma.db.$executeRaw`
+      UPDATE "movements" AS m
+      SET "unitCost" = v."unitCost", "totalValue" = v."totalValue"
+      FROM unnest(${ids}::uuid[], ${costs}::numeric[], ${totals}::numeric[]) AS v(id, "unitCost", "totalValue")
+      WHERE m."companyId" = ${companyId}::uuid AND m.id = v.id`;
+    if (touched !== writes.length) {
+      throw new Error(`batched valuation write touched ${touched} of ${writes.length} rows`);
+    }
+  }
+
+  /**
+   * The ledger's `item_balances` row, inserted or updated in one statement. `updatedAt` and `checkpointStamp` take the
+   * same instant, on insert as on update: a row whose two stamps match was last written by this release's full
+   * replay together with its checkpoints (M24, D-195). `createdAt` keeps its column default on insert and is never
+   * updated. Both columns are `timestamp(3)` holding UTC, so the instant is converted to UTC whatever the session's
+   * zone (the `utc` idiom of `jobs/metrics-rollup.ts`).
+   */
+  private async writeBalance(key: LedgerKey, result: ReplayResult, stamp: Date): Promise<void> {
+    const { companyId } = currentTenant();
+    await this.prisma.db.$executeRaw`
+      INSERT INTO "item_balances" ("projectId", "itemId", "companyId", "qty", "avgCost", "value", "updatedAt", "checkpointStamp")
+      VALUES (${key.projectId}::uuid, ${key.itemId}::uuid, ${companyId}::uuid, ${result.qty.toString()}::numeric,
+        ${result.avgCost.toString()}::numeric, ${result.value.toString()}::numeric,
+        (${stamp}::timestamptz AT TIME ZONE 'UTC'), (${stamp}::timestamptz AT TIME ZONE 'UTC'))
+      ON CONFLICT ("projectId", "itemId") DO UPDATE SET
+        "qty" = EXCLUDED."qty",
+        "avgCost" = EXCLUDED."avgCost",
+        "value" = EXCLUDED."value",
+        "updatedAt" = EXCLUDED."updatedAt",
+        "checkpointStamp" = EXCLUDED."checkpointStamp"`;
+  }
+
+  /**
+   * Replaces one ledger's stored checkpoints from `after` on (every one, when `after` is null) with `checkpoints`: one
+   * DELETE, then one INSERT from arrays. A checkpoint's position is ("occurredAt", "movementCreatedAt", "movementId"),
+   * compared as a row the way the ledger orders movements. The average is written as `toFixed()`, every digit and
+   * never exponent notation (D-013), and read back with `new Decimal(text)`.
+   *
+   * Timestamps cross as ISO strings cast to `timestamp(3)`: a time zone in the input is ignored by that cast, so the
+   * stored value is the UTC wall time Prisma writes for a `DateTime`, whatever the session's zone.
+   */
+  private async replaceCheckpoints(
+    key: LedgerKey,
+    after: MovementOrderKey | null,
+    checkpoints: readonly StateAt[],
+  ): Promise<void> {
+    const { companyId } = currentTenant();
+    if (after === null) {
+      await this.prisma.db.$executeRaw`
+        DELETE FROM "ledger_checkpoints"
+        WHERE "companyId" = ${companyId}::uuid AND "projectId" = ${key.projectId}::uuid AND "itemId" = ${key.itemId}::uuid`;
+    } else {
+      await this.prisma.db.$executeRaw`
+        DELETE FROM "ledger_checkpoints"
+        WHERE "companyId" = ${companyId}::uuid AND "projectId" = ${key.projectId}::uuid AND "itemId" = ${key.itemId}::uuid
+          AND ("occurredAt", "movementCreatedAt", "movementId")
+            > (${after.occurredAt.toISOString()}::timestamp(3), ${after.createdAt.toISOString()}::timestamp(3), ${after.id}::uuid)`;
+    }
+    if (checkpoints.length === 0) return;
+    const ids = checkpoints.map((c) => c.id);
+    const occurredAt = checkpoints.map((c) => c.occurredAt.toISOString());
+    const createdAt = checkpoints.map((c) => c.createdAt.toISOString());
+    const rowsFolded = checkpoints.map((c) => String(c.state.rowsFolded));
+    const qty = checkpoints.map((c) => c.state.qty.toFixed());
+    const avgCost = checkpoints.map((c) => c.state.avgCost.toFixed());
+    const pricePending = checkpoints.map((c) => String(c.state.pricePendingCount));
+    await this.prisma.db.$executeRaw`
+      INSERT INTO "ledger_checkpoints" ("companyId", "projectId", "itemId", "movementId", "occurredAt",
+        "movementCreatedAt", "rowsFolded", "qty", "avgCost", "pricePendingCount")
+      SELECT ${companyId}::uuid, ${key.projectId}::uuid, ${key.itemId}::uuid, v."movementId", v."occurredAt",
+        v."movementCreatedAt", v."rowsFolded", v."qty", v."avgCost", v."pricePendingCount"
+      FROM unnest(${ids}::uuid[], ${occurredAt}::timestamp(3)[], ${createdAt}::timestamp(3)[], ${rowsFolded}::integer[],
+        ${qty}::numeric[], ${avgCost}::text[], ${pricePending}::integer[])
+        AS v("movementId", "occurredAt", "movementCreatedAt", "rowsFolded", "qty", "avgCost", "pricePendingCount")`;
   }
 
   /**

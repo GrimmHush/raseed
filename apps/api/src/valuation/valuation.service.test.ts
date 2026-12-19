@@ -2,7 +2,8 @@ import { Prisma } from '@prisma/client';
 import { ERROR_CODES } from '@raseed/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
-import { ValuationService, ledgerKey, parseLedgerKey } from './valuation.service';
+import { replay } from './replay';
+import { ValuationService, diffValuations, ledgerKey, parseLedgerKey, toEngine, type LedgerRow } from './valuation.service';
 
 const COMPANY = '00000000-0000-4000-8000-000000000000';
 
@@ -32,14 +33,26 @@ function ledger(stored: { unitCost: string | null; totalValue: string | null }[]
   }));
 }
 
+/** A tagged-template call's SQL text, with `?` where each value goes. */
+const sqlOf = (strings: TemplateStringsArray) => [...strings.raw].join('?');
+
+/**
+ * What `$executeRaw` answers: the batched movement write touches one row per id it was given (its first value), every
+ * other statement one row.
+ */
+async function executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number> {
+  return sqlOf(strings).includes('UPDATE "movements"') ? (values[0] as unknown[]).length : 1;
+}
+
 function setup(stored: { unitCost: string | null; totalValue: string | null }[]) {
   /** Each $queryRaw call as its tagged-template text, so a test can see what was locked. */
   const raw: string[] = [];
   const db = {
     $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
-      raw.push([...strings.raw].join('?'));
+      raw.push(sqlOf(strings));
       return [{ id: ITEM, qty: '0' }];
     }),
+    $executeRaw: jest.fn(executeRaw),
     movement: {
       findMany: jest.fn(async () => ledger(stored)),
       updateMany: jest.fn(async () => ({ count: 1 })),
@@ -47,6 +60,19 @@ function setup(stored: { unitCost: string | null; totalValue: string | null }[])
     itemBalance: { upsert: jest.fn(async () => undefined) },
   };
   return { db, raw, service: new ValuationService({ db } as unknown as PrismaService) };
+}
+
+/** The `$executeRaw` calls whose SQL contains `fragment`, each as its SQL and values. */
+function executed(db: { $executeRaw: jest.Mock }, fragment: string): { sql: string; values: unknown[] }[] {
+  return (db.$executeRaw.mock.calls as [TemplateStringsArray, ...unknown[]][])
+    .map(([strings, ...values]) => ({ sql: sqlOf(strings), values }))
+    .filter((call) => call.sql.includes(fragment));
+}
+
+/** `diffValuations` over a fixture ledger and its own replay, as `recomputeOne` calls it. */
+function diffOf(rows: ReturnType<typeof ledger>) {
+  const stored = rows as unknown as LedgerRow[];
+  return diffValuations(stored, replay(toEngine(stored)).movements);
 }
 
 /** Every method reads the company from the request context. */
@@ -78,6 +104,7 @@ describe('ValuationService.project', () => {
     expect(result.value.toFixed(2)).toBe('123000.00');
     expect(db.movement.updateMany).not.toHaveBeenCalled();
     expect(db.itemBalance.upsert).not.toHaveBeenCalled();
+    expect(db.$executeRaw).not.toHaveBeenCalled();
     // Nor does it lock: a GET must not serialise against the write path.
     expect(locks(raw)).toHaveLength(0);
   });
@@ -106,48 +133,154 @@ describe('ValuationService.recompute', () => {
     );
   });
 
-  it('writes the balance and only the movements whose stored valuation differs', async () => {
+  it('writes the balance and only the movements whose stored valuation differs', () => {
     // The first row already holds what the replay computes; the second has never been
     // valued. Appending a movement must not rewrite the rows before it, or an item with
     // thousands of movements cannot meet section 13's 500ms save.
-    const { service, db } = setup([PRICED[0]!, { unitCost: null, totalValue: null }]);
-    await run(() => service.recompute(PROJECT, ITEM));
+    const { writes } = diffOf(ledger([PRICED[0]!, { unitCost: null, totalValue: null }]));
+    expect(writes).toEqual([{ id: B, unitCost: '860', totalValue: '43000' }]);
+  });
 
-    expect(db.movement.updateMany).toHaveBeenCalledTimes(1);
-    expect(db.movement.updateMany).toHaveBeenCalledWith({
-      where: { id: B },
-      data: { unitCost: '860', totalValue: '43000' },
+  it('rewrites a stored valuation that no longer matches the replay', () => {
+    // What a late price entry leaves behind: the first row's stored pair is stale and is
+    // rewritten, while the second already matches the replay and is left alone.
+    const { writes } = diffOf(
+      ledger([
+        { unitCost: '0', totalValue: '0' },
+        { unitCost: '860', totalValue: '43000' },
+      ]),
+    );
+    expect(writes).toEqual([{ id: A, unitCost: '800', totalValue: '80000' }]);
+  });
+
+  it('writes every movement when none has been valued yet', () => {
+    const { writes } = diffOf(
+      ledger([
+        { unitCost: null, totalValue: null },
+        { unitCost: null, totalValue: null },
+      ]),
+    );
+    expect(writes.map((w) => w.id)).toEqual([A, B]);
+  });
+
+  it('diffValuations reports a TRANSFER_OUT whose unit cost moved, and not one whose total alone moved', () => {
+    const OUT1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const OUT2 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const OUT3 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const out = (id: string, qty: string, day: number, unitCost: string | null, totalValue: string | null) => ({
+      ...ledger([PRICED[0]!, PRICED[1]!])[0]!,
+      id,
+      type: 'TRANSFER_OUT',
+      direction: 'OUT',
+      qty: new Prisma.Decimal(qty),
+      unitPrice: null,
+      occurredAt: new Date(day),
+      createdAt: new Date(day),
+      unitCost: unitCost === null ? null : new Prisma.Decimal(unitCost),
+      totalValue: totalValue === null ? null : new Prisma.Decimal(totalValue),
     });
-    expect(db.itemBalance.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { projectId_itemId: { projectId: PROJECT, itemId: ITEM } },
-        update: { qty: '150', avgCost: '820', value: '123000' },
-      }),
+    // Receipt 100 @ 800 (stored right). OUT1 stored at a stale 790: its unit cost moved. OUT2 has the right unit cost
+    // but a stale total: rewritten, not carried. OUT3 was never valued: its unit cost moved from nothing.
+    const rows = [
+      ledger([PRICED[0]!, PRICED[1]!])[0]!,
+      out(OUT1, '10', 3, '790', '7900'),
+      out(OUT2, '5', 4, '800', '3999'),
+      out(OUT3, '1', 5, null, null),
+    ];
+    const { writes, changedTransferOuts } = diffOf(rows as ReturnType<typeof ledger>);
+    expect(writes).toEqual([
+      { id: OUT1, unitCost: '800', totalValue: '8000' },
+      { id: OUT2, unitCost: '800', totalValue: '4000' },
+      { id: OUT3, unitCost: '800', totalValue: '800' },
+    ]);
+    expect(changedTransferOuts.map((c) => `${c.id} ${c.unitCost.toString()}`)).toEqual([`${OUT1} 800`, `${OUT3} 800`]);
+  });
+
+  it('recompute writes changed rows in one statement', async () => {
+    const { service, db } = setup([
+      { unitCost: null, totalValue: null },
+      { unitCost: null, totalValue: null },
+    ]);
+    await run(() => service.recompute(PROJECT, ITEM));
+    const updates = executed(db, 'UPDATE "movements"');
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.sql).toContain('unnest');
+    expect(updates[0]!.sql).toContain('"companyId" = ?');
+    expect(updates[0]!.values.slice(0, 3)).toEqual([[A, B], ['800', '860'], ['80000', '43000']]);
+    expect(updates[0]!.values).toContain(COMPANY);
+    expect(db.movement.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('recompute issues no movement write when nothing changed', async () => {
+    const { service, db } = setup(PRICED);
+    await run(() => service.recompute(PROJECT, ITEM));
+    expect(executed(db, 'UPDATE "movements"')).toHaveLength(0);
+  });
+
+  it('recompute throws when the batched write touches a different number of rows', async () => {
+    const { service, db } = setup([
+      { unitCost: null, totalValue: null },
+      { unitCost: null, totalValue: null },
+    ]);
+    db.$executeRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) =>
+      sqlOf(strings).includes('UPDATE "movements"') ? 1 : executeRaw(strings, ...values),
+    );
+    await expect(run(() => service.recompute(PROJECT, ITEM))).rejects.toThrow(
+      'batched valuation write touched 1 of 2 rows',
     );
   });
 
-  it('rewrites a stored valuation that no longer matches the replay', async () => {
-    // What a late price entry leaves behind: the first row's stored pair is stale and is
-    // rewritten, while the second already matches the replay and is left alone.
-    const { service, db } = setup([
-      { unitCost: '0', totalValue: '0' },
-      { unitCost: '860', totalValue: '43000' },
-    ]);
+  it('recompute stamps updatedAt and checkpointStamp with the same instant', async () => {
+    const { service, db } = setup(PRICED);
     await run(() => service.recompute(PROJECT, ITEM));
-    expect(db.movement.updateMany).toHaveBeenCalledTimes(1);
-    expect(db.movement.updateMany).toHaveBeenCalledWith({
-      where: { id: A },
-      data: { unitCost: '800', totalValue: '80000' },
-    });
+    const balances = executed(db, 'item_balances');
+    expect(balances).toHaveLength(1);
+    const { sql, values } = balances[0]!;
+    expect(sql).toContain('ON CONFLICT ("projectId", "itemId") DO UPDATE');
+    expect(sql).toContain('"checkpointStamp"');
+    expect(values).toEqual(expect.arrayContaining([COMPANY, PROJECT, ITEM, '150', '820', '123000']));
+    const stamps = values.filter((v): v is Date => v instanceof Date);
+    expect(stamps).toHaveLength(2);
+    expect(stamps[0]).toBe(stamps[1]);
+    expect(db.itemBalance.upsert).not.toHaveBeenCalled();
   });
 
-  it('writes every movement when none has been valued yet', async () => {
-    const { service, db } = setup([
-      { unitCost: null, totalValue: null },
-      { unitCost: null, totalValue: null },
-    ]);
+  it('recompute replaces the whole ledger checkpoints, stating the company', async () => {
+    const { service, db } = setup(PRICED);
     await run(() => service.recompute(PROJECT, ITEM));
-    expect(db.movement.updateMany).toHaveBeenCalledTimes(2);
+    const deletes = executed(db, 'DELETE FROM "ledger_checkpoints"');
+    expect(deletes).toHaveLength(1);
+    expect(deletes[0]!.sql).toContain('"companyId" = ?');
+    expect(deletes[0]!.values).toEqual([COMPANY, PROJECT, ITEM]);
+    // Two contributing rows under the default of 256: no checkpoint to insert.
+    expect(executed(db, 'INSERT INTO "ledger_checkpoints"')).toHaveLength(0);
+  });
+
+  it('recompute inserts a checkpoint every checkpointEvery contributing rows, in one statement', async () => {
+    const { db } = setup(PRICED);
+    const service = new ValuationService({ db } as unknown as PrismaService, 1);
+    await run(() => service.recompute(PROJECT, ITEM));
+    const inserts = executed(db, 'INSERT INTO "ledger_checkpoints"');
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0]!.sql).toContain('unnest');
+    // companyId, projectId, itemId, then one array per column in ledger order.
+    expect(inserts[0]!.values.slice(0, 3)).toEqual([COMPANY, PROJECT, ITEM]);
+    expect(inserts[0]!.values.slice(3)).toEqual([
+      [A, B],
+      [new Date(1).toISOString(), new Date(2).toISOString()],
+      [new Date(1).toISOString(), new Date(2).toISOString()],
+      ['1', '2'],
+      ['100', '150'],
+      ['800', '820'],
+      ['0', '0'],
+    ]);
+  });
+
+  it('refuses a checkpointEvery that is not a positive integer', () => {
+    const { db } = setup(PRICED);
+    for (const bad of [0, -1, 1.5, Number.NaN]) {
+      expect(() => new ValuationService({ db } as unknown as PrismaService, bad)).toThrow('checkpointEvery');
+    }
   });
 });
 
@@ -243,7 +376,7 @@ describe('ValuationService.assertNoNewNegatives', () => {
     const { db, service } = guardOver([ledgerRow(A, 'IN', '10', 1), ledgerRow(B, 'OUT', '4', 2)]);
     await run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [B], voidedIds: [], replaces: [] }));
     expect(db.movement.findMany).toHaveBeenCalledTimes(1);
-    expect(db.itemBalance.upsert).toHaveBeenCalledTimes(1);
+    expect(executed(db, 'item_balances')).toHaveLength(1);
   });
 
   it('passes a ledger already negative at the same positions (D-016), still with one read', async () => {
@@ -484,6 +617,20 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
     type Where = Record<string, unknown>;
     const db = {
       $queryRaw: jest.fn(async () => [{ id: ITEM, qty: '0' }]),
+      // The batched movement write (`writeValuations`): ids, unit costs and totals as three arrays. It answers every id
+      // as touched, because one test below replays rows that are not in `rows`. The balance and checkpoint statements
+      // change nothing these tests read.
+      $executeRaw: jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        if (!sqlOf(strings).includes('UPDATE "movements"')) return 1;
+        const [ids, costs, totals] = values as [string[], string[], string[]];
+        ids.forEach((id, i) => {
+          const target = rows.find((r) => r.id === id);
+          if (!target) return;
+          target.unitCost = new Prisma.Decimal(costs[i]!);
+          target.totalValue = new Prisma.Decimal(totals[i]!);
+        });
+        return ids.length;
+      }),
       movement: {
         findMany: jest.fn(async ({ where }: { where: Where }) => {
           if (typeof where.projectId === 'string') {

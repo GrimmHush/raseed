@@ -103,6 +103,7 @@ table for each service is cited in its heading. The API reads its variables thro
 | `LOG_LEVEL` | D | `info` |
 | `BREACHED_PASSWORD_CHECK` | D | `hibp` in production |
 | `MIN_CLIENT_LEVEL` | D | The oldest web client allowed without a reload prompt (M13-e) |
+| `LEDGER_CHECKPOINT_EVERY` | D | `256`: contributing rows between two ledger checkpoints (D-195). Leave unset; tests set it lower. |
 | `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | D | 900 s, 30 days |
 | `AUTH_LOGIN_RATE_*`, `AUTH_SIGNUP_RATE_*`, `AUTH_VERIFY_RATE_*`, `AUTH_ACCOUNT_FAIL_*`, `PUBLIC_RATE_*`, `USER_RATE_*`, `SYNC_RATE_*`, `IMPORT_RATE_*`, `EXPORT_RATE_*` (each `_LIMIT` and `_TTL`) | D | Rate limits (D-008, D-064, D-111) |
 | `ARGON2_MEMORY_KIB`, `ARGON2_TIME_COST` | D | Password hashing cost; the defaults are the floor (D-113) |

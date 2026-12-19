@@ -208,6 +208,19 @@ describe('cross-tenant references are refused by the database', () => {
     });
   });
 
+  describe('ledger_checkpoints (M24)', () => {
+    const insertCheckpoint = (projectId: string, itemId: string, movementId: string) =>
+      admin.$executeRaw`INSERT INTO ledger_checkpoints ("movementId", "companyId", "projectId", "itemId", "occurredAt",
+          "movementCreatedAt", "rowsFolded", qty, "avgCost", "pricePendingCount")
+        VALUES (${movementId}::uuid, ${a.companyId}::uuid, ${projectId}::uuid, ${itemId}::uuid, now(), now(), 1, 100, '800', 0)`;
+    it('ledger_checkpoints: refuses another company project, item or movement, accepts its own', async () => {
+      await expect(insertCheckpoint(b.projectId, a.itemId, a.movementId)).rejects.toThrow(FK);
+      await expect(insertCheckpoint(a.projectId, b.itemId, a.movementId)).rejects.toThrow(FK);
+      await expect(insertCheckpoint(a.projectId, a.itemId, b.movementId)).rejects.toThrow(FK);
+      await expect(insertCheckpoint(a.projectId, a.itemId, a.movementId)).resolves.toBe(1);
+    });
+  });
+
   describe('items', () => {
     const insertItem = (categoryId: string) =>
       admin.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
