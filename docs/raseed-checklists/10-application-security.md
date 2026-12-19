@@ -105,8 +105,9 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
   - M14 evidence (`9895154`, D-115): the new-dependency rule in `docs/AGENT-HANDOVER.md` §4 (maintenance, downloads, install scripts, licence, pin exactly); install scripts run only for the root `package.json` `pnpm.onlyBuiltDependencies` (`@prisma/client`, `@prisma/engines`, `argon2`, `esbuild`, `prisma`). M14 added no runtime dependency.
 - [x] Docker base images pinned and updated; containers run as non-root
   - M14 evidence (audit-10, `9895154`, D-115): non-root `USER node`, `USER web`, `USER ops`; `caddy:2.11.9-alpine` pinned (was `caddy:2-alpine`), `node:24.17-bookworm-slim` and `postgres:16.16-alpine3.25` pinned by minor tag; `.github/dependabot.yml` watches `/apps/api`, `/apps/web` and `/docker/ops` monthly. The node base (`ARG NODE_IMAGE`) may need a manual bump if Dependabot does not follow the `ARG` (D-115).
-- [ ] SBOM generated for releases (optional before GA)
+- [x] SBOM generated for releases (optional before GA)
   - M14 note (audit-10): not built. Optional before GA; a `docker buildx --sbom=true` step or an SBOM action on the CI images would close it.
+  - M25 note: closed. The `images` job in `.github/workflows/ci.yml` writes an SPDX JSON SBOM per production image (`sbom-api.spdx.json`, `sbom-web.spdx.json`, `sbom-ops.spdx.json`) with `anchore/sbom-action`, kept 90 days; `docs/runbooks/release-qa.md` item 16 downloads them into the release record. While the repository is public, any signed-in GitHub user can download workflow artifacts; accepted, since the source and Dockerfiles are public too.
 
 ## Security process
 - [x] Threat model written for: tenancy, offline sync, payments webhooks, imports, PDF rendering

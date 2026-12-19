@@ -385,6 +385,9 @@ run `billing:set-price` between a partial deploy and that check.
     - **Before the push, write the release notes**: `git fetch origin && pnpm release:notes <previous release tag>`
       (to `origin/master` by default). Read them: a line under "Unlabelled" is a commit with no conventional subject,
       and "Breaking" must match what the close-out says. Keep the output with the release record.
+    - **Download the SBOMs**: the `images` job of the released commit's `ci.yml` run attaches three artifacts (90 days).
+      Fetch them into the release record before they expire:
+      `gh run download <run id> -n sbom-api.spdx.json -n sbom-web.spdx.json -n sbom-ops.spdx.json -D out/releases/<tag>/`.
     - **Tag it** (checklist 20, "Release tags"), once the push is accepted:
       ```bash
       git fetch origin
