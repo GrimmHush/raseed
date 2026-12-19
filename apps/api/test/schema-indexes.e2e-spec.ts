@@ -15,6 +15,8 @@ import { PrismaClient } from '@prisma/client';
  * M17 Task 1 (migration 20261216100000_m17_carryover): the createdBy and committedBy foreign keys to users are
  * NoAction too, so each gets its (companyId, userId) index (audit build 9); and the project_item_settings version
  * sequence (M17-m): raseed_app may use it, and it starts above every existing version (M17-s).
+ * M24 Task 8 (migration 20261220120000_m24_explain_indexes, D-195): two partial movements indexes, SQL only, each
+ * asserted on its predicate and on being usable by the statement it serves as raseed_app under RLS.
  */
 describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', () => {
   let admin: PrismaClient;
@@ -44,6 +46,14 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
     [
       'platform_audit_logs_company_id_unapplied_resolved_idx',
       "ON public.platform_audit_logs USING btree (company_id) WHERE ((action)::text = 'PAYMENT_UNAPPLIED_RESOLVED'::text)",
+    ],
+    [
+      'movements_companyId_expiryDate_receipt_idx',
+      `ON public.movements USING btree ("companyId", "expiryDate") WHERE ((type = 'RECEIPT'::"MovementType") AND (NOT voided) AND ("expiryDate" IS NOT NULL))`,
+    ],
+    [
+      'movements_companyId_projectId_itemId_void_idx',
+      `ON public.movements USING btree ("companyId", "projectId", "itemId") WHERE (type = 'VOID'::"MovementType")`,
     ],
   ])('%s', async (name, on) => {
     expect(await indexdef(name)).toMatch(new RegExp(` INDEX "?${name}"? ${on.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
@@ -97,6 +107,62 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
 
     it('a forced generic plan cannot (recorded result: it filters through the (at) index instead)', async () => {
       expect(await explain('force_generic_plan')).not.toContain('platform_audit_logs_company_id_unapplied_resolved_idx');
+    });
+  });
+
+  // M24 Task 8: each partial movements index under the statement it serves, run as raseed_app with the tenant GUC set
+  // (so the RLS policy's qual is in the plan, as in production). Both predicates are literals in the SQL the service
+  // sends (type, voided, "expiryDate" IS NOT NULL), so both a custom and a generic plan can prove the index's WHERE,
+  // unlike the M17 resolve-marker lookup above. Each statement is the movements read of its caller, written as the
+  // service writes it: the expiry alert's dated live receipts (AlertsService, the movements side of its join), and a
+  // ledger's VOIDs that the item card's segment read probes for every row (ValuationService.readSegments, the
+  // `reversed` EXISTS, which the planner runs as one pass over the ledger's VOIDs). enable_seqscan = off for the reason
+  // given above: the question is whether the index CAN serve the statement on CI's small tables.
+  describe('the M24 partial movements indexes as raseed_app, custom and generic plans (M24 Task 8)', () => {
+    const company = '00000000-0000-4000-8000-000000000024';
+    const statements = {
+      expiry: {
+        index: 'movements_companyId_expiryDate_receipt_idx',
+        types: '(uuid, date)',
+        sql: `SELECT m."id", m."projectId", m."itemId", m."qty" FROM "movements" m
+          WHERE m."companyId" = $1::uuid AND m."type" = 'RECEIPT' AND m."voided" = false
+            AND m."expiryDate" IS NOT NULL AND m."expiryDate" <= $2::date`,
+        args: `('${company}', '2026-12-31')`,
+      },
+      void: {
+        index: 'movements_companyId_projectId_itemId_void_idx',
+        types: '(uuid, uuid, uuid)',
+        sql: `SELECT v."voidsMovementId" FROM "movements" v
+          WHERE v."companyId" = $1::uuid AND v."projectId" = $2::uuid AND v."itemId" = $3::uuid
+            AND v."type" = 'VOID' AND NOT v."voided"`,
+        args: `('${company}', '00000000-0000-4000-8000-000000000025', '00000000-0000-4000-8000-000000000026')`,
+      },
+    } as const;
+
+    const explain = async (which: keyof typeof statements, mode: 'force_custom_plan' | 'force_generic_plan'): Promise<string> =>
+      admin.$transaction(async (tx) => {
+        const { types, sql, args } = statements[which];
+        await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+        await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = ${mode}`);
+        await tx.$executeRawUnsafe('SET LOCAL ROLE raseed_app');
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${company}, true)`;
+        const stmt = `m24_t8_${which}_${mode}`;
+        await tx.$executeRawUnsafe(`PREPARE ${stmt}${types} AS ${sql}`);
+        try {
+          const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(`EXPLAIN EXECUTE ${stmt}${args}`);
+          return rows.map((r) => r['QUERY PLAN']).join('\n');
+        } finally {
+          await tx.$executeRawUnsafe(`DEALLOCATE ${stmt}`);
+        }
+      });
+
+    it.each([
+      ['expiry', 'force_custom_plan'],
+      ['expiry', 'force_generic_plan'],
+      ['void', 'force_custom_plan'],
+      ['void', 'force_generic_plan'],
+    ] as const)('%s, %s: the plan uses its partial index', async (which, mode) => {
+      expect(await explain(which, mode)).toContain(statements[which].index);
     });
   });
 });

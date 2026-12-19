@@ -27,7 +27,8 @@ import { addBreadth, buildLargeTenant, ledgerProjectIndex, runConcurrent, type B
  *   dashboard-queries.txt    every query one GET /dashboard runs, for 10 projects and for 2
  *
  * Every GET route has an EXPLAIN source (a request whose statements are captured) or a reasoned exemption
- * (`EXPLAIN_EXEMPT`); a test fails on a route with neither, and on an exemption whose route is gone.
+ * (`EXPLAIN_EXEMPT`); a test fails on a route with neither, on a route with both, and on an exemption or a source
+ * whose route is gone.
  *
  * Budgets asserted (HANDOVER section 13): movement save p95 < 500 ms, item card p95 < 2,000 ms.
  * Sync and dashboard timings are recorded only. Every concurrent caller is a distinct user (one
@@ -48,19 +49,20 @@ const SEQ_SCAN_TABLES = ['movements', 'item_balances', 'audit_logs'] as const;
 
 /**
  * GET routes with no EXPLAIN source, each with its reason. A reason is one of: "one row by primary key"; "same
- * statements as `<route>`" (a file export of a route that has a source); "no database read"; "platform route, not
- * tenant data".
+ * statements as `<route>`" (a file export of a route that has a source: the same statement shapes, with as many rows
+ * as the export's window or page holds, so the plan is the source's but the row count may be larger); "no database
+ * read"; "platform route, not tenant data" (no tenant table is read; the health routes run one constant query).
+ * A route is either sourced or exempt, never both: the coverage test fails on a route that is both.
  */
 const EXPLAIN_EXEMPT: Readonly<Record<string, string>> = {
-  'GET /reports/:id.pdf': 'same statements as `GET /reports/:id`',
-  'GET /reports/:id.xlsx': 'same statements as `GET /reports/:id`',
-  'GET /items/:itemId/card.pdf': 'same statements as `GET /items/:itemId/card`',
-  'GET /items/:itemId/card.xlsx': 'same statements as `GET /items/:itemId/card`',
-  'GET /imports/:id/issues.xlsx': 'same statements as `GET /imports/:id`',
-  'GET /imports/templates/:kind.xlsx': 'no database read',
-  'GET /health': 'platform route, not tenant data',
+  'GET /reports/:id.pdf': 'same statements as `GET /reports/:id`, rows set by the report window',
+  'GET /reports/:id.xlsx': 'same statements as `GET /reports/:id`, rows set by the report window',
+  'GET /items/:itemId/card.pdf': 'same statement shapes as `GET /items/:itemId/card`, over the whole window, not one page',
+  'GET /items/:itemId/card.xlsx': 'same statement shapes as `GET /items/:itemId/card`, over the whole window, not one page',
+  'GET /imports/:id/issues.xlsx': 'same statement shapes as `GET /imports/:id`, over every issue, not one page',
+  'GET /health': 'platform route, not tenant data: one `SELECT current_database()`',
   'GET /health/live': 'no database read',
-  'GET /health/ready': 'platform route, not tenant data',
+  'GET /health/ready': 'platform route, not tenant data: one `SELECT 1`',
   'GET /public/plans': 'platform route, not tenant data',
   'GET /legal/terms': 'platform route, not tenant data',
   'GET /legal/terms/current': 'platform route, not tenant data',
@@ -281,6 +283,9 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
       { route: 'GET /plans/vs-actual', name: 'plans-vs-actual', path: `/plans/vs-actual?projectId=${projectIds[1]}`, caller: sm },
       { route: 'GET /imports', name: 'imports', path: '/imports?limit=50', caller: sm },
       { route: 'GET /imports/:id', name: 'import', path: `/imports/${breadth.importJobId}`, caller: sm },
+      // ITEMS reads the caller's locale, the custom field definitions, and the unit and category lists (up to 1,000
+      // distinct units and 500 categories), the only template kind that reads a tenant-sized table.
+      { route: 'GET /imports/templates/:kind.xlsx', name: 'import-template', path: '/imports/templates/ITEMS.xlsx', caller: sm },
       { route: 'GET /projects', name: 'projects', path: '/projects', caller: sm },
       { route: 'GET /projects/:id', name: 'project', path: `/projects/${projectIds[0]}`, caller: sm },
       { route: 'GET /projects/:projectId/lists', name: 'project-lists', path: `/projects/${projectIds[0]}/lists`, caller: sm },
@@ -307,6 +312,7 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
     expect(gets.filter((k) => !covered.has(k) && !(k in EXPLAIN_EXEMPT))).toEqual([]);
     expect(Object.keys(EXPLAIN_EXEMPT).filter((k) => !gets.includes(k))).toEqual([]); // no stale exemption
     expect([...covered].filter((k) => !gets.includes(k))).toEqual([]); // no source for a route that is gone
+    expect(Object.keys(EXPLAIN_EXEMPT).filter((k) => covered.has(k))).toEqual([]); // no route both sourced and exempt
   });
 
   function writeLoadMd(): void {

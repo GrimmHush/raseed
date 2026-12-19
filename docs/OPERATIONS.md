@@ -158,6 +158,11 @@ to the table until it finishes. That is invisible at pilot size and matters late
   brief. That was a pilot-size exception: once `movements` is large, the `CONCURRENTLY` steps above are
   the rule again. One of the three is partial and lives in SQL only (Prisma cannot model it); see the
   comment in `schema.prisma`.
+- M24 (D-195) made the same pilot-size exception for two partial `movements` indexes
+  (`20261220120000_m24_explain_indexes`, plain `CREATE INDEX IF NOT EXISTS`): production `movements`
+  held 1,983 rows when it was written. Both live in SQL only; see the same `schema.prisma` comment.
+  The next index on `movements` follows the `CONCURRENTLY` steps above unless the table is still that
+  small and a ruling says so.
 - Take the section 2 dump before any of this.
 
 ## 5. Platform admin
