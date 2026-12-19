@@ -4,7 +4,7 @@ import { MemoryRouter, Route, RouterProvider, Routes, createMemoryRouter } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { TransferNew } from './TransferNew';
 import { qu } from '../test/qtyUnit';
@@ -292,6 +292,133 @@ describe('TransferNew required marks, blur validation and the error summary (M22
       'Choose an item.',
       'Enter a quantity greater than zero.',
     ]);
+  });
+});
+
+describe('TransferNew parallel reads and per-line ids (M23 Task 14)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const destinationsPath = `/transfers/destinations?fromProjectId=${P1}`;
+
+  it("a storekeeper's destinations are asked for before the project list answers", async () => {
+    const held = deferred<ReturnType<typeof reply>>();
+    const mock = open('STOREKEEPER', { '/projects': () => held.promise });
+    await waitFor(() => expect(callsTo(mock, destinationsPath)).toHaveLength(1));
+    // The list is still held: the form is not shown, yet the destinations are already on their way.
+    expect(screen.queryByLabelText('To project')).not.toBeInTheDocument();
+    held.resolve(reply(200, { projects: [project(P1, 'Westlands')] }));
+    await waitFor(() => expect(optionsOf(screen.getByLabelText('To project'))).toEqual(['Choose the destination project', 'Karen', 'Kilimani']));
+  });
+
+  it('asks for the destinations once', async () => {
+    const mock = open('STOREKEEPER');
+    await screen.findByRole('option', { name: 'Karen' });
+    expect(callsTo(mock, destinationsPath)).toHaveLength(1);
+  });
+
+  it('a stores manager still waits for the source', async () => {
+    const u = userEvent.setup();
+    const mock = open('STORES_MANAGER');
+    await u.selectOptions(await screen.findByLabelText('From project'), P2);
+    await waitFor(() => expect(optionsOf(screen.getByLabelText('To project'))).toEqual(['Choose the destination project', 'Westlands', 'Kilimani']));
+    expect(callsTo(mock, destinationsPath)).toHaveLength(0);
+    expect(callsTo(mock, `/transfers/destinations?fromProjectId=${P2}`)).toHaveLength(1);
+  });
+
+  it("two lines' item errors link to their own pickers", async () => {
+    const u = userEvent.setup();
+    open('STOREKEEPER');
+    await screen.findByRole('option', { name: 'Karen' });
+    await pickCement(u);
+    await u.click(screen.getByRole('button', { name: 'Add item' }));
+    // Back to two empty lines: line 1 gives its item up again.
+    await u.click(screen.getByRole('button', { name: 'Change item' }));
+    await u.click(screen.getByRole('button', { name: 'Dispatch' }));
+    const heading = await screen.findByRole('heading', { name: /Fix \d+ problems? before saving/ });
+    const itemLinks = within(heading.parentElement!).getAllByRole('link', { name: 'Choose an item.' });
+    expect(itemLinks).toHaveLength(2);
+    const [first, second] = itemLinks.map((l) => l.getAttribute('href')!.slice(1));
+    expect(first).not.toBe(second);
+    await u.click(itemLinks[1]!);
+    expect(document.getElementById(second!)).toHaveFocus();
+    await u.click(itemLinks[0]!);
+    expect(document.getElementById(first!)).toHaveFocus();
+  });
+
+  it('no two inputs share an id', async () => {
+    const u = userEvent.setup();
+    open('STOREKEEPER');
+    await screen.findByRole('option', { name: 'Karen' });
+    await pickCement(u);
+    await u.click(screen.getByRole('button', { name: 'Add item' }));
+    await u.click(screen.getByRole('button', { name: 'Change item' }));
+    expect(document.querySelectorAll('#movement-item')).toHaveLength(0);
+    const ids = screen.getAllByRole('combobox', { name: 'Find an item' }).map((c) => c.id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    const all = Array.from(document.querySelectorAll('[id]')).map((el) => el.id);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('a failed project list with a failed prefetch raises no unhandled rejection', async () => {
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', record);
+    try {
+      const failure = reply(500, { code: 'INTERNAL' });
+      open('STOREKEEPER', { '/projects': failure, [destinationsPath]: failure });
+      // The list's failure is shown; the destinations read failed alongside it.
+      await screen.findByRole('button', { name: 'Retry' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
+  it("a storekeeper's missing source is listed without a link", async () => {
+    const u = userEvent.setup();
+    // A storekeeper with no home project has no source to show.
+    const mock = stubApi({
+      '/auth/refresh': reply(200, {
+        accessToken: 't',
+        user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: null },
+        company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
+      }),
+      '/projects': reply(200, { projects: [project(P1, 'Westlands')] }),
+      '/me': reply(200, { company: { backdateLimitDays: 7 } }),
+    });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/transfers/new']}>
+          <Routes><Route path="/transfers/new" element={<TransferNew />} /></Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    await u.click(await screen.findByRole('button', { name: 'Dispatch' }));
+    const heading = await screen.findByRole('heading', { name: /Fix \d+ problems? before saving/ });
+    const list = heading.parentElement!;
+    const source = within(list).getByText('Choose the source project.');
+    expect(source.closest('a')).toBeNull();
+    expect(callsTo(mock, '/transfers/destinations')).toHaveLength(0);
+  });
+
+  it("no complete line links to the first line's item, never the disabled add button", async () => {
+    const u = userEvent.setup();
+    open('STOREKEEPER');
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.click(screen.getByRole('button', { name: 'Dispatch' }));
+    const heading = await screen.findByRole('heading', { name: /Fix \d+ problems? before saving/ });
+    const hrefs = within(heading.parentElement!).getAllByRole('link').map((l) => l.getAttribute('href'));
+    expect(hrefs).not.toContain('#transfer-add-line');
+    const picker = screen.getByRole('combobox', { name: 'Find an item' });
+    expect(hrefs).toContain(`#${picker.id}`);
+    expect(picker.id).toMatch(/^transfer-item-\d+$/);
   });
 });
 

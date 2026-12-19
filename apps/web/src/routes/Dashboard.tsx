@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue, type RoleValue } from '@raseed/shared';
+import { Link, useSearchParams } from 'react-router-dom';
+import { COMPANY_WIDE_ROLES, dashboardQuerySchema, dayInZone, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useKnownAlertCounts } from '../auth/alertStore';
-import { useAuth, useCompanyCurrency } from '../auth/AuthProvider';
+import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { BarChart } from '../components/charts/BarChart';
 import { SetupChecklist } from '../components/SetupChecklist';
 import { displayName } from '../components/itemName';
-import { isolateName } from '../components/isolateName';
+import { isolateName, isolateValues } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
+import { DateRangeFields, presetRange } from '../components/ui/DateRangeFields';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -25,7 +26,9 @@ import { Page } from '../components/ui/Page';
  */
 const valuationLink = (projectId?: string) =>
   `/reports?report=${ReportId.STOCK_VALUATION}${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}`;
-const MOVERS_LINK = `/reports?report=${ReportId.MOVERS}`;
+/** The movers report, over the window the cards show (M23 T9), so the report opens on the same days. */
+const moversLink = (from?: string, to?: string) =>
+  `/reports?report=${ReportId.MOVERS}${from && to ? `&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : ''}`;
 
 export function Dashboard() {
   const { t, i18n } = useTranslation(['common']);
@@ -39,6 +42,30 @@ export function Dashboard() {
   // Only a company-wide role is served the dashboard; everyone else keeps the welcome state.
   const companyWide = session !== null && (COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role);
   const latest = useRef(0);
+  // M23 T9 (ruling 10): the movers' window is in the address, not stored. The default is the last 30 company days,
+  // worked out here for the fields; the request names a window only when the address carries a valid one (both days,
+  // the start not after the end). Anything else (a cleared day, a reversed or garbled pair from a link) asks for the
+  // server's own 30 days and says so by the fields, so the "now" figures never give way to a 422 (final review I3).
+  const timeZone = useCompanyTimeZone();
+  const [params, setParams] = useSearchParams();
+  const [today] = useState(() => dayInZone(new Date(), timeZone));
+  const preset = presetRange('last30', today);
+  const from = params.has('from') ? params.get('from')! : preset.from;
+  const to = params.has('to') ? params.get('to')! : preset.to;
+  const askFrom = params.get('from') ?? '';
+  const askTo = params.get('to') ?? '';
+  const asked = useMemo(
+    () => ({ ...(askFrom ? { from: askFrom } : {}), ...(askTo ? { to: askTo } : {}) }),
+    [askFrom, askTo],
+  );
+  const windowValid = useMemo(() => dashboardQuerySchema.safeParse(asked).success, [asked]);
+  const setWindow = (range: { from: string; to: string }) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set('from', range.from);
+      next.set('to', range.to);
+      return next;
+    }, { replace: true });
   // The tiers come from the banner's read of the alerts (the dashboard's own figure is only the total). Until that
   // read lands, or if it fails, the tile is neither red nor says "0 urgent": unknown is not none.
   const alertCounts = useKnownAlertCounts(session);
@@ -47,13 +74,13 @@ export function Dashboard() {
   useEffect(() => {
     if (!companyWide) return;
     const mine = ++latest.current;
-    api.getDashboard().then(
+    api.getDashboard(windowValid ? asked : {}).then(
       (result) => { if (mine === latest.current) { setData(result); setLoadError(null); } },
       (failure) => { if (mine === latest.current) setLoadError(forError(failure)); },
     );
     const ticket = latest;
     return () => { ticket.current++; };
-  }, [api, companyWide, forError]);
+  }, [api, companyWide, forError, asked, windowValid]);
 
   if (!session) return null;
 
@@ -129,10 +156,20 @@ export function Dashboard() {
                 ))}
               </ul>
             </Card>
+            <Card>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <DateRangeFields idPrefix="dashboard" today={today} from={from} to={to} onChange={setWindow} fromLabel={t('common:dashboard.from')} toLabel={t('common:dashboard.to')} />
+              </div>
+              {!windowValid && <p role="status" className="mt-3 text-sm text-ink-muted">{t('common:dashboard.invalidRange')}</p>}
+            </Card>
             <div className="grid gap-4 lg:grid-cols-2">
               {(['topMovers', 'bottomMovers'] as const).map((k) => (
                 <Card key={k} title={t(`common:dashboard.${k}`)}>
-                  <p className="mb-3 text-xs text-ink-muted">{t('common:dashboard.moversCaption', { count: DASHBOARD_MOVER_DAYS, days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}</p>
+                  <p className="mb-3 text-xs text-ink-muted">
+                    {data.moversFrom && data.moversTo
+                      ? isolateValues(t, 'common:dashboard.moversRange', { from: <bdi>{data.moversFrom}</bdi>, to: <bdi>{data.moversTo}</bdi> })
+                      : t('common:dashboard.moversCaption', { count: DASHBOARD_MOVER_DAYS, days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}
+                  </p>
                   <BarChart
                     rows={rowsOf(data[k])}
                     dir={dir}
@@ -140,7 +177,7 @@ export function Dashboard() {
                     headers={{ item: t('common:dashboard.chartItem'), value: t('common:dashboard.chartIssued') }}
                     emptyText={t('common:dashboard.noMovers')}
                   />
-                  <Link to={MOVERS_LINK} className="mt-3 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">
+                  <Link to={moversLink(data.moversFrom, data.moversTo)} className="mt-3 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">
                     {t('common:dashboard.moversReport')}
                   </Link>
                 </Card>

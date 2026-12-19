@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { i18n as I18n } from 'i18next';
 import {
   CustomFieldType,
   type CustomFieldEntityValue,
@@ -20,6 +21,11 @@ export interface CustomFieldIssue { key: string; reason: string }
 export function fieldLabel(def: FieldDefinitionDto, locale: LocaleValue): string {
   const [first, second] = locale === 'ar' ? [def.labelAr, def.labelEn] : [def.labelEn, def.labelAr];
   return first || second || def.key;
+}
+
+/** Why a custom value was refused, in the reader's language; a reason this build has no text for reads as a type error. */
+export function customFieldReasonText(i18n: I18n, reason: string): string {
+  return i18n.t(i18n.exists(`common:customFields.reason.${reason}`) ? `common:customFields.reason.${reason}` : 'common:customFields.reason.TYPE');
 }
 
 /**
@@ -108,7 +114,7 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
         const id = `custom-${def.key}`;
         const label = fieldLabel(def, locale);
         const issue = errors.find((e) => e.key === def.key);
-        const error = issue ? (i18n.exists(`common:customFields.reason.${issue.reason}`) ? t(`customFields.reason.${issue.reason}`) : t('customFields.reason.TYPE')) : undefined;
+        const error = issue ? customFieldReasonText(i18n, issue.reason) : undefined;
         const value = values[def.key] ?? '';
         if (def.type === CustomFieldType.SELECT) {
           return (

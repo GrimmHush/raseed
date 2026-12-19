@@ -123,7 +123,8 @@
     "open": "Open",
     "empty": "No imports yet.",
     "emptyNext": "Bring in your opening stock from a spreadsheet. The guide shows how.",
-    "openGuide": "Open import guide"
+    "openGuide": "Open import guide",
+    "loadMore": "Load more"
   },
   "issues": {
     "REQUIRED": "Required value is missing",

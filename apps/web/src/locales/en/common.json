@@ -2,10 +2,11 @@
   "loading": "Loading",
   "skipToContent": "Skip to main content",
   "tableRegion": "Table: {{name}}",
+  "table": { "cellLabel": "{{label}}:", "sortableHint": "Columns with a button in their header can be sorted.", "sorted": "Sorted by {{column}}, {{direction}}", "ascending": "ascending", "descending": "descending" },
   "app": { "name": "Raseed", "tagline": "Warehouse and projects inventory", "loading": "Loading" },
   "update": { "required": "This version is out of date. Reload to update.", "available": "New version available", "reload": "Reload", "confirmDirty": "You have unsaved input on this page. Reload anyway and lose it?", "offlineReady": "Ready to work offline", "dismiss": "Dismiss" },
   "install": { "message": "Install Raseed on this device to open it faster, even offline.", "install": "Install", "howTo": "How to install", "dismiss": "Not now", "guide": { "title": "Install Raseed", "step1": "Tap Share in the Safari toolbar.", "step2": "Choose Add to Home Screen, then tap Add.", "done": "Done" } },
-  "nav": { "open": "Open menu", "close": "Close menu", "settingsGroup": "Settings", "transfers": "Transfers", "plan": "Plan", "reports": "Reports", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "imports": "Import", "editRequests": "Edit requests", "pendingCount_one": "{{n}} pending", "pendingCount_other": "{{n}} pending", "alertsCount_one": "{{n}} open alert", "alertsCount_other": "{{n}} open alerts", "alertsUrgent_one": "{{n}} urgent alert", "alertsUrgent_other": "{{n}} urgent alerts", "listSeparator": ", ", "projects": "Projects", "audit": "Audit log", "company": "Company", "customFields": "Custom fields", "billing": "Billing", "project": "Project", "backHome": "Back to home", "terms": "Terms", "logout": "Log out" },
+  "nav": { "open": "Open menu", "close": "Close menu", "settingsGroup": "Settings", "transfers": "Transfers", "plan": "Plan", "reports": "Reports", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "bottomLabel": "Quick links", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "imports": "Import", "editRequests": "Edit requests", "pendingCount_one": "{{n}} pending", "pendingCount_other": "{{n}} pending", "alertsCount_one": "{{n}} open alert", "alertsCount_other": "{{n}} open alerts", "alertsUrgent_one": "{{n}} urgent alert", "alertsUrgent_other": "{{n}} urgent alerts", "listSeparator": ", ", "projects": "Projects", "audit": "Audit log", "company": "Company", "customFields": "Custom fields", "billing": "Billing", "project": "Project", "backHome": "Back to home", "terms": "Terms", "logout": "Log out" },
   "support": { "open": "Help & support", "title": "Help & support", "intro": "A question, or something not working? Write to us.", "email": "Email", "whatsapp": "WhatsApp", "status": "Service status", "statusLink": "Check for outages", "whatsappHint": "Please do not send passwords or your company's records on WhatsApp.", "report": "Report a problem", "suggest": "Suggest an improvement", "back": "Back", "close": "Close", "reportTitle": "Report a problem", "reportIntro": "Copy these details into your message, or send them by email, and say what happened. They hold ids and codes only: no password, no names, no stock records.", "diagnosticLabel": "Details for support", "copy": "Copy details", "copied": "Copied.", "copyManual": "This browser did not allow copying. Select the details and copy them yourself.", "sendEmail": "Send by email", "reportSubject": "Problem report", "reportPrompt": "What happened, and what did you expect?", "suggestTitle": "Suggest an improvement", "suggestIntro": "Tell us what would make Raseed work better for you.", "suggestSubject": "Suggestion" },
   "language": { "label": "Language", "en": "English", "ar": "العربية", "switchTo": "Switch to {{language}}" },
   "form": { "required": "(required)", "errorSummary_one": "Fix {{count}} problem before saving", "errorSummary_other": "Fix {{count}} problems before saving" },
@@ -27,6 +28,10 @@
     "bottomMovers": "Least requested items (in stock)",
     "moversCaption_one": "Issued in the last day",
     "moversCaption_other": "Issued in the last {{days}} days",
+    "from": "From",
+    "to": "To",
+    "moversRange": "Issued from {{from}} to {{to}}",
+    "invalidRange": "Choose a valid period: both dates are needed and the start must not be after the end. Until then the lists show the default period.",
     "noMovers": "No items to show",
     "chartItem": "Item",
     "chartIssued": "Issued",
@@ -64,5 +69,22 @@
   },
   "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry", "reload": "Reload" },
   "currency": { "KES": "KES", "EGP": "EGP", "TRY": "TRY", "USD": "USD" },
-  "state": { "loading": "Loading…", "offline": "Offline" }
+  "state": { "loading": "Loading…", "offline": "Offline" },
+  "filters": {
+    "label": "Active filters",
+    "remove": "Remove filter {{label}}: {{value}}",
+    "clearAll": "Clear all"
+  },
+  "range": {
+    "label": "Period",
+    "last7": "Last 7 days",
+    "last30": "Last 30 days",
+    "last90": "Last 90 days",
+    "thisMonth": "This month",
+    "custom": "Custom",
+    "all": "All dates",
+    "chip": "{{from}} to {{to}}",
+    "from": "From {{from}}",
+    "to": "Until {{to}}"
+  }
 }

@@ -133,16 +133,48 @@
   }
 }
 
-/* Movement entry (M12 Task 8): below sm the submit row is sticky at the foot of the screen (MovementEntry). It clears
-   the home indicator, and while the form is on the page the document (the element that scrolls) keeps that much room
-   at its end, so a field the focus moves to is scrolled above the bar rather than behind it. The 7rem covers the bar:
-   its top padding, a 44px button and the read-only note when it shows, plus the inset. */
+/* M23 (D-192 rulings 1 and 2): below lg a bar of four links sits fixed at the foot of the screen (BottomNav): its
+   3.5rem links, its 1px top border and the home indicator. --bottom-nav is that height exactly. The content column
+   ends that far above the foot, and the document keeps that much scroll padding, so a focused control is scrolled
+   above the bar rather than behind it. Nothing here depends on focus: the bar and the variable never change, so
+   nothing moves under a tap. */
+@media (max-width: 1023.98px) {
+  :root {
+    --bottom-nav: calc(3.5rem + 1px + env(safe-area-inset-bottom, 0px));
+  }
+  .bottom-nav {
+    padding-block-end: env(safe-area-inset-bottom, 0px);
+  }
+  .bottom-nav-space {
+    padding-block-end: var(--bottom-nav);
+  }
+  html {
+    scroll-padding-block-end: var(--bottom-nav);
+  }
+}
+
+/* Movement entry (M12 Task 8, M23): below sm the submit row is sticky directly above the bottom bar (the bar below it
+   already clears the home indicator). While the form is on the page the document keeps room for both bars at its end,
+   so a field the focus moves to is scrolled above them. The 7rem covers the submit bar: its top and bottom padding, a
+   44px button and the read-only note when it shows. */
 @media (max-width: 639.98px) {
   .entry-submit-bar {
-    padding-block-end: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    inset-block-end: var(--bottom-nav, 0px);
+    padding-block-end: 0.75rem;
   }
   html:has(.entry-form) {
-    scroll-padding-block-end: calc(7rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-block-end: calc(7rem + var(--bottom-nav, env(safe-area-inset-bottom, 0px)));
+  }
+}
+
+/* M23: a long table scrolls inside a box at most 70% of the screen tall, from sm up, its header stuck to the top
+   (TableWrap `sticky`, THEAD_STICKY). Below sm the table is cards and the box is unbounded. A plain class; its vh
+   fallback sits in the dvh block below (pwaConfig.test.ts allows vh nowhere else). Printing turns the bound off
+   (rule after that block), so a printed report still has every row (D-176). */
+@media (min-width: 640px) {
+  .table-scroll-y {
+    max-block-size: 70dvh;
+    overflow-y: auto;
   }
 }
 
@@ -159,6 +191,30 @@
   }
   .max-h-\[90dvh\] {
     max-height: 90vh;
+  }
+  @media (min-width: 640px) {
+    .table-scroll-y {
+      max-block-size: 70vh;
+    }
+  }
+}
+
+/* After the fallback above, so a printed page is unbounded in every browser. */
+@media print {
+  .table-scroll-y {
+    max-block-size: none;
+    overflow: visible;
+  }
+}
+
+/* M23: a printed page is narrower than lg, so the bottom bar's rules above apply to it; a fixed element would print
+   on every page. The bar and the room kept for it are left off paper. */
+@media print {
+  .bottom-nav {
+    display: none;
+  }
+  .bottom-nav-space {
+    padding-block-end: 0;
   }
 }
 

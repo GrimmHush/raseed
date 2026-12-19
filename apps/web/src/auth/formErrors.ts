@@ -21,16 +21,24 @@ export type FieldErrors = Partial<Record<ShownField, string>>;
  * code `custom` (a refine on create, the database CHECK on update). It belongs to the pair, so it
  * is shown once for both. Any other issue on a name is about that name alone.
  *
+ * `forIssue` supplies the specific text for a field and zod issue code (the same mapper serves blur, submit and a
+ * server 422); it returns undefined for a code it has no text for, which shows `generic`.
+ *
  * Returns an empty object when nothing named is a field the form shows; the caller then needs a
  * form-level message, because a form that highlights nothing looks like a dead button.
  */
-export function itemFieldErrors(fields: ServerField[], text: { names: string; generic: string }): FieldErrors {
+export function itemFieldErrors(
+  fields: ServerField[],
+  text: { names: string; generic: string; forIssue?: (field: ShownField, code: string) => string | undefined },
+): FieldErrors {
   const out: FieldErrors = {};
   for (const { path, code } of fields) {
     const head = path.split('.')[0] ?? '';
     const key = head === 'nameEn' && code === 'custom' ? 'names' : head;
     if (!(SHOWN_FIELDS as readonly string[]).includes(key)) continue;
-    out[key as ShownField] ??= key === 'names' ? text.names : text.generic;
+    const field = key as ShownField;
+    // A field with no specific text for this issue falls back to the generic one, so the caller needs no per-code list.
+    out[field] ??= field === 'names' ? text.names : (text.forIssue?.(field, code) ?? text.generic);
   }
   return out;
 }

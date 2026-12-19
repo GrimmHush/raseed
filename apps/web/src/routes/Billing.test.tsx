@@ -671,7 +671,8 @@ describe('Billing', () => {
         </SubscriptionProvider>
       </AuthProvider>,
     );
-    await screen.findByRole('link', { name: 'Dashboard' });
+    // The sidebar's link (the bottom bar has one of that name too, M23).
+    await within(await screen.findByRole('navigation', { name: 'Main navigation' })).findByRole('link', { name: 'Dashboard' });
     expect(screen.queryByRole('heading', { name: 'Billing' })).not.toBeInTheDocument();
     expect(callsTo(mock, '/billing/summary')).toHaveLength(0);
   });

@@ -40,6 +40,15 @@
     "minQty": "Minimum quantity",
     "tracksExpiry": "Tracks expiry",
     "tracksExpiryHint": "Receipts of this item can record an expiry date, and alerts warn before it passes.",
+    "errors": {
+      "codeRequired": "Enter an item code.",
+      "codeTooLong": "An item code is at most 50 characters.",
+      "nameTooLong": "A name is at most 120 characters.",
+      "categoryRequired": "Choose a category.",
+      "unitRequired": "Enter a unit, such as bag or m³.",
+      "unitTooLong": "A unit is at most 30 characters.",
+      "minQtyInvalid": "Enter 0 or more, with at most 3 decimal places."
+    },
     "projectMins": {
       "title": "Minimum per project",
       "hint": "A project's own minimum replaces the general one above. Leave it blank to use the general minimum.",

@@ -135,6 +135,59 @@ describe('ItemCard', () => {
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`?projectId=${P1}&from=2026-11-01`));
   });
 
+  describe('period presets and chips (M23)', () => {
+    const range = (from: string, to: string) => `${CARD}?from=${from}&to=${to}`;
+    const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
+
+    it('the preset select sets the window', async () => {
+      open('STORES_MANAGER', { [CARD]: card([row('m1')]) });
+      await screen.findByTestId('balance-qty');
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last7' } });
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/\?from=\d{4}-\d\d-\d\d&to=\d{4}-\d\d-\d\d/));
+      expect(screen.getByLabelText('To')).toHaveValue(today());
+      expect(screen.getByLabelText('Period')).toHaveValue('last7');
+    });
+
+    it('All dates clears both days', async () => {
+      const entry = `/items/${I1}/card?from=2026-11-01&to=2026-11-30`;
+      open('STORES_MANAGER', { [CARD]: card([row('m1')]), [range('2026-11-01', '2026-11-30')]: card([row('m1')]) }, entry);
+      await screen.findByTestId('balance-qty');
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'all' } });
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+      expect(screen.getByLabelText('From')).toHaveValue('');
+      expect(screen.getByLabelText('To')).toHaveValue('');
+    });
+
+    it('a date chip clears the window', async () => {
+      const entry = `/items/${I1}/card?from=2026-11-01&to=2026-11-30`;
+      open('STORES_MANAGER', { [CARD]: card([row('m1')]), [range('2026-11-01', '2026-11-30')]: card([row('m1')]) }, entry);
+      await screen.findByTestId('balance-qty');
+      fireEvent.click(screen.getByRole('button', { name: /Remove filter Period: .*2026-11-01\sto\s2026-11-30/ }));
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+      expect(screen.queryByRole('list', { name: 'Active filters' })).not.toBeInTheDocument();
+    });
+
+    it('a project chip shows only when the project differs from the role default', async () => {
+      open('STORES_MANAGER', { [CARD]: card([row('m1')]), [CARD_P1]: card([row('m1')]) });
+      await screen.findByTestId('balance-qty');
+      expect(screen.queryByRole('list', { name: 'Active filters' })).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Project'), { target: { value: P1 } });
+      fireEvent.click(await screen.findByRole('button', { name: /Remove filter Project: .*Westlands/ }));
+      await waitFor(() => expect(screen.getByLabelText('Project')).toHaveValue(''));
+    });
+
+    it('the card stores nothing', async () => {
+      open('STORES_MANAGER', { [CARD]: card([row('m1')]), [CARD_P1]: card([row('m1')]) });
+      await screen.findByTestId('balance-qty');
+      fireEvent.change(screen.getByLabelText('Project'), { target: { value: P1 } });
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`?projectId=${P1}`));
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last30' } });
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('from='));
+      const keys = Object.keys(localStorage).filter((k) => k.startsWith('raseed.filters.'));
+      expect(keys).toEqual([]);
+    });
+  });
+
   it('a project the reader cannot pick from is ignored: the card opens on its default scope', async () => {
     const mock = open('STORES_MANAGER', { [CARD]: card([row('m1')]) }, `/items/${I1}/card?projectId=99999999-9999-4999-8999-999999999999`);
     await screen.findByTestId('balance-qty');

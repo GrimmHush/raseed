@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DASHBOARD_MOVER_DAYS,
   ERROR_CODES,
+  dashboardQuerySchema,
   reportQuerySchema,
   PERIOD_REPORTS,
   ReportId,
@@ -60,6 +61,24 @@ describe('report query schema', () => {
   it('declares the error codes', () => {
     expect(ERROR_CODES.REPORT_TOO_LARGE).toBe('REPORT_TOO_LARGE');
     expect(ERROR_CODES.EXPORT_FAILED).toBe('EXPORT_FAILED');
+  });
+});
+
+describe('dashboard query schema (M23 T9)', () => {
+  it('an empty query is valid', () => {
+    expect(dashboardQuerySchema.safeParse({}).success).toBe(true);
+  });
+  it('the dashboard query takes both days or neither', () => {
+    expect(dashboardQuerySchema.safeParse({ from: '2026-01-01', to: '2026-01-31' }).success).toBe(true);
+    const noTo = dashboardQuerySchema.safeParse({ from: '2026-01-01' });
+    expect(noTo.success ? [] : noTo.error.issues.map((i) => i.path.join('.'))).toEqual(['to']);
+    const noFrom = dashboardQuerySchema.safeParse({ to: '2026-01-01' });
+    expect(noFrom.success ? [] : noFrom.error.issues.map((i) => i.path.join('.'))).toEqual(['from']);
+    expect(dashboardQuerySchema.safeParse({ from: '2026-02-30', to: '2026-03-01' }).success).toBe(false);
+  });
+  it('refuses from after to', () => {
+    expect(dashboardQuerySchema.safeParse({ from: '2026-02-01', to: '2026-01-01' }).success).toBe(false);
+    expect(dashboardQuerySchema.safeParse({ from: '2026-01-01', to: '2026-01-01' }).success).toBe(true);
   });
 });
 

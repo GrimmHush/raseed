@@ -202,8 +202,8 @@ describe('locale catalogues', () => {
       .filter(([, v]) => typeof v !== 'string' || !/[\u0600-\u06FF]/.test(v))
       .map(([k]) => k);
     // Brand/language names that are intentionally Latin (the language picker shows "English" as-is), and the
-    // two sync summary lines that are only placeholders and a colon ("{{label}}: {{value}}"): no words to translate.
-    const intended = ['language.en', 'sync.facts.heading', 'sync.facts.other'];
+    // sync summary lines and the card cell label that are only placeholders and a colon ("{{label}}:"): no words to translate.
+    const intended = ['language.en', 'sync.facts.heading', 'sync.facts.other', 'table.cellLabel'];
     expect(latinOnly.filter((k) => !intended.includes(k))).toEqual([]);
   });
 });

@@ -1,3 +1,5 @@
+/* Explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { dayInZone, formatInt, type ImportJobListItem, type LocaleValue } from '@raseed/shared';
@@ -6,7 +8,10 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../ui/table';
+import { cellLabel } from '../ui/cellLabel';
+import {
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, TH_NUM,
+} from '../ui/table';
 import { TableWrap } from '../ui/TableWrap';
 
 interface ImportHistoryProps {
@@ -39,32 +44,33 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
           action={<Link to="/imports/guide" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('history.openGuide')}</Link>}
         />
       ) : (
-        <TableWrap label={t('history.title')}>
-          <table className={TABLE}>
+        <TableWrap label={t('history.title')} sticky>
+          {/* Explicit roles: display:block on table parts drops their semantics in Safari (as on the item list, M21). */}
+          <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
             <caption className="sr-only">{t('history.title')}</caption>
-            <thead>
-              <tr>
+            <thead role="rowgroup" className={STACK_THEAD_STICKY}>
+              <tr role="row">
                 {(['kind', 'project', 'file', 'status', 'rows', 'date', 'who'] as const).map((key) => (
-                  <th key={key} scope="col" className={key === 'rows' ? TH_NUM : TH}>
+                  <th key={key} role="columnheader" scope="col" className={key === 'rows' ? TH_NUM : TH}>
                     {t(`history.${key}`)}
                   </th>
                 ))}
-                <th scope="col" className={TH}><span className="sr-only">{t('history.open')}</span></th>
+                <th role="columnheader" scope="col" className={TH}><span className="sr-only">{t('history.open')}</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup" className={STACK_TBODY}>
               {items.map((job) => (
-                <tr key={job.id}>
-                  <td className={TD}>{t(`kinds.${job.kind}`)}</td>
-                  <td className={TD}><bdi>{job.projectId ? (projectNames.get(job.projectId) ?? '—') : '—'}</bdi></td>
-                  <td className={TD}><bdi>{job.fileName}</bdi></td>
-                  <td className={TD}><Badge tone={STATUS_TONE[job.status]}>{t(`status.${job.status}`)}</Badge></td>
-                  <td className={TD_NUM}>{formatInt(job.rowCount, locale)}</td>
-                  <td className={`${TD} tabular-nums`}>
+                <tr key={job.id} role="row" className={STACK_TR}>
+                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.kind'), t)}>{t(`kinds.${job.kind}`)}</td>
+                  <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}><bdi>{job.projectId ? (projectNames.get(job.projectId) ?? '—') : '—'}</bdi></td>
+                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.file'), t)}><bdi>{job.fileName}</bdi></td>
+                  <td role="cell" className={`${STACK_TD} ${STACK_LABEL}`} {...cellLabel(t('history.status'), t)}><Badge tone={STATUS_TONE[job.status]}>{t(`status.${job.status}`)}</Badge></td>
+                  <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}>{formatInt(job.rowCount, locale)}</td>
+                  <td role="cell" className={`${STACK_TD} tabular-nums ${STACK_LABEL}`} {...cellLabel(t('history.date'), t)}>
                     <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{dayInZone(job.createdAt, timeZone)}</bdi>
                   </td>
-                  <td className={TD}><bdi>{userNames.get(job.createdById) ?? '—'}</bdi></td>
-                  <td className={TD}>
+                  <td role="cell" className={`${STACK_TD} ${STACK_HIDE}`}><bdi>{userNames.get(job.createdById) ?? '—'}</bdi></td>
+                  <td role="cell" className={`${STACK_TD} ${STACK_FULL}`}>
                     <Button variant="ghost" className="min-h-11" onClick={() => onOpen(job.id)}>{t('history.open')}</Button>
                   </td>
                 </tr>

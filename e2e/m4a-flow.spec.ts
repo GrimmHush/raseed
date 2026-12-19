@@ -216,7 +216,12 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
       const refused = page.waitForResponse((r) => /\/api\/movements\/issue$/.test(r.url()) && r.request().method() === 'POST');
       await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
       expect((await refused).status()).toBe(422);
-      await expect(page.getByText(arCommon.customFields.reason.REQUIRED)).toBeVisible();
+      // The error summary (M23) repeats the field's message after its label, so a substring match would find two
+      // elements: the field's hint is matched exactly and the summary's entry by its link name.
+      await expect(page.getByText(arCommon.customFields.reason.REQUIRED, { exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('link', { name: `${GATE_LABEL_AR}: ${arCommon.customFields.reason.REQUIRED}`, exact: true }),
+      ).toBeVisible();
       await expect(page.getByText(arMovements.entry.saved)).toHaveCount(0);
 
       await gate.selectOption('B');

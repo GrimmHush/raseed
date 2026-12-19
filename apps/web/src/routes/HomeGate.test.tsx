@@ -35,8 +35,9 @@ function mockAuth(over: Record<string, unknown>) {
     signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(() => new Promise(() => {})), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     ...over,
   } as unknown as ReturnType<typeof auth.useAuth>);
-  // The dashboard's useCompanyCurrency reads the real provider, which the useAuth spy does not reach (as Dashboard.test.tsx).
+  // The dashboard's useCompanyCurrency and useCompanyTimeZone read the real provider, which the useAuth spy does not reach (as Dashboard.test.tsx).
   vi.spyOn(auth, 'useCompanyCurrency').mockReturnValue('KES');
+  vi.spyOn(auth, 'useCompanyTimeZone').mockReturnValue('Africa/Nairobi');
 }
 
 const renderGate = () => render(<MemoryRouter><HomeGate /></MemoryRouter>);

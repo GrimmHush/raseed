@@ -2,7 +2,9 @@
 export const TABLE_WRAP = 'relative overflow-x-auto';
 /** text-ink lives here, not on TD, so a cell's own text colour (danger, muted) wins when it inherits. */
 export const TABLE = 'w-full text-start text-md text-ink';
-const TH_BASE = 'whitespace-nowrap border-b border-slate-200 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-ink-muted rtl:normal-case rtl:tracking-normal';
+/** The header look without padding, for a header whose button carries the padding (SortableTh). */
+export const TH_BASE_NO_PAD = 'whitespace-nowrap border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-ink-muted rtl:normal-case rtl:tracking-normal';
+const TH_BASE = `${TH_BASE_NO_PAD} px-3 py-2`;
 export const TH = `${TH_BASE} text-start`;
 export const TD = 'border-b border-slate-100 px-3 py-2';
 /** Numbers align to the end and use tabular figures. */
@@ -11,3 +13,34 @@ export const TD_NUM = `${TD} text-end tabular-nums`;
 export const TH_NUM = `${TH} text-end`;
 /** A header that states one direction only (start or end, never both), for a table whose test or style reads the class. */
 export const TH_END = `${TH_BASE} text-end`;
+/** A header that stays at the top of a bounded table box (TableWrap `sticky`). The background hides rows scrolling under it. */
+export const THEAD_STICKY = 'sticky top-0 z-10 bg-surface';
+/** The bounded vertical scroll box of a long table: a plain class in index.css, from `sm` up. */
+export const TABLE_SCROLL_Y = 'table-scroll-y';
+
+/*
+ * Tables that stack as cards below `sm` (the item list's M21 pattern). Each stacked table sets explicit ARIA roles
+ * (display:block drops table semantics in Safari) and a cell's label is generated content (STACK_LABEL), never a text
+ * node, so a cell's text is the same at every width.
+ */
+export const STACK_TABLE = 'block sm:table';
+/**
+ * The header row is gone below `sm` (display: none), not visually hidden: a card names its cells itself (STACK_LABEL,
+ * a row header, a self-describing value or button), and a visually hidden header would keep every column, including
+ * those the card drops (STACK_HIDE), so a screen reader would announce the wrong header, and a sortable header's
+ * buttons would take the keyboard focus while invisible (WCAG 2.4.7). The cost: a phone does not sort the plan (ruling 7).
+ */
+export const STACK_THEAD = 'hidden sm:table-header-group';
+/** Sticks from `sm` up only; below `sm` the header is not displayed. */
+export const STACK_THEAD_STICKY = `${STACK_THEAD} sm:sticky sm:top-0 sm:z-10 sm:bg-surface`;
+export const STACK_TBODY = 'block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0';
+export const STACK_TR = 'flex flex-wrap items-baseline gap-x-4 gap-y-1 p-4 sm:table-row sm:p-0';
+/** A cell: padded and ruled from sm up; below sm the row is a padded stack and the cell adds nothing. */
+export const STACK_TD = 'sm:border-b sm:border-slate-100 sm:px-3 sm:py-2';
+export const STACK_TD_NUM = `${STACK_TD} tabular-nums sm:text-end`;
+/** A cell that takes its own line in the card. */
+export const STACK_FULL = 'basis-full sm:basis-auto';
+/** A cell the card leaves out. */
+export const STACK_HIDE = 'hidden sm:table-cell';
+/** The card's label for a cell (its `data-label`, see cellLabel): generated content, gone from `sm` up where the header names the cell. */
+export const STACK_LABEL = 'before:me-1 before:text-xs before:text-ink-muted before:content-[attr(data-label)] sm:before:content-none';

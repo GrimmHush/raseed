@@ -85,6 +85,19 @@ export const reportQuerySchema = reportQueryShape.refine(fromNotAfterTo, FROM_AF
 /** The dashboard's movers window in company days (D-034). */
 export const DASHBOARD_MOVER_DAYS = 30;
 
+/**
+ * M23 Task 9 (ruling 10): `GET /dashboard?from=&to=`, the movers' window in company days, both or neither. With
+ * neither, the last DASHBOARD_MOVER_DAYS days apply as before. The issue lands on the day that is missing.
+ */
+export const dashboardQuerySchema = z
+  .object({ from: calendarDay.optional(), to: calendarDay.optional() })
+  .superRefine((v, ctx) => {
+    if (v.from && !v.to) ctx.addIssue({ code: 'custom', path: ['to'], message: 'to is required with from' });
+    if (v.to && !v.from) ctx.addIssue({ code: 'custom', path: ['from'], message: 'from is required with to' });
+  })
+  .refine(fromNotAfterTo, FROM_AFTER_TO);
+export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
+
 /** One ranked item on the dashboard. Quantities are Decimal strings. */
 export interface DashboardMover {
   itemId: string;
@@ -107,6 +120,12 @@ export interface DashboardResponse {
   provisional: boolean;
   /** M18 Task 9 (D-173): the dashboard setup checklist's facts. */
   setup: DashboardSetup;
+  /**
+   * M23 Task 9: the company days (first and last, both included) the movers cover. This API always sends both; they
+   * are optional because an older API does not, and the web reads them only when present.
+   */
+  moversFrom?: string;
+  moversTo?: string;
 }
 
 /**

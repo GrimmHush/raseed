@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
@@ -6,6 +6,8 @@ import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
 import { resetAlertBannerStore } from '../components/AlertBanner';
 import { qu, quN } from '../test/qtyUnit';
+import { dayInZone } from '@raseed/shared';
+import { presetRange } from '../components/ui/DateRangeFields';
 
 const session = {
   accessToken: 't',
@@ -44,7 +46,10 @@ describe('Dashboard', () => {
     });
   });
   // useCompanyCurrency reads the real provider, which the useAuth spy does not reach: pin the company's currency here.
-  beforeEach(() => { vi.spyOn(auth, 'useCompanyCurrency').mockReturnValue('KES'); });
+  beforeEach(() => {
+    vi.spyOn(auth, 'useCompanyCurrency').mockReturnValue('KES');
+    vi.spyOn(auth, 'useCompanyTimeZone').mockReturnValue('Africa/Nairobi');
+  });
   afterEach(() => vi.restoreAllMocks());
 
   it('has one page heading', async () => {
@@ -214,6 +219,100 @@ describe('Dashboard', () => {
     expect(await screen.findByText('لا توجد بيانات بعد')).toBeInTheDocument();
     expect(screen.getAllByText('—')).toHaveLength(4);
     expect(fetcher.mock.calls.map((c) => c[0])).not.toContain('/dashboard');
+  });
+
+  // M23 T9 (ruling 10): the movers' window is in the address; the answer says which window it used.
+  describe('the movers window', () => {
+    const windowed = { ...dashboard, moversFrom: '2026-12-01', moversTo: '2026-12-10' };
+    const dashboardPaths = () => fetcher.mock.calls.map((c) => c[0]).filter((p) => p.startsWith('/dashboard'));
+    const answerWith = (body: unknown) => fetcher.mockImplementation((path: string) => Promise.resolve(path.startsWith('/dashboard') ? body : { alerts: [], counts: {} }));
+    // The caption holds each date in a <bdi>, so match the paragraph's whole text.
+    const caption = (text: string) => screen.findAllByText((_, el) => el?.tagName === 'P' && el.textContent === text);
+    const at = (search: string) => <MemoryRouter initialEntries={[`/${search}`]}><Dashboard /></MemoryRouter>;
+    const INVALID_RANGE = 'Choose a valid period: both dates are needed and the start must not be after the end. Until then the lists show the default period.';
+
+    // The answer echoes other days than were asked (12-01 to 12-10 for 12-02 to 12-09), so the caption and the link
+    // can only be right by reading the echo, never the request (final review M-a).
+    it('asks for the chosen window and labels the movers with the window the server answers', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      answerWith(windowed);
+      render(at('?from=2026-12-02&to=2026-12-09'));
+      expect(await caption('Issued from 2026-12-01 to 2026-12-10')).toHaveLength(2);
+      expect(dashboardPaths()).toEqual(['/dashboard?from=2026-12-02&to=2026-12-09']);
+    });
+
+    it('asks for nothing when the address names no window, so the server applies its own 30 days', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      render(at(''));
+      await screen.findByText('1,234,567.50');
+      expect(dashboardPaths()).toEqual(['/dashboard']);
+    });
+
+    it('a date the reader cleared sends neither day, and the preset window shows', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      render(at('?from=&to=2026-12-10'));
+      await screen.findByText('1,234,567.50');
+      expect(dashboardPaths()).toEqual(['/dashboard']);
+      expect(screen.getByLabelText('From')).toHaveValue('');
+      expect(screen.getByLabelText('To')).toHaveValue('2026-12-10');
+      expect(screen.getByRole('status')).toHaveTextContent(INVALID_RANGE);
+    });
+
+    // Final review I3: a window the server would refuse (422) is never sent, so the "now" figures still show.
+    it.each([
+      ['a reversed window', '?from=2026-12-10&to=2026-12-01'],
+      ['a garbled window', '?from=x&to=y'],
+    ])('%s asks for the default and still shows the stock figures, with a note by the fields', async (_, search) => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      render(at(search));
+      expect(await screen.findByText('1,234,567.50')).toBeInTheDocument();
+      expect(dashboardPaths()).toEqual(['/dashboard']);
+      expect(screen.getByRole('status')).toHaveTextContent(INVALID_RANGE);
+    });
+
+    it('a valid window shows no note', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      answerWith(windowed);
+      render(at('?from=2026-12-01&to=2026-12-10'));
+      await caption('Issued from 2026-12-01 to 2026-12-10');
+      expect(screen.queryByText(INVALID_RANGE)).not.toBeInTheDocument();
+    });
+
+    it('the movers report link carries the window the server answers', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      answerWith(windowed);
+      render(at('?from=2026-12-02&to=2026-12-09'));
+      await caption('Issued from 2026-12-01 to 2026-12-10');
+      for (const m of screen.getAllByRole('link', { name: 'Open the movers report' })) {
+        expect(m).toHaveAttribute('href', '/reports?report=MOVERS&from=2026-12-01&to=2026-12-10');
+      }
+    });
+
+    it('an older answer without the window keeps the 30-day caption and the plain link', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      render(at(''));
+      expect(await screen.findAllByText('Issued in the last 30 days')).toHaveLength(2);
+      for (const m of screen.getAllByRole('link', { name: 'Open the movers report' })) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
+    });
+
+    it('a preset reads the dashboard again', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      answerWith(dashboard);
+      render(at(''));
+      await screen.findByText('1,234,567.50');
+      const last7 = presetRange('last7', dayInZone(new Date(), 'Africa/Nairobi'));
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last7' } });
+      await vi.waitFor(() => expect(dashboardPaths()).toEqual(['/dashboard', `/dashboard?from=${last7.from}&to=${last7.to}`]));
+      expect(screen.getByLabelText('From')).toHaveValue(last7.from);
+    });
   });
 
   it('ignores an older /dashboard answer that arrives after a newer one (stale-response guard)', async () => {

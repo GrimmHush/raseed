@@ -1,5 +1,8 @@
+/* Explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { dayInZone, zonedDayBounds } from '@raseed/shared';
 import { useApi, type AuditRow } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
@@ -8,9 +11,15 @@ import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { DateRangeFields, periodChipText } from '../components/ui/DateRangeFields';
+import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
+import { usePersistedFilters } from '../components/usePersistedFilters';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TH } from '../components/ui/table';
+import { cellLabel } from '../components/ui/cellLabel';
+import {
+  STACK_FULL, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TH,
+} from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
@@ -43,6 +52,64 @@ const FILTER_ACTIONS = [
   'INVOICE_DOWNLOADED',
 ] as const;
 
+/** The filters the device remembers per user (M23). The dates are address-only: a stored window would go stale. */
+const PERSISTED = ['entity', 'action'] as const;
+
+/** How long the entity box waits after a keystroke before it writes the address (and so asks the server). */
+const ENTITY_COMMIT_DELAY_MS = 300;
+
+/**
+ * The entity box's own text. Typing never writes the address directly: the router commits a navigation in a
+ * transition, and an input driven only by the address can drop characters or move the caret on a slow device or
+ * mid-composition (IME). The text is committed after a pause and on blur, one address write each, and is replaced
+ * only when the address changes from elsewhere (a chip, Clear filters, a restore), never by the echo of its own write,
+ * even one that lands after a newer write (each write is remembered until its echo, or a later one's, is seen).
+ */
+function useEntityDraft(entity: string, commit: (value: string) => void) {
+  const [draft, setDraft] = useState(entity);
+  const committed = useRef(entity);
+  /** This box's writes whose echo has not been seen yet, oldest first. */
+  const inFlight = useRef<string[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  const cancel = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  const flush = (value: string) => {
+    cancel();
+    if (value === committed.current) return;
+    committed.current = value;
+    inFlight.current.push(value);
+    commitRef.current(value);
+  };
+  useEffect(() => {
+    const own = inFlight.current.indexOf(entity);
+    if (own !== -1) {
+      // An echo of this box's own write (perhaps an older one, late): it and anything older are spent.
+      inFlight.current = inFlight.current.slice(own + 1);
+      return;
+    }
+    if (entity === committed.current) return;
+    cancel();
+    committed.current = entity;
+    inFlight.current = [];
+    setDraft(entity);
+  }, [entity, cancel]);
+  // A pause still running when the screen goes is dropped: leaving must not write the address it left.
+  useEffect(() => cancel, [cancel]);
+  return {
+    draft,
+    change: (value: string) => {
+      setDraft(value);
+      cancel();
+      timer.current = setTimeout(() => flush(value), ENTITY_COMMIT_DELAY_MS);
+    },
+    blur: () => flush(draft),
+  };
+}
+
 const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
 
 /**
@@ -52,13 +119,27 @@ const json = (value: unknown) => (value === null || value === undefined ? '' : J
  */
 export function AuditLog() {
   const { t } = useTranslation(['settings', 'common']);
+  const { t: tc } = useTranslation('common');
   const api = useApi();
   const { forError } = useErrorText();
   const timeZone = useCompanyTimeZone();
-  const [entity, setEntity] = useState('');
-  const [action, setAction] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const persisted = usePersistedFilters('audit', PERSISTED);
+  const entity = persisted.values.entity ?? '';
+  const action = persisted.values.action ?? '';
+  const entityBox = useEntityDraft(entity, (value) => persisted.set('entity', value === '' ? null : value));
+  const [params, setParams] = useSearchParams();
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  /** The days are written as one pair, so a preset is one change; an empty day leaves the address. */
+  const setRange = (range: { from: string; to: string }) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      for (const [key, value] of [['from', range.from], ['to', range.to]] as const) {
+        if (value) next.set(key, value);
+        else next.delete(key);
+      }
+      return next;
+    }, { replace: true });
   const [rows, setRows] = useState<AuditRow[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,31 +181,46 @@ export function AuditLog() {
       return next;
     });
 
-  const td = `${TD} align-top`;
+  const td = `${STACK_TD} align-top`;
+  const labelled = `${td} ${STACK_LABEL}`;
   const filtered = entity.trim() !== '' || action !== '' || from !== '' || to !== '';
+  const clearFilters = () => persisted.setMany({ entity: null, action: null }, { drop: ['from', 'to'] });
+
+  // The filters in force, each removable.
+  const chips: FilterChip[] = [];
+  if (entity.trim() !== '') {
+    chips.push({ key: 'entity', label: t('settings:audit.filter.entity'), value: entity.trim(), onRemove: () => persisted.set('entity', null) });
+  }
+  if (action !== '') {
+    chips.push({
+      key: 'action',
+      label: t('settings:audit.filter.action'),
+      value: t(`settings:audit.actions.${action}`, { defaultValue: action }),
+      onRemove: () => persisted.set('action', null),
+    });
+  }
+  const periodText = periodChipText(tc, from, to);
+  if (periodText !== null) chips.push({ key: 'period', label: tc('range.label'), value: periodText, onRemove: () => setRange({ from: '', to: '' }) });
 
   return (
     <AppShell>
       <Page width="data">
         <PageHeader title={t('settings:audit.title')} />
 
-        <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Field id="audit-entity" label={t('settings:audit.filter.entity')}>
-            <Input value={entity} onChange={(event) => setEntity(event.target.value)} className="min-h-11" />
+            <Input value={entityBox.draft} onChange={(event) => entityBox.change(event.target.value)} onBlur={entityBox.blur} className="min-h-11" />
           </Field>
-          <SelectField id="audit-action" label={t('settings:audit.filter.action')} value={action} onChange={(event) => setAction(event.target.value)} className="min-h-11">
+          <SelectField id="audit-action" label={t('settings:audit.filter.action')} value={action} onChange={(event) => persisted.set('action', event.target.value === '' ? null : event.target.value)} className="min-h-11">
             <option value="">{t('settings:audit.filter.allActions')}</option>
             {FILTER_ACTIONS.map((code) => (
               <option key={code} value={code}>{t(`settings:audit.actions.${code}`)}</option>
             ))}
           </SelectField>
-          <Field id="audit-from" label={t('settings:audit.filter.from')}>
-            <Input type="date" ltr value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="min-h-11" />
-          </Field>
-          <Field id="audit-to" label={t('settings:audit.filter.to')}>
-            <Input type="date" ltr value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="min-h-11" />
-          </Field>
+          <DateRangeFields idPrefix="audit" allowAll from={from} to={to} onChange={setRange} fromLabel={t('settings:audit.filter.from')} toLabel={t('settings:audit.filter.to')} />
         </Card>
+
+        <FilterChips label={tc('filters.label')} chips={chips} emptyFocusId="audit-entity" onClearAll={clearFilters} />
 
         {error && (
           <div className="space-y-2">
@@ -138,7 +234,7 @@ export function AuditLog() {
               title={t('settings:audit.empty')}
               body={t(filtered ? 'settings:audit.emptyFiltered' : 'settings:audit.emptyAll')}
               action={filtered && (
-                <Button variant="ghost" className="min-h-11" onClick={() => { setEntity(''); setAction(''); setFrom(''); setTo(''); }}>
+                <Button variant="ghost" className="min-h-11" onClick={clearFilters}>
                   {t('settings:audit.clearFilters')}
                 </Button>
               )}
@@ -146,29 +242,29 @@ export function AuditLog() {
           </Card>
         )}
         {rows && rows.length > 0 && (
-          <TableWrap label={t('settings:audit.title')} className="rounded-card border border-slate-200 bg-white shadow-card">
-            <table className={TABLE}>
+          <TableWrap label={t('settings:audit.title')} sticky className="rounded-card border border-slate-200 bg-white shadow-card">
+            <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
               <caption className="sr-only">{t('settings:audit.title')}</caption>
-              <thead className="bg-slate-50">
-                <tr>
-                  <th scope="col" className={TH}>{t('settings:audit.col.time')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.actor')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.action')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.entity')}</th>
-                  <th scope="col" className={TH}>{t('settings:audit.col.details')}</th>
+              <thead role="rowgroup" className={STACK_THEAD_STICKY}>
+                <tr role="row">
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.time')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.actor')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.action')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.entity')}</th>
+                  <th role="columnheader" scope="col" className={TH}>{t('settings:audit.col.details')}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className={STACK_TBODY}>
                 {rows.map((row) => {
                   const expanded = open.has(row.id);
                   return (
                     <Fragment key={row.id}>
-                      <tr>
-                        <td className={td}><bdi>{dayInZone(row.at, timeZone)}</bdi></td>
-                        <td className={td}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
-                        <td className={td}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
-                        <td className={td}><bdi>{row.entity}</bdi></td>
-                        <td className={td}>
+                      <tr role="row" className={STACK_TR}>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.time'), t)}><bdi>{dayInZone(row.at, timeZone)}</bdi></td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.actor'), t)}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.action'), t)}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.entity'), t)}><bdi>{row.entity}</bdi></td>
+                        <td role="cell" className={`${td} ${STACK_FULL}`}>
                           <button
                             type="button"
                             aria-expanded={expanded}
@@ -180,8 +276,8 @@ export function AuditLog() {
                         </td>
                       </tr>
                       {expanded && (
-                        <tr>
-                          <td colSpan={5} className="bg-slate-50 px-3 py-3">
+                        <tr role="row" className="block sm:table-row">
+                          <td role="cell" colSpan={5} className="block bg-slate-50 px-4 py-3 sm:table-cell sm:px-3">
                             <Origin row={row} />
                             <div className="grid gap-3 sm:grid-cols-2">
                               {(['before', 'after'] as const).map((side) => (

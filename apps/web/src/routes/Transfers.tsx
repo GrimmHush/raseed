@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, dayInZone, Role, TransferStatus, type TransferStatusValue } from '@raseed/shared';
 import { useApi, type Project, type TransferListItem, type TransferPage } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -12,6 +12,8 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
+import { usePersistedFilters } from '../components/usePersistedFilters';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
@@ -20,6 +22,9 @@ import type { CachedReference } from '../offline/reference';
 import { Page } from '../components/ui/Page';
 
 type Tab = 'all' | 'incoming' | 'outgoing';
+
+/** The filters the address carries and the device remembers per user (M23): direction, status and project. */
+const PERSISTED = ['tab', 'status', 'projectId'] as const;
 
 /** Wraps a user-supplied name so it cannot reorder the punctuation of an Arabic sentence. */
 const isolate = (name: string) => `⁨${name}⁩`;
@@ -58,6 +63,7 @@ function cachedIncoming(reference: CachedReference, projectId: string, status?: 
  */
 export function Transfers() {
   const { t } = useTranslation(['transfers', 'common', 'offline']);
+  const { t: tc } = useTranslation('common');
   const api = useApi();
   const { session } = useAuth();
   const timeZone = useCompanyTimeZone();
@@ -67,23 +73,19 @@ export function Transfers() {
   const companyWide = role !== undefined && (COMPANY_WIDE_ROLES as readonly string[]).includes(role);
   const canDispatch = role === Role.STOREKEEPER || role === Role.STORES_MANAGER;
 
-  const [chosen, setTab] = useState<Tab | null>(null);
-  // Until the reader picks a tab, the default follows the role, which is known only once the session is.
-  const [params, setParams] = useSearchParams();
+  // Offline there is one list and no filters: nothing is restored from the device or written to it.
+  const persisted = usePersistedFilters('transfers', PERSISTED, { enabled: !offline });
+  // An unknown or unavailable direction falls back to the role's default, which is known only once the session is.
   // The installed app's "Incoming transfers" shortcut opens /transfers?tab=incoming (M13).
-  const tab: Tab = chosen ?? (params.get('tab') === 'incoming' ? 'incoming' : companyWide ? 'all' : 'incoming');
-  const statusParam = params.get('status') ?? '';
-  // Offline there is one list and no filters (below), so the address's status does not apply.
+  const requestedTab = persisted.values.tab;
+  const tab: Tab = requestedTab === 'incoming' || requestedTab === 'outgoing' || (requestedTab === 'all' && companyWide)
+    ? requestedTab
+    : companyWide ? 'all' : 'incoming';
+  const statusParam = persisted.values.status ?? '';
+  // Offline there is one list and no filters, so the address's status does not apply.
   // Own keys only: a token named like an Object.prototype member (constructor) is unknown too.
   const status = offline || !Object.prototype.hasOwnProperty.call(URL_STATUS, statusParam) ? undefined : URL_STATUS[statusParam];
-  const setStatus = (value: string) =>
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (value) next.set('status', value);
-      else next.delete('status');
-      return next;
-    }, { replace: true });
-  const [projectId, setProjectId] = useState('');
+  const projectId = companyWide && !offline ? (persisted.values.projectId ?? '') : '';
   const [projects, setProjects] = useState<Project[]>([]);
   const [rows, setRows] = useState<TransferListItem[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -133,6 +135,20 @@ export function Transfers() {
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
   const loading = rows === null && error === null;
 
+  // The filters in force; the direction is the segmented control above, not a chip.
+  const chips: FilterChip[] = [];
+  if (status) {
+    chips.push({ key: 'status', label: t('transfers:filter.status'), value: t(`transfers:status.${status}`), onRemove: () => persisted.set('status', null) });
+  }
+  if (projectId !== '') {
+    chips.push({
+      key: 'project',
+      label: t('transfers:filter.project'),
+      value: projects.find((p) => p.id === projectId)?.name ?? projectId,
+      onRemove: () => persisted.set('projectId', null),
+    });
+  }
+
   return (
     <AppShell>
       <Page width="reading" busy={loading}>
@@ -152,7 +168,7 @@ export function Transfers() {
             label={t('transfers:tabs.label')}
             labelHidden
             value={tab}
-            onChange={(value) => setTab(value as Tab)}
+            onChange={(value) => persisted.set('tab', value)}
             options={tabs.map((option) => ({ value: option, label: t(`transfers:tabs.${option}`) }))}
           />
         )}
@@ -164,19 +180,23 @@ export function Transfers() {
               label={t('transfers:filter.status')}
               className="min-h-11"
               value={status ? statusParam : ''}
-              onChange={(event) => setStatus(event.target.value)}
+              onChange={(event) => persisted.set('status', event.target.value === '' ? null : event.target.value)}
             >
               <option value="">{t('transfers:filter.allStatuses')}</option>
               {Object.entries(URL_STATUS).map(([token, value]) => <option key={token} value={token}>{t(`transfers:status.${value}`)}</option>)}
             </SelectField>
 
             {companyWide && (
-              <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+              <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => persisted.set('projectId', event.target.value === '' ? null : event.target.value)}>
                 <option value="">{t('transfers:filter.allProjects')}</option>
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </SelectField>
             )}
           </div>
+        )}
+
+        {!offline && (
+          <FilterChips label={tc('filters.label')} chips={chips} emptyFocusId="transfer-status" onClearAll={() => persisted.setMany({ status: null, projectId: null })} />
         )}
 
         {error && (

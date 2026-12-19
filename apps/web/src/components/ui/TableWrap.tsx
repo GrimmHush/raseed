@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject, UIEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TABLE_WRAP } from './table';
+import { TABLE_SCROLL_Y, TABLE_WRAP } from './table';
 
 type TableWrapProps = {
   children: ReactNode;
@@ -9,6 +9,8 @@ type TableWrapProps = {
   scrollRef?: RefObject<HTMLDivElement>;
   onScroll?: (event: UIEvent<HTMLDivElement>) => void;
   maxHeight?: number;
+  /** A long table: the box scrolls vertically (from `sm` up) so a header with THEAD_STICKY stays in view. Ignored when `maxHeight` is set. */
+  sticky?: boolean;
 } & (
   /** The table's name. The region is called "Table: <label>", so it is never named the same as the
    *  titled Card (itself a region) around it. */
@@ -22,7 +24,7 @@ type TableWrapProps = {
  * than the screen can be scrolled with the arrow keys (WCAG 2.1.1); the global :focus-visible ring
  * shows when it has focus. The table inside still carries its own caption or aria-labelledby.
  */
-export function TableWrap({ label, labelledBy, className = '', children, scrollRef, onScroll, maxHeight }: TableWrapProps) {
+export function TableWrap({ label, labelledBy, className = '', children, scrollRef, onScroll, maxHeight, sticky = false }: TableWrapProps) {
   const { t } = useTranslation('common');
   return (
     <div
@@ -35,7 +37,7 @@ export function TableWrap({ label, labelledBy, className = '', children, scrollR
       tabIndex={0}
       aria-label={label === undefined ? undefined : t('tableRegion', { name: label })}
       aria-labelledby={labelledBy}
-      className={className ? `${TABLE_WRAP} ${className}` : TABLE_WRAP}
+      className={[TABLE_WRAP, sticky && maxHeight === undefined ? TABLE_SCROLL_Y : '', className].filter(Boolean).join(' ')}
     >
       {children}
     </div>

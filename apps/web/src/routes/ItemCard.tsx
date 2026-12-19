@@ -18,8 +18,8 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { Field } from '../components/ui/Field';
-import { Input } from '../components/ui/Input';
+import { DateRangeFields, periodChipText } from '../components/ui/DateRangeFields';
+import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 
@@ -131,6 +131,7 @@ function initialScope(session: ReturnType<typeof useAuth>['session'], params: UR
 
 function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Project[]; prefetch?: CardPrefetch }) {
   const { t, i18n } = useTranslation('movements');
+  const { t: tc } = useTranslation('common');
   const { session } = useAuth();
   const timeZone = useCompanyTimeZone();
   const currency = useCompanyCurrency();
@@ -156,6 +157,15 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       const next = new URLSearchParams(current);
       if (value) next.set(key, value);
       else next.delete(key);
+      return next;
+    }, { replace: true });
+  const setRange = (range: { from: string; to: string }) =>
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      for (const key of ['from', 'to'] as const) {
+        if (range[key]) next.set(key, range[key]);
+        else next.delete(key);
+      }
       return next;
     }, { replace: true });
   const [data, setData] = useState<ItemCardData | null>(null);
@@ -198,6 +208,20 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
   // The other name too, when the item has both: a bin card carries both languages.
   const shown = displayName(item, locale);
   const otherName = [item.nameEn, item.nameAr].find((n) => n && n !== shown) ?? null;
+
+  // The filters that differ from where the card opens: a project other than the role's default, and any window.
+  const defaultProject = companyWide ? '' : (projects[0]?.id ?? '');
+  const chips: FilterChip[] = [];
+  if (projectId !== defaultProject) {
+    chips.push({
+      key: 'project',
+      label: t('card.project'),
+      value: projects.find((p) => p.id === projectId)?.name ?? projectId,
+      onRemove: () => setFilter('projectId', ''),
+    });
+  }
+  const periodText = periodChipText(tc, from, to);
+  if (periodText !== null) chips.push({ key: 'period', label: tc('range.label'), value: periodText, onRemove: () => setRange({ from: '', to: '' }) });
 
   const canAsk = companyWide || projectId !== '';
   // Days, as the date inputs hold them: the API resolves them in the company's timezone (D-024).
@@ -289,18 +313,15 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
         )}
       </Card>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setFilter('projectId', event.target.value)}>
           {companyWide && <option value="">{t('card.allProjects')}</option>}
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </SelectField>
-        <Field id="card-from" label={t('card.from')}>
-          <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFilter('from', event.target.value)} />
-        </Field>
-        <Field id="card-to" label={t('card.to')}>
-          <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setFilter('to', event.target.value)} />
-        </Field>
+        <DateRangeFields idPrefix="card" allowAll from={from} to={to} onChange={setRange} fromLabel={t('card.from')} toLabel={t('card.to')} />
       </div>
+
+      <FilterChips label={tc('filters.label')} chips={chips} emptyFocusId="card-project" />
 
       {!canAsk && <EmptyState title={t('card.noProject')} />}
 

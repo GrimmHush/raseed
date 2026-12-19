@@ -71,7 +71,7 @@ const PAIRS: Pair[] = [
   // ink on the two page backgrounds: cards, dialogs, tables (white) and the page itself (surface).
   { fg: 'ink', bg: 'white', kind: 'text', where: 'Card, Dialog, PageHeader title, table cells, secondary Button' },
   { fg: 'ink', bg: 'surface', kind: 'text', where: 'page body, project chip' },
-  { fg: 'ink-muted', bg: 'white', kind: 'text', where: 'Field and SelectField labels, StatTile label, table headers, EmptyState body' },
+  { fg: 'ink-muted', bg: 'white', kind: 'text', where: 'Field and SelectField labels, StatTile label, table headers, EmptyState body, BottomNav link' },
   { fg: 'ink-muted', bg: 'surface', kind: 'text', where: 'opening-balance MovementTypeBadge, loading status' },
   { fg: 'ink-subtle', bg: 'white', kind: 'text', where: 'Field and SelectField hints' },
   { fg: 'ink-subtle', bg: 'surface', kind: 'text', where: 'hints on the page background' },
@@ -88,12 +88,12 @@ const PAIRS: Pair[] = [
   { fg: 'ink-subtle', bg: 'brand-50', kind: 'text', where: 'item card running-balance cell of a voided row (M21)' },
   { fg: 'navy', bg: 'slate-100', kind: 'text', where: 'adjustment MovementTypeBadge' },
   // Coloured text on white.
-  { fg: 'brand-700', bg: 'white', kind: 'text', where: 'ghost Button, skip link, the header password link' },
+  { fg: 'brand-700', bg: 'white', kind: 'text', where: 'ghost Button, skip link, the header password link, BottomNav current link' },
   { fg: 'danger-700', bg: 'white', kind: 'text', where: 'Field error, StatTile danger value, alerts page urgent type heading' },
   { fg: 'warning-700', bg: 'white', kind: 'text', where: 'alerts page to-check type heading' },
   { fg: 'brand-800', bg: 'white', kind: 'text', where: 'text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan)' },
   // White on the filled controls and banners.
-  { fg: 'white', bg: 'brand-700', kind: 'text', where: 'primary Button, SegmentedControl checked, top bar Record link' },
+  { fg: 'white', bg: 'brand-700', kind: 'text', where: 'primary Button, SegmentedControl checked' },
   { fg: 'white', bg: 'brand-800', kind: 'text', where: 'primary Button on hover' },
   { fg: 'white', bg: 'danger-600', kind: 'text', where: 'danger Button, AlertBanner (danger) on hover' },
   { fg: 'white', bg: 'danger-700', kind: 'text', where: 'SubscriptionBanner (grace, read-only), AlertBanner (danger), danger Button on hover' },

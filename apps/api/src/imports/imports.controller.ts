@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Query,
   Req,
   Res,
   StreamableFile,
@@ -20,12 +21,15 @@ import {
   ImportKind,
   importUndoSchema,
   importUploadBodySchema,
+  pageQuerySchema,
   Role,
   type ImportCommitBody,
   type ImportUndoBody,
   type ImportJobDto,
   type ImportJobListItem,
+  type ImportJobPage,
   type ImportKindValue,
+  type PageQuery,
 } from '@raseed/shared';
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -96,9 +100,10 @@ export class ImportsController {
     });
   }
 
+  /** D-129: with neither `limit` nor `cursor`, the 50 newest as a bare array; with either, `{ imports, nextCursor }`. */
   @Get()
-  list(): Promise<ImportJobListItem[]> {
-    return this.imports.list();
+  list(@Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery): Promise<ImportJobListItem[] | ImportJobPage> {
+    return this.imports.list(query);
   }
 
   /** The job's stored rows with an Issues column in the caller's language; re-uploads after fixing. */

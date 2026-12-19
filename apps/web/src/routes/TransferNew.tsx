@@ -79,16 +79,32 @@ export function TransferNew() {
   const [backdateLimitDays, setBackdateLimitDays] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // A storekeeper's destinations depend only on their home project, so they are read beside the project list, not after
+  // it (no waterfall). Handed to the form once it mounts; a retry starts the read again.
+  const prefetchRef = useRef<DestinationsPrefetch | null>(null);
+  const signedIn = session !== null;
+  const role = session?.user.role;
+  const home = session?.user.homeProjectId;
 
   useEffect(() => {
+    // Nothing is read for a signed-out page, so the reads start together once the role is known (and only once).
+    if (!signedIn) return;
     let live = true;
+    if (role === Role.STOREKEEPER && home) {
+      const list = api.transferDestinations(home);
+      // The form shows a failure through its own handler; this keeps a list that fails first from being unhandled.
+      list.catch(() => undefined);
+      prefetchRef.current = { fromId: home, list };
+    } else {
+      prefetchRef.current = null;
+    }
     api.me().then((me) => { if (live) setBackdateLimitDays(me.company.backdateLimitDays); }).catch(() => undefined);
     api.listProjects().then(
       ({ projects: list }) => { if (live) { setProjects(list.filter((p) => p.status === ProjectStatus.ACTIVE)); setLoadError(null); } },
       (failure) => { if (live) setLoadError(forError(failure)); },
     );
     return () => { live = false; };
-  }, [api, forError, attempt]);
+  }, [api, forError, attempt, signedIn, role, home]);
 
   return (
     <AppShell>
@@ -103,20 +119,24 @@ export function TransferNew() {
             <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {session && projects && <Card><DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} /></Card>}
+        {session && projects && <Card><DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} prefetched={prefetchRef.current} /></Card>}
       </Page>
     </AppShell>
   );
 }
 
-/** The id the item picker's search box carries (it is the one picker on screen at a time). */
-const ITEM_PICKER_ID = 'movement-item';
+/** A destinations read the page started for this source, used once by the form (the same shape as ItemCard's prefetch). */
+interface DestinationsPrefetch { fromId: string; list: Promise<TransferProjectRef[]> }
+
+/** Each line's picker and quantity carry the line's own ids, so the summary can link to the right one. */
+const pickerId = (key: number) => `transfer-item-${key}`;
+const qtyId = (key: number) => `transfer-qty-${key}`;
 const ADD_LINE_ID = 'transfer-add-line';
 
 let nextKey = 1;
 const emptyLine = (): Line => ({ key: nextKey++, item: null, qty: '' });
 
-function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; backdateLimitDays: number | null }) {
+function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: Project[]; backdateLimitDays: number | null; prefetched: DestinationsPrefetch | null }) {
   const { t } = useTranslation(['transfers', 'common']);
   const api = useApi();
   const navigate = useNavigate();
@@ -149,12 +169,20 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   const { allowLeave, guard } = useUnsavedChanges(dirty);
   const [destinationsLoaded, setDestinationsLoaded] = useState(false);
 
+  // Taken when the form mounts: the page's later prefetch (a retry) is not this form's to replay.
+  const prefetch = useRef(prefetched);
+  const prefetchUsed = useRef(false);
+
   useEffect(() => {
     let live = true;
     setDestinations([]);
     setDestinationsLoaded(false);
     if (!fromId) return;
-    api.transferDestinations(fromId).then(
+    const early = prefetch.current;
+    // The read the page already started answers the first run for its own source; any other source reads afresh.
+    const read = early && !prefetchUsed.current && early.fromId === fromId ? early.list : api.transferDestinations(fromId);
+    prefetchUsed.current = true;
+    read.then(
       (list) => { if (live) { setDestinations(list); setDestinationsLoaded(true); } },
       (failure) => { if (live) setFormError(forError(failure)); },
     );
@@ -244,18 +272,22 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
 
   // In form order, one entry per shown error; a line's item and quantity link to that line's controls.
   const linesMessage = errors.lines ? t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines') : undefined;
+  const first = lines[0];
+  // A problem of the list as a whole links to the first line's first empty control (never the add button, which is
+  // disabled while a line is empty); a repeated item links to the first line's quantity.
+  const linesFieldId = !first ? undefined : errors.lines === 'none' ? (first.item ? qtyId(first.key) : pickerId(first.key)) : qtyId(first.key);
   const summary = summaryShown
     ? [
         ...(['fromProjectId', 'toProjectId', 'occurredAt', 'docNo', 'note'] as const).flatMap((key) => {
           const message = fieldError(key);
-          const fieldId = { fromProjectId: 'transfer-from', toProjectId: 'transfer-to', occurredAt: 'transfer-date', docNo: 'transfer-docno', note: 'transfer-note' }[key];
+          // A storekeeper's source is fixed text, not a control: its entry has nothing to link to.
+          const fieldId = { fromProjectId: fixedSource ? undefined : 'transfer-from', toProjectId: 'transfer-to', occurredAt: 'transfer-date', docNo: 'transfer-docno', note: 'transfer-note' }[key];
           return message ? [{ fieldId, message }] : [];
         }),
-        // A repeated item is a problem of the list; it links to the first line's quantity (the add button is disabled while a line is empty).
-        ...(linesMessage ? [{ fieldId: errors.lines === 'none' ? ADD_LINE_ID : `transfer-qty-${lines[0]?.key}`, message: linesMessage }] : []),
+        ...(linesMessage ? [{ fieldId: linesFieldId, message: linesMessage }] : []),
         ...lines.flatMap((line) => [
-          ...(errors.line[line.key]?.item ? [{ fieldId: ITEM_PICKER_ID, message: t('transfers:new.errors.item') }] : []),
-          ...(errors.line[line.key]?.qty ? [{ fieldId: `transfer-qty-${line.key}`, message: t('transfers:new.errors.qty') }] : []),
+          ...(errors.line[line.key]?.item ? [{ fieldId: pickerId(line.key), message: t('transfers:new.errors.item') }] : []),
+          ...(errors.line[line.key]?.qty ? [{ fieldId: qtyId(line.key), message: t('transfers:new.errors.qty') }] : []),
         ]),
       ]
     : [];
@@ -380,13 +412,13 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
           </Button>
         )}
       </div>
-      <ItemPicker required selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
+      <ItemPicker inputId={pickerId(line.key)} required selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
       {line.item && available !== null && (
         <p className="text-sm font-semibold text-ink">
           {t('transfers:new.available', { qty: formatQtyUnit(available, line.item.unit, locale) })}
         </p>
       )}
-      <Field id={`transfer-qty-${line.key}`} label={t('transfers:new.qty')} required error={error?.qty ? t('transfers:new.errors.qty') : undefined}>
+      <Field id={qtyId(line.key)} label={t('transfers:new.qty')} required error={error?.qty ? t('transfers:new.errors.qty') : undefined}>
         <Input ltr className="min-h-11" inputMode="decimal" value={line.qty} onChange={(event) => onQty(westernDigits(event.target.value))} />
       </Field>
     </div>

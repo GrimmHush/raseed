@@ -2,10 +2,11 @@
   "loading": "جارٍ التحميل",
   "skipToContent": "انتقل إلى المحتوى الرئيسي",
   "tableRegion": "جدول: {{name}}",
+  "table": { "cellLabel": "{{label}}:", "sortableHint": "يمكن ترتيب الأعمدة التي في رأسها زر.", "sorted": "مرتب حسب {{column}}، {{direction}}", "ascending": "تصاعديًا", "descending": "تنازليًا" },
   "app": { "name": "رصيد", "tagline": "إدارة المخازن والمشاريع", "loading": "جارٍ التحميل" },
   "update": { "required": "هذه النسخة قديمة. أعد التحميل للتحديث.", "available": "نسخة جديدة متاحة", "reload": "إعادة التحميل", "confirmDirty": "لديك إدخال غير محفوظ في هذه الصفحة. هل تريد إعادة التحميل وفقدانه؟", "offlineReady": "التطبيق جاهز للعمل دون اتصال", "dismiss": "إغلاق" },
   "install": { "message": "ثبّت رصيد على هذا الجهاز لتفتحه أسرع، حتى دون اتصال.", "install": "تثبيت", "howTo": "طريقة التثبيت", "dismiss": "ليس الآن", "guide": { "title": "تثبيت رصيد", "step1": "اضغط «مشاركة» في شريط أدوات Safari.", "step2": "اختر «إضافة إلى الشاشة الرئيسية» ثم اضغط «إضافة».", "done": "تم" } },
-  "nav": { "open": "فتح القائمة", "close": "إغلاق القائمة", "settingsGroup": "الإعدادات", "transfers": "التحويلات", "plan": "الخطة", "reports": "التقارير", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "imports": "الاستيراد", "editRequests": "طلبات التعديل", "pendingCount_zero": "لا طلبات معلقة", "pendingCount_one": "طلب واحد معلق", "pendingCount_two": "طلبان معلقان", "pendingCount_few": "{{n}} طلبات معلقة", "pendingCount_many": "{{n}} طلبًا معلقًا", "pendingCount_other": "{{n}} طلب معلق", "alertsCount_zero": "لا تنبيهات مفتوحة", "alertsCount_one": "تنبيه مفتوح واحد", "alertsCount_two": "تنبيهان مفتوحان", "alertsCount_few": "{{n}} تنبيهات مفتوحة", "alertsCount_many": "{{n}} تنبيهًا مفتوحًا", "alertsCount_other": "{{n}} تنبيه مفتوح", "alertsUrgent_zero": "لا تنبيهات عاجلة", "alertsUrgent_one": "تنبيه عاجل واحد", "alertsUrgent_two": "تنبيهان عاجلان", "alertsUrgent_few": "{{n}} تنبيهات عاجلة", "alertsUrgent_many": "{{n}} تنبيهًا عاجلًا", "alertsUrgent_other": "{{n}} تنبيه عاجل", "listSeparator": "، ", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "customFields": "الحقول المخصصة", "billing": "الفوترة", "project": "المشروع", "backHome": "العودة إلى الرئيسية", "terms": "الشروط", "logout": "تسجيل الخروج" },
+  "nav": { "open": "فتح القائمة", "close": "إغلاق القائمة", "settingsGroup": "الإعدادات", "transfers": "التحويلات", "plan": "الخطة", "reports": "التقارير", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "bottomLabel": "روابط سريعة", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "imports": "الاستيراد", "editRequests": "طلبات التعديل", "pendingCount_zero": "لا طلبات معلقة", "pendingCount_one": "طلب واحد معلق", "pendingCount_two": "طلبان معلقان", "pendingCount_few": "{{n}} طلبات معلقة", "pendingCount_many": "{{n}} طلبًا معلقًا", "pendingCount_other": "{{n}} طلب معلق", "alertsCount_zero": "لا تنبيهات مفتوحة", "alertsCount_one": "تنبيه مفتوح واحد", "alertsCount_two": "تنبيهان مفتوحان", "alertsCount_few": "{{n}} تنبيهات مفتوحة", "alertsCount_many": "{{n}} تنبيهًا مفتوحًا", "alertsCount_other": "{{n}} تنبيه مفتوح", "alertsUrgent_zero": "لا تنبيهات عاجلة", "alertsUrgent_one": "تنبيه عاجل واحد", "alertsUrgent_two": "تنبيهان عاجلان", "alertsUrgent_few": "{{n}} تنبيهات عاجلة", "alertsUrgent_many": "{{n}} تنبيهًا عاجلًا", "alertsUrgent_other": "{{n}} تنبيه عاجل", "listSeparator": "، ", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "customFields": "الحقول المخصصة", "billing": "الفوترة", "project": "المشروع", "backHome": "العودة إلى الرئيسية", "terms": "الشروط", "logout": "تسجيل الخروج" },
   "support": { "open": "المساعدة والدعم", "title": "المساعدة والدعم", "intro": "لديك سؤال، أو هناك ما لا يعمل؟ راسلنا.", "email": "البريد الإلكتروني", "whatsapp": "واتساب", "status": "حالة الخدمة", "statusLink": "تحقق من الأعطال", "whatsappHint": "يُرجى عدم إرسال كلمات المرور أو سجلات شركتك عبر واتساب.", "report": "الإبلاغ عن مشكلة", "suggest": "اقتراح تحسين", "back": "رجوع", "close": "إغلاق", "reportTitle": "الإبلاغ عن مشكلة", "reportIntro": "انسخ هذه التفاصيل في رسالتك أو أرسلها بالبريد الإلكتروني، واذكر ما حدث. تحتوي على معرّفات ورموز فقط: لا كلمة مرور ولا أسماء ولا سجلات مخزون.", "diagnosticLabel": "تفاصيل لفريق الدعم", "copy": "نسخ التفاصيل", "copied": "تم النسخ.", "copyManual": "لم يسمح هذا المتصفح بالنسخ. حدّد التفاصيل وانسخها بنفسك.", "sendEmail": "إرسال بالبريد الإلكتروني", "reportSubject": "بلاغ عن مشكلة", "reportPrompt": "ماذا حدث، وما الذي كنت تتوقعه؟", "suggestTitle": "اقتراح تحسين", "suggestIntro": "أخبرنا بما يجعل رصيد أنسب لعملك.", "suggestSubject": "اقتراح" },
   "language": { "label": "اللغة", "en": "English", "ar": "العربية", "switchTo": "التبديل إلى {{language}}" },
   "form": { "required": "(مطلوب)", "errorSummary_zero": "لا مشكلات", "errorSummary_one": "أصلح مشكلة واحدة قبل الحفظ", "errorSummary_two": "أصلح مشكلتين قبل الحفظ", "errorSummary_few": "أصلح {{count}} مشكلات قبل الحفظ", "errorSummary_many": "أصلح {{count}} مشكلةً قبل الحفظ", "errorSummary_other": "أصلح {{count}} مشكلة قبل الحفظ" },
@@ -35,6 +36,10 @@
     "moversCaption_few": "المصروف خلال آخر {{days}} أيام",
     "moversCaption_many": "المصروف خلال آخر {{days}} يومًا",
     "moversCaption_other": "المصروف خلال آخر {{days}} يوم",
+    "from": "من",
+    "to": "إلى",
+    "moversRange": "المصروف من {{from}} إلى {{to}}",
+    "invalidRange": "اختر فترة صحيحة: التاريخان مطلوبان ويجب ألا يكون البدء بعد النهاية. إلى ذلك الحين تعرض القائمتان الفترة الافتراضية.",
     "noMovers": "لا توجد أصناف للعرض",
     "chartItem": "الصنف",
     "chartIssued": "المصروف",
@@ -80,5 +85,22 @@
   },
   "actions": { "save": "حفظ", "cancel": "إلغاء", "retry": "إعادة المحاولة", "reload": "إعادة التحميل" },
   "currency": { "KES": "شلن", "EGP": "جنيه", "TRY": "ليرة", "USD": "دولار" },
-  "state": { "loading": "جارٍ التحميل…", "offline": "غير متصل" }
+  "state": { "loading": "جارٍ التحميل…", "offline": "غير متصل" },
+  "filters": {
+    "label": "عوامل التصفية النشطة",
+    "remove": "إزالة عامل التصفية {{label}}: {{value}}",
+    "clearAll": "مسح الكل"
+  },
+  "range": {
+    "label": "الفترة",
+    "last7": "آخر 7 أيام",
+    "last30": "آخر 30 يومًا",
+    "last90": "آخر 90 يومًا",
+    "thisMonth": "هذا الشهر",
+    "custom": "مخصصة",
+    "all": "كل التواريخ",
+    "chip": "{{from}} إلى {{to}}",
+    "from": "من {{from}}",
+    "to": "حتى {{to}}"
+  }
 }

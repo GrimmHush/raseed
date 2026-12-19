@@ -63,8 +63,9 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 // tints between (an active nav item's bg-black/20), and fails below 4.5:1 (3:1 for large text). Every axe
 // `incomplete` must be that bgGradient case, so a new kind of unjudged content fails too, with one exception at 320 px
 // only (outOfView() below): text axe cannot see because it is scrolled out of a table's scroll box or sits under the
-// sticky entry bar, each confirmed from the page's geometry; the same text is judged at the desktop size. The pairs
-// and their ratios are recorded in docs/raseed-checklists/02-accessibility.md.
+// sticky entry bar or the fixed bottom bar (M23), each confirmed from the page's geometry. The desktop scan judges the
+// text both layouts share; markup shown only below sm (the M23 card labels, ruling 7) has no desktop twin, which is why
+// the excuse is held to geometry it can prove. The pairs and their ratios are recorded in docs/raseed-checklists/02-accessibility.md.
 //
 // Ruling R10 (M12 Task 4): axe's color-contrast rule skips most Arabic text, so the ar scans judge far fewer nodes
 // than the en ones and cannot catch an ar-only contrast bug. Each scan records how many nodes color-contrast judged
@@ -195,12 +196,16 @@ async function settle(page: Page): Promise<void> {
 }
 
 /**
- * At 320 px only: the text axe cannot judge because it is out of view, not because of its colours. Two cases, each
+ * At 320 px only: the text axe cannot judge because it is out of view, not because of its colours. Three cases, each
  * checked on the page rather than trusted from axe's reason:
  *  - a cell scrolled out of a table's horizontal scroll box (TableWrap, a focusable region that scrolls sideways):
  *    axe reports it partially obscured, or too short to sample once clipped (elmPartiallyObscured, shortTextContent);
- *  - a movement-entry field the sticky submit bar covers as the form scrolls under it (bgOverlap).
- * The same nodes are judged at the desktop size, where neither happens. Anything else axe could not judge still fails.
+ *  - a movement-entry field the sticky submit bar covers as the form scrolls under it (bgOverlap);
+ *  - text the bottom bar covers (M23: fixed at the foot of every screen below lg, so whatever reaches the foot of the
+ *    viewport lies under it), for any of the three reasons above, unless the text is the bar's own or the submit
+ *    bar's (Submit sliding behind the bottom bar must still fail).
+ * The desktop scan judges the text both layouts share; markup shown only below sm (the M23 card labels) has no desktop
+ * twin, so these stay narrow and geometric. Anything else axe could not judge still fails.
  */
 async function outOfView(page: Page, nodes: { id: string; target: string; why: string }[]): Promise<Set<string>> {
   const asked = nodes.filter((n) => n.id === 'color-contrast' && /^(elmPartiallyObscured|shortTextContent|bgOverlap)$/.test(n.why));
@@ -210,6 +215,10 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
         .filter(({ target, why }) => {
           const el = document.querySelector(target);
           if (!el) return false;
+          const nav = document.querySelector('.bottom-nav')?.getBoundingClientRect();
+          const under = el.getBoundingClientRect();
+          const overlapsNav = !!nav && nav.height > 0 && under.bottom > nav.top && under.top < nav.bottom;
+          if (overlapsNav && !el.closest('.bottom-nav, .entry-submit-bar')) return true;
           if (why === 'bgOverlap') {
             const bar = document.querySelector('.entry-submit-bar')?.getBoundingClientRect();
             const box = el.getBoundingClientRect();
@@ -419,6 +428,17 @@ async function signIn(page: Page, copy: Copy, who: Credentials, home: string): P
   await page.getByLabel(copy.auth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: copy.auth.login.submit }).click();
   await expect(page.getByRole('heading', { level: 1, name: home })).toBeVisible();
+}
+
+/**
+ * A fresh context installs the service worker on its first document, and the shell's "ready to work offline" status
+ * lands above <main> whenever precaching ends. Landing mid-scan, it moves the h1 and axe cannot place the headings
+ * (heading-order: "Unable to determine previous heading"). Call this before the first scan of a fresh context's first
+ * signed-in page: the status lands first, and the scan then includes it.
+ */
+async function offlineReadyLanded(page: Page, copy: Copy): Promise<void> {
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await expect(page.getByRole('status').filter({ hasText: copy.common.update.offlineReady })).toBeVisible();
 }
 
 /** "Table: <name>" regions (TableWrap), by the start of their name. */
@@ -711,6 +731,37 @@ for (const lang of ['en', 'ar'] as const) {
       await visit(page, `asset-detail-${lang}`, { url: /\/assets\/[0-9a-f-]+$/, h1: seeded.asset.name, loaded: tableRegion(page, copy) });
     });
 
+    // M23 Task 11 (pre-flight R7): what jsdom cannot compute, which the class-constant unit tests (table.test.ts) only
+    // name. A report's header sticks at 1024 px; the Assets header sticks from sm up (STACK_THEAD_STICKY's sm:sticky)
+    // and is not displayed below sm (M23 final review I1); below sm an asset row is a card (flex), from sm up a table
+    // row. The sticky class sits on the <thead> (THEAD_STICKY), and position is not inherited, so the thead is read.
+    // Axe on Assets and the audit log at 320 px is the `phone` pass of their visits above.
+    test('sticky table headers and asset cards, as the browser computes them (M23)', async () => {
+      const computed = (locator: Locator, property: 'position' | 'display') =>
+        locator.evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property);
+      try {
+        await page.setViewportSize({ width: 1024, height: 720 });
+        await page.goto('/reports');
+        const reportHead = tableRegion(page, copy).first().locator('thead').first();
+        await expect(reportHead).toBeVisible();
+        expect(await computed(reportHead, 'position'), 'a report header at 1024 px').toBe('sticky');
+
+        await page.goto('/assets');
+        const assetsHead = tableRegion(page, copy, assets.title).locator('thead');
+        const row = page.getByTestId('asset-row').first();
+        await expect(row).toBeVisible();
+        await page.setViewportSize({ width: 640, height: 720 });
+        expect(await computed(assetsHead, 'position'), 'the Assets header at 640 px').toBe('sticky');
+        expect(await computed(row, 'display'), 'an asset row at 640 px').toBe('table-row');
+        await page.setViewportSize({ width: 360, height: 740 });
+        expect(await computed(row, 'display'), 'an asset row at 360 px is a card').toBe('flex');
+        expect(await computed(assetsHead, 'display'), 'the Assets header at 360 px is not displayed').toBe('none');
+        expect(await computed(assetsHead, 'position'), 'the Assets header at 360 px is not stuck').not.toBe('sticky');
+      } finally {
+        await page.setViewportSize(DESKTOP);
+      }
+    });
+
     test('alerts', async () => {
       await page.goto('/alerts');
       await visit(page, `alerts-${lang}`, { url: /\/alerts$/, h1: alerts.title, loaded: page.getByTestId('alert-group').or(page.getByText(alerts.empty)) });
@@ -806,6 +857,7 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
+      await offlineReadyLanded(page, copy);
       // The stores manager's dashboard. D-189 item 5: a stores manager sees only the items and first-receipt steps, and
       // the seeded company has both, so there is no checklist; the scan waits on the movers chart instead (management's
       // scan above covers the checklist's markup). The movement entry is then opened by URL, as before.
@@ -944,11 +996,7 @@ for (const lang of ['en', 'ar'] as const) {
       page = await newPage(browser);
       // D-100: a storekeeper lands on Record.
       await signIn(page, copy, seeded.storekeeper, movements.entry.title);
-      // A fresh context installs the service worker on this first document, and its "ready to work offline" status
-      // lands above <main> whenever precaching ends. Landing mid-scan, it moved the h1 and axe could not place it
-      // (heading-order: "Unable to determine previous heading"). Let it land first; the scan then includes it.
-      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-      await expect(page.getByRole('status').filter({ hasText: common.update.offlineReady })).toBeVisible();
+      await offlineReadyLanded(page, copy);
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `keeper-movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
       const offered = await eachMovementType(page, copy, `keeper-movement-entry-${lang}`);

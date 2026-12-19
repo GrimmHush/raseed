@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { callsTo, reply, stubApi } from '../test/stubApi';
+import { callsTo, callsToPath, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 
 const row = (id: string, over: Record<string, unknown> = {}) => ({
@@ -19,11 +19,16 @@ const session = (role: string) =>
     company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
+function Where() {
+  const { search } = useLocation();
+  return <output data-testid="search">{search}</output>;
+}
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, entry = '/settings/audit') {
   const mock = stubApi({ '/auth/refresh': session(role), ...handlers });
   render(
     <AuthProvider>
-      <MemoryRouter initialEntries={['/settings/audit']}><AppRoutes /></MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}><AppRoutes /><Where /></MemoryRouter>
     </AuthProvider>,
   );
   return mock;
@@ -73,6 +78,27 @@ describe('Audit log', () => {
     expect(screen.getByText('System')).toBeInTheDocument();
     await userEvent.setup().click(screen.getAllByRole('button', { name: 'Show changes' })[0]!);
     expect(screen.getByText(/"name": "Zed"/)).toBeInTheDocument();
+  });
+
+  it('each row keeps table roles and labels its time, actor, action and entity', async () => {
+    open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [row('a1')], nextCursor: null }) });
+    await screen.findByText('User created');
+    const rows = screen.getAllByRole('row');
+    const cells = within(rows[1]!).getAllByRole('cell');
+    expect(cells.map((c) => c.getAttribute('data-label'))).toEqual(['Time:', 'Actor:', 'Action:', 'Entity:', null]);
+    expect(cells[1]).toHaveTextContent(/^Amina$/);
+    expect(cells[4]).toHaveClass('basis-full');
+    expect(screen.getAllByRole('rowgroup')[0]).toHaveClass('sm:sticky');
+  });
+
+  it('the details toggle opens a row that spans the card', async () => {
+    open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [row('a1')], nextCursor: null }) });
+    await screen.findByText('User created');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show changes' }));
+    const rows = screen.getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[2]!).getByRole('cell')).toHaveAttribute('colspan', '5');
+    expect(screen.getByRole('button', { name: 'Hide changes' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it.each([
@@ -180,6 +206,137 @@ describe('Audit log', () => {
     release();
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText('Item created')).not.toBeInTheDocument();
+  });
+});
+
+describe('Audit log remembered filters and chips (M23)', () => {
+  const STORE = 'raseed.filters.u.audit';
+  const none = reply(200, { rows: [], nextCursor: null });
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('filters live in the address', async () => {
+    open('MANAGEMENT', { '/audit-logs': none, '/audit-logs?entity=Item': none });
+    fireEvent.change(await screen.findByLabelText('Entity'), { target: { value: 'Item' } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?entity=Item'));
+    expect(JSON.parse(localStorage.getItem(STORE)!)).toEqual({ entity: 'Item' });
+  });
+
+  /** Longer than the entity box's pause (300 ms), inside act: the commit it fires updates the screen. */
+  const pause = () => act(() => new Promise<void>((r) => { setTimeout(r, 400); }));
+
+  // M23 final review I2: the box keeps its own text and writes the address once per pause, not on every keystroke.
+  it('typing keeps every character and the caret', async () => {
+    open('MANAGEMENT', { '/audit-logs': none });
+    const box = await screen.findByLabelText<HTMLInputElement>('Entity');
+    await screen.findByTestId('empty-state');
+    await userEvent.setup().type(box, 'Item');
+    expect(box).toHaveValue('Item');
+    expect(box.selectionStart).toBe(4);
+    await pause();
+    expect(box).toHaveValue('Item');
+  });
+
+  // Synchronous keystrokes, so a slow runner cannot open a pause between them: the count is exact.
+  it('asks once per pause, never for a part-typed word', async () => {
+    const mock = open('MANAGEMENT', { '/audit-logs': none });
+    const box = await screen.findByLabelText('Entity');
+    await screen.findByTestId('empty-state');
+    for (const typed of ['I', 'It', 'Ite', 'Item']) fireEvent.change(box, { target: { value: typed } });
+    // Still inside the pause: nothing written, nothing asked.
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+    await pause();
+    expect(screen.getByTestId('search')).toHaveTextContent('?entity=Item');
+    await waitFor(() => expect(callsTo(mock, '/audit-logs?entity=Item')).toHaveLength(1));
+    expect(callsToPath(mock, '/audit-logs').map(([url]) => String(url).replace(/^.*\/audit-logs/, ''))).toEqual(['', '?entity=Item']);
+  });
+
+  it('a blur writes the address at once, and the pause does not write it again', async () => {
+    const mock = open('MANAGEMENT', { '/audit-logs': none });
+    const box = await screen.findByLabelText('Entity');
+    await screen.findByTestId('empty-state');
+    fireEvent.change(box, { target: { value: 'Item' } });
+    fireEvent.blur(box);
+    expect(screen.getByTestId('search')).toHaveTextContent('?entity=Item');
+    await pause();
+    expect(callsTo(mock, '/audit-logs?entity=Item')).toHaveLength(1);
+  });
+
+  it('a chip removal clears the box and drops a pause still running', async () => {
+    open('MANAGEMENT', { '/audit-logs': none }, '/settings/audit?entity=Item');
+    const box = await screen.findByLabelText('Entity');
+    await screen.findByTestId('empty-state');
+    expect(box).toHaveValue('Item');
+    fireEvent.change(box, { target: { value: 'ItemX' } });
+    fireEvent.click(screen.getByRole('button', { name: /Remove filter Entity: .*Item/ }));
+    await waitFor(() => expect(box).toHaveValue(''));
+    await pause();
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+    expect(box).toHaveValue('');
+  });
+
+  it('restores the last entity and action, not the dates', async () => {
+    localStorage.setItem(STORE, JSON.stringify({ entity: 'Item', action: 'USER_LOGIN_LOCKED', from: '2026-01-01', to: '2026-01-31' }));
+    const url = '/audit-logs?entity=Item&action=USER_LOGIN_LOCKED';
+    const mock = open('MANAGEMENT', { [url]: none });
+    await screen.findByTestId('empty-state');
+    expect(screen.getByLabelText('Entity')).toHaveValue('Item');
+    expect(screen.getByLabelText('Action')).toHaveValue('USER_LOGIN_LOCKED');
+    expect(screen.getByLabelText('From')).toHaveValue('');
+    expect(callsTo(mock, url)).toHaveLength(1);
+    expect(callsToPath(mock, '/audit-logs')).toHaveLength(1);
+  });
+
+  it('a chip removes its filter and the list is read again', async () => {
+    const mock = open('MANAGEMENT', {
+      '/audit-logs?entity=Item&action=USER_LOGIN_LOCKED': none,
+      '/audit-logs?action=USER_LOGIN_LOCKED': reply(200, { rows: [row('a1')], nextCursor: null }),
+    }, '/settings/audit?entity=Item&action=USER_LOGIN_LOCKED');
+    await screen.findByTestId('empty-state');
+    expect(screen.getByRole('button', { name: /Remove filter Action: .*Sign-in locked|Remove filter Action: .*locked/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Remove filter Entity: .*Item/ }));
+    expect(await screen.findByText('User created')).toBeInTheDocument();
+    expect(callsTo(mock, '/audit-logs?action=USER_LOGIN_LOCKED')).toHaveLength(1);
+    expect(screen.getByLabelText('Entity')).toHaveValue('');
+    expect(screen.getByTestId('search')).toHaveTextContent('?action=USER_LOGIN_LOCKED');
+  });
+
+  it('Clear filters clears the address and the stored record', async () => {
+    localStorage.setItem(STORE, JSON.stringify({ entity: 'Item' }));
+    open('MANAGEMENT', { '/audit-logs?entity=Item&from=2026-11-01': none, '/audit-logs': none });
+    // Dates come from the address only.
+    fireEvent.change(await screen.findByLabelText('From'), { target: { value: '2026-11-01' } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('from=2026-11-01'));
+    await userEvent.click(within(await screen.findByTestId('empty-state')).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+    expect(localStorage.getItem(STORE)).toBeNull();
+    expect(screen.getByLabelText('Entity')).toHaveValue('');
+    expect(screen.getByLabelText('From')).toHaveValue('');
+  });
+
+  it('the dates use the presets, with All dates', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T09:00:00.000Z'));
+    try {
+      const mock = open('MANAGEMENT', { '/audit-logs': none });
+      const preset = await screen.findByLabelText('Period');
+      expect(preset).toHaveValue('all');
+      expect(within(preset).getByRole('option', { name: 'All dates' })).toBeInTheDocument();
+      fireEvent.change(preset, { target: { value: 'last7' } });
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('from=2026-11-14&to=2026-11-20'));
+      expect(screen.getByLabelText('From')).toHaveValue('2026-11-14');
+      await waitFor(() => expect(decodeURIComponent(String(callsToPath(mock, '/audit-logs').at(-1)?.[0]))).toContain('from=2026-11-13T21:00:00.000Z'));
+      expect(screen.getByRole('button', { name: /Remove filter Period: .*2026-11-14.*2026-11-20/ })).toBeInTheDocument();
+      fireEvent.change(preset, { target: { value: 'all' } });
+      await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+      expect(screen.getByLabelText('To')).toHaveValue('');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

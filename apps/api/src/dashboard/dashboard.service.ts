@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ACTIVATION, DASHBOARD_MOVER_DAYS, MovementType, ProjectStatus, addDays, dayInZone, dec, zonedDayBounds, type Decimal, type DashboardMover, type DashboardResponse, type DashboardSetup } from '@raseed/shared';
+import { ACTIVATION, DASHBOARD_MOVER_DAYS, MovementType, ProjectStatus, addDays, dayInZone, dec, zonedDayBounds, type Decimal, type DashboardMover, type DashboardQuery, type DashboardResponse, type DashboardSetup } from '@raseed/shared';
 import { AlertsService } from '../alerts/alerts.service';
 import { activationMovementWhere } from '../metrics/activation';
 import { inTransitValue, issuedByItem, pricesPending } from '../movements/stock-figures';
@@ -24,7 +24,7 @@ export class DashboardService {
     private readonly alerts: AlertsService,
   ) {}
 
-  async get(): Promise<DashboardResponse> {
+  async get(query: DashboardQuery = {}): Promise<DashboardResponse> {
     const db = this.prisma.db;
     const { id: companyId, timezone, createdAt, version } = await db.company.findFirstOrThrow({ select: { id: true, timezone: true, createdAt: true, version: true } });
 
@@ -40,10 +40,13 @@ export class DashboardService {
       .map((p) => ({ projectId: p.id, name: p.name, value: (valueOf.get(p.id) ?? dec(0)).toString() }));
     const totalStockValue = [...valueOf.values()].reduce((s: Decimal, v) => s.plus(v), dec(0));
 
-    // Movers: the last DASHBOARD_MOVER_DAYS company days, today included.
+    // Movers: the last DASHBOARD_MOVER_DAYS company days, today included, or (M23 T9, ruling 10) the company days the
+    // caller named, the `to` day whole. Only the movers read the window; every other figure is "now". The answer echoes it.
     const today = dayInZone(new Date(), timezone);
-    const { start } = zonedDayBounds(addDays(today, -(DASHBOARD_MOVER_DAYS - 1)), timezone);
-    const { end } = zonedDayBounds(today, timezone);
+    const moversFrom = query.from ?? addDays(today, -(DASHBOARD_MOVER_DAYS - 1));
+    const moversTo = query.to ?? today;
+    const { start } = zonedDayBounds(moversFrom, timezone);
+    const { end } = zonedDayBounds(moversTo, timezone);
     const issued = new Map((await issuedByItem(db, null, start, end)).map((r) => [r.itemId, dec(r.issuedQty.toString())]));
     const stock = await db.itemBalance.groupBy({ by: ['itemId'], _sum: { qty: true } });
     const stocked = stock.filter((s) => dec(s._sum.qty?.toString() ?? 0).greaterThan(0)).map((s) => s.itemId);
@@ -80,6 +83,8 @@ export class DashboardService {
       inTransitValue: (await inTransitValue(db, null)).toString(),
       provisional: await pricesPending(db, null),
       setup: await this.setup(companyId, createdAt, version),
+      moversFrom,
+      moversTo,
     };
   }
 

@@ -10,15 +10,18 @@ import {
   ImportIssueCode,
   ImportKind,
   ImportStatus,
+  pageSize,
   type CustomFieldEntityValue,
   type ImportIssue,
   type ImportJobDto,
   type ImportJobListItem,
+  type ImportJobPage,
   type ImportKindValue,
   type ImportUndoBody,
+  type PageQuery,
 } from '@raseed/shared';
 import type { AccessPayload } from '../auth/token.service';
-import { AuditService } from '../audit/audit.service';
+import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
@@ -341,13 +344,26 @@ export class ImportsService {
    * in SQL over the `issues` jsonb, so a list of 50 jobs never loads their (up to 5,000-row) issues.
    * Both queries run on the tenant client: RLS scopes them to the company.
    */
-  async list(): Promise<ImportJobListItem[]> {
+  async list(query: PageQuery = {}): Promise<ImportJobListItem[] | ImportJobPage> {
+    const size = pageSize(query);
+    const after = query.cursor !== undefined ? decodeCursor(query.cursor) : null;
     const db = this.prisma.db;
-    const jobs = await db.importJob.findMany({
+    const found = await db.importJob.findMany({
       select: LIST_SELECT,
+      where: after ? { OR: [{ createdAt: { lt: after.at } }, { createdAt: after.at, id: { lt: after.id } }] } : undefined,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: LIST_LIMIT,
+      take: size === null ? LIST_LIMIT : size + 1,
     });
+    const jobs = size === null ? found : found.slice(0, size);
+    const items = await this.withCounts(jobs);
+    if (size === null) return items;
+    const last = jobs[jobs.length - 1];
+    return { imports: items, nextCursor: last && found.length > jobs.length ? encodeCursor({ at: last.createdAt, id: last.id }) : null };
+  }
+
+  /** The page's jobs with their severity counts; one query for the page's ids only. */
+  private async withCounts(jobs: Prisma.ImportJobGetPayload<{ select: typeof LIST_SELECT }>[]): Promise<ImportJobListItem[]> {
+    const db = this.prisma.db;
     if (jobs.length === 0) return [];
     const counts = await db.$queryRaw<{ id: string; errorCount: number; warningCount: number }[]>`
       SELECT "id",

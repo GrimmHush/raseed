@@ -11,6 +11,285 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-192 — M23: tables and lists: sorting, sticky headers, cards on phones, remembered filters, date ranges, import paging, bottom navigation (M23)
+
+**Date:** 2026-12-19
+**Status:** Decided. The plan's twelve rulings were made by the controller under D-190's delegation ("go with your
+recommendations"); the owner can reverse any of them. The rest come from the pre-flight rulings R1 to R7
+(`.superpowers/sdd/2026-12-19-m23-tables-and-lists/preflight-rulings.md`) and the controller's `Ruling:` lines in the
+SDD ledger (`progress.md`, same folder), each with its cost if wrong. There are two additive, opt-in API changes. There
+is no migration and no new route, error code or dependency, and no `CLIENT_LEVEL` bump. Record: `docs/M23-CLOSEOUT.md`.
+Global search is built to ruling 3 in **M23-b**, not here. Item 14 is a note for the owner.
+
+**Context.** D-190 part 4 gave M23 the table and list lines of checklists 01, 02 and 03. D-191 item 13 and the M22
+close-out's "Deferred to M23" added four debts:
+- specific blur messages on `ItemForm`;
+- an error summary on `MovementEntry`;
+- `TransferNew`'s destinations read in parallel;
+- `TransferNew`'s summary ids.
+
+**Premises found false** (the plan's "(shifted)" list, checked on 2026-12-19, plus four found while building):
+
+- The date-range line is the dashboard's, and it needs the API. `GET /dashboard` took no input, and the movers window
+  was the fixed `DASHBOARD_MOVER_DAYS`. Reports, the item card and the audit log already had a period. So M23 is not
+  web-only.
+- "Paging for the unbounded lists" means one list. Only `GET /imports` could not reach its older rows (the 50 newest,
+  `LIST_LIMIT`). Alerts, users and projects are bounded or grouped (ruling 11).
+- A sticky header cannot stick to the page. `TABLE_WRAP` scrolls on one axis, so it is the sticky container on both. A
+  header sticks only inside a box bounded in height (ruling 6).
+- There are fewer wide tables than the checklist implies. The item list already stacks (M21). Users and Transfers are
+  not tables. The edit-request table is a three-column diff. Reports' windowing needs one row height. That leaves
+  Assets, AuditLog, Plan, the item card ledger (`CardTable`) and import history.
+- The `TransferNew` summary-id bug was in `ItemPicker`, which hard-coded `INPUT_ID = 'movement-item'`. Two unselected
+  lines rendered one DOM id twice.
+- Only the storekeeper's `TransferNew` read can run in parallel. A stores manager's source needs the project list first.
+- `MovementEntry`'s summary changes focus. The old `focusInvalid` test changed with it (ruling 12).
+- Found in execution: R7's wording "`thead th`" was wrong, because `position` is not inherited and `THEAD_STICKY` sits
+  on the `thead` (item 13).
+- Found in execution: "`e2e/a11y.spec.ts` needs no edit" was wrong. The fixed bar overlaps scrolled text by design
+  (item 13).
+- Found in execution: the plan's text for custom-field summary entries left them unlabelled. Two failing fields read
+  the same (item 13).
+- Found in execution: a full-suite "HomeGate timing flake" in Task 6 was not the CI failure later seen in
+  `HomeGate.test.tsx`. That one came from Task 9's new `useCompanyTimeZone` read, which the test did not spy.
+
+**Decision: the twelve rulings.**
+
+1. **Bottom navigation for every role, below `lg`: four links and no "More".**
+   - The links come from `BOTTOM_NAV` in `components/shell/BottomNav.tsx`, as paths looked up in `NAV_ENTRIES`, so
+     labels and icons cannot drift from the drawer:
+     - STOREKEEPER: Record movement, Transfers, Items, Alerts.
+     - STORES_MANAGER: Dashboard, Record movement, Items, Alerts.
+     - MANAGEMENT: Dashboard, Reports, Items, Alerts.
+     - ACCOUNTANT: Reports, Items, Transfers, Alerts.
+   - Alerts carries the open count through `AlertsCountBadge` (`AppNav.tsx`), from the store the sidebar reads.
+   - The top bar's own "Record movement" link (`topbar-record-movement`) is gone, so a phone shows one link of that name.
+   - While the drawer is open the bar is `aria-hidden` and `inert`.
+   - The bar is left off paper. Task 11's review (I1) found it printed over every page, because print widths are below
+     `lg`. A `@media print` rule in `index.css` hides `.bottom-nav` and releases `.bottom-nav-space`'s padding
+     (`BottomNav.test.tsx` `is left off a printed page, with the room kept for it`). The submit bar's print offset
+     (`inset-block-end: var(--bottom-nav)`) is left as it is (final review): its rule is `max-width: 639.98px`, and
+     print widths are wider, so it never applies on paper.
+   - *Alternative:* the storekeeper only, as the checklist words it. *Cost if wrong:* the other roles get a bar they did
+     not ask for; removing it for a role is one line in `BOTTOM_NAV`.
+2. **The bottom bar and movement entry's sticky submit share the foot of the screen.**
+   - Below `sm`, the submit bar sits directly above the bottom bar. In `index.css`, `.entry-submit-bar` is at
+     `inset-block-end: var(--bottom-nav)`.
+   - Nothing depends on focus: a bar that came back on a blur would move Submit under the finger (D-191 item 14).
+   - A fixed bar stays at the foot of the layout viewport, behind an Android keyboard.
+   - Pinned in `e2e/m1-flow.spec.ts`'s geometry step at 360 and 320 px: the submit bar's bottom is at or above the bottom
+     bar's top, and both boxes are the same after `date.blur()`.
+   - *Alternative:* no bottom bar on form screens. But the storekeeper's home is movement entry (D-100). *Cost if wrong:*
+     about 57 px less height on movement entry at every moment. The owner's Android run (R24) checks it.
+3. **Global search (built in M23-b) is for MANAGEMENT and STORES_MANAGER only.**
+   - It searches items (code and both names, the D-099 fold) and the document numbers of transfers and movements.
+   - It shows five results a group, online only; offline the dialog says it needs a connection.
+   - It uses one new route, `GET /search?q=` (2 to 100 characters), under RLS, and expand-only `docNo` indexes.
+   - The checklist line stays open until M23-b.
+   - *Alternative:* add ACCOUNTANT, scoped to their projects. *Cost if wrong:* an accountant asks for it; adding the role
+     is a decorator, a scope filter and a role-matrix row.
+4. **Only lists wholly on screen sort:** flat reports (no subtotal rows, no sections) and the plan.
+   - Keyset-paged lists keep the server's order: the item list, assets, transfers, the audit log, import history and edit
+     requests.
+   - Ledgers stay chronological. Exports keep the server's order: `Reports.tsx` sends no sort to the download.
+   - Pinned in `Reports.test.tsx`: `a grouped report offers no sort buttons`, `a sectioned report offers no sort buttons`,
+     `a windowed report sorts every row, not the window`, `the totals row stays last after sorting`, `the download sends
+     no sort`.
+   - *Alternative:* server-side sort keys on the paged lists. *Cost if wrong:* a manager wants the item list by name,
+     which needs a cursor shape per sort key plus indexes (M24 territory).
+5. **Where sort state lives.**
+   - A report's sort is in the address (`sort`, `dir`). It is never persisted, and a report change drops it in the same
+     write (`setMany(..., { drop: ['sort', 'dir'] })`).
+   - The plan's sort is component state, keyed to the project, so another project starts unsorted.
+   - The first activation sorts ascending; the next flips.
+   - *Alternative:* persist the sort with the filters. *Cost if wrong:* nothing stored to migrate.
+6. **Sticky headers inside a bounded box, from `sm` up.**
+   - `TableWrap sticky` adds `TABLE_SCROLL_Y` (`.table-scroll-y`: at most 70 % of the screen, with a vh fallback).
+   - `THEAD_STICKY` (reports) or `STACK_THEAD_STICKY` (stacked tables) keeps the header at the box's top.
+   - It is used by reports, the plan, assets, the audit log, the item card ledger and import history.
+   - Below `sm` the stacked tables are cards and the box is unbounded. Print unbounds it.
+   - *Alternative:* a page-level header synchronised by JavaScript. *Cost if wrong:* a nested scroll on desktop;
+     reversing it is one class.
+7. **Cards on phones, below `sm`: Assets, AuditLog, Plan, the item card ledger and import history.**
+   - They use the item list's M21 pattern: explicit roles (`role="table"`, `row`, `cell`) and the `STACK_*` constants
+     in `components/ui/table.ts`.
+   - Labelled cells carry `data-label` from `cellLabel` (`components/ui/cellLabel.ts`), drawn by `STACK_LABEL` as
+     generated content. Other fields show from `sm` up.
+   - Reports stay a named, keyboard-scrollable table at every width: they are documents with exports, and windowing needs
+     one row height.
+   - Below `sm` a stacked table's header row is not displayed (`STACK_THEAD` is `hidden sm:table-header-group`, final
+     review I1). An sr-only header kept the columns a card drops, so a reader could name the wrong one, and the plan's
+     sort buttons took the focus while invisible (WCAG 2.4.7). Each card cell names itself: a `data-label`, the row
+     header, a named button, or the item list's quantity with its unit. **So a phone held upright does not sort the
+     plan**; it sorts from `sm` up, a phone turned sideways. Pinned in `table.test.ts` `a stacked header is not displayed
+     below sm, never merely visually hidden` and `e2e/a11y.spec.ts`'s computed-style test.
+   - *Alternative:* cards for every table, reports included. *Cost if wrong:* an accountant on an upright phone does not
+     see unit cost and value on the ledger; landscape or the PDF shows them.
+8. **Filters persist per user per screen** in `localStorage` under `raseed.filters.<userId>.<screen>`.
+   - The hook is `components/usePersistedFilters.ts`; the prefix is `LOCAL_USER_PREFIX.filters`
+     (`offline/localUserState.ts`). Sign-out clears the filters with the recent items.
+   - The address always wins, so a link is never overridden by a stored filter.
+   - Persisted: Reports (`report`, `projectId`), Transfers (`tab`, `status`, `projectId`), the audit log (`entity`,
+     `action`).
+   - **Dates are never persisted**, because a stored absolute window goes stale.
+   - The item card shows chips but persists nothing.
+   - Offline (`enabled: !offline` on Transfers), stored filters are neither applied nor written.
+   - Chips are `components/ui/FilterChips.tsx`; values sit in `<bdi>`. After a removal, focus moves only once the
+     removal has reached the chips, so a render before the router's transition lands does not spend it (final review m1).
+   - The audit log's entity box keeps its own text and writes the address 300 ms after the last keystroke and on blur,
+     taking the address's value only when it changes from elsewhere (final review I2: a box driven only by the address
+     could drop characters or move the caret while each keystroke's navigation committed).
+   - *Alternative:* keep filters across sign-out, or persist a preset name. *Cost if wrong:* a user re-picks filters
+     after signing in again, or re-picks a period.
+9. **Date-range presets** (`components/ui/DateRangeFields.tsx`).
+   - The presets are Last 7 days, Last 30 days, Last 90 days and This month. Custom shows only while the dates match no
+     preset.
+   - "All dates" is offered only where an empty range is allowed (item card, audit log).
+   - Days are company-zone days (D-024). `DateRangeFields` freezes today at mount, or takes the screen's frozen day
+     (Reports, the dashboard), so a default window still reads as its preset after the company's midnight (final review
+     m2).
+   - Defaults are unchanged: reports and the dashboard's movers the last 30 days, the item card and the audit log none.
+     Reports now take their default from `presetRange('last30')`.
+   - *Alternative:* two free date fields with no presets. *Cost if wrong:* a user wants another preset, which is one
+     entry in the list.
+10. **The dashboard's range applies to the movers cards only.**
+    - Stock value, value by project, in transit and open alerts stay "now" figures.
+    - The range lives in the address (`/?from=&to=`) and is not persisted.
+    - The answer echoes the window it used (`moversFrom`, `moversTo`), and the caption and the movers link use that
+      echo. The shared type has them optional, as an older API omits them (final review M-b).
+    - The web sends a window only when `dashboardQuerySchema` accepts it. A cleared day, or a reversed or garbled pair
+      from a link, asks for the server's default, and a status note by the fields says so
+      (`common:dashboard.invalidRange`), so a 422 never replaces the "now" figures (final review I3; `Dashboard.test.tsx`
+      `a reversed window asks for the default and still shows the stock figures, with a note by the fields`).
+    - *Alternative:* apply the range to every figure. That would be a valuation-at-a-date report, a different feature.
+      *Cost if wrong:* a manager expects past stock values from the range; that is new report work.
+11. **Lists that stay unpaged:** users (bounded by seats), projects (bounded by the plan and, at pilot size, by use) and
+    alerts (derived, grouped, "Show all").
+    - Only import history is paged.
+    - Checklist 01 "Pagination or virtualization" and 03 "Paginated or cursor-based fetching" are offered as
+      `Amended (D-192)`.
+    - *Alternative:* page all three. *Cost if wrong:* a company with hundreds of archived projects scrolls; paging it
+      follows Task 10's pattern.
+12. **`MovementEntry` gets the summary the other long forms have, and the summary takes focus** (replacing
+    `focusInvalid`), so all four long forms behave alike (D-191 item 2).
+    - The over-issue warning is not an error (D-097) and is not listed.
+    - The summary is `ErrorSummary` with `id="movement-form-errors"`. Its entries follow the page's order, and it stays
+      up while a resubmitted request is out.
+    - *Alternative:* keep focus-first-invalid on movement entry, as in M22. *Cost if wrong:* a sighted storekeeper lands
+      on the summary, one tab from the field.
+
+**The two API changes** (both additive and opt-in, `docs/API-CHANGELOG.md` "M23"):
+
+- **`GET /dashboard?from=&to=`.** Company days, both or neither, `from` not after `to`, the `to` day included whole
+  (`zonedDayBounds`). The schema is `dashboardQuerySchema` in `packages/shared/src/schemas/report.ts`.
+  - Without the keys the endpoint answers as before, plus `moversFrom` and `moversTo`. "Byte for byte" here means every
+    existing field is unchanged and two echoed fields are added (controller ruling; cost if wrong: a strict client sees
+    two extra keys, and none exists).
+  - One day without the other, or a bad window, is `422 VALIDATION_FAILED` with `details.fields`.
+  - Pinned in `apps/api/test/dashboard.e2e-spec.ts` "the movers window".
+- **`GET /imports?limit=&cursor=`.** A `(createdAt, id)` keyset (D-129) answering `{ imports, nextCursor }`
+  (`importJobPageSchema` in `packages/shared/src/imports/issues.ts`).
+  - With neither key it answers the bare array of the 50 newest, as before.
+  - The existing `@@index([companyId, createdAt])` serves it, so there is no migration.
+  - Pinned in `apps/api/test/imports-upload.e2e-spec.ts` (paging, the bare array, a forged cursor, tenant isolation,
+    `limit=101`).
+  - The web reads a bare array as one last page (`api.listImportPage`).
+
+**Pre-flight rulings (binding on the briefs):**
+
+- **R1.** Numbers and dates sort on the raw `row[key]` value (numbers through `dec`, dates as ISO strings). `cellText`
+  is used only for text. A fixture value of 1,000 or more makes a formatted-string sort fail.
+- **R2.** `Catalog` adopts `STACK_TD`, `STACK_TABLE`, `STACK_THEAD` and `STACK_TBODY` only, and keeps its own row class.
+- **R3.** The dashboard computes its default window locally with `presetRange('last30', today)` and sends `from` and
+  `to` only when both are set. One cleared date sends neither. The final review (I3) narrowed it: only a window
+  `dashboardQuerySchema` accepts is sent.
+- **R4.** No computed-style check is run locally; R7 moves that proof to CI.
+- **R5.** Stored filters restore only when the address carries none of the screen's persisted keys. A partial address
+  (the app shortcut `?tab=incoming`) suppresses restoring the others. Accepted.
+- **R6.** The commit trailer stays the Opus line. Item 13 records the exception.
+- **R7.** One Playwright check in a real browser, run by CI: `e2e/a11y.spec.ts` "sticky table headers and asset cards,
+  as the browser computes them (M23)", plus the bar stacking in `e2e/m1-flow.spec.ts`.
+  - It checks that the report `thead` computes `sticky` at 1024 px.
+  - It checks that an Assets card row computes `flex` at 360 px.
+  - Its addendum checks that the Assets `thead` computes `sticky` at 640 px.
+  - The existing 320 px axe pass already covers Assets and the audit log.
+
+**13. The controller's rulings during the build** (the ledger's 15 `Ruling:` lines, in order):
+
+- R7 adds the Playwright step to Task 11, because jsdom cannot prove CSS. Cost: a flaky geometry check, fixed forward.
+- Task 2's minor M1 is parked. It is a scratch-report note about a transient failure during a concurrent kit edit.
+- Task 3's `locales/locales.test.ts` allow-list gains `table.cellLabel`: its Arabic value is a placeholder plus a colon,
+  the same as `sync.facts.*`. Cost: one key escapes the Arabic-script guard.
+- Task 6's fix round waited for Task 7's report, so that a consumed input was not changed mid-measurement. That fix round
+  also fixed the kit defect Task 7 exposed: a restore cleared its pending values in the same tick as the address write,
+  so one render read null.
+- `/dashboard` "byte for byte" means the existing fields are unchanged plus `moversFrom` and `moversTo` (above).
+- The one-line `HomeGate.test.tsx` spy fix (`useCompanyTimeZone`) was checked by the controller, not re-reviewed.
+  Cost: CI catches it.
+- `--bottom-nav` is `calc(3.5rem + 1px + env(safe-area-inset-bottom))`: the bar's top border is real height. Cost: 1px.
+- R7(a) reads the `thead`, not `thead th`: `THEAD_STICKY` is on the `thead`, and `position` is not inherited. The
+  plan's wording was wrong. Cost: none.
+- `outOfView()` in `e2e/a11y.spec.ts` also excuses, at 320 px, a node whose box meets `.bottom-nav`'s rectangle.
+  - Reason: a fixed opaque bar overlaps scrolled text by design, and axe reports that text as incomplete.
+  - The review confirmed the excuse is scoped to the bar's rectangle. It never covers the bar's own text, and since the
+    Task 11 fix round never excuses anything inside `.entry-submit-bar`, so Submit sliding under the bar still fails.
+  - Cost if wrong: an overlap regression under the bar goes unseen.
+- Task 11's minor M4 is parked: `act()` warnings from the alert store in `AppShell.test.tsx`, the same class as the
+  existing `AlertBanner` and `AppNavLinks` warnings. Cost: noisy output.
+- Three pushed commits keep a trailer naming Sonnet 5.5 (an exception to R6). The trailer is truthful about which model
+  wrote them. Cost: attribution only.
+- The Task 13 brief was overridden: summary entries carry the field label ("Gate: This field is required.", through
+  `common:table.cellLabel`), per WCAG 2.4.4. Cost: slightly longer summary text.
+- The CI a11y fix `b384fa00` was accepted without re-review.
+  - `offlineReadyLanded()` waits for the service worker's "ready to work offline" status before the stores manager's
+    first scan, mirroring the documented storekeeper fix.
+  - Nothing about the verdict was relaxed. Cost: one more CI round.
+- Task 15's review was folded into the final whole-branch review, as in M22: the docs-only diff was read against the code
+  there. Cost: a wrong tick is caught there or by the owner.
+- The final review's `STACK_THEAD` fix (hidden below `sm`) is taken in the fix wave, and checklist 02's card line is
+  ticked on that code. It fixes a real 2.4.7 defect; phones lose the plan's sort (ruling 7: landscape is `sm`). Cost:
+  a phone user held upright cannot sort the plan.
+
+**Implementer deviations, accepted:**
+
+- **Task 1.** The `70vh` fallback for `.table-scroll-y` sits inside `index.css`'s `@supports not (height: 1dvh)` block,
+  because `pwaConfig.test.ts` forbids a vh figure outside it. `useSortAnnouncer` lives in `SortableTh.tsx`.
+- **Task 10.** The page schema is in `packages/shared/src/imports/issues.ts`, not `responses.ts`, to avoid an import
+  cycle. The cursor helpers are imported from `audit.service.ts`; a third consumer should move them to a common module
+  (deferred). `listImports` was removed.
+- **Task 9.** The range card renders only when the company has projects, inside the movers branch, as the movers cards
+  do.
+- **Task 14.** `TransferNew`'s reads now wait for a signed-in session; before, they fired even when signed out.
+  `ItemPicker` takes `inputId` (default `movement-item`), and each transfer line's picker is `transfer-item-<key>`.
+
+**14. Known limits, for the owner:**
+
+- **Post-submit blur shift on desktop (Task 13 review, M3; offered, not built).** A failed submit shows the summary. A
+  blur after that can shrink the summary and move Submit. `blurIntoSubmit` stops this except in Safari on macOS, where
+  a clicked button gets no focus, so `relatedTarget` is null (D-191 item 14). There the shift can still lose a click.
+  Not built; the owner decides whether it matters. One option is to keep the summary's entries fixed until the next
+  submit.
+- **A screen that mounts offline and then reconnects does not restore stored filters until the next visit.** The hook
+  reads storage once, at mount, and offline it is disabled (Task 8 review).
+- **A partial address suppresses restoring the other keys (R5).** The app shortcut `?tab=incoming` opens Transfers
+  without the remembered status and project.
+- **The project chip shows the raw id until `/projects` answers** (Task 8 review).
+- **A Latin custom-field label inside an Arabic summary is not in a `<bdi>`.** Summary entries are plain strings
+  (Task 13).
+- **Resolved by the final review (I1): the sr-only header row no longer outlives the hidden cells.** Below `sm` the
+  header row is not displayed (ruling 7), so no header names a column the card dropped. Checklist 02 "Mobile card view
+  keeps label/value pairs readable" is ticked on that code; the owner's screen-reader pass still applies.
+
+**Consequences.**
+- A screen that remembers filters uses `usePersistedFilters` with module-constant keys, and never stores dates.
+- A new stacked table sets explicit roles and uses the `STACK_*` constants.
+- A new form screen below `lg` clears `var(--bottom-nav)`.
+- The top bar has no record link; e2e at phone widths finds "Record movement" in the bottom bar.
+- `docs/API-CHANGELOG.md` has an M23 section. Both API changes are compatible both ways, so the rollback drill can run
+  on this release.
+
+---
+
 ## D-191 — M22: forms and actions: the data router, the leave guard, the shell hold, the Arabic manifest, the fonts (M22)
 
 **Date:** 2026-12-18
