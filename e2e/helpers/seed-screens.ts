@@ -53,7 +53,7 @@ interface AdminClient {
 }
 
 /** The API's generated Prisma client on the ADMIN url, refused unless it names the test database (as m5-offline). */
-function adminClient(): AdminClient {
+export function adminClient(): AdminClient {
   const adminUrl = process.env.TEST_ADMIN_DATABASE_URL!;
   const expected = databaseNameFromUrl(process.env.TEST_DATABASE_URL!);
   const actual = databaseNameFromUrl(adminUrl);

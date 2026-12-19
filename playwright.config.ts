@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 // The API reads its configuration from the environment, and `start` (plain
 // `node dist/main.js`) does not go through dotenv-cli the way `dev` does. Load
@@ -47,7 +47,12 @@ export default defineConfig({
     storageState: './e2e/arabic-first.storage.json',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: /mobile-.*\.spec\.ts/ },
+    // M25: a phone (412x839, touch, mobile UA) for the specs written for it. A context a spec opens itself with
+    // browser.newContext does not inherit these options, so a phone spec uses test.use and the `page`/`context` fixtures.
+    { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /(mobile-.*|visual)\.spec\.ts/ },
+  ],
   webServer: [
     {
       // Built first: `start` runs dist/main.js. The api build also builds
