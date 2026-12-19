@@ -1,5 +1,13 @@
-import { MovementDirection, type Decimal } from '@raseed/shared';
-import { replay, type LedgerMovement } from './replay';
+import { MovementDirection, dec, type Decimal } from '@raseed/shared';
+import {
+  WHOLE_LEDGER,
+  ZERO_STATE,
+  replay,
+  replayFrom,
+  type LedgerMovement,
+  type LedgerState,
+  type ReplayResult,
+} from './replay';
 
 /** A business date, the date the user chose. */
 const day = (n: number) => new Date(Date.UTC(2026, 0, n));
@@ -597,6 +605,97 @@ describe('replay', () => {
     expect(ledger[0]).toBe(third);
     // ...and the engine really did order the rows it valued.
     expect(result.movements.map((m) => m.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+/** Everything a replay stores or reports, as fixed-place strings, so two results compare exactly. */
+function snapshot(result: ReplayResult) {
+  return {
+    movements: result.movements.map((m) =>
+      [m.id, m.unitCost.toFixed(4), m.totalValue.toFixed(2), m.balanceQty.toFixed(3), m.balanceAvgCost.toFixed(4), m.balanceValue.toFixed(2)].join(' '),
+    ),
+    qty: result.qty.toFixed(3),
+    avgCost: result.avgCost.toFixed(4),
+    value: result.value.toFixed(2),
+    pricePendingCount: result.pricePendingCount,
+    negativeAt: result.negativeAt,
+  };
+}
+
+/** A fold state as text: the average with every digit, as a checkpoint stores it (D-013). */
+const stateText = (s: LedgerState) => `${s.qty.toFixed()} ${s.avgCost.toFixed()} ${s.pricePendingCount} ${s.rowsFolded}`;
+
+describe('replayFrom (M24)', () => {
+  /** Ten on hand at 10, after one contributing row. */
+  const tenAtTen: LedgerState = { qty: dec(10), avgCost: dec(10), pricePendingCount: 0, rowsFolded: 1 };
+
+  it('replay equals replayFrom from ZERO_STATE over the whole ledger', () => {
+    const rows = [
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+      inbound('r2', 'RECEIPT', { qty: '50', unitPrice: '860', occurredAt: day(2), pricePending: true }),
+      outbound('i1', 'ISSUE', { qty: '60', occurredAt: day(3) }),
+      inbound('r3', 'RECEIPT', { qty: '7', unitPrice: '3', occurredAt: day(4), voided: true }),
+      outbound('v1', 'VOID', { qty: '7', occurredAt: day(5), voidsMovementId: 'r3' }),
+    ];
+
+    const from = replayFrom(ZERO_STATE, rows, WHOLE_LEDGER);
+    expect(snapshot(from)).toEqual(snapshot(replay(rows)));
+    expect(from.checkpoints).toEqual([]);
+    expect(stateText(from.final)).toBe('90 533.3333333333333333333333333 1 3');
+  });
+
+  it('replayFrom continues from a state: a receipt of 10 at 20 after a state of 10 at 10 averages to 15', () => {
+    const result = replayFrom(
+      tenAtTen,
+      [inbound('r2', 'RECEIPT', { qty: '10', unitPrice: '20', occurredAt: day(2) })],
+      WHOLE_LEDGER,
+    );
+
+    expect(stateText(result.final)).toBe('20 15 0 2');
+    expect(snapshot(result).movements).toEqual(['r2 20.0000 200.00 20.000 15.0000 300.00']);
+    expect([result.qty.toFixed(3), result.avgCost.toFixed(4), result.value.toFixed(2)]).toEqual(['20.000', '15.0000', '300.00']);
+  });
+
+  it('a VOID whose target is a ledger row outside the window never contributes', () => {
+    const voidRow = outbound('v1', 'VOID', { qty: '5', occurredAt: day(3), voidsMovementId: 'r1' });
+
+    const result = replayFrom(tenAtTen, [voidRow], { ...WHOLE_LEDGER, voidsOfLedgerRows: new Set(['v1']) });
+
+    expect(stateText(result.final)).toBe(stateText(tenAtTen));
+    expect(result.movements).toEqual([]);
+  });
+
+  it('a window row reversed by a VOID elsewhere in the ledger does not contribute', () => {
+    const rows = [
+      inbound('r2', 'RECEIPT', { qty: '10', unitPrice: '20', occurredAt: day(2) }),
+      outbound('i1', 'ISSUE', { qty: '4', occurredAt: day(3) }),
+    ];
+
+    const result = replayFrom(tenAtTen, rows, { ...WHOLE_LEDGER, reversed: new Set(['r2']) });
+
+    // Only the issue counts, at the carried average of 10.
+    expect(snapshot(result).movements).toEqual(['i1 10.0000 40.00 6.000 10.0000 60.00']);
+    expect(stateText(result.final)).toBe('6 10 0 2');
+  });
+
+  it('emits a checkpoint after every Kth contributing row, counting from initial.rowsFolded', () => {
+    const initial: LedgerState = { qty: dec(10), avgCost: dec(10), pricePendingCount: 0, rowsFolded: 2 };
+    const rows = [
+      inbound('a', 'RECEIPT', { qty: '10', unitPrice: '20', occurredAt: day(2) }),
+      // Voided: folded past, not counted.
+      inbound('x', 'RECEIPT', { qty: '1', unitPrice: '1', occurredAt: day(3), voided: true }),
+      outbound('b', 'ISSUE', { qty: '5', occurredAt: day(4) }),
+      outbound('c', 'ISSUE', { qty: '5', occurredAt: day(5) }),
+      inbound('d', 'RECEIPT', { qty: '10', unitPrice: '30', occurredAt: day(6) }),
+    ];
+
+    const result = replayFrom(initial, rows, { ...WHOLE_LEDGER, checkpointEvery: 3 });
+
+    // Four contributing rows take rowsFolded from 2 to 3, 4, 5 and 6: checkpoints at 3 and 6.
+    expect(result.checkpoints.map((c) => `${c.id} ${stateText(c.state)}`)).toEqual(['a 20 15 0 3', 'd 20 22.5 0 6']);
+    expect(result.checkpoints[0]!.occurredAt).toEqual(day(2));
+    expect(result.checkpoints[0]!.createdAt).toEqual(day(2));
+    expect(stateText(result.final)).toBe('20 22.5 0 6');
   });
 });
 
