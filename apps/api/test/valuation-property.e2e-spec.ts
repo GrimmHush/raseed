@@ -151,6 +151,38 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
     voided: boolean;
   }
 
+  interface WalkedRow {
+    id: string;
+    unitCost: string | null;
+    runningBalance: { qty: string } | null;
+  }
+
+  /** Every page of the item's card in this project, `limit` rows a page, following `nextCursor`; the last page's figures. */
+  async function walkCard(itemId: string, limit: number) {
+    const rows: WalkedRow[] = [];
+    let body: { rows: WalkedRow[]; balance: { qty: string }; pricePendingCount: number; nextCursor: string | null };
+    let cursor: string | null = null;
+    do {
+      const query = `projectId=${projectId}&limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+      body = (await http().get(`/items/${itemId}/card?${query}`).set('authorization', `Bearer ${sm}`).expect(200)).body;
+      rows.push(...body.rows);
+      cursor = body.nextCursor;
+    } while (cursor !== null);
+    return { rows, balance: body.balance, pricePendingCount: body.pricePendingCount };
+  }
+
+  /**
+   * What the card must show, in ledger order: each row's running quantity from the whole replay as the API writes it
+   * (`Decimal#toString`), '-' for a row the replay leaves out, and the replay's unit cost, else the stored one.
+   */
+  function expectedCard(fresh: ReturnType<typeof replay>, ledger: readonly { id: string; unitCost: { toString(): string } | null }[]): string[] {
+    const valued = new Map(fresh.movements.map((m) => [m.id, m]));
+    return ledger.map((row) => {
+      const v = valued.get(row.id);
+      return `${row.id} ${v ? v.balanceQty.toString() : '-'} ${v ? v.unitCost.toString() : (row.unitCost?.toString() ?? null)}`;
+    });
+  }
+
   const tally: Record<string, number> = {};
   const count = (key: string) => (tally[key] = (tally[key] ?? 0) + 1);
 
@@ -268,6 +300,12 @@ describe(`valuation under generated HTTP histories (fast-check, seed ${SEED}, ${
           expect((await stored(itemId)).checkpoints).toEqual(
             expected.map((c) => `${c.id} ${c.state.rowsFolded} ${c.state.qty.toFixed(3)} ${c.state.avgCost.toFixed()} ${c.state.pricePendingCount}`),
           );
+          // M24 Task 6: the card, walked two rows a page from checkpoints, shows the whole replay's running balance and
+          // cost on every row, and its closing figures.
+          const walked = await walkCard(itemId, 2);
+          expect(walked.rows.map((r) => `${r.id} ${r.runningBalance?.qty ?? '-'} ${r.unitCost}`)).toEqual(expectedCard(fresh, ledger));
+          expect(walked.balance.qty).toBe(fresh.qty.toString());
+          expect(walked.pricePendingCount).toBe(fresh.pricePendingCount);
           count(expected.length > 0 ? 'ledger with checkpoints' : 'ledger without checkpoints');
           count(fresh.pricePendingCount > 0 ? 'ledger provisional' : 'ledger priced');
           // The shapes the run reached. A balance that reached zero and was then received into: a valued row at zero

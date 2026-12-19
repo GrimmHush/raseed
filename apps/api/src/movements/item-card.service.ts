@@ -2,7 +2,6 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   ERROR_CODES,
-  MovementType,
   ProjectStatus,
   dec,
   zonedDayBounds,
@@ -21,20 +20,66 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { assertWithinLimit } from '../reports/reports.service';
 import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { compareMovements, type MovementOrderKey } from '../valuation/movement-order';
-import type { ValuedMovement } from '../valuation/replay';
-import { ValuationService, type ProjectedLedger } from '../valuation/valuation.service';
+import { ZERO_STATE, balanceOf, replayFrom, type LedgerState, type ValuedMovement } from '../valuation/replay';
+import {
+  ValuationService,
+  segmentContext,
+  toEngine,
+  type LedgerBound,
+  type LedgerKey,
+  type LedgerSegment,
+  type SegmentRequest,
+  type SegmentRow,
+} from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
 import { ZERO_BALANCE as ZERO, combineBalances as combine, inTransitQtyByItem, type Balance } from './stock-figures';
 
-type LedgerRowShape = ProjectedLedger['rows'][number];
+/** A page row: a ledger row of one project's segment, with that project. Only the page is read with its display columns. */
+type PageRow = SegmentRow & { projectId: string };
+
+/** One segment folded from its checkpoint (M24 Task 6). */
+interface FoldedSegment {
+  /** The state at the segment's `stateAt`: after the last contributing row of its tail, else the checkpoint's. */
+  start: LedgerState;
+  /** The rows after the tail, in ledger order. */
+  after: SegmentRow[];
+  /** The fold's valuation of every contributing row of the segment, by id. */
+  valued: Map<string, ValuedMovement>;
+  /** The rows of the segment after which the balance was below zero. */
+  negative: Set<string>;
+}
 
 /**
- * What the walk over the whole ledger needs. The ledger is read in full (the running balance
- * depends on every earlier row) but only the requested page is read with its display columns.
+ * Replays a segment from the checkpoint it resumes from, over its rows, with the VOID pairs that cross its edge.
+ * The state at `stateAt` is read off K = 1 checkpoints: one after every contributing row, in ledger order, and the
+ * tail's rows are the first `tailLength` of them.
  */
-type WalkRow = Pick<LedgerRowShape, 'id' | 'type' | 'voided' | 'voidsMovementId' | 'pricePending' | 'occurredAt' | 'createdAt'> & {
-  projectId: string;
-};
+function foldSegment(segment: LedgerSegment): FoldedSegment {
+  const initial = segment.from?.state ?? ZERO_STATE;
+  const result = replayFrom(initial, toEngine(segment.rows), segmentContext(segment.rows, 1));
+  const tail = new Set(segment.rows.slice(0, segment.tailLength).map((row) => row.id));
+  let start = initial;
+  for (const checkpoint of result.checkpoints) {
+    if (!tail.has(checkpoint.id)) break;
+    start = checkpoint.state;
+  }
+  return {
+    start,
+    after: segment.rows.slice(segment.tailLength),
+    valued: new Map(result.movements.map((m) => [m.id, m])),
+    negative: new Set(result.negativeAt),
+  };
+}
+
+function balanceOfState(state: LedgerState): Balance {
+  const { balanceQty, balanceAvgCost, balanceValue } = balanceOf(state);
+  return { qty: balanceQty, avgCost: balanceAvgCost, value: balanceValue };
+}
+
+/** The balance across projects at one position: a project counts once some row of it has moved the balance. */
+function combineStates(states: readonly LedgerState[]): Balance {
+  return combine(states.filter((s) => s.rowsFolded > 0).map(balanceOfState));
+}
 
 const PAGE_SELECT = {
   id: true,
@@ -79,7 +124,7 @@ function balanceOut(b: Balance) {
  * movement back-dated between two page requests moves rows around the cursor instead of
  * shifting every later page by one.
  */
-function encodeCursor(row: WalkRow): string {
+function encodeCursor(row: MovementOrderKey): string {
   return Buffer.from(JSON.stringify([row.occurredAt.toISOString(), row.createdAt.toISOString(), row.id])).toString('base64url');
 }
 
@@ -100,11 +145,14 @@ function decodeCursor(cursor: string): MovementOrderKey {
 
 /**
  * The item card (HANDOVER section 8.5) and the stock balance lookup. Read-only: valuation
- * comes from `ValuationService.project`, never `recompute`, so a GET takes no lock and writes
- * nothing.
+ * comes from `ValuationService.readSegments` and the pure fold, never `recompute`, so a GET takes
+ * no lock and writes nothing.
  *
  * The running balance is computed here, from the replay, because a client that accumulates a
- * paginated ledger gets page two wrong and section 13 keeps calculations off the client.
+ * paginated ledger gets page two wrong and section 13 keeps calculations off the client. Since M24
+ * (Task 6, D-195) the card replays each project from its ledger checkpoints plus short tails, not
+ * its whole ledger: the figures are the same, and `item_balances` is read only for the stamps that
+ * say whether the checkpoints can be trusted, never for a figure.
  */
 @Injectable()
 export class ItemCardService {
@@ -127,19 +175,6 @@ export class ItemCardService {
       : (await this.prisma.db.movement.findMany({ where: { itemId }, select: { projectId: true }, distinct: ['projectId'] })).map(
           (r) => r.projectId,
         );
-    const valued = new Map<string, ValuedMovement>();
-    const negative = new Set<string>();
-    const walk: WalkRow[] = [];
-    for (const projectId of projectIds) {
-      // One replay per project, each the same read-only projection. The engine omits voided rows
-      // and cancelled VOID pairs from `movements`; they are still in `rows`, which is how the
-      // card keeps them visible (section 7.4).
-      const result = await this.valuation.project(projectId, itemId);
-      for (const m of result.movements) valued.set(m.id, m);
-      for (const id of result.negativeAt) negative.add(id);
-      for (const r of result.rows) walk.push({ ...r, projectId });
-    }
-    walk.sort(compareMovements);
 
     // The window's days are the company's (D-024): `from` opens at the first instant of that day on
     // its wall clock and `to` closes at the last millisecond of its own day, so a DST day keeps its
@@ -147,38 +182,75 @@ export class ItemCardService {
     const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
     const windowStart = query.from ? zonedDayBounds(query.from, timezone).start : null;
     const windowEnd = query.to ? zonedDayBounds(query.to, timezone).end : null;
+    const after = query.cursor ? decodeCursor(query.cursor) : null;
 
-    // A live VOID row reverses its target even if the target's own flag was never set; the
-    // engine takes the union of the two, so the card does too.
-    const voidTargets = new Set(
-      walk.filter((r) => !r.voided && r.type === MovementType.VOID && r.voidsMovementId !== null).map((r) => r.voidsMovementId!),
-    );
+    // The card's three positions (M24 Task 6, D-195), each a bound in ledger order:
+    //  - the window's end: rows on or before `to`'s last millisecond, or every row;
+    //  - the page's start: after the cursor, or before the window's first instant, whichever is later (a cursor that
+    //    sorts before `from` is a page that starts at the window), or the ledger's start;
+    //  - the opening: before the window's first instant, read as a segment of its own only when a cursor has moved
+    //    the page past it.
+    const until: LedgerBound = windowEnd ? { kind: 'BEFORE_DATE', date: new Date(windowEnd.getTime() + 1) } : { kind: 'END' };
+    const beforeWindow: LedgerBound | null = windowStart ? { kind: 'BEFORE_DATE', date: windowStart } : null;
+    const pageStart: LedgerBound =
+      after && !(windowStart && after.occurredAt < windowStart)
+        ? { kind: 'AFTER_ROW', key: after }
+        : (beforeWindow ?? { kind: 'START' });
+    const requests: SegmentRequest[] = [
+      // The page: its start state, then its first `limit + 1` rows, so the merge below can tell whether a next page exists.
+      { stateAt: pageStart, rowsAfter: query.limit + 1, until },
+      // The closing state: every row before the window's end.
+      { stateAt: until, rowsAfter: 0, until },
+      ...(after && beforeWindow ? [{ stateAt: beforeWindow, rowsAfter: 0, until: beforeWindow }] : []),
+    ];
 
-    const perProject = new Map<string, Balance>();
-    const running = new Map<string, Balance>();
-    let state: Balance = ZERO;
-    let opening: Balance = ZERO;
-    let pricePendingCount = 0;
-    const inWindow: WalkRow[] = [];
-
-    for (const row of walk) {
-      // Ordered by occurredAt, so the first row past the window ends the walk and `state` is the closing balance.
-      if (windowEnd && row.occurredAt > windowEnd) break;
-      const v = valued.get(row.id);
-      if (v) {
-        if (row.pricePending) pricePendingCount += 1;
-        perProject.set(row.projectId, { qty: v.balanceQty, avgCost: v.balanceAvgCost, value: v.balanceValue });
-        state = combine([...perProject.values()]);
-        running.set(row.id, state);
-      }
-      if (windowStart && row.occurredAt < windowStart) opening = state;
-      else inWindow.push(row);
+    // One project at a time, each from its own checkpoints, so nothing replays a whole ledger unless its checkpoints
+    // are untrusted. The engine leaves voided rows and cancelled VOID pairs out of `valued`; they are still in the
+    // segment's rows, which is how the card keeps them visible (section 7.4).
+    const reads: { projectId: string; page: FoldedSegment; closing: FoldedSegment; opening: FoldedSegment | null }[] = [];
+    for (const projectId of projectIds) {
+      const [page, closing, opening] = (await this.readProject({ projectId, itemId }, requests)).map(foldSegment);
+      reads.push({ projectId, page: page!, closing: closing!, opening: opening ?? null });
     }
 
-    const after = query.cursor ? decodeCursor(query.cursor) : null;
-    const remaining = after ? inWindow.filter((r) => compareMovements(r, after) > 0) : inWindow;
-    const page = remaining.slice(0, query.limit);
-    const nextCursor = remaining.length > page.length ? encodeCursor(page[page.length - 1]!) : null;
+    // Each project supplied its first `limit + 1` rows after the page's start, so the first `limit + 1` of the merge
+    // are exactly the consolidated ledger's.
+    const merged: PageRow[] = reads
+      .flatMap(({ projectId, page }) => page.after.map((row) => ({ ...row, projectId })))
+      .sort(compareMovements)
+      .slice(0, query.limit + 1);
+    const page = merged.slice(0, query.limit);
+    const nextCursor = merged.length > page.length ? encodeCursor(page[page.length - 1]!) : null;
+
+    const valued = new Map<string, ValuedMovement>();
+    const negative = new Set<string>();
+    for (const read of reads) {
+      for (const [id, m] of read.page.valued) valued.set(id, m);
+      for (const id of read.page.negative) negative.add(id);
+    }
+
+    // The running balance: from each project's state at the page's start, a row that moves the balance replaces its
+    // project's figure, and the consolidated balance after the row is the combination of every project's.
+    const perProject = new Map<string, Balance>(
+      reads.filter((r) => r.page.start.rowsFolded > 0).map((r) => [r.projectId, balanceOfState(r.page.start)]),
+    );
+    const running = new Map<string, Balance>();
+    for (const row of page) {
+      const v = valued.get(row.id);
+      if (!v) continue;
+      perProject.set(row.projectId, { qty: v.balanceQty, avgCost: v.balanceAvgCost, value: v.balanceValue });
+      running.set(row.id, combine([...perProject.values()]));
+    }
+
+    // Without a cursor the page starts where the window does (or at the ledger's start, which is zero).
+    const opening: Balance = !after
+      ? combineStates(reads.map((r) => r.page.start))
+      : beforeWindow
+        ? combineStates(reads.map((r) => r.opening!.start))
+        : ZERO;
+    const closing = reads.map((r) => r.closing.start).filter((s) => s.rowsFolded > 0);
+    const state = combineStates(closing);
+    const pricePendingCount = closing.reduce((sum, s) => sum + s.pricePendingCount, 0);
 
     const detail = new Map(
       (await this.prisma.db.movement.findMany({ where: { id: { in: page.map((r) => r.id) } }, select: PAGE_SELECT })).map((m) => [m.id, m]),
@@ -203,7 +275,9 @@ export class ItemCardService {
       const m = detail.get(row.id)!;
       const v = valued.get(row.id);
       const balance = running.get(row.id);
-      const voided = row.voided || voidTargets.has(row.id);
+      // A live VOID row reverses its target even if the target's own flag was never set; the engine takes the union of
+      // the two, so the card does too. `reversed` is worked out over the whole ledger, so a VOID on a later page counts.
+      const voided = row.voided || row.reversed;
       return {
         id: m.id,
         type: m.type,
@@ -324,6 +398,27 @@ export class ItemCardService {
   /** Section 7.5's in-transit quantity for one item (`inTransitQtyByItem` is the one definition). */
   private async inTransitQty(itemId: string, projectId: string | null): Promise<Decimal> {
     return (await inTransitQtyByItem(this.prisma.db, projectId, itemId)).get(itemId) ?? dec(0);
+  }
+
+  /**
+   * One project's segments in one `readSegments` statement, so they share one snapshot. While a segment holds a return
+   * whose issue sorts at or before its checkpoint, the whole call is made again with that segment's checkpoint moved
+   * before the issue (`checkpointBefore`): the fold carries no issue costs (D-019), so the return must be replayed in
+   * the same fold as its issue. `stateAt` is left alone, so the segment's tail and page rows do not move. Each round
+   * moves a checkpoint strictly earlier, so the loop ends.
+   */
+  private async readProject(key: LedgerKey, requests: readonly SegmentRequest[]): Promise<LedgerSegment[]> {
+    let current = requests;
+    let segments = await this.valuation.readSegments(key, current);
+    while (segments.some((segment) => segment.returnSourceBefore !== null)) {
+      const found = segments;
+      current = current.map((request, i) => {
+        const source = found[i]!.returnSourceBefore;
+        return source === null ? request : { ...request, checkpointBefore: { kind: 'BEFORE_ROW', key: source } };
+      });
+      segments = await this.valuation.readSegments(key, current);
+    }
+    return segments;
   }
 
   /** The project a read is limited to, or null for the consolidated view (`ProjectAccessService.resolveReadScope`, D-031). */

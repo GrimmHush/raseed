@@ -1032,6 +1032,26 @@ describe('ValuationService partial replay (M24, D-195)', () => {
       expect([[...context.reversed], [...context.voidsOfLedgerRows], context.checkpointEvery]).toEqual([[R(5)], [R(5)], 3]);
     });
 
+    it('bounds the checkpoint by checkpointBefore as well as stateAt, and by stateAt alone without it (M24 Task 6)', async () => {
+      const { db, service } = setup(PRICED);
+      db.$queryRaw.mockImplementation((async () => []) as never);
+      const k = { id: R(4), occurredAt: new Date(4), createdAt: new Date(40) };
+      const source = { id: R(1), occurredAt: new Date(1), createdAt: new Date(10) };
+      await run(() =>
+        service.readSegments(ledgerOf, [
+          { stateAt: { kind: 'AFTER_ROW', key: k }, rowsAfter: 3, until: { kind: 'END' }, checkpointBefore: { kind: 'BEFORE_ROW', key: source } },
+          { stateAt: { kind: 'AFTER_ROW', key: k }, rowsAfter: 3, until: { kind: 'END' } },
+        ]),
+      );
+      const [strings, ...values] = db.$queryRaw.mock.calls[0] as unknown as [TemplateStringsArray, ...unknown[]];
+      const statement = Prisma.sql(strings, ...(values as Prisma.Sql[]));
+      const checkpoint = '(c."occurredAt", c."movementCreatedAt", c."movementId")';
+      // Request 0: at or before the cursor AND strictly before the return's issue; request 1: the cursor only.
+      expect(statement.sql).toContain(`${checkpoint} <= (?::timestamp(3), ?::timestamp(3), ?::uuid)\n            AND ${checkpoint} < (?::timestamp(3), ?::timestamp(3), ?::uuid)`);
+      expect(statement.sql).toContain(`${checkpoint} <= (?::timestamp(3), ?::timestamp(3), ?::uuid)\n            AND TRUE`);
+      expect(statement.values).toEqual(expect.arrayContaining([R(1), source.createdAt.toISOString()]));
+    });
+
     it('issues no statement for no requests', async () => {
       const { db, service } = setup(PRICED);
       expect(await run(() => service.readSegments(ledgerOf, []))).toEqual([]);

@@ -143,6 +143,12 @@ export interface SegmentRequest {
   rowsAfter: number | null;
   /** Only rows before this bound. */
   until: LedgerBound;
+  /**
+   * The checkpoint must also be before this bound; absent: `stateAt` alone decides. A reader that must restart a
+   * segment before a return's issue without moving where its tail ends (the item card, M24 Task 6) sets this instead
+   * of `stateAt`.
+   */
+  checkpointBefore?: LedgerBound;
 }
 
 /** A ledger row with what the rows outside its segment say about it, worked out over the whole ledger. */
@@ -405,7 +411,7 @@ export class ValuationService {
   /**
    * Replays the ledger WITHOUT writing anything.
    *
-   * Separate from `recompute` so a read path (the item card) cannot accidentally write:
+   * Separate from `recompute` so a read path cannot accidentally write:
    * after Task 3's `REVOKE UPDATE ON "movements"` a GET that called `recompute` would fail
    * at the database, and the distinction has to be visible at the call site rather than
    * remembered.
@@ -413,7 +419,7 @@ export class ValuationService {
   async project(projectId: string, itemId: string): Promise<ProjectedLedger> {
     const rows = await this.readLedger(projectId, itemId);
     // The rows come back with the result because the engine omits voided rows and cancelled
-    // VOID pairs from `movements`: a reader that must show them (the item card) needs the
+    // VOID pairs from `movements`: a reader that must show them needs the
     // very rows that were replayed, not a second read that a concurrent commit could skew.
     return { ...replay(toEngine(rows)), rows };
   }
@@ -884,7 +890,8 @@ export class ValuationService {
    * Segments of one ledger, one per request, in ONE statement (M24, D-195). Read-only, no lock: a caller that writes on
    * what it reads holds the ledger lock itself (`recomputeOne` takes it first).
    *
-   * For each request, the statement finds the latest checkpoint before `stateAt`, then the rows after it (all rows when
+   * For each request, the statement finds the latest checkpoint before `stateAt` (and before `checkpointBefore`, when
+   * set), then the rows after it (all rows when
    * there is none) and before `until`: every row before `stateAt` (the tail), then the first `rowsAfter` rows not
    * before it. Checkpoints count only while the ledger's balance is stamped by this release (`checkpointStamp =
    * updatedAt`, set together by `writeBalance`); an unstamped balance, or no balance row, reads as no checkpoint, so the
@@ -916,12 +923,13 @@ export class ValuationService {
     const parts = requests.map(
       (request, i) => Prisma.sql`(
         WITH
-        -- The latest checkpoint before stateAt, or none when the balance is not stamped.
+        -- The latest checkpoint before stateAt and checkpointBefore, or none when the balance is not stamped.
         cp AS (
           SELECT c."movementId" AS id, c."occurredAt", c."movementCreatedAt" AS "createdAt", c."rowsFolded", c."qty",
             c."avgCost", c."pricePendingCount"
           FROM "ledger_checkpoints" c
           WHERE ${ledger.c} AND (SELECT trusted FROM trust) AND ${before(request.stateAt, CHECKPOINT_POSITION)}
+            AND ${before(request.checkpointBefore ?? { kind: 'END' }, CHECKPOINT_POSITION)}
           ORDER BY c."occurredAt" DESC, c."movementCreatedAt" DESC, c."movementId" DESC
           LIMIT 1),
         -- Exactly one row: the checkpoint's position, or one before every row when there is none.
