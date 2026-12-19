@@ -279,6 +279,24 @@ describe('Audit log remembered filters and chips (M23)', () => {
     expect(box).toHaveValue('');
   });
 
+  // Pressing Clear filters blurs the box first, which commits the typed text; the clear then follows in the same
+  // tick. The box must end empty whether or not the address ever shows the typed text.
+  it('Clear filters inside the pause empties the box and the address, and the text does not come back', async () => {
+    open('MANAGEMENT', { '/audit-logs?action=USER_LOGIN_LOCKED': none, '/audit-logs': none }, '/settings/audit?action=USER_LOGIN_LOCKED');
+    const box = await screen.findByLabelText('Entity');
+    await screen.findByTestId('empty-state');
+    fireEvent.change(box, { target: { value: 'Item' } });
+    act(() => {
+      fireEvent.blur(box);
+      fireEvent.click(within(screen.getByTestId('empty-state')).getByRole('button', { name: 'Clear filters' }));
+    });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+    expect(box).toHaveValue('');
+    await pause();
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+    expect(box).toHaveValue('');
+  });
+
   it('restores the last entity and action, not the dates', async () => {
     localStorage.setItem(STORE, JSON.stringify({ entity: 'Item', action: 'USER_LOGIN_LOCKED', from: '2026-01-01', to: '2026-01-31' }));
     const url = '/audit-logs?entity=Item&action=USER_LOGIN_LOCKED';

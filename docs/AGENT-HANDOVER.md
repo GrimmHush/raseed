@@ -8,8 +8,8 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
-> **Update 2026-12-19 (M23-b built):** M23-b (global search) is built on branch `m23b-global-search`, draft pull request
-> #51. It is not merged and not released. Record: `docs/M23B-CLOSEOUT.md`; decision D-193; plan
+> **Update 2026-12-19 (M23-b merged):** M23-b (global search) is merged into `master` (pull request #51). It is not
+> released. Record: `docs/M23B-CLOSEOUT.md`; decision D-193; plan
 > `docs/superpowers/plans/2026-12-19-m23b-global-search.md`.
 > - **What it built:** a search button in the top bar for MANAGEMENT and STORES_MANAGER, opening a dialog that finds
 >   items (code or name, through the Arabic fold), transfers and movements (the start of the document number). Five a
@@ -29,8 +29,8 @@ from it.
 >     the dialog's two-step Escape (list, then dialog) would become three presses.
 >   - The dialog is a static import in `AppShell` (D-193 ruling 1), and the button's role gate must stay equal to the
 >     route's `@Roles`.
-> - **Open for the owner:** the release checks and the `EXPLAIN` of the two queries; the Arabic copy; and the two notes
->   queued for M23-b that have no record (D-193, "Not built").
+> - **Open for the owner:** the release checks and the `EXPLAIN` of the two queries; the Arabic copy; and the Arabic read of
+>   D-194's one phrase. The two notes queued for M23-b are answered and fixed in D-194.
 
 > **Update 2026-12-19 (M23 built):** M23 (tables and lists) is built on branch `m23-tables-and-lists`, pull request #50.
 > It merged to `master` on 2026-12-19; it is not released. Record: `docs/M23-CLOSEOUT.md`; decision D-192.

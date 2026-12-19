@@ -317,7 +317,8 @@ describe('Catalog', () => {
     it('shows a dash with "not available" while stock loads, and the list does not wait', async () => {
       open('MANAGEMENT', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': () => new Promise(() => undefined) });
       const list = await screen.findByRole('table', { name: 'Items' });
-      expect(within(list).getAllByRole('row').slice(1)[0]).toHaveTextContent('not available');
+      // The words name the quantity: below sm the column header is hidden, so the cell must stand alone.
+      expect(within(list).getAllByRole('row').slice(1)[0]).toHaveTextContent('quantity not available');
       expect(within(list).getAllByRole('row').slice(1)[0]).not.toHaveTextContent(/: 0/);
     });
 
