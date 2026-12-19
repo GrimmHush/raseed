@@ -165,8 +165,10 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
         if (active >= 0 && options[active]) choose(options[active]);
         return;
       case 'Escape':
-        // Kept from the browser while the list is open, which would otherwise close the dialog (and empty a search
-        // box); with the list closed the key goes through and the dialog's own cancel closes it.
+        // Two steps, exactly: with the list open the key is kept from the browser (no cancel, so the dialog stays) and
+        // the list closes with the text kept; with it closed the key goes through and the dialog's own cancel closes
+        // it. The box is type="text", not "search": Chromium's search box clears its text on Escape and eats that key,
+        // which would make it three presses.
         if (!listOpen) return;
         event.preventDefault();
         setDismissed(true);
@@ -190,7 +192,8 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
       <Field id={INPUT_ID} label={t('search.label')} hint={t('search.hint')}>
         <Input
           ref={inputRef}
-          type="search"
+          type="text"
+          inputMode="search"
           role="combobox"
           autoComplete="off"
           aria-autocomplete="list"

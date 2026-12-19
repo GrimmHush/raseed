@@ -55,6 +55,8 @@ function Where() {
 
 const announce = vi.fn();
 const onClose = vi.fn();
+/** Where the router was when `onClose` ran: the dialog closes first, then navigates. */
+let whereOnClose: string | null = null;
 
 function renderDialog() {
   return render(
@@ -99,6 +101,8 @@ describe('GlobalSearchDialog', () => {
     authedFetch.mockImplementation(async () => found());
     announce.mockReset();
     onClose.mockReset();
+    whereOnClose = null;
+    onClose.mockImplementation(() => { whereOnClose = document.querySelector('[data-testid="where"]')?.textContent ?? null; });
     signIn();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   });
@@ -161,6 +165,7 @@ describe('GlobalSearchDialog', () => {
     await u.keyboard('{ArrowDown}{Enter}');
     expect(where()).toBe(`/items/${ITEM_1}/card`);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(whereOnClose).toBe('/');
   });
 
   it('a transfer opens its detail', async () => {
@@ -170,6 +175,7 @@ describe('GlobalSearchDialog', () => {
     await u.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
     expect(where()).toBe(`/transfers/${TRANSFER_1}`);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(whereOnClose).toBe('/');
   });
 
   it('a movement opens the item card for its project and day', async () => {
@@ -179,6 +185,7 @@ describe('GlobalSearchDialog', () => {
     await u.keyboard('{ArrowUp}{Enter}');
     expect(where()).toBe(`/items/${ITEM_1}/card?projectId=${PROJECT_1}&from=2026-03-11&to=2026-03-11`);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(whereOnClose).toBe('/');
   });
 
   it('a click opens a result', async () => {
@@ -188,6 +195,7 @@ describe('GlobalSearchDialog', () => {
     await u.click(screen.getAllByRole('option')[1]!);
     expect(where()).toBe(`/items/${ITEM_2}/card`);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(whereOnClose).toBe('/');
   });
 
   it('a slower earlier answer is dropped', async () => {
@@ -315,7 +323,9 @@ describe('GlobalSearchDialog', () => {
     await typeAndWait(user(), 'cem');
     const options = screen.getAllByRole('option');
     expect(options).toHaveLength(3);
-    expect(options[2]).toHaveTextContent('FUTURE_KIND');
+    // The raw type, exactly: the kit badge alone would print its missing label key ("types.FUTURE_KIND").
+    expect(within(options[2]!).getByText('FUTURE_KIND')).toBeInTheDocument();
+    expect(options[2]).not.toHaveTextContent('types.');
     expect(options[2]).toHaveTextContent('NEW-1');
   });
 
