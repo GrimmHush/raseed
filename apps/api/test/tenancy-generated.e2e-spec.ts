@@ -430,6 +430,9 @@ const listQuery = (route: Route, ids: Record<string, string>, ownProjectId: stri
     'GET /movements/returnable-issues': `projectId=${ownProjectId}&itemId=${ids.item}`,
     'GET /transfers/destinations': `fromProjectId=${ownProjectId}`,
     'GET /custom-fields': 'entity=ITEM',
+    // Both tenants' fixture items are named "Cement <slug>" (helpers/tenancy-fixtures.ts), so this term matches B's item as
+    // well as A's: A's own item is found (the list answers non-empty) and a leak of B's would carry B's item id.
+    'GET /search': 'q=cement',
     'GET /billing/quote': 'kind=SUBSCRIPTION&planId=PROFESSIONAL&interval=MONTHLY',
   };
   return q[route.key] ? `?${q[route.key]}` : '';

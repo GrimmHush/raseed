@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { MovementDirection, ProjectStatus, Role, TransferStatus } from '../enums';
+import { MovementDirection, MovementType, ProjectStatus, Role, TransferStatus } from '../enums';
 import { invoiceSchema } from './billing';
+import { calendarDay } from './movement';
 import { nextCursorSchema } from './paging';
 import { platformCompanyRowSchema } from './platform';
 
@@ -240,6 +241,48 @@ export const transferViewSchema = z
   })
   .strict();
 export type TransferViewResponse = z.infer<typeof transferViewSchema>;
+
+// ---------------------------------------------------------------- global search (M23-b)
+
+/**
+ * `GET /search?q=`: up to five of each group, items by code then name, transfers and receipts and other movements
+ * newest first. The item names are nullable as `itemSchema` types them (either may be null, not both). `day` is the
+ * company's calendar day of `occurredAt` (D-024), not a UTC date.
+ */
+export const globalSearchResponseSchema = z
+  .object({
+    items: z.array(z.object({ id: uuid, code: z.string(), nameEn: z.string().nullable(), nameAr: z.string().nullable(), active: z.boolean() }).strict()),
+    transfers: z.array(
+      z
+        .object({
+          id: uuid,
+          docNo: z.string(),
+          status: z.nativeEnum(TransferStatus),
+          fromProjectName: z.string(),
+          toProjectName: z.string(),
+          day: calendarDay,
+        })
+        .strict(),
+    ),
+    movements: z.array(
+      z
+        .object({
+          id: uuid,
+          docNo: z.string(),
+          type: z.nativeEnum(MovementType),
+          itemId: uuid,
+          itemCode: z.string(),
+          itemNameEn: z.string().nullable(),
+          itemNameAr: z.string().nullable(),
+          projectId: uuid,
+          projectName: z.string(),
+          day: calendarDay,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type GlobalSearchResponse = z.infer<typeof globalSearchResponseSchema>;
 
 // ---------------------------------------------------------------- the three opt-in pages (C12)
 
