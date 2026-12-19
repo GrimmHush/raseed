@@ -97,6 +97,7 @@ drop_backup_role() {
 cleanup() {
   local status=$?
   [ -z "$stub_pid" ] || kill "$stub_pid" >/dev/null 2>&1 || true
+  ! declare -F stop_sleeper >/dev/null || stop_sleeper 2>/dev/null || true
   docker rm -f "$container" >/dev/null 2>&1 || true
   [ -z "$drill_container" ] || docker rm -f "$drill_container" >/dev/null 2>&1 || true
   drop_backup_role 2>/dev/null || echo "WARNING: could not drop raseed_backup on $src_db; drop it by hand" >&2
@@ -710,6 +711,57 @@ run_size_backup size-nolimit -e DB_SIZE_HEARTBEAT_URL="$stub/hb/size-nolimit-siz
 [ -z "$(size_pings size-nolimit)" ] || fail "size-nolimit: the size heartbeat was pinged without DB_SIZE_ALERT_MB: $(size_pings size-nolimit)"
 ! grep -q 'database size' "$WORK/size-nolimit.out" || fail "size-nolimit: the size was checked without DB_SIZE_ALERT_MB"
 pass "either variable unset: no size check, no size ping; the backup is OK"
+
+# ---- 9b. the connections check (DB_CONN_ALERT_PCT), on the same heartbeat ----
+step "backup.sh connections check (DB_CONN_ALERT_PCT)"
+# A second session as another role (the admin role), held open while backup.sh counts. As raseed_backup only the
+# sessions' role and database are visible, so a count that saw only the job's own session would log 1.
+sleep_marker="SELECT pg_sleep(117)"
+pgrun "$src_url" "psql \"\$DATABASE_URL\" -qc '$sleep_marker'" </dev/null >/dev/null 2>&1 &
+sleeper_pid=$!
+for _ in $(seq 1 30); do
+  [ "$(q "$src_url" "SELECT count(*) FROM pg_stat_activity WHERE query = '$sleep_marker' AND pid <> pg_backend_pid()")" = 1 ] && break
+  sleep 1
+done
+[ "$(q "$src_url" "SELECT count(*) FROM pg_stat_activity WHERE query = '$sleep_marker' AND pid <> pg_backend_pid()")" = 1 ] || fail "the second session did not start"
+stop_sleeper() {
+  q "$src_url" "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = '$sleep_marker' AND pid <> pg_backend_pid()" >/dev/null || true
+  wait "$sleeper_pid" 2>/dev/null || true
+}
+
+run_size_backup conn-over -e DB_CONN_ALERT_PCT=1 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/conn-over-size"
+[ "$(size_pings conn-over)" = "POST /hb/conn-over-size/fail" ] || fail "conn-over: the heartbeat got '$(size_pings conn-over | tr '\n' ',')', not one POST /fail"
+grep -qE '^backup: database connections [0-9]+ of [0-9]+ usable is over DB_CONN_ALERT_PCT=1%' "$WORK/conn-over.out" || fail "conn-over: the message is not in the log: $(grep -i connections "$WORK/conn-over.out")"
+conn_used=$(sed -n 's/^backup: database connections \([0-9]*\) of .*/\1/p' "$WORK/conn-over.out" | head -1)
+[ "$conn_used" -ge 2 ] || fail "conn-over: the count is $conn_used; it did not see the second session"
+pass "DB_CONN_ALERT_PCT=1: /fail and the log line; the count ($conn_used) includes another role's session"
+sed -n 's/^\(backup: database connections .*\)/      \1/p' "$WORK/conn-over.out"
+
+run_size_backup conn-under -e DB_CONN_ALERT_PCT=100 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/conn-under-size"
+[ "$(size_pings conn-under)" = "GET /hb/conn-under-size" ] || fail "conn-under: the heartbeat got '$(size_pings conn-under | tr '\n' ',')', not one success ping"
+grep -qE '^backup: database connections [0-9]+ of [0-9]+ usable \(alert at 100%\)' "$WORK/conn-under.out" || fail "conn-under: the passing line is not logged"
+pass "DB_CONN_ALERT_PCT=100: one success ping, the count is logged"
+
+for bad in 0 101 50%; do
+  name=conn-bad-$(printf %s "$bad" | tr -d "%")$([ "$bad" != 50% ] || echo pct)
+  run_size_backup "$name" -e DB_CONN_ALERT_PCT="$bad" -e DB_SIZE_HEARTBEAT_URL="$stub/hb/$name-size"
+  [ "$(size_pings "$name")" = "POST /hb/$name-size/fail" ] || fail "$name: the heartbeat got '$(size_pings "$name" | tr '\n' ',')', not one POST /fail"
+  grep -q 'DB_CONN_ALERT_PCT is not a whole number from 1 to 100; connections were not checked' "$WORK/$name.out" || fail "$name: the bad value is not named"
+done
+pass "DB_CONN_ALERT_PCT of 0, 101 and 50%: one /fail each, named"
+
+run_size_backup conn-and-size -e DB_SIZE_ALERT_MB=1 -e DB_CONN_ALERT_PCT=100 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/conn-and-size-size"
+[ "$(size_pings conn-and-size)" = "POST /hb/conn-and-size-size/fail" ] || fail "conn-and-size: the heartbeat got '$(size_pings conn-and-size | tr '\n' ',')', not exactly one POST /fail"
+grep -q 'database size [0-9]* MB is over' "$WORK/conn-and-size.out" || fail "conn-and-size: the size failure is not logged"
+grep -qE '^backup: database connections [0-9]+ of [0-9]+ usable \(alert at 100%\)' "$WORK/conn-and-size.out" || fail "conn-and-size: the connections check did not run"
+pass "size over and connections fine: one /fail, no success ping after it"
+
+run_size_backup conn-only -e DB_CONN_ALERT_PCT=100 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/conn-only-size"
+[ "$(size_pings conn-only)" = "GET /hb/conn-only-size" ] || fail "conn-only: the heartbeat got '$(size_pings conn-only | tr '\n' ',')', not one success ping"
+! grep -q 'database size' "$WORK/conn-only.out" || fail "conn-only: the size was checked without DB_SIZE_ALERT_MB"
+pass "DB_CONN_ALERT_PCT without DB_SIZE_ALERT_MB: one success ping, no size line"
+
+stop_sleeper
 
 # ---- teardown, checked ----
 step "teardown: drop raseed_backup from $src_db"

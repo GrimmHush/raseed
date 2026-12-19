@@ -140,6 +140,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 | `JOBS_TOKEN` | R | The same value as on `api` |
 | `RECONCILE_HEARTBEAT_URL` | R | The jobs' own heartbeat |
 | `DB_SIZE_ALERT_MB`, `DB_SIZE_HEARTBEAT_URL` | O, as a pair | The database-size alert (D-140) |
+| `DB_CONN_ALERT_PCT` | O, with `DB_SIZE_HEARTBEAT_URL` | Connections alert, 1 to 100: sessions logged in as a role, server-wide, over this percent of `max_connections` minus reserved. One ping with the size check. A 6-hourly sample catches mis-sized pools and leaks, not spikes. Counts parallel workers and replication senders too (slightly high) |
 | `JOBS_DEADLINE_SECONDS` | D | 2700: no job call starts after it |
 | `BACKUP_DATE`, `BACKUP_HOUR`, `JOBS_HOUR_UTC` | T | Tests only |
 
