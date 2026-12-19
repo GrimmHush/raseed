@@ -25,7 +25,9 @@ below).
   whole branch followed; its findings, Task 9's review findings and CI run 2's one failure went into one final fix wave
   (D-195 ledger rulings 17 to 20; "The final fix wave" below).
 
-**Status:** built on the branch, not merged, not released.
+**Status:** merged to `master` on 2026-12-19 (pull request #53) and released the same day as `release-2026-12-19`
+(with M21, M22, M23, M23-b and D-194). The rehearsal's per-migration table is in
+`docs/runbooks/release-rehearsal.md`, Log.
 
 ## Release position
 

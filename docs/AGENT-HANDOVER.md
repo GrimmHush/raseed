@@ -8,6 +8,17 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-19 (release; supersedes the notes below where they differ):** **Released 2026-12-19 at about 14:05
+> UTC** (the owner's "merge this then release", after "do the 3 steps first"): `release` moved by fast-forward from the
+> 2026-12-18 release to master and is tagged `release-2026-12-19`. It carries M21, M22, M23, M23-b, D-194 and M24 (pull
+> requests #53 and #54 merged the same day), with four migrations: `20261219100000_m23b_docno_search`,
+> `20261220100000_m24_fk_indexes`, `20261220110000_m24_ledger_checkpoints` and `20261220120000_m24_explain_indexes`.
+> Before the push: a pre-release dump, the rehearsal (`docs/runbooks/release-rehearsal.md`, Log) and
+> `scripts/staging-smoke.sh` all passed. After it: `/api/health` answered ok throughout and the new API was serving
+> about two minutes later. **Owed now that `release` moved:** rewrite the upgrade fixture against the new release schema
+> (`docs/runbooks/release-qa.md` §A, "Gates", item 1); the owner's real-phone search pass; setting
+> `DB_CONN_ALERT_PCT` on the `backup` service; and the items in `docs/M24-CLOSEOUT.md` "Owed to you" and "Deferred".
+>
 > **Update 2026-12-19 (M24 built):** M24 (database and ledger) is built on branch `m24-database-and-ledger`, draft
 > pull request #53. Not merged, not released; CI has not yet covered Tasks 5 to 8. Record: `docs/M24-CLOSEOUT.md`;
 > decision D-195; plan `docs/superpowers/plans/2026-12-19-m24-database-and-ledger.md`.
