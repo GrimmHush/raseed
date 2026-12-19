@@ -4,11 +4,14 @@ import { QTY_DP } from '../money';
 import { decimalString, positiveDecimalString } from './decimal';
 import { editVersion } from './edit-version';
 
+// `abort: true` on a check before a transform: zod 3 made that failure fatal, which skipped the object's refines
+// (a name check beside a missing code). zod 4 would run them on the untransformed value.
+
 /** Blank after trimming means "not provided", so a cleared form field is not a name. */
 const optionalName = z
   .string()
   .trim()
-  .max(120)
+  .max(120, { abort: true })
   .transform((v) => (v === '' ? undefined : v))
   .optional();
 
@@ -31,7 +34,7 @@ export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 const clearableName = z
   .string()
   .trim()
-  .max(120)
+  .max(120, { abort: true })
   .transform((v) => (v === '' ? null : v))
   .nullable()
   .optional();
@@ -45,8 +48,8 @@ export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 const codeField = z
   .string()
   .trim()
-  .min(1)
-  .max(50)
+  .min(1, { abort: true })
+  .max(50, { abort: true })
   .transform((v) => v.toUpperCase());
 
 // A key over 100 characters is `too_big` on that key, as zod 3 reported it; zod 4's key schema would say `invalid_key`.

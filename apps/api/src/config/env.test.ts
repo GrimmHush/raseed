@@ -81,6 +81,17 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...base, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
   });
 
+  it('a bad TRUST_PROXY skips the cross-key checks, as on zod 3 (M25)', () => {
+    let message = '';
+    try {
+      parseEnv({ ...base, TRUST_PROXY: 'true', PLATFORM_JWT_SECRET: base.JWT_ACCESS_SECRET });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/TRUST_PROXY/);
+    expect(message).not.toMatch(/PLATFORM_JWT_SECRET/);
+  });
+
   it.each(['true', 'false', '-1', '1.5', 'loopback', ''])('rejects TRUST_PROXY=%j at boot', (bad) => {
     expect(() => parseEnv({ ...base, TRUST_PROXY: bad })).toThrow(/TRUST_PROXY/);
   });

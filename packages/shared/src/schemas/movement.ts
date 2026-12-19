@@ -21,7 +21,12 @@ const OFFSET_DATETIME = new RegExp(
 );
 export const offsetDateTime = () => z.string().regex(OFFSET_DATETIME, 'Invalid datetime');
 
-export const instant = offsetDateTime().transform((v) => new Date(v));
+// `abort: true` on a check before a transform: zod 3 made that failure fatal, which skipped the object's refines
+// (a name check beside a missing code). zod 4 would run them on the untransformed value.
+export const instant = z
+  .string()
+  .regex(OFFSET_DATETIME, { message: 'Invalid datetime', abort: true })
+  .transform((v) => new Date(v));
 
 /** ISO-8601 instant with a zone, as a Date, never later than now (plus clock skew). */
 export const occurredAt = instant.refine((d) => d.getTime() <= Date.now() + CLOCK_SKEW_MS, {

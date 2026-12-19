@@ -65,7 +65,8 @@ export type SignupInput = z.infer<typeof signupSchema>;
 
 export const loginSchema = z.object({
   /** Email or phone, through `normalizeLoginIdentifier` (M14-c): the same rule that saved the phone. */
-  identifier: z.string().trim().min(3).max(254).transform(normalizeLoginIdentifier),
+  // abort: zod 3 made a failed check before a transform fatal (see catalog.ts).
+  identifier: z.string().trim().min(3, { abort: true }).max(254, { abort: true }).transform(normalizeLoginIdentifier),
   /**
    * Only compared, never stored, so not held to `passwordField` (audit-08 item 2): a password saved before the
    * 12-character rule still signs in and gets the ordinary 401 when wrong, never a 422. 128 still caps argon2's input.

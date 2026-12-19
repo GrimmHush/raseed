@@ -7,6 +7,7 @@ import {
   createAdjustmentSchema,
   createCategorySchema,
   createEditRequestSchema,
+  createFieldDefinitionSchema,
   createIssueSchema,
   createItemSchema,
   createOpeningBalanceSchema,
@@ -410,5 +411,43 @@ describe('messages that are error codes (the web translates issue.message)', () 
     expect(issuesOf(createUserSchema, { name: 'Sam', role: 'STOREKEEPER', homeProjectId: id(1) })).toEqual([
       { path: 'email', code: 'custom', message: ERROR_CODES.CONTACT_REQUIRED },
     ]);
+  });
+});
+
+// Found by the first CI run on zod 4 (ItemForm.test.tsx counted 4 problems, not 3). zod 3 made a failed check before a
+// transform fatal, so the object's refines did not run; zod 4 runs them unless the check aborts.
+describe("a failed check before a transform skips the object's refines", () => {
+  it('the empty item form: code, category and unit, no name problem', () => {
+    const empty = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '' };
+    expect(fieldsOf(createItemSchema, empty)).toEqual([
+      { path: 'code', code: 'too_small' },
+      { path: 'categoryId', code: 'invalid_format' },
+      { path: 'unit', code: 'too_small' },
+    ]);
+  });
+
+  it('a field with no transform still lets the name refine run', () => {
+    expect(fieldsOf(createItemSchema, { code: 'c-1', nameEn: '', categoryId: '', unit: 'bag' })).toEqual([
+      { path: 'categoryId', code: 'invalid_format' },
+      { path: 'nameEn', code: 'custom' },
+    ]);
+  });
+
+  it('an over-long name or code is the only problem', () => {
+    const long = 'x'.repeat(121);
+    expect(fieldsOf(createCategorySchema, { nameEn: long, nameAr: '' })).toEqual([{ path: 'nameEn', code: 'too_big' }]);
+    expect(fieldsOf(createItemSchema, { code: 'c-1', nameEn: long, categoryId: id(1), unit: 'bag' })).toEqual([
+      { path: 'nameEn', code: 'too_big' },
+    ]);
+    expect(fieldsOf(createItemSchema, { code: 'c'.repeat(51), categoryId: id(1), unit: 'bag' })).toEqual([{ path: 'code', code: 'too_big' }]);
+    expect(fieldsOf(createFieldDefinitionSchema, { entity: 'ITEM', key: 'colour', labelEn: 'x'.repeat(101), type: 'TEXT' })).toEqual([
+      { path: 'labelEn', code: 'too_big' },
+    ]);
+  });
+
+  it('a malformed instant skips the refine beside it', () => {
+    const base = { projectId: id(1), itemId: id(2), qty: '5', occurredAt: 'soon', returnReason: 'OTHER' };
+    expect(fieldsOf(createReturnFromSiteSchema, base)).toEqual([{ path: 'occurredAt', code: 'invalid_format' }]);
+    expect(fieldsOf(auditListQuerySchema, { from: 'soon', to: AT })).toEqual([{ path: 'from', code: 'invalid_format' }]);
   });
 });
