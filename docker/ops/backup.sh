@@ -20,7 +20,9 @@
 #   DB_SIZE_HEARTBEAT_URL  optional; a SEPARATE heartbeat (audit-16 L20). With both set, after the backup is uploaded
 #                          and reported, pg_database_size is read as the backup role: over the limit it pings
 #                          <url>/fail with the size and limit in the body, otherwise <url>. A failed size check
-#                          pings <url>/fail. Either one unset: no check. Never changes the backup's heartbeat or exit.
+#                          pings <url>/fail. DB_SIZE_ALERT_MB unset: no size check. DB_SIZE_HEARTBEAT_URL unset: no database check
+#                          at all, size or connections (see DB_CONN_ALERT_PCT). One ping per run for both checks.
+#                          Never changes the backup's heartbeat or exit.
 #   DB_CONN_ALERT_PCT      optional, a whole number from 1 to 100; with DB_SIZE_HEARTBEAT_URL, the connections check:
 #                          sessions logged in as a role, server-wide, against max_connections minus
 #                          superuser_reserved_connections. Over the percentage fails the same heartbeat; one run sends
@@ -194,8 +196,8 @@ run_jobs() {
   fi
   hour=$jobs_hour
   local limit=${JOBS_DEADLINE_SECONDS:-2700}
-  [[ "$limit" =~ ^[0-9]+$ ]] || limit=2700
-  JOBS_DEADLINE=$((SECONDS + limit))
+  [[ "$limit" =~ ^[0-9]{1,9}$ ]] || limit=2700 # base 10 below: a leading zero is not octal
+  JOBS_DEADLINE=$((SECONDS + 10#$limit))
   local -a jobs=(billing-sweep terms-notice)
   [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
   jobs+=(ledger-reconcile)
@@ -283,7 +285,7 @@ check_db_connections() {
   fi
   used=${row% *}
   usable=${row#* }
-  if [ $((used * 100)) -gt $((usable * pct)) ]; then
+  if [ $((used * 100)) -gt $((usable * 10#$pct)) ]; then
     db_check_failed "database connections $used of $usable usable is over DB_CONN_ALERT_PCT=$pct%"
   else
     say "database connections $used of $usable usable (alert at $pct%)"

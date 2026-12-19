@@ -761,6 +761,36 @@ run_size_backup conn-only -e DB_CONN_ALERT_PCT=100 -e DB_SIZE_HEARTBEAT_URL="$st
 ! grep -q 'database size' "$WORK/conn-only.out" || fail "conn-only: the size was checked without DB_SIZE_ALERT_MB"
 pass "DB_CONN_ALERT_PCT without DB_SIZE_ALERT_MB: one success ping, no size line"
 
+# A leading zero is decimal, never octal: 050 is 50% and 08 is 8%, not "value too great for base" (which lost the ping).
+for zero in 050 08; do
+  run_size_backup "conn-zero-$zero" -e DB_CONN_ALERT_PCT="$zero" -e DB_SIZE_HEARTBEAT_URL="$stub/hb/conn-zero-$zero-size"
+  [ "$(size_pings "conn-zero-$zero")" = "GET /hb/conn-zero-$zero-size" ] || fail "conn-zero-$zero: the heartbeat got '$(size_pings "conn-zero-$zero" | tr '\n' ',')', not one success ping"
+  grep -qE "^backup: database connections [0-9]+ of [0-9]+ usable \(alert at $zero%\)" "$WORK/conn-zero-$zero.out" || fail "conn-zero-$zero: the passing line is not logged: $(grep -i 'connections\|arithmetic\|base' "$WORK/conn-zero-$zero.out")"
+done
+pass "DB_CONN_ALERT_PCT=050 and 08 are read as decimal: one success ping each"
+
+# An unreadable count: a psql shim (first on PATH) that fails only the pg_stat_activity query and passes the rest on.
+mkdir -p "$WORK/psql-shim"
+cat >"$WORK/psql-shim/psql" <<'SHIM'
+#!/bin/sh
+case "$*" in *pg_stat_activity*) exit 1 ;; esac
+PATH=${PATH#/shim:}
+exec psql "$@"
+SHIM
+chmod 0755 "$WORK/psql-shim" "$WORK/psql-shim/psql"
+shim_args=(-v "$(winpath "$WORK/psql-shim"):/shim:ro" -e "PATH=/shim:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+
+run_size_backup conn-unreadable "${shim_args[@]}" -e DB_CONN_ALERT_PCT=50 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/conn-unreadable-size"
+[ "$(size_pings conn-unreadable)" = "POST /hb/conn-unreadable-size/fail" ] || fail "conn-unreadable: the heartbeat got '$(size_pings conn-unreadable | tr '\n' ',')', not one POST /fail"
+grep -q '^backup: could not read the database connections (alert at 50%)' "$WORK/conn-unreadable.out" || fail "conn-unreadable: the message is not logged: $(grep -i connections "$WORK/conn-unreadable.out")"
+pass "an unreadable connection count: one /fail naming it, backup OK, exit 0"
+
+run_size_backup conn-bothfail "${shim_args[@]}" -e DB_SIZE_ALERT_MB=1 -e DB_CONN_ALERT_PCT=50 -e DB_SIZE_HEARTBEAT_URL="$stub/hb/conn-bothfail-size"
+[ "$(size_pings conn-bothfail)" = "POST /hb/conn-bothfail-size/fail" ] || fail "conn-bothfail: the heartbeat got '$(size_pings conn-bothfail | tr '\n' ',')', not exactly one POST /fail"
+grep -q '^backup: database size [0-9]* MB is over' "$WORK/conn-bothfail.out" || fail "conn-bothfail: the size failure is not logged"
+grep -q '^backup: could not read the database connections' "$WORK/conn-bothfail.out" || fail "conn-bothfail: the connections failure is not logged"
+pass "both checks failing: one /fail, both messages logged"
+
 stop_sleeper
 
 # ---- teardown, checked ----
