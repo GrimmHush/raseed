@@ -65,6 +65,7 @@ event is the look at the inbox and at Sentry.
 | security-scans | quarterly | 2027-01-15 | Accessibility and security scans re-run (the local ZAP baseline) | `docs/runbooks/security-scans.md` | `docs/runbooks/security-scans.md` "Scan log" |
 | translation-review | quarterly | 2027-01-15 | Native Arabic read of the strings added or changed (`pnpm locale:diff`) | `docs/runbooks/ops-review.md` | `docs/operations-log.md` |
 | disposable-domains | quarterly | 2027-03-01 | Refresh the disposable-email-domain list | `docs/runbooks/ops-review.md` | the commit; `docs/operations-log.md` |
+| dedupe-check | quarterly | 2027-03-01 | Lockfile duplicates: `pnpm dedupe --check`; when it fails, `pnpm dedupe` in one commit | `docs/runbooks/ops-review.md` | the commit; `docs/operations-log.md` |
 
 ### Yearly
 
@@ -122,6 +123,7 @@ of it, and where it is recorded.
 | Quarterly: help center and in-app guides updated | none: skip until a help center exists | | |
 | Quarterly: translation review by a native Arabic speaker | `translation-review` | `docs/runbooks/ops-review.md` "Quarterly" | `docs/operations-log.md` |
 | Quarterly: refresh the disposable-email-domain list | `disposable-domains` | `docs/runbooks/ops-review.md` "Quarterly" | the commit; `docs/operations-log.md` |
+| Quarterly: lockfile duplicates checked (`pnpm dedupe --check`) | `dedupe-check` | `docs/runbooks/ops-review.md` "Quarterly" 8 | the commit; `docs/operations-log.md` |
 | Yearly: legal documents and subprocessor list reviewed | `legal-review` | `docs/runbooks/ops-review.md` "Yearly" | `docs/operations-log.md` |
 | Yearly: ODPC registration renewal | none until registered | | |
 | Yearly: penetration test or thorough security review | `security-review` | `docs/runbooks/security-scans.md` "Yearly" | its "Scan log" |

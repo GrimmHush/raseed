@@ -30,8 +30,8 @@ Target devices are mid-range and low-end Android phones on mobile data.
   - M12 evidence (`21d4360`, `2c4275a`): `loads only the active language at start`, `setLocale loads the new language before switching`.
 - [x] Bundle analyzed (`rollup-plugin-visualizer`); top 10 modules reviewed
   - M12 evidence (`983125a`): `ANALYZE=1 pnpm --filter @raseed/web build`. Top 10 of the entry at `c97a5c9` (161 modules, gzip per module): dexie 50.3 KiB, react-dom 41.7, decimal.js 31.3, react-router (production build) 20.8, i18next 17.5, zod 16.3, shared `errors.ts` 5.3, `api/queries.ts` 3.5, shared import templates 3.1, `offline/sync.ts` 2.9. All are needed by the shell or the offline engine on first paint.
-- [ ] Dependencies checked for duplicates in the lockfile
-  - Checked 2026-12-13: `pnpm dedupe --check` fails (80 lockfile lines would change, among them a second `decimal.js` 10.4.3 and duplicate `browserslist`, `rollup`, `lru-cache`). Not applied in M12 (a lockfile change wants its own gated PR). *2026-12-18 audit: still open; two `@babel/types` versions remain (M18 close-out, D-158 own-PR dedupe not done).*
+- [x] Dependencies checked for duplicates in the lockfile
+  - Checked 2026-12-13: `pnpm dedupe --check` fails (80 lockfile lines would change, among them a second `decimal.js` 10.4.3 and duplicate `browserslist`, `rollup`, `lru-cache`). Not applied in M12 (a lockfile change wants its own gated PR). *2026-12-18 audit: still open; two `@babel/types` versions remain (M18 close-out, D-158 own-PR dedupe not done).* *2026-12-20 (M25): `pnpm dedupe` applied once (`pnpm-lock.yaml` only, 43 entries; one `@babel/types`, `decimal.js`, `browserslist`, `rollup`, `lru-cache` 11.x left); `pnpm dedupe --check` exits 0; the initial JS stayed 205.93 KB gzip. Rechecked every quarter by the `dedupe-check` calendar row (`docs/runbooks/ops-review.md` "Quarterly" 8); not a CI gate, because a transitive release anywhere would turn unrelated pull requests red.*
 
 ## Rendering
 - [x] Long lists (item catalog with 600+ items, item card with 10k movements) virtualized or paginated
