@@ -5,11 +5,10 @@ import { cpus, release, totalmem, type as osType } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { INestApplication } from '@nestjs/common';
-import { DiscoveryModule } from '@nestjs/core';
 import { isPeriodReport, ReportId, type ReportIdValue, type RoleValue } from '@raseed/shared';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { createTestApp, resetDb, type TestApp } from '../helpers/app';
-import { discoverRoutes } from '../helpers/route-inventory';
+import { EXPLAIN_EXEMPT, EXPLAIN_ROUTES } from '../fixtures/explain-routes';
 import { forgeAccess } from '../helpers/tenants';
 import { addBreadth, buildLargeTenant, ledgerProjectIndex, runConcurrent, type Breadth, type LargeTenant } from './large-tenant';
 
@@ -27,8 +26,8 @@ import { addBreadth, buildLargeTenant, ledgerProjectIndex, runConcurrent, type B
  *   dashboard-queries.txt    every query one GET /dashboard runs, for 10 projects and for 2
  *
  * Every GET route has an EXPLAIN source (a request whose statements are captured) or a reasoned exemption
- * (`EXPLAIN_EXEMPT`); a test fails on a route with neither, on a route with both, and on an exemption or a source
- * whose route is gone.
+ * (`EXPLAIN_EXEMPT`), both in `test/fixtures/explain-routes.ts`; CI checks them against the discovered routes
+ * (`validation-coverage.e2e-spec.ts`), and this spec asserts its sources equal `EXPLAIN_ROUTES`.
  *
  * Budgets asserted (HANDOVER section 13): movement save p95 < 500 ms, item card p95 < 2,000 ms.
  * Sync and dashboard timings are recorded only. Every concurrent caller is a distinct user (one
@@ -46,34 +45,6 @@ const CARD_P95_BUDGET_MS = 2_000;
 const OUT = resolve(__dirname, '../../../../out/perf/m24');
 const EXPLAIN_DIR = join(OUT, 'explain');
 const SEQ_SCAN_TABLES = ['movements', 'item_balances', 'audit_logs'] as const;
-
-/**
- * GET routes with no EXPLAIN source, each with its reason. A reason is one of: "one row by primary key"; "same
- * statements as `<route>`" (a file export of a route that has a source: the same statement shapes, with as many rows
- * as the export's window or page holds, so the plan is the source's but the row count may be larger); "no database
- * read"; "platform route, not tenant data" (no tenant table is read; the health routes run one constant query).
- * A route is either sourced or exempt, never both: the coverage test fails on a route that is both.
- */
-const EXPLAIN_EXEMPT: Readonly<Record<string, string>> = {
-  'GET /reports/:id.pdf': 'same statements as `GET /reports/:id`, rows set by the report window',
-  'GET /reports/:id.xlsx': 'same statements as `GET /reports/:id`, rows set by the report window',
-  'GET /items/:itemId/card.pdf': 'same statement shapes as `GET /items/:itemId/card`, over the whole window, not one page',
-  'GET /items/:itemId/card.xlsx': 'same statement shapes as `GET /items/:itemId/card`, over the whole window, not one page',
-  'GET /imports/:id/issues.xlsx': 'same statement shapes as `GET /imports/:id`, over every issue, not one page',
-  'GET /health': 'platform route, not tenant data: one `SELECT current_database()`',
-  'GET /health/live': 'no database read',
-  'GET /health/ready': 'platform route, not tenant data: one `SELECT 1`',
-  'GET /public/plans': 'platform route, not tenant data',
-  'GET /legal/terms': 'platform route, not tenant data',
-  'GET /legal/terms/current': 'platform route, not tenant data',
-  'GET /legal/terms/current/meta': 'platform route, not tenant data',
-  'GET /legal/terms/:version': 'platform route, not tenant data',
-  'GET /platform/companies': 'platform route, not tenant data',
-  'GET /platform/companies/:id': 'platform route, not tenant data',
-  'GET /platform/payment-events/unmatched': 'platform route, not tenant data',
-  'GET /platform/audit': 'platform route, not tenant data',
-  'GET /platform/metrics': 'platform route, not tenant data',
-};
 
 const log = (line: string) => process.stdout.write(`${line}\n`);
 const pct = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)]!;
@@ -172,8 +143,7 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
   let recorded: Captured[] = [];
 
   beforeAll(async () => {
-    // DiscoveryModule: the coverage test reads every route from Nest's metadata (discoverRoutes).
-    ctx = await createTestApp([DiscoveryModule]);
+    ctx = await createTestApp();
     app = ctx.app;
     await resetDb(ctx);
 
@@ -304,15 +274,8 @@ describe('checklist 04: large-tenant load, EXPLAIN and dashboard query count', (
     ];
   }
 
-  it('every GET route has an EXPLAIN source or a reasoned exemption', () => {
-    const gets = discoverRoutes(app)
-      .filter((r) => r.method === 'GET')
-      .map((r) => r.key);
-    const covered = new Set(sources().map((s) => s.route));
-    expect(gets.filter((k) => !covered.has(k) && !(k in EXPLAIN_EXEMPT))).toEqual([]);
-    expect(Object.keys(EXPLAIN_EXEMPT).filter((k) => !gets.includes(k))).toEqual([]); // no stale exemption
-    expect([...covered].filter((k) => !gets.includes(k))).toEqual([]); // no source for a route that is gone
-    expect(Object.keys(EXPLAIN_EXEMPT).filter((k) => covered.has(k))).toEqual([]); // no route both sourced and exempt
+  it('its sources are exactly the routes the CI check (validation-coverage) counts as sourced', () => {
+    expect([...new Set(sources().map((s) => s.route))].sort()).toEqual([...EXPLAIN_ROUTES].sort());
   });
 
   function writeLoadMd(): void {
