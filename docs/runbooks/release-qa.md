@@ -221,9 +221,11 @@ live, strike its section in the next close-out.
 - **`EXPLAIN` of the two document-number queries** on production-sized data (the owner's or a rehearsal's job). The
   queries are in `apps/api/src/search/search.service.ts` (`transfers` and `movements`). Neither the load test nor any
   e2e checks this.
-  - Run each as written, with a literal pattern such as `'grn-%'`: the plan must show the matching new index (an
-    index or bitmap scan on `transfers_companyId_docNo_search_idx` or `movements_companyId_docNo_search_idx`), not a
-    sequential scan of the table.
+  - **Corrected (D-195; "The controller's results" below):** the instruction that stood here, that the plan must show
+    the matching new index, is wrong for the app. Run as `raseed_app` with the tenant set, `lower("docNo") LIKE …`
+    cannot be an index condition under RLS, so neither index is used for the match; expect the tenant's rows to be
+    reached through a `companyId` index and filtered, and record the time. Run each with a literal pattern such as
+    `'grn-%'`.
   - Then run the same query as a prepared statement, the way the API sends it: `PREPARE q (uuid, text) AS …`, then
     `EXECUTE q(…)` six times, then `EXPLAIN EXECUTE q(…)`. Postgres may switch to a generic plan after the fifth
     execution, and a generic plan cannot use a prefix index for a parameterised `LIKE`. If the sixth plan is a
@@ -249,7 +251,7 @@ live, strike its section in the next close-out.
   new and additive, and an older web never calls it. Rolling the API back leaves the two indexes in place; nothing
   else reads them.
 - **The controller's results, 2026-12-19, with a correction (D-195; update note under D-193).**
-  - Production `movements` held 1,983 rows (1.3 MB), 168 of them with a `docNo`, and `transfers` held 0 rows. The
+  - Production `movements` held 1,983 rows (1.3 MiB), 168 of them with a `docNo`, and `transfers` held 0 rows. The
     plain index build is therefore safe: the write block lasts a fraction of a second.
   - **Correction:** the `EXPLAIN` check above was run by the controller in a throwaway `postgres:16` container as the
     owner role, without `raseed_app` and without FORCE row-level security. There both document-number queries used the
@@ -273,8 +275,11 @@ live, strike its section in the next close-out.
   with `CONCURRENTLY` under the migration's names (`docs/OPERATIONS.md` §4).
 - **After the deploy, `ledger-reconcile` reports no `checkpoint.*` field.** After the next 6-hourly run, the `reconcile`
   heartbeat is green and the API's log has no `reconcile mismatch … field=checkpoint.` line. A
-  `checkpoint.*` finding means a stored checkpoint disagrees with a fresh replay; nothing is repaired automatically
-  (`docs/runbooks/monitoring.md` "Scheduled jobs").
+  `checkpoint.*` finding means a stored checkpoint disagrees with a fresh replay; nothing is repaired automatically,
+  and the next save does not heal it (it resumes from the stale checkpoint). Once the cause is found, run
+  `node dist/scripts/valuation-recompute.js --company <companyId> --item <itemId>` (a dry run; it lists the ledger,
+  with a `checkpoints N mismatch(es) with a whole replay` line when only the checkpoints differ), then the same with
+  `--execute`, then the dry run again for `0 ledger(s) drifted` (`docs/runbooks/monitoring.md` "Scheduled jobs").
 - **Set `DB_CONN_ALERT_PCT=80` on the `backup` service** (`DB_SIZE_HEARTBEAT_URL` must already be set), then read the
   next run's log: one line `backup: database connections U of N usable (alert at 80%)`, and the `db-size` heartbeat
   green. Note the two figures in `docs/operations-log.md`.

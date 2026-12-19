@@ -139,7 +139,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 | `JOBS_URL` | R | `http://api.railway.internal:3000` (no `/api`) |
 | `JOBS_TOKEN` | R | The same value as on `api` |
 | `RECONCILE_HEARTBEAT_URL` | R | The jobs' own heartbeat |
-| `DB_SIZE_ALERT_MB`, `DB_SIZE_HEARTBEAT_URL` | O, as a pair | The database-size alert (D-140) |
+| `DB_SIZE_ALERT_MB`, `DB_SIZE_HEARTBEAT_URL` | O | The database-size alert (D-140) needs both. `DB_SIZE_HEARTBEAT_URL` without `DB_SIZE_ALERT_MB` still serves the connections check below (D-195) |
 | `DB_CONN_ALERT_PCT` | O, with `DB_SIZE_HEARTBEAT_URL` | Connections alert (D-195), 1 to 100, suggested `80`; unset means no connections check. Counts `pg_stat_activity` rows with `usesysid IS NOT NULL` (sessions logged in as a role), server-wide, against `max_connections` minus `superuser_reserved_connections`; no extra privilege for `raseed_backup`. One ping with the size check. A 6-hourly sample catches mis-sized pools and leaks, not spikes. Counts parallel workers and replication senders too (slightly high, the safe side) |
 | `JOBS_DEADLINE_SECONDS` | D | 2700: no job call starts after it |
 | `BACKUP_DATE`, `BACKUP_HOUR`, `JOBS_HOUR_UTC` | T | Tests only |
@@ -207,8 +207,8 @@ hour. By Little's law it is that tenant's peak requests per second times the mea
 | `connection_limit` of `DATABASE_URL` (`raseed_app`, every tenant request) | 10 | (M) `docs/DEPLOY-RAILWAY.md` §3 |
 | `api` replicas | 1 | (M) section 1 above |
 | Throughput, `POST /movements/{receipt,issue}` at concurrency 10 | 78.2, 157.1 and 81.1 requests/s; p95 136 to 142 ms in the two slower runs | (M) `load.e2e-spec.ts`, three runs on 2026-12-19, local workstation (Ryzen 7 260, 16 threads, 15 GiB; API and Postgres on the same machine) |
-| Throughput, `GET /dashboard` at concurrency 10 | 19.4, 30.9 and 19.4 requests/s; in the two runs at 19.4, p50 509 to 538 ms and p95 555 to 592 ms, so over the 500 ms line; in the run at 30.9, p95 366 ms | (M) same runs |
-| Throughput, `GET /items/:id/card` (10,000-row ledger) | 169.2, 168.3 and 84.3 requests/s; p95 70 to 144 ms | (M) same runs |
+| Throughput, `GET /dashboard` at concurrency 10 | 19.4, 30.9 and 19.4 requests/s; in the two runs at 19.4, p50 509 to 538 ms and p95 555 to 592 ms, so over the 500 ms line; in the run at 30.9, p95 366 ms. A fourth run: 17.7 requests/s, p95 617 ms | (M) same runs, plus a fourth |
+| Throughput, `GET /items/:id/card` (10,000-row ledger) | 169.2, 168.3 and 84.3 requests/s; p95 70 to 144 ms; the fourth run's p95 171 ms | (M) same runs, plus a fourth |
 | Bytes per movement row, `movements` with its TOAST and indexes | 851, 977 and 960 B | (M) same runs: `pg_total_relation_size('movements') / count(*)` on about 53,000 rows |
 | `audit_logs` bytes per movement | 390, 391 and 385 B | (M) same runs: `pg_total_relation_size('audit_logs') / count(*)` of movements |
 | `ledger_checkpoints` | 65,536 B for 39 rows (one row per 256 contributing rows of a ledger) | (M) same runs; negligible next to the two above |
@@ -245,7 +245,7 @@ C_spend = 30 / (MONTHLY_BILL_USD / tenants today)
   9.7.
 - **Neither is the p95 < 500 ms rate the formula asks for, and the runs disagree.** In the two runs that gave 19.4
   requests/s the dashboard's p95 was 555 to 592 ms, over the line; the third run gave 30.9 requests/s at p95 366 ms,
-  under it. The sustained rate at which the dashboard holds p95 under 500 ms was not found: no run at a lower
+  under it; a fourth gave 17.7 requests/s at p95 617 ms, over it (at 17.7, C_cpu would be 17.7 x 0.5 / 0.15 = 59). The sustained rate at which the dashboard holds p95 under 500 ms was not found: no run at a lower
   concurrency was made, and the workstation was shared. Until it is found, 64 is a working figure from the slower runs,
   not a bound in either direction; do not plan on more. The dashboard is the heaviest request a manager makes often,
   so the figure is low on purpose; a mix of saves and card reads runs four to eight times faster. It is also the most uncertain input: `k` is a guess, and the

@@ -249,12 +249,12 @@ the margins here are about 6x and 30x.
 Known cost (M24, D-195): two saves still replay a whole 10,000-row ledger, because no checkpoint lies
 before the row they change. Measured on the same machine with `perf.e2e-spec.ts`:
 - the FIRST save onto a ledger that was bulk-inserted by SQL and never valued: 975, 646, 1,089, 1,077
-  and 1,106 ms, then 1,065, 1,114 and 1,092 ms with the M24 indexes (13,306 ms before M24). This is over
+  and 1,106 ms, then 1,065, 1,114 and 1,092 ms with the M24 indexes (13,306 ms before M24, one run; M13 recorded 9.4 s for the same case). This is over
   one second in 6 of 8 runs; checklist 04's replay line is amended for it, with no background job;
-- a priced receipt back-dated to before the ledger's first row: 497 to 632 ms over the same 8 runs
-  (5,165 ms before M24).
+- a priced receipt back-dated to before the ledger's first row: 387 to 632 ms over the same 8 runs
+  (5,165 ms before M24, one run).
 A save that lands after the ledger's last checkpoint resumes from it and took 56 to 84 ms on that
-ledger (six runs). The first case is one-off per ledger and affects only a bulk path that leaves a big ledger
+ledger in the runs recorded. The first case is one-off per ledger and affects only a bulk path that leaves a big ledger
 unvalued; the pilot load goes through the API. If you ever bulk-insert movements by SQL, make one real
 movement save afterwards, off-hours.
 

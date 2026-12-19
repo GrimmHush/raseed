@@ -11,8 +11,8 @@
 
 What was measured: on a 10,001-row item history, the worst save fell from 13.3 s to about 1.1 s and a back-dated
 receipt from 5.2 s to about 0.6 s; the item card's first page from about 250 ms to about 60 ms. The worst save is still
-just over one second, so that checklist line is amended, not met. What is still owed: a CI run over Tasks 5 to 8, the
-owner's blanks in the capacity estimate and one backup variable, and a fix for the M23-b search indexes (a correction,
+just over one second, so that checklist line is amended, not met. What is still owed: a green CI run over the final fix
+wave, the owner's blanks in the capacity estimate and one backup variable, and a fix for the M23-b search indexes (a correction,
 below).
 
 - **Plan:** `docs/superpowers/plans/2026-12-19-m24-database-and-ledger.md`.
@@ -22,13 +22,15 @@ below).
 - **Branch:** `m24-database-and-ledger`, cut from master after D-194 merged (PR #52). Draft pull request #53.
 - **Process:** subagent-driven, one fresh implementer and one fresh reviewer per task. Task 7 and Task 8 each had one fix
   round, both verified by a scoped re-review. Tasks 1 to 6 were approved without a fix round. A final review of the
-  whole branch and its fix wave come after this file (pending final review: the controller adds the outcome).
+  whole branch followed; its findings, Task 9's review findings and CI run 2's one failure went into one final fix wave
+  (D-195 ledger rulings 17 to 20; "The final fix wave" below).
 
 **Status:** built on the branch, not merged, not released.
 
 ## Release position
 
-- **No API change.** No response, route or error code changed; `docs/API-CHANGELOG.md` is untouched. `CLIENT_LEVEL`
+- **No API change.** No response, route or error code changed (the plan's note 11: a VOID whose target sits in another
+  ledger is honoured only in its own ledger, as the whole replay already treated it); `docs/API-CHANGELOG.md` is untouched. `CLIENT_LEVEL`
   is unchanged. No web change. No new dependency.
 - **Three migrations, all expand-only** (the previous release's API runs on each):
   - `20261220100000_m24_fk_indexes`: 27 indexes;
@@ -51,7 +53,7 @@ below).
 | 2 (`feat(billing): payment outcomes as one typed table (M24 T2)`) | The payment table; `planEffect` asks it first; `UnappliedReason` moves to shared | `PAYMENT_TRANSITIONS`, `paymentGate`, `effectiveState`, `UNAPPLIED_REASONS` in `packages/shared/src/payment-transitions.ts`; `BillingService.subscriptionHeld`; `subscription-transitions.test.ts` (48 rows); `billing.e2e-spec.ts` "an UPGRADE paid while a cancel is scheduled is applied and keeps the scheduled cancel", "an UPGRADE paid in GRACE is SUBSCRIPTION_CHANGED with status GRACE" |
 | 3 (`feat(valuation): replayFrom, one fold that resumes from a state (M24 T3)`) | One fold that can resume from a state | `replayFrom`, `ZERO_STATE`, `WHOLE_LEDGER`, `LedgerState`, `balanceOf`, `voidTargets` in `valuation/replay.ts`; `replay.property.test.ts` "replayFrom from any split equals the whole replay's tail" (six mutants and one control red) |
 | 4 (`test(perf): time a back-dated receipt at row 1 of a 10k ledger (M24 T4, before)`, `feat(valuation): ledger checkpoints written by the full replay; one-statement valuation write (M24 T4)`) | The "before" timings; the checkpoint table and stamp; the batched write | `20261220110000_m24_ledger_checkpoints`; `diffValuations`, `writeValuations`, `writeBalance`, `replaceCheckpoints`, `LEDGER_CHECKPOINT_EVERY`; meta-guard cases in `rls`, `cross-tenant-fk`, `company-cascade`, `tenant-delete`, `ledger-checks`; the oracle in `valuation-property.e2e-spec.ts`; the upgrade fixture's `item_balances` row |
-| 5 (`feat(valuation): replay from the last checkpoint before the affected row (M24 T5, D-195)`) | The partial write path; reconcile's checkpoint check | `ValuationService.recompute(…, from: ReplayStart)`, `readSegments`, `segmentContext`; `compareLedger`'s `checkpoint.*` fields; `test/ledger-checkpoints.e2e-spec.ts` (eight cases); `jobs.e2e-spec.ts` "ledger-reconcile reports a corrupted checkpoint and repairs nothing"; `ledger-reconcile.test.ts` "stored checkpoints (M24, D-195)" (13 mutants red) |
+| 5 (`feat(valuation): replay from the last checkpoint before the affected row (M24 T5, D-195)`) | The partial write path; reconcile's checkpoint check | `ValuationService.recompute(…, from: ReplayStart)`, `readSegments`, `segmentContext`; `compareLedger`'s `checkpoint.*` fields; `test/ledger-checkpoints.e2e-spec.ts` (eight cases); `jobs.e2e-spec.ts` "ledger-reconcile reports a corrupted checkpoint and repairs nothing"; `ledger-reconcile.test.ts` "stored checkpoints (M24, D-195)" (13 mutants red across all of Task 5's unit files, not this file alone) |
 | JIT fix (`test(sync): load JIT before timing the forced-JIT snapshot leg`) | One untimed JIT statement before the timed one | `test/sync-reference.e2e-spec.ts` |
 | 6 (`feat(card): running balances from ledger checkpoints (M24 T6)`) | The item card from checkpoints | `ItemCardService.card`; `SegmentRequest.checkpointBefore`; `item-card.e2e-spec.ts` "from ledger checkpoints (M24 Task 6)" (five cases); the card walk in `valuation-property.e2e-spec.ts`; `src/movements/item-card.service.test.ts` against the old algorithm (12 mutants killed) |
 | 7 (`feat(ops): connections check on the db-size heartbeat (M24 T7)`, `fix(ops): reject a leading-zero connections percentage; cover the unreadable-count branch (M24 T7)`) | The connections check; one ping for both database checks; the octal fixes | `check_db_connections`, `report_db_checks`, `run_db_checks` in `docker/ops/backup.sh`; `scripts/ops-job-test.sh` "backup.sh connections check (DB_CONN_ALERT_PCT)" |
@@ -65,12 +67,12 @@ production.
 
 | Measure | Before M24 | After |
 |---|---|---|
-| First save onto a 10,001-row ledger loaded by SQL and never valued | 13,306 ms (1 run) | 975, 646, 1,089, 1,077, 1,106 ms (Task 8, 5 runs, without the Task 8 indexes); 1,065, 1,114, 1,092 ms (controller, 3 runs, with them) |
+| First save onto a 10,001-row ledger loaded by SQL and never valued | 13,306 ms (1 run; M13 recorded 9.4 s for the same case) | 975, 646, 1,089, 1,077, 1,106 ms (Task 8, 5 runs, without the Task 8 indexes); 1,065, 1,114, 1,092 ms (controller, 3 runs, with them) |
 | Back-dated priced receipt at row 1 of that ledger | 5,165 ms (1 run) | 497, 387, 610, 543, 527 ms; then 601, 624, 632 ms |
 | Movement save p95, n = 200 | 62 ms (M13) | 55, 47, 64, 64, 63 ms (Task 8, without the Task 8 indexes); 75, 61, 62 ms with all three. One of the three was then dropped, so the figure with the two that remain is not measured |
-| Save onto the 10k ledger after its last checkpoint | (full replay, about 270 ms, M13) | 56 to 84 ms (six runs) |
+| Save onto the 10k ledger after its last checkpoint | (full replay, about 270 ms, M13) | 56 to 84 ms (in the runs recorded) |
 | Item card, default page, 10k ledger | about 250 ms (sequential, M13) | 108 ms after Task 6 (1 run); 58, 60, 60 ms with the ledger-VOID index |
-| Item card p95 under load (concurrency 10) | 1,633 ms (M13) | 75, 70, 144 ms (3 runs) |
+| Item card p95 under load (concurrency 10) | 1,633 ms (M13) | 75, 70, 144, 171 ms (4 runs) |
 | Bytes a movement | | `movements` 851, 977, 960 B a row; `audit_logs` 390, 391, 385 B a movement (3 runs) |
 | Checkpoints | | 39 on a 10k ledger; 65,536 B for 39 rows |
 
@@ -80,15 +82,16 @@ by construction. No queue was built (D-190 part 2).
 
 **The capacity estimate** (`docs/INFRASTRUCTURE.md` §5): C_cpu about 64 and C_conn 66 bind together. 64 is a working
 figure, not a bound: it rests on two assumptions, the dashboard's rate at p95 under 500 ms was not found, and the runs
-disagree (two at 19.4 requests/s had p95 555 to 592 ms; one at 30.9 requests/s had p95 366 ms). Do not plan on more.
+disagree (two at 19.4 requests/s had p95 555 to 592 ms; one at 17.7 requests/s had p95 617 ms; one at 30.9 requests/s
+had p95 366 ms). Do not plan on more.
 
 ## Lines touched
 
 - **04 line 10, "Every foreign key indexed":** ticked (Task 1; passed in CI run 1).
-- **04 line 31, "Running balance … from checkpoints":** ticked (Task 6; CI pending).
+- **04 line 31, "Running balance … from checkpoints":** ticked (Task 6; passed in CI run 2).
 - **04 line 35, "`EXPLAIN ANALYZE` reviewed for every report and list endpoint":** ticked (Task 8; the coverage test
   runs in the opt-in perf spec, not CI).
-- **04 line 43, "Replay limited … from the affected `occurredAt` forward":** ticked (Task 5; CI pending).
+- **04 line 43, "Replay limited … from the affected `occurredAt` forward":** ticked (Task 5; its e2e net passed in CI run 2).
 - **04 line 47, "Replay time measured … moved to a background job if over 1s":** `Amended (D-195)` with the figures.
 - **04 line 87, "Capacity estimate":** `Amended (D-195)`: the model exists, its figure waits on the owner's blanks and a
   load run against Railway. Not ticked.
@@ -152,22 +155,75 @@ M23-b expression indexes or replace them with a stored folded column compared wi
 - Railway's unit for the 5,000 MB volume is not recorded (C_disk 318 if MiB, 303 if 10^6 bytes).
 - The dashboard reads every item by an IN list of 2,000 ids, and the consolidated card reads all of an item's movement
   ids to find its projects (2.1 ms): cheap today, both grow with the tenant (Task 8).
-- The final whole-branch review's parked items: pending final review (the controller adds them).
+- Task 3 minors: no proof that the property's generator crosses zero; it never voids a VOID; `negativeAt` is not
+  compared directly.
+- Task 4's remaining minors: three timestamp idioms in the valuation code; the checkpoint migration's `CREATE TABLE`
+  has no `IF NOT EXISTS` (house style for a new table). Its others were taken: the stamp-equality assertion (Task 5)
+  and the CLI's fixed K = 256 (the final fix wave).
+- Task 8: the `schema-indexes.e2e-spec.ts` cases use reduced statements, not the app's full queries, and run in CI
+  only.
+- Task 7: `JOBS_DEADLINE_SECONDS` longer than 9 digits falls back to 2700.
 
-**Taken by the final fix wave** (pending final review; the controller replaces this note): a pure `isTrusted` with a
-unit test in ledger-reconcile; an e2e refusal case asserting `negativeAt` includes a position before the window; each
-ledger given only its own ids in ledger-import and `assertNoNewNegatives`; item-card e2e case 3 asserting every page's
-opening and closing equal page 1's; removing `ValuationService.project()` if it has no production caller; an e2e
-comparing `nextCursor` with one built from `findMany` dates.
+## The final fix wave
+
+One wave (ledger ruling 17), from the whole-branch review, Task 9's review and CI run 2. Done:
+
+- **CI run 2's failure.** `schema-indexes.e2e-spec.ts`: each of the four partial-index plan cases now seeds, as the
+  owner and inside its own rolled-back transaction, a 4,000-row ledger with 5 VOIDs and 20 dated receipts, runs
+  `ANALYZE movements`, then EXPLAINs as `raseed_app` with the strict assertion kept (ledger ruling 20). The statements
+  and seed were proved by hand on the local test database: all four plans chose the partial index, with
+  `enable_seqscan` on and off; with both partial indexes dropped (rolled back) the plans used other indexes.
+- **The repair for a stale checkpoint (final review I1, ledger ruling 18).** `valuation:recompute` now also counts a
+  ledger as drifted when its figures agree with a whole replay but its balance is stamped and its stored checkpoints
+  differ (`staleCheckpoints`, calling `compareCheckpoints` from the reconcile job; `isTrusted` shared too). The dry run
+  prints the line `checkpoints N mismatch(es) with a whole replay: the next save would resume from a stale
+  checkpoint`; `--execute` rewrites such a ledger by the full path. The CLI now builds `ValuationService` with the
+  configured `LEDGER_CHECKPOINT_EVERY`. D-195 item 7 is corrected, and `docs/runbooks/monitoring.md` and
+  `docs/runbooks/release-qa.md` name the command as the response to a `checkpoint.*` finding.
+- **Final-review minors.** `TransfersService.receive` skips the recompute for a ledger that gained no row (a line
+  received at zero no longer replays the whole destination ledger); the `backup.sh` header says only
+  `superuser_reserved_connections` is subtracted.
+- **Task 5 minors 1 to 3 (ledger ruling 8).** `isTrusted` as a pure function with its unit test; the e2e refusal case
+  with an old negative position before the resume checkpoint; each ledger given only its own ids in
+  `apps/api/src/imports/pipeline/ledger-import.ts` (`acceptNegative`) and `ValuationService.assertNoNewNegatives` (`idsByLedger`, one query, used
+  only when the write touched more than one ledger).
+- **Task 6 minors (a) and (c) (ledger ruling 12).** Every page of the windowed walk carries page 1's opening and
+  closing balances; `nextCursor` equals one built from `findMany`'s dates. (b), removing `ValuationService.project()`,
+  was withdrawn (ledger ruling 19): the CLI calls it.
+- **Task 9's review findings:** these records.
+
+Not done: none of the wave's items was left. The wave's e2e cases are CI-only and had not run when this was written.
+
+## E2E specs touched
+
+| Spec | Cases | Status |
+|---|---|---|
+| `apps/api/test/fk-indexes.e2e-spec.ts` | new (Task 1) | passed in CI runs 1 and 2 |
+| `apps/api/test/billing.e2e-spec.ts` | two new (Task 2) | passed in CI runs 1 and 2 |
+| `apps/api/test/valuation-property.e2e-spec.ts` | the checkpoint oracle (Task 4), the card walk (Task 6) | oracle passed in CI runs 1 and 2; card walk in run 2 |
+| `rls`, `cross-tenant-fk`, `company-cascade`, `tenant-delete`, `ledger-checks` e2e specs | meta-guard cases for `ledger_checkpoints` (Task 4) | passed in CI runs 1 and 2 |
+| `apps/api/test/sync-reference.e2e-spec.ts` | the JIT warm-up (ledger ruling 9) | passed in CI run 2 |
+| `apps/api/test/ledger-checkpoints.e2e-spec.ts` | eight (Task 5); two (final fix wave) | the eight passed in CI run 2; the two have not run |
+| `apps/api/test/jobs.e2e-spec.ts` | "ledger-reconcile reports a corrupted checkpoint and repairs nothing" (Task 5) | passed in CI run 2 |
+| `apps/api/test/item-card.e2e-spec.ts` | "from ledger checkpoints (M24 Task 6)", five; a page-balance assertion and one cursor case (final fix wave) | the five passed in CI run 2; the additions have not run |
+| `apps/api/test/schema-indexes.e2e-spec.ts` | four plan cases (Task 8), reseeded (final fix wave) | three passed and one failed in CI run 2; the reseeded four have not run |
+| `apps/api/test/valuation-recompute-cli.e2e-spec.ts` | one stale-checkpoint case (final fix wave) | has not run |
+| `apps/api/test/perf/perf.e2e-spec.ts`, `apps/api/test/perf/load.e2e-spec.ts` | timings, EXPLAIN coverage (Tasks 4 and 8) | opt-in, local only, not in CI |
 
 ## Gates
 
 - **CI is the gate** (the owner's rule). This file is written before the final run.
 - **CI run 1 (on the Task 4 commit):** every job passed except API e2e, where 2,122 of 2,123 passed. The one failure
   was the forced-JIT leg of `sync-reference.e2e-spec.ts` (1,048 ms against 1,000), a timing leg that was slow in 3 of
-  the last 15 CI runs, two of them before M24; it is fixed by `test(sync): load JIT before timing the forced-JIT
-  snapshot leg`. So Tasks 1, 2 and 4's e2e specs, migrations, drift check and upgrade fixture passed in CI.
-- **Tasks 5 to 8: CI pending.** No CI run has covered them yet; the controller records the final run here.
+  the last 15 CI runs, two of them before M24. `test(sync): load JIT before timing the forced-JIT snapshot leg` added a
+  warm-up; the leg measured 157 ms in CI run 2, the one run since, so the failure is not seen since (the cause is of
+  medium confidence, so this is not proof of a fix). So Tasks 1, 2 and 4's e2e specs, migrations, drift check and upgrade fixture passed in CI.
+- **CI run 2 (on the Task 9 commit):** API e2e 2,142 of 2,143 passed; unit, browser, build, images,
+  upgrade-from-release and gitleaks passed. The one failure was `schema-indexes.e2e-spec.ts` "the M24 partial movements
+  indexes as raseed_app, custom and generic plans (M24 Task 8) › void, force_generic_plan: the plan uses its partial
+  index": on a near-empty table the planner chose `movements_companyId_itemId_idx`. Fixed in the final fix wave. The
+  forced-JIT leg measured 157 ms.
+- **Final run (after the final fix wave):** _the controller records it here._
 - **Local, per task:** the focused jest and vitest files with their mutation runs, root `pnpm lint` and root `pnpm
   typecheck`, as each report records; the opt-in perf specs; `bash scripts/ops-job-test.sh` (passed in Task 7, and again
   at the controller's run on the Task 8 commit with the four cases Task 7's fix round added).

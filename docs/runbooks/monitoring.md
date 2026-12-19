@@ -215,6 +215,17 @@ drift that wide still shows as findings; a tail with no findings beside it was m
 the scan. Nothing is fixed automatically (C7): a mismatch means a
 stored balance or cost disagrees with the replayed ledger, so find the cause (a hand edit, a bug) before anything is
 rewritten; the replay is the truth, and the next movement on that ledger rewrites its balance from it.
+**A `checkpoint.*` finding is different (M24, D-195): the next movement does NOT heal it.** A stored checkpoint that
+disagrees with the replay (usually a movement inserted or changed by SQL, outside the app) is still trusted, so the
+next save resumes from it and stores wrong balances and costs for every row after it. Once the cause is found, rewrite
+the item by a full replay with the `valuation:recompute` CLI: a dry run first,
+`node dist/scripts/valuation-recompute.js --company <companyId> --item <itemId>`, then the same with `--execute`
+(on Railway, as in `docs/runbooks/replay-failure.md` step 5). The dry run lists a ledger as drifted when its stored
+figures differ from a whole replay, and also when the figures agree but the balance is stamped (so a save would
+resume from its checkpoints) and its checkpoints differ from the replay; such a ledger shows equal stored and replayed
+figures and the line `checkpoints N mismatch(es) with a whole replay: the next save would resume from a stale
+checkpoint`. `--execute` rewrites each drifted ledger, checkpoints included. Run the dry run again: it should report
+`0 ledger(s) drifted`.
 
 `paystack-reconcile` (00 UTC run, D-124) compares Paystack's last 48 h with the payments: ONE `PaystackMismatchError`
 event per company (counts by kind, the first 10 references or payment ids) and log lines `paystack mismatch
@@ -251,7 +262,8 @@ replication senders are, so the count runs slightly high, the safe side. Its log
 - `backup: database connections U of N usable is over DB_CONN_ALERT_PCT=P%`: over it, a failure;
 - `backup: could not read the database connections (alert at P%)`: the count failed, a failure;
 - `backup: DB_CONN_ALERT_PCT is not a whole number from 1 to 100; connections were not checked`: a failure.
-A value with a leading zero is read as decimal (`080` is 80%). **It is a 6-hourly sample:** it catches pools sized
+A value with a leading zero is read as decimal (`080` is 80%, `050` is 50%, `08` is 8%); more than three characters is
+rejected (`0100` is not checked). **It is a 6-hourly sample:** it catches pools sized
 past the server and connections that leak and stay, not a burst between two runs. A burst shows as Prisma `P2028`
 errors in the API's log; between runs, Railway's Postgres Metrics tab is the only view.
 
