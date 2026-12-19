@@ -125,16 +125,7 @@ export function compareLedger(
 
   const byId = new Map(rows.map((row) => [row.id, row]));
   const live = new Map<string, ValuedMovement>(replayed.movements.map((m) => [m.id, m]));
-  for (const valued of replayed.movements) {
-    const row = byId.get(valued.id);
-    if (!row) continue;
-    if (!same(row.unitCost, valued.unitCost)) {
-      found.push({ field: 'movement.unitCost', movementId: row.id, stored: text(row.unitCost), expected: valued.unitCost.toString() });
-    }
-    if (!same(row.totalValue, valued.totalValue)) {
-      found.push({ field: 'movement.totalValue', movementId: row.id, stored: text(row.totalValue), expected: valued.totalValue.toString() });
-    }
-  }
+  found.push(...compareMovements(rows, replayed.movements));
 
   for (const copy of transferLines) {
     const expected = text(copy.outUnitCost)!;
@@ -156,6 +147,30 @@ export function compareLedger(
   }
 
   if (checkpoints.trusted) found.push(...compareCheckpoints(rows, checkpoints.rows));
+  return found;
+}
+
+/**
+ * The movement-cost branch of `compareLedger`, on its own so `valuation:recompute` can apply the same rule. Pure. Each
+ * replayed (live) movement against its stored row: a `movement.unitCost` or `movement.totalValue` finding where they
+ * differ by numeric equality. A stored row the replay does not value (voided, cancelled VOID) is not compared.
+ */
+export function compareMovements(
+  rows: readonly Pick<ReconcileRow, 'id' | 'unitCost' | 'totalValue'>[],
+  movements: readonly ValuedMovement[],
+): LedgerMismatch[] {
+  const found: LedgerMismatch[] = [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const valued of movements) {
+    const row = byId.get(valued.id);
+    if (!row) continue;
+    if (!same(row.unitCost, valued.unitCost)) {
+      found.push({ field: 'movement.unitCost', movementId: row.id, stored: text(row.unitCost), expected: valued.unitCost.toString() });
+    }
+    if (!same(row.totalValue, valued.totalValue)) {
+      found.push({ field: 'movement.totalValue', movementId: row.id, stored: text(row.totalValue), expected: valued.totalValue.toString() });
+    }
+  }
   return found;
 }
 

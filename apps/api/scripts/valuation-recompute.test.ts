@@ -38,7 +38,7 @@ describe('valuation:recompute report', () => {
       lockLedgers: async () => undefined,
       project: async (projectId: string, itemId: string) => {
         if (itemId === item2 && projectId === project2) throw new Error('boom');
-        return { qty: zero, value: zero, avgCost: zero };
+        return { qty: zero, value: zero, avgCost: zero, rows: [], movements: [] };
       },
       recompute: async () => undefined,
     } as unknown as ValuationService;
@@ -121,7 +121,7 @@ describe('valuation:recompute: stale checkpoints under agreeing figures (M24 fin
     const prisma = { runInTenant: async (_c: unknown, fn: (d: typeof db) => Promise<unknown>) => fn(db) } as unknown as PrismaService;
     const valuation = {
       lockLedgers: async () => undefined,
-      project: async () => ({ qty: same('150'), value: same('123000'), avgCost: same('820'), rows }),
+      project: async () => ({ qty: same('150'), value: same('123000'), avgCost: same('820'), rows, movements: [] }),
       recompute: async (...args: unknown[]) => void recomputed.push(args),
     } as unknown as ValuationService;
     return { prisma, valuation, recomputed };
@@ -170,6 +170,81 @@ describe('valuation:recompute: stale checkpoints under agreeing figures (M24 fin
 });
 
 /**
+ * M25 T3 (M24 closeout, Deferred): a ledger whose balance and checkpoints agree is still drifted when a stored movement
+ * cost differs from the replay (the reconcile job's `movement.*` finding, numeric equality). The balance is unstamped,
+ * so no checkpoint is read and the movement cost is the only difference.
+ */
+describe('valuation:recompute: stale stored movement cost under agreeing figures (M25 T3)', () => {
+  const ids = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000003'];
+  const text = (v: string) => ({ toString: () => v });
+  const replayedCosts = [
+    { id: ids[0], unitCost: text('800'), totalValue: text('80000') },
+    { id: ids[1], unitCost: text('820'), totalValue: text('41000') },
+    { id: ids[2], unitCost: text('820'), totalValue: text('8200') },
+  ];
+  const same = (v: string) => ({ equals: (other: string) => Number(other) === Number(v), toString: () => v });
+
+  const world = (stored: { unitCost: string; totalValue: string }[]) => {
+    const recomputed: unknown[] = [];
+    const db = {
+      company: { findFirst: async () => ({ id: company }) },
+      movement: { findMany: async (q: { distinct?: unknown }) => (q.distinct ? [{ projectId: project, itemId: item1 }] : []) },
+      itemBalance: {
+        findMany: async () => [],
+        findUnique: async () => ({ qty: '160', value: '129200', avgCost: '820', updatedAt: new Date(0), checkpointStamp: null }),
+      },
+    };
+    const prisma = { runInTenant: async (_c: unknown, fn: (d: typeof db) => Promise<unknown>) => fn(db) } as unknown as PrismaService;
+    const valuation = {
+      lockLedgers: async () => undefined,
+      project: async () => ({
+        qty: same('160'),
+        value: same('129200'),
+        avgCost: same('820'),
+        rows: ids.map((id, i) => ({ id, ...stored[i]!, type: 'RECEIPT', direction: 'IN', qty: '1', unitPrice: '1', occurredAt: new Date(0), createdAt: new Date(0) })),
+        movements: replayedCosts,
+      }),
+      recompute: async (...args: unknown[]) => void recomputed.push(args),
+    } as unknown as ValuationService;
+    return { prisma, valuation, recomputed };
+  };
+  // Row 1 equals the replay in value but is written differently, so it must not count.
+  const fresh = [
+    { unitCost: '800.0000', totalValue: '80000' },
+    { unitCost: '820', totalValue: '41000' },
+    { unitCost: '820', totalValue: '8200' },
+  ];
+
+  it('one stale row: the dry run lists the ledger with a movements line, and --execute recomputes it in full', async () => {
+    const stored = [fresh[0]!, { unitCost: '999', totalValue: '41000' }, fresh[2]!];
+    const dry = world(stored);
+    const args = { companyId: company, itemId: null, execute: false };
+    const report = await recomputeCompany(dry.prisma, dry.valuation, args);
+    expect(report.drifted).toEqual([
+      { projectId: project, itemId: item1, stored: { qty: '160', value: '129200', avgCost: '820' }, replayed: { qty: '160', value: '129200', avgCost: '820' }, staleMovements: 1 },
+    ]);
+    expect(formatReport(args, report)).toContain('  movements 1 stored cost(s) differ from a whole replay');
+    expect(dry.recomputed).toEqual([]);
+
+    const run = world(stored);
+    await recomputeCompany(run.prisma, run.valuation, { ...args, execute: true });
+    expect(run.recomputed).toEqual([[project, item1, 'FULL']]);
+  });
+
+  it('two stale rows count 2; a row that differs in both columns counts once; an equal row is not counted', async () => {
+    const w = world([{ unitCost: '1', totalValue: '1' }, { unitCost: '820', totalValue: '41000.5' }, fresh[2]!]);
+    const report = await recomputeCompany(w.prisma, w.valuation, { companyId: company, itemId: null, execute: false });
+    expect(report.drifted.map((d) => d.staleMovements)).toEqual([2]);
+  });
+
+  it('numerically equal costs in another format are not drift', async () => {
+    const w = world(fresh);
+    const report = await recomputeCompany(w.prisma, w.valuation, { companyId: company, itemId: null, execute: false });
+    expect(report.drifted).toEqual([]);
+  });
+});
+
+/**
  * M19 (T5, audit-24 row 30, ruling M19-f, D-181): `--execute` writes VALUATION_RECOMPUTED with the drifted ledgers it
  * rewrote and the movements whose stored cost pair changed; the dry run writes nothing.
  */
@@ -202,7 +277,7 @@ describe('valuation:recompute platform audit', () => {
       lockLedgers: async () => undefined,
       project: async (_p: string, itemId: string) => {
         if (itemId === item2 && opts.failOnItem2) throw new Error('boom');
-        return itemId === item1 ? { qty: zero, value: zero, avgCost: zero } : { qty: same, value: same, avgCost: same };
+        return itemId === item1 ? { qty: zero, value: zero, avgCost: zero, rows: [], movements: [] } : { qty: same, value: same, avgCost: same, rows: [], movements: [] };
       },
       recompute: async (_p: string, itemId: string) => {
         if (itemId === item1) {

@@ -146,6 +146,8 @@ M23-b expression indexes or replace them with a stored folded column compared wi
   it), and `valuation:recompute` does not list the ledger while its balance and checkpoints agree. The wrong cost does
   not spread to later rows. Owed: the CLI also comparing each stored movement cost with the replay. Found by the fix
   wave's re-review; no code path produces this today.
+  Done in M25 T3 (2026-12-19): `valuation:recompute` now also compares each stored movement cost with the replay
+  (`compareMovements`, shared with the reconcile job) and lists and repairs such a ledger.
 - The four reseeded `schema-indexes` cases run `ANALYZE movements` inside a rolled-back transaction, which leaves the
   table's row estimate changed until autovacuum; later specs' plan costs can shift slightly.
 - **A rule learnt:** an index on `type` is not usable from a Prisma enum filter (`CAST($1 AS "MovementType")` is not
