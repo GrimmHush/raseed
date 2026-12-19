@@ -52,7 +52,14 @@ test('the stores manager searches from the top bar and opens what it finds; a st
     // its instant, which is what the dialog puts in the link.
     const docNo = `M23B-${seeded.stamp.replace(/\D/g, '').slice(-8)}`;
     const occurredAt = new Date(Date.now() - 60 * 60 * 1000);
-    const receiptDay = new Intl.DateTimeFormat('en-CA', { timeZone: COMPANY_TIMEZONE }).format(occurredAt);
+    const receiptDay = new Intl.DateTimeFormat('en-CA', {
+      timeZone: COMPANY_TIMEZONE,
+      numberingSystem: 'latn',
+      calendar: 'gregory',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(occurredAt);
     const api = await request.newContext({ baseURL: API });
     try {
       const login = await api.post('/auth/login', {
@@ -88,7 +95,7 @@ test('the stores manager searches from the top bar and opens what it finds; a st
     await box.press('ArrowDown');
     // The first row of the list is the shortest code that starts with the term: the item itself, not "<code>-S".
     await expect(listbox.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
-    await expect(listbox.getByRole('option').first()).toContainText(item.code);
+    // (toContainText(item.code) would not prove the order: the "-S" item's code contains it too. The URL below does.)
     await box.press('Enter');
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/items/${item.id}/card$`));

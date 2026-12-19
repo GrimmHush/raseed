@@ -431,7 +431,9 @@ const listQuery = (route: Route, ids: Record<string, string>, ownProjectId: stri
     'GET /transfers/destinations': `fromProjectId=${ownProjectId}`,
     'GET /custom-fields': 'entity=ITEM',
     // Both tenants' fixture items are named "Cement <slug>" (helpers/tenancy-fixtures.ts), so this term matches B's item as
-    // well as A's: A's own item is found (the list answers non-empty) and a leak of B's would carry B's item id.
+    // well as A's: A's own item is found (the list answers non-empty) and a leak of B's would carry B's item id. This probe
+    // reaches only the items query: the fixtures hold no document number, so the transfers and movements queries find
+    // nothing here. Their isolation is covered by search.e2e-spec.ts "finds nothing of another company's".
     'GET /search': 'q=cement',
     'GET /billing/quote': 'kind=SUBSCRIPTION&planId=PROFESSIONAL&interval=MONTHLY',
   };

@@ -5,7 +5,10 @@
  */
 const escapeLike = (text: string): string => text.replace(/[\\%_]/g, '\\$&');
 
-/** A document-number pattern: the term lower-cased (the column is read through `lower()`), escaped, then a trailing `%`. */
+/**
+ * A starts-with pattern: the term lower-cased (the column is read through `lower()`), escaped, then a trailing `%`.
+ * Used for document numbers (transfers, movements) and for the items query's code-prefix ordering.
+ */
 export const likePrefix = (term: string): string => `${escapeLike(term.toLowerCase())}%`;
 
 /** An item pattern: the already folded term, escaped and wrapped in `%`. */
