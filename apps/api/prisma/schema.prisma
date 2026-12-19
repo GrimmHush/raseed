@@ -469,7 +469,8 @@ model Item {
 
 /// The append-only ledger (HANDOVER 7.2). The app role may INSERT and SELECT, and
 /// UPDATE only the valuation columns; see the m1_catalog_movements and
-/// m2_corrections_transfers migrations.
+/// m2_corrections_transfers migrations. The movements_companyId_docNo_search_idx index on
+/// lower("docNo"), which Prisma cannot express, lives in the m23b_docno_search migration.
 model Movement {
   id                 String            @id @default(uuid()) @db.Uuid
   companyId          String            @db.Uuid
@@ -592,7 +593,9 @@ model ItemBalance {
 
 /// Stock moved between two projects of one company (HANDOVER 7.4). Dispatch writes the
 /// TRANSFER_OUT rows, receipt the TRANSFER_IN rows. The app role may INSERT and SELECT, and
-/// UPDATE only the lifecycle columns; see the m2_corrections_transfers migration.
+/// UPDATE only the lifecycle columns; see the m2_corrections_transfers migration. The
+/// transfers_companyId_docNo_search_idx index on lower("docNo"), which Prisma cannot express,
+/// lives in the m23b_docno_search migration.
 model Transfer {
   id             String         @id @default(uuid()) @db.Uuid
   companyId      String         @db.Uuid
