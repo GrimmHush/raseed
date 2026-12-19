@@ -323,10 +323,10 @@ jobs:
       - name: ops image (backup and synthetic cron jobs; tested locally by scripts/ops-job-test.sh)
         run: docker build -f docker/ops/Dockerfile -t raseed-ops:ci .
       # An SBOM (SPDX JSON) of each image as built, kept 90 days (the repository's maximum) as a workflow artifact;
-      # docs/runbooks/release-qa.md item 16 downloads the three from the released commit's run. The action scans the
-      # image by name through the runner's Docker daemon (nothing is pushed) and needs only the default token.
+      # docs/runbooks/release-qa.md item 16 downloads the three from the pull request's final run (ci.yml has no push
+      # trigger, so a merge or release commit has no run of its own). The action scans the image by name through the
+      # runner's Docker daemon (nothing is pushed) and needs only the default token.
       - name: SBOM for the api image
-        id: sbom-api
         uses: anchore/sbom-action@v0
         with:
           image: raseed-api:ci
@@ -337,7 +337,6 @@ jobs:
           upload-artifact-retention: 90
           upload-release-assets: false
       - name: SBOM for the web image
-        id: sbom-web
         uses: anchore/sbom-action@v0
         with:
           image: raseed-web:ci
@@ -348,7 +347,6 @@ jobs:
           upload-artifact-retention: 90
           upload-release-assets: false
       - name: SBOM for the ops image
-        id: sbom-ops
         uses: anchore/sbom-action@v0
         with:
           image: raseed-ops:ci

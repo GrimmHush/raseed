@@ -385,9 +385,17 @@ run `billing:set-price` between a partial deploy and that check.
     - **Before the push, write the release notes**: `git fetch origin && pnpm release:notes <previous release tag>`
       (to `origin/master` by default). Read them: a line under "Unlabelled" is a commit with no conventional subject,
       and "Breaking" must match what the close-out says. Keep the output with the release record.
-    - **Download the SBOMs**: the `images` job of the released commit's `ci.yml` run attaches three artifacts (90 days).
-      Fetch them into the release record before they expire:
+    - **Download the SBOMs**: `ci.yml` runs on pull requests and `workflow_dispatch` only, so the merge commit and the
+      commit pushed to `release` have no run of their own. Take the final green `ci.yml` run of the last milestone PR
+      merged into the release (find it with `gh run list --workflow ci.yml --branch <milestone branch> -L 5`); its
+      `images` job attached three artifacts, kept 90 days, so fetch them into the release record before they expire:
       `gh run download <run id> -n sbom-api.spdx.json -n sbom-web.spdx.json -n sbom-ops.spdx.json -D out/releases/<tag>/`.
+      With several `-n` names each file lands in a subdirectory named after its artifact
+      (`out/releases/<tag>/sbom-api.spdx.json/sbom-api.spdx.json`).
+      - That SBOM describes the build of that PR's checkout (the PR head merged into master at that run), not the exact
+        released tree, and it covers earlier merged PRs only if the branch was up to date with master. For the exact
+        tree, start a run by hand: `gh workflow run ci.yml --ref <branch or tag>` (a manual run classifies every path as
+        code, so `images` runs), then download from that run.
     - **Tag it** (checklist 20, "Release tags"), once the push is accepted:
       ```bash
       git fetch origin
