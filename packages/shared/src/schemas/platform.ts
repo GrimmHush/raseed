@@ -71,7 +71,8 @@ const mfaToken = z.string().min(1).max(2048);
 /** Six digits; spaces a user may type between the groups are dropped. */
 const totpCode = z
   .string()
-  .max(16)
+  // abort: zod 3 made a failed check before a transform fatal (see catalog.ts).
+  .max(16, { abort: true })
   .transform((v) => v.replace(/\s/g, ''))
   .pipe(z.string().regex(/^\d{6}$/));
 const recoveryCode = z.string().trim().min(1).max(32);

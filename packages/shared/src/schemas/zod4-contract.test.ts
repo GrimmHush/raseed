@@ -15,6 +15,7 @@ import {
   createReturnFromSiteSchema,
   createReturnToSupplierSchema,
   createUserSchema,
+  mfaVerifySchema,
   dashboardQuerySchema,
   editRequestListQuerySchema,
   emailField,
@@ -24,6 +25,7 @@ import {
   pageQuerySchema,
   platformAuditQuerySchema,
   platformMetricsQuerySchema,
+  platformMfaVerifySchema,
   signupSchema,
   stockBalanceQuerySchema,
   syncBatchSchema,
@@ -440,9 +442,16 @@ describe("a failed check before a transform skips the object's refines", () => {
       { path: 'nameEn', code: 'too_big' },
     ]);
     expect(fieldsOf(createItemSchema, { code: 'c'.repeat(51), categoryId: id(1), unit: 'bag' })).toEqual([{ path: 'code', code: 'too_big' }]);
-    expect(fieldsOf(createFieldDefinitionSchema, { entity: 'ITEM', key: 'colour', labelEn: 'x'.repeat(101), type: 'TEXT' })).toEqual([
+    // SELECT with no options: without the abort the superRefine would add options:custom.
+    expect(fieldsOf(createFieldDefinitionSchema, { entity: 'ITEM', key: 'colour', labelEn: 'x'.repeat(101), type: 'SELECT' })).toEqual([
       { path: 'labelEn', code: 'too_big' },
     ]);
+  });
+
+  it('an over-long two-step code beside a recovery code is only too_big (tenant and platform)', () => {
+    const body = { mfaToken: 't', code: '1'.repeat(17), recoveryCode: 'abcde-fghij' };
+    expect(fieldsOf(mfaVerifySchema, body)).toEqual([{ path: 'code', code: 'too_big' }]);
+    expect(fieldsOf(platformMfaVerifySchema, body)).toEqual([{ path: 'code', code: 'too_big' }]);
   });
 
   it('a malformed instant skips the refine beside it', () => {

@@ -151,7 +151,8 @@ const mfaTokenField = z.string().min(1).max(2048);
 /** Six digits; spaces a user may type between the groups are dropped. */
 export const totpCodeField = z
   .string()
-  .max(16)
+  // abort: zod 3 made a failed check before a transform fatal (see catalog.ts).
+  .max(16, { abort: true })
   .transform((v) => v.replace(/\s/g, ''))
   .pipe(z.string().regex(/^\d{6}$/));
 /** A recovery code as printed (`xxxxx-xxxxx`); case, hyphens and spaces are ignored when it is checked. */

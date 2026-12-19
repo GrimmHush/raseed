@@ -22,7 +22,8 @@ const OFFSET_DATETIME = new RegExp(
 export const offsetDateTime = () => z.string().regex(OFFSET_DATETIME, 'Invalid datetime');
 
 // `abort: true` on a check before a transform: zod 3 made that failure fatal, which skipped the object's refines
-// (a name check beside a missing code). zod 4 would run them on the untransformed value.
+// (a return's OTHER-needs-a-note or an adjustment's unit-cost refine beside a malformed occurredAt, the audit range
+// refine beside a malformed `from`). zod 4 would run them on the untransformed value.
 export const instant = z
   .string()
   .regex(OFFSET_DATETIME, { message: 'Invalid datetime', abort: true })
