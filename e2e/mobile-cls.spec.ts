@@ -23,6 +23,8 @@ async function measureCls(page: Page, url: string): Promise<number> {
     }).observe({ type: 'layout-shift', buffered: true });
   });
   await page.goto(url);
+  // Unsupported, the observer would never fire and every case would read 0 and pass.
+  expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes('layout-shift'))).toBe(true);
   // Read once the screen is at rest: its h1 is up (after the shell hold), the reads and web fonts are in (the app polls,
   // so networkidle may never come), then 1,500 ms, longer than SHELL_SETTLE_CAP_MS (800), for late banners to land.
   await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
@@ -44,6 +46,19 @@ test.describe('layout shift on a phone', () => {
     const cls = await measureCls(page, '/login');
     await expect(page.getByRole('heading', { level: 1, name: enAuth.login.title })).toBeVisible();
     expect(cls).toBeLessThan(LIMIT);
+  });
+
+  // Positive control: a zero above means no shift, not a deaf observer. The block goes in by script, with no tap or key
+  // before it (hadRecentInput stays false), at the top of <body>, so the visible login screen moves down 300 px.
+  test('the observer counts a forced shift', async ({ page }) => {
+    const before = await measureCls(page, '/login');
+    await page.evaluate(async () => {
+      const block = document.createElement('div');
+      block.style.height = '300px';
+      document.body.prepend(block);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __cls: number }).__cls)).toBeGreaterThan(before);
   });
 
   test('/, signed out (the landing page)', async ({ page }) => {
