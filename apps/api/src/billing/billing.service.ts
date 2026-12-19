@@ -4,12 +4,14 @@ import {
   canUndoCancel,
   cancelScheduled,
   dayInZone,
+  effectiveState,
   ERROR_CODES,
   exportAllowed,
   EXTRA_PROJECTS_MAX,
   formatInvoiceNumber,
   InvoiceKind,
   pageSize,
+  paymentGate,
   paymentMethodsFor,
   planCancel,
   ProjectStatus,
@@ -28,6 +30,7 @@ import {
   type PageQuery,
   type PaymentMethodValue,
   type PlanChangeInput,
+  type UnappliedReason,
   type UpgradeInput,
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
@@ -83,16 +86,6 @@ export interface PaymentInput {
   platformAdminId?: string | null;
   note?: string | null;
 }
-
-/** Why a recorded payment changed nothing (Ruling M6-b). Shown to the platform admin. */
-export type UnappliedReason =
-  | 'INVOICE_NOT_OPEN'
-  | 'SHORT_PAYMENT'
-  | 'PRICE_CHANGED'
-  | 'PLAN_DOWNGRADE_BLOCKED'
-  | 'SUBSCRIPTION_CHANGED'
-  | 'PROJECT_NOT_ACTIVE'
-  | 'EXTRA_PROJECTS_MAX';
 
 export type PaymentOutcome =
   | { outcome: 'APPLIED'; paymentId: string; invoiceId: string }
@@ -868,8 +861,11 @@ export class BillingService {
     honourAt: Date,
   ): Promise<{ reason: UnappliedReason; details: Record<string, unknown> } | { run: (actorId: string | null, by: ByAdmin) => Promise<void> }> {
     const db = this.prisma.db;
+    // The state-dependent gate is the shared PAYMENT_TRANSITIONS table; the checks on the invoice's own effect follow.
+    const gate = paymentGate(invoice.kind, effectiveState(sub.status, sub.cancelsAt, now));
     switch (invoice.kind) {
       case 'SUBSCRIPTION': {
+        if (gate === 'SUBSCRIPTION_CHANGED') return { reason: 'SUBSCRIPTION_CHANGED', details: { status: sub.status } };
         const effect = invoice.effect as unknown as SubscriptionEffect;
         const plan = await this.plan(effect.planId);
         // The start is recomputed from the row at payment time (Review Focus 2), not taken from the quote.
@@ -939,7 +935,7 @@ export class BillingService {
       }
       case 'UPGRADE': {
         const effect = invoice.effect as unknown as UpgradeEffect;
-        if (sub.status !== 'ACTIVE' || sub.planId !== effect.fromPlanId || sub.interval !== effect.interval || !sub.periodEndsAt) {
+        if (gate === 'SUBSCRIPTION_CHANGED' || !this.subscriptionHeld(sub, effect.fromPlanId, effect.interval)) {
           return {
             reason: 'SUBSCRIPTION_CHANGED',
             details: { status: sub.status, planId: sub.planId, interval: sub.interval, fromPlanId: effect.fromPlanId },
@@ -967,7 +963,7 @@ export class BillingService {
         const effect = invoice.effect as unknown as ExtraSeatEffect;
         // M3 (final review): priced for one ACTIVE plan and interval, like an upgrade. A seat bought for a
         // subscription that has since lapsed or changed plan or interval is not applied.
-        if (sub.status !== 'ACTIVE' || sub.planId !== effect.planId || sub.interval !== effect.interval || !sub.periodEndsAt) {
+        if (gate === 'SUBSCRIPTION_CHANGED' || !this.subscriptionHeld(sub, effect.planId, effect.interval)) {
           return {
             reason: 'SUBSCRIPTION_CHANGED',
             details: { status: sub.status, planId: sub.planId, interval: sub.interval, effectPlanId: effect.planId, effectInterval: effect.interval },
@@ -1002,7 +998,7 @@ export class BillingService {
         const effect = invoice.effect as unknown as ExtraProjectEffect;
         // As a seat (M3): priced for one ACTIVE plan and interval. A purchase paid after the subscription
         // lapsed or changed plan or interval is not applied.
-        if (sub.status !== 'ACTIVE' || sub.planId !== effect.planId || sub.interval !== effect.interval || !sub.periodEndsAt) {
+        if (gate === 'SUBSCRIPTION_CHANGED' || !this.subscriptionHeld(sub, effect.planId, effect.interval)) {
           return {
             reason: 'SUBSCRIPTION_CHANGED',
             details: { status: sub.status, planId: sub.planId, interval: sub.interval, effectPlanId: effect.planId, effectInterval: effect.interval },
@@ -1035,9 +1031,22 @@ export class BillingService {
         };
       }
       case 'SETUP_FEE':
+        if (gate === 'SUBSCRIPTION_CHANGED') return { reason: 'SUBSCRIPTION_CHANGED', details: { status: sub.status } };
         // Created already paid by the platform admin (D-053); an open one has nothing to apply.
         return { run: async () => undefined };
     }
+  }
+
+  /**
+   * True when the subscription still has the plan and interval an add-on invoice was priced for, and a period end. The
+   * negation is the "subscription moved" test; the type predicate keeps `periodEndsAt` narrowed after the guard.
+   */
+  private subscriptionHeld(
+    sub: CurrentSubscription,
+    planId: string,
+    interval: BillingIntervalValue,
+  ): sub is CurrentSubscription & { periodEndsAt: Date } {
+    return sub.planId === planId && sub.interval === interval && sub.periodEndsAt !== null;
   }
 
   // ---------------------------------------------------------------- pricing against the row
