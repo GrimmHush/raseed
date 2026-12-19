@@ -15,6 +15,7 @@ import { Alert } from '../components/ui/Alert';
 import { DateRangeFields, presetRange } from '../components/ui/DateRangeFields';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
+import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatTile } from '../components/ui/StatTile';
 import { Page } from '../components/ui/Page';
@@ -52,13 +53,22 @@ export function Dashboard() {
   const preset = presetRange('last30', today);
   const from = params.has('from') ? params.get('from')! : preset.from;
   const to = params.has('to') ? params.get('to')! : preset.to;
-  const askFrom = params.get('from') ?? '';
-  const askTo = params.get('to') ?? '';
+  // A link that names one day asks with the default for the other, the day its field shows (as Reports does), so
+  // the note below never contradicts the fields. A day cleared by hand stays in the address as `from=` and is invalid.
+  const named = params.has('from') || params.has('to');
+  const askFrom = named ? from : '';
+  const askTo = named ? to : '';
   const asked = useMemo(
     () => ({ ...(askFrom ? { from: askFrom } : {}), ...(askTo ? { to: askTo } : {}) }),
     [askFrom, askTo],
   );
   const windowValid = useMemo(() => dashboardQuerySchema.safeParse(asked).success, [asked]);
+  // The note by the fields is said through the screen's live region: a status element that is already filled when it
+  // is added to the page (an invalid window in a link) is not reliably announced.
+  const announce = useAnnounce();
+  useEffect(() => {
+    if (companyWide && !windowValid) announce(t('common:dashboard.invalidRange'));
+  }, [announce, companyWide, windowValid, t]);
   const setWindow = (range: { from: string; to: string }) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -160,7 +170,7 @@ export function Dashboard() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <DateRangeFields idPrefix="dashboard" today={today} from={from} to={to} onChange={setWindow} fromLabel={t('common:dashboard.from')} toLabel={t('common:dashboard.to')} />
               </div>
-              {!windowValid && <p role="status" className="mt-3 text-sm text-ink-muted">{t('common:dashboard.invalidRange')}</p>}
+              {!windowValid && <p data-testid="dashboard-invalid-range" className="mt-3 text-sm text-ink-muted">{t('common:dashboard.invalidRange')}</p>}
             </Card>
             <div className="grid gap-4 lg:grid-cols-2">
               {(['topMovers', 'bottomMovers'] as const).map((k) => (

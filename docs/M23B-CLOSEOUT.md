@@ -258,6 +258,8 @@ D-193 holds the ten plan rulings and the eleven ledger rulings, each reversible,
 8. **The two notes queued for M23-b have no record, and nothing was built for them.** An earlier session queued "the
    audit-log entity-draft edge" and "the pre-filled role=status notes" for M23-b. Neither appears in D-192, in
    `docs/M23-CLOSEOUT.md` or in any workspace. **What were they?** Once you say, they can go into M24 or a fix.
+   **Answered (D-194):** they were minors parked by M23's final re-review, recorded only in that plan's ledger, which
+   was deleted at merge. D-194 states them and fixes them, with a third from the same review.
 9. **Offered, not built:** a retry for the same term after an error; ACCOUNTANT access (D-192 ruling 3: a decorator, a
    scope filter and a role-matrix row).
 

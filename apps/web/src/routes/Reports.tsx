@@ -33,6 +33,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { DateRangeFields, periodChipText, presetRange } from '../components/ui/DateRangeFields';
 import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
+import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
@@ -176,6 +177,11 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
     [period, from, to, projectId],
   );
   const valid = useMemo(() => reportQuerySchemaFor(id).safeParse(query).success, [id, query]);
+  // Said through the screen's live region: a status element already filled when it is added is not reliably announced.
+  const announce = useAnnounce();
+  useEffect(() => {
+    if (canAsk && !valid) announce(t('reports:invalidFilters'));
+  }, [announce, canAsk, valid, t]);
 
   useEffect(() => {
     // Whatever was on screen belongs to the previous filters.
@@ -244,7 +250,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
         <p className="text-sm text-ink-muted">{t('reports:valuationHelp')}</p>
       )}
       {!canAsk && <p className="text-ink-muted">{t('reports:noHomeProject')}</p>}
-      {canAsk && !valid && <p role="status" className="text-ink-muted">{t('reports:invalidFilters')}</p>}
+      {canAsk && !valid && <p data-testid="reports-invalid-filters" className="text-ink-muted">{t('reports:invalidFilters')}</p>}
 
       {error && (
         <div className="space-y-2">

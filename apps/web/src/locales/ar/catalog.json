@@ -18,7 +18,7 @@
     "project": "الرصيد، {{project}}",
     "own": "الرصيد، مشروعك"
   },
-  "notAvailable": "غير متاح",
+  "notAvailable": "الكمية غير متاحة",
   "stockUnavailable": "أرقام المخزون غير متاحة الآن.",
   "low": "منخفض",
   "lowIn_zero": "أقل من الحد الأدنى في {{count}} مشروع",

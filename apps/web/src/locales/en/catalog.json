@@ -18,7 +18,7 @@
     "project": "On hand, {{project}}",
     "own": "On hand, your project"
   },
-  "notAvailable": "not available",
+  "notAvailable": "quantity not available",
   "stockUnavailable": "Stock figures are not available right now.",
   "low": "Low",
   "lowIn_one": "below minimum in {{count}} project",

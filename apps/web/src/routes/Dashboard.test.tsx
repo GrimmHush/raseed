@@ -8,6 +8,7 @@ import { resetAlertBannerStore } from '../components/AlertBanner';
 import { qu, quN } from '../test/qtyUnit';
 import { dayInZone } from '@raseed/shared';
 import { presetRange } from '../components/ui/DateRangeFields';
+import { AnnounceContext } from '../components/ui/LiveAnnouncer';
 
 const session = {
   accessToken: 't',
@@ -228,7 +229,13 @@ describe('Dashboard', () => {
     const answerWith = (body: unknown) => fetcher.mockImplementation((path: string) => Promise.resolve(path.startsWith('/dashboard') ? body : { alerts: [], counts: {} }));
     // The caption holds each date in a <bdi>, so match the paragraph's whole text.
     const caption = (text: string) => screen.findAllByText((_, el) => el?.tagName === 'P' && el.textContent === text);
-    const at = (search: string) => <MemoryRouter initialEntries={[`/${search}`]}><Dashboard /></MemoryRouter>;
+    const announce = vi.fn();
+    beforeEach(() => announce.mockClear());
+    const at = (search: string) => (
+      <AnnounceContext.Provider value={announce}>
+        <MemoryRouter initialEntries={[`/${search}`]}><Dashboard /></MemoryRouter>
+      </AnnounceContext.Provider>
+    );
     const INVALID_RANGE = 'Choose a valid period: both dates are needed and the start must not be after the end. Until then the lists show the default period.';
 
     // The answer echoes other days than were asked (12-01 to 12-10 for 12-02 to 12-09), so the caption and the link
@@ -258,7 +265,9 @@ describe('Dashboard', () => {
       expect(dashboardPaths()).toEqual(['/dashboard']);
       expect(screen.getByLabelText('From')).toHaveValue('');
       expect(screen.getByLabelText('To')).toHaveValue('2026-12-10');
-      expect(screen.getByRole('status')).toHaveTextContent(INVALID_RANGE);
+      expect(screen.getByTestId('dashboard-invalid-range')).toHaveTextContent(INVALID_RANGE);
+      // Said through the live region, once: a pre-filled status element is not reliably announced.
+      expect(announce.mock.calls).toEqual([[INVALID_RANGE]]);
     });
 
     // Final review I3: a window the server would refuse (422) is never sent, so the "now" figures still show.
@@ -271,7 +280,9 @@ describe('Dashboard', () => {
       render(at(search));
       expect(await screen.findByText('1,234,567.50')).toBeInTheDocument();
       expect(dashboardPaths()).toEqual(['/dashboard']);
-      expect(screen.getByRole('status')).toHaveTextContent(INVALID_RANGE);
+      expect(screen.getByTestId('dashboard-invalid-range')).toHaveTextContent(INVALID_RANGE);
+      // Said through the live region, once: a pre-filled status element is not reliably announced.
+      expect(announce.mock.calls).toEqual([[INVALID_RANGE]]);
     });
 
     it('a valid window shows no note', async () => {
@@ -281,6 +292,22 @@ describe('Dashboard', () => {
       render(at('?from=2026-12-01&to=2026-12-10'));
       await caption('Issued from 2026-12-01 to 2026-12-10');
       expect(screen.queryByText(INVALID_RANGE)).not.toBeInTheDocument();
+      expect(announce).not.toHaveBeenCalled();
+    });
+
+    // A link that names one day: the other field shows its default, and the request uses the same pair, so no note.
+    it('a link with only the start asks with the default end its field shows', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      answerWith(windowed);
+      render(at('?from=2026-01-05'));
+      await caption('Issued from 2026-12-01 to 2026-12-10');
+      const to = screen.getByLabelText<HTMLInputElement>('To').value;
+      expect(to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(screen.getByLabelText('From')).toHaveValue('2026-01-05');
+      expect(dashboardPaths()).toEqual([`/dashboard?from=2026-01-05&to=${to}`]);
+      expect(screen.queryByText(INVALID_RANGE)).not.toBeInTheDocument();
+      expect(announce).not.toHaveBeenCalled();
     });
 
     it('the movers report link carries the window the server answers', async () => {

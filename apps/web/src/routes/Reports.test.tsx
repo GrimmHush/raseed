@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { callsTo, deferred, fileReply, reply, spyOnSave, stubApi, type Reply } from '../test/stubApi';
+import { AnnounceContext } from '../components/ui/LiveAnnouncer';
 import { Reports } from './Reports';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -54,7 +55,10 @@ function Where() {
   return <output data-testid="search">{search}</output>;
 }
 
+const announce = vi.fn();
+
 function open(role: string, home: string | null, handlers: Parameters<typeof stubApi>[0] = {}, entry = '/reports') {
+  announce.mockClear();
   const mock = stubApi({
     '/auth/refresh': sessionAs(role, home),
     '/projects': reply(200, { projects: [project(P1, 'Westlands'), project(P2, 'Karen')] }),
@@ -62,7 +66,9 @@ function open(role: string, home: string | null, handlers: Parameters<typeof stu
   });
   render(
     <AuthProvider>
-      <MemoryRouter initialEntries={[entry]}><Reports /><Where /></MemoryRouter>
+      <AnnounceContext.Provider value={announce}>
+        <MemoryRouter initialEntries={[entry]}><Reports /><Where /></MemoryRouter>
+      </AnnounceContext.Provider>
     </AuthProvider>,
   );
   return mock;
@@ -314,6 +320,8 @@ describe('Reports', () => {
     // The browser refuses to type it, so the state is set directly.
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2099-01-01' } });
     expect(await screen.findByText(/Choose a valid period/)).toBeInTheDocument();
+    // Said once through the live region.
+    expect(announce.mock.calls).toEqual([['Choose a valid period: both dates are needed and the start must not be after the end.']]);
     expect(mock.mock.calls.length).toBe(before);
     expect(screen.queryByRole('region', { name: 'Returns' })).not.toBeInTheDocument();
   });

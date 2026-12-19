@@ -11,6 +11,44 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-194 — Three minors parked by M23's final review: the audit entity box, the invalid-period notes, the catalogue's quantity cell
+
+**Date:** 2026-12-19. **Status:** accepted. **Scope:** web only; no API, schema or migration change.
+
+**Context.** M23's final re-review left three minor findings open, and the controller parked them for M23-b. M23-b
+(D-193) did not take them: the only record was that plan's working ledger, which was deleted when M23 merged, so D-193
+and `docs/M23B-CLOSEOUT.md` said the notes "have no record". They did. This entry is that record, and the fix.
+
+**Decision.**
+
+1. **Audit log, entity box** (`useEntityDraft` in `apps/web/src/routes/AuditLog.tsx`). Pressing "Clear filters" or
+   "Clear all" blurs the box first, and the blur commits the typed text. When that write and the clear land as one
+   address change, the address never shows the typed text, so no echo emptied the box and the cleared text stayed in
+   it. The hook now has `reset()`, which drops a running pause, forgets pending echoes and empties the box.
+   `clearFilters` and the entity chip's removal call it before they write the address.
+2. **Dashboard and Reports, the invalid-period note.** Both notes were `role="status"` elements added to the page
+   already filled, which screen readers do not reliably announce. Each screen now says its note through
+   `useAnnounce` (the one live region, `LiveAnnouncer`) when the period becomes invalid, including on arrival from a
+   link, and the visible paragraph is plain text.
+3. **Dashboard, a link that names one day.** `?from=2026-01-05` alone showed the default end day in its field but
+   sent neither day and said "both dates are needed" beside two filled fields. The dashboard now asks with the pair
+   its fields show, as Reports already did. A day cleared by hand stays in the address as `from=` and is still
+   invalid, with the note.
+4. **Catalogue, the quantity cell with no figure.** Its hidden text was "not available". Below `sm` the column header
+   is not shown, so the phrase stood alone. `catalog:notAvailable` now reads "quantity not available" (Arabic
+   "الكمية غير متاحة").
+
+**Consequences.** A dashboard link with one day now filters the movers by that day and the default for the other; it
+used to show the default 30 days. The Arabic phrase wants the same native read as the rest of the copy.
+
+**Tests.** `AuditLog.test.tsx` "Clear filters inside the pause empties the box and the address, and the text does not
+come back" (fails with `reset()` removed); `Dashboard.test.tsx` "a link with only the start asks with the default end
+its field shows" and the announcement assertions on the invalid-window cases; `Reports.test.tsx` "does not ask while
+the period is invalid (from after to)"; `Catalog.test.tsx` "shows a dash with "not available" while stock loads, and
+the list does not wait".
+
+---
+
 ## D-193 — M23-b: global search: one read route, two document-number indexes, a search dialog in the top bar (M23-b)
 
 **Date:** 2026-12-19
@@ -190,7 +228,8 @@ listed in `docs/M23B-CLOSEOUT.md` "Deferred").
 - ACCOUNTANT access (D-192 ruling 3's alternative).
 - **The two notes an earlier session queued for M23-b** ("the audit-log entity-draft edge" and "the pre-filled
   role=status notes") have no record in D-192, `docs/M23-CLOSEOUT.md` or any workspace. Nothing was built for them. The
-  question for the owner: what were they?
+  question for the owner: what were they? (Update, D-194: they were minors parked by M23's final re-review, recorded
+  only in that plan's deleted ledger. D-194 states and fixes them.)
 
 ---
 

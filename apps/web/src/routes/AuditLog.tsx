@@ -64,6 +64,9 @@ const ENTITY_COMMIT_DELAY_MS = 300;
  * mid-composition (IME). The text is committed after a pause and on blur, one address write each, and is replaced
  * only when the address changes from elsewhere (a chip, Clear filters, a restore), never by the echo of its own write,
  * even one that lands after a newer write (each write is remembered until its echo, or a later one's, is seen).
+ * `reset` empties the box for a clear made on this screen: pressing Clear filters blurs the box first, which
+ * commits the typed text, and when the two address writes land as one the address never changes, so no echo
+ * would empty the box.
  */
 function useEntityDraft(entity: string, commit: (value: string) => void) {
   const [draft, setDraft] = useState(entity);
@@ -107,6 +110,12 @@ function useEntityDraft(entity: string, commit: (value: string) => void) {
       timer.current = setTimeout(() => flush(value), ENTITY_COMMIT_DELAY_MS);
     },
     blur: () => flush(draft),
+    reset: () => {
+      cancel();
+      committed.current = '';
+      inFlight.current = [];
+      setDraft('');
+    },
   };
 }
 
@@ -184,12 +193,15 @@ export function AuditLog() {
   const td = `${STACK_TD} align-top`;
   const labelled = `${td} ${STACK_LABEL}`;
   const filtered = entity.trim() !== '' || action !== '' || from !== '' || to !== '';
-  const clearFilters = () => persisted.setMany({ entity: null, action: null }, { drop: ['from', 'to'] });
+  const clearFilters = () => {
+    entityBox.reset();
+    persisted.setMany({ entity: null, action: null }, { drop: ['from', 'to'] });
+  };
 
   // The filters in force, each removable.
   const chips: FilterChip[] = [];
   if (entity.trim() !== '') {
-    chips.push({ key: 'entity', label: t('settings:audit.filter.entity'), value: entity.trim(), onRemove: () => persisted.set('entity', null) });
+    chips.push({ key: 'entity', label: t('settings:audit.filter.entity'), value: entity.trim(), onRemove: () => { entityBox.reset(); persisted.set('entity', null); } });
   }
   if (action !== '') {
     chips.push({
