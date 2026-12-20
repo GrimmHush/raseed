@@ -119,8 +119,17 @@ owner's word.
      size are read, as on zod 3, and a fraction is not" and in `fake.provider.test.ts`; each fails with `.int()` put
      back. **The rule:** a number from a provider or any third party is read with `wholeNumber()`, never `.int()`. Our
      own request integers keep `.int()`: each has a `.max()`, so the 2^53 refusal cannot reach a real value.
-   - Ids: zod 4's `.uuid()` checks version and variant bits. No seed, migration or route id breaks it (only two
-     unit-test mocks are non-RFC, and zod never parses them), so `.uuid()` stays. Emails: zod 3 and zod 4 agree on
+   - Ids: zod 4's `.uuid()` checks version and variant bits; zod 3's took any 8-4-4-4-12 hex. Keys the server made
+     (route params, foreign keys in bodies) stay on `.uuid()`: the database makes them as v4. **Corrected after the
+     final review:** an id the device makes was not RFC-shaped everywhere. Where `crypto.randomUUID` is missing (any
+     plain-http origin, such as a phone on a site LAN), `newId()` in `apps/web/src/auth/deviceId.ts` made 16 random
+     bytes with no version or variant bits, and zod 4 refused about 7 in 8 of them, so online saves failed their
+     `clientCommandId` and a sync batch holding such a command id was refused whole. The fallback now sets the v4 bits,
+     and the ids a device makes and the server only stores and compares (`clientCommandId`, the sync command `id`) are
+     `clientMadeId` (`z.guid()`, zod 3's shape) in `packages/shared/src/schemas/movement.ts`. Devices in the field
+     may already hold queued ids from the old fallback, and refusing them would strand the queue. Their columns are
+     VARCHAR(64). Device ids were never uuid-checked. Pinned in `zod4-contract.test.ts` "ids a device makes keep the
+     zod 3 shape" and `deviceId.test.ts`. Emails: zod 3 and zod 4 agree on
      every address pinned (25) and compared (45).
 6. **The initial-JS budget moves from 200 to 210 KB gzip** (`INITIAL_LIMIT` in `apps/web/scripts/check-bundle-size.mjs`,
    amending D-098). zod 4.6.7 took the initial JS from 191.86 KB to 205.93 KB (+14.07 KB, all in the entry chunk);

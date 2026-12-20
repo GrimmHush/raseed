@@ -23,7 +23,9 @@ first CI run that compares the committed screenshot baselines ("CI evidence" bel
   Pull request #56.
 - **Process:** subagent-driven, one fresh implementer and one fresh reviewer per task. Task 2, Task 9 and Task 12 each
   had one fix round. Task 5 was reopened twice by CI: after run 50518517325 for two zod 4 regressions (fix round 1 and a
-  follow-up), and after run 50561788055 for a third zod 4 regression and an M24 test's time-of-day trap (fix round 2). Task 11 had a follow-up (a positive control for the layout-shift observer). The other tasks were
+  follow-up), and after run 50561788055 for a third zod 4 regression and an M24 test's time-of-day trap (fix round 2).
+  The final review then found the fifth zod 4 defect, which no test had caught, so Task 5 had a third fix round (the
+  final-review fix wave). Task 11 had a follow-up (a positive control for the layout-shift observer). The other tasks were
   approved without a fix round.
 
 **Status:** built. Not merged, not released: both wait for the owner's word.
@@ -59,6 +61,7 @@ first CI run that compares the committed screenshot baselines ("CI evidence" bel
 | 11 (`test(e2e): a phone project with a storekeeper flow and a layout-shift check`, `test(e2e): prove the layout-shift observer reports a shift`) | The `mobile` project (Pixel 7); a storekeeper journey in two languages; four layout-shift cases and a positive control | `playwright.config.ts` projects; `e2e/mobile-storekeeper.spec.ts`, `e2e/mobile-cls.spec.ts` (`measureCls`) |
 | 12 (`test(e2e): screenshot comparison of key screens`, fix `ci: thirty minutes for the browser and API e2e jobs`) | 28 screenshots compared; the `visual-snapshots` artifact; two job timeouts 30 minutes | `e2e/visual.spec.ts`; `snapshotPathTemplate` and `expect.toHaveScreenshot` in `playwright.config.ts`; `docs/runbooks/visual-baselines.md` |
 | 5, fix round 2 (`fix(billing): provider numbers past 2^53 are accepted, as on zod 3`, `test(card): the return case no longer depends on the time of day`) | Provider whole numbers read as zod 3 read them; an M24 test that failed before 09:00 UTC | `wholeNumber()` in `apps/api/src/billing/providers/payment-provider.ts`; pins in `paystack.provider.test.ts`, `fake.provider.test.ts`; `item-card.e2e-spec.ts` "a return whose issue sorts before the page's checkpoint" on `daysAgo(1)` |
+| 5, final-review fix wave (`fix(sync): ids made on the device keep the zod 3 shape; the fallback id is a real v4`) | The web's fallback id is a real v4; ids a device makes are checked with zod 3's shape | `newId()` in `apps/web/src/auth/deviceId.ts`; `clientMadeId` in `packages/shared/src/schemas/movement.ts`; pins in `deviceId.test.ts` and `zod4-contract.test.ts` |
 | Baselines (`test(e2e): screenshot baselines from CI run 50561788055`, controller) | The 28 PNGs from that run's `visual-snapshots` artifact, six of them looked at first | `e2e/visual.spec.ts-snapshots/` |
 | 13 | D-196, this file, the handover, release-qa "M25 checks", the checklist notes | docs only (and one comment in `apps/web/scripts/check-bundle-size.mjs`) |
 
@@ -189,6 +192,12 @@ The SDD ledger is deleted at merge, so every parked finding is here.
 - Seen in the committed baselines, not fixed: on the desktop item card at 1280 px the Actions column is cut off at the
   right edge ("Correc"), because the table is wider than its card; desktop full-page captures show the sidebar ending
   at the first viewport height (`h-dvh` in a full-page capture), an artefact of the capture, stable between runs.
+- The screenshot tolerance `maxDiffPixelRatio: 0.01` lets through a change under about one percent of the image, such
+  as a small button missing on a long page. The comparison catches layout breaks, not small changes.
+- `anchore/sbom-action@v0` is a mutable tag. The workflow token is read-only, so a changed tag cannot write to the
+  repository.
+- In history, the zod bump commit and the three after it are red, and the screenshot spec commit is red until the
+  baselines commit. This matters only for bisecting.
 - The provider fraction code: `wholeNumber()` refuses a fraction as `custom` where zod 3's `.int()` said
   `invalid_type`; a provider payload that fails is dropped or reported unavailable, so the code never reaches the wire.
 - From the lockfile: `typescript` stays at two versions (5.7.2 for a `@nestjs/schematics` peer, and the pinned 5.9.3),
@@ -254,14 +263,16 @@ D-196 holds every ruling, each reversible. These need your word:
    (D-175): on shared runners LCP reads 3.6 to 3.8 s against a 3 s target, so a gate would be red from the first day.
    Layout shift is measured in Playwright instead. **That line of D-190 is not closed:** it waits for your word. If you
    want the job, it is one CI job plus `scripts/perf/lighthouse.mjs`, reporting and not gating.
-3. **The zod 4 move as a whole.** It needed four rounds of fixes after its first review approved it: the eval probe
+3. **The zod 4 move as a whole.** It needed five rounds of fixes after its first review approved it: the eval probe
    under the Content-Security-Policy; object refines running after a failed field check; two two-step-code schemas
-   with the same defect; and provider integers past 2^53. Three of the four were found only by CI. Everything found is
+   with the same defect; provider integers past 2^53; and ids made on a device without `crypto.randomUUID`. Three of
+   the five were found only by CI. The fifth was found by the final review and by no test. Everything found is
    fixed and pinned, and the full suites have now run on zod 4, but the pattern says another difference may exist on an
    input no test sends. The alternative remains reverting the zod 4 commits (`build(deps): zod 4 (clears
    GHSA-mrhx-c7xc-m3w5)`, `fix(web): zod never attempts eval under the CSP`, `fix(shared): a failed check before a
    transform skips the object's refines, as on zod 3`, `fix(shared): the two-step code schemas skip the refine after a
-   failed length check, as on zod 3`, `fix(billing): provider numbers past 2^53 are accepted, as on zod 3`) and living
+   failed length check, as on zod 3`, `fix(billing): provider numbers past 2^53 are accepted, as on zod 3`,
+   `fix(sync): ids made on the device keep the zod 3 shape; the fallback id is a real v4`) and living
    with advisory `GHSA-mrhx-c7xc-m3w5` on zod 3. The release checks watch the riskiest paths (release-qa "M25 checks").
 4. **SBOM artifacts are public while the repository is** (plan ruling 4). Any signed-in GitHub user can download the
    three SBOMs. They list the images' packages and versions; the source and the Dockerfiles they describe are public
@@ -289,7 +300,11 @@ D-196 holds every ruling, each reversible. These need your word:
    8. every default message text changed (our own messages did not);
    9. a field with several checks and `{ abort: true }` would report only the first failure (no current field can);
    10. a Paystack transaction-list amount of Infinity (a body value such as `1e400`) is refused, though zod 3 accepted
-       it; an infinite amount is never a real payment, so that list page is treated as unreadable (ledger ruling 14).
+       it; an infinite amount is never a real payment, so that list page is treated as unreadable (ledger ruling 14);
+   11. not a difference any more, recorded because D-196 item 5 first said otherwise: `.uuid()` checks version and
+       variant bits on zod 4, so the ids a device makes (`clientCommandId`, the sync command `id`) are checked with
+       zod 3's any-hex shape (`z.guid()`). The web's fallback id had neither bit and is now a real v4. Keys the server
+       made stay strict.
 7. **Seen in the screenshots, not fixed:** on the desktop item card at 1280 px the Actions column is cut off at the
    right edge, because the table is wider than its card. A layout fix for a later milestone, or now if you want it;
    any fix changes that baseline (two pushes, `docs/runbooks/visual-baselines.md`).
