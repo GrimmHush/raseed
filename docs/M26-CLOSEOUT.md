@@ -13,8 +13,8 @@
   how to announce a window and how to set up a new customer.
 
 What is still owed: the owner's word on three decisions (the setup service's price and time, the quiet hours, a native
-read of the Arabic articles) and on when to merge and release ("Owed to you" below). The first CI run and the final
-review are recorded under "Verification"; later runs are recorded there when they finish.
+read of the Arabic articles), on when to merge and release, and a look on a real phone ("Owed to you" below). The CI
+runs and the reviews are recorded under "Verification".
 
 - **Plan:** `docs/superpowers/plans/2026-12-20-m26-help-and-growth.md`.
 - **Rulings and the run log:** the SDD ledger, `.superpowers/sdd/2026-12-20-m26-help-and-growth/progress.md`, with the
@@ -32,9 +32,8 @@ review are recorded under "Verification"; later runs are recorded there when the
   repaired by the next task's commit: the signup-source commit's `platform-metrics.e2e-spec.ts` (repaired by the next task's
   commit, the sync issue rate); read the two together when bisecting.
 
-**Status:** built; Tasks 1 to 10 reviewed; the whole-branch review (opus, ledger ruling 12) said "ready after the listed
-fixes" and its fix wave is done (see "Verification"); pull request #57 open. Not merged, not released: both wait for the
-owner's word, and the eight deleted baselines wait for CI's `visual-snapshots` artifact.
+**Status:** M26 is built, reviewed (ten task reviews, one whole-branch review, one fix wave, one scoped re-review), on
+pull request #57, not merged, not released. Merge and release wait for the owner's word.
 
 ## Release position
 
@@ -54,10 +53,10 @@ owner's word, and the eight deleted baselines wait for CI's `visual-snapshots` a
   them defensively, so it now shows zeros and dashes until the API is released.
 - **One new variable pair, optional:** `MAINTENANCE_STARTS_AT` and `MAINTENANCE_ENDS_AT` (`docs/INFRASTRUCTURE.md`
   section 3). Both or neither, or the API refuses to boot. Unset in production until a window is announced.
-- **Eight screenshot baselines are deleted** (the four `item-card-*` and four `signup-*` PNGs in
-  `e2e/visual.spec.ts-snapshots/`): the item card gained tips and the signup gained a question. They come back from CI's
-  `visual-snapshots` artifact (`docs/runbooks/visual-baselines.md`); until they are committed, the browser job is red on
-  those eight and nothing else was expected to be.
+- **Eight screenshot baselines were replaced** (the four `item-card-*` and four `signup-*` PNGs in
+  `e2e/visual.spec.ts-snapshots/`): the item card gained tips and the signup gained a question. They were deleted, then
+  restored from CI's `visual-snapshots` artifacts and checked by eye (`docs/runbooks/visual-baselines.md`); all 28
+  baselines are present again.
 - **No new dependency.** Initial JS 205.94 KB gzip of 210 KB (after Task 4); each help chunk about 2 KB.
 - **Rollback.** The previous release's web and API run on this schema. Dropping the three columns is the migrations'
   rollback lines.
@@ -107,14 +106,14 @@ Checklist 20 to 24 and `00-AUDIT.md` carry the M26 evidence (each line cites D-1
 |---|---|---|
 | Initial JS (gzip level 9, `check-bundle-size.mjs`) | 205.65 KB (budget 210 KB) | 205.81 KB after Task 2; 205.94 KB after Task 4 (headroom about 4.06 KB) |
 | Help chunks | none | about 2 KB each, one per language (limit 100 KB per lazy chunk) |
-| Screenshot baselines | 28 | 20 committed, 8 deleted pending CI |
+| Screenshot baselines | 28 | 28 (eight replaced from CI's artifacts) |
 
 The bundle figures are from one local web build in each of Tasks 2 and 4 (plan ruling 9); the Task 4 fix removed
 imports and the bundle was not rebuilt after it.
 
 ## The rulings
 
-D-197 holds the four owner answers, the plan's nine rulings and the ledger's fourteen rulings verbatim. The ledger's
+D-197 holds the four owner answers, the plan's nine rulings and the ledger's eighteen rulings verbatim. The ledger's
 rulings, quoted from the ledger here as well (the ledger is deleted at merge):
 
 - Ruling 1: a payment-failed email is not built. No server-side trigger exists (Paystack sends no failed-charge event;
@@ -157,6 +156,17 @@ rulings, quoted from the ledger here as well (the ledger is deleted at merge):
   left out of its before/after comparison; tenant B's comparison stays complete. Why: counting a caller's own refused
   commands is the feature (D-197); the invariant that matters is nothing changes in another tenant. Cost if wrong: a
   refused request that should leave no trace keeps writing one counter row in the caller's own company.
+- Ruling 15: the tenancy tests leave out A's whole company_activity_weeks table, not only its syncRejected column:
+  stands; no request path writes that table's other columns, and tenant B's comparison is whole. Cost if wrong: a future
+  probe that wrongly changes A's own week row goes unseen by these three tests.
+- Ruling 16: the tight tip button's overlap with the average-cost value is judged on run 2's screenshots before the
+  item-card baselines are accepted. Outcome: the screenshots show the tile lined up; baselines accepted. Still not seen:
+  the open tip, and whether the closed button's lower 14 px, which overlaps the top of the value, feels wrong to tap.
+  Cost if wrong: a slightly awkward tap target on one figure.
+- Ruling 17: D-197 calls API-first "a tidy-up, not a requirement": stands; true since Metrics.tsx now degrades. Cost if
+  wrong: none beyond a dashed cell during a deploy.
+- Ruling 18: left as they are: the plan still quotes the old welcome-email subject (a historical record); the Arabic
+  subject test only bans the word for three. Cost if wrong: none.
 
 Plan rulings, in short: 1 no payment-failed email; 2 no invite email; 3 What's new hand-written; 4 the sync counters on
 `company_activity_weeks`; 5 the notice from two variables; 6 no CHECK on `signupSource`; 7 a window still counts against
@@ -212,7 +222,7 @@ dismissal key before its reload; the three tenancy tests leave the caller's own 
 - Task 6: (2) `metrics-rollup.test.ts` never exercises the `planId === null` half (add status
   null with planId 'BASIC', expecting no status in the update); (3) a company with no subscription that gains one next
   week re-snapshots its ended week (one line in the docs); (4) the sync e2e case "own company and no other" cannot fail
-  (make company b sync too, or drop it); (5) the sync e2e `SUBSCRIPTION_READ_ONLY` case does not assert the codes; (6)
+  (make company b sync too, or drop it); (5) the sync e2e `SUBSCRIPTION_READ_ONLY` case does not assert the codes;
   (7) each non-empty batch costs one more pooled transaction, awaited (said in D-197 item 6).
 - Task 7: the `'fr'` locale-fallback assertion has no mutation evidence; the A to B to A address path sends a second
   welcome (accepted by the brief; it goes only to a link-verified address); the e2e address change goes through
@@ -221,9 +231,9 @@ dismissal key before its reload; the three tenancy tests leave the caller's own 
 - Task 8: none beyond its reviews' fixes (the second round's re-review came back clean). Its one deferred minor, that the
   private-window check needs a fresh sign-in and may ask for a second factor, is fixed in the final fix wave (runbook
   sections 3 and 6, release-qa "M26 checks").
-- Task 9: the open tip at 320 px in the item card's two-column cell is confirmed only by CI (the final fix wave made an
-  open tip wrap below its label and a closed one keep the row's height, by reasoning from the classes, not by a
-  screenshot); the banner's contrast, about 5.3:1, is by arithmetic.
+- Task 9: the open tip at 320 px in the item card's two-column cell has not been seen (the fix wave made an open tip wrap
+  below its label; run 2's screenshots show only the closed tile, lined up); the banner's contrast, about 5.3:1, is by
+  arithmetic.
 - Stale line, fixed by Task 8: `docs/runbooks/ops-review.md` "Weekly" 3 said a rejected command is stored nowhere; it
   now says the count exists and the commands are still not stored. Checklist 22 line 38 keeps the old M18 status as
   history.
@@ -252,8 +262,10 @@ D-197 holds every ruling, each reversible. These need your word, most important 
    open signed out and noindex, search, an article in Arabic, the two tips, a signup with and without a source and the
    Metrics page, one maintenance window set and cleared, and the welcome email arriving once. Release the API first,
    then the web.
-6. **Put the eight screenshot baselines back,** after the first green CI run restores them from the `visual-snapshots`
-   artifact (the controller does this; it is listed so the branch is not merged with them missing).
+6. **A look on a real phone,** which no test here can give: the help tip's tap order on an iPhone, the open note on a
+   narrow screen, the average-cost tap target (the closed button's lower 14 px overlaps the top of the value), the
+   Arabic date inside the maintenance banner and the banner's dark-theme contrast.
+7. **M25's own open owner decisions** stay open; they are listed in `docs/M25-CLOSEOUT.md`.
 
 ### 2. Still the owner's, unchanged by M26
 
@@ -286,4 +298,19 @@ review's findings were fixed in one wave (ledger ruling 13): the welcome email, 
 deploy-order text, the help text, the tile alignment and the small items listed under "Deferred". The wave's unit tests,
 root lint and typecheck were run locally; the API and browser suites were not.
 
-Later CI runs, including the first one after this wave, are recorded here when they finish.
+**The fix wave's scoped re-review:** every finding addressed (the tile alignment first by reasoning, then confirmed by
+run 2's screenshots); no Critical or Important; residual minors parked with rulings 15 to 18.
+
+**CI run 2 on pull request #57** (the head with the fix wave and the restored `signup-*` baselines). Passed: the API e2e
+suite against Postgres (the three tenancy tests and the welcome-email cases included); lint, typecheck and unit tests; the
+production build; the production images; the fresh clone; the upgrade from the release; gitleaks. Browser e2e: 175
+passed, 4 failed, exactly the four `item-card-*` baselines that were still deleted. The `gate` check failed on those four
+only.
+
+**The baselines.** The four `signup-*` baselines came from run 1's `visual-snapshots` artifact and the four `item-card-*`
+from run 2's, each opened and checked per `docs/runbooks/visual-baselines.md`. In run 1's item-card shots the "Average
+cost" label and value sat lower than "Quantity" and "Value" (the help-tip button made that label row taller); the fix
+wave corrected it, and run 2's shots show the three labels on one line and the three values on one line, in English and
+Arabic, on the desktop and the phone.
+
+The run on the final head is recorded in the pull request, not here.

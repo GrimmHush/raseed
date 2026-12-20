@@ -9,8 +9,9 @@ from it.
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
 > **Update 2026-12-20 (M26 built):** M26 (help and growth) is built on branch `m26-help-and-growth`, pull request #57.
-> Not merged, not released. CI's first run and the whole-branch review (with its fix wave) are recorded in
-> `docs/M26-CLOSEOUT.md` "Verification"; later runs are added there when they finish. Record: `docs/M26-CLOSEOUT.md`; decision D-197;
+> M26 is built and reviewed (ten task reviews, one whole-branch review, one fix wave, one scoped re-review), on pull
+> request #57, not merged, not released; merge and release wait for the owner's word. CI runs 1 and 2 and the review
+> results are in `docs/M26-CLOSEOUT.md` "Verification"; the run on the final head is recorded in the pull request. Record: `docs/M26-CLOSEOUT.md`; decision D-197;
 > plan `docs/superpowers/plans/2026-12-20-m26-help-and-growth.md`. M25 (pull request #56) is merged, still unreleased.
 > - **What it built:** a public, not indexed help centre (`/help`, ten articles in both languages, search); `HelpTip`
 >   on average cost, price pending and in transit; a hand-written What's new article; a welcome email to the signup
@@ -22,8 +23,8 @@ from it.
 >   `docs/API-CHANGELOG.md` "M26": additive, `CLIENT_LEVEL` stays 2, `GET /legal/status` untouched.
 > - **Release the API first, then the web** (`docs/DEPLOY-RAILWAY.md` section 5): the metrics week schema is strict but
 >   binds only the API's output; the console never parses it and reads the M26 keys defensively.
-> - **Baselines:** eight screenshot baselines (`item-card-*` and `signup-*`) are deleted and must be restored from CI's
->   `visual-snapshots` artifact (`docs/runbooks/visual-baselines.md`) before the gate can pass.
+> - **Baselines:** all 28 screenshot baselines are present again; the `signup-*` and `item-card-*` ones were restored from
+>   CI's `visual-snapshots` artifacts and checked by eye (`docs/runbooks/visual-baselines.md`).
 > - **Easy to break:** see §4, "Help and growth (M26, D-197)".
 > - **Open for the owner** (`docs/M26-CLOSEOUT.md` "Owed to you"): the setup service's price and time allowance; the
 >   quiet-window hours; a native read of the Arabic articles; merge and release, with the release-qa "M26 checks".

@@ -121,7 +121,7 @@ wait for the owner's word.
     `docs/operations-calendar.md` gains the quarterly `help-review` row; `e2e/a11y.spec.ts` (help centre, open tip,
     banner, in both languages) and `e2e/mobile-storekeeper.spec.ts` (the phone help step) cover the screens, with
     `e2e/helpers/help-articles.ts` reading article titles from the Markdown; eight screenshot baselines (the four
-    `item-card-*` and four `signup-*` PNGs) are deleted and come back from CI's `visual-snapshots` artifact
+    `item-card-*` and four `signup-*` PNGs) were deleted and came back from CI's `visual-snapshots` artifacts
     (`docs/runbooks/visual-baselines.md`).
 
 **The owner's answers (2026-12-20), all four as recommended:**
@@ -196,6 +196,17 @@ ledger line has no cost, the cost added by these records is marked:
   left out of its before/after comparison; tenant B's comparison stays complete. Why: counting a caller's own refused
   commands is the feature (D-197); the invariant that matters is nothing changes in another tenant. Cost if wrong: a
   refused request that should leave no trace keeps writing one counter row in the caller's own company.
+- Ruling 15: the tenancy tests leave out A's whole company_activity_weeks table, not only its syncRejected column:
+  stands; no request path writes that table's other columns, and tenant B's comparison is whole. Cost if wrong: a future
+  probe that wrongly changes A's own week row goes unseen by these three tests.
+- Ruling 16: the tight tip button's overlap with the average-cost value is judged on run 2's screenshots before the
+  item-card baselines are accepted. Outcome: the screenshots show the tile lined up; baselines accepted. Still not seen:
+  the open tip, and whether the closed button's lower 14 px, which overlaps the top of the value, feels wrong to tap.
+  Cost if wrong: a slightly awkward tap target on one figure.
+- Ruling 17: D-197 calls API-first "a tidy-up, not a requirement": stands; true since Metrics.tsx now degrades. Cost if
+  wrong: none beyond a dashed cell during a deploy.
+- Ruling 18: left as they are: the plan still quotes the old welcome-email subject (a historical record); the Arabic
+  subject test only bans the word for three. Cost if wrong: none.
 
 **What the owner must decide** (the runbooks and checklists invent none of these):
 
