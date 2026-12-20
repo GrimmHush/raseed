@@ -189,6 +189,11 @@ IndexedDB and localStorage; a phone left unlocked.
 - **Attribution.** Each applied command is a `sync_commands` row with its user, device, type and the movement or
   transfer it produced (`apps/api/prisma/schema.prisma` `SyncCommand`); the command's device must be the session's
   (`command.deviceId !== auth.did` refuses `SYNC_WRONG_DEVICE`).
+- **Sync counters (M26, D-197).** After each batch `SyncService.recordOutcomes` adds the applied and refused counts to
+  `company_activity_weeks."syncApplied"` and `"syncRejected"`. They are counts only (no command, payload, item or
+  user), written as the app role inside `runInTenant` under the table's RLS (`tenant_isolation`, USING and WITH CHECK
+  on `companyId`), never inside a command's transaction. A failure is logged by error class and cannot change the
+  answer. Tests: `sync/sync.service.test.ts` ("the sync counters"), `apps/api/test/sync.e2e-spec.ts`.
 
 **Residual risk.**
 - **Offline mode opens with no authentication** (D-046 B7). Anyone holding the unlocked phone sees the cached
@@ -931,6 +936,10 @@ screen (`AuthScreen`), signed out and offline too. "Report a problem" shows a pl
 The address and number are build-time values (`VITE_SUPPORT_EMAIL`, `VITE_SUPPORT_WHATSAPP`), public by design;
 `apps/web/src/support/supportConfig.ts:readSupportConfig` drops a malformed one, so a value cannot add a recipient or a
 header to the `mailto:` link. The links are navigations, so the CSP is unchanged.
+
+**The help centre (M26 Task 2).** `/help` and `/help/:slug` are public and not indexed (D-177). The articles are static
+Markdown in the bundle (`apps/web/src/help/content`), rendered by `Markdown` as text; the page calls no API and holds no
+user data.
 
 **What the block holds.** The release, the time, the user id and company id, the role, the language, the online state,
 the queued-entry count, the last sync failure's code (`other` unless it has a code's shape), and the last 5 API request ids

@@ -822,5 +822,41 @@ describe('sync commands', () => {
       expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: c.companyId } })).status).toBe('READ_ONLY');
       expect(await ctx.owner.auditLog.count({ where: { companyId: c.companyId, action: 'SUBSCRIPTION_STATUS_CHANGED' } })).toBe(1);
     });
+
+    it('SUBSCRIPTION_READ_ONLY refusals are not counted (M26): the batch leaves no week row', async () => {
+      await ctx.owner.subscription.update({ where: { companyId: c.companyId }, data: { status: 'READ_ONLY' } });
+      await sync([receiptCmd('10'), receiptCmd('5')], c.skA.token).expect(200);
+      expect(await weekRows()).toEqual([]);
+    });
+  });
+
+  /** The company's `company_activity_weeks` rows, on the owner connection; summed so a run across a Monday still adds up. */
+  const weekRows = () => ctx.owner.companyActivityWeek.findMany({ where: { companyId: c.companyId } });
+  const counted = async () => {
+    const rows = await weekRows();
+    return { applied: rows.reduce((n, r) => n + r.syncApplied, 0), rejected: rows.reduce((n, r) => n + r.syncRejected, 0) };
+  };
+
+  describe('the sync counters (M26, D-197)', () => {
+    it("a batch of two applied and one rejected adds 2 and 1 to this week's row, and a second batch adds to it", async () => {
+      const batch = [receiptCmd('10'), issueCmd('4'), issueCmd('20')];
+      const first = await sync(batch, c.skA.token).expect(200);
+      expect((first.body.results as SyncResult[]).map((r) => r.status)).toEqual(['APPLIED', 'APPLIED', 'REJECTED']);
+      expect(await counted()).toEqual({ applied: 2, rejected: 1 });
+      expect(await weekRows()).toHaveLength(1);
+
+      // The two applied are resent (DUPLICATE: counted neither time), the refused one is refused again, and one more applies.
+      const second = await sync([batch[0]!, batch[1]!, batch[2]!, receiptCmd('1')], c.skA.token).expect(200);
+      expect((second.body.results as SyncResult[]).map((r) => r.status)).toEqual(['DUPLICATE', 'DUPLICATE', 'REJECTED', 'APPLIED']);
+      expect(await counted()).toEqual({ applied: 3, rejected: 2 });
+      expect(await weekRows()).toHaveLength(1);
+    });
+
+    it("the row is written for the caller's own company and no other", async () => {
+      await sync([receiptCmd('10')], c.skA.token).expect(200);
+      const other = await setupCompany('b');
+      expect((await weekRows()).map((r) => r.companyId)).toEqual([c.companyId]);
+      expect(await ctx.owner.companyActivityWeek.count({ where: { companyId: other.companyId } })).toBe(0);
+    });
   });
 });

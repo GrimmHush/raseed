@@ -106,6 +106,8 @@ enum AssetCondition {
 model Company {
   id                  String   @id @default(uuid()) @db.Uuid
   name                String   @db.VarChar(120)
+  /// M26 (D-197): how the signup owner heard of Raseed (SIGNUP_SOURCES); null when not given. No CHECK: zod validates.
+  signupSource        String?  @db.VarChar(20)
   defaultLocale       String   @default("ar") @db.VarChar(5)
   /// HANDOVER 7.2: back-dating beyond this many days needs STORES_MANAGER.
   backdateLimitDays   Int      @default(7)
@@ -1475,6 +1477,9 @@ model CompanyActivityWeek {
   refundedKes         Int                 @default(0)
   cancellations       Int                 @default(0)
   cancelReason        String?             @db.VarChar(20)
+  /// M26 (D-197): offline-queue commands applied and refused this week, added by `/sync/commands` (not the rollup).
+  syncApplied         Int                 @default(0)
+  syncRejected        Int                 @default(0)
   computedAt          DateTime            @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)

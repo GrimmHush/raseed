@@ -81,9 +81,10 @@ M19 note (D-185): every cadence below has a row in `docs/operations-calendar.md`
   - *2026-12-18 audit: Mechanism in place: `security-scans.md` and calendar `security-scans` first due 2027-01-15; CI a11y job runs on every PR. No scan logged since the M14 baseline.*
   - *Status (D-190), 2026-12-18: mechanism in place; no cycle logged yet.*
 - [ ] Help center and in-app guides updated for new features
-  - M19: nothing to update: there is no help center or contextual help (checklist 21, deferred). `docs/operations-calendar.md` lists it as "skip until a help center exists".
-  - *2026-12-18 audit: N/A until a help center exists: there is none (checklist 21 deferred); the calendar skips it. Reopen when one is built.*
-  - *Status (D-190), 2026-12-18: N/A today (no help centre yet; M26 builds one).*
+  - M26 (D-197), status `mechanism in place`; no cycle logged yet: the calendar row `help-review` (quarterly, first 2027-03-20) points at `docs/runbooks/ops-review.md` "Quarterly" 7, and `docs/runbooks/release-qa.md` section A asks for a `whats-new.md` entry before a release users will notice. Ticked when the first review is logged in `docs/operations-log.md`.
+  - *Superseded by the M26 note above (a help centre now exists):* M19: nothing to update: there is no help center or contextual help (checklist 21, deferred). `docs/operations-calendar.md` lists it as "skip until a help center exists".
+  - *Superseded by the M26 note above:* *2026-12-18 audit: N/A until a help center exists: there is none (checklist 21 deferred); the calendar skips it. Reopen when one is built.*
+  - *Superseded by the M26 note above:* *Status (D-190), 2026-12-18: N/A today (no help centre yet; M26 builds one).*
 - [ ] Translation review of new strings by a native Arabic speaker
   - M19: `pnpm locale:diff --since <ref>` (`scripts/ops/locale-diff.mjs`, tested) lists the Arabic strings added or changed, each with its English; `ops-review.md` "Quarterly"; calendar `translation-review`. Open: owner. The M19 list is in `docs/M19-CLOSEOUT.md`.
   - *2026-12-18 audit: Mechanism in place: `pnpm locale:diff`, calendar `translation-review` first due 2027-01-15. Owner/partner native read pending; M21 added Arabic strings awaiting it (`docs/M21-CLOSEOUT.md`).*

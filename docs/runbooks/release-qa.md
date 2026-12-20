@@ -63,6 +63,9 @@ live, strike its section in the next close-out.
    - **Rehearse first** when the release carries migrations onto real data, and always for the M14 to M18 release
      (its 20 migrations include the M15 backfills): `docs/runbooks/release-rehearsal.md` restores the newest offsite
      backup locally and times each migration and its lock waits. Pick the window from its numbers.
+   - A lock over 30 seconds means a planned maintenance window with 48 hours' notice: `docs/runbooks/maintenance-window.md`.
+- If users will see something new, add an entry to `apps/web/src/help/content/{en,ar}/whats-new.md` before the release.
+  The articles it touches are read against the screens at the quarterly `help-review` (`ops-review.md` "Quarterly" 7).
 
 ### M18 checks (D-163, D-166)
 - **Tag what is live now: once, before any release push.** The first rollback point needs a name, and `release` must
@@ -320,6 +323,48 @@ What CI does not prove, for the release that carries M25:
   item 23).
 - **After the release:** rewrite the upgrade fixture against the new release schema (Gates, item 1; M25 Task 1 is the
   worked example).
+
+### M26 checks (`docs/M26-CLOSEOUT.md` "Owed to you"; D-197)
+What CI does not prove, for the release that carries M26. Release the API first, then the web
+(`docs/DEPLOY-RAILWAY.md` section 5): the metrics week schema is strict but binds only the API's output, so an old console
+works with the new API, and the new console shows zeros and dashes on the Metrics page against an API without the M26 keys.
+- **The two migrations.** `20261222100000_m26_signup_source` adds `companies."signupSource"` and
+  `20261222110000_m26_sync_outcomes` adds `company_activity_weeks."syncApplied"` and `."syncRejected"`. Both are plain
+  `ADD COLUMN` (the second with `NOT NULL DEFAULT 0` on a small table) and expand-only: the previous release's API runs
+  on them. After the deploy, confirm both applied: `SELECT column_name FROM information_schema.columns WHERE
+  table_name IN ('companies', 'company_activity_weeks') AND column_name IN ('signupSource', 'syncApplied',
+  'syncRejected');` returns three rows.
+- **The help centre opens signed out, and is not indexed.** In a private window, open `https://raseedstock.com/help`:
+  the index lists ten articles. Open one from the list and one by its address (`/help/getting-started`). In the
+  browser's network panel the page's response carries `X-Robots-Tag: noindex` (as the Caddyfile sets for every path
+  outside the indexable list, D-177), and `https://raseedstock.com/sitemap.xml` does not list `/help`.
+- **Search.** On `/help`, type a word from an article ("valuation", or "transfer"): the list narrows and the match is
+  announced; type a nonsense word: the empty state shows.
+- **An article in Arabic.** Switch the language to Arabic: the index and an article read right to left, and the
+  article's links open the app's screens. A native reader should read the Arabic articles once (the owner's item,
+  `00-OWNER-ACTIONS.md` section 6).
+- **The two tips.** Signed in as a manager, on an item card press "?" beside the average cost: a note opens with a
+  "Learn more" link to `/help/valuation`; Escape closes it. On Transfers, press the in-transit "?" under the page
+  header: its link opens `/help/transfers`. On a real phone, the "Learn more" link opens from a tap (the iPhone case
+  is reasoned, not tested on a device).
+- **Signup with and without a source.** Sign up two test companies in a private window, one choosing "Friend or
+  colleague" and one leaving the question empty. In the platform console, reload the Metrics page: the "Signups by
+  source" table counts one more under "Friend or colleague" and one more under "Not given", and the weekly table has a
+  "Sync issue rate" column (a dash while no command has been counted). The source is counted from the companies
+  themselves, so no rollup run is needed.
+- **The sync counts.** On a phone, save a movement offline and bring the phone online. Reload the Metrics page: the
+  current week's "Sync issue rate" is a percentage (0% for a healthy sync), not a dash. A rejected command raises it;
+  it is never raised by a duplicate or by a read-only subscription (D-197).
+- **A maintenance window set and cleared.** Follow `docs/runbooks/maintenance-window.md` once with a window a few hours
+  ahead: set both variables, press Deploy, and see the bar in a private window (a fresh sign-in, which may ask for the
+  second factor); dismiss it, reload, and see it stay hidden (the dismissal is per browser, not per user); remove both
+  variables, press Deploy, and see it gone in a private window. A pair of variables left in
+  Railway is an announcement of a window that is over.
+- **The welcome email arrives once.** Sign up a real mailbox you can read, then verify the address: one email "Welcome
+  to Raseed: your first steps" arrives after the verification, listing the guide's five steps in its order (the
+  company settings first) with a link to `/help/getting-started`. Open the
+  verification link again: no second welcome.
+- **The release's What's new.** `/help/whats-new` (both languages) has an entry for this release (section A).
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in

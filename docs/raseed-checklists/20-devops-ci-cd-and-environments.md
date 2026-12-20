@@ -79,6 +79,7 @@ open until the owner confirms. What is left is **[owner]** or
   - *2026-12-18 audit: GAP. Deferred (D-186; M18 close-out): none built; risky features ship dormant behind data or variables.*
   - *2026-12-18 close-out: N/A today (D-186, D-190).*
 - [ ] Maintenance window policy and customer notice for any downtime **[owner]**
+  - M26 evidence, *Amended (D-197)*, box left open: the policy is written, `docs/runbooks/maintenance-window.md`: when a window is needed (a lock over 30 s on `movements`, `audit_logs`, `subscriptions` or `users`, or planned infrastructure work; a normal release needs none, D-138), at least 48 hours' notice, the in-app banner (`MAINTENANCE_STARTS_AT` and `MAINTENANCE_ENDS_AT`, checklist 21) plus the status page, and that an announced window still counts against the 99.5% target. **Still the owner's:** which hours are the quiet window (`00-OWNER-ACTIONS.md` section 6); the runbook invents none.
   - M18 status: none written. Release-qa item 3 says to pick the window from the rehearsal's numbers. **[owner].**
   - *2026-12-18 audit: OWNER/GAP. No policy written. The rehearsal runbook says a long migration needs a window and 48 h notice (`release-rehearsal.md`); the Terms draft's availability clause is a target only.*
 

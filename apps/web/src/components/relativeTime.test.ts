@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatInstant, formatRelative } from './relativeTime';
+import { formatClock, formatDay, formatInstant, formatRelative } from './relativeTime';
 
 const NOW = Date.UTC(2026, 11, 13, 12, 0, 0);
 const MIN = 60_000;
@@ -20,6 +20,21 @@ describe('formatRelative', () => {
     const text = formatRelative(NOW - 11 * HOUR, NOW, 'ar');
     expect(text).toContain('11');
     expect(text).not.toMatch(/[٠-٩۰-۹]/);
+  });
+});
+
+describe('formatDay and formatClock', () => {
+  // 22:30 UTC on the 18th is 01:30 on the 19th in Nairobi.
+  const late = Date.UTC(2026, 10, 18, 22, 30);
+  it('read the instant in the given zone', () => {
+    expect(formatDay(late, 'Africa/Nairobi', 'en')).toBe('Nov 19, 2026');
+    expect(formatClock(late, 'Africa/Nairobi', 'en')).toBe('1:30 AM');
+    expect(formatDay(late, 'UTC', 'en')).toBe('Nov 18, 2026');
+  });
+  it('use Western digits in Arabic', () => {
+    expect(formatDay(late, 'Africa/Nairobi', 'ar')).toMatch(/19/);
+    expect(formatClock(late, 'Africa/Nairobi', 'ar')).toMatch(/1:30/);
+    expect(formatDay(late, 'Africa/Nairobi', 'ar') + formatClock(late, 'Africa/Nairobi', 'ar')).not.toMatch(/[٠-٩۰-۹]/);
   });
 });
 

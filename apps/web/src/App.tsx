@@ -34,6 +34,7 @@ const CustomFieldsSettings = lazyRoute(() => import('./routes/CustomFieldsSettin
 const EditRequests = lazyRoute(() => import('./routes/EditRequests'), 'EditRequests');
 const FakeCheckout = lazyRoute(() => import('./routes/FakeCheckout'), 'FakeCheckout');
 const ForgotPassword = lazyRoute(() => import('./routes/ForgotPassword'), 'ForgotPassword');
+const Help = lazyRoute(() => import('./routes/Help'), 'Help');
 const ImportGuide = lazyRoute(() => import('./routes/ImportGuide'), 'ImportGuide');
 const Imports = lazyRoute(() => import('./routes/Imports'), 'Imports');
 const ItemCard = lazyRoute(() => import('./routes/ItemCard'), 'ItemCard');
@@ -69,6 +70,9 @@ export const appRoutes: RouteObject[] = [
   // M17c Task 3 (T2): the published Terms, public: the emailed link and the shell's banner land here, signed in or not.
   { path: '/terms', element: <Terms /> },
   { path: '/terms/:version', element: <Terms /> },
+  // M26 Task 2: the help centre, public and not indexed (D-177): static articles in the bundle, no API.
+  { path: '/help', element: <Help /> },
+  { path: '/help/:slug', element: <Help /> },
   { path: '/', element: <HomeGate /> },
   // M19 T2 (D-178): the Arabic landing URL, indexable with hreflang; a signed-in user is sent on to /.
   { path: '/ar', element: <LandingGate locale="ar" /> },

@@ -817,9 +817,22 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     transferToP1Line: 'transferLine',
   };
 
+  /**
+   * A's snapshot without `company_activity_weeks`: the sync route counts the caller's own refusals in the caller's own
+   * week row (D-197), so a refused POST /sync/commands probe changes that one table of A by design. B's snapshot stays
+   * whole: any week row a probe created in B would change B's hash.
+   */
+  const snapshotAWithoutWeeks = async () => {
+    const { company_activity_weeks: _weeks, ...rest } = await snapshotTenant(ctx, a.companyId);
+    return rest;
+  };
+  const appliedInA = async () =>
+    (await ctx.owner.companyActivityWeek.findMany({ where: { companyId: a.companyId } })).reduce((n, r) => n + r.syncApplied, 0);
+
   it('cross-tenant: a body naming any of B\'s rows is refused and writes nothing', async () => {
     await activateA();
-    const snapshotA = await snapshotTenant(ctx, a.companyId);
+    const snapshotA = await snapshotAWithoutWeeks();
+    const appliedBefore = await appliedInA();
     const wrong: string[] = [];
     let probes = 0;
     for (const route of writeRoutes().filter((r) => r.key in BODY_ID_FIXTURES)) {
@@ -835,7 +848,8 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     }
     expect(wrong).toEqual([]);
     expect(probes).toBeGreaterThan(30);
-    expect(await snapshotTenant(ctx, a.companyId)).toEqual(snapshotA);
+    expect(await snapshotAWithoutWeeks()).toEqual(snapshotA);
+    expect(await appliedInA()).toBe(appliedBefore); // the excluded table still shows that nothing was applied
     expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
   });
 
@@ -845,7 +859,8 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     ['STOREKEEPER naming P2 in a body is refused', scopedReaders[0]!],
     ['ACCOUNTANT naming P2 in a body is refused (a future guard: today only sync admits it, and its role refuses first)', scopedReaders[1]!],
   ] as const)('cross-project: a P1 %s', async (_title, reader) => {
-    const snapshotA = await snapshotTenant(ctx, a.companyId);
+    const snapshotA = await snapshotAWithoutWeeks();
+    const appliedBefore = await appliedInA();
     const wrong: string[] = [];
     let probes = 0;
     // Routes the role is admitted to whose path names nothing of P2's (those are the by-id probes' business).
@@ -867,7 +882,8 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     }
     expect(wrong).toEqual([]);
     expect(probes).toBeGreaterThan(reader.role === Role.STOREKEEPER ? 10 : 0);
-    expect(await snapshotTenant(ctx, a.companyId)).toEqual(snapshotA);
+    expect(await snapshotAWithoutWeeks()).toEqual(snapshotA);
+    expect(await appliedInA()).toBe(appliedBefore);
   });
 
   // Last, since it writes: each probe above swapped one id in a body that is otherwise accepted. Without this, a

@@ -100,6 +100,7 @@ table for each service is cited in its heading. The API reads its variables thro
 | `JOBS_SKIP_COMPANY_IDS` | R | The synthetic tenant's company id: the jobs and the platform metrics leave it out (D-083, D-170) |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | O | EU DSN only; unset turns error tracking off |
 | `BETTERSTACK_LOGS_URL`, `BETTERSTACK_LOGS_TOKEN` | O, as a pair | Log shipping to Better Stack Logs (D-188): the source's ingesting host (https) and its source token. Both unset: off, stdout only; one without the other refuses to boot |
+| `MAINTENANCE_STARTS_AT`, `MAINTENANCE_ENDS_AT` | O, as a pair | A planned-maintenance window (M26): ISO 8601 instants with an offset or `Z` (`2027-01-10T21:00:00+03:00`), the end after the start. Set, every signed-in user sees a dismissible banner until the end instant; unset (or empty), none. One without the other refuses to boot |
 | `LOG_LEVEL` | D | `info` |
 | `BREACHED_PASSWORD_CHECK` | D | `hibp` in production |
 | `MIN_CLIENT_LEVEL` | D | The oldest web client allowed without a reload prompt (M13-e) |

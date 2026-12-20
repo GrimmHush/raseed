@@ -103,8 +103,10 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
           activeProjects: 2,
           activeStorekeepers: 3,
           refundedKes: 700,
+          syncApplied: 30,
+          syncRejected: 6,
         },
-        { ...base, companyId: ids.b, weekStart: day(W_NOW), status: 'TRIALING', movements: 4, activeProjects: 1, activeStorekeepers: 1, cancellations: 2, cancelReason: 'TOO_EXPENSIVE' },
+        { ...base, companyId: ids.b, weekStart: day(W_NOW), status: 'TRIALING', syncApplied: 10, syncRejected: 1, movements: 4, activeProjects: 1, activeStorekeepers: 1, cancellations: 2, cancelReason: 'TOO_EXPENSIVE' },
         // A week outside `?weeks=2` (and before the MRR's week before). `listActivityWeeks`'s `gte` bound keeps it out of the
         // read, but that is performance only: computeMetrics would ignore the row anyway, so no number here depends on it.
         { ...base, companyId: ids.a, weekStart: day('2026-10-05'), status: 'ACTIVE', movements: 777 },
@@ -122,6 +124,8 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
           cancellations: 1,
           cancelReason: 'OTHER',
           refundedKes: 9_999,
+          syncApplied: 1_000,
+          syncRejected: 500,
         },
       ],
     });
@@ -152,6 +156,8 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
       trialToPaidRate: 0.5,
       // A 2 h, B 6 h (the synthetic company's 0.5 h would make it 2).
       medianHoursToFirstMovement: 4,
+      // Neither company gave a source (the fixture inserts them directly).
+      signupsBySource: { SEARCH: 0, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 2 },
       // A's TRIALING row only.
       reportingCompanies: 1,
       activeCompanies: 0,
@@ -161,6 +167,9 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
       movementsPerActiveProject: null,
       movementsViaQueue: 0,
       viaQueueShare: null,
+      syncApplied: 0,
+      syncRejected: 0,
+      syncIssueRate: null,
       mrrKes: 0,
       newMrrKes: 0,
       expansionMrrKes: 0,
@@ -181,6 +190,7 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
       paid: 0,
       trialToPaidRate: null,
       medianHoursToFirstMovement: null,
+      signupsBySource: { SEARCH: 0, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 },
       reportingCompanies: 2,
       activeCompanies: 2,
       activeStorekeepers: 4,
@@ -189,6 +199,10 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
       movementsPerActiveProject: 8,
       movementsViaQueue: 5,
       viaQueueShare: 5 / 24,
+      // A 30 + 6, B 10 + 1 (the synthetic company's 1000 and 500 are left out): 40 applied, 7 refused.
+      syncApplied: 40,
+      syncRejected: 7,
+      syncIssueRate: 7 / 47,
       mrrKes: mrr,
       newMrrKes: mrr,
       expansionMrrKes: 0,
@@ -212,6 +226,8 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
     const before = await ctx.owner.platformAuditLog.count();
     const res = await get('/platform/metrics').expect(200);
     expect(platformMetricsSchema.parse(res.body).weeks).toHaveLength(12);
+    // M26: every week carries the six source counts, zero-filled (the schema is strict, so a missing key would not parse).
+    for (const w of platformMetricsSchema.parse(res.body).weeks) expect(Object.keys(w.signupsBySource).sort()).toEqual(['OTHER', 'REFERRAL', 'SALES', 'SEARCH', 'SOCIAL', 'UNKNOWN']);
     const text = JSON.stringify(res.body);
     for (const leak of [ids.a, ids.b, ids.synthetic, 'Metrics A', 'Metrics B', 'Synthetic', 'founder@metrics.test']) expect(text).not.toContain(leak);
     expect(await ctx.owner.platformAuditLog.count()).toBe(before);

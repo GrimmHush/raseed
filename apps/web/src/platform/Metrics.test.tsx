@@ -25,6 +25,7 @@ const empty = (weekStart: string): PlatformMetricsWeek => ({
   paid: 0,
   trialToPaidRate: null,
   medianHoursToFirstMovement: null,
+  signupsBySource: { SEARCH: 0, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 },
   reportingCompanies: 0,
   activeCompanies: null,
   activeStorekeepers: null,
@@ -33,6 +34,9 @@ const empty = (weekStart: string): PlatformMetricsWeek => ({
   movementsPerActiveProject: null,
   movementsViaQueue: null,
   viaQueueShare: null,
+  syncApplied: null,
+  syncRejected: null,
+  syncIssueRate: null,
   mrrKes: null,
   newMrrKes: null,
   expansionMrrKes: null,
@@ -59,6 +63,9 @@ const full = (weekStart: string, over: Partial<PlatformMetricsWeek> = {}): Platf
   movementsPerActiveProject: 137.1,
   movementsViaQueue: 300,
   viaQueueShare: 0.243,
+  syncApplied: 120,
+  syncRejected: 4,
+  syncIssueRate: 0.032,
   mrrKes: 45_500,
   newMrrKes: 3_000,
   expansionMrrKes: 500,
@@ -76,8 +83,8 @@ const body = platformMetricsSchema.parse({
   generatedAt: '2026-12-17T09:00:00.000Z',
   weeks: [
     ...MONDAYS.slice(0, 10).map(empty),
-    full(MONDAYS[10]!),
-    full(MONDAYS[11]!, { mrrKes: 46_000, cancelReasons: reasons({ TOO_EXPENSIVE: 2, SWITCHED_TOOL: 1 }), cancellations: 3 }),
+    full(MONDAYS[10]!, { signupsBySource: { SEARCH: 2, SOCIAL: 0, REFERRAL: 1, SALES: 0, OTHER: 0, UNKNOWN: 1 } }),
+    full(MONDAYS[11]!, { signupsBySource: { SEARCH: 1, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 }, mrrKes: 46_000, cancelReasons: reasons({ TOO_EXPENSIVE: 2, SWITCHED_TOOL: 1 }), cancellations: 3 }),
   ],
 });
 
@@ -124,6 +131,7 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     expect(rows[1]).toHaveTextContent('137.1');
     expect(rows[1]).toHaveTextContent('5.5');
     expect(rows[1]).toHaveTextContent('25%');
+    expect(rows[1]).toHaveTextContent('3.2%');
     // A week the rollup never reached: a dash, never 0, in every rollup column.
     const oldest = rows[11]!;
     expect(within(oldest).getByRole('rowheader')).toHaveTextContent(MONDAYS[0]!);
@@ -147,6 +155,33 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     expect(count('Switched to another tool')).toBe('1');
     expect(count('No reason given')).toBe('1');
     expect(count('Other')).toBe('0');
+  });
+
+  it('the signups-by-source table shows one row per source with its 12-week total', async () => {
+    stubApi({ '/platform/metrics?weeks=12': reply(200, body) });
+    renderAt('/platform/metrics');
+    const table = await screen.findByRole('table', { name: 'Signups by source' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(6);
+    const count = (label: string) => rows.find((r) => within(r).getByRole('rowheader').textContent === label)!.querySelector('td')!.textContent;
+    expect(count('Search engine')).toBe('3');
+    expect(count('Friend or colleague')).toBe('1');
+    expect(count('Not given')).toBe('1');
+    expect(count('Sales contact')).toBe('0');
+  });
+
+  it('renders against an API that has not got the M26 keys yet (the web released first): no throw, zero sources, a dash for the sync rate', async () => {
+    const old = body.weeks.map((w) => {
+      const { signupsBySource: _s, syncApplied: _a, syncRejected: _r, syncIssueRate: _i, ...rest } = w;
+      return rest;
+    });
+    stubApi({ '/platform/metrics?weeks=12': reply(200, { ...body, weeks: old }) });
+    renderAt('/platform/metrics');
+    const sources = await screen.findByRole('table', { name: 'Signups by source' });
+    expect(within(sources).getAllByRole('row').slice(1).map((r) => r.querySelector('td')!.textContent)).toEqual(['0', '0', '0', '0', '0', '0']);
+    const rows = within(screen.getByRole('table', { name: 'Week by week' })).getAllByRole('row').slice(1);
+    expect(rows[1]).toHaveTextContent('1,234');
+    expect(rows[1]).not.toHaveTextContent('3.2%');
   });
 
   it('writes Western digits in Arabic too', async () => {

@@ -54,6 +54,12 @@ describe('Transfers list', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('offers one in-transit help tip under the header, not one per row', async () => {
+    open('STOREKEEPER', { '/transfers?direction=incoming': page(row(), row({ id: 't2' })), '/transfers?direction=outgoing': page() });
+    await screen.findAllByText('In transit', BADGE);
+    expect(screen.getAllByRole('button', { name: 'What does in transit mean?' })).toHaveLength(1);
+  });
+
   it('has one page heading', async () => {
     open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
     await screen.findByText('In transit', BADGE);

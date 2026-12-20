@@ -23,6 +23,14 @@ export function formatRelative(then: number, now: number, locale: LocaleValue): 
   return format.format(-Math.floor(age / DAY), 'day');
 }
 
+/** An instant's day, or its clock time, in `timeZone` (the maintenance notice names a day and two times). */
+export function formatDay(ms: number, timeZone: string, locale: LocaleValue): string {
+  return new Intl.DateTimeFormat(INTL_LOCALE[locale], { dateStyle: 'medium', timeZone, numberingSystem: 'latn' }).format(ms);
+}
+export function formatClock(ms: number, timeZone: string, locale: LocaleValue): string {
+  return new Intl.DateTimeFormat(INTL_LOCALE[locale], { timeStyle: 'short', timeZone, numberingSystem: 'latn' }).format(ms);
+}
+
 /** An instant as a date and time in `timeZone` (D-024: the company's zone, never the device's). */
 export function formatInstant(ms: number, timeZone: string, locale: LocaleValue): string {
   return new Intl.DateTimeFormat(INTL_LOCALE[locale], { dateStyle: 'medium', timeStyle: 'short', timeZone, numberingSystem: 'latn' }).format(ms);

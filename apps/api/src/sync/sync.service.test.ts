@@ -6,6 +6,8 @@ import { z, ZodError } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AccessPayload } from '../auth/token.service';
 import type { SubscriptionService } from '../billing/subscription.service';
+import { Clock } from '../common/clock';
+import * as env from '../config/env';
 import { DomainException } from '../common/errors/domain.exception';
 import type { MovementsService } from '../movements/movements.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -13,6 +15,13 @@ import type { TransfersService } from '../transfers/transfers.service';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import type { SyncCommandLedger } from './sync-command-ledger.service';
 import { NO_TRANSFER_NAMED, namedResult, PayloadRejected, rejectionOf, rolesOf, SyncService } from './sync.service';
+
+/** `JOBS_SKIP_COMPANY_IDS` as the counter write reads it; no unit test has the environment `getEnv` parses. */
+let skip: string[] = [];
+beforeEach(() => {
+  skip = [];
+  jest.spyOn(env, 'getEnv').mockImplementation(() => ({ JOBS_SKIP_COMPANY_IDS: skip }) as unknown as ReturnType<typeof env.getEnv>);
+});
 
 describe('rolesOf', () => {
   class Routes {
@@ -114,6 +123,7 @@ describe('SyncService.run: an unexpected failure is logged without the raw Prism
       {} as TransfersService,
       new Reflector(),
       {} as SubscriptionService,
+      new Clock(),
     );
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const info = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
@@ -165,6 +175,7 @@ describe('SyncService.run: one "sync batch" info line per batch (M16, audit-16 L
       {} as TransfersService,
       new Reflector(),
       {} as SubscriptionService,
+      new Clock(),
     );
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     try {
@@ -205,6 +216,7 @@ describe('SyncService.run: an auth-aborted batch is still logged (M17 T10a)', ()
       {} as TransfersService,
       new Reflector(),
       {} as SubscriptionService,
+      new Clock(),
     );
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     try {
@@ -237,6 +249,7 @@ describe('SyncService.run: a session failure inside the loop aborts the batch (M
       {} as TransfersService,
       new Reflector(),
       {} as SubscriptionService,
+      new Clock(),
     );
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
@@ -250,9 +263,67 @@ describe('SyncService.run: a session failure inside the loop aborts the batch (M
     // The session failure itself is rethrown (the request answers 401), not swallowed as a stopped batch.
     await expect(service.run(commands, { requestId: 'req-1' } as unknown as Request, auth)).rejects.toBe(failure);
     expect(verifyCommitting).toHaveBeenCalledTimes(1);
-    expect(runInTenant).toHaveBeenCalledTimes(3);
+    // The pre-loop check, two commands, and the counter write for the one that ran (it never changes the thrown error).
+    expect(runInTenant).toHaveBeenCalledTimes(4);
     expect(error).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledTimes(1);
     expect(log.mock.calls[0]![0]).toEqual({ msg: 'sync batch', applied: 1, rejected: 0, duplicate: 0, companyId: auth.cid, userId: auth.sub, aborted: true });
+  });
+});
+
+describe('SyncService.run: the sync counters (M26, D-197)', () => {
+  const auth = { sub: '10000000-0000-4000-8000-000000000001', cid: '20000000-0000-4000-8000-000000000001', role: 'STOREKEEPER', did: 'device-a' } as unknown as AccessPayload;
+  const commands = [
+    { id: 'a0000000-0000-4000-8000-000000000001', type: 'RECEIPT', payload: {} },
+    { id: 'a0000000-0000-4000-8000-000000000002', type: 'RECEIPT', payload: {} },
+  ] as unknown as SyncCommand[];
+  const req = { requestId: 'req-1' } as unknown as Request;
+  const at = (iso: string) => ({ now: () => new Date(iso) }) as Clock;
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  /** One applied and one refused command, then the counter's own transaction run against `db`. */
+  function build(clock: Clock, db: unknown) {
+    const runInTenant = jest
+      .fn()
+      .mockResolvedValueOnce(undefined) // the session check before the loop
+      .mockResolvedValueOnce({ duplicate: false, resultId: 'r1' })
+      .mockRejectedValueOnce(DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {}))
+      .mockImplementationOnce((_context: unknown, fn: (tx: unknown) => Promise<unknown>) => fn(db)); // the counter
+    const service = new SyncService({ runInTenant } as unknown as PrismaService, {} as SyncCommandLedger, {} as MovementsService, {} as TransfersService, new Reflector(), {} as SubscriptionService, clock);
+    return { service, runInTenant };
+  }
+  const dbIn = (executeRaw: jest.Mock) => ({ company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi' }) }, $executeRaw: executeRaw });
+
+  it("adds the batch's applied and refused counts to the Monday of the company's own zone", async () => {
+    const executeRaw = jest.fn().mockResolvedValue(1);
+    // Sunday 27 December 22:00 UTC is already Monday 28 December in Nairobi (the UTC Monday would be 21 December).
+    const { service } = build(at('2026-12-27T22:00:00Z'), dbIn(executeRaw));
+    const results = await service.run(commands, req, auth);
+    expect(results.map((r) => r.status)).toEqual(['APPLIED', 'REJECTED']);
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    expect(executeRaw.mock.calls[0]!.slice(1)).toEqual([auth.cid, '2026-12-28', 1, 1]);
+  });
+
+  it('when the counter write throws, the answer is unchanged and the failure is logged by class only', async () => {
+    const executeRaw = jest.fn().mockRejectedValue(Object.assign(new Error('secret value 254712345678'), { name: 'PrismaClientKnownRequestError' }));
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service } = build(at('2026-12-23T10:00:00Z'), dbIn(executeRaw));
+    const results = await service.run(commands, req, auth);
+    expect(results.map((r) => r.status)).toEqual(['APPLIED', 'REJECTED']);
+    expect(warn).toHaveBeenCalledWith({ msg: 'sync counters failed', error: 'PrismaClientKnownRequestError', companyId: auth.cid });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('254712345678');
+  });
+
+  it('a company on JOBS_SKIP_COMPANY_IDS gets no write', async () => {
+    skip = [auth.cid.toLowerCase()];
+    const executeRaw = jest.fn();
+    const { service, runInTenant } = build(at('2026-12-23T10:00:00Z'), dbIn(executeRaw));
+    await service.run(commands, req, auth);
+    expect(runInTenant).toHaveBeenCalledTimes(3);
+    expect(executeRaw).not.toHaveBeenCalled();
   });
 });

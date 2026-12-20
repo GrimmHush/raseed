@@ -111,6 +111,14 @@ describe('ItemCard', () => {
     expect(within(header).getByTestId('balance-avg')).toBeInTheDocument();
   });
 
+  it('offers a help tip on average cost, and on price pending when a receipt waits for a price', async () => {
+    open('STORES_MANAGER', { [CARD]: card([row('m1')], { pricePendingCount: 1 }) });
+    await screen.findByTestId('balance-qty');
+    expect(screen.getByRole('button', { name: 'What is average cost?' })).toBeInTheDocument();
+    const pending = screen.getByRole('button', { name: 'What does price pending mean?' });
+    expect(pending.closest('[role="status"]')).toBeNull();
+  });
+
   it('shows a dash, not a zero, for an item with no minimum', async () => {
     open('STORES_MANAGER', { [CARD]: card([row('m1')]) });
     await screen.findByTestId('balance-qty');

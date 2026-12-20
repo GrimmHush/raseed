@@ -1,6 +1,8 @@
 {
   "title": "Transfers",
   "newTransfer": "New transfer",
+  "inTransitHelpLabel": "What does in transit mean?",
+  "inTransitHelp": "Dispatched from one project and not yet received by the other. It counts in neither project's stock until it is received.",
   "tabs": { "label": "Transfer direction", "all": "All", "incoming": "Incoming", "outgoing": "Outgoing" },
   "filter": { "status": "Status", "allStatuses": "All statuses", "project": "Project", "allProjects": "All projects" },
   "list": {

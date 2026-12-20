@@ -10,6 +10,8 @@ interface MeAnswer {
   trialVerification?: TrialVerification;
   /** M14 (D-110). Absent from an older server: read as unknown. */
   mfaEnrolled?: boolean;
+  /** M26. Absent from an older server. */
+  maintenance?: { startsAt?: unknown; endsAt?: unknown } | null;
   company?: { timezone?: string; subscription?: MeSubscription | null };
 }
 
@@ -35,6 +37,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const [timeZone, setTimeZone] = useState<string | null>(null);
   const [trialVerification, setTrialVerification] = useState<TrialVerification>(null);
   const [mfaEnrolled, setMfaEnrolled] = useState<boolean | null>(null);
+  const [maintenance, setMaintenance] = useState<{ startsAt: string; endsAt: string } | null>(null);
   const [offlineWritable, setOfflineWritable] = useState(true);
   // M22 T15: the user whose /me read has settled (answered or failed) at least once. Derived below, so the first render
   // with a new user is already unsettled.
@@ -54,6 +57,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       setTimeZone(me?.company?.timezone ?? null);
       setTrialVerification(me?.trialVerification ?? null);
       setMfaEnrolled(typeof me?.mfaEnrolled === 'boolean' ? me.mfaEnrolled : null);
+      const { startsAt, endsAt } = me?.maintenance ?? {};
+      setMaintenance(typeof startsAt === 'string' && typeof endsAt === 'string' ? { startsAt, endsAt } : null);
     } catch {
       // A failed read keeps what is known: a blip must not unlock or lock the screens.
     } finally {
@@ -69,6 +74,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       setTimeZone(null);
       setTrialVerification(null);
       setMfaEnrolled(null);
+      setMaintenance(null);
       return;
     }
     void refetch();
@@ -113,8 +119,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     return () => document.documentElement.removeAttribute('data-readonly');
   }, [writable]);
   const value = useMemo<SubscriptionValue>(
-    () => ({ subscription, timeZone, trialVerification, mfaEnrolled, writable, meSettled, refetch }),
-    [subscription, timeZone, trialVerification, mfaEnrolled, writable, meSettled, refetch],
+    () => ({ subscription, timeZone, trialVerification, mfaEnrolled, maintenance, writable, meSettled, refetch }),
+    [subscription, timeZone, trialVerification, mfaEnrolled, maintenance, writable, meSettled, refetch],
   );
   return <SubscriptionContext.Provider value={value}>{children}</SubscriptionContext.Provider>;
 }

@@ -393,6 +393,10 @@ export const platformMetricsWeekSchema = z
     trialToPaidRate: share,
     /** The median hours from signup to the first counted movement, over the cohort companies that have one; null if none. */
     medianHoursToFirstMovement: z.number().nonnegative().nullable(),
+    /** Of `signups`, by the source the owner gave (M26, D-197); `UNKNOWN`: none given. Every key is always present. */
+    signupsBySource: z
+      .object({ SEARCH: count, SOCIAL: count, REFERRAL: count, SALES: count, OTHER: count, UNKNOWN: count })
+      .strict(),
     // ---- the rollup (company_activity_weeks)
     /** Companies with a rollup row for the week: the denominator of everything below. */
     reportingCompanies: count,
@@ -408,6 +412,14 @@ export const platformMetricsWeekSchema = z
     /** Counted movements that came through the offline queue (`/sync/commands`). */
     movementsViaQueue: count.nullable(),
     viaQueueShare: share,
+    /**
+     * Offline-queue commands the server applied and refusals (REJECTED, but not SUBSCRIPTION_READ_ONLY; a retried command
+     * counts again), summed over the companies (M26).
+     */
+    syncApplied: count.nullable(),
+    syncRejected: count.nullable(),
+    /** `syncRejected / (syncApplied + syncRejected)`; null when neither happened. */
+    syncIssueRate: share,
     /**
      * Monthly recurring revenue, whole KES, at LIST price: the week's ACTIVE or GRACE companies, each its plan's price at
      * the week's end (annual ÷ 12) plus its extra seats on active projects. Extra projects are not included.

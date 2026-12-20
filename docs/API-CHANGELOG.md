@@ -30,6 +30,32 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M26 (branch `m26-help-and-growth`, pull request #57, not released; D-197)
+
+Additive only; `CLIENT_LEVEL` stays 2. `GET /legal/status` is unchanged (installed clients parse it strictly).
+
+- `POST /auth/signup` accepts an optional `signupSource`, one of `SEARCH`, `SOCIAL`, `REFERRAL`, `SALES`, `OTHER`
+  (`SIGNUP_SOURCES`, `signupSchema` in `@raseed/shared`). Absent means none (stored as null); any other value is
+  `422 VALIDATION_FAILED` with `details.fields` naming `signupSource`. An older client that does not send it is
+  unaffected.
+- `GET /me` gains `maintenance`: `{ startsAt, endsAt }` (both ISO 8601 instants, UTC) while a planned-maintenance
+  window is announced and not over, otherwise `null`. It is set by the API's `MAINTENANCE_STARTS_AT` and
+  `MAINTENANCE_ENDS_AT` (both or neither). Installed clients read `/me` loosely, so the extra key is ignored by them.
+- `GET /platform/metrics` (platform admin realm), each week of `weeks` gains four keys. `platformMetricsWeekSchema` is
+  strict, but it constrains only the API's output and its tests; the console never parses the answer. An old console
+  works with the new API (it ignores the extra keys), and the new console reads the four keys defensively, so against
+  an API without them the Metrics page shows zeros and dashes. Release the API first, then the web (`docs/DEPLOY-RAILWAY.md`
+  section 5).
+  - `signupsBySource`: a strict object `{ SEARCH, SOCIAL, REFERRAL, SALES, OTHER, UNKNOWN }`, each a non-negative
+    integer, every key always present. It splits the week's `signups`; `UNKNOWN` is the companies that gave none
+    (including every company that signed up before M26).
+  - `syncApplied` and `syncRejected`: non-negative integers, or `null` when no company has a rollup row for the week
+    (as `movementsViaQueue`). Offline-queue commands the server applied and refused, summed over the companies.
+    Duplicates and `SUBSCRIPTION_READ_ONLY` rejections are not counted.
+  - `syncIssueRate`: `syncRejected / (syncApplied + syncRejected)`, a number in 0 to 1, or `null` when neither
+    happened.
+- No new route, error code or audit action.
+
 ### M23-b (branch `m23b-global-search`, not released)
 
 Additive only; `CLIENT_LEVEL` stays 2.

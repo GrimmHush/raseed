@@ -80,7 +80,9 @@ const utc = (at: Date) => Prisma.sql`(${at.toISOString()}::timestamptz AT TIME Z
  *   - A snapshot, written while the week is in progress and then left alone: the subscription's status resolved at the
  *     job's clock (`resolveSubscription`, because the stored status is written lazily; never `SubscriptionService
  *     .current()`, which writes through), its plan and interval, and the extra seats on active projects. A previous
- *     week first written by this run (no row yet) takes the snapshot at the run's clock.
+ *     week first written by this run (no row yet), or whose row has a null status and a null plan (made by the sync
+ *     route before any rollup ran: M26, D-197), takes the snapshot at the run's clock. The rollup never writes
+ *     `syncApplied` or `syncRejected`: `SyncService.recordOutcomes` owns them.
  * - `company_milestones`: the first project, the first user a manager created (USER_CREATED), the first counted
  *   movement, and `activatedAt`, the `createdAt` of the 10th movement `activationMovementWhere` finds in the 72 hours
  *   after signup. It latches: once set it is never recomputed, so a later role change cannot un-activate a company.
@@ -110,10 +112,13 @@ export class MetricsRollupJob implements JobRunner {
       if (week.to.getTime() <= company.createdAt.getTime()) continue;
       const counts = await this.weekCounts(companyId, week);
       const weekStart = new Date(`${week.weekStart}T00:00:00Z`);
+      // M26: a row the sync route created has no snapshot yet (null status and plan); this run is the first to see it.
+      const existing = await db.companyActivityWeek.findUnique({ where: { companyId_weekStart: { companyId, weekStart } }, select: { status: true, planId: true } });
+      const unsnapshotted = !!existing && existing.status === null && existing.planId === null;
       await db.companyActivityWeek.upsert({
         where: { companyId_weekStart: { companyId, weekStart } },
         create: { companyId, weekStart, ...snapshot, ...counts, computedAt: now },
-        update: { ...(week === current ? snapshot : {}), ...counts, computedAt: now },
+        update: { ...(week === current || unsnapshotted ? snapshot : {}), ...counts, computedAt: now },
       });
     }
     await this.milestones(companyId, company.createdAt);

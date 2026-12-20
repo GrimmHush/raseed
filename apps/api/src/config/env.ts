@@ -269,6 +269,14 @@ const envObject = z.object({
     MIN_CLIENT_LEVEL: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).default(CLIENT_LEVEL)),
 
     /**
+     * M26: a planned-maintenance window, shown to every signed-in user as a banner (`GET /me`, `me/maintenance.ts`).
+     * Both set (ISO 8601 with an offset or Z, the end after the start) or both unset (or empty); the notice goes away
+     * by itself at the end instant.
+     */
+    MAINTENANCE_STARTS_AT: z.preprocess((v) => (v === '' ? undefined : v), z.string().datetime({ offset: true }).optional()),
+    MAINTENANCE_ENDS_AT: z.preprocess((v) => (v === '' ? undefined : v), z.string().datetime({ offset: true }).optional()),
+
+    /**
      * M24 (D-195): the full replay stores a ledger checkpoint after every this-many contributing rows of a ledger.
      * A positive integer: the engine does not guard it. Leave unset in production; tests set it lower.
      */
@@ -318,6 +326,12 @@ const envSchema = envObject
     if ((v.BETTERSTACK_LOGS_URL === undefined) !== (v.BETTERSTACK_LOGS_TOKEN === undefined)) {
       // D-188: half a configuration is a mistake; refuse it rather than silently ship nothing.
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['BETTERSTACK_LOGS_URL'], message: 'BETTERSTACK_LOGS_URL and BETTERSTACK_LOGS_TOKEN must be set together (both or neither)' });
+    }
+    if ((v.MAINTENANCE_STARTS_AT === undefined) !== (v.MAINTENANCE_ENDS_AT === undefined)) {
+      const missing = v.MAINTENANCE_STARTS_AT === undefined ? 'MAINTENANCE_STARTS_AT' : 'MAINTENANCE_ENDS_AT';
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [missing], message: `${missing} must be set with the other (both or neither)` });
+    } else if (v.MAINTENANCE_STARTS_AT !== undefined && v.MAINTENANCE_ENDS_AT !== undefined && Date.parse(v.MAINTENANCE_ENDS_AT) <= Date.parse(v.MAINTENANCE_STARTS_AT)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MAINTENANCE_ENDS_AT'], message: 'must be after MAINTENANCE_STARTS_AT' });
     }
     // The fake provider's NODE_ENV rule is in parseEnv: it needs the raw value, before the default.
     if (v.PAYMENT_PROVIDER === 'fake' && !v.FAKE_PAYMENT_SECRET) {

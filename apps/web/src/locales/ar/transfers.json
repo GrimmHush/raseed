@@ -1,6 +1,8 @@
 {
   "title": "التحويلات",
   "newTransfer": "تحويل جديد",
+  "inTransitHelpLabel": "ماذا يعني قيد الشحن؟",
+  "inTransitHelp": "أُرسل من مشروع ولم يستلمه المشروع الآخر بعد. لا يُحتسب في مخزون أي من المشروعين حتى يتم استلامه.",
   "tabs": { "label": "اتجاه التحويل", "all": "الكل", "incoming": "الوارد", "outgoing": "الصادر" },
   "filter": { "status": "الحالة", "allStatuses": "كل الحالات", "project": "المشروع", "allProjects": "كل المشاريع" },
   "list": {

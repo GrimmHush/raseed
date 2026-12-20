@@ -67,11 +67,11 @@ APEX_HOST='Host: raseedstock.com'
 get() { curl -sS --max-time 10 -o "$WORK/body" -D "$WORK/h" -w '%{http_code}' "$@"; }
 
 # noindex on Host raseedstock.com: the signed-in app, static files, and paths that only look indexable
-for p in /items /settings/billing /platform/login /forgot-password /assets/x.js /icons/icon-192.png /favicon.ico /termsx /ar/; do
+for p in /items /settings/billing /platform/login /forgot-password /assets/x.js /icons/icon-192.png /favicon.ico /termsx /ar/ /help /help/faq; do
   get -H "$APEX_HOST" "$WEB$p" >/dev/null
   [ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET $p on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
 done
-pass "noindex on /items, /settings/billing, /platform/login, /forgot-password, static files, /termsx and /ar/"
+pass "noindex on /items, /settings/billing, /platform/login, /forgot-password, static files, /termsx, /ar/, /help and /help/faq"
 
 # indexable: INDEXABLE_PATHS (one /terms/* example) and CRAWLER_FILES
 for p in / /ar /terms /terms/2026-12-15 /login /signup /robots.txt /sitemap.xml; do

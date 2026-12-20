@@ -66,6 +66,7 @@ event is the look at the inbox and at Sentry.
 | translation-review | quarterly | 2027-01-15 | Native Arabic read of the strings added or changed (`pnpm locale:diff`) | `docs/runbooks/ops-review.md` | `docs/operations-log.md` |
 | disposable-domains | quarterly | 2027-03-01 | Refresh the disposable-email-domain list | `docs/runbooks/ops-review.md` | the commit; `docs/operations-log.md` |
 | dedupe-check | quarterly | 2027-03-01 | Lockfile duplicates: `pnpm dedupe --check`; when it fails, `pnpm dedupe` in one commit | `docs/runbooks/ops-review.md` | the commit; `docs/operations-log.md` |
+| help-review | quarterly | 2027-03-20 | Help articles and What's new read against the current screens, both languages | `docs/runbooks/ops-review.md` | `docs/operations-log.md` |
 
 ### Yearly
 
@@ -92,8 +93,6 @@ the backstop).
 - **Domain expiry, less 60 days. [owner]:** read the expiry date and the auto-renew state at the registrar, record them
   in `docs/INFRASTRUCTURE.md` section 2, then add a `once` row here dated 60 days before the expiry.
 - **ODPC registration renewal:** only once Raseed is registered (checklist 15). Add a `yearly` row then.
-- **Help center and in-app guides updated: skip until one exists.** There is no help center and no contextual help
-  (deferred, `docs/M18-CLOSEOUT.md`). Add a `quarterly` row when one is built.
 
 ## Checklist 24, line by line
 
@@ -120,7 +119,7 @@ of it, and where it is recorded.
 | Quarterly: access review | `access-review` | `docs/runbooks/access-review.md` | its "Review log" |
 | Quarterly: secret rotation for long-lived keys | `secret-rotation` | `docs/runbooks/credential-rotation.md` "Schedule" | its "Rotation log" |
 | Quarterly: full accessibility and security scans re-run | `security-scans` | `docs/runbooks/security-scans.md` | its "Scan log" |
-| Quarterly: help center and in-app guides updated | none: skip until a help center exists | | |
+| Quarterly: help center and in-app guides updated | `help-review` | `docs/runbooks/ops-review.md` "Quarterly" 7 | `docs/operations-log.md` |
 | Quarterly: translation review by a native Arabic speaker | `translation-review` | `docs/runbooks/ops-review.md` "Quarterly" | `docs/operations-log.md` |
 | Quarterly: refresh the disposable-email-domain list | `disposable-domains` | `docs/runbooks/ops-review.md` "Quarterly" | the commit; `docs/operations-log.md` |
 | Quarterly: lockfile duplicates checked (`pnpm dedupe --check`) | `dedupe-check` | `docs/runbooks/ops-review.md` "Quarterly" 8 | the commit; `docs/operations-log.md` |

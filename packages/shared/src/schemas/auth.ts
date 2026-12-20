@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ERROR_CODES } from '../errors';
 import { LOCALES, Locale, type LocaleValue } from '../enums';
 import { LEGAL_VERSION_MAX } from '../legal';
+import { SIGNUP_SOURCES } from '../signup-source';
 
 const E164 = /^\+[1-9]\d{7,14}$/;
 
@@ -59,6 +60,8 @@ export const signupSchema = z.object({
   acceptTerms: z.boolean().optional(),
   termsVersion: z.string().trim().min(1).max(LEGAL_VERSION_MAX).optional(),
   privacyVersion: z.string().trim().min(1).max(LEGAL_VERSION_MAX).optional(),
+  /** M26 (D-197): how the owner heard of Raseed. Optional; an older client does not send it. */
+  signupSource: z.enum(SIGNUP_SOURCES).optional(),
 });
 
 export type SignupInput = z.infer<typeof signupSchema>;

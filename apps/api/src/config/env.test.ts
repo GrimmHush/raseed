@@ -427,6 +427,46 @@ describe('parseEnv', () => {
     );
   });
 
+  describe('the maintenance window (M26)', () => {
+    const starts = '2027-01-10T21:00:00+03:00';
+    const ends = '2027-01-10T23:00:00+03:00';
+    const failure = (source: Record<string, string>): string => {
+      try {
+        parseEnv({ ...base, ...source });
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return '';
+    };
+
+    it('both unset (or empty) is valid', () => {
+      for (const env of [parseEnv(base), parseEnv({ ...base, MAINTENANCE_STARTS_AT: '', MAINTENANCE_ENDS_AT: '' })]) {
+        expect([env.MAINTENANCE_STARTS_AT, env.MAINTENANCE_ENDS_AT]).toEqual([undefined, undefined]);
+      }
+    });
+
+    it('only MAINTENANCE_STARTS_AT set is refused, naming MAINTENANCE_ENDS_AT', () => {
+      expect(failure({ MAINTENANCE_STARTS_AT: starts })).toMatch(/MAINTENANCE_ENDS_AT: MAINTENANCE_ENDS_AT must be set with the other/);
+    });
+
+    it('only MAINTENANCE_ENDS_AT set is refused, naming MAINTENANCE_STARTS_AT', () => {
+      expect(failure({ MAINTENANCE_ENDS_AT: ends })).toMatch(/MAINTENANCE_STARTS_AT: MAINTENANCE_STARTS_AT must be set with the other/);
+    });
+
+    it('the end at or before the start is refused', () => {
+      expect(failure({ MAINTENANCE_STARTS_AT: ends, MAINTENANCE_ENDS_AT: starts })).toMatch(/MAINTENANCE_ENDS_AT: must be after MAINTENANCE_STARTS_AT/);
+      expect(failure({ MAINTENANCE_STARTS_AT: starts, MAINTENANCE_ENDS_AT: starts })).toMatch(/MAINTENANCE_ENDS_AT: must be after MAINTENANCE_STARTS_AT/);
+    });
+
+    it("a value without an offset ('2027-01-10T21:00:00') is refused", () => {
+      expect(failure({ MAINTENANCE_STARTS_AT: '2027-01-10T21:00:00', MAINTENANCE_ENDS_AT: ends })).toMatch(/MAINTENANCE_STARTS_AT/);
+    });
+
+    it('a start and end with an offset are accepted', () => {
+      expect(parseEnv({ ...base, MAINTENANCE_STARTS_AT: starts, MAINTENANCE_ENDS_AT: ends })).toMatchObject({ MAINTENANCE_STARTS_AT: starts, MAINTENANCE_ENDS_AT: ends });
+    });
+  });
+
   describe('Better Stack log shipping (M20, D-188)', () => {
     const url = 'https://in.logs.example.test';
     const token = 'src-token-123';

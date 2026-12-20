@@ -9,6 +9,7 @@ import {
   createReceiptSchema,
   createReturnFromSiteSchema,
   createReturnToSupplierSchema,
+  dayInZone,
   ERROR_CODES,
   SyncCommandType,
   syncCommandTypeSchema,
@@ -21,8 +22,11 @@ import {
 import type { AccessPayload } from '../auth/token.service';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { SubscriptionService } from '../billing/subscription.service';
+import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { safeTrace } from '../common/errors/safe-error';
+import { getEnv } from '../config/env';
+import { mondayOf } from '../jobs/metrics-rollup';
 import { MovementsController } from '../movements/movements.controller';
 import { MovementsService } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,6 +35,7 @@ import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-ses
 import { TransfersController } from '../transfers/transfers.controller';
 import { TransfersService } from '../transfers/transfers.service';
 import { SyncCommandLedger } from './sync-command-ledger.service';
+import { countOutcomes } from './sync-outcomes';
 
 /** D-044: each command's own transaction budget. */
 export const COMMAND_TX_TIMEOUT_MS = 15_000;
@@ -132,6 +137,7 @@ export class SyncService {
     transfers: TransfersService,
     reflector: Reflector,
     subscriptions: SubscriptionService,
+    private readonly clock: Clock,
   ) {
     this.gate = { access: 'write', subscriptions };
     const m = MovementsController.prototype;
@@ -258,8 +264,37 @@ export class SyncService {
         userId: auth.sub,
         ...(aborted ? { aborted: true } : {}),
       });
+      // After the log line, outside every command's transaction; it never changes the answer or the thrown error.
+      await this.recordOutcomes(base, auth.cid, results);
     }
     return results;
+  }
+
+  /**
+   * M26 (D-197): adds this batch's applied and refused counts to the company's week row (`company_activity_weeks`, counts
+   * only), in one statement of its own `runInTenant` as the app role: RLS holds, and the row's `companyId` is the tenant's,
+   * so the policy's WITH CHECK passes. Nothing here may fail the request: an error is logged by class and swallowed.
+   */
+  private async recordOutcomes(base: ReturnType<typeof TenantSessionCheck.contextFor>, companyId: string, results: readonly SyncResult[]): Promise<void> {
+    try {
+      const { applied, rejected } = countOutcomes(results);
+      if (applied + rejected === 0) return;
+      if (new Set(getEnv().JOBS_SKIP_COMPANY_IDS).has(companyId.toLowerCase())) return;
+      const now = this.clock.now();
+      await this.prisma.runInTenant(base, async (db) => {
+        const company = await db.company.findFirst({ select: { timezone: true } });
+        if (!company) return;
+        const weekStart = mondayOf(dayInZone(now, company.timezone));
+        await db.$executeRaw`
+          INSERT INTO "company_activity_weeks" ("companyId", "weekStart", "syncApplied", "syncRejected", "computedAt")
+          VALUES (${companyId}::uuid, ${weekStart}::date, ${applied}, ${rejected}, now())
+          ON CONFLICT ("companyId", "weekStart") DO UPDATE
+          SET "syncApplied" = "company_activity_weeks"."syncApplied" + EXCLUDED."syncApplied",
+              "syncRejected" = "company_activity_weeks"."syncRejected" + EXCLUDED."syncRejected"`;
+      });
+    } catch (error) {
+      this.logger.warn({ msg: 'sync counters failed', error: error instanceof Error ? error.name : typeof error, companyId });
+    }
   }
 
   /**

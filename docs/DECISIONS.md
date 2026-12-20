@@ -11,6 +11,231 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-197 — M26: help and growth: a public help centre, contextual help, What's new, a welcome email, the signup source, the sync issue rate, a planned-maintenance notice and two runbooks (M26)
+
+**Date:** 2026-12-20
+**Status:** Decided. D-190 part 4 set the scope (the M26 line). The four owner answers of 2026-12-20, the plan's nine
+rulings (`docs/superpowers/plans/2026-12-20-m26-help-and-growth.md`) and the controller's `Ruling` lines in the SDD
+ledger (`.superpowers/sdd/2026-12-20-m26-help-and-growth/progress.md`) were made under D-190's delegation, and the owner
+can reverse any plan or ledger ruling. Record: `docs/M26-CLOSEOUT.md`. Pull request #57. Not merged, not released: both
+wait for the owner's word.
+
+**In plain words.**
+
+- **What changes for a person using Raseed:** a help centre anyone with the link can read, in English and Arabic, with
+  a search box, ten articles and a "What's new" page; a small "?" beside average cost, price pending and in transit,
+  with a "Learn more" link; an optional "How did you hear about us?" question when signing up; a welcome email after
+  the owner verifies their address; and, when the owner of Raseed announces one, a dismissible bar that says when
+  maintenance is planned.
+- **What changes for the owner of Raseed:** the platform console's Metrics page counts signups by source and shows the
+  share of offline-queue commands the server refused; two runbooks say how to announce a maintenance window and how to
+  set up a new customer; the quiet hours, the setup service's price and a native reading of the Arabic articles are the
+  owner's to decide (below).
+- **What is still owed:** the owner's word on those three, and on when to merge and release (`docs/M26-CLOSEOUT.md`
+  "Owed to you").
+
+**What it amends or supersedes** (each earlier entry was read before this was written):
+
+- **Builds on D-177.** The help centre is public and not indexed: `/help` is not in `INDEXABLE_PATHS`
+  (`apps/web/src/seo/site.ts`), so the web server still answers it `noindex`; `scripts/ci/web-image-smoke.sh` now
+  checks `/help` and `/help/faq` for it.
+- **Builds on D-011.** Users are created by a manager, not invited, so no invite email exists to build.
+- **Builds on D-138 and D-170.** The notice is not a drain: a normal release still needs no window. The metrics are
+  counts only, as D-170 set (`docs/analytics-events.md`).
+- **Does not amend `docs/SLO.md`.** An announced window still counts against the 99.5% target (plan ruling 7).
+- **Does not touch `GET /legal/status` or `CLIENT_LEVEL`** (stays 2). The new fields are additive
+  (`docs/API-CHANGELOG.md` "M26").
+
+**Decision: what was built** (D-190 part 4's M26 line, item by item).
+
+1. **A public help centre** (`apps/web/src/routes/Help.tsx`; routes `/help` and `/help/:slug` in `App.tsx`; owner
+   answer 1). Ten articles per language, plus a search box: `HELP_SLUGS`, `loadArticles` and `filterArticles` in
+   `apps/web/src/help/articles.ts`; the Markdown files are `apps/web/src/help/content/{en,ar}/*.md`, rendered by the
+   existing `Markdown` component. A title match ranks before a body match, and Arabic letters, hamza forms, diacritics
+   and digits are folded through the shared `searchFold`. No match shows an empty state that is announced. **The
+   content is one lazy chunk per language, never a locale namespace** (the locale chunk loads at start, and the initial
+   JS has about 4 KB of headroom under 210 KB: it measured 205.94 KB after Task 4). The page is a public route, not
+   `offlineOk`-gated: the service worker precaches its chunk, so it opens offline (plan ruling 8). It is linked from
+   the Help & support dialog (`SupportDialog.tsx`).
+2. **Contextual help** (`HelpTip`, `apps/web/src/components/ui/HelpTip.tsx`): a "?" button with `aria-expanded`, an
+   in-flow note with `role="note"` and a "Learn more" link. Three placements: `ItemCard.tsx` beside average cost and
+   beside the price-pending state (both link to `/help/valuation`) and `Transfers.tsx`, once under the page header,
+   for in transit (links to `/help/transfers`). Not on the dashboard tile: a `StatTile` is a `Link`, and a button
+   inside a link is invalid (ledger ruling 7).
+3. **What's new** is one hand-written article per language, `whats-new.md` (plan ruling 3), linked from the Help &
+   support dialog. It is not generated from `pnpm release:notes` (English, developer-facing) and has no unread badge.
+   `docs/runbooks/release-qa.md` section A asks for an entry before a release users will notice, and the quarterly
+   `help-review` (`docs/operations-calendar.md`) keeps the articles true.
+4. **The welcome email** (`welcomeEmail`, `apps/api/src/email/templates.ts`), sent once from `AuthService.verifyEmail`
+   to the **signup owner** only (owner answer 3): when the user verifying is the company's owner and the address
+   verified is the one the company signed up with (`companies."signupEmailKey"`). A second valid link, a manager's
+   address, a changed address and an unset email provider send none. It carries the getting-started guide's five steps, in the
+   guide's order (the company settings first, so the owner sees the currency before a first receipt locks it), and a
+   link to `/help/getting-started`, in the user's language, and is delivered through `AuthService.deliver` like the
+   verification email, so a failed send is logged and never changes the answer.
+5. **The signup source** (owner answer 2). `signupSchema.signupSource` is optional, one of `SEARCH`, `SOCIAL`,
+   `REFERRAL`, `SALES`, `OTHER` (`SIGNUP_SOURCES`, `packages/shared/src/signup-source.ts`), asked on `Signup.tsx`
+   ("How did you hear about us? (optional)", with "Prefer not to say"). It is stored in `companies."signupSource"`
+   (`VARCHAR(20)`, nullable, never backfilled, migration `20261222100000_m26_signup_source`) and counted per signup
+   week as `signupsBySource`: a strict object with all six keys, `UNKNOWN` for none given, so companies that signed up
+   before M26 count under `UNKNOWN`. It is not personal data (`docs/privacy/data-inventory.md`).
+6. **The sync issue rate.** `company_activity_weeks` gains `syncApplied` and `syncRejected` (`INTEGER NOT NULL DEFAULT
+   0`, migration `20261222110000_m26_sync_outcomes`). `SyncService.recordOutcomes` adds each batch's counts after the
+   `sync batch` log line, **outside every command's transaction**, in one statement of its own
+   (`INSERT ... ON CONFLICT DO UPDATE` as the app role, so row-level security holds); a failure is logged by class and
+   swallowed, so the sync answer never changes. `countOutcomes` (`apps/api/src/sync/sync-outcomes.ts`) counts APPLIED
+   and REJECTED, and leaves out DUPLICATE and `SUBSCRIPTION_READ_ONLY` (plan ruling 4). A company on
+   `JOBS_SKIP_COMPANY_IDS` gets no row. The metrics answer adds `syncApplied`, `syncRejected` and `syncIssueRate`
+   (`syncRejected / (syncApplied + syncRejected)`, null when neither happened); `MetricsRollupJob` never writes the
+   sync columns, and a week row the sync route made before the rollup ran (null `status`) takes the rollup's snapshot on
+   its next run. **Cost, said here as ledger Task 6 minor 7 asked:** each non-empty batch costs one more pooled
+   transaction (a tenant session, one `SELECT` of the company's time zone, one upsert), awaited before the response
+   returns.
+7. **The planned-maintenance notice** (owner answer 4; plan ruling 5). Two optional API variables,
+   `MAINTENANCE_STARTS_AT` and `MAINTENANCE_ENDS_AT` (`apps/api/src/config/env.ts`, `docs/INFRASTRUCTURE.md` section 3):
+   ISO 8601 with an offset or `Z`, both or neither, the end after the start, or **the API refuses to boot**. `GET /me`
+   carries `maintenance: { startsAt, endsAt } | null` (`maintenanceNotice()`, `apps/api/src/me/maintenance.ts`: null
+   when unset and from the end instant on; there is no earlier cut-off). Every signed-in client already re-reads `/me`
+   (on load, when the tab becomes visible, when the device comes back online and every 5 minutes), so no new request
+   exists. `apps/web/src/components/MaintenanceBanner.tsx` shows it to every signed-in user as a `role="status"`
+   region (not the kit `Alert`, which is `role="alert"`: ledger ruling 10), with its own text before and after the
+   start (a window crossing midnight shows both dates), times in the company's zone with Western digits, and a
+   dismiss button whose choice is kept on the device for that start instant. **It is a notice, not a switch:** nothing
+   stops the app at the start and nothing brings it back at the end. **An announced window still counts against
+   availability** (plan ruling 7): the 99.5% target is measured by the "API ready" monitor, which does not know a window
+   was announced, and `docs/SLO.md` is not amended.
+8. **Two runbooks.** `docs/runbooks/maintenance-window.md` (when a window is needed, 48 hours' notice, the two
+   variables, the status page, what users see, afterwards) and `docs/runbooks/setup-service.md` (the setup service
+   from first message to sign-off and the first month, with and without migration; it says plainly that `pilot:migrate`
+   reads the pilot customer's workbook layout only). A Railway dashboard variable change is staged until **Deploy** is
+   pressed on the changes bar (`docs/DEPLOY-RAILWAY.md` section 11); both the announcing and the clearing steps say so.
+9. **Emails ruled out.** **No invite email** (D-011; plan ruling 2). **No payment-failed email:** Paystack sends no
+   failed-charge event (`PaystackProvider.parseWebhook` accepts only `charge.success`), so no server-side trigger
+   exists, and a failure is seen only by the user watching the pay panel, who reads it on screen (plan ruling 1). The
+   renewal, grace and read-only emails remain the dunning. No SMS or WhatsApp channel (unchanged, still open).
+10. **The reporting rule is unchanged.** `computeMetrics` still counts a company as reporting when it has a rollup row
+    for the week, and a null status is already legal there. The advisor proposed "status is not null"; ledger ruling 6
+    declined it (below).
+11. **The records and checks.** Checklists 20 to 24 and `00-AUDIT.md` carry the M26 evidence; `docs/analytics-events.md`,
+    `docs/THREAT-MODEL.md`, `docs/privacy/data-inventory.md` and `docs/INFRASTRUCTURE.md` say what changed;
+    `docs/operations-calendar.md` gains the quarterly `help-review` row; `e2e/a11y.spec.ts` (help centre, open tip,
+    banner, in both languages) and `e2e/mobile-storekeeper.spec.ts` (the phone help step) cover the screens, with
+    `e2e/helpers/help-articles.ts` reading article titles from the Markdown; eight screenshot baselines (the four
+    `item-card-*` and four `signup-*` PNGs) were deleted and came back from CI's `visual-snapshots` artifacts
+    (`docs/runbooks/visual-baselines.md`).
+
+**The owner's answers (2026-12-20), all four as recommended:**
+
+1. The help centre is **public and not indexed**: anyone with the link reads `/help`; search engines stay blocked (D-177).
+2. Signup source is **optional**: search engine, social media, friend or colleague, sales contact, other.
+3. Of the missing emails, **only the welcome** is built, sent once after the owner verifies their email.
+4. The maintenance notice is shown to **every signed-in user**; each can dismiss it.
+
+**The plan's rulings** (verbatim; each reversible):
+
+1. No payment-failed email: Paystack sends no failed-charge event (`PaystackProvider.parseWebhook` accepts only
+   `charge.success`), and a failure is seen only by the user watching the pay panel.
+2. No invite email (D-011: users are created, not invited).
+3. What's new is one hand-written help article per language (`whats-new`), not generated from `pnpm release:notes`,
+   which is English and developer-facing. No unread badge.
+4. The sync counters are two columns on `company_activity_weeks`; no new table. `SUBSCRIPTION_READ_ONLY` rejections
+   and duplicates are not counted (the client resends the first; the second changed nothing).
+5. The maintenance notice is set by two API environment variables; no table, no console screen, no email.
+6. `companies."signupSource"` has no CHECK constraint: zod validates, and a new source needs no migration.
+7. An announced maintenance window still counts against availability (`docs/SLO.md` is not amended).
+8. The help page is not `offlineOk`-gated: it is a public route whose chunk the service worker precaches, so it opens
+   offline without a rule.
+9. One local web build is allowed in Tasks 2 and 4 to read the bundle figures (`check-bundle-size.mjs`); no test suite
+   that CI runs is run locally.
+
+*Costs if wrong:* 1 one template and a send in `recordOutcome`; 2 one template and a user-invite flow (a change of
+D-011); 3 a generator and a locale of release notes; 4 a table and a write path for the counters; 5 a table and a
+console screen; 6 a CHECK and a migration per new source; 7 an exclusion list in the availability figure and an
+amendment of `docs/SLO.md`; 8 an `offlineOk` flag on two routes; 9 none.
+
+**The ledger's rulings** (verbatim, in the order the ledger records them; each reversible by the owner). Where the
+ledger line has no cost, the cost added by these records is marked:
+
+- Ruling 1: a payment-failed email is not built. No server-side trigger exists (Paystack sends no failed-charge event;
+  a failure is seen only by the user watching the pay panel, who reads it on screen). The renewal, grace and read-only
+  emails remain the dunning. Cost if wrong: one template and a send in `recordOutcome`.
+- Ruling 2: an invite email is not built (D-011: users are created with a temporary password, not invited). *Cost if
+  wrong (added):* one template, and the invite flow D-011 rules out.
+- Ruling 3: What's new is hand-written, in both languages; `pnpm release:notes` is not its source. *Cost if wrong
+  (added):* a generator that writes Arabic, or a release-notes source in both languages.
+- Ruling 4: the sync counters live on `company_activity_weeks` (two columns), written by the sync route; no new table.
+  `SUBSCRIPTION_READ_ONLY` rejections are not counted (the client resends them). *Cost if wrong (added):* a table, or
+  a count of those rejections, which would double-count every command the client resends after payment.
+- Ruling 5: the maintenance notice comes from two API env vars and rides `GET /me`; no table, no console screen.
+  *Cost if wrong (added):* a table and a console screen; the `/me` field stays.
+- Ruling 6: the reporting rule in `computeMetrics` is NOT changed to "status is not null" (the advisor's proposal) — a
+  null status is already legal and counted, and a sync-created row only lags the rollup by a day, as every current-week
+  figure does — if wrong, `reportingCompanies` over-counts by companies that synced since the last rollup, for a day.
+- Ruling 7: the in-transit tip sits on Transfers, not the dashboard — avoids a button inside a link and four dashboard
+  baselines — if wrong, one `help` slot on `StatTile` and four baselines.
+- Ruling 8: the reviewer's Minor "a press on the note's link in Safari closes the note before the click" is fixed now,
+  not parked — on iPhones a tap does not focus a link, so "Learn more" could be dead for phone users — if wrong, one
+  small commit.
+- Ruling 9: tasks run 1, 2, 5, then 3, 4, 6, 7 … where a review is running, the next implementer is the next task that
+  shares no file with the diff under review (Task 5 overlaps Task 2's review; Task 3 shares articles.test.ts, Task 4
+  shares common.json) — saves a review's wall time per task — if wrong, a fix round waits for the overlapping
+  implementer to finish. Never two writers at once.
+- Ruling 10: the finding stands against the plan's "kit Alert": the banner becomes role="status", built like the other
+  shell banners. Why: the plan named Alert for looks, not for urgency; an assertive routine notice is an accessibility
+  defect. Cost if wrong: one small component restyle.
+- Ruling 11: the e2e mutation checks the reviewer asks for cannot run locally (owner rule: database suites run only in
+  CI). The cases are made discriminating by construction and the implementer argues each from the code; the unit
+  mutations do run locally. Cost if wrong: an e2e case that still cannot fail, caught only by the final review.
+- Ruling 12: the final review runs on opus, not the session's own model. Why: the weekly usage limit stood at 94% and a
+  560 KB diff on the top model could stop the milestone mid-review. Cost if wrong: a seam defect a stronger reviewer
+  would have caught reaches the owner's merge decision.
+- Ruling 13: Task 10's fix round is folded into the final review's single fix wave. Why: the same five documents must be
+  edited again for the final review and CI results; one writer, one pass. Cost if wrong: none to the code; the records
+  stay wrong for one more step.
+- Ruling 14: the three tenancy tests are fixed in the test, not the product: the caller's own company_activity_weeks is
+  left out of its before/after comparison; tenant B's comparison stays complete. Why: counting a caller's own refused
+  commands is the feature (D-197); the invariant that matters is nothing changes in another tenant. Cost if wrong: a
+  refused request that should leave no trace keeps writing one counter row in the caller's own company.
+- Ruling 15: the tenancy tests leave out A's whole company_activity_weeks table, not only its syncRejected column:
+  stands; no request path writes that table's other columns, and tenant B's comparison is whole. Cost if wrong: a future
+  probe that wrongly changes A's own week row goes unseen by these three tests.
+- Ruling 16: the tight tip button's overlap with the average-cost value is judged on run 2's screenshots before the
+  item-card baselines are accepted. Outcome: the screenshots show the tile lined up; baselines accepted. Still not seen:
+  the open tip, and whether the closed button's lower 14 px, which overlaps the top of the value, feels wrong to tap.
+  Cost if wrong: a slightly awkward tap target on one figure.
+- Ruling 17: D-197 calls API-first "a tidy-up, not a requirement": stands; true since Metrics.tsx now degrades. Cost if
+  wrong: none beyond a dashed cell during a deploy.
+- Ruling 18: left as they are: the plan still quotes the old welcome-email subject (a historical record); the Arabic
+  subject test only bans the word for three. Cost if wrong: none.
+
+**What the owner must decide** (the runbooks and checklists invent none of these):
+
+1. **The setup service's price and any allowance of the owner's time** (hours of walkthrough, rounds of corrections).
+   `docs/runbooks/setup-service.md` quotes the customer only what the owner has decided
+   (`docs/raseed-checklists/00-OWNER-ACTIONS.md` section 3).
+2. **Which hours are the quiet window** for a maintenance window, in the customers' time zone
+   (`00-OWNER-ACTIONS.md` section 6; `docs/runbooks/maintenance-window.md` section 2).
+3. **A native read of the Arabic articles**, the Arabic tip strings and the welcome email's Arabic
+   (`00-OWNER-ACTIONS.md` section 6). The glossary terms were used, but no native reader has seen the prose.
+
+Still the owner's, unchanged: the WhatsApp support number and the support hours (they go in `SupportDialog` when
+chosen), role guides and videos.
+
+**Consequences.**
+
+- Release the API first, then the web (`docs/DEPLOY-RAILWAY.md` section 5). `platformMetricsWeekSchema` is strict, but it
+  constrains only the API's output and its tests; the console casts the answer and never parses it. An old console works
+  with the new API. The new console's Metrics page threw against an API without `signupsBySource` and the sync keys; it
+  now reads them defensively (zeros and dashes), so the order is a tidy-up, not a requirement.
+  Two expand-only migrations apply first; the previous release's API runs on both.
+- A new source needs a code in `SIGNUP_SOURCES`, text in both languages and a key in `signupsBySource`, and no
+  migration (plan ruling 6).
+- Help content grows the one lazy chunk per language. At ten articles each chunk is about 2 KB; if the content needs
+  images or outgrows ten articles, move it out of the bundle before the 100 KB lazy limit is near.
+- A user-visible release now needs a `whats-new.md` entry in both languages (release-qa section A).
+
+---
+
 ## D-196 — M25: CI and quality: zod 4 with a 210 KB initial-JS budget, knip, release notes, SBOMs, a fresh-clone job, a phone project, layout shift and screenshot comparison (M25)
 
 **Date:** 2026-12-20

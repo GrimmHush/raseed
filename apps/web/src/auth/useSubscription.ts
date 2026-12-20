@@ -13,6 +13,8 @@ export interface SubscriptionValue {
    * that does not send it: the MANAGEMENT nudge shows only on a definite false.
    */
   mfaEnrolled?: boolean | null;
+  /** M26: GET /me `maintenance`, the planned-maintenance window (ISO instants as sent). Null until read, offline, or none planned. */
+  maintenance?: { startsAt: string; endsAt: string } | null;
   /** False only in READ_ONLY and CANCELLED. True while unknown: the server decides (D-049). */
   writable: boolean;
   /**

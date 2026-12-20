@@ -230,6 +230,8 @@
     "kpiTitle": "Last full week, from",
     "weeksTitle": "Week by week",
     "weeksHint": "Newest first; the top row is the week in progress. A dash means no count was taken that week. Revenue is at list price, without extra projects.",
+    "signupSources": "Signups by source",
+    "signupSourcesHint": "Over these weeks: what each new owner said at signup. The question is optional.",
     "reasonsTitle": "Why companies cancelled",
     "reasonsHint": "Over these weeks: each company counts once a week, under the reason of its latest cancel. The cancel note is never read.",
     "col": {
@@ -244,6 +246,7 @@
       "movements": "Movements",
       "movementsPerActiveProject": "Movements per active project",
       "viaQueueShare": "Through the offline queue",
+      "syncIssueRate": "Sync issue rate",
       "mrrKes": "Monthly revenue",
       "newMrrKes": "New revenue",
       "expansionMrrKes": "Expansion",
@@ -251,7 +254,17 @@
       "churnedMrrKes": "Lost revenue",
       "cancellations": "Cancellations",
       "reason": "Reason",
-      "companyWeeks": "Companies"
+      "companyWeeks": "Companies",
+      "source": "Source",
+      "signupCount": "Signups"
+    },
+    "source": {
+      "SEARCH": "Search engine",
+      "SOCIAL": "Social media",
+      "REFERRAL": "Friend or colleague",
+      "SALES": "Sales contact",
+      "OTHER": "Other",
+      "UNKNOWN": "Not given"
     },
     "reasons": {
       "TOO_EXPENSIVE": "Too expensive",

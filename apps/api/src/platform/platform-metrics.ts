@@ -2,6 +2,8 @@ import {
   ACTIVATION,
   addDays,
   CANCEL_REASONS,
+  SIGNUP_SOURCES,
+  type SignupSource,
   dayInZone,
   DEFAULT_TIMEZONE,
   zonedDayBounds,
@@ -31,6 +33,8 @@ export interface MetricsCompany {
   id: string;
   createdAt: Date;
   timezone: string;
+  /** M26: the source the owner gave at signup; null or an unknown code counts as UNKNOWN. */
+  signupSource: string | null;
 }
 
 export interface MetricsMilestone {
@@ -55,6 +59,8 @@ export interface MetricsWeekRow {
   cancellations: number;
   cancelReason: string | null;
   refundedKes: number;
+  syncApplied: number;
+  syncRejected: number;
 }
 
 /** A `plan_prices` row: the KES prices from `effectiveFrom`. */
@@ -157,9 +163,12 @@ export function computeMetrics(input: MetricsInput): PlatformMetrics {
       return first ? [Math.max(0, first.getTime() - c.createdAt.getTime()) / HOUR_MS] : [];
     });
     const medianHours = median(hoursToFirst);
+    const signupsBySource = { SEARCH: 0, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 };
+    for (const c of cohort) signupsBySource[(SIGNUP_SOURCES as readonly string[]).includes(c.signupSource ?? '') ? (c.signupSource as SignupSource) : 'UNKNOWN'] += 1;
     const cohortPart = {
       weekStart,
       signups: cohort.length,
+      signupsBySource,
       activated,
       activationPending,
       activationRate: ratio(activated, cohort.length),
@@ -181,6 +190,9 @@ export function computeMetrics(input: MetricsInput): PlatformMetrics {
         movementsPerActiveProject: null,
         movementsViaQueue: null,
         viaQueueShare: null,
+        syncApplied: null,
+        syncRejected: null,
+        syncIssueRate: null,
         mrrKes: null,
         newMrrKes: null,
         expansionMrrKes: null,
@@ -191,11 +203,13 @@ export function computeMetrics(input: MetricsInput): PlatformMetrics {
         refundedKes: null,
       };
     }
-    const sum = (key: 'activeStorekeepers' | 'movements' | 'activeProjects' | 'movementsViaQueue' | 'cancellations' | 'refundedKes') =>
+    const sum = (key: 'activeStorekeepers' | 'movements' | 'activeProjects' | 'movementsViaQueue' | 'cancellations' | 'refundedKes' | 'syncApplied' | 'syncRejected') =>
       week.reduce((n, r) => n + r[key], 0);
     const movements = sum('movements');
     const activeProjects = sum('activeProjects');
     const movementsViaQueue = sum('movementsViaQueue');
+    const syncApplied = sum('syncApplied');
+    const syncRejected = sum('syncRejected');
 
     // MRR at each week's last instant (or now, for the week in progress), at list price. The week's end is exclusive:
     // a rise effective at the next Monday 00:00 (as billing:set-price writes it) belongs to the next week, never this one.
@@ -245,6 +259,9 @@ export function computeMetrics(input: MetricsInput): PlatformMetrics {
       movementsPerActiveProject: activeProjects === 0 ? null : oneDecimal(movements / activeProjects),
       movementsViaQueue,
       viaQueueShare: ratio(movementsViaQueue, movements),
+      syncApplied,
+      syncRejected,
+      syncIssueRate: ratio(syncRejected, syncApplied + syncRejected),
       mrrKes: mrr,
       newMrrKes: added,
       expansionMrrKes: expansion,
