@@ -30,7 +30,8 @@ new schema. Do not announce an ordinary release: a notice people see every month
 
 ## 3. Announce it
 
-Do both on the same day, at least 48 hours ahead.
+Do both on the same day, at least 48 hours ahead. To cancel or move a window, change or remove the variables the same
+way: edit, press Deploy, reload to check.
 
 1. **In the app.** In the Railway dashboard, open the project's `api` service, then its Variables, and add both:
    - `MAINTENANCE_STARTS_AT`, for example `2027-01-10T21:00:00+03:00`;
@@ -39,9 +40,14 @@ Do both on the same day, at least 48 hours ahead.
    The values are ISO 8601 instants with an offset or `Z`. Set both or neither, and the end must be after the start:
    with a bad value, only one of the pair, or an end that is not after the start, **the API refuses to boot**
    (`apps/api/src/config/env.ts`). The table in `docs/INFRASTRUCTURE.md` section 3 lists the variables; it is not copied
-   here. **Saving the variables restarts the API** (Railway redeploys the service; it drains as in a release, D-138).
-   Do it when you can watch the deploy finish and `https://raseedstock.com/api/health/ready` answer 200; if the deploy
-   fails, read its log, correct the value and save again.
+   here. **A dashboard edit is only staged:** it does nothing until you press **Deploy** on the "N changes" bar at the
+   top of the project canvas (`docs/DEPLOY-RAILWAY.md` section 11; a staged key once sat unseen for days). Pressing
+   Deploy restarts the API (it drains as in a release, D-138). Do it when you can watch the deploy finish and
+   `https://raseedstock.com/api/health/ready` answer 200; if the deploy fails, read its log, correct the value, and
+   press Deploy again.
+   - **Check it is live:** reload a signed-in tab (or sign in again). The banner shows within a few minutes at most
+     (section 4). No banner means the change is still staged or the deploy failed: look at the "N changes" bar and the
+     deploy log before you tell anyone the window is announced.
 2. **On the status page.** Post the same two times, in the same words, on the Better Stack status page
    (`https://raseed.betteruptime.com`, `docs/runbooks/monitoring.md`), as a scheduled maintenance.
 3. **Tell the customers you know by name** by email or WhatsApp (the pilot customer's named contact,
@@ -76,9 +82,12 @@ end, and check `https://raseedstock.com/api/health/ready` and the Better Stack m
 ## 6. Afterwards
 
 1. In the Railway dashboard, remove both `MAINTENANCE_STARTS_AT` and `MAINTENANCE_ENDS_AT` from the `api` service (an
-   empty value counts as unset, but remove them). This restarts the API again. The banner is already gone at the end
-   instant, so this is tidiness, but a pair left behind makes a stale announcement of a window that is over, and forces
-   the next window to overwrite values nobody remembers.
+   empty value counts as unset, but remove them), then press **Deploy** on the "N changes" bar (the removal is staged
+   until you do, `docs/DEPLOY-RAILWAY.md` section 11), which restarts the API again. The banner is already gone at the
+   end instant, so this is tidiness, but a pair left behind makes a stale announcement of a window that is over, and
+   forces the next window to overwrite values nobody remembers. **Check it:** after the deploy finishes, the "N changes"
+   bar is gone. (For a window you cancel or move before it ends, a reloaded signed-in tab must also lose the old
+   banner.)
 2. Mark the status page maintenance complete.
 3. Write one dated line in `docs/operations-log.md`: the window, why it was needed, what ran, and the real duration
    against the announced one.
