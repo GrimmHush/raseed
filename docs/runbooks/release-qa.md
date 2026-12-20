@@ -302,7 +302,8 @@ What CI does not prove, for the release that carries M25:
 - **The search still answers.** Signed in as a manager, search the start of a known document number: the movement or
   transfer is found, as before the release.
 - **The budget figure on the released build.** The `web` build log on Railway prints `initial JS: N KB gzip of 210.00
-  KB`; expect about 205.65 KB. Over 210 KB the build fails and the deploy does not happen.
+  KB`. It passes when N is under 210; the expected figure is about 205.65 KB. Over 210 KB the build fails and the
+  deploy does not happen.
 - **The release notes:** `pnpm release:notes release-2026-12-19` (item 16), attached to the release record.
 - **The SBOMs:** the three `sbom-*.spdx.json` artifacts downloaded from the M25 pull request's final green run into the
   release record (item 16).
@@ -311,6 +312,8 @@ What CI does not prove, for the release that carries M25:
   counts the same problems as before (3 on the empty item form).
 - **A phone offline across the deploy.** Queue a movement on a phone while it is offline before the deploy, bring it
   online after: the command syncs (the sync schemas accept what zod 3 accepted, including dates without seconds).
+- **The first real Paystack payment after the release reaches "paid".** zod 4 refused provider ids past 2^53 until
+  `wholeNumber()` (D-196): watch the first real `charge.success` webhook after the deploy mark its invoice paid.
 - **No eval under the Content-Security-Policy.** There is no CSP report endpoint (no `report-uri` in
   `apps/web/security-headers.ts`), so check in the browser: with the console open, load `/` signed out and the
   dashboard signed in, in a fresh tab; there is no "unsafe-eval" or `script-src` violation (as in the live CSP walk,

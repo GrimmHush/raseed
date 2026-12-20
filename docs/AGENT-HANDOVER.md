@@ -21,8 +21,13 @@ from it.
 > - **The migration:** `20261221100000_m25_drop_docno_search_indexes` drops the two M23-b `docNo` indexes. It is
 >   contract-only on indexes no code names (under RLS no query used them, D-195), so the previous release's API runs
 >   on it. No API, screen or error-code change.
+> - **CI so far:** the 28 screenshot baselines are committed (`e2e/visual.spec.ts-snapshots/`, from CI run
+>   50561788055); the first run that compares them is the next one. Layout shift on the phone project measured 0 in all
+>   four cases in that run (limit 0.1; lab figures). The same run found a third zod 4 regression (provider integers
+>   past 2^53, fixed with `wholeNumber()`) and an M24 test's time-of-day trap (fixed). `docs/M25-CLOSEOUT.md` "CI
+>   evidence".
 > - **Easy to break:** see §4, "CI and quality (M25, D-196)".
-> - **Open for the owner:** the 210 KB budget; the Lighthouse job D-190 part 4 lists (not built, not closed); SBOM
+> - **Open for the owner:** the 210 KB budget; the zod 4 move as a whole (four fix rounds); the Lighthouse job D-190 part 4 lists (not built, not closed); SBOM
 >   artifacts public while the repository is; `express` unlisted in `apps/api`; the release-qa "M25 checks".
 
 > **Update 2026-12-19 (release; supersedes the notes below where they differ):** **Released 2026-12-19 at about 14:05
@@ -515,6 +520,8 @@ and "What is deferred" sections.
 - **CI and quality (M25, D-196).**
   - A zod check before a `.transform` takes `{ abort: true }`, or an object refine beside it adds an issue zod 3 never
     reported (`codeField` in `packages/shared/src/schemas/catalog.ts`; pinned in `zod4-contract.test.ts`).
+  - A whole number from a payment provider or any third party is read with `wholeNumber()`, never `.int()`: zod 4's
+    `.int()` refuses integers past 2^53 (`apps/api/src/billing/providers/payment-provider.ts`; D-052).
   - Never remove the `./zod-config` import that sits first in `packages/shared/src/index.ts`: without it zod probes for
     eval and the CSP reports it on every page (`packages/shared/src/zod-config.ts`; `apps/web/src/zodConfig.test.ts`).
   - A new GET route needs an EXPLAIN source or a reasoned exemption in `apps/api/test/fixtures/explain-routes.ts`

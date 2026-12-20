@@ -6,13 +6,13 @@
   200 to 210 KB, a decision for the owner to confirm;
 - the two document-number search indexes that M24 found useless are dropped;
 - CI now also checks: every read route has an EXPLAIN entry; no unused export or file (knip); the README's setup still
-  brings the app up on a clean machine; a storekeeper's journey on a phone; layout shift on four key loads; and 28
-  screenshots of seven key screens;
+  brings the app up on a clean machine; a storekeeper's journey on a phone; layout shift on four key loads; and it
+  compares 28 screenshots of seven key screens with baselines committed from CI;
 - each production image gets a software bill of materials (SBOM), and release notes come from commit subjects;
 - the upgrade test now starts from the 2026-12-19 release, and `valuation:recompute` finds a stale stored movement cost.
 
-What is still owed: the owner's word on the budget and on a Lighthouse job, and the CI runs that write and then check
-the screenshot baselines ("CI evidence" below).
+What is still owed: the owner's word on the budget, on a Lighthouse job and on the zod 4 move as a whole, and the
+first CI run that compares the committed screenshot baselines ("CI evidence" below).
 
 - **Plan:** `docs/superpowers/plans/2026-12-19-m25-ci-and-quality.md`.
 - **Rulings and the run log:** the SDD ledger, `.superpowers/sdd/2026-12-19-m25-ci-and-quality/progress.md`, with the
@@ -21,9 +21,9 @@ the screenshot baselines ("CI evidence" below).
 - **Decision:** D-196 (new), with an update note under D-098.
 - **Branch:** `m25-ci-and-quality`, cut from master after the 2026-12-19 release records merged (pull request #55).
   Pull request #56.
-- **Process:** subagent-driven, one fresh implementer and one fresh reviewer per task. Task 2, Task 5, Task 9 and Task
-  12 each had one fix round; Task 5 was reopened after CI run 50518517325 for the two zod 4 regressions it showed, and
-  had a follow-up. Task 11 had a follow-up (a positive control for the layout-shift observer). The other tasks were
+- **Process:** subagent-driven, one fresh implementer and one fresh reviewer per task. Task 2, Task 9 and Task 12 each
+  had one fix round. Task 5 was reopened twice by CI: after run 50518517325 for two zod 4 regressions (fix round 1 and a
+  follow-up), and after run 50561788055 for a third zod 4 regression and an M24 test's time-of-day trap (fix round 2). Task 11 had a follow-up (a positive control for the layout-shift observer). The other tasks were
   approved without a fix round.
 
 **Status:** built. Not merged, not released: both wait for the owner's word.
@@ -58,6 +58,8 @@ the screenshot baselines ("CI evidence" below).
 | 6 (`build(deps): pnpm dedupe`) | 43 package names deduplicated; a quarterly check | `pnpm-lock.yaml`; calendar `dedupe-check`; `docs/runbooks/ops-review.md` "Quarterly" 8 |
 | 11 (`test(e2e): a phone project with a storekeeper flow and a layout-shift check`, `test(e2e): prove the layout-shift observer reports a shift`) | The `mobile` project (Pixel 7); a storekeeper journey in two languages; four layout-shift cases and a positive control | `playwright.config.ts` projects; `e2e/mobile-storekeeper.spec.ts`, `e2e/mobile-cls.spec.ts` (`measureCls`) |
 | 12 (`test(e2e): screenshot comparison of key screens`, fix `ci: thirty minutes for the browser and API e2e jobs`) | 28 screenshots compared; the `visual-snapshots` artifact; two job timeouts 30 minutes | `e2e/visual.spec.ts`; `snapshotPathTemplate` and `expect.toHaveScreenshot` in `playwright.config.ts`; `docs/runbooks/visual-baselines.md` |
+| 5, fix round 2 (`fix(billing): provider numbers past 2^53 are accepted, as on zod 3`, `test(card): the return case no longer depends on the time of day`) | Provider whole numbers read as zod 3 read them; an M24 test that failed before 09:00 UTC | `wholeNumber()` in `apps/api/src/billing/providers/payment-provider.ts`; pins in `paystack.provider.test.ts`, `fake.provider.test.ts`; `item-card.e2e-spec.ts` "a return whose issue sorts before the page's checkpoint" on `daysAgo(1)` |
+| Baselines (`test(e2e): screenshot baselines from CI run 50561788055`, controller) | The 28 PNGs from that run's `visual-snapshots` artifact, six of them looked at first | `e2e/visual.spec.ts-snapshots/` |
 | 13 | D-196, this file, the handover, release-qa "M25 checks", the checklist notes | docs only (and one comment in `apps/web/scripts/check-bundle-size.mjs`) |
 
 Tasks ran in the order 1, 2, 3, 4, 5, 8, 9, 10, 7, 6, 11, 12, 13 (ledger rulings 2 and 8).
@@ -75,12 +77,17 @@ Tasks ran in the order 1, 2, 3, 4, 5, 8, 9, 10, 7, 6, 11, 12, 13 (ledger rulings
 | jitless cost to the API | | about 0.7 microseconds per object parse (measured by Task 5's re-review) |
 | GET routes with an EXPLAIN entry | not checked in CI | 58 of 58 (40 sourced, 18 exempt) |
 
-The layout-shift figures and the browser job's time with the phone project come from CI: see "CI evidence".
+| Layout shift, phone project (Pixel 7), summed over the load | dashboard 0.164 (M12, Lighthouse, before the banner fix) | 0 on all four: `/login` signed out, `/` signed out, the dashboard for a verified owner, the dashboard for an unverified owner with the verify-email banner (CI run 50561788055; limit 0.1) |
+| Browser job | 8.5 minutes (run 50511241348) | suite 9.1 minutes, job 10.5, with the phone project and all 28 baselines written (run 50561788055) |
+| API e2e job | 13.5 minutes (run 50511241348); 19 (run 50518517325) | 12 minutes (run 50561788055) |
+
+The layout-shift zeros come from one run of headless Chromium on the CI runner, with the data already present. They
+are lab figures, not field data: a real phone on a slow network can still shift.
 
 ## Lines touched
 
-- **03 "CLS under 0.1":** open. The method is recorded under the line (`e2e/mobile-cls.spec.ts`); the four figures come
-  from a green CI run.
+- **03 "CLS under 0.1":** ticked. The four cases measured 0 in CI run 50561788055, and the forced-shift control
+  passed, so the observer reports. Lab figures from one run (see "The measured numbers").
 - **03 "Initial JS under 200KB gzipped; each lazy route chunk under 100KB where possible":** unticked and recorded as an
   intentional deviation (D-196): 205.65 KB is over the line's 200 KB. Task 5 had left it ticked.
 - **03 "Dependencies checked for duplicates in the lockfile":** ticked (Task 6), with the quarterly check.
@@ -89,9 +96,11 @@ The layout-shift figures and the browser job's time with the phone project come 
 - **10 "`pnpm audit` and Dependabot/Renovate; zero high/critical at release":** ticked (Task 5); its 2026-12-18 "PARTIAL"
   verdict is marked as superseded.
 - **10 "SBOM generated for releases":** ticked (Task 9).
-- **18 "Mobile viewport runs for storekeeper flows":** open until a green CI run.
-- **18 "Screenshots of key screens in AR/EN, mobile/desktop compared on each PR":** open until a run compares all 28
-  against committed baselines.
+- **18 "Mobile viewport runs for storekeeper flows":** ticked. The storekeeper journey (English and Arabic) and the
+  layout-shift cases were among the 143 browser tests that passed in CI run 50561788055; that run's gate failed for
+  other reasons (see "CI evidence").
+- **18 "Screenshots of key screens in AR/EN, mobile/desktop compared on each PR":** open until a run has compared all
+  28 against the committed baselines and passed.
 - **19 "knip output":** ticked (Task 7).
 - **19 "Fresh clone to running app following README only":** ticked (Task 10); its first green run is recorded.
 - **20 "Release notes generated from conventional commits":** ticked (Task 8); the 2026-12-18 "OWNER" verdict is marked
@@ -102,7 +111,7 @@ The layout-shift figures and the browser job's time with the phone project come 
 
 ## The rulings
 
-D-196 holds the plan's eight rulings verbatim, the ledger's twelve `Ruling:` lines verbatim, and the accepted zod 4
+D-196 holds the plan's eight rulings verbatim, the ledger's fourteen `Ruling:` lines verbatim, and the accepted zod 4
 differences. In short:
 
 Plan rulings: 1 Lighthouse stays manual, layout shift measured in Playwright (D-190's Lighthouse line not closed);
@@ -114,7 +123,8 @@ Ledger rulings: 1 O1 (the Lighthouse job) not asked up front; 2 the first task o
 replaced by an absence case; 4 no budget raise, find the cause (superseded); 5 the accepted zod 4 differences; 6 the
 four restorations approved in principle; 7 the budget 210 KB, amending D-098; 8 release notes ahead of knip; 9
 `knip.jsonc` with `ignoreExportsUsedInFile`; 10 the whole web unit suite may run locally (withdrawn by 11); 11 the
-withdrawal; 12 the API e2e job's timeout 30 minutes.
+withdrawal; 12 the API e2e job's timeout 30 minutes; 13 the "ints past 2^53 refused" acceptance withdrawn for provider
+payloads; 14 a Paystack list amount of Infinity stays refused (accepted difference 10).
 
 ### A slip, corrected: the whole web unit suite
 
@@ -176,12 +186,18 @@ The SDD ledger is deleted at merge, so every parked finding is here.
 - Task 12: the upload step runs `if: always()`, so a green run uploads the 28 committed PNGs again (3 to 6 MB, kept 14
   days); phone images are CSS-scaled at 412 px wide; a company-midnight boundary during a run could change day-based
   alert figures (rare).
+- Seen in the committed baselines, not fixed: on the desktop item card at 1280 px the Actions column is cut off at the
+  right edge ("Correc"), because the table is wider than its card; desktop full-page captures show the sidebar ending
+  at the first viewport height (`h-dvh` in a full-page capture), an artefact of the capture, stable between runs.
+- The provider fraction code: `wholeNumber()` refuses a fraction as `custom` where zod 3's `.int()` said
+  `invalid_type`; a provider payload that fails is dropped or reported unavailable, so the code never reaches the wire.
 - From the lockfile: `typescript` stays at two versions (5.7.2 for a `@nestjs/schematics` peer, and the pinned 5.9.3),
   and `lru-cache` at three majors; these are distinct majors, not duplicates.
 
 ## CI evidence
 
-The CI push budget for M25 is 10 runs, with the owner asked before the 10th. Three are used.
+The CI push budget for M25 is 10 runs, with the owner asked before the 10th. Three are used; the fourth is the first
+that can be fully green.
 
 - **Run 50511241348 (push 1, Tasks 1 to 4):** every job green. API e2e took 13.5 minutes and the browser job 8.5. This
   is the first run of the rewritten upgrade fixture, the `docNo` plan cases (the with-indexes premise held, so the drop
@@ -196,10 +212,33 @@ The CI push budget for M25 is 10 runs, with the owner asked before the 10th. Thr
     by `{ abort: true }` (D-196 item 5), pinned in `zod4-contract.test.ts` and `env.test.ts`.
   - Green in the same run: `changes`, the production build, API e2e (19 of its then 20 minutes, which led to ledger
     ruling 12), `upgrade`, `images` (the first run of the SBOM steps) and `fresh-clone` (its first run, about 70
-    seconds).
-- **Push 3 (Tasks 11 and 12, the zod fixes and the timeouts):** in progress when this was written. It is expected to
-  fail only on the 28 screenshot tests, because it is the run that writes the baseline images and uploads them as
-  `visual-snapshots`.
+    seconds). The `check` job stopped at the web tests, so the API unit suite did not run on zod 4 in this run.
+- **Run 50561788055 (push 3, Tasks 11 and 12, the zod fixes and the timeouts):** the gate failed. It was expected to be
+  red only on the screenshots; it found two more defects.
+  - Green: `changes`, the production build, `upgrade`, `fresh-clone` and `images`.
+  - **browser:** 143 passed and 28 failed, the 28 being exactly the screenshot tests with no baseline (they wrote the
+    images, uploaded as `visual-snapshots`, 28 PNGs). No Content-Security-Policy event. The suite took 9.1 minutes and
+    the job 10.5. The storekeeper journey and the layout-shift cases were among the 143 passed. Layout shift on the
+    phone project, summed over the load as the spec measures it: `/login` signed out 0; `/` signed out (landing) 0;
+    the dashboard for a verified owner 0; the dashboard for an unverified owner with the verify-email banner 0; the
+    forced-shift control passed, so the observer reports. Limit 0.1. These zeros come from one run of headless
+    Chromium on the CI runner with the data already present, not from the field; M12 measured 0.164 on the dashboard
+    before its banner fix.
+  - **check:** web unit tests green; API unit 1,446 passed, 1 failed. **Defect C, a zod 4 regression:**
+    `paystack.provider.test.ts` "a transaction id past 2^53": a Paystack `charge.success` webhook whose transaction id
+    is past 2^53 was dropped (`parseWebhook` returned null), because zod 4's `.int()` refuses integers past 2^53. The
+    controller had accepted "integers above 2^53 are refused" as harmless; that was wrong for provider payloads (D-052
+    requires such ids to be accepted), and the acceptance was withdrawn (ledger ruling 13). An existing unit test
+    caught it, on the first run in which the API unit suite ran on zod 4. Fixed by `wholeNumber()` (D-196 item 5).
+  - **API e2e:** 2,153 passed, 1 failed; the job took 12 minutes. **Defect D, not from this milestone:**
+    `apps/api/test/item-card.e2e-spec.ts` "a return whose issue sorts before the page's checkpoint" dated its return
+    today at 09:00 UTC, which is in the future when CI runs before 09:00 UTC; this run started at 00:53 UTC, so the
+    server refused it with 422 for the first time. A time-of-day trap in an M24 test. Fixed by dating the return one
+    day earlier; a sweep of the other e2e specs found no other future time.
+  - After the run, the controller looked at six of the 28 images (real screens, masks in place, Arabic right to left
+    in the bundled font) and committed all 28 under `e2e/visual.spec.ts-snapshots/`. Two things seen are in Deferred.
+- **Run 4 (push 4: the baselines, fix round 2 and these records):** pending when this was written; it is the first run
+  that compares the 28 screenshots against the committed baselines.
 
 ## Owed to you
 
@@ -210,23 +249,33 @@ D-196 holds every ruling, each reversible. These need your word:
 1. **The initial-JS budget is 210 KB gzip, not 200** (ledger ruling 7, amending D-098). zod 4 adds 14.07 KB to the
    entry chunk: its JSON-schema code and a memoiser are wired into every schema and cannot be tree-shaken. Measured
    now: 205.65 KB. The 100 KB lazy-chunk limit did not move. *Yes* keeps it. *No* means reverting the zod 4 commits
-   (`build(deps): zod 4 (clears GHSA-mrhx-c7xc-m3w5)` and its three fixes), which puts zod 3 back with advisory
-   `GHSA-mrhx-c7xc-m3w5` open and ignored again.
+   (see item 3), which puts zod 3 back with advisory `GHSA-mrhx-c7xc-m3w5` open and ignored again.
 2. **No Lighthouse job** (plan ruling 1). D-190 part 4 lists "a Lighthouse job" for M25. Lighthouse stays manual
    (D-175): on shared runners LCP reads 3.6 to 3.8 s against a 3 s target, so a gate would be red from the first day.
    Layout shift is measured in Playwright instead. **That line of D-190 is not closed:** it waits for your word. If you
    want the job, it is one CI job plus `scripts/perf/lighthouse.mjs`, reporting and not gating.
-3. **SBOM artifacts are public while the repository is** (plan ruling 4). Any signed-in GitHub user can download the
+3. **The zod 4 move as a whole.** It needed four rounds of fixes after its first review approved it: the eval probe
+   under the Content-Security-Policy; object refines running after a failed field check; two two-step-code schemas
+   with the same defect; and provider integers past 2^53. Three of the four were found only by CI. Everything found is
+   fixed and pinned, and the full suites have now run on zod 4, but the pattern says another difference may exist on an
+   input no test sends. The alternative remains reverting the zod 4 commits (`build(deps): zod 4 (clears
+   GHSA-mrhx-c7xc-m3w5)`, `fix(web): zod never attempts eval under the CSP`, `fix(shared): a failed check before a
+   transform skips the object's refines, as on zod 3`, `fix(shared): the two-step code schemas skip the refine after a
+   failed length check, as on zod 3`, `fix(billing): provider numbers past 2^53 are accepted, as on zod 3`) and living
+   with advisory `GHSA-mrhx-c7xc-m3w5` on zod 3. The release checks watch the riskiest paths (release-qa "M25 checks").
+4. **SBOM artifacts are public while the repository is** (plan ruling 4). Any signed-in GitHub user can download the
    three SBOMs. They list the images' packages and versions; the source and the Dockerfiles they describe are public
    too.
-4. **`express` is used but not listed.** `apps/api/src/common/logging/pino-options.test.ts` imports `express`, which
+5. **`express` is used but not listed.** `apps/api/src/common/logging/pino-options.test.ts` imports `express`, which
    resolves through `@nestjs/platform-express` but is not in `apps/api/package.json`. knip is told to ignore it
    (`knip.jsonc`). The fix is to list `express` as a devDependency pinned at 4.22.3, matching the override; it was left
    for your word because it adds a dependency.
-5. **The zod 4 differences we accepted** (ledger rulings 5 and 6, and the reviews). A client that reads these codes
-   shows generic text; no current screen does:
+6. **The zod 4 differences we accepted** (ledger rulings 5, 6, 13 and 14, and the reviews). A client that reads these
+   codes shows generic text; no current screen does:
    1. an enum given a non-string reports `invalid_value`, not `invalid_type`;
-   2. an integer above 2^53 is refused, and with a `.max()` the `too_big` issue appears twice;
+   2. in our own request fields, an integer above 2^53 is refused, and beside the field's `.max()` the `too_big` issue
+      appears twice; every such field has a `.max()` far below 2^53 (provider numbers are not refused: item 3, and
+      D-196 item 5);
    3. an array over its maximum reports only its length issue, not its bad elements' issues or the parent's
       refinements (transfer lines, sync batches, custom-field options, serial numbers, hidden issue fields);
    4. a plain `.datetime()` needs seconds (response schemas and payment-provider payloads only; every recorded one has
@@ -238,19 +287,25 @@ D-196 holds every ruling, each reversible. These need your word:
    7. renamed codes: `invalid_string` is `invalid_format`; `invalid_enum_value` and `invalid_literal` are
       `invalid_value`; `invalid_union_discriminator` is `invalid_union`; stored import details carry the new names;
    8. every default message text changed (our own messages did not);
-   9. a field with several checks and `{ abort: true }` would report only the first failure (no current field can).
+   9. a field with several checks and `{ abort: true }` would report only the first failure (no current field can);
+   10. a Paystack transaction-list amount of Infinity (a body value such as `1e400`) is refused, though zod 3 accepted
+       it; an infinite amount is never a real payment, so that list page is treated as unreadable (ledger ruling 14).
+7. **Seen in the screenshots, not fixed:** on the desktop item card at 1280 px the Actions column is cut off at the
+   right edge, because the table is wider than its card. A layout fix for a later milestone, or now if you want it;
+   any fix changes that baseline (two pushes, `docs/runbooks/visual-baselines.md`).
 
 ### 2. Your actions
 
 - Merge and release, when you choose; then `docs/runbooks/release-qa.md` "M25 checks": the index drop applied and the
   search still answering, the budget figure on the released build, the generated release notes, the SBOM download, a
-  validation error in both languages, a phone that was offline across the deploy, and no eval report under the CSP.
+  validation error in both languages, a phone that was offline across the deploy, no eval report under the CSP, and
+  the first real Paystack webhook after the release reaching "paid".
 - After the release: rewrite the upgrade fixture against the new release schema (release-qa §A, "Gates", item 1).
 
 ## Release notes (M25)
 
 Generated by Task 8's own command, `node scripts/ops/release-notes.mjs release-2026-12-19 HEAD`, at the branch head
-before this file (`docs` and `test` commits are left out by design):
+before the second records commit (`docs` and `test` commits are left out by design):
 
 ```markdown
 ## release-2026-12-19 to HEAD
@@ -259,6 +314,7 @@ before this file (`docs` and `test` commits are left out by design):
 - ops: release notes from commits
 
 ### Fixes
+- billing: provider numbers past 2^53 are accepted, as on zod 3
 - shared: the two-step code schemas skip the refine after a failed length check, as on zod 3
 - shared: a failed check before a transform skips the object's refines, as on zod 3
 - web: zod never attempts eval under the CSP

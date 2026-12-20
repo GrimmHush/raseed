@@ -28,11 +28,12 @@ owner's word.
   extreme inputs are reported differently (the list is under "Accepted zod 4 differences" below).
 - **What changes for the people building it:** CI now also checks that every read route has an EXPLAIN entry, that no
   export or file is unused (knip, in `pnpm lint`), that the README's setup commands still bring the app up on a clean
-  machine, that a storekeeper's phone journey works, that four key loads do not shift their layout, and that 28
-  screenshots of seven key screens have not changed. Each production image gets a software bill of materials, and
-  release notes come from commit subjects.
-- **What is still owed:** the owner's yes or no on the budget raise (item 6) and on the Lighthouse job (ruling 1); the
-  CI figures are recorded in `docs/M25-CLOSEOUT.md` "CI evidence".
+  machine, that a storekeeper's phone journey works, and that four key loads do not shift their layout; and it
+  compares 28 screenshots of seven key screens with baselines committed from CI. Each production image gets a software
+  bill of materials, and release notes come from commit subjects.
+- **What is still owed:** the owner's yes or no on the budget raise (item 6), on the Lighthouse job (ruling 1) and on
+  the zod 4 move as a whole (`docs/M25-CLOSEOUT.md` "Owed to you"); the CI figures are recorded in
+  `docs/M25-CLOSEOUT.md` "CI evidence".
 
 **What it amends or supersedes** (each earlier entry was read before this was written):
 
@@ -107,6 +108,17 @@ owner's word.
      API's `TRUST_PROXY` in `apps/api/src/config/env.ts`. Pinned by the contract test's describe "a failed check
      before a transform skips the object's refines" and an `env.test.ts` case; each fails with its fix reverted. **This
      is the house rule for new schemas:** a check before `.transform` takes `{ abort: true }`.
+   - **A provider's whole number never uses `.int()`.** zod 4's `.int()` refuses integers past 2^53, which zod 3
+     accepted. A Paystack `charge.success` webhook whose transaction id is past 2^53 was dropped (`parseWebhook`
+     returned null), against D-052, which requires such ids to be accepted; a dropped `charge.success` leaves a paid
+     invoice unpaid. The existing unit test `paystack.provider.test.ts` "a transaction id past 2^53" caught it, in CI
+     run 50561788055, the first run in which the API unit suite ran on zod 4. `wholeNumber()` in
+     `apps/api/src/billing/providers/payment-provider.ts` (`z.number().refine(Number.isInteger)`) replaces every
+     provider `.int()`: the Paystack webhook's `data.id` and `data.amount`, the transaction list's `meta.pageCount`
+     and `meta.total`, and the fake provider's `amountKes`. Pinned in `paystack.provider.test.ts` "whole numbers of any
+     size are read, as on zod 3, and a fraction is not" and in `fake.provider.test.ts`; each fails with `.int()` put
+     back. **The rule:** a number from a provider or any third party is read with `wholeNumber()`, never `.int()`. Our
+     own request integers keep `.int()`: each has a `.max()`, so the 2^53 refusal cannot reach a real value.
    - Ids: zod 4's `.uuid()` checks version and variant bits. No seed, migration or route id breaks it (only two
      unit-test mocks are non-RFC, and zod never parses them), so `.uuid()` stays. Emails: zod 3 and zod 4 agree on
      every address pinned (25) and compared (45).
@@ -123,7 +135,7 @@ owner's word.
    modules through a resolve alias (fragile across releases, and it changes runtime: `maxLength` and the format
    getters read that code); `zod/mini`, or load validation lazily in every form (a rewrite of the forms). *Cost if
    wrong:* 14.07 KB gzip on a first load. *To reverse:* revert the zod 4 commits (`build(deps): zod 4 (clears
-   GHSA-mrhx-c7xc-m3w5)` and its three fixes), at the price of staying on zod 3 with `GHSA-mrhx-c7xc-m3w5` open and
+   GHSA-mrhx-c7xc-m3w5)` and its four fixes), at the price of staying on zod 3 with `GHSA-mrhx-c7xc-m3w5` open and
    ignored again.
 7. **knip in the root lint.** knip 6.57.0 is a root devDependency (ISC, no install script), run by `pnpm lint:unused`,
    which `pnpm lint` runs, so CI's `check` job runs it with no workflow edit. Config choices in `knip.jsonc`:
@@ -174,10 +186,14 @@ owner's word.
     `maxDiffPixelRatio` 0.01, animations disabled, the caret hidden, the service worker blocked, varying text masked;
     the signed-in screens are taken as the stores manager, so no trial or verify-email banner shows. Baselines come
     only from CI: the `browser` job uploads `e2e/**/*-snapshots/` as the artifact `visual-snapshots` (14 days), and
-    `docs/runbooks/visual-baselines.md` says how to accept a change.
+    `docs/runbooks/visual-baselines.md` says how to accept a change. The 28 baselines were written by CI run
+    50561788055 and committed from its artifact under `e2e/visual.spec.ts-snapshots/`
+    (`test(e2e): screenshot baselines from CI run 50561788055`).
 14. **The `browser` and `e2e` jobs' timeouts go from 20 to 30 minutes.** The browser job ran 8.5 minutes before the
-    phone project and was estimated at about 14 with it and the screenshots, up to about 18 on the run that writes
-    every baseline. The API e2e job ran 19 of its 20 minutes in CI run 50518517325 (13.5 and 17.5 before).
+    phone project and was estimated at about 14 with it and the screenshots, about 17 to 18 on the run that writes
+    every baseline. Measured: the baseline-writing run (50561788055) took 10.5 minutes for the job, far under the
+    estimate. The API e2e job ran 19 of its 20 minutes in CI run 50518517325 (13.5 and 17.5 before), and 12 minutes in
+    run 50561788055.
 
 **What changed in CI**, in one place: `check` runs knip (through `pnpm lint`); `e2e` runs the EXPLAIN-coverage case and
 the `docNo` plan cases, with a 30-minute limit; `browser` runs the `mobile` project, the layout-shift and screenshot
@@ -216,9 +232,10 @@ specs and uploads `visual-snapshots`, with a 30-minute limit; `images` writes th
 Notes on them, from the build: ruling 4's "released commit's run" does not exist, because `ci.yml` has no push trigger
 and milestones merge with a merge commit; the SBOMs come from the last milestone pull request's final run (Task 9's
 fix round; release-qa item 16). Ruling 8's stop happened, twice, and the controller then raised the budget (ledger
-ruling 7 below). For ruling 7, see the close-out's "CI evidence".
+ruling 7 below). Ruling 7: no screenshot was removed; the baseline-writing run took all 28 (see the close-out's "CI
+evidence" for the comparison run).
 
-**The controller's rulings during the build** (the ledger's twelve `Ruling:` lines, in order, verbatim except that the
+**The controller's rulings during the build** (the ledger's fourteen `Ruling:` lines, in order, verbatim except that the
 ledger's dashes are written as semicolons; the cost is in each line):
 
 1. O1 is not asked up front; work style is "rulings, surfaced at the end"; Task 11 does not depend on it; cost: one
@@ -236,6 +253,7 @@ ledger's dashes are written as semicolons; the cost is in each line):
 5. accepted zod 4 differences: enum non-string -> invalid_value; ints > 2^53 refused (+ duplicate too_big); over-long
    array reports only its length issue; plain .datetime() on provider responses needs seconds. Cost if wrong: a client
    reading those codes shows generic text. For the close-out.
+   - Its "ints > 2^53 refused" part was withdrawn for provider payloads by ruling 13.
 6. approved in principle (reviewer reads them): offsetDateTime() helper (offsets without seconds / +0300),
    .optional() on z.unknown() keys, custom-field key length keeps too_big, ZodRealError in corrections.
 7. (supersedes planning ruling 8's "stop") the initial-JS budget moves 200 -> 210 KB gzip, amending D-098, recorded in
@@ -243,7 +261,7 @@ ledger's dashes are written as semicolons; the cost is in each line):
    advisory, stubbing zod internals (fragile), or restructuring every form to load validation lazily; cost if wrong:
    14.07 KB gzip on a first load (the service worker caches it after); the owner can reverse by reverting the single
    zod 4 commit. FIRST item in "Owed to you".
-   - Since then three fix commits sit on top of that commit (item 5), so reversing means reverting all four.
+   - Since then four fix commits sit on top of that commit (item 5), so reversing means reverting all five.
 8. Task 8 (release notes) runs now, ahead of Task 7 (knip), so no implementer deletes files while Task 5 is under
    review. Order now 5, 8, 7, 6, 9, 10, 11, 12, 13.
 9. knip.jsonc with every issue type an error plus ignoreExportsUsedInFile stands; why: knip rejects the brief's "//"
@@ -260,13 +278,23 @@ ledger's dashes are written as semicolons; the cost is in each line):
       recorded in the close-out.
 12. the API e2e job's timeout also goes 20 -> 30 in the same commit; why: 19 of 20 minutes on run 50518517325; cost if
     wrong: a hung job burns 10 more runner minutes before failing.
+13. WITHDRAWN: "ints > 2^53 refused" as an accepted difference; wrong for provider payloads (D-052 requires Paystack ids
+    past 2^53 to be accepted; a dropped charge.success leaves a paid invoice unpaid). Stays accepted for our own
+    bounded request fields only if the implementer confirms each is bounded.
+    - Fixed with `wholeNumber()` (item 5). The implementer listed every integer a client sends in `packages/shared`;
+      each has a `.max()`, so the acceptance stands for them.
+14. a Paystack transaction-list amount of Infinity (body value 1e400) stays refused on zod 4 though zod 3 accepted it;
+    why: an infinite amount is never a real payment; refusing at a money boundary is the safer behaviour; cost if
+    wrong: none plausible; the list page is treated as unreadable. Accepted difference no. 10 for the close-out.
 
 **Accepted zod 4 differences** (behaviour that changed and was not restored; ledger rulings 5 and 6 and the reviews):
 
 1. An enum given a non-string reports `invalid_value`, not `invalid_type`. No form sends one; the web shows its
    generic validation text for a code it does not know.
-2. An integer above 2^53 is refused (`too_big`); where a `.max()` is set, the issue appears twice. Such a number cannot
-   round-trip through JSON or fit an Int column anyway.
+2. In our own request fields, an integer above 2^53 is refused (`too_big`), and the issue appears twice beside the
+   field's `.max()`. Every such field has a `.max()` far below 2^53, so no real value is affected. **Not for provider
+   payloads:** the first acceptance covered them too and was wrong (ledger ruling 13); they use `wholeNumber()`
+   (item 5).
 3. An array over its `.max()` reports only its length issue: the issues of its bad elements and the parent's
    refinements are no longer reported beside it (this early exit is the advisory's fix). Request schemas with such an
    array: `dispatchTransferSchema.lines` and `receiveTransferSchema.lines` (1 to 100, and so
@@ -286,6 +314,9 @@ ledger's dashes are written as semicolons; the cost is in each line):
    variable.
 9. A field with more than one check and `{ abort: true }` reports only the first failing check, where zod 3 reported
    each. No current site can hit it (the sites pair a min with a max).
+10. A Paystack transaction-list `amount` of Infinity (a body value such as `1e400`) is refused; zod 3's plain
+    `z.number()` accepted it. An infinite amount is never a real payment, so the list page is treated as unreadable
+    (ledger ruling 14).
 
 **Consequences.**
 
@@ -293,6 +324,8 @@ ledger's dashes are written as semicolons; the cost is in each line):
   eval probe back, and every page under the Content-Security-Policy reports a violation.
 - A new schema with a check before `.transform` needs `{ abort: true }`, or an object refine beside it reports an
   extra issue.
+- A whole number from a provider or any third party is read with `wholeNumber()`, never `.int()`, or a real id past
+  2^53 is refused.
 - 4.35 KB of initial-JS headroom is left. The next raise needs a decision entry, as this one has (the comment in
   `check-bundle-size.mjs` says so).
 - A new GET route fails CI until it has an EXPLAIN source or a reasoned exemption in `explain-routes.ts`.
