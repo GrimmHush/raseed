@@ -281,8 +281,8 @@ one update per batch. Each update brings one set of migrations and one "new vers
 
   | Job | Runs when | What it proves |
   |---|---|---|
-  | `changes` | always | Classifies the changed paths (`scripts/ci/changes.mjs`): `code` is anything but `docs/**`, `out/**` and `*.md` outside `apps/`, `packages/` and `e2e/`; the docs a test reads (`TEST_READ_DOCS`) count as code. `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`, `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` or `ci.yml` |
-  | `check`, `e2e`, `browser`, `build`, `images` | `code` | Lint, types, unit tests, the API and browser suites, the build and the images |
+  | `changes` | always | Classifies the changed paths (`scripts/ci/changes.mjs`): `code` is anything but `docs/**`, `out/**` and `*.md` outside `apps/`, `packages/` and `e2e/`; the docs a test reads (`TEST_READ_DOCS`) and the root `README.md` (the `fresh-clone` job runs its setup block) count as code. `migrations` is `apps/api/prisma/**`, the upgrade fixture, `apps/api/package.json`, `packages/shared/**`, `pnpm-lock.yaml`, `scripts/ci/**`, `scripts/lib/pg-compare.sh` or `ci.yml` |
+  | `check`, `e2e`, `browser`, `build`, `images`, `fresh-clone` | `code` | Lint, types, unit tests, the API and browser suites, the build, the images, and the README's setup block run on a clean checkout (compose Postgres, `.env.example`, a booted API answering `/health/ready`) |
   | `upgrade` | `migrations` | Release's migrations, the fixture data, then this branch's migrations, give the same schema as a fresh deploy; the drift is D-144's eight `plans` columns only |
   | `gate` | always | Fails unless each job above passed, or was skipped because its flag was false (`scripts/ci/gate.mjs`) |
 
@@ -307,7 +307,9 @@ To release:
 2. Run `bash scripts/staging-smoke.sh` if the images changed (`docs/DEPLOY-RAILWAY.md` section 10).
 3. If the release carries a migration, rehearse it on a restored copy first (`docs/runbooks/release-rehearsal.md`),
    and take the section 2 dump just before the push.
-4. Move the branch forward. It must be a fast-forward, never a force push:
+4. Write the release notes from the commit subjects: `pnpm release:notes <previous release tag>`
+   (`docs/runbooks/release-qa.md` item 16). Read them and keep them with the release record.
+   Move the branch forward. It must be a fast-forward, never a force push:
    `git fetch origin && git push origin origin/master:release`. Then tag it `release-YYYY-MM-DD`
    (`docs/runbooks/release-qa.md` item 16 has the commands). The first time, tag the live M13 release before this
    push (`release-qa.md` §A, "M18 checks").

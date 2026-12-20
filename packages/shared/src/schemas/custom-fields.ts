@@ -16,9 +16,11 @@ const typeEnum = z.enum(Object.values(CustomFieldType) as [CustomFieldTypeValue,
 export const fieldKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
 
 /** A label is trimmed; a blank one counts as absent, so "at least one label" is judged on what is left. */
+// `abort: true` on a check before a transform: zod 3 made that failure fatal, which skipped the object's refines
+// (the label check beside an over-long label). zod 4 would run them on the untransformed value.
 const labelField = z
   .string()
-  .max(100)
+  .max(100, { abort: true })
   .transform((v) => v.trim())
   .transform((v) => (v === '' ? undefined : v))
   .optional();
@@ -26,7 +28,7 @@ const labelField = z
 /** On update a blank label clears it (null); absent leaves it alone. */
 const updateLabelField = z
   .string()
-  .max(100)
+  .max(100, { abort: true })
   .transform((v) => {
     const t = v.trim();
     return t === '' ? null : t;

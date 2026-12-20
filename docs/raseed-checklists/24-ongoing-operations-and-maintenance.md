@@ -92,6 +92,8 @@ M19 note (D-185): every cadence below has a row in `docs/operations-calendar.md`
   - M19: calendar `disposable-domains`, first due 2027-03-01. Open as a cadence line.
   - *2026-12-18 audit: Mechanism in place: calendar `disposable-domains` first due 2027-03-01. Not due.*
   - *Status (D-190), 2026-12-18: mechanism in place; no cycle logged yet.*
+- [ ] Lockfile duplicates checked: `pnpm dedupe --check`; when it fails, `pnpm dedupe` in one commit (D-196)
+  - *2026-12-20 M25 (D-196 item 8): calendar `dedupe-check`, first due 2027-03-01; `docs/runbooks/ops-review.md` "Quarterly" 8. Not a CI gate (about 8 minutes, network-bound, and a transitive release would turn unrelated pull requests red). M25 applied `pnpm dedupe` once (checklist 03, "Dependencies checked for duplicates"). Open as a cadence line; no cycle logged yet.*
 
 ## Yearly
 - [ ] Legal documents and subprocessor list reviewed

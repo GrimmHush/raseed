@@ -37,7 +37,8 @@ export const passwordField = z.string().min(12).max(128);
  */
 const signupEmailField = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-  z.string({ required_error: ERROR_CODES.EMAIL_REQUIRED }).pipe(emailField),
+  // Only an absent value is EMAIL_REQUIRED; any other wrong type keeps zod's own message (zod 3's `required_error`).
+  z.string({ error: (issue) => (issue.input === undefined ? ERROR_CODES.EMAIL_REQUIRED : undefined) }).pipe(emailField),
 );
 
 export const signupSchema = z.object({
@@ -64,7 +65,8 @@ export type SignupInput = z.infer<typeof signupSchema>;
 
 export const loginSchema = z.object({
   /** Email or phone, through `normalizeLoginIdentifier` (M14-c): the same rule that saved the phone. */
-  identifier: z.string().trim().min(3).max(254).transform(normalizeLoginIdentifier),
+  // abort: zod 3 made a failed check before a transform fatal (see catalog.ts).
+  identifier: z.string().trim().min(3, { abort: true }).max(254, { abort: true }).transform(normalizeLoginIdentifier),
   /**
    * Only compared, never stored, so not held to `passwordField` (audit-08 item 2): a password saved before the
    * 12-character rule still signs in and gets the ordinary 401 when wrong, never a 422. 128 still caps argon2's input.
@@ -149,7 +151,8 @@ const mfaTokenField = z.string().min(1).max(2048);
 /** Six digits; spaces a user may type between the groups are dropped. */
 export const totpCodeField = z
   .string()
-  .max(16)
+  // abort: zod 3 made a failed check before a transform fatal (see catalog.ts).
+  .max(16, { abort: true })
   .transform((v) => v.replace(/\s/g, ''))
   .pipe(z.string().regex(/^\d{6}$/));
 /** A recovery code as printed (`xxxxx-xxxxx`); case, hyphens and spaces are ignored when it is checked. */

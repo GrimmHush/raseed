@@ -106,6 +106,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
 - [ ] Screenshot every screen in Arabic and English at 360px and 1440px
   - M12's `pnpm screens:capture` takes 272 screens (`out/evidence/m12-screens/`); the 360 px and 1440 px matrix was not rerun for M13's new screens (install banner, guide).
   - 2026-12-18 audit: PARTIAL: `e2e/capture-screens.ts` covers 360x800 and 1440x900 in both languages but is not in CI and was not rerun after M13; M21 owes 390 px screenshots, en and ar, of six screens (`docs/M21-CLOSEOUT.md`, "Your actions" 1).
+  - *2026-12-20 M25 (D-196): stays open. `e2e/visual.spec.ts` compares seven key screens (landing, login, signup, dashboard, items, movement entry, item card) in en and ar on every pull request, at the `mobile` project's 412 px (Pixel 7) and the `chromium` project's desktop size; that is not every screen, nor 360 and 1440 px. Checklist 18's visual-regression line carries it.*
 - [x] Grep for physical direction utilities; report count (target zero)
   - Evidence: `pnpm lint:rtl` (`scripts/check-logical-css.mjs`) reports zero (audit-06 count 0; root lint exit 0 at `59c6f3e`).
 - [x] Translation key parity check output

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '../offline/db';
-import { getDeviceId, resolveDeviceId } from './deviceId';
+import { clientCommandId, stockBalanceQuerySchema } from '@raseed/shared';
+import { getDeviceId, newId, resolveDeviceId } from './deviceId';
 
 describe('getDeviceId', () => {
   beforeEach(() => localStorage.clear());
@@ -33,6 +34,15 @@ describe('getDeviceId', () => {
   it('still works where crypto.randomUUID is missing (plain-http LAN origins)', () => {
     vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => a.fill(7) });
     expect(getDeviceId()).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('the fallback id is an RFC v4 uuid, so every one passes the server (M25: zod 4 checks the version and variant)', () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => real.getRandomValues(a) });
+    const strictUuid = stockBalanceQuerySchema.shape.itemId;
+    const ids = Array.from({ length: 200 }, () => newId());
+    expect(ids.filter((id) => !strictUuid.safeParse(id).success)).toEqual([]);
+    expect(ids.filter((id) => !clientCommandId.safeParse(id).success)).toEqual([]);
   });
 });
 

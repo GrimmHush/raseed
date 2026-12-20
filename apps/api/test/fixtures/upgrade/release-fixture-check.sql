@@ -4,7 +4,9 @@
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
 --
--- Re-based on 2026-12-18 with the fixture, when `release` moved to the M14 to M20 release. The M14 to M18 backfills
+-- Re-based on 2026-12-19 with the fixture, against release-2026-12-19 (54 migrations; the M24 ledger checkpoints are in
+-- release's schema, so their block below is a survival check like the rest). Re-based on 2026-12-18 before that, when
+-- `release` moved to the M14 to M20 release. The M14 to M18 backfills
 -- named below now run in step 3, on release's own migrations, BEFORE the fixture loads, so they meet empty tables;
 -- the fixture writes their production results directly (see its header). Until a migration lands after this
 -- release, every block is therefore a survival check: HEAD's migrate deploy and seed must leave release-shaped rows
@@ -26,8 +28,8 @@ BEGIN
   SELECT count(*) INTO n FROM "movements" WHERE "companyId" IN ('a0000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-000000000001');
   IF n <> 4 THEN RAISE EXCEPTION 'upgrade check: % of the 4 fixture movements survived', n; END IF;
 
-  -- The tables the release added (M14 to M18) keep the fixture's rows. scripts/ci/upgrade-from-release.sh step 4
-  -- asserts only the 19 tables older than this release.
+  -- The tables the release added (M14 to M18) keep the fixture's rows, by exact count. scripts/ci/upgrade-from-release.sh
+  -- step 4 asserts only that every one of the 42 tables has a row.
   IF (SELECT count(*) FROM "user_mfa") <> 1 OR (SELECT count(*) FROM "billing_notices") <> 2
      OR (SELECT count(*) FROM "payment_attempt_outcomes") <> 1 OR (SELECT count(*) FROM "terms_versions") <> 1
      OR (SELECT count(*) FROM "terms_acceptances") <> 1 OR (SELECT count(*) FROM "terms_banner_states") <> 1
@@ -101,14 +103,31 @@ BEGIN
   WHERE ("id", "version") IN (('a0000000-0000-4000-8000-000000000007', 2), ('b0000000-0000-4000-8000-000000000007', 0));
   IF n <> 2 THEN RAISE EXCEPTION 'upgrade check: % of the 2 items kept their versions', n; END IF;
 
-  -- m24_ledger_checkpoints: the release-written balance row survives the new column unchanged, with no stamp (no write
-  -- of this release has recomputed its ledger yet), and no checkpoint appeared.
+  -- m24_ledger_checkpoints (in release's schema): the balance row keeps the stamp the release's full replay wrote, still
+  -- equal to its "updatedAt" (so the checkpoints stay trusted), and the ledger's one checkpoint keeps its values.
   SELECT count(*) INTO n FROM "item_balances"
   WHERE "projectId" = 'a0000000-0000-4000-8000-000000000003' AND "itemId" = 'a0000000-0000-4000-8000-000000000007'
-    AND "qty" = 90 AND "avgCost" = 505.5556 AND "value" = 50500.00 AND "checkpointStamp" IS NULL;
-  IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the fixture item_balances row did not come through with a NULL checkpointStamp'; END IF;
+    AND "qty" = 90 AND "avgCost" = 505.5556 AND "value" = 45500.00 AND "checkpointStamp" IS NOT NULL
+    AND "checkpointStamp" = "updatedAt";
+  IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the fixture item_balances row lost its checkpointStamp, or it no longer equals updatedAt'; END IF;
   SELECT count(*) INTO n FROM "ledger_checkpoints";
-  IF n <> 0 THEN RAISE EXCEPTION 'upgrade check: % ledger checkpoints appeared without a write', n; END IF;
+  IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: % ledger checkpoints, the fixture wrote 1', n; END IF;
+  SELECT count(*) INTO n FROM "ledger_checkpoints"
+  WHERE "movementId" = 'a0000000-0000-4000-8000-00000000000c' AND "projectId" = 'a0000000-0000-4000-8000-000000000003'
+    AND "itemId" = 'a0000000-0000-4000-8000-000000000007' AND "rowsFolded" = 2 AND "qty" = 70 AND "avgCost" = '650'
+    AND "pricePendingCount" = 0;
+  IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the fixture ledger checkpoint did not come through with its values'; END IF;
+
+  -- The tables that have been empty in every release since M13 now hold the fixture's rows, and the migrations on top
+  -- left them be.
+  IF (SELECT count(*) FROM "transfers") <> 1 OR (SELECT count(*) FROM "transfer_lines") <> 1
+     OR (SELECT count(*) FROM "edit_requests") <> 1 OR (SELECT count(*) FROM "project_list_entries") <> 1
+     OR (SELECT count(*) FROM "field_definitions") <> 1 OR (SELECT count(*) FROM "asset_assignments") <> 2
+     OR (SELECT count(*) FROM "payment_events") <> 1 OR (SELECT count(*) FROM "platform_admins") <> 1
+     OR (SELECT count(*) FROM "password_reset_tokens") <> 1 OR (SELECT count(*) FROM "email_verification_tokens") <> 1
+     OR (SELECT count(*) FROM "rate_limit_buckets") <> 1 THEN
+    RAISE EXCEPTION 'upgrade check: a table empty before M25 lost or gained rows (transfers 1, transfer_lines 1, edit_requests 1, project_list_entries 1, field_definitions 1, asset_assignments 2, payment_events 1, platform_admins 1, password_reset_tokens 1, email_verification_tokens 1, rate_limit_buckets 1)';
+  END IF;
 END $$;
 
 \echo 'release-fixture-check: the fixture rows came through every backfill'

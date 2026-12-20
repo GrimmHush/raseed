@@ -176,7 +176,7 @@ function swappedIssue(row: number, column: string, cell: ImportCell | undefined)
 export function zodIssues(
   row: number,
   error: ZodError,
-  opts: { columnOf?: (path: (string | number)[]) => string | null; skip?: ReadonlySet<string>; values?: Record<string, unknown> } = {},
+  opts: { columnOf?: (path: PropertyKey[]) => string | null; skip?: ReadonlySet<string>; values?: Record<string, unknown> } = {},
 ): ImportIssue[] {
   const out: ImportIssue[] = [];
   const seen = new Set<string>();

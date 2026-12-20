@@ -8,10 +8,10 @@ name: CI
 # M18 (D-165): every pull request runs this workflow; there is no paths-ignore, so the `gate` check always reports.
 #   - `changes` diffs the PR against its base and sets two outputs (scripts/ci/changes.mjs):
 #     `code` (anything but docs-only paths: docs/**, out/** and *.md outside apps/, packages/ and e2e/, minus the
-#     docs a test reads) and `migrations` (apps/api/prisma/**, the upgrade fixture, apps/api/package.json,
+#     docs a test reads and the root README.md, whose setup block the fresh-clone job runs) and `migrations` (apps/api/prisma/**, the upgrade fixture, apps/api/package.json,
 #     packages/shared/**, pnpm-lock.yaml, scripts/ci/**, scripts/lib/pg-compare.sh or this file). workflow_dispatch
 #     sets both to true.
-#   - check, e2e, browser, build and images run when `code` is true; `upgrade` (upgrade from the `release` branch with
+#   - check, e2e, browser, build, images and fresh-clone run when `code` is true; `upgrade` (upgrade from the `release` branch with
 #     data, plus the drift check) runs when `migrations` is true. A docs-only PR runs only `changes` and `gate`.
 #   - `gate` always runs and fails unless every job it needs succeeded, or was skipped because its output was false
 #     (scripts/ci/gate.mjs). With gitleaks (secrets.yml), it is what master requires (docs/OPERATIONS.md section 8).
@@ -68,8 +68,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      # Production advisories of high severity or worse fail the build. Ignored GHSA ids live in
-      # package.json pnpm.auditConfig (each is fixed only in a new major; see D-092 in docs/DECISIONS.md).
+      # Production advisories of high severity or worse fail the build. There is no ignore list today
+      # (package.json has no pnpm.auditConfig); adding one needs a decision entry in docs/DECISIONS.md.
       - run: pnpm audit --prod --audit-level high
       # db:generate runs through dotenv-cli, which errors on a missing file, so
       # the file must exist even though generate never opens a connection.
@@ -117,7 +117,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 30, not 20 (M25): it took 19 of its 20 minutes on a recent run (13.5 and 17.5 on earlier ones).
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -199,7 +200,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 30, not 20 (M25): 8.5 min before the phone project, about 14 with it and the screenshots, up to about 18 on a run
+    # that writes every screenshot baseline (each failure restarts the worker and reseeds).
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -277,6 +280,17 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 14
+      # The screenshot baselines (e2e/visual.spec.ts, docs/runbooks/visual-baselines.md). A run with a missing baseline
+      # writes it here and fails; this artifact is where the new baseline is fetched from, never a developer machine.
+      # An empty upload is an error: the committed baselines are always there, so empty means the suite never ran.
+      - name: Upload screenshot baselines
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-snapshots
+          path: e2e/**/*-snapshots/
+          retention-days: 14
+          if-no-files-found: error
 
   build:
     name: production build
@@ -322,6 +336,50 @@ jobs:
         run: bash scripts/ci/web-image-smoke.sh --image raseed-web:ci
       - name: ops image (backup and synthetic cron jobs; tested locally by scripts/ops-job-test.sh)
         run: docker build -f docker/ops/Dockerfile -t raseed-ops:ci .
+      # An SBOM (SPDX JSON) of each image as built, kept 90 days (the repository's maximum) as a workflow artifact;
+      # docs/runbooks/release-qa.md item 16 downloads the three from the pull request's final run (ci.yml has no push
+      # trigger, so a merge or release commit has no run of its own). The action scans the image by name through the
+      # runner's Docker daemon (nothing is pushed) and needs only the default token.
+      - name: SBOM for the api image
+        uses: anchore/sbom-action@v0
+        with:
+          image: raseed-api:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom-api.spdx.json
+          artifact-name: sbom-api.spdx.json
+          upload-artifact: true
+          upload-artifact-retention: 90
+          upload-release-assets: false
+      - name: SBOM for the web image
+        uses: anchore/sbom-action@v0
+        with:
+          image: raseed-web:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom-web.spdx.json
+          artifact-name: sbom-web.spdx.json
+          upload-artifact: true
+          upload-artifact-retention: 90
+          upload-release-assets: false
+      - name: SBOM for the ops image
+        uses: anchore/sbom-action@v0
+        with:
+          image: raseed-ops:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/sbom-ops.spdx.json
+          artifact-name: sbom-ops.spdx.json
+          upload-artifact: true
+          upload-artifact-retention: 90
+          upload-release-assets: false
+      - name: Each SBOM lists packages
+        run: |
+          node -e "
+            for (const n of ['api', 'web', 'ops']) {
+              const f = process.argv[1] + '/sbom-' + n + '.spdx.json';
+              const p = JSON.parse(require('fs').readFileSync(f, 'utf8')).packages;
+              if (!Array.isArray(p) || p.length < 1) throw new Error(f + ' has no packages');
+              console.log(n, p.length, 'packages');
+            }
+          " "$RUNNER_TEMP"
       - name: Image sizes
         run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '
 
@@ -371,12 +429,57 @@ jobs:
       - name: Upgrade release to HEAD, compare with a fresh deploy, check the drift
         run: bash scripts/ci/upgrade-from-release.sh
 
+  # A fresh clone to a running API, by the README alone (M25, checklist 19). The other database jobs use a service
+  # container on 5432, scripts/ci/create-roles.sh and write-env.sh, so none of them ever reads .env.example or
+  # docker/init-db.sql. This one has no service container: it runs the commands of the README's setup block
+  # (scripts/ci/readme-setup.mjs), which brings up docker-compose.yml on 5433, creates the roles through
+  # docker/init-db.sql and uses the .env.example values as they are, then boots the built API on them. A README or
+  # .env.example that no longer reaches a running app fails here.
+  fresh-clone:
+    name: fresh clone to a running app, by the README
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc }
+      # The README's prerequisite line; the setup block starts at `cp .env.example .env`.
+      - run: npm i -g pnpm@9.12.0
+      - name: Run the README's setup block
+        run: |
+          node scripts/ci/readme-setup.mjs README.md > "$RUNNER_TEMP/setup.sh"
+          cat "$RUNNER_TEMP/setup.sh"
+          bash -euo pipefail "$RUNNER_TEMP/setup.sh"
+      - run: pnpm build
+      # `start` is plain `node dist/main.js` and reads no file, so load the README's .env the way dotenv-cli does for
+      # the db scripts. Every line of .env.example is a plain or double-quoted assignment, which bash can source.
+      - name: Start the API and wait for /health/ready
+        run: |
+          set -euo pipefail
+          set -a; . ./.env; set +a
+          node apps/api/dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          pid=$!
+          ok=
+          for _ in $(seq 60); do
+            if curl -fsS http://localhost:3000/health/ready; then ok=1; break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          echo
+          kill "$pid" 2>/dev/null || true
+          [ -n "$ok" ] || { cat "$RUNNER_TEMP/api.log"; exit 1; }
+      # The runner is thrown away; this only keeps a re-run on the same host clean.
+      - if: always()
+        run: docker compose down -v
+
   # With gitleaks, the check to require on master once branch protection is on (an owner item tied to the GitHub plan).
   # Always runs, also when the jobs it needs were skipped or failed; scripts/ci/gate.mjs decides.
   gate:
     name: gate
     if: always()
-    needs: [changes, check, e2e, browser, build, images, upgrade]
+    needs: [changes, check, e2e, browser, build, images, fresh-clone, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

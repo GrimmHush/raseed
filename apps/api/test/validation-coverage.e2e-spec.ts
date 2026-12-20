@@ -1,6 +1,7 @@
 import { Body, Controller, Module, Param, Post, Query } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { createTestApp, type TestApp } from './helpers/app';
+import { EXPLAIN_EXEMPT, EXPLAIN_ROUTES } from './fixtures/explain-routes';
 import { discoverRoutes, type Route, type RouteInput } from './helpers/route-inventory';
 
 /**
@@ -94,6 +95,18 @@ describe('validation coverage', () => {
       const raw = route!.inputs.filter((i) => !i.validated).map((i) => i.kind);
       expect({ key, raw }).toEqual({ key, raw: [...kinds] });
     }
+  });
+
+  it('every GET route has an EXPLAIN source in the perf spec or a reasoned exemption', () => {
+    const gets = appRoutes()
+      .filter((r) => r.method === 'GET')
+      .map((r) => r.key);
+    const sourced = new Set(EXPLAIN_ROUTES);
+    const hint = 'add a source to test/perf/load.e2e-spec.ts or an exemption with its reason';
+    expect({ hint, unlisted: gets.filter((k) => !sourced.has(k) && !(k in EXPLAIN_EXEMPT)) }).toEqual({ hint, unlisted: [] });
+    expect(Object.keys(EXPLAIN_EXEMPT).filter((k) => !gets.includes(k))).toEqual([]); // no stale exemption
+    expect(EXPLAIN_ROUTES.filter((k) => !gets.includes(k))).toEqual([]); // no source for a route that is gone
+    expect(Object.keys(EXPLAIN_EXEMPT).filter((k) => sourced.has(k))).toEqual([]); // never both
   });
 
   it('a planted unvalidated route fails it, argument by argument', () => {

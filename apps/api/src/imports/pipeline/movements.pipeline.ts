@@ -84,7 +84,7 @@ function matchReturnReason(value: string): string {
 }
 
 /** The template column a movement create schema's path names. */
-export function movementColumn(path: (string | number)[]): string | null {
+export function movementColumn(path: PropertyKey[]): string | null {
   const head = path[0];
   switch (head) {
     case 'occurredAt':

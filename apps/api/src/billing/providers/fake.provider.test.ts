@@ -65,6 +65,13 @@ describe('FakePaymentProvider (D-052)', () => {
       expect(fake().parseWebhook(Buffer.from(raw), { 'x-fake-signature': sig(raw) })).toBeNull();
     }
   });
+
+  it('an amount past 2^53 is read, as on zod 3; a fraction is not (M25)', () => {
+    const big = body.replace('"amountKes":10000', '"amountKes":9007199254740994');
+    expect(fake().parseWebhook(Buffer.from(big), { 'x-fake-signature': sig(big) })?.amountKes).toBe(2 ** 53 + 2);
+    const half = body.replace('"amountKes":10000', '"amountKes":1.5');
+    expect(fake().parseWebhook(Buffer.from(half), { 'x-fake-signature': sig(half) })).toBeNull();
+  });
 });
 
 describe('system tenant context (A8)', () => {

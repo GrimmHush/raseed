@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
+import { ZodError, type ZodType } from 'zod';
 import {
   createAdjustmentSchema,
   createIssueSchema,
@@ -37,7 +37,7 @@ export const COMMAND_TX_TIMEOUT_MS = 15_000;
 
 /** How one command type is applied: the online endpoint's schema, roles and service method. */
 interface CommandHandler {
-  schema: ZodType<unknown, ZodTypeDef, unknown>;
+  schema: ZodType<unknown, unknown>;
   roles: readonly RoleValue[];
   run: (input: never) => Promise<{ resultId: string }>;
 }

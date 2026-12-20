@@ -2,7 +2,7 @@ import type { PlatformAuditAction } from '@raseed/shared';
 import { z } from 'zod';
 import { safeTrace } from '../src/common/errors/safe-error';
 import { getEnv } from '../src/config/env';
-import { compareCheckpoints, isTrusted, type StoredCheckpoint } from '../src/jobs/ledger-reconcile';
+import { compareCheckpoints, compareMovements, isTrusted, type StoredCheckpoint } from '../src/jobs/ledger-reconcile';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
@@ -56,6 +56,7 @@ export const USAGE = [
   'usage: valuation:recompute --company <companyId> [--item <itemId>] [--execute]',
   '  dry run by default: prints each drifted ledger (item id, stored vs replayed quantity / value / average cost) and a total',
   '  a ledger whose figures agree but whose trusted checkpoints differ from a whole replay is drifted too (a "checkpoints" line)',
+  '  so is one whose stored movement unit cost or value differs from the replay (a "movements" line)',
   '  --execute  recompute and write the drifted ledgers (one transaction per item, under the item lock); a second run reports 0',
   '             this rewrites item_balances AND the movements\' unit costs and values (and the dependent transfer ledgers) from the replay',
 ].join('\n');
@@ -108,6 +109,11 @@ export interface Drift {
    * replay. Absent for every other drift.
    */
   staleCheckpoints?: number;
+  /**
+   * M25 T3: set only when above zero: how many stored movements have a `unitCost` or `totalValue` that differs from the
+   * replay (the reconcile job's `compareMovements`), even though the figures and checkpoints agree.
+   */
+  staleMovements?: number;
 }
 
 /**
@@ -118,6 +124,11 @@ export interface Drift {
  */
 export function staleCheckpoints(rows: readonly LedgerRow[], checkpoints: readonly StoredCheckpoint[]): number {
   return compareCheckpoints(toEngine(rows), checkpoints).length;
+}
+
+/** M25 T3, the drift rule for movement costs (pure): how many stored rows' `unitCost` or `totalValue` differ from the replay, by `compareMovements`. */
+export function staleMovements(rows: readonly LedgerRow[], movements: Parameters<typeof compareMovements>[1]): number {
+  return new Set(compareMovements(rows, movements).map((m) => m.movementId)).size;
 }
 
 export interface RecomputeReport {
@@ -202,13 +213,17 @@ export async function recomputeCompany(
                 found.map((c) => ({ ...c, qty: c.qty.toString() })),
               );
             }
-            if (same && checkpoints === 0) continue;
+            // M25 T3: a stored movement cost that differs from the replay (the reconcile job's rule) is drift on its own;
+            // `project` already returns the rows and the replayed movements, so this reads nothing more.
+            const movements = staleMovements(replayed.rows, replayed.movements);
+            if (same && checkpoints === 0 && movements === 0) continue;
             itemDrift.push({
               projectId,
               itemId,
               stored: stored && { qty: stored.qty.toString(), value: stored.value.toString(), avgCost: stored.avgCost.toString() },
               replayed: { qty: replayed.qty.toString(), value: replayed.value.toString(), avgCost: replayed.avgCost.toString() },
               ...(checkpoints > 0 ? { staleCheckpoints: checkpoints } : {}),
+              ...(movements > 0 ? { staleMovements: movements } : {}),
             });
             if (args.execute) {
               before ??= await pairs();
@@ -322,6 +337,9 @@ function detailLines(args: RecomputeArgs, report: RecomputeReport): string[] {
     );
     if (d.staleCheckpoints !== undefined) {
       lines.push(`  checkpoints ${d.staleCheckpoints} mismatch(es) with a whole replay: the next save would resume from a stale checkpoint`);
+    }
+    if (d.staleMovements !== undefined) {
+      lines.push(`  movements ${d.staleMovements} stored cost(s) differ from a whole replay: --execute rewrites them`);
     }
   }
   lines.push(

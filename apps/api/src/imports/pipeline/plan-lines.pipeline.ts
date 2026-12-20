@@ -22,7 +22,7 @@ import type { ImportPipeline, ParsedRow, PipelineContext } from './types';
 
 const COLUMNS = IMPORT_TEMPLATES.PLAN_LINES.columns;
 /** An item code is the catalog's code rule (trimmed, upper case), so 'cem-001' names CEM-001. */
-const codeField = createItemSchema.innerType().shape.code;
+const codeField = createItemSchema.shape.code;
 /** Stands in for an unknown item so the row's other columns are still judged by the schema. */
 const NO_ITEM = '00000000-0000-4000-8000-000000000000';
 

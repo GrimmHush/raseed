@@ -65,6 +65,7 @@ event is the look at the inbox and at Sentry.
 | security-scans | quarterly | 2027-01-15 | Accessibility and security scans re-run (the local ZAP baseline) | `docs/runbooks/security-scans.md` | `docs/runbooks/security-scans.md` "Scan log" |
 | translation-review | quarterly | 2027-01-15 | Native Arabic read of the strings added or changed (`pnpm locale:diff`) | `docs/runbooks/ops-review.md` | `docs/operations-log.md` |
 | disposable-domains | quarterly | 2027-03-01 | Refresh the disposable-email-domain list | `docs/runbooks/ops-review.md` | the commit; `docs/operations-log.md` |
+| dedupe-check | quarterly | 2027-03-01 | Lockfile duplicates: `pnpm dedupe --check`; when it fails, `pnpm dedupe` in one commit | `docs/runbooks/ops-review.md` | the commit; `docs/operations-log.md` |
 
 ### Yearly
 
@@ -122,6 +123,7 @@ of it, and where it is recorded.
 | Quarterly: help center and in-app guides updated | none: skip until a help center exists | | |
 | Quarterly: translation review by a native Arabic speaker | `translation-review` | `docs/runbooks/ops-review.md` "Quarterly" | `docs/operations-log.md` |
 | Quarterly: refresh the disposable-email-domain list | `disposable-domains` | `docs/runbooks/ops-review.md` "Quarterly" | the commit; `docs/operations-log.md` |
+| Quarterly: lockfile duplicates checked (`pnpm dedupe --check`) | `dedupe-check` | `docs/runbooks/ops-review.md` "Quarterly" 8 | the commit; `docs/operations-log.md` |
 | Yearly: legal documents and subprocessor list reviewed | `legal-review` | `docs/runbooks/ops-review.md` "Yearly" | `docs/operations-log.md` |
 | Yearly: ODPC registration renewal | none until registered | | |
 | Yearly: penetration test or thorough security review | `security-review` | `docs/runbooks/security-scans.md` "Yearly" | its "Scan log" |
@@ -145,7 +147,7 @@ release page, and name the milestone that takes the next upgrade.
 | React | 18.3.1 | `apps/web/package.json` | | [read at the review] |
 | Vite | 6.4.6 | `apps/web/package.json` | | [read at the review] |
 | Prisma (`prisma`, `@prisma/client`) | 6.1.0 | `apps/api/package.json` | **Held at 6.1**: 6.19 pulls in high advisories (`dependabot.yml`, gap 26); D-144's drop of the old price columns is its own PR | [read at the review] |
-| zod | 3.25.76 | `packages/shared`, `apps/api`, `apps/web` | The advisory `GHSA-mrhx-c7xc-m3w5` is ignored in `pnpm.auditConfig` until zod 4 (D-092) | [read at the review] |
+| zod | 4.6.7 (since 2026-12-20, M25) | `packages/shared`, `apps/api` (the web gets it through `@raseed/shared`) | Was 3.25.76 with `GHSA-mrhx-c7xc-m3w5` ignored (D-092); the ignore list is gone since zod 4. zod 4 costs about 14 KB of the initial JS (budget 210 KB, D-196) | [read at the review] |
 | Node.js (LTS) | 24.17 | `engines` (root `package.json`), `ARG NODE_IMAGE` in both app Dockerfiles, CI `node-version` | The `ARG NODE_IMAGE` bump is manual (`docs/AGENT-HANDOVER.md` section 4, D-115) | [read at the review] |
 | Base images | `node:24.17-bookworm-slim`, `caddy:2.11.9-alpine`, `postgres:16.16-alpine3.25` (ops) | the Dockerfiles | Dependabot's docker ecosystem proposes the next tag | [read at the review] |
 | PostgreSQL server | 16 (Railway) | `docs/DEPLOY-RAILWAY.md` | A major moves with a dump and restore (`docs/runbooks/restore.md`) | [read at the review] |

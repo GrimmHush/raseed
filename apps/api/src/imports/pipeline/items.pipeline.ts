@@ -39,10 +39,10 @@ interface ItemsPlan {
 }
 
 /** The schema's own code rule (trimmed, upper case), so a duplicate is what the unique index will see. */
-const codeField = createItemSchema.innerType().shape.code;
+const codeField = createItemSchema.shape.code;
 
 /** The template column a createItemSchema path names: `categoryId` is the category column, a custom field its key. */
-function itemColumn(path: (string | number)[]): string | null {
+function itemColumn(path: PropertyKey[]): string | null {
   if (path[0] === 'categoryId') return 'category';
   if (path[0] === 'customFields') return typeof path[1] === 'string' ? path[1] : null;
   return typeof path[0] === 'string' ? path[0] : null;

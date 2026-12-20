@@ -2,8 +2,15 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { DiscoveryModule } from '@nestjs/core';
-import type { z } from 'zod';
-import { movementInputByType, Role, type RoleValue } from '@raseed/shared';
+import {
+  createEditRequestSchema,
+  createReturnFromSiteSchema,
+  dispatchTransferSchema,
+  movementInputByType,
+  Role,
+  syncTransferReceivePayloadSchema,
+  type RoleValue,
+} from '@raseed/shared';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { discoverRoutes, pathParams, type Route } from './helpers/route-inventory';
 import { withoutRequestId } from './helpers/error-contract';
@@ -354,34 +361,37 @@ export const NO_BODY_IDS = new Set([
   'POST /imports/:id/undo',
 ]);
 
-/** Every path in a zod schema whose last key ends in `Id` or `Ids` (`lines[].itemId` for an array of objects). */
+/**
+ * Every path in a zod schema whose last key ends in `Id` or `Ids` (`lines[].itemId` for an array of objects). Read
+ * through zod 4's public `def` (`def.type`); a `.refine()` keeps its object, so there is no effects wrapper.
+ */
 export function bodyIdPaths(schema: unknown, prefix = ''): string[] {
-  const def = (schema as { _def: Record<string, unknown> & { typeName: string } })._def;
+  const def = (schema as { def: Record<string, unknown> & { type: string } }).def;
   const inner = (s: unknown, p = prefix) => bodyIdPaths(s, p);
-  switch (def.typeName) {
-    case 'ZodObject': {
-      const shape = (schema as z.AnyZodObject).shape as Record<string, unknown>;
+  switch (def.type) {
+    case 'object': {
+      const shape = (schema as { shape: Record<string, unknown> }).shape;
       return Object.entries(shape).flatMap(([key, value]) => [...(/Ids?$/.test(key) ? [`${prefix}${key}`] : []), ...inner(value, `${prefix}${key}.`)]);
     }
-    case 'ZodEffects':
-      return inner(def.schema);
-    case 'ZodOptional':
-    case 'ZodNullable':
-    case 'ZodDefault':
-    case 'ZodCatch':
-    case 'ZodReadonly':
+    case 'optional':
+    case 'nullable':
+    case 'nonoptional':
+    case 'default':
+    case 'prefault':
+    case 'catch':
+    case 'readonly':
       return inner(def.innerType);
-    case 'ZodBranded':
-      return inner(def.type);
-    case 'ZodArray':
-      return inner(def.type, `${prefix.replace(/\.$/, '')}[].`);
-    case 'ZodUnion':
-    case 'ZodDiscriminatedUnion':
+    case 'array':
+      return inner(def.element, `${prefix.replace(/\.$/, '')}[].`);
+    case 'union':
       return [...new Set((def.options as unknown[]).flatMap((o) => inner(o)))];
-    case 'ZodIntersection':
+    case 'intersection':
       return [...inner(def.left), ...inner(def.right)];
-    case 'ZodPipeline':
-      return inner(def.in);
+    case 'pipe': {
+      // `.transform()` and `.pipe()` read their input; `z.preprocess()` is a pipe whose input is the transform.
+      const input = def.in as { def: { type: string } };
+      return inner(input.def.type === 'transform' ? def.out : input);
+    }
     default:
       return [];
   }
@@ -745,6 +755,15 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     const route = routes.find((r) => r.key === 'POST /edit-requests')!;
     expect(bodyIdPaths(route.body!.schema).sort()).toEqual(['movementId', 'proposed.clientCommandId', 'proposed.itemId', 'proposed.projectId'].sort());
     expect(bodyIdPaths(routes.find((r) => r.key === 'POST /transfers')!.body!.schema)).toEqual(['fromProjectId', 'toProjectId', 'clientCommandId', 'lines[].itemId']);
+  });
+
+  // M25 Task 5: pinned on zod 3 and unchanged on zod 4. The reader returns [] where it cannot descend, so these exact
+  // lists are what shows it still enters a refined object, an array, a discriminated union and an intersection.
+  it('the schema reader, read straight from the shared schemas (zod 4 move)', () => {
+    expect(bodyIdPaths(dispatchTransferSchema)).toEqual(['fromProjectId', 'toProjectId', 'clientCommandId', 'lines[].itemId']);
+    expect(bodyIdPaths(createReturnFromSiteSchema)).toEqual(['projectId', 'itemId', 'clientCommandId', 'sourceMovementId']);
+    expect(bodyIdPaths(createEditRequestSchema)).toEqual(['movementId', 'proposed.projectId', 'proposed.itemId', 'proposed.clientCommandId']);
+    expect(bodyIdPaths(syncTransferReceivePayloadSchema)).toEqual(['transferId', 'clientCommandId', 'lines[].lineId']);
   });
 
   const tokenOf = (route: Route, f: TenantFixture) => {

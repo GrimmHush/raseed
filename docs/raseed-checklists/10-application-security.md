@@ -96,16 +96,19 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 ## Dependencies and supply chain
 - [x] Lockfile committed; `pnpm install --frozen-lockfile` in CI
   - M14 evidence (audit-10): `pnpm-lock.yaml` is tracked; every install in `.github/workflows/ci.yml` and both app Dockerfiles is `--frozen-lockfile`.
-- [ ] `pnpm audit` and Dependabot/Renovate; zero high/critical at release — *2026-12-18 audit: PARTIAL; `ci.yml` gates `pnpm audit --prod --audit-level high` and `.github/dependabot.yml` is live; one ignored high (zod, gap 26) remains.*
+- [x] `pnpm audit` and Dependabot/Renovate; zero high/critical at release — *2026-12-18 audit (superseded 2026-12-20 by M25, see the last note): PARTIAL; `ci.yml` gates `pnpm audit --prod --audit-level high` and `.github/dependabot.yml` is live; one ignored high (zod, gap 26) remains.*
   - M11 evidence, partly done (`1c64f61`, `d3cce83`, D-092): `pnpm audit --prod --audit-level high` gates `ci.yml` (39 production findings down to 9), and `.github/dependabot.yml` is monthly and grouped. **Still open:** one high, zod GHSA-mrhx-c7xc-m3w5, is ignored until zod 4 (gap 26), so "zero high" is not literally true; six moderates and two lows remain.
   - M14: unchanged on 2026-12-13 (audit-10: exit 0; 2 low, 6 moderate, 1 high, the ignored zod advisory). **Deferred (gap 26, zod 4); [owner]:** accept the zod high until then. Dependabot gained a docker ecosystem and a playwright group (D-115).
   - *2026-12-18 close-out: the zod advisory (`GHSA-mrhx-c7xc-m3w5`, root `package.json` `pnpm.auditConfig.ignoreGhsas`) is accepted until the zod 4 move, planned in M25 (D-190). Tick when the ignore list is empty.*
+  - *2026-12-20 M25 Task 5: ticked. zod 4.6.7 (fixed in 4.6.6) replaces 3.25.76 in `packages/shared` and `apps/api`; `pnpm.auditConfig` is gone from the root `package.json`, so nothing is ignored. `pnpm audit --prod --audit-level high` exits 0 (6 moderate, 2 low, none high).*
 - [x] New dependencies reviewed (maintenance, downloads, install scripts)
   - M14 evidence (`9895154`, D-115): the new-dependency rule in `docs/AGENT-HANDOVER.md` §4 (maintenance, downloads, install scripts, licence, pin exactly); install scripts run only for the root `package.json` `pnpm.onlyBuiltDependencies` (`@prisma/client`, `@prisma/engines`, `argon2`, `esbuild`, `prisma`). M14 added no runtime dependency.
 - [x] Docker base images pinned and updated; containers run as non-root
   - M14 evidence (audit-10, `9895154`, D-115): non-root `USER node`, `USER web`, `USER ops`; `caddy:2.11.9-alpine` pinned (was `caddy:2-alpine`), `node:24.17-bookworm-slim` and `postgres:16.16-alpine3.25` pinned by minor tag; `.github/dependabot.yml` watches `/apps/api`, `/apps/web` and `/docker/ops` monthly. The node base (`ARG NODE_IMAGE`) may need a manual bump if Dependabot does not follow the `ARG` (D-115).
-- [ ] SBOM generated for releases (optional before GA)
+- [x] SBOM generated for releases (optional before GA)
   - M14 note (audit-10): not built. Optional before GA; a `docker buildx --sbom=true` step or an SBOM action on the CI images would close it.
+  - M25 note: closed. The `images` job in `.github/workflows/ci.yml` writes an SPDX JSON SBOM per production image (`sbom-api.spdx.json`, `sbom-web.spdx.json`, `sbom-ops.spdx.json`) with `anchore/sbom-action`, kept 90 days; `docs/runbooks/release-qa.md` item 16 downloads them from the pull request's final run (`ci.yml` has no push trigger, so the release commit has no run of its own) into the release record. While the repository is public, any signed-in GitHub user can download workflow artifacts; accepted, since the source and Dockerfiles are public too.
+  - *2026-12-20 M25: the SBOM steps first ran, and passed, in CI run 50518517325 (the `images` job was green); Task 12 downloaded `sbom-api.spdx.json` from that run.*
 
 ## Security process
 - [x] Threat model written for: tenancy, offline sync, payments webhooks, imports, PDF rendering

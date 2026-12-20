@@ -124,6 +124,14 @@ a spike (`docs/runbooks/monitoring.md`).
    (a real provider appearing in it is a reason to stop), commit
    `apps/api/src/auth/disposable-domains.generated.ts` (D-095).
 7. **Help center and in-app guides:** skip until a help center exists (`docs/operations-calendar.md`).
+8. **Lockfile duplicates** (`dedupe-check`): `pnpm dedupe --check` (needs the network, several minutes). It is not a CI
+   gate: any transitive release anywhere would turn unrelated pull requests red. When it fails, run `pnpm dedupe`, then
+   confirm it moved nothing it must not: the held versions in `pnpm-lock.yaml` (`prisma` and `@prisma/client`,
+   `playwright` and `@playwright/test`, `zod`, `knip`, `typescript`) and every `pnpm.overrides` entry in the root
+   `package.json` are unchanged, the `importers:` section is unchanged, and `pnpm.onlyBuiltDependencies` is untouched.
+   Then `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, the web build and `pnpm --filter @raseed/web
+   test:scripts`. Commit `pnpm-lock.yaml` alone as `build(deps): pnpm dedupe`, with the before and after package counts
+   in the body. A runtime package that moved a major version goes to its own pull request instead.
 
 ## Yearly
 

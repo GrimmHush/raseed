@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 // The API reads its configuration from the environment, and `start` (plain
 // `node dist/main.js`) does not go through dotenv-cli the way `dev` does. Load
@@ -41,13 +41,23 @@ export default defineConfig({
   // and a single retry would turn into a 429.
   workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  // M25 (e2e/visual.spec.ts, docs/runbooks/visual-baselines.md): one set of baselines, made on the Linux CI runner, so
+  // no platform in the name. `updateSnapshots` is left at its default on purpose: a missing baseline is written and its
+  // test fails, which is how a new baseline is fetched from CI. Never 'missing' (writes and passes) or 'all'.
+  snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}-{projectName}{ext}',
+  expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: 'disabled', caret: 'hide' } },
   use: {
     baseURL: 'http://localhost:5173',
     // The specs were written Arabic-first; the product default is now English (spec 2026-12-04).
     storageState: './e2e/arabic-first.storage.json',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: /mobile-.*\.spec\.ts/ },
+    // M25: a phone (412x839, touch, mobile UA) for the specs written for it. A context a spec opens itself with
+    // browser.newContext does not inherit these options, so a phone spec uses test.use and the `page`/`context` fixtures.
+    { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /(mobile-.*|visual)\.spec\.ts/ },
+  ],
   webServer: [
     {
       // Built first: `start` runs dist/main.js. The api build also builds

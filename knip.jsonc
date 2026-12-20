@@ -1,0 +1,61 @@
+// Unused files, exports and dependencies, run by `pnpm lint:unused` (part of `pnpm lint`).
+// Why .jsonc: knip rejects unknown keys, so the reasons below are comments, not "//" keys.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Exports only their own file uses (about 110 constants and helpers on the first run) are not
+  // reported: the keyword is harmless there. An export nothing uses anywhere is still an error.
+  "ignoreExportsUsedInFile": true,
+  "ignoreIssues": {
+    // Re-exports suppressUnloadWarning, which docs/M22-CLOSEOUT.md and docs/DECISIONS.md cite at
+    // this path; callers import it from pwa/dirtyForm.
+    "apps/web/src/pwa/unsavedChanges.tsx": ["exports"]
+  },
+  "ignoreDependencies": [
+    // scripts/perf/inp-trace.mjs finds its attribution build with
+    // createRequire(...).resolve('web-vitals/attribution'), a string knip cannot follow; run by hand.
+    "web-vitals"
+  ],
+  "workspaces": {
+    ".": {
+      // Every root script is run from a package.json script, a workflow, a Dockerfile or by hand.
+      // e2e/ holds Playwright specs and their helpers; the playwright*.config.ts and eslint configs
+      // are found by knip's own plugins.
+      "entry": ["scripts/**/*.mjs", "e2e/**/*.ts"],
+      "project": ["scripts/**/*.mjs", "e2e/**/*.ts", "*.{ts,mjs,cjs}"]
+    },
+    "apps/api": {
+      // main.ts: nest start. scripts/*.ts and scripts/pilot/*.ts: tsx CLIs from package.json
+      // scripts, compiled by tsconfig.scripts.json for the production image. jest*.config.js and
+      // test/**: unit, e2e, perf and seed runners. prisma/seed.ts: the db:seed script.
+      "entry": [
+        "src/main.ts",
+        "scripts/*.ts",
+        "scripts/pilot/*.ts",
+        "jest*.config.js",
+        "test/**/*.ts",
+        "src/**/*.{test,spec}.ts"
+      ],
+      "project": ["src/**/*.ts", "scripts/**/*.ts", "prisma/**/*.ts", "test/**/*.ts"],
+      "ignoreDependencies": [
+        // apps/api/nest-cli.json names it as the schematics collection; @nestjs/cli installs it.
+        "@nestjs/schematics",
+        // src/common/logging/pino-options.test.ts imports it directly; it resolves through
+        // @nestjs/platform-express (pnpm.overrides pins it) but is not listed in this package.json.
+        // A gap for the owner to rule on: adding a dependency is outside this task.
+        "express"
+      ]
+    },
+    "apps/web": {
+      // index.html, vite.config.ts and vitest.config.ts come from knip's vite and vitest plugins.
+      // scripts/*.mjs run from the build script (check-sw, check-no-sourcemaps, check-bundle-size)
+      // or by hand (make-icons). The root-level *.test.ts files sit beside security-headers.ts.
+      "entry": ["src/main.tsx", "scripts/*.mjs", "src/**/*.test.{ts,tsx}", "*.test.ts"],
+      "project": ["src/**/*.{ts,tsx}", "scripts/*.mjs", "*.ts"]
+    },
+    "packages/shared": {
+      // src/index.ts is the entry through package.json (main, types, exports).
+      "entry": ["src/**/*.test.ts"],
+      "project": ["src/**/*.ts"]
+    }
+  }
+}

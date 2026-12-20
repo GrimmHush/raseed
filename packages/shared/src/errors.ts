@@ -349,7 +349,7 @@ const ERROR_CODE_VALUES = Object.values(ERROR_CODES) as [ErrorCode, ...ErrorCode
 export const apiErrorSchema = z
   .object({
     code: z.enum(ERROR_CODE_VALUES),
-    details: z.record(z.unknown()).optional(),
+    details: z.record(z.string(), z.unknown()).optional(),
     requestId: z.string().min(1),
   })
   .strict();

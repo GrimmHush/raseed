@@ -70,7 +70,6 @@ import type {
   ProjectListResponse,
   ProjectResponse,
   StockBalanceLookupResponse,
-  StockBalanceResponse,
   TransferViewResponse,
   GlobalSearchResponse,
   UserChangeResponse,
@@ -145,9 +144,6 @@ export function qs(params: Record<string, QueryValue>): string {
 /** M15 Task 13 (D-129): the shared strict schema's type. `version` (O8, D-128) is the edit version a save sends back. */
 export type Project = ProjectResponse;
 
-/** `max` is null on a plan with no project limit; it already includes the projects bought beyond it (M8). */
-export type ProjectUsage = NonNullable<ProjectListResponse['usage']>;
-
 /** `usage` is present only for company-wide roles; the plan limit is not a STOREKEEPER's or ACCOUNTANT's business (section 4). */
 export type ProjectList = ProjectListResponse;
 
@@ -163,8 +159,6 @@ export type ProjectLists = Record<ProjectListKindValue, ProjectListEntry[]>;
  * device, label and IP (O6, D-109) and `mfaEnrolled` (D-110) are sent to MANAGEMENT only; absent otherwise.
  */
 export type User = UserResponse;
-
-export type SeatUsage = NonNullable<UserListResponse['seats']>;
 
 /** `seats` is for `?projectId`, else the caller's own home project, else null: not an error. */
 export type UserList = UserListResponse;
@@ -330,15 +324,11 @@ export interface Movement {
   pricePending: boolean;
 }
 
-/** The card's closing balance. `provisional` is true while any receipt in scope still waits for a price (section 7.3). */
-export type StockBalance = StockBalanceResponse;
-
 /** GET /stock/balance: the cached balance behind the over-issue warning, plus the quantity in transit (section 7.5). */
 export type StockBalanceLookup = StockBalanceLookupResponse;
 
 /** One item card row. `actions` is the server's verdict on what this reader may do (actionsFor); the UI decides nothing. */
 export type CardRow = CardRowResponse;
-export type CardRowActions = CardRow['actions'];
 
 /** `balance` is the window's closing balance, the same on every page; a non-zero `pricePendingCount` makes it provisional. */
 export type ItemCard = ItemCardResponse;

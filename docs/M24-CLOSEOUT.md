@@ -139,6 +139,8 @@ the effect today is negligible. The release-qa M23-b section now says so, and D-
 **Owed fix, from the correction above:** pin the search queries with an EXPLAIN-as-`raseed_app` e2e, then drop the two
 M23-b expression indexes or replace them with a stored folded column compared with leakproof operators (check
 `proleakproof` first; never mark a function LEAKPROOF).
+Done in M25 T2 (2026-12-20, D-196): `schema-indexes.e2e-spec.ts` pins the plan as `raseed_app` (custom and generic) and
+the two indexes are dropped, not replaced (`20261221100000_m25_drop_docno_search_indexes`).
 
 **Parked minors:**
 - **A stale stored cost before a checkpoint has no repair command yet.** If a `movement.*` reconcile finding names a
@@ -146,6 +148,8 @@ M23-b expression indexes or replace them with a stored folded column compared wi
   it), and `valuation:recompute` does not list the ledger while its balance and checkpoints agree. The wrong cost does
   not spread to later rows. Owed: the CLI also comparing each stored movement cost with the replay. Found by the fix
   wave's re-review; no code path produces this today.
+  Done in M25 T3 (2026-12-19): `valuation:recompute` now also compares each stored movement cost with the replay
+  (`compareMovements`, shared with the reconcile job) and lists and repairs such a ledger.
 - The four reseeded `schema-indexes` cases run `ANALYZE movements` inside a rolled-back transaction, which leaves the
   table's row estimate changed until autovacuum; later specs' plan costs can shift slightly.
 - **A rule learnt:** an index on `type` is not usable from a Prisma enum filter (`CAST($1 AS "MovementType")` is not
@@ -156,6 +160,8 @@ M23-b expression indexes or replace them with a stored folded column compared wi
 - A recent return naming an old issue makes a card request with no `to` fold its closing segment from that issue: the
   default page went from 100 to 184 ms to 286 to 471 ms on the 10k ledger (medians, five runs).
 - The EXPLAIN coverage test runs only in the opt-in perf spec, not in CI, so a new GET route is not flagged by CI.
+  Done in M25 T4 (2026-12-20, D-196): `validation-coverage.e2e-spec.ts` checks every GET route against
+  `apps/api/test/fixtures/explain-routes.ts` in CI.
 - Task 1: the FK-guard probe holds a lock on `items` for its transaction; one rejects message is misleading if an inner
   assertion fails.
 - Task 2: the test name "the pay rows reach every PAYMENT_TRANSITIONS cell" overstates what it checks.

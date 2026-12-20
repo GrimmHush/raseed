@@ -216,9 +216,9 @@ the scan. Nothing is fixed automatically (C7): a mismatch means a
 stored balance or cost disagrees with the replayed ledger, so find the cause (a hand edit, a bug) before anything is
 rewritten; the replay is the truth, and the next movement on that ledger rewrites its balance from it.
 Since M24 (D-195) there is one exception: a `movement.*` finding on a row that sits before the ledger's last checkpoint
-is not rewritten by the next movement, which resumes after it, and `valuation:recompute` does not list that ledger
-while its balance and checkpoints agree. The wrong cost stays on that row and does not spread; the repair for it is
-owed (`docs/M24-CLOSEOUT.md`, Deferred).
+is not rewritten by the next movement, which resumes after it. The wrong cost stays on that row and does not spread;
+`valuation:recompute` lists that ledger even when its balance and checkpoints agree (a `movements N stored cost(s)`
+line in the dry run) and `--execute` repairs it.
 **A `checkpoint.*` finding is different (M24, D-195): the next movement does NOT heal it.** A stored checkpoint that
 disagrees with the replay (usually a movement inserted or changed by SQL, outside the app) is still trusted, so the
 next save resumes from it and stores wrong balances and costs for every row after it. Once the cause is found, rewrite

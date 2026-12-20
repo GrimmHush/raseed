@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { config } from 'dotenv';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
+import { likePrefix } from '../src/search/like';
+import { movementsQuery, transfersQuery } from '../src/search/search.service';
 
 /**
  * M16 Task 1 (migration 20261215180000_m16_carryover): the indexes deferred from M15. Each is asserted on its
@@ -17,6 +20,8 @@ import { PrismaClient } from '@prisma/client';
  * sequence (M17-m): raseed_app may use it, and it starts above every existing version (M17-s).
  * M24 Task 8 (migration 20261220120000_m24_explain_indexes, D-195): two partial movements indexes, SQL only, each
  * asserted on its predicate and on being usable by the statement it serves as raseed_app under RLS.
+ * M25 Task 2 (migration 20261221100000_m25_drop_docno_search_indexes, D-195): the two M23-b docNo expression indexes are
+ * gone because, as raseed_app under RLS, they cannot serve the search; the last describe pins both halves of that.
  */
 describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', () => {
   let admin: PrismaClient;
@@ -221,6 +226,139 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       ['void', 'force_generic_plan'],
     ] as const)('%s, %s: the plan uses its partial index', async (which, mode) => {
       expect(await explain(which, mode)).toContain(statements[which].index);
+    });
+  });
+
+  // M25 Task 2: the global search's document-number queries (SearchService, exported as transfersQuery and
+  // movementsQuery so this explains the text production runs), as raseed_app with the tenant GUC set, in the M24 Task 8
+  // recipe above: seed as admin in a transaction that is rolled back (a near-empty table plans differently), ANALYZE,
+  // enable_seqscan = off, SET LOCAL ROLE raseed_app, set the tenant, PREPARE, EXPLAIN EXECUTE.
+  // Parameter types: Prisma binds a JS string as text and a JS integer as bigint, and the SQL casts the company with
+  // `$1::uuid`, so the statement is prepared as (text, text, bigint), not (uuid, ...), and executed with the builder's
+  // own `.values`. Only a minority of rows carry a docNo (every 12th; production: 168 of 1,983).
+  // "With the M23-b indexes": the two CREATE INDEX statements are read from the M23-b migration file at test time, so
+  // they are its text exactly; DDL is transactional, so creating them here works after the drop too. As the app role
+  // under RLS the planner may still pick such an index as a small companyId index, but `lower("docNo") LIKE` can
+  // never be an Index Cond (lower(text) and textlike are not leakproof): it stays a Filter. That is why they went.
+  // That the migration dropped them is its own case, last.
+  describe('document-number search under RLS (M25 Task 2)', () => {
+    const company = '00000000-0000-4000-8000-000000000124';
+    const project = '00000000-0000-4000-8000-000000000125';
+    const project2 = '00000000-0000-4000-8000-000000000129';
+    const item = '00000000-0000-4000-8000-000000000126';
+    const user = '00000000-0000-4000-8000-000000000127';
+    const category = '00000000-0000-4000-8000-000000000128';
+    const m23bIndexes = readFileSync(`${__dirname}/../prisma/migrations/20261219100000_m23b_docno_search/migration.sql`, 'utf8')
+      .split('\n')
+      .filter((line) => !line.startsWith('--'))
+      .join('\n')
+      .split(';')
+      .map((statement) => statement.trim())
+      .filter(Boolean);
+    const statements = {
+      movements: { table: 'movements', build: movementsQuery },
+      transfers: { table: 'transfers', build: transfersQuery },
+    } as const;
+
+    /** Thrown to roll the seeding transaction back once the plan is captured. */
+    class RollBack extends Error {
+      constructor(readonly plan: string) {
+        super('roll back the seeded ledger');
+      }
+    }
+
+    const literal = (v: unknown): string => (typeof v === 'string' ? `'${v.replace(/'/g, "''")}'` : String(v));
+
+    const explain = async (
+      which: keyof typeof statements,
+      mode: 'force_custom_plan' | 'force_generic_plan',
+    ): Promise<string> => {
+      const query: Prisma.Sql = statements[which].build(company, likePrefix('dn-'));
+      try {
+        await admin.$transaction(
+          async (tx) => {
+            await tx.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt")
+              VALUES (${company}::uuid, 'M25 docNo probe', 'en', now(), now())`;
+            await tx.$executeRaw`INSERT INTO projects (id, "companyId", name, status, "extraSeats",
+                "storekeeperCanEnterPrices", "requireApprovalOverPlan", "createdAt", "updatedAt")
+              VALUES (${project}::uuid, ${company}::uuid, 'Site', 'ACTIVE', 0, false, false, now(), now()),
+                     (${project2}::uuid, ${company}::uuid, 'Site 2', 'ACTIVE', 0, false, false, now(), now())`;
+            await tx.$executeRaw`INSERT INTO users (id, "companyId", role, name, email, "passwordHash", "createdAt", "updatedAt")
+              VALUES (${user}::uuid, ${company}::uuid, 'STORES_MANAGER', 'Probe', 'm25-docno-probe@fixture.test', 'x', now(), now())`;
+            await tx.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "createdAt", "updatedAt")
+              VALUES (${category}::uuid, ${company}::uuid, 'Cement', now(), now())`;
+            await tx.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
+              VALUES (${item}::uuid, ${company}::uuid, 'CEM-1', 'Cement', ${category}::uuid, 'bag', now(), now())`;
+            // 4,000 receipts, every 12th with a document number (333 of them); 4,000 transfers likewise.
+            await tx.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
+                "unitPrice", "occurredAt", "createdById", "docNo")
+              SELECT gen_random_uuid(), ${company}::uuid, ${project}::uuid, ${item}::uuid, 'RECEIPT', 'IN', 1, 10,
+                timestamp '2026-01-01' + n * interval '1 minute', ${user}::uuid,
+                CASE WHEN n % 12 = 0 THEN 'DN-' || n ELSE NULL END
+              FROM generate_series(1, 4000) AS n`;
+            await tx.$executeRaw`INSERT INTO transfers (id, "companyId", "fromProjectId", "toProjectId", status, "occurredAt",
+                "dispatchedById", "docNo", "createdAt", "updatedAt")
+              SELECT gen_random_uuid(), ${company}::uuid, ${project}::uuid, ${project2}::uuid, 'DISPATCHED',
+                timestamp '2026-01-01' + n * interval '1 minute', ${user}::uuid,
+                CASE WHEN n % 12 = 0 THEN 'DN-' || n ELSE NULL END, now(), now()
+              FROM generate_series(1, 4000) AS n`;
+            await tx.$executeRawUnsafe('ANALYZE movements');
+            await tx.$executeRawUnsafe('ANALYZE transfers');
+            for (const ddl of m23bIndexes) await tx.$executeRawUnsafe(ddl);
+
+            await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+            await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = ${mode}`);
+            await tx.$executeRawUnsafe('SET LOCAL ROLE raseed_app');
+            await tx.$executeRaw`SELECT set_config('app.current_company_id', ${company}, true)`;
+            // Unique per run: PREPARE is session state, not transactional, so a leftover would break the next case.
+            const stmt = `m25_t2_${which}_${mode}_${Date.now()}`;
+            await tx.$executeRawUnsafe(`PREPARE ${stmt}(text, text, bigint) AS ${query.text}`);
+            try {
+              const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+                `EXPLAIN EXECUTE ${stmt}(${query.values.map(literal).join(', ')})`,
+              );
+              throw new RollBack(rows.map((r) => r['QUERY PLAN']).join('\n'));
+            } finally {
+              // Best effort: after a failed EXPLAIN the transaction is aborted and this fails too, which the unique name covers.
+              await tx.$executeRawUnsafe(`DEALLOCATE ${stmt}`).catch(() => undefined);
+            }
+          },
+          { timeout: 60_000 },
+        );
+      } catch (e) {
+        if (e instanceof RollBack) return e.plan;
+        throw e;
+      }
+      throw new Error('the seeding transaction committed; it must roll back');
+    };
+
+    const cases = [
+      ['movements', 'force_custom_plan'],
+      ['movements', 'force_generic_plan'],
+      ['transfers', 'force_custom_plan'],
+      ['transfers', 'force_generic_plan'],
+    ] as const;
+
+    it.each(cases)('%s, %s, with the M23-b indexes: the docNo match is a Filter, never an Index Cond', async (which, mode) => {
+      const plan = await explain(which, mode);
+      expect(plan).toContain(statements[which].table);
+      expect(plan).toMatch(/Filter: .*lower\(/);
+      const indexConds = plan.split('\n').filter((line) => line.includes('Index Cond:'));
+      expect(indexConds.length).toBeGreaterThan(0);
+      for (const line of indexConds) expect(line).not.toMatch(/docNo|lower\(/);
+    });
+
+    // The state after migration 20261221100000_m25_drop_docno_search_indexes. The cases above create the indexes inside
+    // their own transaction, which is rolled back (DDL is transactional), so they never leave one behind.
+    it('the M23-b docNo indexes are gone', async () => {
+      for (const name of ['movements_companyId_docNo_search_idx', 'transfers_companyId_docNo_search_idx']) {
+        const def = await indexdef(name);
+        if (def !== null) {
+          throw new Error(
+            `${name} exists: the M25 migration drops it. Under RLS lower("docNo") LIKE cannot use it; a new index on docNo needs the leakproof check in D-195.`,
+          );
+        }
+      }
     });
   });
 });

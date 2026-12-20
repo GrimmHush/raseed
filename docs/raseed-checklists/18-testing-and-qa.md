@@ -93,14 +93,18 @@ where. The suites run in CI, not on a workstation.*
   - M16 evidence:
     - `e2e/m6-subscriptions.spec.ts` "a trial lapses to read-only, is paid by card, and the platform admin sees it active";
     - (audit-18 B6) "the grace banner shows the days left, and the stores manager still records a receipt" (`aca1fe3`).
-- [ ] Mobile viewport runs for storekeeper flows — *2026-12-18 audit: PARTIAL; still no mobile Playwright project (`playwright.config.ts` has one `chromium` project); `e2e/m1-flow.spec.ts` (360 px) and `e2e/a11y.spec.ts` (320 px forms) are the only narrow runs. M21's 390 px screenshots (release-qa M21 checks) are unrecorded.*
+- [x] Mobile viewport runs for storekeeper flows — *2026-12-18 audit: PARTIAL; still no mobile Playwright project (`playwright.config.ts` has one `chromium` project); `e2e/m1-flow.spec.ts` (360 px) and `e2e/a11y.spec.ts` (320 px forms) are the only narrow runs. M21's 390 px screenshots (release-qa M21 checks) are unrecorded.*
   - Deferred to M17 (ruling M16-p, D-142). Today `e2e/m1-flow.spec.ts` resizes to 360 px and `e2e/a11y.spec.ts` checks the movement forms at 320 px. There is no mobile Playwright project.
+  - *2026-12-20 M25: `playwright.config.ts` has a second project, `mobile` (`devices['Pixel 7']`: 412x839, touch, a mobile user agent), which runs only `mobile-*.spec.ts` and `visual.spec.ts`; the `chromium` project ignores `mobile-*.spec.ts`. `e2e/mobile-storekeeper.spec.ts`, in English and Arabic: the `seedScreens` storekeeper signs in, the bottom bar shows and the sidebar does not, he opens Record from the bottom bar, receives 10 and issues 4 of item2 (35 before, from the seed), and the item card reads 41 in its figures and in the last ledger card's own labelled cell; no step scrolls sideways. Both projects run in the one `browser` job, one worker, so the phone specs add to its time (about 8 of its 20 minutes before this); the time after is recorded with the first green run. Open until that run is green.*
+  - *2026-12-20 M25: ticked. In CI run 50561788055 the `mobile-storekeeper.spec.ts` journey (English and Arabic) and the `mobile-cls.spec.ts` cases were among the 143 browser tests that passed; the 28 failures were exactly the screenshot tests with no baseline yet. The browser job took 10.5 minutes (suite 9.1) with the phone project and every baseline written, against 8.5 before. That run's gate failed for two other defects, fixed since (`docs/M25-CLOSEOUT.md` "CI evidence").*
 - [x] axe checks inside E2E runs
   - M16 evidence (audit-18; `00-AUDIT.md` gap 14): `e2e/a11y.spec.ts` (`@axe-core/playwright`, WCAG 2.2, every route in en and ar), part of the CI browser job.
 
 ## Visual regression
-- [ ] Screenshots of key screens in AR/EN, mobile/desktop compared on each PR — *2026-12-18 audit: GAP; `pnpm screens:capture` is manual and no `toHaveScreenshot` exists in `e2e/`.*
+- [x] Screenshots of key screens in AR/EN, mobile/desktop compared on each PR — *2026-12-18 audit: GAP; `pnpm screens:capture` is manual and no `toHaveScreenshot` exists in `e2e/`.*
   - Deferred to M17 (ruling M16-p, D-142). `pnpm screens:capture` (`playwright.screens.config.ts`) captures screens for a manual before and after; nothing compares them.
+  - *2026-12-20 M25: `e2e/visual.spec.ts` compares 28 screenshots (seven key screens, en and ar, the `mobile` and `chromium` projects) with `toHaveScreenshot` on every pull request; the baselines were written by CI run 50561788055 and are committed under `e2e/visual.spec.ts-snapshots/` (`docs/runbooks/visual-baselines.md`). Open until a run has compared all 28 against them and passed.*
+  - *2026-12-20 M25: ticked. CI run 50578520918 compared all 28 against the committed baselines and they matched (the first comparison). Limits: seven key screens, not every screen, and a one percent tolerance (`maxDiffPixelRatio: 0.01`), so a small change can pass (`docs/M25-CLOSEOUT.md` "Deferred").*
 
 ## Load
 - [ ] k6/Artillery scripts for movement save, sync, item card, dashboard (checklist 04) — *2026-12-18 audit: GAP as worded (no k6/Artillery); `test/perf/load.e2e-spec.ts` is the substitute (D-142).*
@@ -137,6 +141,7 @@ where. The suites run in CI, not on a workstation.*
 ## Verify before done
 - [x] CI run with all suites green; link attached
   - M16 evidence: PR #33 head `17ab553`, https://github.com/GrimmHush/raseed/actions/runs/49576170307 (all 5 jobs green), recorded in `docs/M16-CLOSEOUT.md` "Evidence".
+  - *2026-12-20 M25: https://github.com/GrimmHush/raseed/actions/runs/50578520918 (pull request #56, every job green, `gate` passed; recorded in `docs/M25-CLOSEOUT.md` "CI evidence").*
 - [x] Coverage report for domain modules
   - M16 evidence (D-142): the CI `coverage` artifact (API Jest unit `coverage/` and shared Vitest, kept 14 days; `b0470cb`). Summary measured in Task 17: API domain paths 50.4% statements, 47.4% branches; shared 99.7% statements, 97.0% branches. The M16 close-out links the artifact of the PR's run.
 - [ ] Playwright HTML report for the release — *2026-12-18 audit: PARTIAL; `ci.yml` "Upload Playwright report" (`playwright-report`, `if: always()`) exists; no release run's artifact is linked in a close-out.*

@@ -54,6 +54,9 @@ live, strike its section in the next close-out.
      - Done for the 2026-12-18 release (M14 to M20), on 2026-12-18: the fixture writes the release's backfilled values
        directly and fills every table the release added; `release-fixture-check.sql` is re-based to survival checks
        (its header says why).
+     - Done for the 2026-12-19 release (M21 to M24; tag `release-2026-12-19`), on 2026-12-19: the fixture matches that
+       schema (54 migrations) and holds a row in every one of its 42 tables, including `ledger_checkpoints` with the
+       balance's `"checkpointStamp"` set; step 4 of `scripts/ci/upgrade-from-release.sh` asserts all 42.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).
@@ -289,6 +292,35 @@ live, strike its section in the next close-out.
   and roll-forward is a full replay (D-195 ruling 12): slower once, never wrong. The timed rollback drill (section A) can
   run on this release.
 
+### M25 checks (`docs/M25-CLOSEOUT.md` "Owed to you"; D-196)
+What CI does not prove, for the release that carries M25:
+- **The migration.** `20261221100000_m25_drop_docno_search_indexes` is two plain `DROP INDEX IF EXISTS`
+  (`movements_companyId_docNo_search_idx`, `transfers_companyId_docNo_search_idx`). It takes a brief lock on
+  `movements` and `transfers`, both small (production `movements` about 2,000 rows on 2026-12-19). Contract-only on
+  indexes no code names: either deploy order is safe. After the deploy, confirm it applied: `SELECT indexname FROM
+  pg_indexes WHERE indexname LIKE '%docNo_search%';` returns no row.
+- **The search still answers.** Signed in as a manager, search the start of a known document number: the movement or
+  transfer is found, as before the release.
+- **The budget figure on the released build.** The `web` build log on Railway prints `initial JS: N KB gzip of 210.00
+  KB`. It passes when N is under 210; the expected figure is about 205.65 KB. Over 210 KB the build fails and the
+  deploy does not happen.
+- **The release notes:** `pnpm release:notes release-2026-12-19` (item 16), attached to the release record.
+- **The SBOMs:** the three `sbom-*.spdx.json` artifacts downloaded from the M25 pull request's final green run into the
+  release record (item 16).
+- **Validation messages in both languages.** zod 4 renamed some codes. On a real form (a new item saved empty, then a
+  sign-in with a two-letter identifier), in English and in Arabic, each field shows its own message and the summary
+  counts the same problems as before (3 on the empty item form).
+- **A phone offline across the deploy.** Queue a movement on a phone while it is offline before the deploy, bring it
+  online after: the command syncs (the sync schemas accept what zod 3 accepted, including dates without seconds).
+- **The first real Paystack payment after the release reaches "paid".** zod 4 refused provider ids past 2^53 until
+  `wholeNumber()` (D-196): watch the first real `charge.success` webhook after the deploy mark its invoice paid.
+- **No eval under the Content-Security-Policy.** There is no CSP report endpoint (no `report-uri` in
+  `apps/web/security-headers.ts`), so check in the browser: with the console open, load `/` signed out and the
+  dashboard signed in, in a fresh tab; there is no "unsafe-eval" or `script-src` violation (as in the live CSP walk,
+  item 23).
+- **After the release:** rewrite the upgrade fixture against the new release schema (Gates, item 1; M25 Task 1 is the
+  worked example).
+
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in
    `out/railway/tenant-mfa-key.txt`). **Without it the API does not boot.**
@@ -379,6 +411,21 @@ run `billing:set-price` between a partial deploy and that check.
 ## B. The release
 
 16. The owner merges the PR, then `git push origin origin/master:release`.
+    - **Before the push, write the release notes**: `git fetch origin && pnpm release:notes <previous release tag>`
+      (to `origin/master` by default). Read them: a line under "Unlabelled" is a commit with no conventional subject,
+      and "Breaking" must match what the close-out says. Keep the output with the release record.
+    - **Download the SBOMs**: `ci.yml` runs on pull requests and `workflow_dispatch` only, so the merge commit and the
+      commit pushed to `release` have no run of their own. Take the final green `ci.yml` run of the last milestone PR
+      merged into the release (find it with `gh run list --workflow ci.yml --branch <milestone branch> -L 5`); its
+      `images` job attached three artifacts, kept 90 days, so fetch them into the release record before they expire:
+      `gh run download <run id> -n sbom-api.spdx.json -n sbom-web.spdx.json -n sbom-ops.spdx.json -D out/releases/<tag>/`.
+      With several `-n` names each file lands in a subdirectory named after its artifact
+      (`out/releases/<tag>/sbom-api.spdx.json/sbom-api.spdx.json`).
+      - That SBOM describes the build of that PR's checkout, not the exact released tree. A `pull_request` run builds
+        the PR head merged into master as master stood when the run started: it includes every PR merged before that
+        run and nothing merged after it. For the exact
+        tree, start a run by hand: `gh workflow run ci.yml --ref <branch or tag>` (a manual run classifies every path as
+        code, so `images` runs), then download from that run.
     - **Tag it** (checklist 20, "Release tags"), once the push is accepted:
       ```bash
       git fetch origin

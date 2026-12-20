@@ -9,9 +9,24 @@ import { decimalString, positiveDecimalString } from './decimal';
 // an offline storekeeper's "now" would be rejected as the future.
 const CLOCK_SKEW_MS = 5 * 60_000;
 
+/**
+ * An ISO-8601 date-time ending in `Z` or a UTC offset, exactly as zod 3's `.datetime({ offset: true })` accepted it:
+ * seconds and their fraction optional, the offset as `+03:00` or `+0300`. zod 4's form wants seconds and `+HH:MM`, and
+ * would refuse a timestamp a client (or a command queued on a phone) could send before (M25 Task 5). A refusal is
+ * `invalid_format`, as zod 4's own is.
+ */
+const OFFSET_DATETIME = new RegExp(
+  String.raw`^((\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-((0[13578]|1[02])-(0[1-9]|[12]\d|3[01])|(0[469]|11)-(0[1-9]|[12]\d|30)|(02)-(0[1-9]|1\d|2[0-8])))` +
+    String.raw`T([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|([+-]\d{2}:?\d{2}))$`,
+);
+export const offsetDateTime = () => z.string().regex(OFFSET_DATETIME, 'Invalid datetime');
+
+// `abort: true` on a check before a transform: zod 3 made that failure fatal, which skipped the object's refines
+// (a return's OTHER-needs-a-note or an adjustment's unit-cost refine beside a malformed occurredAt, the audit range
+// refine beside a malformed `from`). zod 4 would run them on the untransformed value.
 export const instant = z
   .string()
-  .datetime({ offset: true })
+  .regex(OFFSET_DATETIME, { message: 'Invalid datetime', abort: true })
   .transform((v) => new Date(v));
 
 /** ISO-8601 instant with a zone, as a Date, never later than now (plus clock skew). */
@@ -26,7 +41,14 @@ export const optionalText = (max: number) => z.string().trim().max(max).optional
  * answers the original result; the movement is written once. `max(36)` is what a uuid is, stated so
  * the column check can read it (`movements.clientCommandId` and `sync_commands.id` are VARCHAR(64)).
  */
-export const clientCommandId = z.string().uuid().max(36);
+/**
+ * An id a device makes, which the server only stores and compares: any 8-4-4-4-12 hex, as zod 3's `.uuid()` took it
+ * (`z.guid()`). zod 4's `.uuid()` also checks the version and variant, and a device in the field may hold a queued id
+ * from the web's old fallback, which set neither (M25): refusing it would strand that queue. Server-made keys stay
+ * on `.uuid()`.
+ */
+export const clientMadeId = z.guid();
+export const clientCommandId = clientMadeId.max(36);
 
 export const movementBase = {
   projectId: z.string().uuid(),
@@ -191,6 +213,9 @@ export const movementInputByType = {
   ADJUSTMENT: createAdjustmentSchema,
 } as const;
 
-/** `replacement` is validated by the service against movementInputByType[target.type]. */
-export const correctMovementSchema = z.object({ reason: reasonText, replacement: z.unknown() });
+/**
+ * `replacement` is validated by the service against movementInputByType[target.type]. `.optional()` keeps zod 3's
+ * answer to an absent one (zod 4 refuses an absent `z.unknown()` key): the service reports it under `replacement.`.
+ */
+export const correctMovementSchema = z.object({ reason: reasonText, replacement: z.unknown().optional() });
 export type CorrectMovementInput = z.infer<typeof correctMovementSchema>;

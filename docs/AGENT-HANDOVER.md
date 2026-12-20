@@ -8,6 +8,30 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-20 (M25 built):** M25 (CI and quality) is built on branch `m25-ci-and-quality`, pull request #56.
+> The final whole-branch review is done (one Important, the device-made ids, fixed and re-reviewed) and CI run
+> 50578520918 was green. Not merged, not released: pull request #56 waits for the owner's word on merge and release. Record: `docs/M25-CLOSEOUT.md`; decision
+> D-196; plan `docs/superpowers/plans/2026-12-19-m25-ci-and-quality.md`. **Next: M26, help and growth** (D-190 part 4).
+> - **What it built:** zod 4.6.7 (the audit ignore list is empty), jitless, with `{ abort: true }` before transforms;
+>   the initial-JS budget 210 KB (D-196, amending D-098); knip in `pnpm lint`; `pnpm release:notes`; an SPDX SBOM per
+>   production image; the `fresh-clone` job; the `mobile` Playwright project with a storekeeper flow and a
+>   layout-shift check; screenshot comparison of seven key screens (`e2e/visual.spec.ts`, 28 images); a CI check that
+>   every GET route has an EXPLAIN entry; `valuation:recompute` finding a stale stored movement cost; the upgrade
+>   fixture on the 2026-12-19 release. It pays the 2026-12-19 release's two "owed now" code items (the fixture, the
+>   M23-b `docNo` fix).
+> - **The migration:** `20261221100000_m25_drop_docno_search_indexes` drops the two M23-b `docNo` indexes. It is
+>   contract-only on indexes no code names (under RLS no query used them, D-195), so the previous release's API runs
+>   on it. No API, screen or error-code change.
+> - **CI:** the 28 screenshot baselines are committed (`e2e/visual.spec.ts-snapshots/`, from CI run 50561788055) and
+>   matched in run 50578520918, every job green there. Layout shift on the phone project measured 0 in all four cases
+>   (run 50561788055; limit 0.1; lab figures). Run 50561788055 also found a third zod 4 regression (provider
+>   integers past 2^53, fixed with `wholeNumber()`) and an M24 test's time-of-day trap (fixed); the final review found
+>   the fifth (device-made ids, fixed). `docs/M25-CLOSEOUT.md` "CI evidence" and "The final review".
+> - **Easy to break:** see §4, "CI and quality (M25, D-196)".
+> - **Open for the owner** (`docs/M25-CLOSEOUT.md` "Owed to you"): the 210 KB budget; the Lighthouse job D-190 part 4
+>   lists (not built, not closed); the zod 4 move as a whole (five defects; keep or revert); merge and release, with
+>   the release-qa "M25 checks"; SBOM artifacts public while the repository is; `express` unlisted in `apps/api`.
+
 > **Update 2026-12-19 (release; supersedes the notes below where they differ):** **Released 2026-12-19 at about 14:05
 > UTC** (the owner's "merge this then release", after "do the 3 steps first"): `release` moved by fast-forward from the
 > 2026-12-18 release to master and is tagged `release-2026-12-19`. It carries M21, M22, M23, M23-b, D-194 and M24 (pull
@@ -363,7 +387,7 @@ which only the staging scripts set.
    `companies."signupEmailKey"` (no backfill), and throwaway domains are `DISPOSABLE_EMAIL` (D-095). `email_verification_tokens` is a tenant table. `/me` carries `emailVerified` and `trialVerification`.
    The signup owner is the earliest MANAGEMENT user (D-090).
 2. **Gap 14:** `e2e/a11y.spec.ts`, axe over 11 screens in en and ar, plus a guard for text on the brand gradient.
-3. **Gap 15:** `pnpm audit --prod --audit-level high` in `ci.yml` (zod GHSA-mrhx-c7xc-m3w5 ignored until zod 4), gitleaks in
+3. **Gap 15:** `pnpm audit --prod --audit-level high` in `ci.yml` (zod GHSA-mrhx-c7xc-m3w5 ignored until zod 4; since M25, 2026-12-20, zod 4.6.7 and nothing ignored), gitleaks in
    `.github/workflows/secrets.yml` over full history on every PR, monthly grouped Dependabot (D-092).
 4. **Gap 24:** `/.well-known/security.txt`, Expires 2027-12-11. CI goes red from about 2027-11-11 until it is renewed (D-091,
    checklist 24).
@@ -415,7 +439,7 @@ PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
   - Yearly: renew `security.txt` before 2027-12-11 (CI goes red from about 2027-11-11).
   - Monthly: one grouped Dependabot PR, minor and patch updates only.
 - **Open M11 items worth knowing** (full list in `docs/M11-CLOSEOUT.md`):
-  - The zod advisory stays until zod 4.
+  - The zod advisory stays until zod 4. *Closed in M25 (2026-12-20): zod 4.6.7, the ignore list is empty.*
   - `railway ssh` stdin forwarding is unconfirmed.
   - A verification in another tab leaves the banner up until refresh.
   - Turnstile is deferred until the platform console shows junk signups.
@@ -495,6 +519,25 @@ and "What is deferred" sections.
     figure).
   - A type-filtered index is not usable from a Prisma enum filter (`CAST($1 AS "MovementType")`); use tagged raw SQL
     with enum literals for such a query.
+- **CI and quality (M25, D-196).**
+  - A zod check before a `.transform` takes `{ abort: true }`, or an object refine beside it adds an issue zod 3 never
+    reported (`codeField` in `packages/shared/src/schemas/catalog.ts`; pinned in `zod4-contract.test.ts`).
+  - A whole number from a payment provider or any third party is read with `wholeNumber()`, never `.int()`: zod 4's
+    `.int()` refuses integers past 2^53 (`apps/api/src/billing/providers/payment-provider.ts`; D-052).
+  - Never remove the `./zod-config` import that sits first in `packages/shared/src/index.ts`: without it zod probes for
+    eval and the CSP reports it on every page (`packages/shared/src/zod-config.ts`; `apps/web/src/zodConfig.test.ts`).
+  - A new GET route needs an EXPLAIN source or a reasoned exemption in `apps/api/test/fixtures/explain-routes.ts`
+    (`validation-coverage.e2e-spec.ts` fails otherwise).
+  - A new unused export or file fails the root lint (knip, `pnpm lint:unused`). A deliberate exception goes in
+    `knip.jsonc` (`ignoreIssues` or `ignoreDependencies`) with a comment giving its reason.
+  - Screenshot baselines come only from CI's `visual-snapshots` artifact, never from a developer machine; a screen
+    changed on purpose is delete, push, download, commit (`docs/runbooks/visual-baselines.md`).
+  - CI's `fresh-clone` job executes the README block between `<!-- setup:start -->` and `<!-- setup:end -->`
+    (`scripts/ci/readme-setup.mjs`): no never-ending command (`pnpm dev`, a watcher) goes inside it.
+  - A phone-only spec is named `e2e/mobile-*.spec.ts` (the `mobile` project's `testMatch` in `playwright.config.ts`;
+    `chromium` ignores those files).
+  - The initial-JS budget is 210 KB gzip with about 4.35 KB left; split before raising it, and a raise needs a
+    decision entry (`apps/web/scripts/check-bundle-size.mjs`).
 - **Error codes are append-only.** Never rename one, because offline phones may hold older
   commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`, and a
   line in `ERROR_HTTP_STATUS` (`packages/shared/src/errors.ts`, D-127) with the status it is answered with, chosen
@@ -595,6 +638,7 @@ and "What is deferred" sections.
 
 ```bash
 pnpm lint && pnpm typecheck                # the root gate before each commit
+pnpm lint:unused                           # knip alone (pnpm lint runs it too)
 pnpm --filter <package> exec jest <file>   # or vitest: one focused unit file you changed, needing no database
 node --test <script>.test.mjs              # one script test you changed
 ```
@@ -614,8 +658,10 @@ bash scripts/backup-restore-drill.sh      # dump, restore twice, compare counts,
   `.github/workflows/ci.yml` and `scripts/ci/`. CI is the authority.
 - **Pushing workflow files needs the gh `workflow` scope.** The user runs
   `! gh auth refresh -h github.com -s workflow`.
-- **CI's e2e jobs need `connection_limit=10`** on the app DB URLs, and each job has a 20-minute
-  timeout. Since M7, CI also builds both Docker images (job `images`, nothing pushed).
+- **CI's e2e jobs need `connection_limit=10`** on the app DB URLs. The `browser` and `e2e` jobs have a 30-minute
+  timeout since M25 (D-196); the other jobs 20 minutes or less. Since M7, CI also builds the production images (job
+  `images`, nothing pushed); since M25 it writes an SPDX SBOM of each. Since M25 the `fresh-clone` job runs the
+  README's setup block on a clean checkout and waits for `/health/ready`.
 
 ## 6. How the user wants milestones run
 

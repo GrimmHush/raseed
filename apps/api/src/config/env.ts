@@ -115,7 +115,8 @@ const envObject = z.object({
      */
     TRUST_PROXY: z
       .string()
-      .regex(/^\d+$/, 'TRUST_PROXY must be a non-negative integer hop count (e.g. 0 or 1), not a boolean')
+      // abort: zod 3 made a failed check before a transform fatal, so the cross-key superRefine below did not run.
+      .regex(/^\d+$/, { message: 'TRUST_PROXY must be a non-negative integer hop count (e.g. 0 or 1), not a boolean', abort: true })
       .default('0')
       .transform(Number),
 

@@ -25,7 +25,7 @@ const ITEM_CODE_COLUMN = COLUMNS.find((c) => c.key === 'itemCode')!;
 const NO_ITEM = '00000000-0000-4000-8000-000000000000';
 
 /** The template column a `createOpeningBalanceSchema` path names: the template's names are the schema's, but for these two. */
-export function openingBalanceColumn(path: (string | number)[]): string | null {
+export function openingBalanceColumn(path: PropertyKey[]): string | null {
   const head = path[0];
   if (head === 'occurredAt') return 'date';
   if (head === 'itemId') return 'itemCode';

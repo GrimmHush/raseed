@@ -101,7 +101,7 @@ CI, not on a workstation.*
   - M18 evidence: `pnpm typecheck` (all packages plus root) passed locally at the close-out commit and in CI's `check` job (run 50110954041 at `f2393b2`).
 - [x] Lint clean with zero warnings
   - M18 evidence: `pnpm lint` (every ESLint call at `--max-warnings 0`, plus `lint:rtl`, `lint:tokens`, `lint:migrations`, `lint:root`) passed locally at the close-out commit and in CI run 50110954041.
-- [ ] knip output: no unused files, exports, or dependencies
-  - Not run. knip was out of the M18 cut (controller scope ruling); a hand check in audit-19 found no unused dependency. **Deferred (M18 close-out).**
-- [ ] Fresh clone to running app following README only
-  - Not run (owner rule: no database or docker run by the agent). The README was rewritten in M18 so the path no longer hits `db:migrate`. **[owner]**, or a later CI job.
+- [x] knip output: no unused files, exports, or dependencies
+  - M25: `pnpm lint:unused` (knip 6.57.0, `knip.jsonc`) is part of `pnpm lint`, so CI's `check` job runs it. First run: no unused files, one unused dependency kept on purpose (`web-vitals`, loaded by string from `scripts/perf/inp-trace.mjs`), 1 unused export and 4 unused exported types removed. Exports that only their own file uses (about 110) are not reported (`ignoreExportsUsedInFile`); an export used nowhere fails the lint. Each ignore and entry pattern has its reason in `knip.jsonc`.
+- [x] Fresh clone to running app following README only
+  - M25: the `fresh-clone` job of `.github/workflows/ci.yml` runs the commands of the README block between `<!-- setup:start -->` and `<!-- setup:end -->` (`scripts/ci/readme-setup.mjs`) on a clean checkout, builds, boots the API on the `.env.example` values and waits for `/health/ready`. It is in `gate` (`CODE_JOBS`). First green run: CI run 50518517325 on 2026-12-20, about 70 seconds (that run failed elsewhere, on two zod 4 regressions fixed since; D-196).

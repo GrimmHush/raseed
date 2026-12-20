@@ -20,7 +20,7 @@ export const importIssueSchema = z.object({
   code: codeEnum,
   severity: z.enum(['ERROR', 'WARNING']),
   value: z.string().optional(),
-  detail: z.record(z.unknown()).optional(),
+  detail: z.record(z.string(), z.unknown()).optional(),
 });
 export type ImportIssue = z.infer<typeof importIssueSchema>;
 
@@ -33,7 +33,7 @@ export const importJobDtoSchema = z.object({
   fileName: z.string(),
   rowCount: z.number().int().min(0),
   issues: z.array(importIssueSchema),
-  summary: z.record(z.unknown()).nullable(),
+  summary: z.record(z.string(), z.unknown()).nullable(),
   createdAt: z.string(),
   createdById: z.string().uuid(),
   committedAt: z.string().nullable(),

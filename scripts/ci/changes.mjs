@@ -12,7 +12,8 @@ import { pathToFileURL } from 'node:url';
 //                    toMatchFileSnapshot target, for one). Every docs/runbooks/*.md that docs/operations-calendar.md names
 //                    is code too (M20 T4: scripts/ops/ops-calendar.test.mjs checks those paths exist, so a docs-only
 //                    rename would skip `check` and break master later); the set is read from the calendar, not listed
-//                    here. scripts/ci/ci-scripts.test.mjs greps the test sources and
+//                    here. README.md at the root is code as well: the fresh-clone job runs its setup block
+//                    (ROOT_CODE_DOCS). scripts/ci/ci-scripts.test.mjs greps the test sources and
 //                    fails when a test reads a doc this classifies as docs-only;
 //   migrations=true  when any path can change what the upgrade job tests: apps/api/prisma/** (the schema and the seed
 //                    as well as migrations/), the upgrade fixture, apps/api/package.json (the Prisma version),
@@ -43,8 +44,11 @@ const CALENDAR_RUNBOOKS = calendarRunbooks(
 
 const CODE_TREES = ['apps/', 'packages/', 'e2e/'];
 
+// Root docs a CI job executes: editing one can break the fresh-clone job (scripts/ci/readme-setup.mjs).
+export const ROOT_CODE_DOCS = ['README.md'];
+
 export function isDocsOnly(path) {
-  if (TEST_READ_DOCS.includes(path) || CALENDAR_RUNBOOKS.has(path)) return false;
+  if (ROOT_CODE_DOCS.includes(path) || TEST_READ_DOCS.includes(path) || CALENDAR_RUNBOOKS.has(path)) return false;
   if (CODE_TREES.some((t) => path.startsWith(t))) return false;
   return path.startsWith('docs/') || path.startsWith('out/') || path.endsWith('.md');
 }

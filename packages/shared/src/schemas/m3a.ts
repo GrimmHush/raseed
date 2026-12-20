@@ -29,7 +29,8 @@ export const updateCompanySchema = z.object({
   transferOverdueDays: z.number().int().min(1).max(90).optional(),
   hiddenIssueFields: z
     .array(z.enum(HIDEABLE_ISSUE_FIELDS))
-    .max(5)
+    // abort: zod 3 made a failed check before a transform fatal (see catalog.ts).
+    .max(5, { abort: true })
     .transform((fields) => [...new Set(fields)])
     .optional(),
   /** M15 (O8, D-128): the settings' `version` as loaded; absent keeps last-write-wins. */

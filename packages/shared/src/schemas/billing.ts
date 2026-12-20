@@ -144,7 +144,7 @@ export const invoiceSchema = z
     status: z.nativeEnum(InvoiceStatus),
     amountKes: z.number().int().nonnegative(),
     /** What paying it does: `{ planId, interval, ... }` per kind (D-050). */
-    effect: z.record(z.unknown()),
+    effect: z.record(z.string(), z.unknown()),
     description: z.string(),
     createdAt: z.string().datetime(),
     paidAt: z.string().datetime().nullable(),

@@ -15,7 +15,7 @@ import type { ParsedRow, PipelineContext } from './types';
  */
 
 /** An item code is the catalog's code rule (trimmed, upper case), so 'cem-001' names CEM-001. */
-export const codeField = createItemSchema.innerType().shape.code;
+export const codeField = createItemSchema.shape.code;
 
 /** The item codes the rows name in `column`, under the catalog's code rule; unreadable cells are skipped. */
 export function itemCodesOf(rows: readonly ParsedRow[], column: ImportColumn, ctx: Pick<PipelineContext, 'date1904'>): string[] {
