@@ -81,14 +81,14 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
 
   describe('the signup cohort', () => {
     it('places a company in the week of its own zone, and counts activated, pending, paid and the median hours', () => {
-      const a = { id: 'a', createdAt: new Date('2026-12-07T06:00:00Z'), timezone: 'Africa/Nairobi' };
-      const b = { id: 'b', createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi' };
-      const c = { id: 'c', createdAt: new Date('2026-12-09T06:00:00Z'), timezone: 'Africa/Nairobi' };
+      const a = { id: 'a', createdAt: new Date('2026-12-07T06:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null };
+      const b = { id: 'b', createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null };
+      const c = { id: 'c', createdAt: new Date('2026-12-09T06:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null };
       // Sunday 6 December 22:00 UTC: Monday 7 December 01:00 in Nairobi (week W2), but still Sunday in UTC (week W1).
-      const d = { id: 'd', createdAt: new Date('2026-12-06T22:00:00Z'), timezone: 'Africa/Nairobi' };
-      const e = { id: 'e', createdAt: new Date('2026-12-06T22:00:00Z'), timezone: 'UTC' };
+      const d = { id: 'd', createdAt: new Date('2026-12-06T22:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null };
+      const e = { id: 'e', createdAt: new Date('2026-12-06T22:00:00Z'), timezone: 'UTC', signupSource: null };
       // Signed up 10 hours ago: its window is open.
-      const f = { id: 'f', createdAt: new Date(NOW.getTime() - 10 * HOUR), timezone: 'Africa/Nairobi' };
+      const f = { id: 'f', createdAt: new Date(NOW.getTime() - 10 * HOUR), timezone: 'Africa/Nairobi', signupSource: null };
       const out = computeMetrics(
         input({
           companies: [a, b, c, d, e, f],
@@ -116,7 +116,7 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
     });
 
     it('an even count takes the mean of the middle two; a week with no signup has null rates', () => {
-      const companies = [0, 1].map((i) => ({ id: `c${i}`, createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi' }));
+      const companies = [0, 1].map((i) => ({ id: `c${i}`, createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null }));
       const out = computeMetrics(
         input({
           companies,
@@ -222,8 +222,8 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
 
     it('splits the movement into new, expansion, contraction and churn, company by company', () => {
       const old = new Date('2026-01-01T00:00:00Z');
-      const companies = ['grow', 'shrink', 'churn', 'pay', 'steady', 'unknown'].map((id) => ({ id, createdAt: old, timezone: 'Africa/Nairobi' }));
-      companies.push({ id: 'fresh', createdAt: new Date('2026-12-14T06:00:00Z'), timezone: 'Africa/Nairobi' });
+      const companies = ['grow', 'shrink', 'churn', 'pay', 'steady', 'unknown'].map((id) => ({ id, createdAt: old, timezone: 'Africa/Nairobi', signupSource: null }));
+      companies.push({ id: 'fresh', createdAt: new Date('2026-12-14T06:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null });
       const active = (companyId: string, weekStart: string, extraSeats = 0, planId = 'BASIC') => row({ companyId, weekStart, status: 'ACTIVE', planId, extraSeats });
       const out = computeMetrics(
         input({
@@ -258,7 +258,7 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
       const out = computeMetrics(
         input({
           prices: [BASIC, rise],
-          companies: [{ id: 'a', createdAt: old, timezone: 'Africa/Nairobi' }],
+          companies: [{ id: 'a', createdAt: old, timezone: 'Africa/Nairobi', signupSource: null }],
           rows: [row({ companyId: 'a', weekStart: W2, status: 'ACTIVE' }), row({ companyId: 'a', weekStart: W3, status: 'ACTIVE' })],
         }),
       );
@@ -272,7 +272,7 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
       const out = computeMetrics(
         input({
           prices: [BASIC, rise],
-          companies: [{ id: 'a', createdAt: old, timezone: 'Africa/Nairobi' }],
+          companies: [{ id: 'a', createdAt: old, timezone: 'Africa/Nairobi', signupSource: null }],
           rows: [W1, W2, W3].map((weekStart) => row({ companyId: 'a', weekStart, status: 'ACTIVE' })),
         }),
       );
@@ -286,7 +286,7 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
       const out = computeMetrics(
         input({
           prices: [BASIC, later],
-          companies: [{ id: 'a', createdAt: new Date('2026-01-01T00:00:00Z'), timezone: 'Africa/Nairobi' }],
+          companies: [{ id: 'a', createdAt: new Date('2026-01-01T00:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null }],
           rows: [row({ companyId: 'a', weekStart: W2, status: 'ACTIVE' }), row({ companyId: 'a', weekStart: W3, status: 'ACTIVE' })],
         }),
       );
@@ -296,7 +296,7 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
 
   describe('JOBS_SKIP_COMPANY_IDS', () => {
     const SYNTHETIC = 'AAAAAAAA-0000-4000-8000-000000000000';
-    const real = { id: 'r', createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi' };
+    const real = { id: 'r', createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null };
     const synthetic = { ...real, id: SYNTHETIC };
     const synthMilestone = { companyId: SYNTHETIC, activatedAt: new Date('2026-12-09T00:00:00Z'), firstMovementAt: new Date('2026-12-08T07:00:00Z') };
     const synthRows = [
@@ -331,7 +331,7 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
   it('answers what the shared schema accepts (strict), counts and codes only', () => {
     const out = computeMetrics(
       input({
-        companies: [{ id: 'a', createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi' }],
+        companies: [{ id: 'a', createdAt: new Date('2026-12-08T06:00:00Z'), timezone: 'Africa/Nairobi', signupSource: null }],
         rows: [row({ companyId: 'a', weekStart: W3, status: 'ACTIVE', movements: 1, activeProjects: 1 })],
       }),
     );

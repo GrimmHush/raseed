@@ -34,7 +34,7 @@ export interface MetricsCompany {
   createdAt: Date;
   timezone: string;
   /** M26: the source the owner gave at signup; null or an unknown code counts as UNKNOWN. */
-  signupSource?: string | null;
+  signupSource: string | null;
 }
 
 export interface MetricsMilestone {
