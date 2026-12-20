@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
@@ -31,9 +31,20 @@ describe('HelpTip', () => {
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
-  it('Escape closes it and focus stays on the button', async () => {
-    const tip = setup();
+  it('a press on the link does not close it when the browser does not focus the link (Safari)', async () => {
+    const tip = setup('/help/valuation');
     await userEvent.click(tip);
+    const link = screen.getByRole('link', { name: 'Learn more' });
+    fireEvent.mouseDown(link);
+    fireEvent.blur(tip, { relatedTarget: null });
+    expect(screen.getByRole('link', { name: 'Learn more' })).toBeInTheDocument();
+  });
+
+  it('Escape from the link closes it and returns focus to the button', async () => {
+    const tip = setup('/help/valuation');
+    await userEvent.click(tip);
+    await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Learn more' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
     expect(tip).toHaveFocus();
