@@ -522,35 +522,47 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       expect(welcomes()).toHaveLength(1);
     });
 
+    it('a second valid link of the already-verified owner answers 200 and sends no second welcome', async () => {
+      await verify(lastToken()).expect(200);
+      expect(welcomes()).toHaveLength(1);
+      // Reaches the `emailVerifiedAt !== null` early return: without it this would verify again and send a second one.
+      await verify(await linkFor(founderId, founderEmail)).expect(200);
+      expect(welcomes()).toHaveLength(1);
+    });
+
     it('verifying an address a manager changed sends none', async () => {
       await verify(lastToken()).expect(200);
       fake.sent.length = 0;
-      // A change clears emailVerifiedAt (UsersService); the new address is not the one the company signed up with.
+      // Bypasses the service on purpose (the fixture's own write, no mail): the state a manager's change leaves is
+      // emailVerifiedAt null (UsersService) and an address that is not the one the company signed up with.
       await ctx.owner.user.update({ where: { id: founderId }, data: { email: 'moved@verify.test', emailVerifiedAt: null } });
       await verify(await linkFor(founderId, 'moved@verify.test')).expect(200);
       expect(fake.sent).toHaveLength(0);
     });
 
     it('the signup owner verifying a different address than the one signed up with sends none', async () => {
+      // Direct write on purpose: no mail from the service, and the link below is written to match this address.
       await ctx.owner.user.update({ where: { id: founderId }, data: { email: 'other-address@verify.test' } });
       fake.sent.length = 0;
       await verify(await linkFor(founderId, 'other-address@verify.test')).expect(200);
       expect(fake.sent).toHaveLength(0);
     });
 
-    it('a user who is not the signup owner verifying sends none', async () => {
+    it('a user who is not the signup owner verifying sends none, even with the owner\'s identity key', async () => {
+      // Created directly (as the M11 case above does): users.email is unique only literally, so `founder+two@` can
+      // exist. Its emailIdentityKey equals the company's signupEmailKey, so only the owner-id conjunct stops the send.
       const other = await ctx.owner.user.create({
         data: {
           companyId,
           role: Role.MANAGEMENT,
           name: 'Second manager',
-          email: 'second2@verify.test',
+          email: 'founder+two@verify.test',
           passwordHash: await ctx.app.get(PasswordService).hash(PASSWORD),
           createdAt: new Date(T0.getTime() + 60_000),
         },
       });
       fake.sent.length = 0;
-      await verify(await linkFor(other.id, 'second2@verify.test')).expect(200);
+      await verify(await linkFor(other.id, 'founder+two@verify.test')).expect(200);
       expect(fake.sent).toHaveLength(0);
     });
   });
