@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { ERROR_CODES, signupSchema } from '@raseed/shared';
+import { ERROR_CODES, SIGNUP_SOURCES, signupSchema } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { fetchCurrentTerms } from '../api/legalTerms';
 import { useAuth } from '../auth/AuthProvider';
@@ -13,6 +13,7 @@ import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { blurIntoSubmit, blurUpdate, useChangedFields } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { SelectField } from '../components/ui/SelectField';
 import { useTypedForm } from '../pwa/dirtyForm';
 
 /** The Terms version the checkbox names: one version covers the Terms of Service and the Privacy Policy (M17c). */
@@ -105,6 +106,8 @@ export function Signup() {
       name: form.get('name'),
       email: String(form.get('email') ?? '') || undefined,
       password: form.get('password'),
+      // M26: optional; the empty option sends nothing.
+      signupSource: String(form.get('signupSource') ?? '') || undefined,
       // The language on screen, so an English user is not flipped to the server's Arabic default.
       locale: i18n.language,
       // M16-g: only while versions are published; the API ignores these otherwise.
@@ -209,6 +212,13 @@ export function Signup() {
         <Field id="password" label={t('auth:signup.password')} required hint={t('auth:signup.passwordHint')} error={fieldErrors['password']}>
           <Input name="password" type="password" autoComplete="new-password" required />
         </Field>
+
+        <SelectField id="signupSource" name="signupSource" label={t('auth:signup.source')} defaultValue="">
+          <option value="">{t('auth:signup.sourceNone')}</option>
+          {SIGNUP_SOURCES.map((s) => (
+            <option key={s} value={s}>{t(`auth:signup.sources.${s}`)}</option>
+          ))}
+        </SelectField>
 
         {legalVersions && (
           <div key={legalVersions.terms} className="space-y-1.5">

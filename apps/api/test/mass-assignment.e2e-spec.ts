@@ -106,6 +106,7 @@ describe('mass assignment', () => {
       ...forged(),
       nextInvoiceNumber: 999,
       signupEmailKey: 'forged@example.com',
+      signupSource: 'SOCIAL',
       defaultLocale: 'ar',
       createdAt: '2000-01-01T00:00:00Z',
     }).expect(200);

@@ -308,6 +308,7 @@ export class AuthService {
             timezone: DEFAULT_TIMEZONE,
             country: countryForTimezone(DEFAULT_TIMEZONE),
             createdAt: now,
+            signupSource: input.signupSource ?? null,
           },
         });
         await tx.subscription.create({

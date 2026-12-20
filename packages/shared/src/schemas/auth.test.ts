@@ -12,6 +12,7 @@ import {
   signupSchema,
   verifyEmailSchema,
 } from './auth';
+import { SIGNUP_SOURCES } from '../signup-source';
 
 const valid = {
   companyName: 'Nairobi Contractors Ltd',
@@ -24,6 +25,20 @@ const valid = {
 describe('signupSchema', () => {
   it('accepts a complete signup', () => {
     expect(signupSchema.parse(valid).email).toBe('saif@example.com');
+  });
+
+  it('signupSource is optional', () => {
+    expect(signupSchema.parse(valid).signupSource).toBeUndefined();
+  });
+
+  it('each SIGNUP_SOURCES value is accepted', () => {
+    for (const signupSource of SIGNUP_SOURCES) expect(signupSchema.parse({ ...valid, signupSource }).signupSource).toBe(signupSource);
+  });
+
+  it("'TV' is refused", () => {
+    const r = signupSchema.safeParse({ ...valid, signupSource: 'TV' });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0]?.path).toEqual(['signupSource']);
   });
 
   it('lowercases and trims the email', () => {

@@ -129,6 +129,23 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
       expect(week(out, W2).medianHoursToFirstMovement).toBe(2.5);
       expect(week(out, W1)).toMatchObject({ signups: 0, activationRate: null, trialToPaidRate: null, medianHoursToFirstMovement: null });
     });
+
+    it('signupsBySource counts each company in its signup week by source, null as UNKNOWN', () => {
+      const at = new Date('2026-12-08T06:00:00Z');
+      const mk = (id: string, signupSource: string | null) => ({ id, createdAt: at, timezone: 'Africa/Nairobi', signupSource });
+      const out = computeMetrics(input({ companies: [mk('a', 'SEARCH'), mk('b', 'SEARCH'), mk('c', 'REFERRAL'), mk('d', null), mk('e', 'TV')] }));
+      expect(week(out, W2).signupsBySource).toEqual({ SEARCH: 2, SOCIAL: 0, REFERRAL: 1, SALES: 0, OTHER: 0, UNKNOWN: 2 });
+      expect(week(out, W1).signupsBySource).toEqual({ SEARCH: 0, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 });
+    });
+
+    it('its values sum to signups for every week', () => {
+      const companies = [W1, W2, W3].flatMap((w, i) =>
+        Array.from({ length: i + 1 }, (_, j) => ({ id: `${w}-${j}`, createdAt: new Date(`${w}T09:00:00Z`), timezone: 'Africa/Nairobi', signupSource: j % 2 ? 'OTHER' : null })),
+      );
+      const out = computeMetrics(input({ companies }));
+      for (const w of out.weeks) expect(Object.values(w.signupsBySource).reduce((n, v) => n + v, 0)).toBe(w.signups);
+      expect(platformMetricsSchema.safeParse(out).success).toBe(true);
+    });
   });
 
   describe('the rollup', () => {

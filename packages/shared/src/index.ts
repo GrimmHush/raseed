@@ -9,6 +9,7 @@ export * from './legal';
 export * from './terms';
 export * from './refunds';
 export * from './money';
+export * from './signup-source';
 export * from './schemas/auth';
 export * from './schemas/user';
 export * from './format';

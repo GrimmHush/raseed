@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CANCEL_REASONS, formatInt, formatPercent, formatQty, type LocaleValue, type PlatformMetrics, type PlatformMetricsWeek } from '@raseed/shared';
+import { CANCEL_REASONS, formatInt, formatPercent, formatQty, SIGNUP_SOURCES, type LocaleValue, type PlatformMetrics, type PlatformMetricsWeek } from '@raseed/shared';
 import { Alert } from '../components/ui/Alert';
 import { TableWrap } from '../components/ui/TableWrap';
 import { usePlatformLoad } from './usePlatformLoad';
@@ -15,6 +15,9 @@ const tdNum = `${td} text-end tabular-nums`;
 
 /** The reason keys of a week's `cancelReasons`, in the shared order, then "no reason given". */
 const REASON_KEYS = [...CANCEL_REASONS, 'NONE'] as const;
+
+/** The keys of a week's `signupsBySource`: the shared sources, then "not given". */
+const SOURCE_KEYS = [...SIGNUP_SOURCES, 'UNKNOWN'] as const;
 
 /** The number columns of the weekly table, in order: each reads one field of a week. */
 type Column = { key: string; cell: (w: PlatformMetricsWeek) => ReactNode };
@@ -75,6 +78,7 @@ export function Metrics() {
   ];
   // No week in the range counted (every cancelReasons null): a dash, not 0.
   const anyCounted = weeks.some((w) => w.cancelReasons !== null);
+  const sourceTotals = SOURCE_KEYS.map((source) => ({ source, count: weeks.reduce((n, w) => n + w.signupsBySource[source], 0) }));
   const reasonTotals = REASON_KEYS.map((reason) => ({
     reason,
     count: anyCounted ? weeks.reduce((n, w) => n + (w.cancelReasons?.[reason] ?? 0), 0) : null,
@@ -122,6 +126,29 @@ export function Metrics() {
                       {columns.map((c) => (
                         <td key={c.key} className={tdNum}><bdi>{c.cell(w)}</bdi></td>
                       ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          </section>
+
+          <section aria-labelledby="metrics-sources-title" className="space-y-2">
+            <h2 id="metrics-sources-title" className="text-base font-semibold text-slate-900">{t('platform:metrics.signupSources')}</h2>
+            <p className="text-sm text-slate-600">{t('platform:metrics.signupSourcesHint')}</p>
+            <TableWrap label={t('platform:metrics.signupSources')} className="rounded-xl border border-slate-200 bg-white">
+              <table aria-labelledby="metrics-sources-title" className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200">
+                    <th scope="col" className={th}>{t('platform:metrics.col.source')}</th>
+                    <th scope="col" className={thNum}>{t('platform:metrics.col.signupCount')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sourceTotals.map((r) => (
+                    <tr key={r.source} className="border-b border-slate-100 last:border-0">
+                      <th scope="row" className={`${td} text-start font-normal`}>{t(`platform:metrics.source.${r.source}`)}</th>
+                      <td className={tdNum}><bdi>{int(r.count)}</bdi></td>
                     </tr>
                   ))}
                 </tbody>

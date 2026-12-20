@@ -2,6 +2,8 @@ import {
   ACTIVATION,
   addDays,
   CANCEL_REASONS,
+  SIGNUP_SOURCES,
+  type SignupSource,
   dayInZone,
   DEFAULT_TIMEZONE,
   zonedDayBounds,
@@ -31,6 +33,8 @@ export interface MetricsCompany {
   id: string;
   createdAt: Date;
   timezone: string;
+  /** M26: the source the owner gave at signup; null or an unknown code counts as UNKNOWN. */
+  signupSource?: string | null;
 }
 
 export interface MetricsMilestone {
@@ -157,9 +161,12 @@ export function computeMetrics(input: MetricsInput): PlatformMetrics {
       return first ? [Math.max(0, first.getTime() - c.createdAt.getTime()) / HOUR_MS] : [];
     });
     const medianHours = median(hoursToFirst);
+    const signupsBySource = { SEARCH: 0, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 };
+    for (const c of cohort) signupsBySource[(SIGNUP_SOURCES as readonly string[]).includes(c.signupSource ?? '') ? (c.signupSource as SignupSource) : 'UNKNOWN'] += 1;
     const cohortPart = {
       weekStart,
       signups: cohort.length,
+      signupsBySource,
       activated,
       activationPending,
       activationRate: ratio(activated, cohort.length),

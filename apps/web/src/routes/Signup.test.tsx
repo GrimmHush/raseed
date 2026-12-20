@@ -64,6 +64,27 @@ describe('Signup', () => {
     expect(bodyOf(callsTo(api, '/auth/signup')[0])).toMatchObject({ companyName: 'Nairobi Contractors', email: 'saif@example.com' });
   });
 
+  it('the source select is optional: submitting without it sends no signupSource', async () => {
+    const api = stubApi({ '/auth/signup': created });
+    await setLocale('en');
+    renderSignup();
+    await fillValid();
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(1));
+    expect(bodyOf(callsTo(api, '/auth/signup')[0])).not.toHaveProperty('signupSource');
+  });
+
+  it("choosing 'Friend or colleague' sends signupSource REFERRAL", async () => {
+    const api = stubApi({ '/auth/signup': created });
+    await setLocale('en');
+    renderSignup();
+    await fillValid();
+    await userEvent.selectOptions(screen.getByLabelText('How did you hear about us? (optional)'), 'Friend or colleague');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(1));
+    expect(bodyOf(callsTo(api, '/auth/signup')[0])).toMatchObject({ signupSource: 'REFERRAL' });
+  });
+
   it.each([['en', 'Create account'], ['ar', 'إنشاء الحساب']] as const)(
     'sends the on-screen language (%s) as the new user\'s locale',
     async (locale, submit) => {

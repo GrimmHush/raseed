@@ -212,6 +212,8 @@ describe('GET /platform/metrics (M18 Task 8, D-172)', () => {
     const before = await ctx.owner.platformAuditLog.count();
     const res = await get('/platform/metrics').expect(200);
     expect(platformMetricsSchema.parse(res.body).weeks).toHaveLength(12);
+    // M26: every week carries the six source counts, zero-filled (the schema is strict, so a missing key would not parse).
+    for (const w of platformMetricsSchema.parse(res.body).weeks) expect(Object.keys(w.signupsBySource).sort()).toEqual(['OTHER', 'REFERRAL', 'SALES', 'SEARCH', 'SOCIAL', 'UNKNOWN']);
     const text = JSON.stringify(res.body);
     for (const leak of [ids.a, ids.b, ids.synthetic, 'Metrics A', 'Metrics B', 'Synthetic', 'founder@metrics.test']) expect(text).not.toContain(leak);
     expect(await ctx.owner.platformAuditLog.count()).toBe(before);

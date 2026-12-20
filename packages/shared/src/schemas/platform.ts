@@ -393,6 +393,10 @@ export const platformMetricsWeekSchema = z
     trialToPaidRate: share,
     /** The median hours from signup to the first counted movement, over the cohort companies that have one; null if none. */
     medianHoursToFirstMovement: z.number().nonnegative().nullable(),
+    /** Of `signups`, by the source the owner gave (M26, D-197); `UNKNOWN`: none given. Every key is always present. */
+    signupsBySource: z
+      .object({ SEARCH: count, SOCIAL: count, REFERRAL: count, SALES: count, OTHER: count, UNKNOWN: count })
+      .strict(),
     // ---- the rollup (company_activity_weeks)
     /** Companies with a rollup row for the week: the denominator of everything below. */
     reportingCompanies: count,

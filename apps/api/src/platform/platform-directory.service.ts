@@ -779,10 +779,10 @@ export class PlatformDirectoryService {
   // ids, dates, zones, counts and codes, never a name, a user, a movement or an amount of one payment. The caller
   // (PlatformService.metrics, through computeMetrics) leaves out JOBS_SKIP_COMPANY_IDS.
 
-  /** Every company's id, signup instant and zone (its weeks are Mondays in that zone). Never the name. */
-  async listMetricsCompanies(): Promise<{ id: string; createdAt: Date; timezone: string }[]> {
-    // cross-tenant call 31 of 34 (companies, SELECT id, createdAt and timezone across every company).
-    return this.prisma.unsafeCrossTenantPlatform.company.findMany({ select: { id: true, createdAt: true, timezone: true } });
+  /** Every company's id, signup instant, zone (its weeks are Mondays in that zone) and signup source. Never the name. */
+  async listMetricsCompanies(): Promise<{ id: string; createdAt: Date; timezone: string; signupSource: string | null }[]> {
+    // cross-tenant call 31 of 34 (companies, SELECT id, createdAt, timezone and signupSource across every company).
+    return this.prisma.unsafeCrossTenantPlatform.company.findMany({ select: { id: true, createdAt: true, timezone: true, signupSource: true } });
   }
 
   /** Every company's activation instant and first counted movement (the M18 T7 rollup, `company_milestones`). */

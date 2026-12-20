@@ -25,6 +25,7 @@ const empty = (weekStart: string): PlatformMetricsWeek => ({
   paid: 0,
   trialToPaidRate: null,
   medianHoursToFirstMovement: null,
+  signupsBySource: { SEARCH: 0, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 },
   reportingCompanies: 0,
   activeCompanies: null,
   activeStorekeepers: null,
@@ -76,8 +77,8 @@ const body = platformMetricsSchema.parse({
   generatedAt: '2026-12-17T09:00:00.000Z',
   weeks: [
     ...MONDAYS.slice(0, 10).map(empty),
-    full(MONDAYS[10]!),
-    full(MONDAYS[11]!, { mrrKes: 46_000, cancelReasons: reasons({ TOO_EXPENSIVE: 2, SWITCHED_TOOL: 1 }), cancellations: 3 }),
+    full(MONDAYS[10]!, { signupsBySource: { SEARCH: 2, SOCIAL: 0, REFERRAL: 1, SALES: 0, OTHER: 0, UNKNOWN: 1 } }),
+    full(MONDAYS[11]!, { signupsBySource: { SEARCH: 1, SOCIAL: 0, REFERRAL: 0, SALES: 0, OTHER: 0, UNKNOWN: 0 }, mrrKes: 46_000, cancelReasons: reasons({ TOO_EXPENSIVE: 2, SWITCHED_TOOL: 1 }), cancellations: 3 }),
   ],
 });
 
@@ -147,6 +148,19 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     expect(count('Switched to another tool')).toBe('1');
     expect(count('No reason given')).toBe('1');
     expect(count('Other')).toBe('0');
+  });
+
+  it('the signups-by-source table shows one row per source with its 12-week total', async () => {
+    stubApi({ '/platform/metrics?weeks=12': reply(200, body) });
+    renderAt('/platform/metrics');
+    const table = await screen.findByRole('table', { name: 'Signups by source' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(6);
+    const count = (label: string) => rows.find((r) => within(r).getByRole('rowheader').textContent === label)!.querySelector('td')!.textContent;
+    expect(count('Search engine')).toBe('3');
+    expect(count('Friend or colleague')).toBe('1');
+    expect(count('Not given')).toBe('1');
+    expect(count('Sales contact')).toBe('0');
   });
 
   it('writes Western digits in Arabic too', async () => {

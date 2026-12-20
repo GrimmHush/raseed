@@ -37,7 +37,7 @@ Every number below is a count the server works out from rows Raseed already keep
 | Is revenue growing, and why? | `mrrKes`, `newMrrKes`, `expansionMrrKes`, `contractionMrrKes`, `churnedMrrKes`, `refundedKes` |
 | Why do companies leave? | `cancellations`, `cancelReasons` |
 
-Not answered here: signup source (audit-22 owner question 3, not taken up in M18) and the sync reject rate. Rejects live only on the device and in the `sync batch` log line; see `docs/runbooks/business-metrics.md`.
+Not answered here: the sync reject rate. Rejects live only on the device and in the `sync batch` log line; see `docs/runbooks/business-metrics.md`.
 
 ## Weeks
 
@@ -71,6 +71,7 @@ These are about the companies that signed up in the week, placed by the Monday o
 | `paid` | Of those, companies with at least one **PAID SUBSCRIPTION invoice**, at any time so far. A row in `payments` alone is not enough: an unapplied payment is a `payments` row too. An UPGRADE, EXTRA_SEAT, EXTRA_PROJECT or SETUP_FEE invoice is not a subscription. A refund (`billing:refund`) leaves a PAID invoice PAID, so `paid` keeps counting a company whose subscription invoice was later refunded. |
 | `trialToPaidRate` | `paid / signups`; null with no signup. It keeps rising as the cohort ages. |
 | `medianHoursToFirstMovement` | The median of `firstMovementAt - createdAt`, in hours to one place, over the cohort companies with a first movement; null if none. |
+| `signupsBySource` | Of `signups`, a count per source the owner chose at signup (`companies.signupSource`, optional, M26): `SEARCH`, `SOCIAL`, `REFERRAL`, `SALES`, `OTHER`, and `UNKNOWN` for none given. Always all six keys, zero-filled; they sum to `signups`. |
 
 ### Activation
 

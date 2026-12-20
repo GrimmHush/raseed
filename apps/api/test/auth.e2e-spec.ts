@@ -76,6 +76,20 @@ describe('auth', () => {
       expect(company).toMatchObject({ timezone: 'Africa/Nairobi', country: 'KE' });
     });
 
+    it('stores the signup source (M26, D-197) when given, null when not, and refuses an unknown one with a field error', async () => {
+      const withSource = await request(app.getHttpServer()).post('/auth/signup').send({ ...signup, signupSource: 'SEARCH' }).expect(201);
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: withSource.body.company.id } })).signupSource).toBe('SEARCH');
+      const without = await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: without.body.company.id } })).signupSource).toBeNull();
+      const bad = await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ ...signup, email: 'tv@example.com', signupSource: 'TV' })
+        .expect(422);
+      expect(bad.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(bad.body.details.fields.map((f: { path: string }) => f.path)).toEqual(['signupSource']);
+      expect(await ctx.owner.company.count()).toBe(2);
+    });
+
     it('sets an httpOnly refresh cookie', async () => {
       const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       const cookie = (res.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('raseed_rt='));
