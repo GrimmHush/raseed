@@ -15,6 +15,7 @@ import {
   type PaymentProvider,
   type ProviderTransaction,
   type VerifyResult,
+  wholeNumber,
 } from './payment-provider';
 
 /*
@@ -95,7 +96,7 @@ function isOurReference(entry: unknown): boolean {
 
 // pageCount may be missing only on a quiet day's empty first page (total 0); listTransactions refuses it anywhere else.
 const listMetaSchema = z
-  .object({ pageCount: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional() })
+  .object({ pageCount: wholeNumber().nonnegative().optional(), total: wholeNumber().nonnegative().optional() })
   .passthrough()
   .refine((m) => m.pageCount !== undefined || m.total === 0);
 /** perPage for the list call; and a stop, so a provider that keeps answering pages cannot loop the job forever. */
@@ -132,10 +133,10 @@ function verifyStatus(status: string): VerifyResult['status'] {
 const chargeSuccessSchema = z.object({
   event: z.literal('charge.success'),
   data: z.object({
-    id: z.union([z.number().int().nonnegative(), z.string().regex(/^\d{1,20}$/)]),
+    id: z.union([wholeNumber().nonnegative(), z.string().regex(/^\d{1,20}$/)]),
     reference: z.string().min(1).max(100),
     // Positive: a zero amount would reach payments_amount_positive and 500 on every retry for 72 h.
-    amount: z.number().int().positive(),
+    amount: wholeNumber().positive(),
     currency: z.string().min(1).max(10),
     status: z.string().min(1).max(30),
     channel: z.string().max(30).nullish(),

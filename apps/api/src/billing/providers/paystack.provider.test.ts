@@ -241,6 +241,14 @@ describe('PaystackPaymentProvider.parseWebhook (D-052, Task 5c)', () => {
     expect(parse(raw.replace('rsd_abc_1', 'rsd_abc_2'))?.eventId).not.toBe(first?.eventId);
   });
 
+  it('whole numbers of any size are read, as on zod 3, and a fraction is not (M25: zod 4 .int() stops at 2^53)', () => {
+    // 1e21 is what JSON.parse makes of a 22-digit id; zod 3 took it, and the reference still keeps the event unique.
+    expect(parse(event('charge-success-card', { id: 1e21 }))?.eventId).toBe('charge.success:1e+21:rsd_abc_1');
+    expect(parse(event('charge-success-card', { amount: 1e21 }))?.amountKes).toBe(1e19);
+    expect(parse(event('charge-success-card', { id: 1.5 }))).toBeNull();
+    expect(parse(event('charge-success-card', { amount: 100.5 }))).toBeNull();
+  });
+
   it('the event id fits payment_events.eventId (100): a long foreign reference is cut, the id survives whole', () => {
     const parsed = parse(event('charge-success-card', { id: '18446744073709551615', reference: 'x'.repeat(100) }));
     expect(parsed?.eventId).toHaveLength(100);

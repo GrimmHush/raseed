@@ -1,6 +1,14 @@
 import { HttpStatus } from '@nestjs/common';
+import { z } from 'zod';
 import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
+
+/**
+ * A whole number from a provider's JSON, of any size. zod 4's `.int()` refuses anything past 2^53, and a Paystack
+ * transaction id is unsigned 64-bit (D-052): a refused `charge.success` is a paid invoice never marked paid. This is
+ * zod 3's `.int()`, which was `Number.isInteger`.
+ */
+export const wholeNumber = () => z.number().refine(Number.isInteger, 'Expected an integer');
 
 /** The provider ids `PAYMENT_PROVIDER` selects (D-052). Also the `provider` column of attempts and payments. */
 export type PaymentProviderId = 'fake' | 'paystack';

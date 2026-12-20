@@ -9,6 +9,7 @@ import {
   type ProviderPaymentMethod,
   type ProviderTransaction,
   type VerifyResult,
+  wholeNumber,
 } from './payment-provider';
 
 /** The fake provider's signature header: hex HMAC-SHA256 of the raw body with FAKE_PAYMENT_SECRET. */
@@ -18,7 +19,7 @@ export const FAKE_SIGNATURE_HEADER = 'x-fake-signature';
 export const fakeWebhookSchema = z.object({
   id: z.string().min(1).max(100),
   reference: z.string().min(1).max(100),
-  amountKes: z.number().int().nonnegative(),
+  amountKes: wholeNumber().nonnegative(),
   currency: z.string().min(1).max(10),
   status: z.string().min(1).max(30),
   method: z.enum(['MPESA', 'CARD']),
