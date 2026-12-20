@@ -45,9 +45,10 @@ way: edit, press Deploy, reload to check.
    Deploy restarts the API (it drains as in a release, D-138). Do it when you can watch the deploy finish and
    `https://raseedstock.com/api/health/ready` answer 200; if the deploy fails, read its log, correct the value, and
    press Deploy again.
-   - **Check it is live:** reload a signed-in tab (or sign in again). The banner shows within a few minutes at most
-     (section 4). No banner means the change is still staged or the deploy failed: look at the "N changes" bar and the
-     deploy log before you tell anyone the window is announced.
+   - **Check it is live:** sign in in a private window, or a browser that has not dismissed this window. A browser that
+     dismissed a window with the same start instant shows nothing (section 4, "Dismissing"). The banner shows within a
+     few minutes at most (section 4). No banner in that window means the change is still staged or the deploy failed:
+     look at the "N changes" bar and the deploy log before you tell anyone the window is announced.
 2. **On the status page.** Post the same two times, in the same words, on the Better Stack status page
    (`https://raseed.betteruptime.com`, `docs/runbooks/monitoring.md`), as a scheduled maintenance.
 3. **Tell the customers you know by name** by email or WhatsApp (the pilot customer's named contact,
@@ -86,8 +87,9 @@ end, and check `https://raseedstock.com/api/health/ready` and the Better Stack m
    until you do, `docs/DEPLOY-RAILWAY.md` section 11), which restarts the API again. The banner is already gone at the
    end instant, so this is tidiness, but a pair left behind makes a stale announcement of a window that is over, and
    forces the next window to overwrite values nobody remembers. **Check it:** after the deploy finishes, the "N changes"
-   bar is gone. (For a window you cancel or move before it ends, a reloaded signed-in tab must also lose the old
-   banner.)
+   bar is gone. For a window you cancel or move before it ends, also sign in in a private window (as in section 3): it
+   must show no banner, or only the new window. A browser that had dismissed the old window shows nothing either way, so
+   it proves nothing.
 2. Mark the status page maintenance complete.
 3. Write one dated line in `docs/operations-log.md`: the window, why it was needed, what ran, and the real duration
    against the announced one.

@@ -108,8 +108,9 @@ A new company starts in a trial. Decide with the customer, before the load, how 
 
 - **Stay on the trial** and let them subscribe themselves from Billing (`apps/web/src/help/content/en/billing.md`).
 - **A plan set by hand, or more trial time,** with the owner's go: `billing:override`
-  (`docs/runbooks/subscription-override.md`; owner only, per that runbook): a dry run first, then `--execute`, with a reason of 10 to 300 characters
-  and no personal details. It records no payment.
+  (`docs/runbooks/subscription-override.md`): a dry run first, then `--execute`, with a reason of 10 to 300 characters
+  and no personal details. It records no payment. That runbook's owner is the platform operator, with the owner's go for
+  every override: do not run one for a customer without it.
 - **A payment taken outside the app** (bank transfer): record it in the platform console on the company's page
   (`POST /platform/companies/:id/payments`); never as an override.
 
