@@ -96,7 +96,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 ## Dependencies and supply chain
 - [x] Lockfile committed; `pnpm install --frozen-lockfile` in CI
   - M14 evidence (audit-10): `pnpm-lock.yaml` is tracked; every install in `.github/workflows/ci.yml` and both app Dockerfiles is `--frozen-lockfile`.
-- [x] `pnpm audit` and Dependabot/Renovate; zero high/critical at release — *2026-12-18 audit: PARTIAL; `ci.yml` gates `pnpm audit --prod --audit-level high` and `.github/dependabot.yml` is live; one ignored high (zod, gap 26) remains.*
+- [x] `pnpm audit` and Dependabot/Renovate; zero high/critical at release — *2026-12-18 audit (superseded 2026-12-20 by M25, see the last note): PARTIAL; `ci.yml` gates `pnpm audit --prod --audit-level high` and `.github/dependabot.yml` is live; one ignored high (zod, gap 26) remains.*
   - M11 evidence, partly done (`1c64f61`, `d3cce83`, D-092): `pnpm audit --prod --audit-level high` gates `ci.yml` (39 production findings down to 9), and `.github/dependabot.yml` is monthly and grouped. **Still open:** one high, zod GHSA-mrhx-c7xc-m3w5, is ignored until zod 4 (gap 26), so "zero high" is not literally true; six moderates and two lows remain.
   - M14: unchanged on 2026-12-13 (audit-10: exit 0; 2 low, 6 moderate, 1 high, the ignored zod advisory). **Deferred (gap 26, zod 4); [owner]:** accept the zod high until then. Dependabot gained a docker ecosystem and a playwright group (D-115).
   - *2026-12-18 close-out: the zod advisory (`GHSA-mrhx-c7xc-m3w5`, root `package.json` `pnpm.auditConfig.ignoreGhsas`) is accepted until the zod 4 move, planned in M25 (D-190). Tick when the ignore list is empty.*
@@ -108,6 +108,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 - [x] SBOM generated for releases (optional before GA)
   - M14 note (audit-10): not built. Optional before GA; a `docker buildx --sbom=true` step or an SBOM action on the CI images would close it.
   - M25 note: closed. The `images` job in `.github/workflows/ci.yml` writes an SPDX JSON SBOM per production image (`sbom-api.spdx.json`, `sbom-web.spdx.json`, `sbom-ops.spdx.json`) with `anchore/sbom-action`, kept 90 days; `docs/runbooks/release-qa.md` item 16 downloads them from the pull request's final run (`ci.yml` has no push trigger, so the release commit has no run of its own) into the release record. While the repository is public, any signed-in GitHub user can download workflow artifacts; accepted, since the source and Dockerfiles are public too.
+  - *2026-12-20 M25: the SBOM steps first ran, and passed, in CI run 50518517325 (the `images` job was green); Task 12 downloaded `sbom-api.spdx.json` from that run.*
 
 ## Security process
 - [x] Threat model written for: tenancy, offline sync, payments webhooks, imports, PDF rendering

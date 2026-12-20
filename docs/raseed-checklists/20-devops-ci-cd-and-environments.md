@@ -73,7 +73,7 @@ open until the owner confirms. What is left is **[owner]** or
   - *2026-12-18 audit: DONE. Date-based tags `release-YYYY-MM-DD` (release-qa item 16): `release-2026-12-13` and `release-2026-12-18` exist in the repo and on `origin`.*
 - [x] Release notes generated from conventional commits
   - 2026-12-20 (M25): `scripts/ops/release-notes.mjs` (`pnpm release:notes <fromRef> [toRef=origin/master]`) groups the non-merge commit subjects between two refs into Breaking, Features, Fixes, Performance, Other changes and Unlabelled, with no hashes. D-190 part 4 listed it for M25, which supersedes D-175's "not built" on this point (D-196).
-  - *2026-12-18 audit: OWNER. Still hand-written (D-175, pending owner confirmation).*
+  - *2026-12-18 audit (superseded 2026-12-20 by the M25 note above, D-196): OWNER. Still hand-written (D-175, pending owner confirmation).*
 - [ ] Feature flags for risky features, controllable per tenant (useful for pilot-only features)
   - M18 status (audit-20 row 22): none. Risky features ship dormant until data or a variable turns them on (D-161, the optional providers, `MIN_CLIENT_LEVEL`). **Deferred (M18 close-out):** out of the M18 cut; build it with checklist 24's platform tools when a first pilot-only feature is named.
   - *2026-12-18 audit: GAP. Deferred (D-186; M18 close-out): none built; risky features ship dormant behind data or variables.*

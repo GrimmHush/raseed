@@ -11,6 +11,302 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-196 — M25: CI and quality: zod 4 with a 210 KB initial-JS budget, knip, release notes, SBOMs, a fresh-clone job, a phone project, layout shift and screenshot comparison (M25)
+
+**Date:** 2026-12-20
+**Status:** Decided. D-190 part 4 set the scope. The plan's eight rulings
+(`docs/superpowers/plans/2026-12-19-m25-ci-and-quality.md`) and the controller's `Ruling:` lines in the SDD ledger
+(`.superpowers/sdd/2026-12-19-m25-ci-and-quality/progress.md`) were made under D-190's delegation, and the owner can
+reverse any of them. Record: `docs/M25-CLOSEOUT.md`. Pull request #56. Not merged, not released: both wait for the
+owner's word.
+
+**In plain words.**
+
+- **What changes for a person using Raseed:** nothing on screen. The first load of the app fetches about 14 KB more
+  (gzip), because zod 4 is bigger than zod 3 in the browser; the service worker caches it after that. A form's
+  validation messages are the same. A few validation codes inside an error body have new names (zod 4's), and a few
+  extreme inputs are reported differently (the list is under "Accepted zod 4 differences" below).
+- **What changes for the people building it:** CI now also checks that every read route has an EXPLAIN entry, that no
+  export or file is unused (knip, in `pnpm lint`), that the README's setup commands still bring the app up on a clean
+  machine, that a storekeeper's phone journey works, that four key loads do not shift their layout, and that 28
+  screenshots of seven key screens have not changed. Each production image gets a software bill of materials, and
+  release notes come from commit subjects.
+- **What is still owed:** the owner's yes or no on the budget raise (item 6) and on the Lighthouse job (ruling 1); the
+  CI figures are recorded in `docs/M25-CLOSEOUT.md` "CI evidence".
+
+**What it amends or supersedes** (each earlier entry was read before this was written):
+
+- **Amends D-098** ("a JS budget of 200 KB initial / 100 KB per lazy chunk"): the initial-JS budget is **210 KB gzip**.
+  The 100 KB per lazy chunk does not move. D-098 carries an update note.
+- **Supersedes D-175 on release notes.** D-175 said release notes "stay hand-written ... nothing generates them from
+  commit messages" (pending owner confirmation). D-190 part 4 listed "release notes from commits" for M25, so they are
+  generated now (item 9). The close-outs and `docs/API-CHANGELOG.md` still carry the hand-written account.
+- **Does not amend D-175 on Lighthouse.** Lighthouse stays manual (ruling 1). D-190 part 4 lists "a Lighthouse job"
+  for M25; that line is **not closed**. Layout shift is measured in the browser suite instead, and the job waits for
+  the owner's word.
+- **Settles D-195's correction to M23-b:** the two `docNo` expression indexes are dropped (item 2). D-193's update note
+  stands as history.
+- **D-092:** the audit ignore list is empty since zod 4 (the note under D-092 says so).
+
+**Decision: what was built.**
+
+1. **The upgrade fixture, rewritten for `release-2026-12-19`** (`apps/api/test/fixtures/upgrade/release-fixture.sql`,
+   `release-fixture-check.sql`, `scripts/ci/upgrade-from-release.sh`). It matches that release's schema (54
+   migrations) and holds a row in every one of its 42 tables, including `ledger_checkpoints` with the balance's
+   `"checkpointStamp"` equal to its `"updatedAt"`. The old `item_balances` value 50500.00 was wrong by the replay rule
+   (`balanceOf`) and is 45500.00 now.
+2. **The two M23-b `docNo` indexes are dropped** (migration `20261221100000_m25_drop_docno_search_indexes`: two plain
+   `DROP INDEX IF EXISTS`, for `movements_companyId_docNo_search_idx` and `transfers_companyId_docNo_search_idx`).
+   D-195 found that under row-level security `lower("docNo") LIKE ...` cannot be an index condition, because `lower()`
+   and `textlike` are not leakproof, so the planner never used them for the app. The queries moved, byte for byte,
+   into `transfersQuery` and `movementsQuery` in `apps/api/src/search/search.service.ts`.
+   `apps/api/test/schema-indexes.e2e-spec.ts` "document-number search under RLS (M25 Task 2)" recreates the indexes in
+   a rolled-back transaction and shows, as `raseed_app` with custom and generic plans, that the plan filters on
+   `lower(` and never uses them in an index condition; one more case reads `pg_indexes` and fails if either index
+   exists. The migration is contract-only on indexes no code names, so the previous release's API runs on it.
+3. **`valuation:recompute` finds a stale stored movement cost** (`compareMovements`, exported from
+   `apps/api/src/jobs/ledger-reconcile.ts` and shared with the reconcile job; `staleMovements` in
+   `apps/api/scripts/valuation-recompute.ts`). A ledger whose balance and checkpoints agree but whose stored movement
+   cost differs from the replay is listed and, with `--execute`, repaired. This pays the M24 deferred item.
+4. **CI knows every GET route has an EXPLAIN entry.** `apps/api/test/fixtures/explain-routes.ts` holds `EXPLAIN_ROUTES`
+   (40 routes with a source in the perf spec) and `EXPLAIN_EXEMPT` (18 with a reason): 58 GET routes, each in exactly
+   one list. `apps/api/test/validation-coverage.e2e-spec.ts` fails on a route in neither, and on a stale entry, with
+   the hint "add a source to test/perf/load.e2e-spec.ts or an exemption with its reason". The opt-in perf spec asserts
+   its own sources equal `EXPLAIN_ROUTES`.
+5. **zod 4.6.7** replaces 3.25.76 in `packages/shared` and `apps/api` (pinned exactly; the web gets it through
+   `@raseed/shared`), which clears `GHSA-mrhx-c7xc-m3w5` and empties `pnpm.auditConfig`. `import { z } from 'zod'`
+   stays. Before the bump, `packages/shared/src/schemas/zod4-contract.test.ts` and `apps/api/src/config/env.test.ts`
+   pinned zod 3's answers (paths and codes); they pass on zod 4 unchanged, apart from the renamed codes mapped in one
+   place (`RENAMED`). What had to be restored to keep zod 3's behaviour:
+   - **Offset date-times.** zod 4's `.datetime({ offset: true })` needs seconds and `+HH:MM`. `offsetDateTime()` in
+     `packages/shared/src/schemas/movement.ts` uses zod 3's own regex, so `occurredAt`, the sync envelope's `createdAt`
+     and the platform's `paidAt` accept what they accepted (`+0300`, no seconds).
+   - **An absent `z.unknown()` key** is refused by zod 4. `syncCommandSchema.payload` and
+     `correctMovementSchema.replacement` are `z.unknown().optional()`, so a command with no payload fails alone, not
+     the whole batch.
+   - **A custom-field key over 100 characters** is `too_big` on that key again (a check in `customFieldsSchema`'s
+     `superRefine`).
+   - **`required_error`** is gone: `signupEmailField` uses an `error` function that gives `EMAIL_REQUIRED` for a
+     missing value.
+   - **`new ZodError()` is not an `Error` in zod 4:** `apps/api/src/movements/corrections.service.ts` throws
+     `ZodRealError`, pinned by `corrections.service.test.ts`.
+   - **jitless for every consumer of `packages/shared`.** zod 4 probes for `new Function` when the first `z.object` is
+     built and compiles object parsers with it. The web's Content-Security-Policy has no `'unsafe-eval'`
+     (`apps/web/security-headers.ts`), so the probe alone was a violation (CI run 50518517325: about 45 browser tests
+     failed on "script-src blocked eval"). `packages/shared/src/zod-config.ts` calls `z.config({ jitless: true })`,
+     and `packages/shared/src/index.ts` imports it as its first statement, before any schema is built; so the browser
+     never attempts eval. `apps/web/src/zodConfig.test.ts` pins it. The API loses only the compiled object parser:
+     about 0.7 microseconds per object parse, measured by the re-review. `apps/web` has no `zod` dependency of its own,
+     so a web-only switch would have needed one, or zod's internal global.
+   - **`{ abort: true }` on every check that precedes a `.transform`.** In zod 3 a failed check in a field that ends in
+     a transform stopped the object's `.refine`; zod 4 runs the refine on the untransformed value and adds an issue
+     (CI run 50518517325: the empty item form said 4 problems, not 3, in `ItemForm.test.tsx`). The sites:
+     `packages/shared/src/schemas/catalog.ts` (`optionalName`, `clearableName`, `codeField`), `movement.ts`
+     (`instant`, so every `occurredAt`), `custom-fields.ts` (`labelField`, `updateLabelField`), `m3a.ts`
+     (`hiddenIssueFields`), `auth.ts` (`loginSchema.identifier`, `totpCodeField`), `platform.ts` (`totpCode`), and the
+     API's `TRUST_PROXY` in `apps/api/src/config/env.ts`. Pinned by the contract test's describe "a failed check
+     before a transform skips the object's refines" and an `env.test.ts` case; each fails with its fix reverted. **This
+     is the house rule for new schemas:** a check before `.transform` takes `{ abort: true }`.
+   - Ids: zod 4's `.uuid()` checks version and variant bits. No seed, migration or route id breaks it (only two
+     unit-test mocks are non-RFC, and zod never parses them), so `.uuid()` stays. Emails: zod 3 and zod 4 agree on
+     every address pinned (25) and compared (45).
+6. **The initial-JS budget moves from 200 to 210 KB gzip** (`INITIAL_LIMIT` in `apps/web/scripts/check-bundle-size.mjs`,
+   amending D-098). zod 4.6.7 took the initial JS from 191.86 KB to 205.93 KB (+14.07 KB, all in the entry chunk);
+   after the jitless fix it measures **205.65 KB**, so the headroom is 4.35 KB. Why it cannot be split away:
+   `v4/classic/schemas.js` statically imports zod's JSON-schema code (`to-json-schema.js`, `json-schema-processors.js`,
+   about 16 KB of per-module gzip with `registries.js` and `doc.js`) and installs a memoiser (`memoizer.js`, 3.6 KB),
+   and every schema type wires them in at construction, so the bundler cannot tree-shake them; the app never calls
+   `toJSONSchema`. A one-schema bundle is 29,111 B gzip on zod 4 against 14,632 B on zod 3, the same gap. The import
+   form and the module resolution were ruled out by measurement (shared is already bundled from source as ESM; only
+   the English locale is in the chunk). **The lazy-chunk limit of 100 KB does not move** (the largest is `ar`, 37.18
+   KB). *Alternatives set aside:* stay on zod 3, which is end of line, with the advisory open; stub zod's JSON-schema
+   modules through a resolve alias (fragile across releases, and it changes runtime: `maxLength` and the format
+   getters read that code); `zod/mini`, or load validation lazily in every form (a rewrite of the forms). *Cost if
+   wrong:* 14.07 KB gzip on a first load. *To reverse:* revert the zod 4 commits (`build(deps): zod 4 (clears
+   GHSA-mrhx-c7xc-m3w5)` and its three fixes), at the price of staying on zod 3 with `GHSA-mrhx-c7xc-m3w5` open and
+   ignored again.
+7. **knip in the root lint.** knip 6.57.0 is a root devDependency (ISC, no install script), run by `pnpm lint:unused`,
+   which `pnpm lint` runs, so CI's `check` job runs it with no workflow edit. Config choices in `knip.jsonc`:
+   - `.jsonc`, with a comment giving the reason beside every entry pattern and ignore (knip rejects unknown keys, so
+     `"//"` keys are not possible);
+   - every issue type is an error; nothing is a warning;
+   - `ignoreExportsUsedInFile: true`: about 110 exports used only in their own file are not reported (stripping the
+     keyword would be churn); an export nothing uses fails;
+   - per-workspace entries (root scripts and `e2e/`, the API's `main.ts`, CLIs, configs and tests, the web's
+     `main.tsx`, scripts and tests, shared's tests); `packages/shared/src/index.ts` is an entry through its
+     `package.json`, so the barrel's own exports are never reported;
+   - ignores: `web-vitals` (resolved by a string in `scripts/perf/inp-trace.mjs`), `@nestjs/schematics` (named by
+     `nest-cli.json`), `express` in `apps/api` (an owner item, see the close-out) and the exports of
+     `apps/web/src/pwa/unsavedChanges.tsx` (docs cite the re-export there).
+   The first run removed one unused export (`IMPORT_ISSUE_CODES`) and four unused types (`ProjectUsage`, `SeatUsage`,
+   `StockBalance`, `CardRowActions`) and found no unused file.
+8. **`pnpm dedupe` once, then quarterly; not a CI gate.** One run changed 43 package names in `pnpm-lock.yaml` (names
+   with more than one version 189 to 147; patch and minor moves only; held versions, overrides and importers
+   unchanged). `pnpm dedupe --check` joins the quarterly review (calendar row `dedupe-check`, first due 2027-03-01;
+   `docs/runbooks/ops-review.md` "Quarterly" 8; checklist 24). Not a gate: it takes about 8 minutes, is network-bound,
+   and a transitive release anywhere would turn unrelated pull requests red.
+9. **Release notes from commits.** `scripts/ops/release-notes.mjs` (`pnpm release:notes <fromRef> [toRef=origin/master]`)
+   groups the non-merge commit subjects between two refs into Breaking, Features, Fixes, Performance, Other changes
+   and Unlabelled, with no hashes; `docs` and `test` commits are left out. `docs/runbooks/release-qa.md` item 16 runs
+   it before each release push.
+10. **An SBOM for each production image, as CI artifacts from the pull request's run.** The `images` job runs
+    `anchore/sbom-action@v0` on the api, web and ops images, writes SPDX JSON (`sbom-api.spdx.json`,
+    `sbom-web.spdx.json`, `sbom-ops.spdx.json`), checks each lists packages, and keeps them 90 days. `ci.yml` runs only
+    on pull requests and `workflow_dispatch`, so the release operator downloads them from the last milestone pull
+    request's final green run (release-qa item 16). While the repository is public, any signed-in GitHub user can
+    download them.
+11. **The fresh-clone job** (`fresh-clone` in `.github/workflows/ci.yml`, in `gate`'s `needs` and `CODE_JOBS` in
+    `scripts/ci/gate.mjs`). On a clean checkout it installs pnpm 9.12.0 (the README's prerequisite, outside the
+    markers), runs the README block between `<!-- setup:start -->` and `<!-- setup:end -->` as a script
+    (`scripts/ci/readme-setup.mjs` `extractSetup`), runs `pnpm build`, boots the API on the `.env.example` values,
+    waits for `/health/ready` and stops it. `README.md` counts as code in `scripts/ci/changes.mjs` (`ROOT_CODE_DOCS`),
+    so a README change runs the job.
+12. **A phone project, a storekeeper flow and a layout-shift check.** `playwright.config.ts` has a second project,
+    `mobile` (`devices['Pixel 7']`: 412 by 839, touch, a mobile user agent), which runs only `e2e/mobile-*.spec.ts` and
+    `e2e/visual.spec.ts`; `chromium` ignores `mobile-*.spec.ts`. `e2e/mobile-storekeeper.spec.ts` (English and Arabic):
+    the storekeeper uses the bottom bar, receives 10 and issues 4, and the item card reads 41. `e2e/mobile-cls.spec.ts`
+    sums every `layout-shift` entry without recent input over the load (a buffered `PerformanceObserver` added before
+    the page's scripts), which is never lower than Chrome's session-window CLS, and asserts under 0.1 for `/login`,
+    `/` signed out, and the dashboard on a cold load for a verified and an unverified founder; a fifth case forces a
+    shift to prove the observer reports one. Each figure goes to the Playwright report and the job log.
+13. **Screenshot comparison.** `e2e/visual.spec.ts`: seven key screens (landing, login, signup, dashboard, items,
+    movement entry, item card) in English and Arabic, in both projects: 28 images. `toHaveScreenshot` with
+    `maxDiffPixelRatio` 0.01, animations disabled, the caret hidden, the service worker blocked, varying text masked;
+    the signed-in screens are taken as the stores manager, so no trial or verify-email banner shows. Baselines come
+    only from CI: the `browser` job uploads `e2e/**/*-snapshots/` as the artifact `visual-snapshots` (14 days), and
+    `docs/runbooks/visual-baselines.md` says how to accept a change.
+14. **The `browser` and `e2e` jobs' timeouts go from 20 to 30 minutes.** The browser job ran 8.5 minutes before the
+    phone project and was estimated at about 14 with it and the screenshots, up to about 18 on the run that writes
+    every baseline. The API e2e job ran 19 of its 20 minutes in CI run 50518517325 (13.5 and 17.5 before).
+
+**What changed in CI**, in one place: `check` runs knip (through `pnpm lint`); `e2e` runs the EXPLAIN-coverage case and
+the `docNo` plan cases, with a 30-minute limit; `browser` runs the `mobile` project, the layout-shift and screenshot
+specs and uploads `visual-snapshots`, with a 30-minute limit; `images` writes three SBOMs; `fresh-clone` is new and in
+`gate`; `upgrade` loads the rewritten fixture; `pnpm audit` has nothing to ignore.
+
+**Decision: the plan's eight rulings, verbatim.**
+
+1. **Lighthouse stays manual; layout shift is measured in the browser suite.** D-175 kept Lighthouse out of CI because
+   timings on shared runners are noise, and that reason still holds: LCP today is 3.6 to 3.8 s against a 3 s target, so
+   a gate would be red from day one and a report nobody reads is not a check. Layout shift does not depend on runner
+   speed in the same way, so Task 11 measures it with a `PerformanceObserver` in a Playwright spec and asserts under
+   0.1. *Cost if wrong:* D-190 named "a Lighthouse job"; this ruling does not close that item. D-196 records it as
+   waiting for the owner's word, and LCP stays unmeasured in CI. If the owner wants the job, it is a job plus
+   `scripts/perf/lighthouse.mjs`.
+2. **The phone project runs its own specs,** `e2e/mobile-*.spec.ts`, not the desktop specs at a small size. Contexts a
+   spec opens with `browser.newContext` ignore a project's device, and desktop specs look for table headers that are
+   not shown below `sm`. *Cost:* phone coverage is what Task 11 writes, not the whole suite.
+3. **Baselines come from CI.** A screenshot made on Windows does not match Linux. A missing baseline makes Playwright
+   write the actual image and fail; the `browser` job uploads `e2e/**/*-snapshots/`; the controller downloads the
+   artifact and commits it. Changing a screen on purpose is the same loop: delete its PNG, push, download, commit.
+   *Cost:* two pushes per intended visual change.
+4. **SBOMs are made in the `images` job on every pull request,** as artifacts kept 90 days, not by a tag-triggered
+   workflow that would first run on release day. *Cost:* the release operator downloads the artifact from the released
+   commit's run (a `release-qa.md` step). While the repository is public, any signed-in GitHub user can download
+   them; the source and Dockerfiles they describe are public too (an "Owed to you" line).
+5. **The `docNo` indexes are dropped, not replaced.** Under RLS they cannot serve the match, production holds 168
+   document numbers, and the query is bounded by `companyId`. *Cost:* at a very large tenant the search reads that
+   tenant's rows with a document number; reopen with a stored folded column then.
+6. **`pnpm dedupe` runs once and joins the quarterly dependency review;** it is not a CI gate (about 8 minutes,
+   network-bound). *Cost:* duplicates can return between reviews.
+7. **A screenshot that is still unstable after two CI attempts is removed from the set** and listed in the close-out.
+8. **If zod 4 takes initial JS over 200 KB gzip (D-098), the implementer stops and reports;** the budget is not raised
+   inside the task.
+
+Notes on them, from the build: ruling 4's "released commit's run" does not exist, because `ci.yml` has no push trigger
+and milestones merge with a merge commit; the SBOMs come from the last milestone pull request's final run (Task 9's
+fix round; release-qa item 16). Ruling 8's stop happened, twice, and the controller then raised the budget (ledger
+ruling 7 below). For ruling 7, see the close-out's "CI evidence".
+
+**The controller's rulings during the build** (the ledger's twelve `Ruling:` lines, in order, verbatim except that the
+ledger's dashes are written as semicolons; the cost is in each line):
+
+1. O1 is not asked up front; work style is "rulings, surfaced at the end"; Task 11 does not depend on it; cost: one
+   extra job later if the owner wants it.
+2. execution order is 1,2,3,4,5,7,6,8,9,10,11,12,13 (dedupe after knip); plan-review M5.
+   - Changed later by ruling 8.
+3. the plan-mandated "no Seq Scan" cases are replaced by one pg_indexes absence case that pins the drop; the reviewer
+   is right, the plan's assertion could not fail; cost if wrong: none (the with-indexes cases still prove the
+   premise). No admin positive control: unrun and could cost a CI run on a planner choice.
+4. the budget is not raised and no second zod; implementer finds what unused zod code is bundled and removes the cause
+   (a: import form / resolution so locales etc. tree-shake; b: vite alias so shared and zod bundle from ESM). Not
+   allowed without coming back: budget, lazy chunks, zod/mini, splitting the barrel; why: +14 KB for a library
+   advertised as smaller means dead code is bundled; cost if wrong: one more stop.
+   - Neither (a) nor (b) changed the figure; the cause was measured (item 6), and ruling 7 superseded this one.
+5. accepted zod 4 differences: enum non-string -> invalid_value; ints > 2^53 refused (+ duplicate too_big); over-long
+   array reports only its length issue; plain .datetime() on provider responses needs seconds. Cost if wrong: a client
+   reading those codes shows generic text. For the close-out.
+6. approved in principle (reviewer reads them): offsetDateTime() helper (offsets without seconds / +0300),
+   .optional() on z.unknown() keys, custom-field key length keeps too_big, ZodRealError in corrections.
+7. (supersedes planning ruling 8's "stop") the initial-JS budget moves 200 -> 210 KB gzip, amending D-098, recorded in
+   D-196; lazy-chunk budget unchanged; why: the only alternatives are staying on end-of-line zod 3 with an open
+   advisory, stubbing zod internals (fragile), or restructuring every form to load validation lazily; cost if wrong:
+   14.07 KB gzip on a first load (the service worker caches it after); the owner can reverse by reverting the single
+   zod 4 commit. FIRST item in "Owed to you".
+   - Since then three fix commits sit on top of that commit (item 5), so reversing means reverting all four.
+8. Task 8 (release notes) runs now, ahead of Task 7 (knip), so no implementer deletes files while Task 5 is under
+   review. Order now 5, 8, 7, 6, 9, 10, 11, 12, 13.
+9. knip.jsonc with every issue type an error plus ignoreExportsUsedInFile stands; why: knip rejects the brief's "//"
+   keys; ~110 same-file exports would be churn; cost if wrong: a needless `export` keyword is not reported.
+10. the web unit suite (vitest, jsdom, no database) may be run locally for this fix; why: it is what failed, needs no
+    database, and a blind fix costs a budgeted CI run; cost if wrong: about two minutes of local time. The owner rule
+    names focused unit tests; this is the smallest run that covers what the pins missed.
+11. WITHDRAWN: the whole web unit suite is not run locally after all; the owner rule (tests CI runs stay in CI;
+    focused unit files only) is not mine to stretch. Implementer told: focused files only (ItemForm.test.tsx, the new
+    jitless test, zod4-contract.test.ts, and tests of forms sharing the affected construct). For the close-out: I
+    first told the implementer to run the whole web suite, then corrected it; if it had already started, its report
+    will say.
+    - The implementer's report says the correction arrived before it ran anything: no whole suite was run. The slip is
+      recorded in the close-out.
+12. the API e2e job's timeout also goes 20 -> 30 in the same commit; why: 19 of 20 minutes on run 50518517325; cost if
+    wrong: a hung job burns 10 more runner minutes before failing.
+
+**Accepted zod 4 differences** (behaviour that changed and was not restored; ledger rulings 5 and 6 and the reviews):
+
+1. An enum given a non-string reports `invalid_value`, not `invalid_type`. No form sends one; the web shows its
+   generic validation text for a code it does not know.
+2. An integer above 2^53 is refused (`too_big`); where a `.max()` is set, the issue appears twice. Such a number cannot
+   round-trip through JSON or fit an Int column anyway.
+3. An array over its `.max()` reports only its length issue: the issues of its bad elements and the parent's
+   refinements are no longer reported beside it (this early exit is the advisory's fix). Request schemas with such an
+   array: `dispatchTransferSchema.lines` and `receiveTransferSchema.lines` (1 to 100, and so
+   `syncTransferReceivePayloadSchema`), `syncBatchSchema.commands` (1 to `SYNC_BATCH_MAX`), the custom-field
+   `optionList` (`MAX_OPTIONS`, 50), the m3a `serialNumbers` (200) and the company's `hiddenIssueFields` (5).
+4. Plain `.datetime()` (no offset) needs seconds. It is used only on response schemas the web parses (the server sends
+   `toISOString()`) and on payment-provider payloads, where every recorded Paystack timestamp has seconds.
+5. A custom-field key over 100 characters whose value also has the wrong type reports only `invalid_union`; zod 3 also
+   reported `too_big` on the key. (The key alone is still `too_big`, restored in item 5.)
+6. `.url()` trims its value and strips tab, carriage return and line feed from its output: `PUBLIC_WEB_URL` in
+   `apps/api/src/config/env.ts` and `payInvoiceResultSchema`'s `url` in `packages/shared/src/schemas/billing.ts`.
+7. Renamed codes on the wire: `invalid_string` is `invalid_format`; `invalid_enum_value` and `invalid_literal` are
+   `invalid_value`; `invalid_union_discriminator` is `invalid_union`. Import issue details store zod 4's code
+   (`detail.zodCode`) and its default text. The codes the web reads (`custom`, `too_small`, `too_big`,
+   `invalid_type`) are unchanged.
+8. Every default message text changed. No custom message changed; the API's boot lines print zod's own text for a bad
+   variable.
+9. A field with more than one check and `{ abort: true }` reports only the first failing check, where zod 3 reported
+   each. No current site can hit it (the sites pair a min with a max).
+
+**Consequences.**
+
+- The browser depends on zod staying jitless. Removing the first import of `packages/shared/src/index.ts` brings the
+  eval probe back, and every page under the Content-Security-Policy reports a violation.
+- A new schema with a check before `.transform` needs `{ abort: true }`, or an object refine beside it reports an
+  extra issue.
+- 4.35 KB of initial-JS headroom is left. The next raise needs a decision entry, as this one has (the comment in
+  `check-bundle-size.mjs` says so).
+- A new GET route fails CI until it has an EXPLAIN source or a reasoned exemption in `explain-routes.ts`.
+- A new unused export or file fails `pnpm lint`; a deliberate exception goes in `knip.jsonc` with its reason.
+- A screen changed on purpose costs two pushes: one that writes its new baseline, one that commits it.
+- The next release is the first with generated notes and SBOMs, and it rewrites the upgrade fixture again
+  (release-qa §A, "Gates", item 1; Task 1 of this milestone is the worked example).
+- D-190 part 4's "a Lighthouse job" stays open; LCP is not measured in CI.
+- **Tests.** The CI runs on pull request #56, and what each proved, are in `docs/M25-CLOSEOUT.md` "CI evidence".
+  Locally: `pnpm lint`, `pnpm typecheck`, the focused unit files and script tests each task report names, and no
+  whole suite.
+
+---
+
 ## D-195 — M24: database and ledger: every foreign key indexed, saves replay from the affected row, the item card from checkpoints, a payment table, a connections check (M24)
 
 **Date:** 2026-12-19
