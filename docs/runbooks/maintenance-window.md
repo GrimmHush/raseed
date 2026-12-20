@@ -45,7 +45,8 @@ way: edit, press Deploy, reload to check.
    Deploy restarts the API (it drains as in a release, D-138). Do it when you can watch the deploy finish and
    `https://raseedstock.com/api/health/ready` answer 200; if the deploy fails, read its log, correct the value, and
    press Deploy again.
-   - **Check it is live:** sign in in a private window, or a browser that has not dismissed this window. A browser that
+   - **Check it is live:** sign in in a private window (it holds no session, so this needs a fresh sign-in and may ask
+     for the second factor), or a browser that has not dismissed this window. A browser that
      dismissed a window with the same start instant shows nothing (section 4, "Dismissing"). The banner shows within a
      few minutes at most (section 4). No banner in that window means the change is still staged or the deploy failed:
      look at the "N changes" bar and the deploy log before you tell anyone the window is announced.
@@ -66,8 +67,10 @@ and not before. At the end instant it returns nothing, and the banner (which als
   offline will sync afterwards." A window that crosses midnight shows both dates instead. **From the start:**
   "Maintenance is under way until {to}. Entries saved offline will sync afterwards." The Arabic text is in
   `apps/web/src/locales/ar/common.json`. Times are shown in the company's time zone (D-024), with Western digits.
-- **Dismissing:** each user can hide it. The choice is kept on their device for that start instant: a window moved to a
-  new start shows again, and a window with only a new end does not (users who dismissed it keep it hidden).
+- **Dismissing:** each user can hide it, but the choice is kept in the browser (a `localStorage` key for that start
+  instant), so it belongs to the browser or device, not the person: on a shared tablet, one person's dismissal hides it
+  for the next. A window moved to a new start shows again, and a window with only a new end does not (browsers that
+  dismissed it keep it hidden).
 - **How soon a device learns of it:** the app re-reads `/me` when it loads, when the tab becomes visible, when the device
   comes back online and every 5 minutes while the tab is visible (`apps/web/src/auth/SubscriptionProvider.tsx`). Expect everyone with the
   app open and visible to see it within about five minutes of the deploy.
@@ -87,7 +90,7 @@ end, and check `https://raseedstock.com/api/health/ready` and the Better Stack m
    until you do, `docs/DEPLOY-RAILWAY.md` section 11), which restarts the API again. The banner is already gone at the
    end instant, so this is tidiness, but a pair left behind makes a stale announcement of a window that is over, and
    forces the next window to overwrite values nobody remembers. **Check it:** after the deploy finishes, the "N changes"
-   bar is gone. For a window you cancel or move before it ends, also sign in in a private window (as in section 3): it
+   bar is gone. For a window you cancel or move before it ends, also sign in in a private window (as in section 3; a fresh sign-in, which may ask for the second factor): it
    must show no banner, or only the new window. A browser that had dismissed the old window shows nothing either way, so
    it proves nothing.
 2. Mark the status page maintenance complete.

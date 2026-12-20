@@ -42,7 +42,10 @@ Additive only; `CLIENT_LEVEL` stays 2. `GET /legal/status` is unchanged (install
   window is announced and not over, otherwise `null`. It is set by the API's `MAINTENANCE_STARTS_AT` and
   `MAINTENANCE_ENDS_AT` (both or neither). Installed clients read `/me` loosely, so the extra key is ignored by them.
 - `GET /platform/metrics` (platform admin realm), each week of `weeks` gains four keys. `platformMetricsWeekSchema` is
-  strict, so a console and an API from different releases do not parse each other: release them together.
+  strict, but it constrains only the API's output and its tests; the console never parses the answer. An old console
+  works with the new API (it ignores the extra keys), and the new console reads the four keys defensively, so against
+  an API without them the Metrics page shows zeros and dashes. Release the API first, then the web (`docs/DEPLOY-RAILWAY.md`
+  section 5).
   - `signupsBySource`: a strict object `{ SEARCH, SOCIAL, REFERRAL, SALES, OTHER, UNKNOWN }`, each a non-negative
     integer, every key always present. It splits the week's `signups`; `UNKNOWN` is the companies that gave none
     (including every company that signed up before M26).

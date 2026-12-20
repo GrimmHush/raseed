@@ -325,8 +325,9 @@ What CI does not prove, for the release that carries M25:
   worked example).
 
 ### M26 checks (`docs/M26-CLOSEOUT.md` "Owed to you"; D-197)
-What CI does not prove, for the release that carries M26. Release the web and the API together: the console's metrics
-schema is strict, so a console and an API from different releases do not read each other.
+What CI does not prove, for the release that carries M26. Release the API first, then the web
+(`docs/DEPLOY-RAILWAY.md` section 5): the metrics week schema is strict but binds only the API's output, so an old console
+works with the new API, and the new console shows zeros and dashes on the Metrics page against an API without the M26 keys.
 - **The two migrations.** `20261222100000_m26_signup_source` adds `companies."signupSource"` and
   `20261222110000_m26_sync_outcomes` adds `company_activity_weeks."syncApplied"` and `."syncRejected"`. Both are plain
   `ADD COLUMN` (the second with `NOT NULL DEFAULT 0` on a small table) and expand-only: the previous release's API runs
@@ -355,8 +356,9 @@ schema is strict, so a console and an API from different releases do not read ea
   current week's "Sync issue rate" is a percentage (0% for a healthy sync), not a dash. A rejected command raises it;
   it is never raised by a duplicate or by a read-only subscription (D-197).
 - **A maintenance window set and cleared.** Follow `docs/runbooks/maintenance-window.md` once with a window a few hours
-  ahead: set both variables, press Deploy, and see the bar in a private window; dismiss it, reload, and see it stay
-  hidden; remove both variables, press Deploy, and see it gone in a private window. A pair of variables left in
+  ahead: set both variables, press Deploy, and see the bar in a private window (a fresh sign-in, which may ask for the
+  second factor); dismiss it, reload, and see it stay hidden (the dismissal is per browser, not per user); remove both
+  variables, press Deploy, and see it gone in a private window. A pair of variables left in
   Railway is an announcement of a window that is over.
 - **The welcome email arrives once.** Sign up a real mailbox you can read, then verify the address: one email "Welcome
   to Raseed: your first steps" arrives after the verification, listing the guide's five steps in its order (the

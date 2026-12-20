@@ -115,7 +115,7 @@ These come from `company_activity_weeks` and are summed over the week's rows. Ea
 | `viaQueueShare` | `movementsViaQueue / movements`; null with no movement. |
 | `refundedKes` | KES refunded in the week (`payment_refunds.at`, `billing:refund`). |
 | `syncApplied` | Commands `/sync/commands` applied in the week (M26), summed. Written by the route itself, not recomputed by the rollup. |
-| `syncRejected` | Commands it refused in the week, summed. |
+| `syncRejected` | Refusals in the week, summed (a retried command counts again). |
 | `syncIssueRate` | `syncRejected / (syncApplied + syncRejected)`; null when neither happened. |
 
 **The sync counters** (M26). `/sync/commands` adds each batch's counts to the company's row for the week in the company's own zone, after the batch and outside any command's transaction; a failed write is logged (`sync counters failed`) and the batch's answer is unchanged.

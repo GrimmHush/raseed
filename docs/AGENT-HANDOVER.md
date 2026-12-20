@@ -9,8 +9,8 @@ from it.
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
 > **Update 2026-12-20 (M26 built):** M26 (help and growth) is built on branch `m26-help-and-growth`, pull request #57.
-> Not merged, not released. At the time of writing CI's first run and the whole-branch review are not recorded:
-> `docs/M26-CLOSEOUT.md` "Verification" holds them when they finish. Record: `docs/M26-CLOSEOUT.md`; decision D-197;
+> Not merged, not released. CI's first run and the whole-branch review (with its fix wave) are recorded in
+> `docs/M26-CLOSEOUT.md` "Verification"; later runs are added there when they finish. Record: `docs/M26-CLOSEOUT.md`; decision D-197;
 > plan `docs/superpowers/plans/2026-12-20-m26-help-and-growth.md`. M25 (pull request #56) is merged, still unreleased.
 > - **What it built:** a public, not indexed help centre (`/help`, ten articles in both languages, search); `HelpTip`
 >   on average cost, price pending and in transit; a hand-written What's new article; a welcome email to the signup
@@ -20,7 +20,8 @@ from it.
 >   (ruled out, D-197).
 > - **The migrations (both expand-only):** `20261222100000_m26_signup_source` and `20261222110000_m26_sync_outcomes`.
 >   `docs/API-CHANGELOG.md` "M26": additive, `CLIENT_LEVEL` stays 2, `GET /legal/status` untouched.
-> - **Release the web and the API together:** the console's metrics schema is strict.
+> - **Release the API first, then the web** (`docs/DEPLOY-RAILWAY.md` section 5): the metrics week schema is strict but
+>   binds only the API's output; the console never parses it and reads the M26 keys defensively.
 > - **Baselines:** eight screenshot baselines (`item-card-*` and `signup-*`) are deleted and must be restored from CI's
 >   `visual-snapshots` artifact (`docs/runbooks/visual-baselines.md`) before the gate can pass.
 > - **Easy to break:** see §4, "Help and growth (M26, D-197)".
@@ -570,8 +571,9 @@ and "What is deferred" sections.
     no row, and `SUBSCRIPTION_READ_ONLY` rejections and duplicates are not counted (`countOutcomes`).
   - `MetricsRollupJob` never writes `syncApplied` or `syncRejected`; a `company_activity_weeks` row the sync route made
     may have a null `status` until the rollup gives it its snapshot, and `computeMetrics` must accept that.
-  - The platform metrics week schema is strict: a new key goes in the shared schema, `computeMetrics` and `Metrics.tsx`
-    together, and the web and API release together.
+  - The platform metrics week schema is strict, and binds only the API's output and its tests (the console never parses
+    the answer): a new key goes in the shared schema, `computeMetrics` and `Metrics.tsx` together, `Metrics.tsx` reads it
+    defensively (a web release can reach users before the API's), and the API is released before the web.
   - A new signup source is a code in `SIGNUP_SOURCES`, text in both languages and a key in `signupsBySource`; there is
     no CHECK constraint and no migration (plan ruling 6).
   - The maintenance banner (`apps/web/src/components/MaintenanceBanner.tsx`) is a `role="status"` region like the other

@@ -186,6 +186,16 @@ ledger line has no cost, the cost added by these records is marked:
 - Ruling 11: the e2e mutation checks the reviewer asks for cannot run locally (owner rule: database suites run only in
   CI). The cases are made discriminating by construction and the implementer argues each from the code; the unit
   mutations do run locally. Cost if wrong: an e2e case that still cannot fail, caught only by the final review.
+- Ruling 12: the final review runs on opus, not the session's own model. Why: the weekly usage limit stood at 94% and a
+  560 KB diff on the top model could stop the milestone mid-review. Cost if wrong: a seam defect a stronger reviewer
+  would have caught reaches the owner's merge decision.
+- Ruling 13: Task 10's fix round is folded into the final review's single fix wave. Why: the same five documents must be
+  edited again for the final review and CI results; one writer, one pass. Cost if wrong: none to the code; the records
+  stay wrong for one more step.
+- Ruling 14: the three tenancy tests are fixed in the test, not the product: the caller's own company_activity_weeks is
+  left out of its before/after comparison; tenant B's comparison stays complete. Why: counting a caller's own refused
+  commands is the feature (D-197); the invariant that matters is nothing changes in another tenant. Cost if wrong: a
+  refused request that should leave no trace keeps writing one counter row in the caller's own company.
 
 **What the owner must decide** (the runbooks and checklists invent none of these):
 
@@ -202,8 +212,10 @@ chosen), role guides and videos.
 
 **Consequences.**
 
-- Release the web and the API together: `platformMetricsWeekSchema` is strict, so the new console refuses the Metrics
-  page from an API without `signupsBySource` and the sync keys, and the old console refuses the new API's extra keys.
+- Release the API first, then the web (`docs/DEPLOY-RAILWAY.md` section 5). `platformMetricsWeekSchema` is strict, but it
+  constrains only the API's output and its tests; the console casts the answer and never parses it. An old console works
+  with the new API. The new console's Metrics page threw against an API without `signupsBySource` and the sync keys; it
+  now reads them defensively (zeros and dashes), so the order is a tidy-up, not a requirement.
   Two expand-only migrations apply first; the previous release's API runs on both.
 - A new source needs a code in `SIGNUP_SOURCES`, text in both languages and a key in `signupsBySource`, and no
   migration (plan ruling 6).

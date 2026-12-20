@@ -14,7 +14,7 @@
 
 What is still owed: the owner's word on three decisions (the setup service's price and time, the quiet hours, a native
 read of the Arabic articles) and on when to merge and release ("Owed to you" below). The first CI run and the final
-review are recorded under "Verification" when they finish.
+review are recorded under "Verification"; later runs are recorded there when they finish.
 
 - **Plan:** `docs/superpowers/plans/2026-12-20-m26-help-and-growth.md`.
 - **Rulings and the run log:** the SDD ledger, `.superpowers/sdd/2026-12-20-m26-help-and-growth/progress.md`, with the
@@ -27,12 +27,14 @@ review are recorded under "Verification" when they finish.
   ruling 9). Task 6 was reviewed on opus (tenancy, raw SQL, the hot path). Tasks 1, 2, 4, 7 and 8 each had a fix round
   (Task 8 two); Tasks 3, 5, 6 and 9 were approved without one. Task 4's review found the banner announced assertively
   (ledger ruling 10); Task 7's found e2e cases that could not fail; Task 2's found a failed article load shown as "not
-  found". Task 8's second fix round (`docs: the maintenance check uses a browser that has not dismissed the window`) had
-  its scoped re-review dispatched when this file was first written; its result is not recorded here yet.
+  found". Task 8's second fix round (`docs: the maintenance check uses a browser that has not dismissed the window`) was
+  re-reviewed and came back clean: 2 addressed, 0 open. The commit history has one commit whose e2e assertion was
+  repaired by the next task's commit: the signup-source commit's `platform-metrics.e2e-spec.ts` (repaired by the next task's
+  commit, the sync issue rate); read the two together when bisecting.
 
-**Status:** built; Tasks 1 to 9 reviewed; pull request #57 open and its first CI run in progress when this file was
-first written; the whole-branch review and its fix wave have not happened. Not merged, not released: both wait for the
-owner's word.
+**Status:** built; Tasks 1 to 10 reviewed; the whole-branch review (opus, ledger ruling 12) said "ready after the listed
+fixes" and its fix wave is done (see "Verification"); pull request #57 open. Not merged, not released: both wait for the
+owner's word, and the eight deleted baselines wait for CI's `visual-snapshots` artifact.
 
 ## Release position
 
@@ -46,9 +48,10 @@ owner's word.
   - `20261222110000_m26_sync_outcomes`: `company_activity_weeks` gains `"syncApplied"` and `"syncRejected"`, `INTEGER NOT
     NULL DEFAULT 0`. Rollback: drop both columns.
   The previous release's API runs on both. Table-level grants and the tenant policy cover the new columns.
-- **Release the web and the API from the same release.** `platformMetricsWeekSchema` is strict: the new console refuses
-  the Metrics page from an API without the four keys, and the old console refuses the new API's extra keys. (Task 5's
-  deferred minor.)
+- **Release the API first, then the web** (`docs/DEPLOY-RAILWAY.md` section 5). `platformMetricsWeekSchema` is strict,
+  but it constrains only the API's output and its tests; the console never parses the answer. An old console works with
+  the new API. The new console's Metrics page threw against an API without the four keys; the final fix wave made it read
+  them defensively, so it now shows zeros and dashes until the API is released.
 - **One new variable pair, optional:** `MAINTENANCE_STARTS_AT` and `MAINTENANCE_ENDS_AT` (`docs/INFRASTRUCTURE.md`
   section 3). Both or neither, or the API refuses to boot. Unset in production until a window is announced.
 - **Eight screenshot baselines are deleted** (the four `item-card-*` and four `signup-*` PNGs in
@@ -111,7 +114,7 @@ imports and the bundle was not rebuilt after it.
 
 ## The rulings
 
-D-197 holds the four owner answers, the plan's nine rulings and the ledger's eleven rulings verbatim. The ledger's
+D-197 holds the four owner answers, the plan's nine rulings and the ledger's fourteen rulings verbatim. The ledger's
 rulings, quoted from the ledger here as well (the ledger is deleted at merge):
 
 - Ruling 1: a payment-failed email is not built. No server-side trigger exists (Paystack sends no failed-charge event;
@@ -144,6 +147,16 @@ rulings, quoted from the ledger here as well (the ledger is deleted at merge):
 - Ruling 11: the e2e mutation checks the reviewer asks for cannot run locally (owner rule: database suites run only in
   CI). The cases are made discriminating by construction and the implementer argues each from the code; the unit
   mutations do run locally. Cost if wrong: an e2e case that still cannot fail, caught only by the final review.
+- Ruling 12: the final review runs on opus, not the session's own model. Why: the weekly usage limit stood at 94% and a
+  560 KB diff on the top model could stop the milestone mid-review. Cost if wrong: a seam defect a stronger reviewer
+  would have caught reaches the owner's merge decision.
+- Ruling 13: Task 10's fix round is folded into the final review's single fix wave. Why: the same five documents must be
+  edited again for the final review and CI results; one writer, one pass. Cost if wrong: none to the code; the records
+  stay wrong for one more step.
+- Ruling 14: the three tenancy tests are fixed in the test, not the product: the caller's own company_activity_weeks is
+  left out of its before/after comparison; tenant B's comparison stays complete. Why: counting a caller's own refused
+  commands is the feature (D-197); the invariant that matters is nothing changes in another tenant. Cost if wrong: a
+  refused request that should leave no trace keeps writing one counter row in the caller's own company.
 
 Plan rulings, in short: 1 no payment-failed email; 2 no invite email; 3 What's new hand-written; 4 the sync counters on
 `company_activity_weeks`; 5 the notice from two variables; 6 no CHECK on `signupSource`; 7 a window still counts against
@@ -166,10 +179,20 @@ availability; 8 the help page not `offlineOk`-gated; 9 one local web build in Ta
 
 The SDD ledger is deleted at merge, so every parked finding is here.
 
-**Left for the whole-branch review to triage:**
+**Triaged by the whole-branch review:**
 - **Not verified (Task 6):** whether Prisma runs the rollup's `companyActivityWeek.upsert` as a native `INSERT ... ON
-  CONFLICT`. If it does not, a sync insert between its select and insert fails that company's rollup run once with
-  P2002, and the next run repairs it.
+  CONFLICT`. The review found it meets Prisma 6.1.0's documented criteria for the native upsert; if it does not, a sync
+  insert between its select and insert fails that company's rollup run once with P2002, and the next run repairs it.
+  Still not observed in a database.
+
+**Fixed in the final fix wave (no longer deferred):** the welcome email's steps now match the guide (settings first); the
+Metrics page reads the four M26 keys defensively; the deploy-order claim is corrected in six places; `roles.md` "Seats",
+the price-pending tip and step 5 of getting started say what is true; the maintenance runbook says the dismissal is per
+browser and that the private-window check needs a fresh sign-in and may ask for the second factor (this was Task 8's
+dropped deferred item); the average-cost tile's label and value line up with their neighbours; `syncRejected`'s meaning
+("refusals; a retried command counts again") is in the code, the shared schema and `docs/analytics-events.md`; the
+`MetricsRollupJob` class comment is complete; `countOutcomes` runs inside the `try`; the a11y spec asserts the
+dismissal key before its reload; the three tenancy tests leave the caller's own week row out (ledger ruling 14).
 
 **Parked minors:**
 - Task 1: after a press on plain text in an open `HelpTip` note, focus goes to the body and only the button closes the
@@ -179,31 +202,28 @@ The SDD ledger is deleted at merge, so every parked finding is here.
 - Task 2: the help page's loading and error states have no `h1`; pressing "Try again" drops focus to the body (the
   status region still announces); the `defaultPrevented` guard on in-app links is untested; "Try again" may fail again
   when the browser caches a failed module fetch (needs a browser to see).
-- Task 3: `roles.md` "Seats" (en and ar) says to buy an extra seat on the Billing screen, but during the trial seats are
-  changed on the Projects screen, free (`settings.json` `billing.seats.trialNote`); reword in the final fix wave. The
-  reviewer did not check the Arabic movements and valuation articles word for word, nor the transfer-overdue default
+- Task 3: the reviewer did not check the Arabic movements and valuation articles word for word, nor the transfer-overdue default
   (3 days) and the short-alert days (30).
 - Task 4: the banner's state is computed only at render (stale up to 5 minutes, until the next `/me` read); the bidi
   isolate around the date in the Arabic sentence and the dark-theme contrast are to be looked at in a browser; the
   Western-digit assertions in `MaintenanceBanner.test` and `relativeTime.test` may pass without `numberingSystem`
   depending on Node's ICU default; the bundle was not rebuilt after the fix round.
-- Task 5: `Metrics.test.tsx` pins totals from two weeks only. (The console rejecting the page against an API without
-  `signupsBySource` is under Release position.)
-- Task 6: (1) the `MetricsRollupJob` class doc comment is incomplete (null-status rows take the snapshot; the rollup
-  never writes the sync columns); (2) `metrics-rollup.test.ts` never exercises the `planId === null` half (add status
+- Task 5: `Metrics.test.tsx` pins totals from two weeks only.
+- Task 6: (2) `metrics-rollup.test.ts` never exercises the `planId === null` half (add status
   null with planId 'BASIC', expecting no status in the update); (3) a company with no subscription that gains one next
   week re-snapshots its ended week (one line in the docs); (4) the sync e2e case "own company and no other" cannot fail
   (make company b sync too, or drop it); (5) the sync e2e `SUBSCRIPTION_READ_ONLY` case does not assert the codes; (6)
-  `countOutcomes(results)` runs before the `try` in `recordOutcomes` (move it inside); (7) each non-empty batch costs
-  one more pooled transaction, awaited (said in D-197 item 6).
+  (7) each non-empty batch costs one more pooled transaction, awaited (said in D-197 item 6).
 - Task 7: the `'fr'` locale-fallback assertion has no mutation evidence; the A to B to A address path sends a second
   welcome (accepted by the brief; it goes only to a link-verified address); the e2e address change goes through
   `ctx.owner.user.update` (say so in a comment); a Gmail dot or `+tag` variant of the signup address also qualifies (each
   is link-verified first). The e2e cases of Tasks 6, 7 and 9 were written and traced from the code, not run (ruling 11).
-- Task 8: none beyond its reviews' fixes (see Process for the second round's re-review).
-- Task 9: the a11y spec's "stays dismissed" check passes falsely if the `/me` route fails to re-apply after a reload
-  (assert the localStorage key before the reload); the open tip at 320 px in the item card's two-column cell is confirmed
-  only by CI; the banner's contrast, about 5.3:1, is by arithmetic.
+- Task 8: none beyond its reviews' fixes (the second round's re-review came back clean). Its one deferred minor, that the
+  private-window check needs a fresh sign-in and may ask for a second factor, is fixed in the final fix wave (runbook
+  sections 3 and 6, release-qa "M26 checks").
+- Task 9: the open tip at 320 px in the item card's two-column cell is confirmed only by CI (the final fix wave made an
+  open tip wrap below its label and a closed one keep the row's height, by reasoning from the classes, not by a
+  screenshot); the banner's contrast, about 5.3:1, is by arithmetic.
 - Stale line, fixed by Task 8: `docs/runbooks/ops-review.md` "Weekly" 3 said a rejected command is stored nowhere; it
   now says the count exists and the commands are still not stored. Checklist 22 line 38 keeps the old M18 status as
   history.
@@ -230,8 +250,8 @@ D-197 holds every ruling, each reversible. These need your word, most important 
 5. **When do you merge and release?** Both are yours to order. Read the `gate` check on pull request #57 first
    (Verification). The steps are in `docs/runbooks/release-qa.md` "M26 checks": the two migrations applied, `/help`
    open signed out and noindex, search, an article in Arabic, the two tips, a signup with and without a source and the
-   Metrics page, one maintenance window set and cleared, and the welcome email arriving once. Release the web and the
-   API together.
+   Metrics page, one maintenance window set and cleared, and the welcome email arriving once. Release the API first,
+   then the web.
 6. **Put the eight screenshot baselines back,** after the first green CI run restores them from the `visual-snapshots`
    artifact (the controller does this; it is listed so the branch is not merged with them missing).
 
@@ -250,4 +270,20 @@ the API e2e suite or the browser suite (the owner's rule: tests run in CI). One 
 in Task 4 to read the bundle figures: initial JS 205.94 KB of 210 KB after Task 4. The e2e specs of Tasks 6, 7 and 9 were
 written and traced from the code and are left for CI.
 
-CI and the whole-branch review are recorded here when they finish.
+**CI run 1 on pull request #57.** Passed: lint, typecheck and unit tests; the production build; the production images;
+the fresh clone; the upgrade from the release (both migrations); gitleaks. Browser e2e: 171 passed, 8 failed, all eight
+the deleted screenshot baselines (the four `item-card-*` and the four `signup-*`), as planned. API e2e: 2164 passed, 3
+failed, all three in `apps/api/test/tenancy-generated.e2e-spec.ts` ("a body naming any of B's rows is refused and writes
+nothing" and the two cross-project body probes). Cause: each compared the caller's whole tenant snapshot before and
+after its refused probes, and `SyncService.recordOutcomes` now counts a refused `POST /sync/commands` command in the
+caller's own `company_activity_weeks` row (D-197), so that one table changed. The product is right and the test was too
+broad: the fix (ledger ruling 14) leaves that table out of tenant A's comparison, keeps tenant B's whole, and asserts A's
+applied count did not move.
+
+**The whole-branch review** (opus, ledger ruling 12): "ready after the listed fixes", no Critical, one Important in code
+(the welcome email skipped the guide's step 1) and the planned one about the eight baselines. Its minors and the Task 10
+review's findings were fixed in one wave (ledger ruling 13): the welcome email, the Metrics page's defensive read, the
+deploy-order text, the help text, the tile alignment and the small items listed under "Deferred". The wave's unit tests,
+root lint and typecheck were run locally; the API and browser suites were not.
+
+Later CI runs, including the first one after this wave, are recorded here when they finish.
