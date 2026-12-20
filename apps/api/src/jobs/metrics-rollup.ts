@@ -80,7 +80,9 @@ const utc = (at: Date) => Prisma.sql`(${at.toISOString()}::timestamptz AT TIME Z
  *   - A snapshot, written while the week is in progress and then left alone: the subscription's status resolved at the
  *     job's clock (`resolveSubscription`, because the stored status is written lazily; never `SubscriptionService
  *     .current()`, which writes through), its plan and interval, and the extra seats on active projects. A previous
- *     week first written by this run (no row yet) takes the snapshot at the run's clock.
+ *     week first written by this run (no row yet), or whose row has a null status and a null plan (made by the sync
+ *     route before any rollup ran: M26, D-197), takes the snapshot at the run's clock. The rollup never writes
+ *     `syncApplied` or `syncRejected`: `SyncService.recordOutcomes` owns them.
  * - `company_milestones`: the first project, the first user a manager created (USER_CREATED), the first counted
  *   movement, and `activatedAt`, the `createdAt` of the 10th movement `activationMovementWhere` finds in the 72 hours
  *   after signup. It latches: once set it is never recomputed, so a later role change cannot un-activate a company.

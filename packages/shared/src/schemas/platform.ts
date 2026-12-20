@@ -412,7 +412,10 @@ export const platformMetricsWeekSchema = z
     /** Counted movements that came through the offline queue (`/sync/commands`). */
     movementsViaQueue: count.nullable(),
     viaQueueShare: share,
-    /** Offline-queue commands the server applied and refused (REJECTED, but not SUBSCRIPTION_READ_ONLY), summed over the companies (M26). */
+    /**
+     * Offline-queue commands the server applied and refusals (REJECTED, but not SUBSCRIPTION_READ_ONLY; a retried command
+     * counts again), summed over the companies (M26).
+     */
     syncApplied: count.nullable(),
     syncRejected: count.nullable(),
     /** `syncRejected / (syncApplied + syncRejected)`; null when neither happened. */

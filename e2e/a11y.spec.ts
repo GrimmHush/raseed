@@ -719,6 +719,8 @@ for (const lang of ['en', 'ar'] as const) {
         await visit(page, `maintenance-banner-${lang}`, { url: /\/$/, h1: common.dashboard.title, loaded: banner });
         await banner.getByRole('button', { name: common.maintenance.dismiss, exact: true }).click();
         await expect(banner).toHaveCount(0);
+        // The key `MaintenanceBanner` writes (`storageKey`): proves the reload below hides it from storage, not from a missed route.
+        expect(await page.evaluate((key) => localStorage.getItem(key), `raseed.maintenanceDismissed.${startsAt}`)).not.toBeNull();
         await page.goto('/');
         await expect(page.getByRole('heading', { level: 1, name: common.dashboard.title })).toBeVisible();
         await expect(page.getByTestId('maintenance-banner')).toHaveCount(0);

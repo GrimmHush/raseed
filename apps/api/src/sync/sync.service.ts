@@ -276,9 +276,9 @@ export class SyncService {
    * so the policy's WITH CHECK passes. Nothing here may fail the request: an error is logged by class and swallowed.
    */
   private async recordOutcomes(base: ReturnType<typeof TenantSessionCheck.contextFor>, companyId: string, results: readonly SyncResult[]): Promise<void> {
-    const { applied, rejected } = countOutcomes(results);
-    if (applied + rejected === 0) return;
     try {
+      const { applied, rejected } = countOutcomes(results);
+      if (applied + rejected === 0) return;
       if (new Set(getEnv().JOBS_SKIP_COMPANY_IDS).has(companyId.toLowerCase())) return;
       const now = this.clock.now();
       await this.prisma.runInTenant(base, async (db) => {
