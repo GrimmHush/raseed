@@ -50,8 +50,12 @@ a spike (`docs/runbooks/monitoring.md`).
      next run retries it; the same company failing two weeks running is a bug to find;
    - **emails never sent:** the two queries "Billing notices reserved and never sent" and "Terms emails not sent or
      bounced" in `docs/runbooks/business-metrics.md` section 2.
-3. **Sync rejections, for patterns.** A rejected offline command is not stored on the server; each batch logs one
-   `sync batch` line with `applied`, `rejected`, `duplicate`, `companyId` and `userId` (`SyncService.run`). Export the
+3. **Sync rejections, for patterns.** Since M26 the server keeps a **count** of the commands it applied and
+   refused, per company per week (`syncApplied` and `syncRejected` on `company_activity_weeks`), shown as the sync issue
+   rate on the platform console's Metrics page (`docs/analytics-events.md`): look there first for a week that rose.
+   The rejected **commands themselves are still not stored on the server**, and the count says neither which command nor
+   why. Each batch also logs one `sync batch` line with `applied`, `rejected`, `duplicate`, `companyId` and `userId`
+   (`SyncService.run`), kept about 7 days. Export the
    week's `api` log as in `docs/SLO.md` step 2, then keep the batches with a rejection and group them by company:
 
    ```bash
@@ -123,7 +127,15 @@ a spike (`docs/runbooks/monitoring.md`).
 6. **Disposable-email domains** (`disposable-domains`): `pnpm --filter @raseed/api disposable:update`, review the diff
    (a real provider appearing in it is a reason to stop), commit
    `apps/api/src/auth/disposable-domains.generated.ts` (D-095).
-7. **Help center and in-app guides:** skip until a help center exists (`docs/operations-calendar.md`).
+7. **Help articles and What's new** (`help-review`). The ten articles in `apps/web/src/help/content/{en,ar}/`
+   (`HELP_SLUGS` in `apps/web/src/help/articles.ts`; public at `/help`, not indexed) and the contextual `HelpTip`
+   notes (item card, transfers) say what the screens do today. Open each article beside the current screen, in both
+   languages, and check the steps, the button names, the limits (the imports article quotes 5,000 rows and 5 MB) and
+   every link. A screen that changed since the last review gets its article fixed in the same pull request as a
+   rule: `release-qa.md` section A asks for a `whats-new.md` entry before any release users will notice, which is
+   hand-written for each release (M26 plan ruling 3; `pnpm release:notes` is developer-facing and not the source). The
+   Arabic text is read by the native reader as in item 5. Log line: the articles changed and the What's new entries
+   added since the last review.
 8. **Lockfile duplicates** (`dedupe-check`): `pnpm dedupe --check` (needs the network, several minutes). It is not a CI
    gate: any transitive release anywhere would turn unrelated pull requests red. When it fails, run `pnpm dedupe`, then
    confirm it moved nothing it must not: the held versions in `pnpm-lock.yaml` (`prisma` and `@prisma/client`,

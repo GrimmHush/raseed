@@ -63,6 +63,9 @@ live, strike its section in the next close-out.
    - **Rehearse first** when the release carries migrations onto real data, and always for the M14 to M18 release
      (its 20 migrations include the M15 backfills): `docs/runbooks/release-rehearsal.md` restores the newest offsite
      backup locally and times each migration and its lock waits. Pick the window from its numbers.
+   - A lock over 30 seconds means a planned maintenance window with 48 hours' notice: `docs/runbooks/maintenance-window.md`.
+- If users will see something new, add an entry to `apps/web/src/help/content/{en,ar}/whats-new.md` before the release.
+  The articles it touches are read against the screens at the quarterly `help-review` (`ops-review.md` "Quarterly" 7).
 
 ### M18 checks (D-163, D-166)
 - **Tag what is live now: once, before any release push.** The first rollback point needs a name, and `release` must
