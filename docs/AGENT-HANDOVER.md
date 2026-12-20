@@ -9,7 +9,8 @@ from it.
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
 > **Update 2026-12-20 (M25 built):** M25 (CI and quality) is built on branch `m25-ci-and-quality`, pull request #56.
-> Not merged, not released: merge and release wait for the owner's word. Record: `docs/M25-CLOSEOUT.md`; decision
+> The final whole-branch review is done (one Important, the device-made ids, fixed and re-reviewed) and CI run
+> 50578520918 was green. Not merged, not released: pull request #56 waits for the owner's word on merge and release. Record: `docs/M25-CLOSEOUT.md`; decision
 > D-196; plan `docs/superpowers/plans/2026-12-19-m25-ci-and-quality.md`. **Next: M26, help and growth** (D-190 part 4).
 > - **What it built:** zod 4.6.7 (the audit ignore list is empty), jitless, with `{ abort: true }` before transforms;
 >   the initial-JS budget 210 KB (D-196, amending D-098); knip in `pnpm lint`; `pnpm release:notes`; an SPDX SBOM per
@@ -21,14 +22,15 @@ from it.
 > - **The migration:** `20261221100000_m25_drop_docno_search_indexes` drops the two M23-b `docNo` indexes. It is
 >   contract-only on indexes no code names (under RLS no query used them, D-195), so the previous release's API runs
 >   on it. No API, screen or error-code change.
-> - **CI so far:** the 28 screenshot baselines are committed (`e2e/visual.spec.ts-snapshots/`, from CI run
->   50561788055); the first run that compares them is the next one. Layout shift on the phone project measured 0 in all
->   four cases in that run (limit 0.1; lab figures). The same run found a third zod 4 regression (provider integers
->   past 2^53, fixed with `wholeNumber()`) and an M24 test's time-of-day trap (fixed). `docs/M25-CLOSEOUT.md` "CI
->   evidence".
+> - **CI:** the 28 screenshot baselines are committed (`e2e/visual.spec.ts-snapshots/`, from CI run 50561788055) and
+>   matched in run 50578520918, every job green there. Layout shift on the phone project measured 0 in all four cases
+>   (run 50561788055; limit 0.1; lab figures). Run 50561788055 also found a third zod 4 regression (provider
+>   integers past 2^53, fixed with `wholeNumber()`) and an M24 test's time-of-day trap (fixed); the final review found
+>   the fifth (device-made ids, fixed). `docs/M25-CLOSEOUT.md` "CI evidence" and "The final review".
 > - **Easy to break:** see §4, "CI and quality (M25, D-196)".
-> - **Open for the owner:** the 210 KB budget; the zod 4 move as a whole (four fix rounds); the Lighthouse job D-190 part 4 lists (not built, not closed); SBOM
->   artifacts public while the repository is; `express` unlisted in `apps/api`; the release-qa "M25 checks".
+> - **Open for the owner** (`docs/M25-CLOSEOUT.md` "Owed to you"): the 210 KB budget; the Lighthouse job D-190 part 4
+>   lists (not built, not closed); the zod 4 move as a whole (five defects; keep or revert); merge and release, with
+>   the release-qa "M25 checks"; SBOM artifacts public while the repository is; `express` unlisted in `apps/api`.
 
 > **Update 2026-12-19 (release; supersedes the notes below where they differ):** **Released 2026-12-19 at about 14:05
 > UTC** (the owner's "merge this then release", after "do the 3 steps first"): `release` moved by fast-forward from the

@@ -101,9 +101,10 @@ where. The suites run in CI, not on a workstation.*
   - M16 evidence (audit-18; `00-AUDIT.md` gap 14): `e2e/a11y.spec.ts` (`@axe-core/playwright`, WCAG 2.2, every route in en and ar), part of the CI browser job.
 
 ## Visual regression
-- [ ] Screenshots of key screens in AR/EN, mobile/desktop compared on each PR — *2026-12-18 audit: GAP; `pnpm screens:capture` is manual and no `toHaveScreenshot` exists in `e2e/`.*
+- [x] Screenshots of key screens in AR/EN, mobile/desktop compared on each PR — *2026-12-18 audit: GAP; `pnpm screens:capture` is manual and no `toHaveScreenshot` exists in `e2e/`.*
   - Deferred to M17 (ruling M16-p, D-142). `pnpm screens:capture` (`playwright.screens.config.ts`) captures screens for a manual before and after; nothing compares them.
   - *2026-12-20 M25: `e2e/visual.spec.ts` compares 28 screenshots (seven key screens, en and ar, the `mobile` and `chromium` projects) with `toHaveScreenshot` on every pull request; the baselines were written by CI run 50561788055 and are committed under `e2e/visual.spec.ts-snapshots/` (`docs/runbooks/visual-baselines.md`). Open until a run has compared all 28 against them and passed.*
+  - *2026-12-20 M25: ticked. CI run 50578520918 compared all 28 against the committed baselines and they matched (the first comparison). Limits: seven key screens, not every screen, and a one percent tolerance (`maxDiffPixelRatio: 0.01`), so a small change can pass (`docs/M25-CLOSEOUT.md` "Deferred").*
 
 ## Load
 - [ ] k6/Artillery scripts for movement save, sync, item card, dashboard (checklist 04) — *2026-12-18 audit: GAP as worded (no k6/Artillery); `test/perf/load.e2e-spec.ts` is the substitute (D-142).*
@@ -140,6 +141,7 @@ where. The suites run in CI, not on a workstation.*
 ## Verify before done
 - [x] CI run with all suites green; link attached
   - M16 evidence: PR #33 head `17ab553`, https://github.com/GrimmHush/raseed/actions/runs/49576170307 (all 5 jobs green), recorded in `docs/M16-CLOSEOUT.md` "Evidence".
+  - *2026-12-20 M25: https://github.com/GrimmHush/raseed/actions/runs/50578520918 (pull request #56, every job green, `gate` passed; recorded in `docs/M25-CLOSEOUT.md` "CI evidence").*
 - [x] Coverage report for domain modules
   - M16 evidence (D-142): the CI `coverage` artifact (API Jest unit `coverage/` and shared Vitest, kept 14 days; `b0470cb`). Summary measured in Task 17: API domain paths 50.4% statements, 47.4% branches; shared 99.7% statements, 97.0% branches. The M16 close-out links the artifact of the PR's run.
 - [ ] Playwright HTML report for the release — *2026-12-18 audit: PARTIAL; `ci.yml` "Upload Playwright report" (`playwright-report`, `if: always()`) exists; no release run's artifact is linked in a close-out.*
