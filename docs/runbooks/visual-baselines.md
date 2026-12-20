@@ -42,18 +42,24 @@ default, so a new baseline can never pass silently. The steps:
 1. Delete the PNG files of the changed screens from `e2e/visual.spec.ts-snapshots/` and push.
 2. The `browser` job fails with "A snapshot doesn't exist ... writing actual" for each deleted file. It uploads the
    whole snapshot directory as the `visual-snapshots` artifact, kept for 14 days.
-3. Download it into `e2e/` from the repository root. The artifact holds `visual.spec.ts-snapshots/`, so the files land
-   where the spec looks for them:
+3. Download it into an empty scratch directory outside the checkout. `gh run download` refuses to write over a file
+   that already exists ("error extracting ...: The file exists.", exit 1), and the unchanged baselines are still in
+   `e2e/visual.spec.ts-snapshots/`, so a download straight into `e2e/` fails:
 
    ```sh
-   gh run download <run-id> -n visual-snapshots -D e2e
+   gh run download <run-id> -n visual-snapshots -D <scratch-dir>
    ```
 
-   `<run-id>` is the number in the run's URL, or take it from `gh run list --branch <branch> --workflow ci.yml`.
-4. Open every new PNG. Check that it shows the right screen, in the right language and direction (Arabic reads right to
+   `<run-id>` is the number in the run's URL, or take it from `gh run list --branch <branch> --workflow ci.yml`. The
+   scratch directory then holds `visual.spec.ts-snapshots/` with every baseline of that run.
+4. Copy only the PNGs you deleted in step 1 from `<scratch-dir>/visual.spec.ts-snapshots/` into
+   `e2e/visual.spec.ts-snapshots/`, then delete the scratch directory.
+5. Open every new PNG. Check that it shows the right screen, in the right language and direction (Arabic reads right to
    left, the sidebar on the right), and that the magenta boxes cover only the moving text.
-5. Commit only the PNGs you deleted in step 1 (`git status` shows any other file the download replaced; the CI copies
-   of unchanged baselines are the same bytes). Push. The job must pass.
+6. Commit those PNGs. Push. The job must pass.
+
+The very first set of baselines is the one exception: `e2e/visual.spec.ts-snapshots/` does not exist yet, so
+`gh run download <run-id> -n visual-snapshots -D e2e` puts the files straight where the spec looks for them.
 
 **Who approves:** a baseline change is reviewed in the pull request like code: the reviewer opens the new PNGs in the
 pull request's file view. The owner approves the merge to `master`, and with it every baseline change.
@@ -62,7 +68,7 @@ pull request's file view. The owner approves the merge to `master`, and with it 
 
 Add it to the spec's `signedOut` or `signedIn` list with a name, a path and what to wait for (a test id or a role, not
 English text). List anything on it that changes between runs in `moving`. Push: the run fails and writes four new
-baselines (two languages, two projects). Then follow steps 3 to 5 above.
+baselines (two languages, two projects). Then follow steps 3 to 6 above.
 
 ## An unstable screenshot
 

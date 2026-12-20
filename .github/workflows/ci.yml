@@ -117,7 +117,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 30, not 20 (M25): it took 19 of its 20 minutes on a recent run (13.5 and 17.5 on earlier ones).
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -199,7 +200,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 30, not 20 (M25): 8.5 min before the phone project, about 14 with it and the screenshots, up to about 18 on a run
+    # that writes every screenshot baseline (each failure restarts the worker and reseeds).
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
