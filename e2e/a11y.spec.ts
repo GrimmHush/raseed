@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { PLATFORM_ADMIN_PASSWORD } from './global-setup.ts';
+import { helpArticleTitle } from './helpers/help-articles.ts';
 import { enrolThroughUi, platformPasswordStep } from './helpers/platform-mfa.ts';
 import { seedScreens, type Credentials, type SeededScreens } from './helpers/seed-screens.ts';
 import enAssets from '../apps/web/src/locales/en/assets.json' with { type: 'json' };
@@ -592,7 +593,29 @@ for (const lang of ['en', 'ar'] as const) {
 
     test('signup', async () => {
       await page.goto('/signup');
+      // M26: the optional "how did you hear about us" select is on the page the three scans judge: the empty option and
+      // the five sources.
+      await expect(page.getByLabel(auth.signup.source, { exact: true }).locator('option')).toHaveCount(6);
       await visit(page, `signup-${lang}`, { url: /\/signup$/, h1: auth.signup.title, loaded: page.getByLabel(auth.signup.companyName, { exact: true }) });
+    });
+
+    // M26 Task 9: the help centre is public. The index, then the same page with a query that matches nothing. No brand
+    // gradient on show (the page has its own plain header), so none is required.
+    test('help centre index, signed out (M26)', async () => {
+      await page.goto('/help');
+      await visit(page, `help-index-${lang}`, { url: /\/help$/, h1: common.help.title, loaded: page.getByRole('list', { name: common.help.articles, exact: true }), gradient: false });
+    });
+
+    test('help centre search with no match (M26)', async () => {
+      const term = 'zzqxv';
+      await page.goto('/help');
+      await page.getByLabel(common.help.search, { exact: true }).fill(term);
+      await visit(page, `help-search-empty-${lang}`, {
+        url: /\/help$/,
+        h1: common.help.title,
+        loaded: page.getByText(fill(common.help.none, { term })),
+        gradient: false,
+      });
     });
 
     test('Help & support, signed out (M18 Task 10)', async () => {
@@ -663,6 +686,42 @@ for (const lang of ['en', 'ar'] as const) {
         await page.goto('/');
         await visit(page, `dashboard-mfa-nudge-${lang}`, { url: /\/$/, h1: common.dashboard.title, loaded: page.getByTestId('mfa-nudge') });
         await expect(page.getByTestId('verification-banner')).toHaveCount(0);
+      } finally {
+        await page.unroute('**/api/me');
+      }
+    });
+
+    // M26 Task 9: an article, opened signed in (its back link then says "Back to home"; signed out it says "Back to sign in").
+    test('help centre article, signed in (M26)', async () => {
+      await page.goto('/help/valuation');
+      await expect(page.getByRole('link', { name: common.nav.backHome, exact: true })).toBeVisible();
+      await visit(page, `help-article-${lang}`, {
+        url: /\/help\/valuation$/,
+        h1: helpArticleTitle(lang, 'valuation'),
+        loaded: page.getByRole('link', { name: common.help.allArticles, exact: true }),
+        gradient: false,
+      });
+    });
+
+    // M26 Task 9: the planned-maintenance notice. The API variable is not set in CI, so /me is answered with the real
+    // answer plus a window an hour ahead (a stated channel change); dismissing it hides it for good (localStorage, keyed
+    // by startsAt), which a reload with the same answer proves.
+    test('dashboard with the planned-maintenance notice (M26)', async () => {
+      const startsAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const endsAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+      await page.route('**/api/me', async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...((await response.json()) as object), maintenance: { startsAt, endsAt } } });
+      });
+      try {
+        await page.goto('/');
+        const banner = page.getByTestId('maintenance-banner');
+        await visit(page, `maintenance-banner-${lang}`, { url: /\/$/, h1: common.dashboard.title, loaded: banner });
+        await banner.getByRole('button', { name: common.maintenance.dismiss, exact: true }).click();
+        await expect(banner).toHaveCount(0);
+        await page.goto('/');
+        await expect(page.getByRole('heading', { level: 1, name: common.dashboard.title })).toBeVisible();
+        await expect(page.getByTestId('maintenance-banner')).toHaveCount(0);
       } finally {
         await page.unroute('**/api/me');
       }
@@ -961,6 +1020,19 @@ for (const lang of ['en', 'ar'] as const) {
       await page.goto(`/items/${seeded.item.id}/card`);
       const ledger = tableRegion(page, copy);
       await visit(page, `item-card-${lang}`, { url: /\/items\/[0-9a-f-]+\/card/, h1: movements.card.title, loaded: page.getByText(seeded.voidReason) });
+      // M26: the average-cost tip, opened (the closed tip is in the scans above), scanned the three ways, then closed
+      // by Escape, which returns focus to its button.
+      const tip = page.getByRole('button', { name: movements.card.avgCostHelpLabel, exact: true });
+      await tip.click();
+      await expect(tip).toHaveAttribute('aria-expanded', 'true');
+      await visit(page, `item-card-helptip-open-${lang}`, {
+        url: /\/items\/[0-9a-f-]+\/card/,
+        h1: movements.card.title,
+        loaded: page.getByRole('note').filter({ hasText: movements.card.avgCostHelp }),
+      });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('note')).toHaveCount(0);
+      await expect(tip).toBeFocused();
       // Any row the stores manager may void: the scan is of the dialog, not of which row it names.
       const voidable = ledger.getByRole('row').filter({ has: page.getByRole('button', { name: movements.card.rowActions.void }) });
       await dialog(page, `void-dialog-${lang}`, () => voidable.first().getByRole('button', { name: movements.card.rowActions.void }).click());

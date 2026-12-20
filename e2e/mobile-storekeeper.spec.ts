@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { seedScreens, type SeededScreens } from './helpers/seed-screens.ts';
+import { helpArticleTitle } from './helpers/help-articles.ts';
 import { qtyUnit } from './helpers/qty-unit.ts';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCatalog from '../apps/web/src/locales/ar/catalog.json' with { type: 'json' };
@@ -112,6 +113,27 @@ for (const lang of ['en', 'ar'] as const) {
         await expect(lastBalance).toHaveAttribute('data-label', interpolate(common.table.cellLabel, { label: movements.card.runningQty }));
         await expect(lastBalance).toHaveText('41');
         await expectNoSidewaysScroll(page, 'the item card');
+      });
+
+      // M26: how a phone storekeeper reaches the help centre: the menu button, the drawer's Help & support, then the
+      // dialog's "Help centre" link. The help page is its own screen (no shell), so the way back is its "Back to home".
+      await test.step('opens the help centre from Help & support, reads an article and goes back', async () => {
+        await page.getByRole('button', { name: common.nav.open, exact: true }).click();
+        await page.getByRole('dialog', { name: common.nav.label, exact: true }).getByRole('button', { name: common.support.open, exact: true }).click();
+        const support = page.getByRole('dialog', { name: common.support.title, exact: true });
+        await expect(support).toBeVisible();
+        await support.getByRole('link', { name: common.support.helpCentre, exact: true }).click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await expect(page.getByRole('heading', { level: 1, name: common.help.title, exact: true })).toBeVisible();
+        await expectNoSidewaysScroll(page, 'the help centre');
+        const title = helpArticleTitle(lang, 'offline');
+        await page.getByRole('list', { name: common.help.articles, exact: true }).getByRole('link', { name: title, exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+        await expectNoSidewaysScroll(page, 'the help article');
+        await page.getByRole('link', { name: common.nav.backHome, exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1, name: movements.entry.title })).toBeVisible();
+        await expect(bottomNav).toBeVisible();
+        await expectNoSidewaysScroll(page, 'Record after the help centre');
       });
     });
   });
