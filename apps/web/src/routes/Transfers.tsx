@@ -16,6 +16,7 @@ import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { usePersistedFilters } from '../components/usePersistedFilters';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
+import { HelpTip } from '../components/ui/HelpTip';
 import { SelectField } from '../components/ui/SelectField';
 import { useCacheRead } from '../offline/cache';
 import type { CachedReference } from '../offline/reference';
@@ -161,6 +162,9 @@ export function Transfers() {
           )}
         />
 
+        <div>
+          <HelpTip label={t('transfers:inTransitHelpLabel')} href="/help/transfers" hrefLabel={t('common:help.learnMore')}>{t('transfers:inTransitHelp')}</HelpTip>
+        </div>
         {offline && <p className="text-sm text-ink-muted">{t('offline:transfers.offlineNote')}</p>}
         {tabs.length > 0 && (
           <SegmentedControl

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, CustomFieldEntity, formatInt, formatMoney, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
@@ -20,6 +20,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { DateRangeFields, periodChipText } from '../components/ui/DateRangeFields';
 import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
+import { HelpTip } from '../components/ui/HelpTip';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 
@@ -302,7 +303,12 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
           <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3">
             <Figure label={t('card.qtyOnHand')} testId="balance-qty" value={formatQty(data.balance.qty, locale)} unit={item.unit} />
             <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t(`common:currency.${currency}`)} />
-            <Figure label={t('card.avgCost')} testId="balance-avg" value={formatMoney(data.balance.avgCost, locale)} />
+            <Figure
+              label={t('card.avgCost')}
+              testId="balance-avg"
+              value={formatMoney(data.balance.avgCost, locale)}
+              tip={<HelpTip label={t('card.avgCostHelpLabel')} href="/help/valuation" hrefLabel={t('common:help.learnMore')}>{t('card.avgCostHelp')}</HelpTip>}
+            />
             {from && (
               <>
                 <Figure label={t('card.openingQty')} testId="opening-qty" value={formatQty(data.openingBalance.qty, locale)} />
@@ -366,6 +372,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
               <p role="status">
                 {t('card.provisional', { count: data.pricePendingCount, n: formatInt(data.pricePendingCount, locale) })}
               </p>
+              <HelpTip label={t('card.pricePendingHelpLabel')} href="/help/valuation" hrefLabel={t('common:help.learnMore')}>{t('card.pricePendingHelp')}</HelpTip>
               {/* Offered only when such a row is actually loaded. `pricePendingCount` covers the whole
                   window up to `to`, including rows before `from` and rows on pages not yet fetched,
                   so a control that claims to jump to one must first know that one is here. */}
@@ -413,10 +420,13 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
 }
 
 /** The testid element holds the figure alone: a spec asserting "90" must not have to strip a unit from "90 bag". */
-function Figure({ label, value, testId, unit }: { label: string; value: string; testId: string; unit?: string }) {
+function Figure({ label, value, testId, unit, tip }: { label: string; value: string; testId: string; unit?: string; tip?: ReactNode }) {
   return (
     <div>
-      <p className="text-xs font-semibold text-ink-muted">{label}</p>
+      <div className="flex items-center gap-1">
+        <p className="text-xs font-semibold text-ink-muted">{label}</p>
+        {tip}
+      </div>
       <p className="text-xl font-bold text-ink">
         <span data-testid={testId} className="tabular-nums">{value}</span>
         {unit && <bdi className="ms-1 text-sm font-semibold text-ink-muted">{unit}</bdi>}
