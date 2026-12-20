@@ -1,5 +1,45 @@
-import { accountLockedEmail, cancellationEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
+import { accountLockedEmail, cancellationEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, welcomeEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
+
+/** M26 (T7): the welcome email, sent once to the signup owner after they verify their address. */
+describe('welcomeEmail', () => {
+  const url = 'https://app.example/help/getting-started';
+  const count = (s: string, needle: string) => s.split(needle).length - 1;
+
+  it('English is ltr and Arabic is rtl (any locale but en reads Arabic)', () => {
+    expect(welcomeEmail('en', url).html).toContain('lang="en" dir="ltr"');
+    const ar = welcomeEmail('ar', url);
+    expect(ar.html).toContain('lang="ar" dir="rtl"');
+    expect(ar.subject).toMatch(/[\u0600-\u06ff]/);
+    expect(welcomeEmail('fr', url).subject).toBe(ar.subject);
+  });
+
+  it('both hold the help link exactly once in text and in html', () => {
+    for (const locale of ['en', 'ar']) {
+      const mail = welcomeEmail(locale, url);
+      expect(count(mail.text, url)).toBe(1);
+      expect(count(mail.html, url)).toBe(1);
+    }
+  });
+
+  it('the Arabic text holds no Arabic-Indic digits', () => {
+    const mail = welcomeEmail('ar', url);
+    expect(`${mail.subject}${mail.text}${mail.html}`).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
+  });
+
+  it('it names the three first steps in order: a project, the team, the first receipt', () => {
+    const en = welcomeEmail('en', url).text;
+    const at = [en.indexOf('1. Create your first project'), en.indexOf('2. Add your team'), en.indexOf('3. Add an item and record your first receipt')];
+    expect(at[0]).toBeGreaterThanOrEqual(0);
+    expect(at[1]).toBeGreaterThan(at[0]!);
+    expect(at[2]).toBeGreaterThan(at[1]!);
+    const ar = welcomeEmail('ar', url).text;
+    const arAt = [ar.indexOf('1. أنشئ أول مشروع'), ar.indexOf('2. أضف فريقك'), ar.indexOf('3. أضف صنفاً وسجّل أول استلام')];
+    expect(arAt[0]).toBeGreaterThanOrEqual(0);
+    expect(arAt[1]).toBeGreaterThan(arAt[0]!);
+    expect(arAt[2]).toBeGreaterThan(arAt[1]!);
+  });
+});
 
 /** O2 (D-109): the email a user gets when the per-account sign-in lock trips. */
 describe('accountLockedEmail', () => {

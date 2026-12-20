@@ -486,6 +486,75 @@ describe('email verification and the trial length (M11 Task 4)', () => {
     });
   });
 
+  /** M26 (T7): the welcome email goes to the signup owner verifying the address the company signed up with. */
+  describe('the welcome email', () => {
+    const welcomes = () => fake.sent.filter((m) => /getting-started/.test(m.text));
+    /** A link for `address`, written directly (as the M11 manager-created-user case does), for the user `userId`. */
+    const linkFor = async (userId: string, address: string): Promise<string> => {
+      const token = `W${userId.replace(/-/g, '')}`.padEnd(43, 'x');
+      await ctx.owner.emailVerificationToken.create({
+        data: { companyId, userId, tokenHash: sha256(token), email: address, createdAt: T0, expiresAt: new Date(T0.getTime() + LINK_MS) },
+      });
+      return token;
+    };
+
+    it("verifying the signup owner's email sends one welcome email in the owner's language", async () => {
+      await verify(lastToken()).expect(200);
+      expect(fake.sent).toHaveLength(2);
+      const [mail] = welcomes();
+      expect(mail!.to).toBe(founderEmail);
+      expect(mail!.subject).toBe('Welcome to Raseed: three first steps');
+      expect(mail!.text).toMatch(/\/help\/getting-started/);
+
+      await resetDb(ctx);
+      fake.sent.length = 0;
+      await http().post('/auth/signup').send({ companyName: 'Verify Ar', name: 'Founder', email: 'ar2@verify.test', password: PASSWORD, locale: 'ar' }).expect(201);
+      await verify(lastToken()).expect(200);
+      const [ar] = welcomes();
+      expect(ar!.subject).toMatch(/[؀-ۿ]/);
+      expect(ar!.html).toContain('dir="rtl"');
+    });
+
+    it('opening the same link again sends no second one', async () => {
+      const token = lastToken();
+      await verify(token).expect(200);
+      await verify(token).expect(400);
+      expect(welcomes()).toHaveLength(1);
+    });
+
+    it('verifying an address a manager changed sends none', async () => {
+      await verify(lastToken()).expect(200);
+      fake.sent.length = 0;
+      // A change clears emailVerifiedAt (UsersService); the new address is not the one the company signed up with.
+      await ctx.owner.user.update({ where: { id: founderId }, data: { email: 'moved@verify.test', emailVerifiedAt: null } });
+      await verify(await linkFor(founderId, 'moved@verify.test')).expect(200);
+      expect(fake.sent).toHaveLength(0);
+    });
+
+    it('the signup owner verifying a different address than the one signed up with sends none', async () => {
+      await ctx.owner.user.update({ where: { id: founderId }, data: { email: 'other-address@verify.test' } });
+      fake.sent.length = 0;
+      await verify(await linkFor(founderId, 'other-address@verify.test')).expect(200);
+      expect(fake.sent).toHaveLength(0);
+    });
+
+    it('a user who is not the signup owner verifying sends none', async () => {
+      const other = await ctx.owner.user.create({
+        data: {
+          companyId,
+          role: Role.MANAGEMENT,
+          name: 'Second manager',
+          email: 'second2@verify.test',
+          passwordHash: await ctx.app.get(PasswordService).hash(PASSWORD),
+          createdAt: new Date(T0.getTime() + 60_000),
+        },
+      });
+      fake.sent.length = 0;
+      await verify(await linkFor(other.id, 'second2@verify.test')).expect(200);
+      expect(fake.sent).toHaveLength(0);
+    });
+  });
+
   describe('a user the M11 migration marked verified (Ruling M11-d)', () => {
     it('logs in and reads /dashboard as before, and /me says emailVerified: true', async () => {
       await ctx.owner.user.update({ where: { id: founderId }, data: { emailVerifiedAt: new Date() } });

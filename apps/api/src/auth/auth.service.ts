@@ -45,6 +45,7 @@ import {
   passwordResetEmail,
   RESET_LINK_MINUTES,
   verifyEmailEmail,
+  welcomeEmail,
 } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
@@ -1091,14 +1092,19 @@ export class AuthService {
         data: { usedAt: now },
       });
       if (claimed.count !== 1) throw verificationTokenInvalid();
-      const current = await db.user.findUnique({ where: { id: row.userId }, select: { active: true, email: true, emailVerifiedAt: true } });
+      const current = await db.user.findUnique({ where: { id: row.userId }, select: { active: true, email: true, emailVerifiedAt: true, locale: true } });
       // Re-checked under the lock; throwing rolls the claim back.
       if (!current?.active || current.email !== row.email) throw verificationTokenInvalid();
       // Any other unspent link of this user dies with this one.
       await db.emailVerificationToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: now } });
       if (current.emailVerifiedAt !== null) return { verified: false as const };
       await db.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: now } });
-      return { verified: true as const, trialEndsAt: await this.restoreTrial(db, row.userId, now) };
+      const trialEndsAt = await this.restoreTrial(db, row.userId, now);
+      // M26: the welcome goes to the signup owner verifying the address the company signed up with, and no one else.
+      const owner = await this.signupOwner(db);
+      const company = await db.company.findUnique({ where: { id: row.companyId }, select: { signupEmailKey: true } });
+      const welcome = owner?.id === row.userId && company?.signupEmailKey != null && emailIdentityKey(row.email) === company.signupEmailKey;
+      return { verified: true as const, trialEndsAt, welcome, locale: current.locale };
     });
 
     // D-009: after the commit, best-effort. Ids only: never the address or the token.
@@ -1109,6 +1115,12 @@ export class AuthService {
         entityId: row.userId,
         after: { trialEndsAt: outcome.trialEndsAt?.toISOString() ?? null },
       });
+      // M26: after the commit; `deliver` never awaits or throws, so a failed send cannot fail the verification.
+      const provider = this.email.provider();
+      if (outcome.welcome && provider) {
+        const helpUrl = `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/help/getting-started`;
+        this.deliver(provider, { to: row.email, ...welcomeEmail(outcome.locale, helpUrl) }, 'welcome', row.userId, meta);
+      }
     }
     return { trialRestored: outcome.verified && outcome.trialEndsAt !== null && outcome.trialEndsAt.getTime() > now.getTime() };
   }
