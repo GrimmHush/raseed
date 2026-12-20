@@ -47,12 +47,11 @@ describe('help articles (M26 Task 2)', () => {
     expect(filterArticles(sample, 'zebra')).toEqual([]);
   });
 
-  it("every article file in en and ar is a HELP_SLUGS member, starts with '# ', and Arabic bodies hold no Arabic-Indic digits", () => {
-    expect(files.length).toBeGreaterThanOrEqual(4);
-    for (const f of files) {
-      expect(HELP_SLUGS as readonly string[], f.path).toContain(f.slug);
-      expect(f.text.startsWith('# '), f.path).toBe(true);
+  it("en and ar each hold exactly the ten HELP_SLUGS, each file starts with '# ', and Arabic bodies hold no Arabic-Indic digits", () => {
+    for (const dir of ['/en/', '/ar/']) {
+      expect(files.filter((f) => f.path.includes(dir)).map((f) => f.slug).sort(), dir).toEqual([...HELP_SLUGS].sort());
     }
+    for (const f of files) expect(f.text.startsWith('# '), f.path).toBe(true);
     for (const f of files.filter((x) => x.path.includes('/ar/'))) expect(f.text, f.path).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9]/);
   });
 

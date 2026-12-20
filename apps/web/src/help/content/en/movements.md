@@ -1,0 +1,37 @@
+# Recording movements
+
+A movement is one line in an item's record: stock coming in, going out, or being corrected. Stores managers and storekeepers record them on [Record movement](/movements/new). Every movement belongs to one project and one item, and nothing is ever deleted.
+
+# The types
+
+Choose the **Movement type** at the top of the screen.
+
+- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation).
+- **Issue**: goods leaving the store for use on site. The screen shows the quantity available.
+- **Return from site**: unused goods coming back. You can name the issue they came from.
+- **Return to supplier**: goods sent back to the supplier. Both kinds of return ask for a reason: Excess, Damaged, Not matching specification, or Other, which needs a note.
+- **Adjustment** and **Opening balance**: stores managers only, in their own group of the list. An adjustment is in or out and needs a reason of at least 3 characters. An opening balance is stock already on hand when a project starts.
+
+Moving stock to another project is not a movement type here: use [Transfers](/help/transfers).
+
+# Dates
+
+The date is today unless you change it. It cannot be in the future. A date before today is recorded as back-dated, and the screen says so. Your company sets a back-dating limit in days on the [Company settings](/settings/company) screen, starting at 7. A date older than the limit is refused, and a stores manager records it for you; a stores manager is not held to the limit.
+
+# Not enough stock
+
+When an issue is larger than the quantity available, the screen warns you, but you can still try. The server decides: it refuses any movement that would take an item below zero in that project, with the message "Not enough stock available." This includes a back-dated issue that would leave a later movement short. If a project has a plan and requires approval for issues beyond it, a storekeeper's issue that goes over the plan is sent to a stores manager for approval instead.
+
+# Fixing a mistake
+
+Open the item's card, find the row, and use the buttons on it.
+
+- **Void** cancels the movement. It stays on the card, struck through, and its effect on the balance is reversed. A reason of at least 3 characters is required.
+- **Correct** voids the movement and records a replacement with the changed quantity, price or date.
+- **Request change** asks a stores manager to decide. It appears for a storekeeper once 24 hours have passed since the movement was first entered; a correction does not restart those 24 hours.
+
+A stores manager can void or correct any movement directly. Management can void any movement but cannot correct one. A storekeeper can void or correct only a movement they recorded, within the 24 hours. Accountants change no quantity. Transfer rows are not changed here: cancel the transfer instead. A project that is archived offers none of these.
+
+A void or correction can be refused if later entries depend on the movement, for example an issue that has returns recorded against it, or stock that has since been issued.
+
+Without a connection you can still record movements; they are sent when it returns, see [working offline](/help/offline).
