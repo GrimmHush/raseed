@@ -57,6 +57,7 @@ export function Metrics() {
     { key: 'movements', cell: (w) => int(w.movements) },
     { key: 'movementsPerActiveProject', cell: (w) => dec(w.movementsPerActiveProject) },
     { key: 'viaQueueShare', cell: (w) => pct(w.viaQueueShare) },
+    { key: 'syncIssueRate', cell: (w) => pct(w.syncIssueRate) },
     { key: 'mrrKes', cell: (w) => kes(w.mrrKes) },
     { key: 'newMrrKes', cell: (w) => kes(w.newMrrKes) },
     { key: 'expansionMrrKes', cell: (w) => kes(w.expansionMrrKes) },

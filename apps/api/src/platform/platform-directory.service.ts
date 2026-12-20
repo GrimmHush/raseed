@@ -117,6 +117,8 @@ export interface DirectoryActivityWeek {
   cancellations: number;
   cancelReason: string | null;
   refundedKes: number;
+  syncApplied: number;
+  syncRejected: number;
 }
 
 /** A `plan_prices` row as the CLI reads it. */
@@ -821,6 +823,8 @@ export class PlatformDirectoryService {
         cancellations: true,
         cancelReason: true,
         refundedKes: true,
+        syncApplied: true,
+        syncRejected: true,
       },
     });
     return rows.map((r) => ({ ...r, weekStart: r.weekStart.toISOString().slice(0, 10) }));

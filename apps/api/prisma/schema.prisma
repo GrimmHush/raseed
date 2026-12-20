@@ -1477,6 +1477,9 @@ model CompanyActivityWeek {
   refundedKes         Int                 @default(0)
   cancellations       Int                 @default(0)
   cancelReason        String?             @db.VarChar(20)
+  /// M26 (D-197): offline-queue commands applied and refused this week, added by `/sync/commands` (not the rollup).
+  syncApplied         Int                 @default(0)
+  syncRejected        Int                 @default(0)
   computedAt          DateTime            @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)

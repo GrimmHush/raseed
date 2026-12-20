@@ -110,10 +110,13 @@ export class MetricsRollupJob implements JobRunner {
       if (week.to.getTime() <= company.createdAt.getTime()) continue;
       const counts = await this.weekCounts(companyId, week);
       const weekStart = new Date(`${week.weekStart}T00:00:00Z`);
+      // M26: a row the sync route created has no snapshot yet (null status and plan); this run is the first to see it.
+      const existing = await db.companyActivityWeek.findUnique({ where: { companyId_weekStart: { companyId, weekStart } }, select: { status: true, planId: true } });
+      const unsnapshotted = !!existing && existing.status === null && existing.planId === null;
       await db.companyActivityWeek.upsert({
         where: { companyId_weekStart: { companyId, weekStart } },
         create: { companyId, weekStart, ...snapshot, ...counts, computedAt: now },
-        update: { ...(week === current ? snapshot : {}), ...counts, computedAt: now },
+        update: { ...(week === current || unsnapshotted ? snapshot : {}), ...counts, computedAt: now },
       });
     }
     await this.milestones(companyId, company.createdAt);

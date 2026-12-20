@@ -39,6 +39,8 @@ const row = (over: Partial<MetricsWeekRow> & Pick<MetricsWeekRow, 'companyId' | 
   cancellations: 0,
   cancelReason: null,
   refundedKes: 0,
+  syncApplied: 0,
+  syncRejected: 0,
   ...over,
 });
 
@@ -176,6 +178,34 @@ describe('platform metrics (M18 Task 8, D-172)', () => {
         viaQueueShare: 0.25,
         refundedKes: 1_500,
       });
+    });
+
+    it('syncIssueRate is rejected over applied plus rejected, summed across companies', () => {
+      const out = computeMetrics(
+        input({
+          rows: [
+            row({ companyId: 'a', weekStart: W3, syncApplied: 90, syncRejected: 0 }),
+            row({ companyId: 'b', weekStart: W3, syncApplied: 6, syncRejected: 4 }),
+            row({ companyId: 'c', weekStart: W3 }),
+          ],
+        }),
+      );
+      // 4 / 100 summed; the mean of the companies' own rates (0, 0.4) would be 0.2.
+      expect(week(out, W3)).toMatchObject({ syncApplied: 96, syncRejected: 4, syncIssueRate: 0.04 });
+      expect(platformMetricsSchema.safeParse(out).success).toBe(true);
+    });
+
+    it('a week with no sync commands gives a null syncIssueRate, as viaQueueShare does', () => {
+      const out = computeMetrics(input({ rows: [row({ companyId: 'a', weekStart: W3 })] }));
+      expect(week(out, W3)).toMatchObject({ syncApplied: 0, syncRejected: 0, syncIssueRate: null });
+      expect(week(out, W2)).toMatchObject({ syncApplied: null, syncRejected: null, syncIssueRate: null });
+    });
+
+    it('a row with a null status and only sync counts does not throw and its counts are summed', () => {
+      const out = computeMetrics(
+        input({ rows: [row({ companyId: 'a', weekStart: W3, status: null, planId: null, interval: null, syncApplied: 3, syncRejected: 1 })] }),
+      );
+      expect(week(out, W3)).toMatchObject({ reportingCompanies: 1, mrrKes: 0, syncApplied: 3, syncRejected: 1, syncIssueRate: 0.25 });
     });
 
     it('counts company-weeks by the latest reason code, and cancellations as every cancel', () => {

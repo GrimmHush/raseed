@@ -57,7 +57,7 @@ describe('MetricsRollupJob.runCompany (mocked tenant client)', () => {
     cancelReason: 'not-a-code',
   };
 
-  function build(opts: { activatedAt: Date | null; tenth: Date | null; signup?: Date }) {
+  function build(opts: { activatedAt: Date | null; tenth: Date | null; signup?: Date; existing?: { status: string | null; planId: string | null } | null }) {
     const db = {
       company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi', createdAt: opts.signup ?? SIGNUP }) },
       subscription: {
@@ -78,7 +78,7 @@ describe('MetricsRollupJob.runCompany (mocked tenant client)', () => {
           .mockImplementation((args: { _sum?: unknown }) => Promise.resolve(args._sum ? { _sum: { extraSeats: 3 } } : { _min: { createdAt: SIGNUP } })),
       },
       $queryRaw: jest.fn().mockResolvedValue([counts]),
-      companyActivityWeek: { upsert: jest.fn().mockResolvedValue({}) },
+      companyActivityWeek: { upsert: jest.fn().mockResolvedValue({}), findUnique: jest.fn().mockResolvedValue(opts.existing ?? null) },
       companyMilestone: { findFirst: jest.fn().mockResolvedValue(opts.activatedAt ? { activatedAt: opts.activatedAt } : null), upsert: jest.fn() },
       auditLog: { aggregate: jest.fn().mockResolvedValue({ _min: { at: null } }) },
       movement: {
@@ -106,6 +106,16 @@ describe('MetricsRollupJob.runCompany (mocked tenant client)', () => {
     // An ended week's snapshot is left alone; its counts are refreshed.
     expect(calls[0].update).toEqual(stored);
     expect(calls[1].update).toEqual({ ...snapshot, ...stored });
+  });
+
+  it('a previous week whose row the sync route created (null status and plan) takes the snapshot; one with a snapshot does not (M26)', async () => {
+    const snapshot = { status: 'GRACE', planId: 'BASIC', interval: 'MONTHLY', extraSeats: 3 };
+    const fresh = build({ activatedAt: null, tenth: null, existing: { status: null, planId: null } });
+    await fresh.job.runCompany(COMPANY, {});
+    expect(fresh.db.companyActivityWeek.upsert.mock.calls[0]![0].update).toMatchObject(snapshot);
+    const kept = build({ activatedAt: null, tenth: null, existing: { status: 'ACTIVE', planId: 'BASIC' } });
+    await kept.job.runCompany(COMPANY, {});
+    expect(kept.db.companyActivityWeek.upsert.mock.calls[0]![0].update).not.toHaveProperty('status');
   });
 
   it('a previous week that ended before signup gets no row; the current week does', async () => {

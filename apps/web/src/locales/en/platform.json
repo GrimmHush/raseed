@@ -246,6 +246,7 @@
       "movements": "Movements",
       "movementsPerActiveProject": "Movements per active project",
       "viaQueueShare": "Through the offline queue",
+      "syncIssueRate": "Sync issue rate",
       "mrrKes": "Monthly revenue",
       "newMrrKes": "New revenue",
       "expansionMrrKes": "Expansion",

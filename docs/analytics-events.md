@@ -34,10 +34,9 @@ Every number below is a count the server works out from rows Raseed already keep
 | Do trials turn into customers? | `paid`, `trialToPaidRate` |
 | Is it used, and by the people it is for? | `activeCompanies`, `activeStorekeepers`, `movements`, `movementsPerActiveProject` |
 | Is the offline queue carrying real work? | `movementsViaQueue`, `viaQueueShare` |
+| Does the server refuse what the phones send? | `syncApplied`, `syncRejected`, `syncIssueRate` |
 | Is revenue growing, and why? | `mrrKes`, `newMrrKes`, `expansionMrrKes`, `contractionMrrKes`, `churnedMrrKes`, `refundedKes` |
 | Why do companies leave? | `cancellations`, `cancelReasons` |
-
-Not answered here: the sync reject rate. Rejects live only on the device and in the `sync batch` log line; see `docs/runbooks/business-metrics.md`.
 
 ## Weeks
 
@@ -115,6 +114,17 @@ These come from `company_activity_weeks` and are summed over the week's rows. Ea
 | `movementsViaQueue` | Counted movements that came through `/sync/commands`, defined below. |
 | `viaQueueShare` | `movementsViaQueue / movements`; null with no movement. |
 | `refundedKes` | KES refunded in the week (`payment_refunds.at`, `billing:refund`). |
+| `syncApplied` | Commands `/sync/commands` applied in the week (M26), summed. Written by the route itself, not recomputed by the rollup. |
+| `syncRejected` | Commands it refused in the week, summed. |
+| `syncIssueRate` | `syncRejected / (syncApplied + syncRejected)`; null when neither happened. |
+
+**The sync counters** (M26). `/sync/commands` adds each batch's counts to the company's row for the week in the company's own zone, after the batch and outside any command's transaction; a failed write is logged (`sync counters failed`) and the batch's answer is unchanged.
+- An `APPLIED` command counts as applied; a `REJECTED` one counts as rejected, with one exception.
+- **Left out:** `SUBSCRIPTION_READ_ONLY` (the client resends it unchanged after payment, so it says nothing about the command) and `DUPLICATE` (the first send was counted; the second changed nothing).
+- **A stopped or aborted batch** (an unexpected error, or a session failure answered 401) counts the commands that already have a result. The commands from the stop on get none and stay queued, so a later batch counts them.
+- A row the route creates has a null `status` and plan until the next rollup run fills its snapshot, the same day's lag as every current-week figure. `reportingCompanies` still counts it.
+- The synthetic tenants in `JOBS_SKIP_COMPANY_IDS` are never counted.
+- Counts only: no command, item, user or message is stored.
 
 **`movementsViaQueue`.** The only reliable marker is the audit row's `requestId` of the form `<request>:<command>` (`sync.service.ts`):
 - for a movement, its `MOVEMENT_CREATED` row has such a `requestId`;

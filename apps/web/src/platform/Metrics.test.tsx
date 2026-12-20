@@ -34,6 +34,9 @@ const empty = (weekStart: string): PlatformMetricsWeek => ({
   movementsPerActiveProject: null,
   movementsViaQueue: null,
   viaQueueShare: null,
+  syncApplied: null,
+  syncRejected: null,
+  syncIssueRate: null,
   mrrKes: null,
   newMrrKes: null,
   expansionMrrKes: null,
@@ -60,6 +63,9 @@ const full = (weekStart: string, over: Partial<PlatformMetricsWeek> = {}): Platf
   movementsPerActiveProject: 137.1,
   movementsViaQueue: 300,
   viaQueueShare: 0.243,
+  syncApplied: 120,
+  syncRejected: 4,
+  syncIssueRate: 0.032,
   mrrKes: 45_500,
   newMrrKes: 3_000,
   expansionMrrKes: 500,
@@ -125,6 +131,7 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     expect(rows[1]).toHaveTextContent('137.1');
     expect(rows[1]).toHaveTextContent('5.5');
     expect(rows[1]).toHaveTextContent('25%');
+    expect(rows[1]).toHaveTextContent('3.2%');
     // A week the rollup never reached: a dash, never 0, in every rollup column.
     const oldest = rows[11]!;
     expect(within(oldest).getByRole('rowheader')).toHaveTextContent(MONDAYS[0]!);

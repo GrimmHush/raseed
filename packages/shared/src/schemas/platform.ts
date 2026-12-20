@@ -412,6 +412,11 @@ export const platformMetricsWeekSchema = z
     /** Counted movements that came through the offline queue (`/sync/commands`). */
     movementsViaQueue: count.nullable(),
     viaQueueShare: share,
+    /** Offline-queue commands the server applied and refused (REJECTED, but not SUBSCRIPTION_READ_ONLY), summed over the companies (M26). */
+    syncApplied: count.nullable(),
+    syncRejected: count.nullable(),
+    /** `syncRejected / (syncApplied + syncRejected)`; null when neither happened. */
+    syncIssueRate: share,
     /**
      * Monthly recurring revenue, whole KES, at LIST price: the week's ACTIVE or GRACE companies, each its plan's price at
      * the week's end (annual ÷ 12) plus its extra seats on active projects. Extra projects are not included.

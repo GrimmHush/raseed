@@ -254,6 +254,7 @@
       "movements": "الحركات",
       "movementsPerActiveProject": "الحركات لكل مشروع نشط",
       "viaQueueShare": "عبر طابور عدم الاتصال",
+      "syncIssueRate": "نسبة القيود التي رفضها الخادم عند المزامنة",
       "mrrKes": "الإيراد الشهري",
       "newMrrKes": "إيراد جديد",
       "expansionMrrKes": "توسّع",

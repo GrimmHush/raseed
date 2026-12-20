@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import request from 'supertest';
-import { ACTIVATION, CANCEL_REASONS, jobRunResultSchema, type RoleValue } from '@raseed/shared';
+import { ACTIVATION, addDays, CANCEL_REASONS, dayInZone, jobRunResultSchema, type RoleValue } from '@raseed/shared';
 import { resetEnvCache } from '../src/config/env';
+import { mondayOf } from '../src/jobs/metrics-rollup';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -40,6 +41,8 @@ const WEEK_COLUMNS = [
   ['refundedKes', 'integer'],
   ['reportsExported', 'integer'],
   ['status', 'USER-DEFINED'],
+  ['syncApplied', 'integer'],
+  ['syncRejected', 'integer'],
   ['transfersDispatched', 'integer'],
   ['transfersReceived', 'integer'],
   ['weekStart', 'date'],
@@ -218,6 +221,52 @@ describe('metrics rollup: POST /jobs/metrics-rollup (D-170)', () => {
     // Distinct counts do not add across weeks: checked when every movement fell in one week (all but a Monday-midnight run).
     const busy = rows.filter((r) => r.movements > 0);
     if (busy.length === 1) expect(busy[0]).toMatchObject({ activeProjects: 2, activeUsers: 3, activeStorekeepers: 2 });
+  });
+
+  describe('the sync counters (M26, D-197) beside the rollup', () => {
+    /** One applied RECEIPT and one refused ISSUE (more than the stock), through the queue. */
+    const syncTwo = async () => {
+      const res = await post(
+        '/sync/commands',
+        { commands: [command('RECEIPT', { projectId: c.projectA, itemId: c.itemId, qty: '5', occurredAt: ago(HOUR) }), command('ISSUE', { projectId: c.projectA, itemId: c.itemId, qty: '500', occurredAt: ago(HOUR) })] },
+        c.skA.token,
+      ).expect(200);
+      expect((res.body.results as { status: string }[]).map((r) => r.status)).toEqual(['APPLIED', 'REJECTED']);
+    };
+
+    it('the rollup run after a batch keeps both counts, and fills the status of the row the route created', async () => {
+      await syncTwo();
+      const before = await weeks();
+      expect(before).toHaveLength(1);
+      expect(before[0]).toMatchObject({ syncApplied: 1, syncRejected: 1, status: null, planId: null });
+      await runJob();
+      const after = await weeks();
+      expect(sum(after, 'syncApplied')).toBe(1);
+      expect(sum(after, 'syncRejected')).toBe(1);
+      expect(after.find((r) => r.weekStart.getTime() === before[0]!.weekStart.getTime())).toMatchObject({ status: 'TRIALING', movements: 1 });
+    });
+
+    it('a row the sync route created in a week the rollup first sees as the previous week gets its status and plan from that run', async () => {
+      await ctx.owner.company.update({ where: { id: c.companyId }, data: { createdAt: new Date(Date.now() - 30 * 86_400_000) } });
+      const zone = (await ctx.owner.company.findUniqueOrThrow({ where: { id: c.companyId } })).timezone;
+      const lastMonday = new Date(`${addDays(mondayOf(dayInZone(new Date(), zone)), -7)}T00:00:00Z`);
+      // The route's own write, as it would have made it last week: counts, no snapshot.
+      await ctx.owner.companyActivityWeek.create({ data: { companyId: c.companyId, weekStart: lastMonday, syncApplied: 4, syncRejected: 2, computedAt: new Date() } });
+      await runJob();
+      expect(await ctx.owner.companyActivityWeek.findUniqueOrThrow({ where: { companyId_weekStart: { companyId: c.companyId, weekStart: lastMonday } } })).toMatchObject({
+        syncApplied: 4,
+        syncRejected: 2,
+        status: 'TRIALING',
+        planId: expect.any(String),
+        interval: expect.any(String),
+      });
+    });
+
+    it('a company on JOBS_SKIP_COMPANY_IDS gets no row from the route', async () => {
+      setSkip(c.companyId);
+      await syncTwo();
+      expect(await weeks()).toEqual([]);
+    });
   });
 
   it('import, VOID, replacement and edit-request rows are not counted; a voided original is (M18-b), one exclusion per row', async () => {
