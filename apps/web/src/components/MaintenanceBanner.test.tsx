@@ -44,9 +44,45 @@ describe('MaintenanceBanner (M26)', () => {
     expect(screen.getByTestId('maintenance-banner')).toHaveTextContent('Planned maintenance from Jan 10, 2027, 9:00 PM to Jan 11, 2027, 1:00 AM.');
   });
 
-  it('the day is the company zone\'s, not the device\'s: 21:00 to 23:00 UTC is one day in UTC', () => {
-    show({ startsAt: '2027-01-10T21:00:00.000Z', endsAt: '2027-01-10T23:00:00.000Z' }, 'UTC');
-    expect(screen.getByTestId('maintenance-banner')).toHaveTextContent('Planned maintenance on Jan 10, 2027, 9:00 PM to 11:00 PM.');
+  it("the day is the company zone's, not the device's: 18:00 to 20:00 UTC on the 10th is the 11th in Auckland", () => {
+    show(WINDOW, 'Pacific/Auckland');
+    expect(screen.getByTestId('maintenance-banner')).toHaveTextContent('Planned maintenance on Jan 11, 2027, 7:00 AM to 9:00 AM.');
+  });
+
+  it('the banner is a status region, not an alert', () => {
+    show(WINDOW);
+    const banner = screen.getByTestId('maintenance-banner');
+    expect(banner).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('at the start instant it says under way', () => {
+    now(WINDOW.startsAt);
+    show(WINDOW);
+    expect(screen.getByTestId('maintenance-banner')).toHaveTextContent('Maintenance is under way until 11:00 PM.');
+  });
+
+  it('in Arabic the date and times use Western digits', async () => {
+    await setLocale('ar');
+    show(WINDOW);
+    const text = screen.getByTestId('maintenance-banner').textContent ?? '';
+    expect(text).toMatch(/2027/);
+    expect(text).toMatch(/10/);
+    expect(text).not.toMatch(/[٠-٩۰-۹]/);
+  });
+
+  it('a throwing localStorage on read still shows the banner', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    show(WINDOW);
+    expect(screen.getByTestId('maintenance-banner')).toBeInTheDocument();
+  });
+
+  it('a throwing localStorage on write: Dismiss still hides it for this render', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    show(WINDOW);
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('maintenance-banner')).not.toBeInTheDocument();
   });
 
   it('during the window it says maintenance is under way until the end time', () => {
