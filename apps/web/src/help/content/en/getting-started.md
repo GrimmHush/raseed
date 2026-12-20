@@ -20,7 +20,7 @@ The stores manager adds items one at a time with [Add an item](/items/new), or b
 
 # 5. Record the first receipt
 
-A stores manager or a storekeeper opens [Record movement](/movements/new) and records what arrived. The screen opens on a receipt. You can save a receipt without a price: its value stays provisional until the accountant enters the price.
+A stores manager or a storekeeper opens [Record movement](/movements/new) and records what arrived. The screen opens on a receipt. You can save a receipt without a price: its value stays provisional until the price is entered, by the accountant, a stores manager or management, or by a storekeeper only where the project allows it.
 
 # Questions
 

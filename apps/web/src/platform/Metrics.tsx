@@ -39,12 +39,13 @@ export function Metrics() {
       <span className="sr-only">{t('platform:metrics.noData')}</span>
     </>
   );
-  const int = (n: number | null) => (n === null ? dash : formatInt(n, locale));
-  const kes = (n: number | null) => (n === null ? dash : t('platform:kes', { amount: formatInt(n, locale) }));
+  // `== null`: the response is not validated here, and an API one release behind omits the M26 keys (a dash, not a throw).
+  const int = (n: number | null) => (n == null ? dash : formatInt(n, locale));
+  const kes = (n: number | null) => (n == null ? dash : t('platform:kes', { amount: formatInt(n, locale) }));
   // A share in [0, 1] as a percentage to one place.
-  const pct = (n: number | null) => (n === null ? dash : formatPercent(Math.round(n * 1000) / 10, locale));
+  const pct = (n: number | null) => (n == null ? dash : formatPercent(Math.round(n * 1000) / 10, locale));
   // A figure to one place (hours, movements per project).
-  const dec = (n: number | null) => (n === null ? dash : formatQty(Math.round(n * 10) / 10, locale));
+  const dec = (n: number | null) => (n == null ? dash : formatQty(Math.round(n * 10) / 10, locale));
 
   const columns: Column[] = [
     { key: 'signups', cell: (w) => int(w.signups) },
@@ -79,7 +80,7 @@ export function Metrics() {
   ];
   // No week in the range counted (every cancelReasons null): a dash, not 0.
   const anyCounted = weeks.some((w) => w.cancelReasons !== null);
-  const sourceTotals = SOURCE_KEYS.map((source) => ({ source, count: weeks.reduce((n, w) => n + w.signupsBySource[source], 0) }));
+  const sourceTotals = SOURCE_KEYS.map((source) => ({ source, count: weeks.reduce((n, w) => n + (w.signupsBySource?.[source] ?? 0), 0) }));
   const reasonTotals = REASON_KEYS.map((reason) => ({
     reason,
     count: anyCounted ? weeks.reduce((n, w) => n + (w.cancelReasons?.[reason] ?? 0), 0) : null,

@@ -307,7 +307,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
               label={t('card.avgCost')}
               testId="balance-avg"
               value={formatMoney(data.balance.avgCost, locale)}
-              tip={<HelpTip label={t('card.avgCostHelpLabel')} href="/help/valuation" hrefLabel={t('common:help.learnMore')}>{t('card.avgCostHelp')}</HelpTip>}
+              tip={<HelpTip tight label={t('card.avgCostHelpLabel')} href="/help/valuation" hrefLabel={t('common:help.learnMore')}>{t('card.avgCostHelp')}</HelpTip>}
             />
             {from && (
               <>
@@ -423,7 +423,8 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
 function Figure({ label, value, testId, unit, tip }: { label: string; value: string; testId: string; unit?: string; tip?: ReactNode }) {
   return (
     <div>
-      <div className="flex items-center gap-1">
+      {/* Top-aligned and wrapping: a closed tip is as tall as the label (see `HelpTip` `tight`); an open one wraps below it. */}
+      <div className="flex flex-wrap items-start gap-x-1">
         <p className="text-xs font-semibold text-ink-muted">{label}</p>
         {tip}
       </div>

@@ -20,7 +20,7 @@ Changing someone's role or project signs them out, and they sign in again. **Dea
 
 # Seats
 
-Each project has a set number of seats, one for each person, and the Users screen shows how many are used. When every seat is full, deactivate someone who has left, or buy an extra seat on the [Billing](/settings/billing) screen.
+Each project has a set number of seats, one for each person, and the Users screen shows how many are used. When every seat is full, deactivate someone who has left, or add an extra seat. During the free trial, change the seats on the [Projects](/settings/projects) screen, at no charge. After the trial, extra seats are bought on the [Billing](/settings/billing) screen.
 
 # Reports by role
 

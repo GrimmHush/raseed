@@ -170,6 +170,20 @@ describe('platform metrics page (M18 Task 8, D-172)', () => {
     expect(count('Sales contact')).toBe('0');
   });
 
+  it('renders against an API that has not got the M26 keys yet (the web released first): no throw, zero sources, a dash for the sync rate', async () => {
+    const old = body.weeks.map((w) => {
+      const { signupsBySource: _s, syncApplied: _a, syncRejected: _r, syncIssueRate: _i, ...rest } = w;
+      return rest;
+    });
+    stubApi({ '/platform/metrics?weeks=12': reply(200, { ...body, weeks: old }) });
+    renderAt('/platform/metrics');
+    const sources = await screen.findByRole('table', { name: 'Signups by source' });
+    expect(within(sources).getAllByRole('row').slice(1).map((r) => r.querySelector('td')!.textContent)).toEqual(['0', '0', '0', '0', '0', '0']);
+    const rows = within(screen.getByRole('table', { name: 'Week by week' })).getAllByRole('row').slice(1);
+    expect(rows[1]).toHaveTextContent('1,234');
+    expect(rows[1]).not.toHaveTextContent('3.2%');
+  });
+
   it('writes Western digits in Arabic too', async () => {
     await setLocale('ar');
     stubApi({ '/platform/metrics?weeks=12': reply(200, body) });
