@@ -3,7 +3,10 @@ import { subscriptionWritable, type MeSubscription, type UpdateLocaleInput } fro
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
+import { Clock } from '../common/clock';
+import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
+import { maintenanceNotice } from './maintenance';
 
 /**
  * The signed-in user's own reads and settings behind `GET /me` and `PATCH /me/locale`. Moved out of `MeController`
@@ -17,6 +20,7 @@ export class MeService {
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionService,
     private readonly auth: AuthService,
+    private readonly clock: Clock,
   ) {}
 
   /** What the dashboard loads on boot: identity, company and entitlement summary. */
@@ -65,6 +69,8 @@ export class MeService {
       emailVerified: emailVerifiedAt !== null,
       mfaEnrolled: mfaEnabled,
       trialVerification,
+      // M26: the planned-maintenance window, or null. Additive: installed clients read /me loosely.
+      maintenance: maintenanceNotice(getEnv(), this.clock.now()),
       company: { ...me.company, subscription: current ? meSubscription(current) : null },
     };
   }

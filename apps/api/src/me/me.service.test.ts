@@ -2,7 +2,11 @@ import type { AuditService } from '../audit/audit.service';
 import type { AuthService } from '../auth/auth.service';
 import type { CurrentSubscription, SubscriptionService } from '../billing/subscription.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { Clock } from '../common/clock';
+import { getEnv } from '../config/env';
 import { MeService } from './me.service';
+
+jest.mock('../config/env', () => ({ getEnv: jest.fn(() => ({})) }));
 
 /**
  * M18 T5 (D-169): the `GET /me` and `PATCH /me/locale` logic moved out of MeController unchanged. These pin what moved:
@@ -74,6 +78,7 @@ function setup(sub: CurrentSubscription | null = current) {
     audit as unknown as AuditService,
     subscriptions as unknown as SubscriptionService,
     auth as unknown as AuthService,
+    { now: () => new Date('2027-01-01T00:00:00.000Z') } as Clock,
   );
   return { service, db, subscriptions, auth, audit, calls };
 }
@@ -111,6 +116,13 @@ describe('MeService.me (GET /me)', () => {
       daysLeft: 3,
       writable: true,
     });
+  });
+
+  it('the answer carries maintenance from the environment, and null when unset', async () => {
+    const { service } = setup();
+    expect((await service.me(USER)).maintenance).toBeNull();
+    (getEnv as jest.Mock).mockReturnValueOnce({ MAINTENANCE_STARTS_AT: '2027-01-10T21:00:00+03:00', MAINTENANCE_ENDS_AT: '2027-01-10T23:00:00+03:00' });
+    expect((await service.me(USER)).maintenance).toEqual({ startsAt: '2027-01-10T18:00:00.000Z', endsAt: '2027-01-10T20:00:00.000Z' });
   });
 
   it('reports a null subscription as null', async () => {

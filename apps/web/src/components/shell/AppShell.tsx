@@ -12,6 +12,7 @@ import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SupportDialog } from '../SupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
+import { MaintenanceBanner } from '../MaintenanceBanner';
 import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
@@ -197,6 +198,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             rule is not !important), and when shown the banners and <main> stay items of the flex column. */}
         <div data-testid="shell-content" hidden={!settled} className={settled ? 'contents' : undefined}>
           <UpdateBanner />
+          <MaintenanceBanner />
           <InstallBanner />
           <SubscriptionBanner />
           <VerificationBanner />
