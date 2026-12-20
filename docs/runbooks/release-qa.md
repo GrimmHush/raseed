@@ -359,7 +359,8 @@ schema is strict, so a console and an API from different releases do not read ea
   hidden; remove both variables, press Deploy, and see it gone in a private window. A pair of variables left in
   Railway is an announcement of a window that is over.
 - **The welcome email arrives once.** Sign up a real mailbox you can read, then verify the address: one email "Welcome
-  to Raseed: three first steps" arrives after the verification, with a link to `/help/getting-started`. Open the
+  to Raseed: your first steps" arrives after the verification, listing the guide's five steps in its order (the
+  company settings first) with a link to `/help/getting-started`. Open the
   verification link again: no second welcome.
 - **The release's What's new.** `/help/whats-new` (both languages) has an entry for this release (section A).
 

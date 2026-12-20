@@ -69,8 +69,9 @@ wait for the owner's word.
 4. **The welcome email** (`welcomeEmail`, `apps/api/src/email/templates.ts`), sent once from `AuthService.verifyEmail`
    to the **signup owner** only (owner answer 3): when the user verifying is the company's owner and the address
    verified is the one the company signed up with (`companies."signupEmailKey"`). A second valid link, a manager's
-   address, a changed address and an unset email provider send none. It carries the three first steps and a link to
-   `/help/getting-started`, in the user's language, and is delivered through `AuthService.deliver` like the
+   address, a changed address and an unset email provider send none. It carries the getting-started guide's five steps, in the
+   guide's order (the company settings first, so the owner sees the currency before a first receipt locks it), and a
+   link to `/help/getting-started`, in the user's language, and is delivered through `AuthService.deliver` like the
    verification email, so a failed send is logged and never changes the answer.
 5. **The signup source** (owner answer 2). `signupSchema.signupSource` is optional, one of `SEARCH`, `SOCIAL`,
    `REFERRAL`, `SALES`, `OTHER` (`SIGNUP_SOURCES`, `packages/shared/src/signup-source.ts`), asked on `Signup.tsx`

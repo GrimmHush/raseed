@@ -226,25 +226,37 @@ export function emailChangedNoticeEmail(locale: string, companyName: string): Em
 
 /**
  * M26 (T7): sent once, to the signup owner, when they verify the address the company signed up with. Transactional:
- * three first steps and the link to the getting-started guide (`helpUrl`, public, no secret in it), nothing else.
+ * the getting-started guide's five steps, in its order, and the link to the getting-started guide (`helpUrl`, public, no secret in it), nothing else.
  */
 export function welcomeEmail(locale: string, helpUrl: string): EmailContent {
   const href = escapeHtml(helpUrl);
   if (langOf(locale) === 'en') {
-    const steps = ['1. Create your first project.', '2. Add your team.', '3. Add an item and record your first receipt.'];
+    const steps = [
+      '1. Check the company settings: currency and time zone.',
+      '2. Create your first project.',
+      '3. Add your team.',
+      '4. Add the items you stock.',
+      '5. Record the first receipt.',
+    ];
     const thanks = 'Thank you for verifying your email address. Here is how to get started:';
     const support = 'Questions? Open Help & support in the app.';
     return {
-      subject: 'Welcome to Raseed: three first steps',
+      subject: 'Welcome to Raseed: your first steps',
       text: [thanks, steps.join('\n'), `The getting-started guide: ${helpUrl}`, support].join('\n\n'),
       html: html('en', [thanks, steps.join('<br>\n'), `<a href="${href}">The getting-started guide</a>`, support]),
     };
   }
-  const steps = ['1. أنشئ أول مشروع.', '2. أضف فريقك.', '3. أضف صنفاً وسجّل أول استلام.'];
+  const steps = [
+    '1. راجع إعدادات الشركة: العملة والمنطقة الزمنية.',
+    '2. أنشئ أول مشروع.',
+    '3. أضف فريقك.',
+    '4. أضف الأصناف التي تخزّنها.',
+    '5. سجّل أول استلام.',
+  ];
   const thanks = 'شكرًا لتحققك من بريدك الإلكتروني. هذه خطواتك الأولى:';
   const support = 'لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.';
   return {
-    subject: 'مرحبًا بك في رصيد: ثلاث خطوات أولى',
+    subject: 'مرحبًا بك في رصيد: خطواتك الأولى',
     text: [thanks, steps.join('\n'), `دليل البدء: ${helpUrl}`, support].join('\n\n'),
     html: html('ar', [thanks, steps.join('<br>\n'), `<a href="${href}">دليل البدء</a>`, support]),
   };

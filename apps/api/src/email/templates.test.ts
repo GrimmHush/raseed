@@ -27,17 +27,28 @@ describe('welcomeEmail', () => {
     expect(`${mail.subject}${mail.text}${mail.html}`).not.toMatch(/[\u0660-\u0669\u06f0-\u06f9]/);
   });
 
-  it('it names the three first steps in order: a project, the team, the first receipt', () => {
-    const en = welcomeEmail('en', url).text;
-    const at = [en.indexOf('1. Create your first project'), en.indexOf('2. Add your team'), en.indexOf('3. Add an item and record your first receipt')];
-    expect(at[0]).toBeGreaterThanOrEqual(0);
-    expect(at[1]).toBeGreaterThan(at[0]!);
-    expect(at[2]).toBeGreaterThan(at[1]!);
-    const ar = welcomeEmail('ar', url).text;
-    const arAt = [ar.indexOf('1. أنشئ أول مشروع'), ar.indexOf('2. أضف فريقك'), ar.indexOf('3. أضف صنفاً وسجّل أول استلام')];
-    expect(arAt[0]).toBeGreaterThanOrEqual(0);
-    expect(arAt[1]).toBeGreaterThan(arAt[0]!);
-    expect(arAt[2]).toBeGreaterThan(arAt[1]!);
+  it("it names the guide's five steps in the guide's order, the settings check first, and the subject carries no count", () => {
+    const inOrder = (text: string, steps: string[]) => {
+      const at = steps.map((s) => text.indexOf(s));
+      expect(at[0]).toBeGreaterThanOrEqual(0);
+      at.slice(1).forEach((n, i) => expect(n).toBeGreaterThan(at[i]!));
+    };
+    inOrder(welcomeEmail('en', url).text, [
+      '1. Check the company settings: currency and time zone',
+      '2. Create your first project',
+      '3. Add your team',
+      '4. Add the items you stock',
+      '5. Record the first receipt',
+    ]);
+    inOrder(welcomeEmail('ar', url).text, [
+      '1. راجع إعدادات الشركة: العملة والمنطقة الزمنية',
+      '2. أنشئ أول مشروع',
+      '3. أضف فريقك',
+      '4. أضف الأصناف التي تخزّنها',
+      '5. سجّل أول استلام',
+    ]);
+    expect(welcomeEmail('en', url).subject).toBe('Welcome to Raseed: your first steps');
+    expect(welcomeEmail('ar', url).subject).not.toMatch(/ثلاث/);
   });
 });
 
