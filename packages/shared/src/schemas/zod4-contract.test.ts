@@ -3,6 +3,7 @@ import type { ZodType } from 'zod';
 import {
   ERROR_CODES,
   auditListQuerySchema,
+  clientCommandId,
   correctMovementSchema,
   createAdjustmentSchema,
   createCategorySchema,
@@ -458,5 +459,22 @@ describe("a failed check before a transform skips the object's refines", () => {
     const base = { projectId: id(1), itemId: id(2), qty: '5', occurredAt: 'soon', returnReason: 'OTHER' };
     expect(fieldsOf(createReturnFromSiteSchema, base)).toEqual([{ path: 'occurredAt', code: 'invalid_format' }]);
     expect(fieldsOf(auditListQuerySchema, { from: 'soon', to: AT })).toEqual([{ path: 'from', code: 'invalid_format' }]);
+  });
+});
+
+// Found by the final review: the web's fallback id (no crypto.randomUUID) set no version or variant bits, and zod 4's
+// .uuid() checks them. Ids a device makes keep zod 3's shape; keys the server made stay strict.
+describe('ids a device makes keep the zod 3 shape', () => {
+  const nonRfc = '0b5f2b5e-9a7c-0f62-1f43-0d7e8d3c2a11'; // version 0, variant 0: what the old fallback could make
+
+  it('a client command id and a sync command id accept any 8-4-4-4-12 hex', () => {
+    expect(clientCommandId.safeParse(nonRfc).success).toBe(true);
+    const command = { id: nonRfc, type: 'RECEIPT', payload: {}, createdAt: AT, deviceId: nonRfc };
+    expect(syncBatchSchema.safeParse({ commands: [command] }).success).toBe(true);
+    expect(fieldsOf(clientCommandId, 'not-a-uuid')).toEqual([{ path: '', code: 'invalid_format' }]);
+  });
+
+  it('a key the server made is still checked strictly', () => {
+    expect(fieldsOf(stockBalanceQuerySchema, { itemId: nonRfc })).toEqual([{ path: 'itemId', code: 'invalid_format' }]);
   });
 });

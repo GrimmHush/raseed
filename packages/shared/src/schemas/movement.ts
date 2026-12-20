@@ -41,7 +41,14 @@ export const optionalText = (max: number) => z.string().trim().max(max).optional
  * answers the original result; the movement is written once. `max(36)` is what a uuid is, stated so
  * the column check can read it (`movements.clientCommandId` and `sync_commands.id` are VARCHAR(64)).
  */
-export const clientCommandId = z.string().uuid().max(36);
+/**
+ * An id a device makes, which the server only stores and compares: any 8-4-4-4-12 hex, as zod 3's `.uuid()` took it
+ * (`z.guid()`). zod 4's `.uuid()` also checks the version and variant, and a device in the field may hold a queued id
+ * from the web's old fallback, which set neither (M25): refusing it would strand that queue. Server-made keys stay
+ * on `.uuid()`.
+ */
+export const clientMadeId = z.guid();
+export const clientCommandId = clientMadeId.max(36);
 
 export const movementBase = {
   projectId: z.string().uuid(),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Currency, CustomFieldEntity, CustomFieldType, ProjectStatus, TransferStatus, type CurrencyValue } from '../enums';
-import { offsetDateTime } from './movement';
+import { clientMadeId, offsetDateTime } from './movement';
 import { receiveTransferSchema } from './transfer';
 
 /** D-044: the most commands one `POST /sync/commands` accepts. More is 422 SYNC_BATCH_TOO_LARGE. */
@@ -30,7 +30,7 @@ export const syncCommandTypeSchema = z.nativeEnum(SyncCommandType);
  * endpoint's own schema. `createdAt` is the device's clock and decides nothing on the server.
  */
 export const syncCommandSchema = z.object({
-  id: z.string().uuid(),
+  id: clientMadeId,
   type: z.string().min(1).max(32),
   // `.optional()`: zod 4 refuses an absent `z.unknown()` key, zod 3 did not; a missing payload stays one command's REJECTED.
   payload: z.unknown().optional(),

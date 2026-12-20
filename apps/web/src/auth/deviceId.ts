@@ -13,12 +13,15 @@ const KEY = 'raseed.deviceId';
 /** Held for the life of the tab when storage is blocked, so repeat logins keep one id. */
 let tabFallback: string | null = null;
 
-/** A v4-shaped uuid; also the client command id of a queued entry (D-046). */
+/** A v4 uuid; also the client command id of a queued entry (D-046). */
 export function newId(): string {
   // randomUUID exists only in secure contexts; a dev server opened over plain
   // http on a LAN address (a phone on the site) has getRandomValues but not it.
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
+  // RFC 9562 version 4 and variant bits, or the id is only uuid-shaped (zod 4's .uuid() refuses most such ids).
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
