@@ -10,7 +10,7 @@ Your company sets a back-dating limit, in days, on the [Company settings](/setti
 
 # Why does a value say "Provisional"?
 
-Some receipts were saved without a price. The value is provisional until the accountant opens the item's card and chooses **Enter price** on the receipt. The figures are then revalued from that movement onward.
+Some receipts were saved without a price. The value is provisional until the price is entered. The accountant, a stores manager or management opens the item's card and chooses **Enter price** on the receipt; a storekeeper can do it only where the project allows storekeepers to enter prices. The figures are then revalued from that movement onward.
 
 # I have no signal at the site. Should I wait?
 

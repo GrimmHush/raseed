@@ -102,6 +102,47 @@ describe('Help centre (M26 Task 2)', () => {
     expect(await screen.findByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
   });
 
+  it('a failed load shows the error state, not the no-match text, on the index', async () => {
+    vi.spyOn(articles, 'loadArticles').mockRejectedValue(new Error('chunk'));
+    open('/help');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The help articles could not be loaded. Check your connection and try again.');
+    expect(screen.queryByText(/No article matches/)).toBeNull();
+  });
+
+  it("a failed load on an article page shows the error state, not 'not found'", async () => {
+    vi.spyOn(articles, 'loadArticles').mockRejectedValue(new Error('chunk'));
+    open('/help/faq');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('This help article was not found.')).toBeNull();
+  });
+
+  it('Try again loads the articles after a failure', async () => {
+    vi.spyOn(articles, 'loadArticles').mockRejectedValueOnce(new Error('chunk')).mockResolvedValue(ARTICLES);
+    open('/help');
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: 'Questions' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['a ctrl-click', '<a href="/items">x</a>', { ctrlKey: true }],
+    ['a target=_blank link', '<a href="/items" target="_blank">x</a>', {}],
+    ['a download link', '<a href="/items" download>x</a>', {}],
+    ['a //host link', '<a href="//evil.example/x">x</a>', {}],
+    ['a mailto: link', '<a href="mailto:a@b.c">x</a>', {}],
+  ])('%s is left to the browser: the router does not navigate', async (_name, html, init) => {
+    vi.spyOn(articles, 'loadArticles').mockResolvedValue([{ slug: 'faq', title: 'Questions', body: 'Plain.' }]);
+    open('/help/faq');
+    await screen.findByText('Plain.');
+    const wrapper = screen.getByText('Plain.').closest('div')!.parentElement!;
+    wrapper.insertAdjacentHTML('beforeend', html);
+    const link = wrapper.querySelector('a')!;
+    // After React's handler (it listens on the root, below document): keeps jsdom from trying to navigate.
+    document.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    fireEvent.click(link, init);
+    expect(screen.getByTestId('where')).toHaveTextContent('/help/faq');
+  });
+
   it('a click on an in-app link inside an article navigates in the router and does not reload the page', async () => {
     open('/help/getting-started');
     const link = await screen.findByRole('link', { name: 'items' });

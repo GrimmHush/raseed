@@ -14,6 +14,8 @@
     "articles": "Help articles",
     "count_one": "{{count}} article found",
     "count_other": "{{count}} articles found",
+    "loadFailed": "The help articles could not be loaded. Check your connection and try again.",
+    "retry": "Try again",
     "noneAnnounce": "No articles found",
     "none": "No article matches \"{{term}}\". Try fewer or different words.",
     "notFound": "This help article was not found.",

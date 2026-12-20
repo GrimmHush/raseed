@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { Markdown } from '../components/Markdown';
 import { BrandMark } from '../components/shell/BrandMark';
+import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
@@ -25,6 +26,8 @@ export function Help() {
   const navigate = useNavigate();
   const announce = useAnnounce();
   const [articles, setArticles] = useState<HelpArticle[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const shown = useMemo(() => filterArticles(articles ?? [], query), [articles, query]);
   const article = slug === undefined ? undefined : articles?.find((a) => a.slug === slug);
@@ -33,12 +36,13 @@ export function Help() {
   useEffect(() => {
     let live = true;
     setArticles(null);
+    setFailed(false);
     loadArticles(i18n.language).then(
       (loaded) => { if (live) setArticles(loaded); },
-      () => { if (live) setArticles([]); },
+      () => { if (live) setFailed(true); },
     );
     return () => { live = false; };
-  }, [i18n.language]);
+  }, [i18n.language, attempt]);
 
   const searching = slug === undefined && query.trim() !== '';
   useEffect(() => {
@@ -50,7 +54,8 @@ export function Help() {
   function followInApp(event: MouseEvent<HTMLDivElement>) {
     const anchor = (event.target as Element).closest('a');
     const href = anchor?.getAttribute('href');
-    if (!href || !/^\/(?![\\/])/.test(href)) return;
+    if (!anchor || !href || !/^\/(?![\\/])/.test(href)) return;
+    if (event.defaultPrevented || (anchor.target !== '' && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     void navigate(href);
@@ -71,7 +76,13 @@ export function Help() {
       </header>
       <main id="main" className="mx-auto max-w-3xl px-4 py-8 text-ink sm:px-6">
         <Link to={session ? '/' : '/login'} className={LINK}>{session ? t('nav.backHome') : t('help.backToLogin')}</Link>
-        {articles === null && <p role="status" className="mt-4 text-ink-muted">{t('state.loading')}</p>}
+        {articles === null && !failed && <p role="status" className="mt-4 text-ink-muted">{t('state.loading')}</p>}
+        {failed && (
+          <div className="mt-4 space-y-3">
+            <p role="alert">{t('help.loadFailed')}</p>
+            <Button type="button" onClick={() => setAttempt((n) => n + 1)}>{t('help.retry')}</Button>
+          </div>
+        )}
         {articles !== null && slug === undefined && (
           <>
             <h1 className="mt-2 text-2xl font-bold">{t('help.title')}</h1>

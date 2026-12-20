@@ -1,6 +1,6 @@
 # Getting started
 
-Raseed keeps a record of the stock in each of your projects. These five steps, in this order, take a new company from an empty account to its first recorded receipt. The same steps appear as the "Get started" list on the dashboard, and each ticks itself when it is done.
+Raseed keeps a record of the stock in each of your projects. These five steps, in this order, take a new company from an empty account to its first recorded receipt. The dashboard's "Get started" list follows the same order, and each step on it ticks itself when it is done.
 
 # 1. Check the company settings
 
