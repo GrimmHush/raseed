@@ -8,6 +8,25 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-20 (M26 built):** M26 (help and growth) is built on branch `m26-help-and-growth`, pull request #57.
+> Not merged, not released. At the time of writing CI's first run and the whole-branch review are not recorded:
+> `docs/M26-CLOSEOUT.md` "Verification" holds them when they finish. Record: `docs/M26-CLOSEOUT.md`; decision D-197;
+> plan `docs/superpowers/plans/2026-12-20-m26-help-and-growth.md`. M25 (pull request #56) is merged, still unreleased.
+> - **What it built:** a public, not indexed help centre (`/help`, ten articles in both languages, search); `HelpTip`
+>   on average cost, price pending and in transit; a hand-written What's new article; a welcome email to the signup
+>   owner after verification; an optional signup source and the sync applied/rejected counts with an issue rate on the
+>   platform Metrics page; a planned-maintenance notice (two API variables, `maintenance` on `GET /me`, a banner for
+>   every signed-in user); the `maintenance-window` and `setup-service` runbooks. No invite or payment-failed email
+>   (ruled out, D-197).
+> - **The migrations (both expand-only):** `20261222100000_m26_signup_source` and `20261222110000_m26_sync_outcomes`.
+>   `docs/API-CHANGELOG.md` "M26": additive, `CLIENT_LEVEL` stays 2, `GET /legal/status` untouched.
+> - **Release the web and the API together:** the console's metrics schema is strict.
+> - **Baselines:** eight screenshot baselines (`item-card-*` and `signup-*`) are deleted and must be restored from CI's
+>   `visual-snapshots` artifact (`docs/runbooks/visual-baselines.md`) before the gate can pass.
+> - **Easy to break:** see §4, "Help and growth (M26, D-197)".
+> - **Open for the owner** (`docs/M26-CLOSEOUT.md` "Owed to you"): the setup service's price and time allowance; the
+>   quiet-window hours; a native read of the Arabic articles; merge and release, with the release-qa "M26 checks".
+
 > **Update 2026-12-20 (M25 built):** M25 (CI and quality) is built on branch `m25-ci-and-quality`, pull request #56.
 > The final whole-branch review is done (one Important, the device-made ids, fixed and re-reviewed) and CI run
 > 50578520918 was green. Not merged, not released: pull request #56 waits for the owner's word on merge and release. Record: `docs/M25-CLOSEOUT.md`; decision
@@ -538,6 +557,28 @@ and "What is deferred" sections.
     `chromium` ignores those files).
   - The initial-JS budget is 210 KB gzip with about 4.35 KB left; split before raising it, and a raise needs a
     decision entry (`apps/web/scripts/check-bundle-size.mjs`).
+- **Help and growth (M26, D-197).**
+  - Help content never goes in a locale namespace: the locale chunk loads at start and the initial JS has about 4 KB
+    of headroom. Articles are Markdown files in `apps/web/src/help/content/{en,ar}/`, listed by `HELP_SLUGS` in
+    `apps/web/src/help/articles.ts`, loaded as one lazy chunk per language. Every article exists in both languages.
+  - A release users will notice gets a `whats-new.md` entry in both languages before it ships (`docs/runbooks/release-qa.md`
+    section A). It is hand-written; `pnpm release:notes` is not its source.
+  - Never add a key to `GET /legal/status`: installed clients parse it strictly. `GET /me` is read loosely, which is
+    why `maintenance` could ride it. `CLIENT_LEVEL` stays 2 for an additive change.
+  - The sync counter write (`SyncService.recordOutcomes`) stays outside every command's transaction, runs after the
+    `sync batch` log line, and never fails the answer: it logs and swallows. A company on `JOBS_SKIP_COMPANY_IDS` gets
+    no row, and `SUBSCRIPTION_READ_ONLY` rejections and duplicates are not counted (`countOutcomes`).
+  - `MetricsRollupJob` never writes `syncApplied` or `syncRejected`; a `company_activity_weeks` row the sync route made
+    may have a null `status` until the rollup gives it its snapshot, and `computeMetrics` must accept that.
+  - The platform metrics week schema is strict: a new key goes in the shared schema, `computeMetrics` and `Metrics.tsx`
+    together, and the web and API release together.
+  - A new signup source is a code in `SIGNUP_SOURCES`, text in both languages and a key in `signupsBySource`; there is
+    no CHECK constraint and no migration (plan ruling 6).
+  - The maintenance banner (`apps/web/src/components/MaintenanceBanner.tsx`) is a `role="status"` region like the other
+    shell banners, not the kit `Alert`. The two variables are set both or neither, or the API refuses to boot; a
+    Railway dashboard change is staged until Deploy is pressed (`docs/DEPLOY-RAILWAY.md` section 11). An announced
+    window still counts against availability.
+  - Screenshot baselines for a changed screen come only from CI (`docs/runbooks/visual-baselines.md`).
 - **Error codes are append-only.** Never rename one, because offline phones may hold older
   commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`, and a
   line in `ERROR_HTTP_STATUS` (`packages/shared/src/errors.ts`, D-127) with the status it is answered with, chosen
