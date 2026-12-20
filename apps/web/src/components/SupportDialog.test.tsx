@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
@@ -32,7 +33,7 @@ function setOnline(value: boolean) {
 
 /** Rendered with no OfflineProvider and no network, as on the sign-in screens. */
 function renderDialog(onClose = vi.fn()) {
-  render(<SupportDialog open onClose={onClose} />);
+  render(<MemoryRouter><SupportDialog open onClose={onClose} /></MemoryRouter>);
   return within(screen.getByRole('dialog', { name: 'Help & support' }));
 }
 
@@ -74,7 +75,7 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
   it('the status link: shown with the configured address and opening a new tab; absent when unset (R15)', () => {
     signIn(false);
     vi.stubEnv('VITE_STATUS_URL', 'https://status.raseedstock.com');
-    const { unmount } = render(<SupportDialog open onClose={vi.fn()} />);
+    const { unmount } = render(<MemoryRouter><SupportDialog open onClose={vi.fn()} /></MemoryRouter>);
     const link = within(screen.getByRole('dialog', { name: 'Help & support' })).getByRole('link', { name: 'Check for outages' });
     expect(link).toHaveAttribute('href', 'https://status.raseedstock.com');
     expect(link).toHaveAttribute('target', '_blank');
@@ -203,6 +204,16 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     expect(caption.closest('figure')).toContainElement(block);
   });
 
+  it.each([['signed out', false], ['signed in', true]])('%s: links to the help centre and What\'s new, and following one closes the dialog', (_name, signedIn) => {
+    signIn(signedIn);
+    const onClose = vi.fn();
+    const dialog = renderDialog(onClose);
+    expect(dialog.getByRole('link', { name: 'Help centre' })).toHaveAttribute('href', '/help');
+    expect(dialog.getByRole('link', { name: "What's new" })).toHaveAttribute('href', '/help/whats-new');
+    fireEvent.click(dialog.getByRole('link', { name: 'Help centre' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('Close asks the parent to close it', () => {
     signIn(false);
     const onClose = vi.fn();
@@ -214,7 +225,7 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
   it('has Arabic text for every label', async () => {
     await setLocale('ar');
     signIn(false);
-    render(<SupportDialog open onClose={vi.fn()} />);
+    render(<MemoryRouter><SupportDialog open onClose={vi.fn()} /></MemoryRouter>);
     const dialog = within(screen.getByRole('dialog', { name: 'المساعدة والدعم' }));
     expect(dialog.getByRole('button', { name: 'الإبلاغ عن مشكلة' })).toBeInTheDocument();
   });

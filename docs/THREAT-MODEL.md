@@ -932,6 +932,10 @@ The address and number are build-time values (`VITE_SUPPORT_EMAIL`, `VITE_SUPPOR
 `apps/web/src/support/supportConfig.ts:readSupportConfig` drops a malformed one, so a value cannot add a recipient or a
 header to the `mailto:` link. The links are navigations, so the CSP is unchanged.
 
+**The help centre (M26 Task 2).** `/help` and `/help/:slug` are public and not indexed (D-177). The articles are static
+Markdown in the bundle (`apps/web/src/help/content`), rendered by `Markdown` as text; the page calls no API and holds no
+user data.
+
 **What the block holds.** The release, the time, the user id and company id, the role, the language, the online state,
 the queued-entry count, the last sync failure's code (`other` unless it has a code's shape), and the last 5 API request ids
 (`apps/web/src/api/client.ts:recentRequestIds`, UUID-shaped values only, from every answer including a 401). It never

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { recentRequestIds } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useOffline } from '../offline/OfflineProvider';
@@ -89,6 +90,10 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
       {mode === 'support' && (
         <div className="space-y-4 text-sm">
           <p id="support-dialog-intro" className="text-ink-muted">{t('support.intro')}</p>
+          <ul className="space-y-1">
+            <li><Link to="/help" onClick={close} className={LINK}>{t('support.helpCentre')}</Link></li>
+            <li><Link to="/help/whats-new" onClick={close} className={LINK}>{t('support.whatsNew')}</Link></li>
+          </ul>
           <dl className="space-y-2">
             <div>
               <dt className="font-semibold text-ink">{t('support.email')}</dt>
