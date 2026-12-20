@@ -4,6 +4,7 @@
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
 --
+-- The fixture moved to release-2026-12-20 (57 migrations) on 2026-12-20; nothing this file reads changed.
 -- Re-based on 2026-12-19 with the fixture, against release-2026-12-19 (54 migrations; the M24 ledger checkpoints are in
 -- release's schema, so their block below is a survival check like the rest). Re-based on 2026-12-18 before that, when
 -- `release` moved to the M14 to M20 release. The M14 to M18 backfills

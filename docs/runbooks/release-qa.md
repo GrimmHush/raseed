@@ -57,6 +57,9 @@ live, strike its section in the next close-out.
      - Done for the 2026-12-19 release (M21 to M24; tag `release-2026-12-19`), on 2026-12-19: the fixture matches that
        schema (54 migrations) and holds a row in every one of its 42 tables, including `ledger_checkpoints` with the
        balance's `"checkpointStamp"` set; step 4 of `scripts/ci/upgrade-from-release.sh` asserts all 42.
+     - Done for the 2026-12-20 release (M25 and M26; tag `release-2026-12-20`), on 2026-12-20: the release added three
+       columns and no table, so the fixture sets them (`companies."signupSource"`, and `"syncApplied"` and
+       `"syncRejected"` on the activity week) and its header names the 57 migrations.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).

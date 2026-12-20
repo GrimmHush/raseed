@@ -1,5 +1,9 @@
 # M26 close-out: help and growth
 
+> **After this was written (2026-12-20):** the owner said "merge" and then "release". Pull request #57 is merged and
+> M26 is live as `release-2026-12-20`, with M25. Where the text below says "not merged" or "not released", read this
+> note instead. The release record is the first note of `docs/AGENT-HANDOVER.md` section 1.
+
 **In plain words.** M26 gives people help inside and outside the app, and gives the owner two numbers about growth:
 - anyone with the link can read a **help centre** at `/help`, in English and Arabic, with a search box and ten
   articles, one of them "What's new"; search engines are still kept out;

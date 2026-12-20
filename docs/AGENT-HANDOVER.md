@@ -8,6 +8,19 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-20 (release; supersedes the notes below where they differ):** **Released 2026-12-20 at about 09:22
+> UTC** (the owner's "merge", then "release"): pull request #57 (M26) merged, `release` moved by fast-forward from the
+> 2026-12-19 release to master and is tagged `release-2026-12-20`. It carries M25 (pull request #56) and M26, with three
+> migrations: `20261221100000_m25_drop_docno_search_indexes`, `20261222100000_m26_signup_source` and
+> `20261222110000_m26_sync_outcomes`. Before the push: a dump of production, the rehearsal on a copy of it
+> (`docs/runbooks/release-rehearsal.md`, Log: each migration about 10 ms, no lock wait), the release notes and the
+> SBOMs (`out/releases/release-2026-12-20/`). After it: `api` and `web` deployed, `/api/health/ready` 200, the three
+> columns present and the two indexes gone on production, `/help` served with `X-Robots-Tag: noindex` and absent from
+> the sitemap. **Not done, owed to the owner:** the manual checks under "M25 checks" and "M26 checks" in
+> `docs/runbooks/release-qa.md` (sign-in, search, a signup with a source, the welcome email, a maintenance window, a
+> phone offline across the deploy, the first Paystack payment) and items 25 to 27 on real devices. The upgrade fixture
+> is updated for this release.
+>
 > **Update 2026-12-20 (M26 built):** M26 (help and growth) is built on branch `m26-help-and-growth`, pull request #57.
 > M26 is built and reviewed (ten task reviews, one whole-branch review, one fix wave, one scoped re-review), on pull
 > request #57, not merged, not released; merge and release wait for the owner's word. CI runs 1 and 2 and the review
