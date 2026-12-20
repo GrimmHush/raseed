@@ -4,8 +4,9 @@
 -- container.
 --
 -- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`, as tagged
--- release-2026-12-19 (M21 to M24; 54 migrations, newest 20261220120000_m24_explain_indexes). Rewritten on 2026-12-19;
--- the release before it was 2026-12-18 (M14 to M20), and the first was the M13 release of 2026-12-17. When `release`
+-- release-2026-12-20 (M25 and M26; 57 migrations, newest 20261222110000_m26_sync_outcomes). Updated on 2026-12-20 (the
+-- release added three columns and no table: the signup source and the two sync counters are set below); the releases
+-- before it were 2026-12-19 (M21 to M24) and 2026-12-18 (M14 to M20), and the first was the M13 release of 2026-12-17. When `release`
 -- moves, rewrite it again
 -- (docs/runbooks/release-qa.md "### Gates" item 1): a column the release does not have fails the load, and a table a
 -- new migration alters needs a row here.
@@ -85,9 +86,9 @@ VALUES ('2026-12-16', TIMESTAMPTZ '2026-12-16T09:00:00Z', TIMESTAMPTZ '2026-12-1
 -- ---------------------------------------------------------------------------
 SELECT set_config('app.current_company_id', 'a0000000-0000-4000-8000-000000000001', false);
 
-INSERT INTO "companies" ("id", "name", "timezone", "currency", "country", "nextInvoiceNumber", "createdAt",
-                         "updatedAt")
-VALUES ('a0000000-0000-4000-8000-000000000001', 'Upgrade Fixture A', 'Africa/Nairobi', 'KES', 'KE', 2,
+INSERT INTO "companies" ("id", "name", "timezone", "currency", "country", "nextInvoiceNumber", "signupSource",
+                         "createdAt", "updatedAt")
+VALUES ('a0000000-0000-4000-8000-000000000001', 'Upgrade Fixture A', 'Africa/Nairobi', 'KES', 'KE', 2, 'REFERRAL',
         now() - INTERVAL '90 days', now());
 
 INSERT INTO "subscriptions" ("id", "companyId", "planId", "interval", "status", "trialEndsAt", "periodEndsAt",
@@ -301,9 +302,9 @@ VALUES ('a0000000-0000-4000-8000-000000000012', 'a0000000-0000-4000-8000-0000000
 -- The metrics rollup (m18): last week's row and the activation milestones.
 INSERT INTO "company_activity_weeks" ("companyId", "weekStart", "status", "planId", "interval", "activeProjects",
                                       "activeUsers", "activeStorekeepers", "movements", "movementsViaQueue",
-                                      "importsCommitted", "refundedKes", "computedAt")
+                                      "importsCommitted", "refundedKes", "syncApplied", "syncRejected", "computedAt")
 VALUES ('a0000000-0000-4000-8000-000000000001', (date_trunc('week', now()) - INTERVAL '7 days')::date, 'ACTIVE',
-        'PROFESSIONAL', 'MONTHLY', 1, 2, 1, 2, 1, 0, 2000, now() - INTERVAL '1 day');
+        'PROFESSIONAL', 'MONTHLY', 1, 2, 1, 2, 1, 0, 2000, 5, 1, now() - INTERVAL '1 day');
 
 INSERT INTO "company_milestones" ("companyId", "firstProjectAt", "firstUserCreatedAt", "firstMovementAt",
                                   "activatedAt")
