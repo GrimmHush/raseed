@@ -836,8 +836,9 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
         ids.push(res.body.id);
       }
       const issued = ids[3]!;
+      // Yesterday, not daysAgo(0): today at 09:00Z is in the future before 09:00 UTC, and the API refuses that.
       const returned = (
-        await post('/movements/return-from-site', { projectId, itemId, qty: '2', occurredAt: daysAgo(0), returnReason: 'EXCESS', sourceMovementId: issued }).expect(201)
+        await post('/movements/return-from-site', { projectId, itemId, qty: '2', occurredAt: daysAgo(1), returnReason: 'EXCESS', sourceMovementId: issued }).expect(201)
       ).body.id as string;
 
       // The return is alone on the last page; that page resumes from the checkpoint after the 9th row, past the issue.
