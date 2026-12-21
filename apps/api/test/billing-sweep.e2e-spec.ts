@@ -947,6 +947,23 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     };
     const failedMails = () => sent().filter((m) => m.subject.includes('INV-'));
 
+    it('a reference the list shows both failed and paid is never marked failed', async () => {
+      const { attempt } = await arrange();
+      const listed = { reference: attempt.providerRef, amountKes: 10_000, currency: 'KES', reason: null };
+      providerFake().setListed({ ...listed, status: 'FAILED', paidAt: null });
+      ctx.clock.advance(25 * HOUR_MS);
+      // The fake lists one row per reference; a paid listing of the same reference is the case to exclude.
+      const fakeProvider = providerFake();
+      const list = fakeProvider.listTransactions.bind(fakeProvider);
+      jest.spyOn(fakeProvider, 'listTransactions').mockImplementation(async (from, to) => [
+        ...(await list(from, to)),
+        { ...listed, status: 'SUCCESS', paidAt: ctx.clock.now() },
+      ]);
+      await sweep();
+      expect(await ctx.owner.paymentAttemptOutcome.count({ where: { attemptId: attempt.id } })).toBe(0);
+      expect(failedMails()).toEqual([]);
+    });
+
     it('a VERIFY failure is mailed to each manager once, in their language; never to a storekeeper', async () => {
       const { companyId, attempt, outcome, number } = await arrange();
       await outcome('VERIFY');
@@ -985,14 +1002,16 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       expect(failedMails()).toEqual([]);
     });
 
-    it('a failure only the provider list shows is recorded after an hour and mailed once', async () => {
+    it('a card failure only the provider list shows: nothing at 2 hours, recorded and mailed once at 25 (fix-wave ruling 22)', async () => {
       const { attempt, number } = await arrange();
       providerFake().setListed({ reference: attempt.providerRef, status: 'FAILED', amountKes: 10_000, currency: 'KES', paidAt: null, reason: 'Abandoned' });
-      // Too young: a card checkout may still be finished.
+      // Too young: a card checkout may still be finished on the same reference.
+      await sweep();
+      ctx.clock.advance(2 * HOUR_MS);
       await sweep();
       expect(failedMails()).toEqual([]);
       expect(await ctx.owner.paymentAttemptOutcome.count({ where: { attemptId: attempt.id } })).toBe(0);
-      ctx.clock.advance(HOUR_MS);
+      ctx.clock.advance(23 * HOUR_MS);
       await sweep();
       expect(await ctx.owner.paymentAttemptOutcome.findUniqueOrThrow({ where: { attemptId: attempt.id } })).toMatchObject({ source: 'VERIFY', reason: 'Abandoned' });
       expect(failedMails()).toEqual(expect.arrayContaining([{ to: 'founder@failed.test', subject: `Payment not completed for ${number}` }]));

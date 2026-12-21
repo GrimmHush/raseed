@@ -6,17 +6,31 @@ import type { TenantDb } from '../tenancy/tenant.extension';
 const HOUR_MS = 3_600_000;
 
 /**
- * M27 (D-198, plan ruling 14): an attempt the provider's list shows as failed is recorded only once it is this old. A
- * card checkout Paystack lists as abandoned may still be finished a little later; an M-Pesa prompt lapses in 3 minutes.
+ * M27 (D-198, plan ruling 14, fix-wave ruling 22): an attempt the provider's list shows as failed is recorded only once
+ * it is this old. An M-Pesa prompt lapses in 180 s, so an hour is safe. A card checkout can still be completed on the
+ * same reference after a declined card or an abandoned session, and a FAILED row releases the pay hold (a second
+ * attempt could charge the payer twice), so a card attempt (or one with no method, made before M15) waits a day.
  */
 export const FAILED_SETTLE_MS = HOUR_MS;
+export const CARD_FAILED_SETTLE_MS = 24 * HOUR_MS;
+
+/** The settle time for an attempt's method: an hour for MPESA, a day for CARD or an unknown method. */
+export function settleMs(method: string | null): number {
+  return method === 'MPESA' ? FAILED_SETTLE_MS : CARD_FAILED_SETTLE_MS;
+}
 /** M27 (plan ruling 15): a failure is mailed only while its outcome is younger than this. */
 export const FAILED_MAIL_WINDOW_MS = 3 * DAY_MS;
 
-/** The failed and abandoned references of a provider list (`ProviderTransaction.status` FAILED), with their reason. */
+/**
+ * The failed and abandoned references of a provider list (`ProviderTransaction.status` FAILED), with their reason. A
+ * reference the list also shows as paid or reversed is left out (fix-wave ruling 23): money moved on it.
+ */
 export function failedReferences(txs: readonly ProviderTransaction[]): Map<string, string | null> {
+  const paid = new Set(txs.filter((tx) => tx.status === 'SUCCESS' || tx.status === 'REVERSED').map((tx) => tx.reference));
   const failed = new Map<string, string | null>();
-  for (const tx of txs) if (tx.status === 'FAILED' && !failed.has(tx.reference)) failed.set(tx.reference, tx.reason);
+  for (const tx of txs) {
+    if (tx.status === 'FAILED' && !paid.has(tx.reference) && !failed.has(tx.reference)) failed.set(tx.reference, tx.reason);
+  }
   return failed;
 }
 
@@ -24,6 +38,8 @@ export function failedReferences(txs: readonly ProviderTransaction[]): Map<strin
 export interface UnresolvedAttempt {
   providerRef: string;
   createdAt: Date;
+  /** MPESA, CARD, or null for an attempt made before M15. */
+  method: string | null;
   /** The attempt already has a `payment_attempt_outcomes` row. */
   hasOutcome: boolean;
   /** Its invoice is still OPEN. */
@@ -32,7 +48,7 @@ export interface UnresolvedAttempt {
 
 /**
  * M27 (plan ruling 14): the attempts to record as FAILED from the provider's list. Pure. An attempt with no outcome yet,
- * at least FAILED_SETTLE_MS old, on an OPEN invoice, whose reference the list shows as failed.
+ * at least `settleMs(method)` old, on an OPEN invoice, whose reference the list shows as failed.
  */
 export function attemptsToRecord(
   attempts: readonly UnresolvedAttempt[],
@@ -40,7 +56,7 @@ export function attemptsToRecord(
   now: Date,
 ): { providerRef: string; reason: string | null }[] {
   return attempts
-    .filter((a) => !a.hasOutcome && a.invoiceOpen && now.getTime() - a.createdAt.getTime() >= FAILED_SETTLE_MS && failed.has(a.providerRef))
+    .filter((a) => !a.hasOutcome && a.invoiceOpen && now.getTime() - a.createdAt.getTime() >= settleMs(a.method) && failed.has(a.providerRef))
     .map((a) => ({ providerRef: a.providerRef, reason: failed.get(a.providerRef) ?? null }));
 }
 
@@ -79,9 +95,9 @@ export async function unresolvedAttempts(db: TenantDb, failed: ReadonlyMap<strin
   if (failed.size === 0) return [];
   const rows = await db.paymentAttempt.findMany({
     where: { providerRef: { in: [...failed.keys()] } },
-    select: { providerRef: true, createdAt: true, outcomes: { select: { attemptId: true } }, invoice: { select: { status: true } } },
+    select: { providerRef: true, createdAt: true, method: true, outcomes: { select: { attemptId: true } }, invoice: { select: { status: true } } },
   });
-  return rows.map((r) => ({ providerRef: r.providerRef, createdAt: r.createdAt, hasOutcome: r.outcomes.length > 0, invoiceOpen: r.invoice.status === 'OPEN' }));
+  return rows.map((r) => ({ providerRef: r.providerRef, createdAt: r.createdAt, method: r.method, hasOutcome: r.outcomes.length > 0, invoiceOpen: r.invoice.status === 'OPEN' }));
 }
 
 /** The attempt ids whose failure is mailed now (`failuresToMail`), read in the caller's tenant transaction (RLS). */

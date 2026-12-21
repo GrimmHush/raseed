@@ -45,6 +45,11 @@ D-198 lists all 21 with their cost if wrong. The ones the owner may not expect:
 
 ## Deferred
 
+- The sweep reads Paystack's 48-hour list on every 6-hourly call (one more provider request per call), as
+  `paystack-reconcile` does. Left as it is.
+- A maintenance notice with at least one reached recipient is stamped sent; a recipient whose send failed is not
+  retried, as for every billing notice. Left as it is.
+
 - An invite resend button. "Forgot password?" and the manager's "Reset password" cover a lost invite.
 - A notification list in the app. The banner is the in-app notice.
 - Support days of the week and a response-time promise: the owner gave hours only.
@@ -61,6 +66,14 @@ D-198 lists all 21 with their cost if wrong. The ones the owner may not expect:
    most important: setting a maintenance window now emails every user, so never set a test window on production.
 
 ## Verification
+
+- **Independent whole-branch review:** no Critical or Important findings. Its fix wave is D-198 rulings 22 to 24: card
+  failures from the provider list wait 24 hours, a reference also listed paid or reversed is never marked failed, and
+  the add-user form and invite dialog say where the link goes and how to cancel it. Tests: `payment-failed.test.ts`,
+  `billing-sweep.e2e-spec.ts` (a card failure at 2 and 25 hours; a reference listed failed and paid), `Users.test.tsx`.
+  Already covered and checked: an invite used twice and after a forgot-password request (`users.e2e-spec.ts` "the
+  invite email (M27)"), and a rolled-back `POST /users` sending no email (`deadlock-retry.e2e-spec.ts`: one email for
+  the committed attempt only).
 
 - Locally: `pnpm lint` (with knip given placeholder test database URLs it never connects to), `pnpm typecheck`, and the
   focused unit files named above (Jest and Vitest, no database).

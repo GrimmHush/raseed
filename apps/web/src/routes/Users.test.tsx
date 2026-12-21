@@ -662,6 +662,7 @@ describe('Users', () => {
       await u.click(screen.getByRole('button', { name: 'Add user' }));
       const dialog = await screen.findByRole('dialog', { name: 'Wanjiku Kamau has been invited' });
       expect(dialog).toHaveTextContent('We emailed Wanjiku Kamau a link to set their own password. The link works once, for 72 hours.');
+      expect(dialog).toHaveTextContent('If the address was wrong, correct the email or deactivate the user: either cancels the link.');
       expect(within(dialog).queryByText(PASSWORD)).toBeNull();
       await u.click(within(dialog).getByRole('button', { name: 'Show the temporary password instead' }));
       expect(within(dialog).getByText(PASSWORD)).toBeInTheDocument();

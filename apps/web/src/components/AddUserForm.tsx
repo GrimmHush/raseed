@@ -100,7 +100,8 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
         <Input name="name" value={name} disabled={seatsFull} autoComplete="off" onChange={(event) => setName(event.target.value)} />
       </Field>
       {/* An email address and a phone number read LTR whatever the page language. */}
-      <Field id="user-email" label={t('users.emailLabel')} error={fieldErrors['email']}>
+      {/* M27 fix wave (D-198 ruling 24): the set-password link goes to this address, unverified; say so before saving. */}
+      <Field id="user-email" label={t('users.emailLabel')} hint={t('users.emailInviteHint')} error={fieldErrors['email']}>
         <Input
           name="email" type="email" ltr value={email} disabled={seatsFull} autoComplete="off" autoCapitalize="none"
           onChange={(event) => setEmail(event.target.value)}

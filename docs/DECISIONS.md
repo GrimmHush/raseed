@@ -104,6 +104,23 @@ released: both wait for the owner's word.
     wrong: a buyer who prefers email uses the footer address.
 21. A Kenyan number is grouped `+254 xxx xxx xxx`; any other is shown as `+` and its digits. Cost if wrong: display only.
 
+**Fix-wave rulings (after an independent whole-branch review: no Critical or Important findings).**
+
+22. **A card attempt is marked failed from the provider list only once it is 24 hours old** (an M-Pesa one after an
+    hour; one with no method, made before M15, is treated as a card). A card checkout can still be completed on the
+    same reference after a declined card or an abandoned session, and a FAILED row releases the pay hold, so marking it
+    early could tell the payer "no payment was recorded" wrongly and let a second attempt charge them twice
+    (`settleMs` in `apps/api/src/jobs/payment-failed.ts`). Amends plan ruling 14. Cost if wrong: a card failure nobody
+    watched is mailed a day late.
+23. **A reference the list shows as paid or reversed is never marked failed**, even if it is also listed failed
+    (`failedReferences`). Cost if wrong: none; money moved on it. A webhook payment after a FAILED outcome still makes
+    the invoice PAID (`payments.e2e-spec.ts`, "a VERIFY failure, then the charge.success webhook").
+24. **The invite goes to an address the manager typed and nobody verified.** The add-user form says so under the email
+    field ("whoever reads this mailbox can sign in as this user"), and the invited dialog and the roles help article say
+    that correcting the email or deactivating the user cancels the link (both already void reset links,
+    `UsersService.voidResetLinks`). No new UI. Cost if wrong: a typo still hands a 72-hour link to the typed mailbox's
+    owner until the manager notices.
+
 **Not done, the owner's:** the days of the week for support and a response-time promise; whether Paystack card
 payments from Egypt and Turkey go through once the account is live (a Paystack question, not a code one); going live
 on Paystack.

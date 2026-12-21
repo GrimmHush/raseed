@@ -1,5 +1,5 @@
 import type { ProviderTransaction } from '../billing/providers/payment-provider';
-import { attemptsToRecord, failedReferences, failuresToMail, FAILED_MAIL_WINDOW_MS, FAILED_SETTLE_MS, type RecordedFailure } from './payment-failed';
+import { attemptsToRecord, CARD_FAILED_SETTLE_MS, failedReferences, failuresToMail, FAILED_MAIL_WINDOW_MS, FAILED_SETTLE_MS, type RecordedFailure } from './payment-failed';
 
 const NOW = new Date('2027-01-10T12:00:00.000Z');
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
@@ -28,11 +28,22 @@ describe('failedReferences', () => {
       ['rsd_e_1', null],
     ]);
   });
+
+  it('leaves out a reference the list also shows as paid or reversed (fix-wave ruling 23)', () => {
+    const failed = failedReferences([
+      tx('rsd_a_1', 'FAILED', 'Declined'),
+      tx('rsd_a_1', 'SUCCESS'),
+      tx('rsd_b_1', 'REVERSED'),
+      tx('rsd_b_1', 'FAILED'),
+      tx('rsd_c_1', 'FAILED'),
+    ]);
+    expect([...failed.keys()]).toEqual(['rsd_c_1']);
+  });
 });
 
 describe('attemptsToRecord (plan ruling 14)', () => {
   const failed = new Map<string, string | null>([['rsd_x_1', 'Abandoned']]);
-  const base = { providerRef: 'rsd_x_1', createdAt: ago(FAILED_SETTLE_MS), hasOutcome: false, invoiceOpen: true };
+  const base = { providerRef: 'rsd_x_1', createdAt: ago(FAILED_SETTLE_MS), method: 'MPESA', hasOutcome: false, invoiceOpen: true };
 
   it('records a listed failure of an attempt at least an hour old, with no outcome, on an open invoice', () => {
     expect(attemptsToRecord([base], failed, NOW)).toEqual([{ providerRef: 'rsd_x_1', reason: 'Abandoned' }]);
@@ -43,6 +54,14 @@ describe('attemptsToRecord (plan ruling 14)', () => {
     expect(attemptsToRecord([{ ...base, hasOutcome: true }], failed, NOW)).toEqual([]);
     expect(attemptsToRecord([{ ...base, invoiceOpen: false }], failed, NOW)).toEqual([]);
     expect(attemptsToRecord([{ ...base, providerRef: 'rsd_y_1' }], failed, NOW)).toEqual([]);
+  });
+
+  it('a card attempt (or one with no method) waits a day: none at 2 hours, recorded at 25 (fix-wave ruling 22)', () => {
+    for (const method of ['CARD', null]) {
+      expect(attemptsToRecord([{ ...base, method, createdAt: ago(2 * FAILED_SETTLE_MS) }], failed, NOW)).toEqual([]);
+      expect(attemptsToRecord([{ ...base, method, createdAt: ago(CARD_FAILED_SETTLE_MS - 1) }], failed, NOW)).toEqual([]);
+      expect(attemptsToRecord([{ ...base, method, createdAt: ago(25 * FAILED_SETTLE_MS) }], failed, NOW)).toEqual([{ providerRef: 'rsd_x_1', reason: 'Abandoned' }]);
+    }
   });
 });
 
