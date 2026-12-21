@@ -30,6 +30,20 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M27 (branch `m27-owner-answers`, pull request #61, not released; D-198)
+
+Additive only; `CLIENT_LEVEL` stays 2. No route added or removed; no error code added.
+
+- `POST /users` answers a new key, `invited` (boolean): true when the new user has an email and an email provider is
+  configured, so a set-password link was emailed after the commit. `temporaryPassword` is still answered in every case
+  (plan ruling 8). The web types this answer without parsing it, so an installed client ignores the key.
+  `createdUserSchema` (strict, used by the API tests) gains it.
+- `POST /auth/reset-password` also accepts an invite link's token (the same `password_reset_tokens` row kind, 72 hours
+  instead of 30 minutes). The request and the answers are unchanged; a lapsed or used invite answers
+  `400 RESET_LINK_INVALID` as a reset link does.
+- `POST /jobs/billing-sweep` (the cron job) also sends maintenance and payment-failed emails, and reads the payment
+  provider's transaction list once per call. Its answer is unchanged.
+
 ### M26 (branch `m26-help-and-growth`, pull request #57, not released; D-197)
 
 Additive only; `CLIENT_LEVEL` stays 2. `GET /legal/status` is unchanged (installed clients parse it strictly).

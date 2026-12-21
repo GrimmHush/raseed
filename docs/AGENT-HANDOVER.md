@@ -8,6 +8,20 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-22 (M27 built; supersedes the notes below where they differ):** M27 (the owner's answers of
+> 2026-12-22) is built on branch `m27-owner-answers`, pull request #61, not merged, not released; both wait for the
+> owner's word. Record: `docs/M27-CLOSEOUT.md`; decision D-198; plan `docs/superpowers/plans/2026-12-22-m27-owner-answers.md`.
+> - **Settled by the owner:** the setup price (KES 20,000 or the dollar equivalent), the quiet window (19:00 to 07:00
+>   Nairobi), the native Arabic read of M26 (passed), WhatsApp +254 795 029 950 and hours 08:00 to 17:00 Nairobi.
+> - **What it built:** an invite email with a 72-hour set-password link for a user created with an email; a maintenance
+>   email to every active user with an email, once per window; a payment-failed email to the managers, once per failed
+>   attempt; the WhatsApp number and hours in Help & support and on the landing page.
+> - **One migration (expand-only):** `20261223100000_m27_notice_kinds` widens `billing_notices_kind_check`.
+>   `docs/API-CHANGELOG.md` "M27": additive, `CLIENT_LEVEL` stays 2.
+> - **Easy to break:** see §4, "Owner's answers (M27, D-198)". Setting a maintenance window now emails every user.
+> - **Open for the owner** (`docs/M27-CLOSEOUT.md` "Owed to you"): confirm the setup allowance; the support days and
+>   response time; Paystack live; merge and release, with the release-qa "M27 checks".
+>
 > **Update 2026-12-20 (release; supersedes the notes below where they differ):** **Released 2026-12-20 at about 09:22
 > UTC** (the owner's "merge", then "release"): pull request #57 (M26) merged, `release` moved by fast-forward from the
 > 2026-12-19 release to master and is tagged `release-2026-12-20`. It carries M25 (pull request #56) and M26, with three
@@ -595,6 +609,21 @@ and "What is deferred" sections.
     Railway dashboard change is staged until Deploy is pressed (`docs/DEPLOY-RAILWAY.md` section 11). An announced
     window still counts against availability.
   - Screenshot baselines for a changed screen come only from CI (`docs/runbooks/visual-baselines.md`).
+- **Owner's answers (M27, D-198).**
+  - Setting `MAINTENANCE_STARTS_AT` and `MAINTENANCE_ENDS_AT` emails every active user of every company with the next
+    billing sweep. Never set a test window on production. The key of a window's notice is both UTC instants
+    (`maintenanceKey`); changing either mails everyone again.
+  - A `billing_notices` kind the sweep reserves must be in the CHECK (a migration), in `EXEMPT_KINDS` or `CappedKind`,
+    and built in `BillingNoticesService.prepare`; a kind that goes to people other than the managers sets the notice's
+    own `recipients` (`everyoneRecipients`).
+  - The invite is a `password_reset_tokens` row: anything that voids reset links voids invites too, and that is meant.
+    Store only the digest. The email goes after the commit (`AfterCommitEffect` in `UsersController.create`); never send
+    it inside the transaction, or a deadlock retry mails twice.
+  - `POST /users` must keep answering `temporaryPassword`: installed clients show it.
+  - No payment-failed email for an `INITIATE` outcome, and none unless the attempt is its invoice's newest
+    (`failuresToMail`). The sweep's `prepare` reads the provider list once per call; it must never throw.
+  - The support WhatsApp number is `SUPPORT_WHATSAPP` in `apps/web/src/support/supportConfig.ts`; the build variable
+    overrides it. Changing the constant changes the landing screenshots.
 - **Error codes are append-only.** Never rename one, because offline phones may hold older
   commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`, and a
   line in `ERROR_HTTP_STATUS` (`packages/shared/src/errors.ts`, D-127) with the status it is answered with, chosen

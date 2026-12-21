@@ -62,7 +62,8 @@ live, strike its section in the next close-out.
        `"syncRejected"` on the activity week) and its header names the 57 migrations.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
-3. Pick a quiet time. The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).
+3. Pick a quiet time: any time between 19:00 and 07:00 Nairobi time (16:00 to 04:00 UTC; owner answer 2026-12-22,
+   D-198). The M15 migrations take ACCESS EXCLUSIVE locks for seconds (`docs/M15-CLOSEOUT.md` item 8).
    - **Rehearse first** when the release carries migrations onto real data, and always for the M14 to M18 release
      (its 20 migrations include the M15 backfills): `docs/runbooks/release-rehearsal.md` restores the newest offsite
      backup locally and times each migration and its lock waits. Pick the window from its numbers.
@@ -368,6 +369,27 @@ works with the new API, and the new console shows zeros and dashes on the Metric
   company settings first) with a link to `/help/getting-started`. Open the
   verification link again: no second welcome.
 - **The release's What's new.** `/help/whats-new` (both languages) has an entry for this release (section A).
+
+### M27 checks (`docs/M27-CLOSEOUT.md` "Owed to you"; D-198)
+What CI does not prove, for the release that carries M27. The API and the web can go in either order: `invited` is a
+new key the old web ignores, and the new web reads it from an API that sends it.
+- **The migration.** `20261223100000_m27_notice_kinds` only widens `billing_notices_kind_check`. After the deploy:
+  `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'billing_notices_kind_check';` lists
+  `MAINTENANCE` and `PAYMENT_FAILED`.
+- **An invite.** Signed in as management, add a test user with a mailbox you can read: one email "You have been invited
+  to Raseed by {company}" arrives; its link opens "Set your password"; setting one signs you in with it; the link then
+  says it has expired or was used. The dialog in the app said the link was sent and kept the temporary password behind
+  a button. Add a user with only a phone: the old dialog, no email. Deactivate the test users afterwards.
+- **A maintenance window now emails everyone.** Setting the two variables (the M26 check above, or a real window)
+  mails every active user of every company within 6 hours. Do not set a test window on production; check the email on
+  a staging copy, or with a real window you mean to announce.
+- **A failed payment.** On Paystack test mode, start an M-Pesa payment and let it fail (cancel the prompt): the pay
+  panel shows the failure, and within 6 hours each manager receives "Payment not completed for INV-...". A card
+  refusal shown at once on the pay panel sends no email (plan ruling 13).
+- **Support.** Help & support shows WhatsApp `+254 795 029 950` and "08:00 to 17:00, Nairobi time", in both
+  languages; the landing page's second button is "Chat on WhatsApp". If `VITE_SUPPORT_WHATSAPP` is set on the `web`
+  service, it wins; remove it or set it to `254795029950`.
+- **The release's What's new.** `/help/whats-new` (both languages) has the M27 entries.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in

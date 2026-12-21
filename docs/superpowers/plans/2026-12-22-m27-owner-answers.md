@@ -83,17 +83,17 @@ line. Every string in both languages. Error codes and audit actions: none added.
 **Files:** `apps/api/prisma/migrations/20261223100000_m27_notice_kinds/migration.sql`, `apps/api/prisma/schema.prisma`
 (the `BillingNotice` comment), `apps/api/src/billing/billing-notices.service.ts`.
 
-- [ ] Write the migration: drop and re-add `billing_notices_kind_check` with `MAINTENANCE` and `PAYMENT_FAILED`.
-- [ ] `BillingNoticeKind` gains both (`JOB_SENT_KINDS`); `SWEEP_RETRIED_KINDS` stays `PRICE_CHANGE`, `PAYMENT_RECEIVED`.
-- [ ] `prepare` builds both kinds; a notice may carry its own recipients (maintenance: every active user with an email).
+- [x] Write the migration: drop and re-add `billing_notices_kind_check` with `MAINTENANCE` and `PAYMENT_FAILED`.
+- [x] `BillingNoticeKind` gains both (`JOB_SENT_KINDS`); `SWEEP_RETRIED_KINDS` stays `PRICE_CHANGE`, `PAYMENT_RECEIVED`.
+- [x] `prepare` builds both kinds; a notice may carry its own recipients (maintenance: every active user with an email).
 
 ### Task 2: the three email templates (test first)
 
 **Files:** `apps/api/src/email/templates.ts`, `templates.test.ts`.
 
-- [ ] Tests: `inviteEmail`, `maintenanceEmail`, `paymentFailedEmail` in en and ar; the link only in the invite; no
+- [x] Tests: `inviteEmail`, `maintenanceEmail`, `paymentFailedEmail` in en and ar; the link only in the invite; no
   Arabic in an English subject and the reverse; Western digits; values escaped in the HTML.
-- [ ] Implement them in the file's style (plain HTML paragraphs, `partsBody` for the billing-side ones).
+- [x] Implement them in the file's style (plain HTML paragraphs, `partsBody` for the billing-side ones).
 
 ### Task 3: the invite (test first)
 
@@ -101,11 +101,11 @@ line. Every string in both languages. Error codes and audit actions: none added.
 (`prepareInvite`), `packages/shared/src/schemas/responses.ts`, `apps/api/test/users.e2e-spec.ts`,
 `apps/api/test/password-reset.e2e-spec.ts`.
 
-- [ ] e2e (CI): an emailed user gets one invite email with a link that sets the password once and clears the forced
+- [x] e2e (CI): an emailed user gets one invite email with a link that sets the password once and clears the forced
   change; a phone-only user gets none; no provider, none; `invited` in the answer; the token is stored hashed; a
   forgot-password request voids it; the link expires after 72 hours.
-- [ ] `AuthService.prepareInvite(db, user)` writes the token in the caller's transaction and returns the send.
-- [ ] `UsersService.create` returns `AfterCommitEffect` when there is something to send.
+- [x] `AuthService.prepareInvite(db, user)` writes the token in the caller's transaction and returns the send.
+- [x] `UsersService.create` returns `AfterCommitEffect` when there is something to send.
 
 ### Task 4: maintenance and payment-failed in the billing sweep (test first)
 
@@ -113,11 +113,11 @@ line. Every string in both languages. Error codes and audit actions: none added.
 `apps/api/src/jobs/payment-failed.ts` (with `.test.ts` for the pure parts),
 `apps/api/src/billing/providers/fake.provider.ts`, `apps/api/test/billing-sweep.e2e-spec.ts`.
 
-- [ ] Unit: `maintenanceKey`, `maintenanceDue` (before the start only); `failedToRecord` (age, OPEN, newest, list).
-- [ ] e2e (CI): one maintenance email per user with an email per window, none after a second sweep, a new one for a
+- [x] Unit: `maintenanceKey`, `maintenanceDue` (before the start only); `failedToRecord` (age, OPEN, newest, list).
+- [x] e2e (CI): one maintenance email per user with an email per window, none after a second sweep, a new one for a
   changed end; a VERIFY outcome mails the managers once; an INITIATE one mails nobody; a paid invoice mails nobody; a
   failed listed transaction is recorded and mailed.
-- [ ] Implement.
+- [x] Implement.
 
 ### Task 5: the web
 
@@ -125,13 +125,13 @@ line. Every string in both languages. Error codes and audit actions: none added.
 `apps/web/src/components/TemporaryPasswordDialog.tsx`, `apps/web/src/routes/ResetPassword.tsx`,
 `apps/web/src/support/supportConfig.ts`, `apps/web/src/components/SupportDialog.tsx`, their tests, `locales/{en,ar}`.
 
-- [ ] Tests first: the support dialog shows the number and hours with no variable set; the variable still wins; the
+- [x] Tests first: the support dialog shows the number and hours with no variable set; the variable still wins; the
   invite confirmation; the set-password heading.
-- [ ] Implement.
+- [x] Implement.
 
 ### Task 6: the records
 
-- [ ] D-198 at the top of `docs/DECISIONS.md`; `docs/M27-CLOSEOUT.md`; the handover §1 note and §4 lines;
+- [x] D-198 at the top of `docs/DECISIONS.md`; `docs/M27-CLOSEOUT.md`; the handover §1 note and §4 lines;
   `docs/API-CHANGELOG.md` "M27"; release-qa "M27 checks"; the runbooks (`setup-service`, `maintenance-window`,
   `release-qa`), `00-OWNER-ACTIONS.md`, checklist 20 and 21 lines, the help articles that say the number is owed.
-- [ ] `pnpm lint`, `pnpm typecheck`; push; the pull request; CI until `gate` is green.
+- [x] `pnpm lint`, `pnpm typecheck`; push; the pull request; CI until `gate` is green.

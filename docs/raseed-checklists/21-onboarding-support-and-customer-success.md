@@ -41,7 +41,8 @@ D-entry. What is left is **[owner]**, or "Deferred" with where. Lines ticked bef
   - M18 status: the draft is not in the repository. **[owner].**
 
 ## Support channels
-- [ ] WhatsApp support number shown in app (the expected channel in Kenya and Egypt) **[owner]** — *2026-12-18 audit: OWNER; code built and hidden until `VITE_SUPPORT_WHATSAPP` is set on Railway `web` (`release-qa.md` still lists it as "once chosen").*
+- [x] WhatsApp support number shown in app (the expected channel in Kenya and Egypt) **[owner]**
+  - M27 evidence (D-198, owner answer 2026-12-22): +254 795 029 950 is built in (`SUPPORT_WHATSAPP` in `apps/web/src/support/supportConfig.ts`, shown grouped by `displayWhatsapp`); a valid `VITE_SUPPORT_WHATSAPP` still wins. Help & support and the landing call to action show it. Tests: `supportConfig.test.ts`, `SupportDialog.test.tsx`, `Landing.test.tsx`. — *2026-12-18 audit: OWNER; code built and hidden until `VITE_SUPPORT_WHATSAPP` is set on Railway `web` (`release-qa.md` still lists it as "once chosen").*
   - M18 status (D-167, owner answers O3 and Q4): built and hidden until set. Help & support (`apps/web/src/components/SupportDialog.tsx`) shows a bare `https://wa.me/<digits>` link once `VITE_SUPPORT_WHATSAPP` is set on the `web` service (`apps/web/src/support/supportConfig.ts` `readSupportConfig`; a malformed value counts as unset). **[owner]:** set the number.
 - [ ] Support channel and hours cover the new markets (Egypt, Turkey) **[owner]** *(added 2026-12-10, partner feedback)* — *2026-12-18 audit: OWNER; undecided.*
   - M18 status: not decided. **[owner].**
@@ -50,6 +51,7 @@ D-entry. What is left is **[owner]**, or "Deferred" with where. Lines ticked bef
 - [x] In-app "Report a problem" that attaches app version, user, company, last request IDs, and sync status
   - M18 evidence (D-167): `apps/web/src/support/diagnostic.ts` `buildDiagnostic` builds a plain-text block: release, time, user id, company id, role, language, online state, queued-entry count, last sync failure code and the last 5 request ids (`apps/web/src/api/client.ts` `recentRequestIds`). The user copies it or opens their mail app with it; the app sends nothing. Tests: `diagnostic.test.ts`, `client.test.ts`, `SupportDialog.test.tsx`.
 - [ ] Support hours and response-time commitment published — *2026-12-18 audit: OWNER; no hours text in `SupportDialog.tsx` or the landing.*
+  - M27 evidence (D-198): the hours, 08:00 to 17:00 Nairobi time, are in Help & support in both languages (`support.hours`, `support.hoursValue`). **Still the owner's:** the days of the week and a response-time promise.
   - M18 status (D-167): not shown; the hours are the owner's to decide (audit-21 item 17). **[owner].**
 - [ ] Support inbox/tool chosen (shared inbox or help desk) **[owner]** — *2026-12-18 audit: OWNER; forwarders only (`info@`, `security@`).*
   - M18 status: forwarders only (`info@`, `security@`). **[owner].**
@@ -81,6 +83,7 @@ D-entry. What is left is **[owner]**, or "Deferred" with where. Lines ticked bef
   - M18 evidence (owner answers O7 and Q1 = A, D-168): `cancelSchema` takes an optional `reason` (`CANCEL_REASONS`) and an optional `note` (1 to 300 characters), kept in the `SUBSCRIPTION_CANCELLED` audit row; the cancel card in `apps/web/src/routes/Billing.tsx` offers the list and "Prefer not to say". The rollup counts codes only, never the note (D-170). Tests: `packages/shared/src/schemas/billing.test.ts`, `test/billing.e2e-spec.ts`, `Billing.test.tsx`; CI run 50062239594.
 - [x] Setup service (with or without migration) process documented end to end — *2026-12-18 audit: GAP; tooling in `apps/api/scripts/pilot/*`, no intake-to-sign-off runbook in `docs/runbooks/`.*
   - M18 status (audit-21 row 27): the tooling exists (`apps/api/scripts/pilot/*`, the import centre); no runbook from intake to sign-off. **Deferred (M18 close-out).**
+  - M27 evidence (D-198, owner answer 2026-12-22): the price is KES 20,000 or the US dollar equivalent, in the runbook's opening section; what it includes is plan ruling 1, the owner to confirm.
   - M26 evidence (D-197): `docs/runbooks/setup-service.md`, nine sections from intake to sign-off and the first month, with and without migration. It says plainly that `pilot:migrate` reads the pilot customer's workbook layout only. **Open, the owner's decision:** the price of the service and any allowance of the owner's time (`00-OWNER-ACTIONS.md` section 3); the runbook invents neither.
 
 ## Verify before done

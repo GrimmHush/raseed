@@ -11,6 +11,105 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-198 — M27: the owner's answers of 2026-12-22: the setup price, the quiet window, the Arabic read, three emails (invite, maintenance, payment failed) and the support WhatsApp (M27)
+
+**Date:** 2026-12-22
+**Status:** Decided. The owner's answers settle D-197's open items and reverse two of its rulings. The plan's rulings
+(`docs/superpowers/plans/2026-12-22-m27-owner-answers.md`) and the four build rulings below were made under D-190's
+delegation; the owner can reverse any of them. Record: `docs/M27-CLOSEOUT.md`. Pull request #61. Not merged, not
+released: both wait for the owner's word.
+
+**The owner's answers, verbatim (2026-12-22).**
+
+> 2
+> - setup price is 20,000 KES or USD equivalent
+> - anytime between 7pm and 7am Nairobi time
+> - done and pass
+> - there should be a maintenace email and notification in the app, an invite email should be sent when the owner
+>   creates a user with an email and an email should be sent to them to create/ change their password, there should be
+>   a failed payment email.
+>
+> 3. [...] whatsapp numbers are +254795029950 support hours are 8am to 5pm Nairobi time
+
+**In plain words.**
+
+- **What changes for a person using Raseed:** a new user with an email gets an email with a link to set their own
+  password; everyone with an email hears of a planned maintenance window before it starts; management hears when a
+  payment did not go through; Help & support shows WhatsApp +254 795 029 950 and the hours, 08:00 to 17:00 Nairobi
+  time.
+- **What changes for the owner of Raseed:** the setup service has a price (KES 20,000 or the dollar equivalent); the
+  quiet window for releases and maintenance is 19:00 to 07:00 Nairobi time; setting a maintenance window now emails
+  every user, so a test window must never be set on production.
+- **Reversed from D-197:** ledger ruling 1 (no invite email, D-011) and ledger ruling 2 (no payment-failed email). D-011
+  stands in part: a manager still creates each user, and the temporary password is still issued. M26 plan ruling 7 (an
+  announced window still counts against availability) stands.
+
+**Settled.**
+
+1. **The setup price:** KES 20,000, or the US dollar equivalent (`docs/runbooks/setup-service.md`).
+2. **The quiet window:** any time between 19:00 and 07:00 Africa/Nairobi (16:00 to 04:00 UTC),
+   `docs/runbooks/maintenance-window.md` section 2 and `docs/runbooks/release-qa.md` section A item 3.
+3. **The native Arabic read** of the M26 help articles, tips, maintenance banner and welcome email: done and passed
+   (owner, 2026-12-22). The M27 Arabic is new and unread; the quarterly `help-review` covers it.
+4. **Support:** WhatsApp +254 795 029 950; hours 08:00 to 17:00 Africa/Nairobi.
+
+**Plan rulings (each with its cost if wrong).**
+
+1. Setup allowance: two walkthrough sessions, about three hours in all; one import from one workbook layout; two
+   rounds of corrections; within 30 days of payment. The dollar price is KES 20,000 at the day's rate on the invoice
+   date, rounded up. *For the owner to confirm.* Cost if wrong: a quote to a customer that promises more or less than
+   the owner meant; a text change in the runbook.
+2. The quiet window is not enforced by the API. Cost if wrong: a window set at noon by mistake is not refused; the
+   runbook is the only guard.
+3. No new job or table: `billing-sweep` reserves `MAINTENANCE` and `PAYMENT_FAILED` rows in `billing_notices` (the
+   CHECK widened, migration `20261223100000_m27_notice_kinds`). Cost if wrong: emails wait up to 6 hours for the sweep.
+4. Maintenance recipients: every active user with an email, verified or not, in their own language. Cost if wrong: a
+   storekeeper gets an email they did not need, or a mistyped address gets one.
+5. One maintenance email per company per window, keyed by the start and end instants; only before the start. Cost if
+   wrong: a window announced less than 6 hours ahead may get no email; a moved end mails everyone again.
+6. The in-app notification is the M26 banner; there is no notification list. Cost if wrong: an inbox is a new feature.
+7. The invite is a `password_reset_tokens` row valid 72 hours, single use, digest only, created only with an email and
+   an email provider; link `/reset-password?token=...&invite=1`. Cost if wrong: an invite unopened for 3 days lapses
+   and the user needs "Forgot password?" or a manager's reset.
+8. `POST /users` still answers `temporaryPassword`, plus `invited`; the web shows the invite and keeps the password
+   behind a button. Cost if wrong: the manager still sees a password they no longer need.
+9. No new audit action: `USER_CREATED`'s `after` gains `invited`; using the link is audited as a reset
+   (`USER_PASSWORD_CHANGED`, `RESET_LINK`). Cost if wrong: the audit log does not show when an invite was used as such.
+10. No resend route and no new rate limit. Creating users is MANAGEMENT-only and bounded by seats; forgot-password, a
+    manager's reset, a password change, a deactivation and an email change void the invite. Cost if wrong: a lost
+    invite needs "Forgot password?".
+11. Using the invite does not mark the address verified. Cost if wrong: an invited user later asked to verify.
+12. Payment-failed emails go to the active MANAGEMENT users with an email, once per attempt (key: the attempt id).
+    Cost if wrong: a stores manager who paid is not told.
+13. No email for a refusal shown at once (`source = 'INITIATE'`). Cost if wrong: a payer who closed the screen before
+    reading the refusal is not told by email.
+14. The sweep reads the provider's 48-hour list once per call and records a FAILED outcome (`source = 'VERIFY'`) for
+    an attempt with none, at least 1 hour old, on an OPEN invoice, listed as failed or abandoned. A list that cannot be
+    read is a warning. Cost if wrong: an abandoned card checkout later finished by the payer is already marked failed;
+    the payment is still applied by the webhook, and the email says the invoice is open.
+15. Mailed only for the invoice's newest attempt, while the invoice is OPEN, within 3 days. Cost if wrong: a failure
+    followed by another failure mails only the second.
+16. WhatsApp `254795029950` is the web default; a valid `VITE_SUPPORT_WHATSAPP` wins; shown `+254 795 029 950`.
+    Cost if wrong: one constant.
+17. The Arabic read is recorded as the owner reported it, with no reader's name.
+
+**Build rulings.**
+
+18. An unsent `MAINTENANCE` or `PAYMENT_FAILED` notice is retried by the sweep (after `NOTICE_RETRY_MS`) only while
+    still true: the window still announced and ahead; the failure still mailable. Cost if wrong: a failed send is not
+    retried after the window starts.
+19. No maintenance email to a cancelled company, and no cancellation email for a removed window. Cost if wrong: a
+    cancelled customer with data still in Raseed is not told; a cancelled window is told only on the status page.
+20. The landing page's second button is always WhatsApp; the demo-email fallback and its two strings are gone. Cost if
+    wrong: a buyer who prefers email uses the footer address.
+21. A Kenyan number is grouped `+254 xxx xxx xxx`; any other is shown as `+` and its digits. Cost if wrong: display only.
+
+**Not done, the owner's:** the days of the week for support and a response-time promise; whether Paystack card
+payments from Egypt and Turkey go through once the account is live (a Paystack question, not a code one); going live
+on Paystack.
+
+---
+
 ## D-197 — M26: help and growth: a public help centre, contextual help, What's new, a welcome email, the signup source, the sync issue rate, a planned-maintenance notice and two runbooks (M26)
 
 **Date:** 2026-12-20

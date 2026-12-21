@@ -4,6 +4,9 @@ The newest changes come first.
 
 # December 2026
 
+- **An invite email.** When management adds a user with an email, Raseed emails them a link to set their own password.
+- **Emails before maintenance and after a failed payment.** Everyone with an email hears of a planned maintenance window before it starts, and management hears when a payment did not go through.
+- **WhatsApp support.** **Help & support** shows our WhatsApp number, +254 795 029 950, and our hours: 08:00 to 17:00, Nairobi time.
 - **Search in the top bar.** Stores managers and management can search items, transfers and movements from any screen. Type at least 2 characters. Search needs a connection.
 - **A bottom bar on phones.** On a phone or any small screen, four links for your role sit at the foot of the screen, so the screens you use most are one tap away.
 - **Cards for wide tables.** On a small screen, wide tables such as the item card, the item list, assets, the plan, the audit log and past imports show each row as a card instead of a table you scroll sideways.

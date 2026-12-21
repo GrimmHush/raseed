@@ -23,10 +23,12 @@ new schema. Do not announce an ordinary release: a notice people see every month
 ## 2. How much notice, and when
 
 - **At least 48 hours** before the start (`release-rehearsal.md` section 6; audit-20 owner question 5).
-- **The quiet time:** the usual quiet window of `docs/runbooks/release-qa.md` section A item 3 ("Pick a quiet time"),
-  chosen from the rehearsal's numbers. **Open, the owner's choice:** which hours, in the customers' time zone, count as
-  quiet. They are not written here until the owner names them (`docs/raseed-checklists/00-OWNER-ACTIONS.md`, section 6).
-  Until then, pick the window with the customers you announce it to.
+- **At least 54 hours, if you want the email to give 48.** The maintenance email goes out with the next billing sweep,
+  which runs every 6 hours (section 4), so it can reach people up to 6 hours after the deploy.
+- **The quiet time (owner answer, 2026-12-22, D-198):** any time between **19:00 and 07:00 Nairobi time**
+  (Africa/Nairobi, UTC+3; that is 16:00 to 04:00 UTC). The window must start and end inside those hours. The API does
+  not check this (plan ruling 2): it is yours to follow when you set the two variables. A customer in another time zone
+  (Egypt is UTC+2 or UTC+3, Turkey UTC+3) is also asleep then for most of it.
 
 ## 3. Announce it
 
@@ -52,7 +54,12 @@ way: edit, press Deploy, reload to check.
      look at the "N changes" bar and the deploy log before you tell anyone the window is announced.
 2. **On the status page.** Post the same two times, in the same words, on the Better Stack status page
    (`https://raseed.betteruptime.com`, `docs/runbooks/monitoring.md`), as a scheduled maintenance.
-3. **Tell the customers you know by name** by email or WhatsApp (the pilot customer's named contact,
+3. **The email goes by itself** (M27, D-198): the next billing sweep (within 6 hours) mails every active user with an
+   email, in their language, the start and end in their company's time zone. One email per company per window; a
+   changed start or end is a new window and is mailed again. Nothing is mailed once the window has started, and no
+   cancellation email exists: to cancel a window, remove the variables and say so on the status page and to the
+   customers you know.
+4. **Tell the customers you know by name** by email or WhatsApp (the pilot customer's named contact,
    `docs/runbooks/setup-service.md` section 8), with the same times.
 
 ## 4. What users see and when
