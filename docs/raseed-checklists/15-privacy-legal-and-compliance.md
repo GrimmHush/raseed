@@ -34,14 +34,17 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - M17: the draft's facts now match the product: cancel at the end of the paid period with undo (D-148), one export while read-only (D-149), the VAT line and the refund rule shown at checkout (D-148), and the terms-change flow built and dormant (D-151, D-152).
   - Status 2026-12-15 (D-147): the refund, change-notice, governing-law, dispute, warranty, availability, liability, suspension, VAT and assignment clauses are now drafted in the file from the owner's legal answers (`docs/legal/legal-answers-2026-12-15.md`; counsel to refine). Not a lawyer's opinion and not published, so the box stays open.
   - *2026-12-18 audit: OWNER/counsel. Draft only (`docs/legal/drafts/terms.en.md`); no lawyer retained, not published (`docs/runbooks/legal-publish.md` has not run). Needs counsel review and `legal:publish`.*
+  - D-199 (2026-12-22): drafted for publishing, without counsel, on the owner's instruction: every gap filled (acceptable use, liability, indemnities, force majeure, disputes, assignment), English and Arabic (`docs/legal/drafts/terms.*.md`; bundle `docs/legal/publish/2026-12-22/`). Awaiting the owner's publish (two placeholders to fill first), so the box stays open.
 - [ ] Privacy Policy: what is collected, why, legal basis, processors, retention, international transfers, rights, contact
   - **[counsel]**. Draft: `docs/legal/drafts/privacy.en.md`.
   - Status 2026-12-15 (D-146, D-147): the draft now carries the controller and processor split with an account-and-security-data section, the transfer countries, providers and safeguards, retention including backups and the 7-year billing records, and Raseed's own 7, 14 and 14 day deadlines (counsel to refine). Not published and not counsel-reviewed, so the box stays open.
   - *2026-12-18 audit: OWNER/counsel. Draft only (`docs/legal/drafts/privacy.en.md`), not counsel-reviewed, not published.*
+  - D-199 (2026-12-22): drafted for publishing, without counsel: legal bases (s30), recipients, transfers, retention, rights and the ODPC complaint route, English and Arabic (`docs/legal/drafts/privacy.*.md`), served as Part B of the version body (`/terms/<version>#privacy`). Awaiting the owner's publish.
 - [ ] Data Processing Agreement (DPA) template for tenants
   - **[counsel]**. Draft with annexes (processing description, subprocessors, measures): `docs/legal/drafts/dpa.en.md`.
   - Status 2026-12-15 (D-147): the draft now carries subprocessors and countries with customer authorisation, retention with reasons, deletion within 30 days of written request, the 2 working day forwarding rule and the 48 hour breach notice (counsel to refine). Not counsel-reviewed, so the box stays open.
   - *2026-12-18 audit: OWNER/counsel. Draft only (`docs/legal/drafts/dpa.en.md`), not counsel-reviewed.*
+  - D-199 (2026-12-22): drafted for publishing, without counsel: the s42 processor terms, subprocessor notice and objection, breach, deletion, audits, annexes, English and Arabic (`docs/legal/drafts/dpa.*.md`), served as Part C (`/terms/<version>#dpa`). Awaiting the owner's publish.
 - [ ] Subprocessor list (Railway, payment provider, email/SMS provider, error tracking, analytics) with locations
   - Written: `docs/privacy/subprocessors.md` (Railway `ams`, R2 EU jurisdiction, Sentry EU, Resend `eu-west-1`; no SMS provider and no analytics). **[owner]**: the regions of Paystack, Better Stack and ImprovMX are not documented ("Open for the owner" in that file).
   - M17 status: that marker is out of date. The regions are documented in `docs/privacy/subprocessors.md` (Paystack AWS Ireland, Better Stack the United States and other locations, ImprovMX France; checked 2026-12-15), and each provider has a transfer impact assessment (`docs/privacy/transfer-impact-assessments.md`). It stays open only for Gmail, whose location Google does not state, until `info@` and `security@` move to a business mailbox (**[owner]** action, D-147).
@@ -50,10 +53,12 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - **[counsel]** (and a native Arabic translation, D-029). The drafts state English governs as a draft position (ruling M16-q, D-145). No Arabic text until the English is approved.
   - Status 2026-12-15 (D-147): the draft sentence "If the English and Arabic versions conflict, the English version prevails" is in `docs/legal/drafts/terms.en.md`. The Arabic text is still not written, so the box stays open.
   - *2026-12-18 audit: GAP. No Arabic text exists; waits for approved English and a native translation (D-029, D-145).*
+  - D-199 (2026-12-22): the Arabic texts are written (`docs/legal/drafts/*.ar.md`), agent-translated with the glossary's terms; each document says the English prevails. A native reading is still owed (D-029). Awaiting the owner's publish.
 - [ ] Acceptance recorded at signup (version and timestamp)
   - Built and switched off (owner ruling O2, ruling M16-g, D-134; amended by D-161). A signup checkbox and a `terms_acceptances` row appear only once a version is published with `legal:publish` (no row means dormant; `LEGAL_VERSIONS` no longer exists). Test: `test/auth.e2e-spec.ts` "Terms and Privacy acceptance (O2, Ruling M16-g)" (`ff37c9c`). Ticked when counsel's texts are published (`docs/runbooks/legal-publish.md`); the `/terms` pages exist (M17c).
   - M17c (D-161): existing customers are told by email and banner and accept by continued use, recorded in `terms_acceptances` (method CONTINUED_USE, with the IP, cleared on de-identification). The M17 click-through (`POST /company/terms-acceptance`) is removed. Tests: `test/legal.e2e-spec.ts`, `test/terms-notice.e2e-spec.ts`, `apps/web/src/components/TermsNotice.test.tsx`.
   - *2026-12-18 audit: PARTIAL. Built and dormant (`terms_acceptances`, tests in `test/auth.e2e-spec.ts`, `test/legal.e2e-spec.ts`); no version is published, so nothing is recorded in production. Done when counsel's texts are published with `legal:publish`.*
+  - D-199 (2026-12-22): the texts to publish are ready (`docs/legal/publish/2026-12-22/README.md`); recording starts when the owner publishes.
 
 ## Data handling
 - [x] Data inventory: every table and field containing personal data, purpose, retention
@@ -134,6 +139,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - M17b (O1, D-159): the rule changed. Refunds are for disputes and for an annual customer who rejects new terms (the unused whole months back); a monthly plan ends at the end of the paid month. The draft Terms 2 and 8, `billing:refundRule`, `billing:cancel.warning`, the decline dialog and the Terms-change email follow it. Still counsel's to publish.
   - M17 status (O1, D-148, `f622b2f`; the "not refunded" wording there is amended by D-159): shown at checkout: `billing:refundRule` in the pending-quote card and the pay panel above Pay (`Billing.test.tsx` "O3, O1: …"), and cancelling now runs to the end of the paid period. It stays open until counsel publishes the Terms.
   - *2026-12-18 audit: OWNER/counsel. Rule is shown at checkout (D-148, D-159) and drafted in the Terms; nothing is published.*
+  - D-199 (2026-12-22): the refund and cancellation clauses are in the publishable Terms (Part A s11), with a saving clause for the Consumer Protection Act. Awaiting the owner's publish.
 
 ## Cookies and tracking
 - [x] App uses only strictly necessary cookies/storage (auth, preferences); documented
@@ -148,6 +154,7 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - **[counsel]**. The drafts are in `docs/legal/drafts/`.
   - Status 2026-12-15 (D-147): no lawyer is retained. The drafts carry the owner's adopted research (`docs/legal/legal-answers-2026-12-15.md`), which is not counsel review; the box stays open.
   - *2026-12-18 audit: OWNER. No lawyer retained; drafts carry the owner's research only (`docs/legal/legal-answers-2026-12-15.md`).*
+  - D-199 (2026-12-22): the owner chose to publish agent-drafted text without counsel. What a lawyer should review, with the law relied on and the residual risks: `docs/legal/drafts/REVIEW-2026-12-22.md`. Stays open until a lawyer reviews.
 - [x] Log sample reviewed for personal data leakage; none found
   - **[owner]**: needs production logs (`railway logs` is the owner's). After the M16 release, pull a day of `api` logs, grep for `@`, `+254`, `Bearer`, `password` and `phone`, and record the date here.
   - *2026-12-18 audit: GAP, now unblocked. Production API logs have flowed into Better Stack source `raseed-api` since 2026-12-18 (D-188), so a day's sample can be queried (`@`, `+254`, `Bearer`, `password`, `phone`) and the date recorded here. Not done.*

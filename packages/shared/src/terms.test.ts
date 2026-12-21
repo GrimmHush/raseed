@@ -7,6 +7,7 @@ import {
   compareTermsVersions,
   termsCurrentMetaSchema,
   termsVersionListSchema,
+  TERMS_PLACEHOLDER_MARK,
   termsVersionProblems,
   termsVersionSchema,
   type TermsVersionDraft,
@@ -30,6 +31,16 @@ const draft = (over: Partial<TermsVersionDraft> = {}): TermsVersionDraft => ({
 describe('termsVersionProblems (M17c T2, C3)', () => {
   it('accepts a well-formed material version with exactly 30 days of notice', () => {
     expect(termsVersionProblems(draft(), null)).toEqual([]);
+  });
+
+  it('D-199: refuses a body or summary that still has a [[FILL: ...]] placeholder', () => {
+    expect(termsVersionProblems(draft({ bodyEn: '# Terms\n\nProvided by [[FILL: legal name]].' }), null)).toEqual([
+      `bodyEn: still has a ${TERMS_PLACEHOLDER_MARK} placeholder to fill`,
+    ]);
+    expect(termsVersionProblems(draft({ bodyAr: '# الشروط [[FILL: العنوان]]' }), null)).toEqual([
+      `bodyAr: still has a ${TERMS_PLACEHOLDER_MARK} placeholder to fill`,
+    ]);
+    expect(termsVersionProblems(draft({ bodyEn: '# Terms\n\nSee [[note]] and [a link](#terms).' }), null)).toEqual([]);
   });
 
   it(`refuses a material version effective 1 ms short of ${TERMS_MATERIAL_NOTICE_DAYS} days after publishing`, () => {

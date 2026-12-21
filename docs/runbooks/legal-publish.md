@@ -9,8 +9,11 @@ English and Arabic summaries and bodies (Markdown). A published version is never
 
 ## Before you run it
 
-1. **Counsel first.** Publish only counsel-approved text. The drafts are in `docs/legal/drafts/` (English only; the
-   Arabic text is the owner's to supply and read). Do not publish a draft.
+1. **The text.** Since D-199 (2026-12-22) the owner publishes agent-drafted text without counsel review: the drafts in
+   `docs/legal/drafts/` (English and Arabic), combined into the two bodies of a bundle under `docs/legal/publish/`
+   (the first: `docs/legal/publish/2026-12-22/README.md`, with its exact commands). What a lawyer should review later is
+   in `docs/legal/drafts/REVIEW-2026-12-22.md`. The CLI refuses a body or summary that still contains a `[[FILL:`
+   placeholder.
 2. **Have the files ready** on the machine you run from: `terms.en.md`, `terms.ar.md` (UTF-8; a BOM is stripped; each
    at most 1 MB), plus a one-sentence summary in each language. The summary is what the email and the page show as
    "what's changed".

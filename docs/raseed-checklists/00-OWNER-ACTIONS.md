@@ -73,10 +73,13 @@ Lines that code can close are being built in their own milestones; lines closed 
 
 ## 5. Legal
 
-All of checklist 15's counsel lines wait on two decisions: the operating entity (15:20) and a lawyer (15:143). Once both
-exist: counsel reviews `docs/legal/drafts/` (Terms, Privacy, DPA), the Kenyan cross-border clauses (15:91) and the breach
-categories (15:103); then `docs/runbooks/legal-publish.md` publishes them (15:30, 15:35, 15:39, 15:51, 15:127, 23:40); a
-native speaker translates them (15:47). Also: ODPC registration after incorporation (15:23), the ODPC email for the
+**Drafted, awaiting your publish (D-199, 2026-12-22).** On your instruction the Terms, Privacy Policy and DPA are
+written in English and Arabic without a lawyer (`docs/legal/drafts/`). To publish: fill the two placeholders (your full
+legal name or company, and a postal address) in `terms.en.md` and `terms.ar.md`, rebuild, choose material with 30 days'
+notice (recommended) or minor effective now, and run the commands in `docs/legal/publish/2026-12-22/README.md`. That
+moves the checklist 15 document lines (Terms, Privacy, DPA, Arabic and English, acceptance at signup, refund policy) and
+23's legal-pages line. Still owed after that: a native reading of the Arabic (D-029), and a lawyer's review when one is
+retained (`docs/legal/drafts/REVIEW-2026-12-22.md`, with the Kenyan cross-border clauses and the breach categories). Also: ODPC registration after incorporation (15:23), the ODPC email for the
 breach contacts (15:107), counsel's view on keeping billing records (15:61), trademark searches in Kenya, Egypt and
 Turkey (23:8, 23:10), Egypt's and Turkey's data laws before the first customer there (15:96).
 

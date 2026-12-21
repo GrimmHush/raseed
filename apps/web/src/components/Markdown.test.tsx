@@ -111,6 +111,17 @@ describe('safeHref (M1)', () => {
     expect(safeHref(href)).toBeNull();
   });
 
+  it('D-199: a heading may carry an anchor, which becomes its id and is not shown; a link may point at it', () => {
+    render(<Markdown source={'# Part B: Privacy Policy {#privacy}\n\n## Plain {#Not-Valid}\n\nSee [the policy](#privacy) and [bad](#a b).'} />);
+    const heading = screen.getByRole('heading', { level: 2, name: 'Part B: Privacy Policy' });
+    expect(heading).toHaveAttribute('id', 'privacy');
+    expect(screen.getByRole('heading', { level: 3, name: 'Plain {#Not-Valid}' })).not.toHaveAttribute('id');
+    const link = screen.getByRole('link', { name: 'the policy' });
+    expect(link).toHaveAttribute('href', '#privacy');
+    expect(link).not.toHaveAttribute('target');
+    expect(screen.queryByRole('link', { name: 'bad' })).toBeNull();
+  });
+
   it('a refused link stays literal text', () => {
     render(<Markdown source={'[home](/\\evil.example)'} />);
     expect(screen.queryByRole('link')).toBeNull();

@@ -243,6 +243,15 @@ export function Signup() {
             >
               {t('auth:signup.readTerms')}
             </a>
+            {/* D-199: the Privacy Policy is Part B of the same version's body. */}
+            <a
+              href={`/terms/${legalVersions.privacy}#privacy`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ms-8 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
+            >
+              {t('auth:signup.readPrivacy')}
+            </a>
             {fieldErrors['acceptTerms'] && (
               <p id="acceptTerms-error" className="text-xs font-medium text-danger-700">{fieldErrors['acceptTerms']}</p>
             )}
