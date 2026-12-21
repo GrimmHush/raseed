@@ -502,6 +502,90 @@ describe('/users', () => {
   });
 
   /**
+   * M27 (D-198, plan rulings 7 to 11): a user created with an email is mailed a set-password link, a reset link that
+   * lives 72 hours; one without an email is created as before. EMAIL_PROVIDER=fake (test/setup-env.ts).
+   */
+  describe('the invite email (M27)', () => {
+    let fake: FakeEmailProvider;
+    const NEW_PASSWORD = 'a brand new passphrase 27';
+    const inviteToken = (text: string): string => {
+      const m = /\/reset-password\?token=([A-Za-z0-9_-]+)&invite=1/.exec(text);
+      if (!m) throw new Error('no invite link');
+      return m[1]!;
+    };
+
+    beforeEach(() => {
+      const provider = app.get(EmailRegistry).provider();
+      if (!(provider instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+      fake = provider;
+      fake.sent.length = 0;
+    });
+
+    it('mails one invite to the new address, stores only the link digest, valid 72 hours, and says invited', async () => {
+      const before = Date.now();
+      const res = await post('/users', newUser('keeper', { locale: 'en' })).expect(201);
+      expect(createdUserSchema.parse(res.body)).toEqual(res.body);
+      expect(res.body.invited).toBe(true);
+      expect(fake.sent).toHaveLength(1);
+      const [mail] = fake.sent;
+      expect(mail!.to).toBe('keeper@example.com');
+      expect(mail!.subject).toBe('You have been invited to Raseed by Company founder');
+      const token = inviteToken(mail!.text);
+      const rows = await ctx.owner.passwordResetToken.findMany({ where: { userId: res.body.user.id } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.usedAt).toBeNull();
+      expect(rows[0]!.tokenHash).not.toContain(token);
+      expect(rows[0]!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+      const lives = rows[0]!.expiresAt.getTime() - before;
+      expect(lives).toBeGreaterThan(71.9 * 3_600_000);
+      expect(lives).toBeLessThanOrEqual(72 * 3_600_000 + 60_000);
+      // Plan ruling 9: the audit row says so, and holds neither the link nor the temporary password.
+      const [created] = await audits('USER_CREATED');
+      expect(created).toMatchObject({ entityId: res.body.user.id, after: { invited: true } });
+      expect(JSON.stringify(await ctx.owner.auditLog.findMany({ where: { companyId } }))).not.toContain(token);
+    });
+
+    it('the link sets the password once, clears the forced change, and the user signs in with it', async () => {
+      const res = await post('/users', newUser('keeper')).expect(201);
+      const token = inviteToken(fake.sent[0]!.text);
+      await http().post('/auth/reset-password').send({ token, newPassword: NEW_PASSWORD }).expect(204);
+      const user = await ctx.owner.user.findUniqueOrThrow({ where: { id: res.body.user.id } });
+      expect(user.mustChangePassword).toBe(false);
+      await login('keeper@example.com', NEW_PASSWORD, 'device-keeper').expect(200);
+      // The temporary password no longer works, and the link is spent.
+      await login('keeper@example.com', res.body.temporaryPassword, 'device-keeper').expect(401);
+      const again = await http().post('/auth/reset-password').send({ token, newPassword: `${NEW_PASSWORD} again` }).expect(400);
+      expect(again.body.code).toBe(ERROR_CODES.RESET_LINK_INVALID);
+    });
+
+    it('a user without an email gets no invite, no link, and invited false', async () => {
+      const { email: _none, ...noEmail } = newUser('phone-only', { phone: '+254700000099' });
+      const res = await post('/users', noEmail).expect(201);
+      expect(res.body.invited).toBe(false);
+      expect(fake.sent).toHaveLength(0);
+      expect(await ctx.owner.passwordResetToken.count({ where: { userId: res.body.user.id } })).toBe(0);
+      const [created] = await audits('USER_CREATED');
+      expect(created).toMatchObject({ after: { invited: false } });
+    });
+
+    it('a forgot-password request voids the invite: only the newest link works', async () => {
+      await post('/users', newUser('keeper')).expect(201);
+      const invite = inviteToken(fake.sent[0]!.text);
+      await http().post('/auth/forgot-password').send({ email: 'keeper@example.com' }).expect(202);
+      const res = await http().post('/auth/reset-password').send({ token: invite, newPassword: NEW_PASSWORD }).expect(400);
+      expect(res.body.code).toBe(ERROR_CODES.RESET_LINK_INVALID);
+    });
+
+    it('a lapsed invite is refused', async () => {
+      const res = await post('/users', newUser('keeper')).expect(201);
+      const token = inviteToken(fake.sent[0]!.text);
+      await ctx.owner.passwordResetToken.updateMany({ where: { userId: res.body.user.id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+      const refused = await http().post('/auth/reset-password').send({ token, newPassword: NEW_PASSWORD }).expect(400);
+      expect(refused.body.code).toBe(ERROR_CODES.RESET_LINK_INVALID);
+    });
+  });
+
+  /**
    * M16 Task 5 (audit-15 L25, Ruling M16-h): MANAGEMENT corrects another user's email or phone. The suite runs with
    * EMAIL_PROVIDER=fake (test/setup-env.ts), so what was mailed is read from the fake.
    */

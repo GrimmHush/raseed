@@ -131,6 +131,9 @@ export class UsersService {
   /**
    * Returns the temporary password once. It is never stored in clear, logged or audited.
    *
+   * M27 (D-198): `invite` is the invite email's send, for the controller to run after the commit (`AfterCommitEffect`),
+   * or null; it never reaches the response.
+   *
    * M17 (M17-h, D-146 item 5): the new user starts in the creating manager's stored language (`users.locale`, which the
    * language toggle writes), read in this tenant transaction, unless the request names one. The column default `'ar'`
    * stays for signup, seeds and imports. It also decides the language of the user's first emails.
@@ -182,14 +185,20 @@ export class UsersService {
       }
     }
 
-    // The audit row carries what was granted, never the password or the hash.
+    // M27 (D-198, plan rulings 7 and 8): a user with an email is sent a set-password link once this transaction has
+    // committed; one without keeps only the temporary password, as before. The link is written in this transaction.
+    const invite = user.email
+      ? await this.auth.prepareInvite(this.prisma.db, { id: user.id, companyId: currentTenant().companyId, email: user.email, locale: user.locale })
+      : null;
+
+    // The audit row carries what was granted, never the password, the hash or the link (plan ruling 9: `invited`).
     await this.audit.record({
       action: 'USER_CREATED',
       entity: 'User',
       entityId: user.id,
-      after: { name: user.name, role: user.role, homeProjectId: user.homeProjectId },
+      after: { name: user.name, role: user.role, homeProjectId: user.homeProjectId, invited: invite !== null },
     });
-    return { user, temporaryPassword };
+    return { user, temporaryPassword, invited: invite !== null, invite };
   }
 
   /**

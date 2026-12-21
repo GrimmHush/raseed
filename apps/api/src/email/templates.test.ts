@@ -1,4 +1,4 @@
-import { accountLockedEmail, cancellationEmail, emailChangedNoticeEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, welcomeEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
+import { accountLockedEmail, cancellationEmail, emailChangedNoticeEmail, graceDayEmail, INVITE_LINK_HOURS, inviteEmail, maintenanceEmail, mfaResetEmail, paymentFailedEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, welcomeEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
 
 /** M26 (T7): the welcome email, sent once to the signup owner after they verify their address. */
@@ -402,5 +402,91 @@ describe('billing emails (D-125)', () => {
     expect(ar).toContain(`<p>اقرأ الشروط المحدّثة: <a href="${LINK}" dir="ltr">${LINK}</a></p>`);
     expect(en).toContain(`<p>What&#39;s changing: See ${LINK}</p>`);
     expect(ar).toContain(`<p>ما الذي يتغير: See ${LINK}</p>`);
+  });
+});
+
+/** M27 (D-198): the invite, the maintenance email and the payment-failed email. */
+describe('M27 emails', () => {
+  const arabicDigits = /[\u0660-\u0669\u06f0-\u06f9]/;
+  const arabicLetters = /[\u0600-\u06ff]/;
+  const all = (m: { subject: string; text: string; html: string }) => `${m.subject}${m.text}${m.html}`;
+  const count = (s: string, needle: string) => s.split(needle).length - 1;
+
+  describe('inviteEmail', () => {
+    const link = 'https://app.example/reset-password?token=abc_DEF-123&invite=1';
+    const facts = { link, companyName: 'Acme <Stores> & Co' };
+
+    it('carries the link in text and html, its 72 hours and the way back when it lapses', () => {
+      const en = inviteEmail('en', facts);
+      expect(en.text).toContain(link);
+      expect(en.html).toContain(link.replace(/&/g, '&amp;'));
+      expect(en.text).toContain(`${INVITE_LINK_HOURS} hours`);
+      expect(en.text).toContain('Forgot password?');
+      expect(INVITE_LINK_HOURS).toBe(72);
+      const ar = inviteEmail('ar', facts);
+      expect(ar.text).toContain(link);
+      expect(ar.text).toContain('72 ساعة');
+      expect(ar.text).toContain('نسيت كلمة المرور؟');
+    });
+
+    it('names the company, escaped in the html only', () => {
+      for (const locale of ['en', 'ar']) {
+        const mail = inviteEmail(locale, facts);
+        expect(mail.text).toContain('Acme <Stores> & Co');
+        expect(mail.html).not.toContain('<Stores>');
+        expect(mail.html).toContain('Acme &lt;Stores&gt; &amp; Co');
+      }
+    });
+
+    it('English is English and Arabic is Arabic, with Western digits; any other locale reads Arabic', () => {
+      expect(inviteEmail('en', facts).subject).not.toMatch(arabicLetters);
+      expect(inviteEmail('en', facts).html).toContain('lang="en" dir="ltr"');
+      const ar = inviteEmail('ar', facts);
+      expect(ar.subject).toMatch(arabicLetters);
+      expect(ar.html).toContain('lang="ar" dir="rtl"');
+      expect(all(ar)).not.toMatch(arabicDigits);
+      expect(inviteEmail('fr', facts).subject).toBe(ar.subject);
+    });
+  });
+
+  describe('maintenanceEmail', () => {
+    const facts = { startsAt: '2027-01-09 21:00', endsAt: '2027-01-09 23:00', zone: 'Africa/Nairobi' };
+
+    it('states the start, the end and the zone once each, with no link', () => {
+      for (const locale of ['en', 'ar']) {
+        const mail = maintenanceEmail(locale, facts);
+        expect(count(mail.text, '2027-01-09 21:00')).toBe(1);
+        expect(count(mail.text, '2027-01-09 23:00')).toBe(1);
+        expect(mail.text).toContain('Africa/Nairobi');
+        expect(mail.html).not.toContain('<a ');
+        expect(mail.text).not.toMatch(/https?:/);
+      }
+    });
+
+    it('isolates the times in the Arabic html and keeps Western digits', () => {
+      const ar = maintenanceEmail('ar', facts);
+      expect(ar.html).toContain('<span dir="ltr">2027-01-09 21:00</span>');
+      expect(ar.subject).toMatch(arabicLetters);
+      expect(all(ar)).not.toMatch(arabicDigits);
+      expect(maintenanceEmail('en', facts).subject).not.toMatch(arabicLetters);
+    });
+  });
+
+  describe('paymentFailedEmail', () => {
+    const facts = { invoiceNumber: 'INV-000042', amountKes: 12500, attemptedOn: '2027-01-09' };
+
+    it('names the invoice in the subject, the amount, the day, and says the invoice is still open; no link', () => {
+      const en = paymentFailedEmail('en', facts);
+      expect(en.subject).toBe('Payment not completed for INV-000042');
+      expect(en.text).toContain('KES 12,500');
+      expect(en.text).toContain('2027-01-09');
+      expect(en.text).toContain('still open');
+      expect(en.html).not.toContain('<a ');
+      const ar = paymentFailedEmail('ar', facts);
+      expect(ar.subject).toContain('INV-000042');
+      expect(ar.text).toContain('12,500 شلن كيني');
+      expect(ar.html).toContain('<span dir="ltr">INV-000042</span>');
+      expect(all(ar)).not.toMatch(arabicDigits);
+    });
   });
 });

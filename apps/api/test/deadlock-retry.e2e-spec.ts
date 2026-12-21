@@ -512,6 +512,10 @@ describe('deadlock retry on lockCompany paths (M17-n)', () => {
       expect(await audits('USER_CREATED', users[0]!.id)).toBe(1);
       // Attempt 1 made (and hashed) its own password; only attempt 2's was stored and answered.
       expect(await new PasswordService().verify(users[0]!.passwordHash, res.body.temporaryPassword)).toBe(true);
+      // M27 (D-198): the invite is the committed attempt's only: one link row, one email (AfterCommitEffect).
+      expect(res.body.invited).toBe(true);
+      expect(await ctx.owner.passwordResetToken.count({ where: { userId: users[0]!.id } })).toBe(1);
+      expect(fakeEmail().sent.filter((m) => m.to === 'keeper@deadlock.test')).toHaveLength(1);
     });
 
     it.each([
