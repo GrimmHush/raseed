@@ -6,11 +6,12 @@ import { PrismaClient, type SubscriptionStatus } from '@prisma/client';
 import { BillingNoticesService } from '../src/billing/billing-notices.service';
 import { BillingService } from '../src/billing/billing.service';
 import { PlanPricesService } from '../src/billing/plan-prices.service';
+import { PaymentProviderRegistry } from '../src/billing/providers/provider.registry';
 import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
 import { EmailSendError, type EmailMessage } from '../src/email/email-provider';
 import { FakeEmailProvider } from '../src/email/fake.provider';
-import { graceDayEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
+import { graceDayEmail, maintenanceEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -847,6 +848,155 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       expect(sent()).toHaveLength(2);
       await ctx.app.get(BillingNoticesService).sendReceipt(companyId, recorded.paymentId);
       expect(sent()).toHaveLength(2);
+    });
+  });
+  /**
+   * M27 (D-198, plan rulings 4 and 5): one maintenance email per company and announced window, before it starts, to
+   * every active user with an email, in their language; a changed end is a new window.
+   */
+  describe('the maintenance email (M27)', () => {
+    const START = new Date(T0.getTime() + 2 * DAY_MS);
+    const END = new Date(START.getTime() + 2 * HOUR_MS);
+    const announce = (startsAt: Date, endsAt: Date) => {
+      process.env.MAINTENANCE_STARTS_AT = startsAt.toISOString();
+      process.env.MAINTENANCE_ENDS_AT = endsAt.toISOString();
+      resetEnvCache();
+    };
+    afterEach(() => {
+      delete process.env.MAINTENANCE_STARTS_AT;
+      delete process.env.MAINTENANCE_ENDS_AT;
+      resetEnvCache();
+    });
+
+    it('mails every active user with an email once, in their language, with the company-zone times', async () => {
+      const id = await company('mw', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [
+        { locale: 'en', email: 'boss@mw.test' },
+        { locale: 'ar', email: 'keeper@mw.test', role: 'STOREKEEPER' },
+        { locale: 'en', email: null, role: 'STOREKEEPER' },
+        { locale: 'en', email: 'gone@mw.test', role: 'STOREKEEPER', active: false },
+      ]);
+      announce(START, END);
+      await sweep();
+      expect(sent()).toHaveLength(2);
+      expect(sent()).toEqual(
+        expect.arrayContaining([
+          { to: 'boss@mw.test', subject: maintenanceEmail('en', { startsAt: '', endsAt: '', zone: '' }).subject },
+          { to: 'keeper@mw.test', subject: maintenanceEmail('ar', { startsAt: '', endsAt: '', zone: '' }).subject },
+        ]),
+      );
+      // 2027-03-03 08:00 UTC is 11:00 in Nairobi.
+      expect(fake.sent.find((m) => m.to === 'boss@mw.test')!.text).toContain('from 2027-03-03 11:00 to 2027-03-03 13:00 (Africa/Nairobi time)');
+      expect(await ctx.owner.billingNotice.findMany({ where: { companyId: id, kind: 'MAINTENANCE' } })).toEqual([
+        expect.objectContaining({ key: `${START.toISOString()}/${END.toISOString()}`, capDay: null, sentAt: T0, recipients: 2 }),
+      ]);
+
+      // Again, and six hours later: nothing. A changed end is a new window: mailed once more.
+      fake.sent.length = 0;
+      await sweep();
+      ctx.clock.advance(6 * HOUR_MS);
+      await sweep();
+      expect(sent()).toEqual([]);
+      announce(START, new Date(END.getTime() + HOUR_MS));
+      await sweep();
+      expect(sent()).toHaveLength(2);
+    });
+
+    it('sends nothing once the window has started, nor to a cancelled company, nor with no window', async () => {
+      await company('late', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'boss@late.test' }]);
+      await company('gone', { status: 'CANCELLED' }, [{ locale: 'en', email: 'boss@gone.test' }]);
+      await sweep();
+      expect(sent()).toEqual([]);
+      announce(new Date(T0.getTime() - HOUR_MS), END);
+      await sweep();
+      expect(sent()).toEqual([]);
+      announce(START, END);
+      await sweep();
+      expect(sent()).toEqual([{ to: 'boss@late.test', subject: 'Planned maintenance on Raseed' }]);
+    });
+  });
+
+  /**
+   * M27 (D-198, plan rulings 12 to 15): a failed payment attempt is mailed to the managers once, unless the payer read
+   * the refusal on screen at once (INITIATE), the invoice is no longer open, or a newer attempt followed. The sweep also
+   * learns, from the provider's list, failures nobody watched.
+   */
+  describe('the payment-failed email (M27)', () => {
+    const PASSWORD = 'correct horse battery';
+    const providerFake = () => ctx.app.get(PaymentProviderRegistry).fake()!;
+    afterEach(() => providerFake().clearListed());
+
+    /** A signed-up company (an en founder) with an ar colleague, an open renewal and one card attempt. */
+    const arrange = async () => {
+      const signup = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Failed Co', name: 'Founder', email: 'founder@failed.test', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      const companyId: string = signup.body.company.id;
+      await ctx.owner.user.create({ data: { companyId, role: 'MANAGEMENT', name: 'Colleague', email: 'ar@failed.test', locale: 'ar', passwordHash: 'x' } });
+      await ctx.owner.user.create({ data: { companyId, role: 'STOREKEEPER', name: 'Keeper', email: 'keeper@failed.test', locale: 'en', passwordHash: 'x' } });
+      const login = await http().post('/auth/login').send({ identifier: 'founder@failed.test', password: PASSWORD, deviceId: 'd-failed' }).expect(200);
+      const auth = (r: request.Test) => r.set('Authorization', `Bearer ${login.body.accessToken as string}`);
+      const inv = invoiceSchema.parse((await auth(http().post('/billing/checkout')).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      await auth(http().post(`/billing/invoices/${inv.id}/pay`)).send({ method: 'CARD' }).expect(200);
+      const attempt = await ctx.owner.paymentAttempt.findFirstOrThrow({ where: { invoiceId: inv.id } });
+      fake.sent.length = 0;
+      const outcome = (source: 'INITIATE' | 'VERIFY' | 'WEBHOOK') =>
+        ctx.owner.paymentAttemptOutcome.create({ data: { attemptId: attempt.id, companyId, outcome: 'FAILED', source, reason: 'Declined', recordedAt: ctx.clock.now() } });
+      const number = `INV-${String(inv.number).padStart(6, '0')}`;
+      return { companyId, inv, attempt, auth, outcome, number };
+    };
+    const failedMails = () => sent().filter((m) => m.subject.includes('INV-'));
+
+    it('a VERIFY failure is mailed to each manager once, in their language; never to a storekeeper', async () => {
+      const { companyId, attempt, outcome, number } = await arrange();
+      await outcome('VERIFY');
+      await sweep();
+      expect(failedMails()).toEqual(
+        expect.arrayContaining([
+          { to: 'founder@failed.test', subject: `Payment not completed for ${number}` },
+          { to: 'ar@failed.test', subject: `لم تكتمل الدفعة للفاتورة ${number}` },
+        ]),
+      );
+      expect(failedMails()).toHaveLength(2);
+      expect(fake.sent.find((m) => m.to === 'founder@failed.test')!.text).toContain('KES 10,000');
+      expect(await ctx.owner.billingNotice.findMany({ where: { companyId, kind: 'PAYMENT_FAILED' } })).toEqual([
+        expect.objectContaining({ key: attempt.id, capDay: null, sentAt: T0, recipients: 2 }),
+      ]);
+      fake.sent.length = 0;
+      ctx.clock.advance(6 * HOUR_MS);
+      await sweep();
+      expect(failedMails()).toEqual([]);
+    });
+
+    it('a refusal shown at once (INITIATE) is never mailed', async () => {
+      const { companyId, outcome } = await arrange();
+      await outcome('INITIATE');
+      await sweep();
+      expect(failedMails()).toEqual([]);
+      expect(await ctx.owner.billingNotice.count({ where: { companyId, kind: 'PAYMENT_FAILED' } })).toBe(0);
+    });
+
+    it('nothing is mailed once a newer attempt followed the failure', async () => {
+      const { inv, auth, outcome } = await arrange();
+      await outcome('VERIFY');
+      await auth(http().post(`/billing/invoices/${inv.id}/pay`)).send({ method: 'CARD' }).expect(200);
+      fake.sent.length = 0;
+      await sweep();
+      expect(failedMails()).toEqual([]);
+    });
+
+    it('a failure only the provider list shows is recorded after an hour and mailed once', async () => {
+      const { attempt, number } = await arrange();
+      providerFake().setListed({ reference: attempt.providerRef, status: 'FAILED', amountKes: 10_000, currency: 'KES', paidAt: null, reason: 'Abandoned' });
+      // Too young: a card checkout may still be finished.
+      await sweep();
+      expect(failedMails()).toEqual([]);
+      expect(await ctx.owner.paymentAttemptOutcome.count({ where: { attemptId: attempt.id } })).toBe(0);
+      ctx.clock.advance(HOUR_MS);
+      await sweep();
+      expect(await ctx.owner.paymentAttemptOutcome.findUniqueOrThrow({ where: { attemptId: attempt.id } })).toMatchObject({ source: 'VERIFY', reason: 'Abandoned' });
+      expect(failedMails()).toEqual(expect.arrayContaining([{ to: 'founder@failed.test', subject: `Payment not completed for ${number}` }]));
+      expect(failedMails()).toHaveLength(2);
     });
   });
 });

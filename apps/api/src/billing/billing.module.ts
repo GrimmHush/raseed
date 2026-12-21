@@ -25,6 +25,6 @@ import { SubscriptionService } from './subscription.service';
   // PaymentProviderRegistry: the one provider instance, also read by the Paystack reconciliation (JobsModule, D-124).
   // BillingNoticesService: the billing email sent-log, also driven by the billing sweep (JobsModule) and the platform's
   // manual payments (D-125).
-  exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry, BillingNoticesService],
+  exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry, BillingNoticesService, PaymentsService],
 })
 export class BillingModule {}
