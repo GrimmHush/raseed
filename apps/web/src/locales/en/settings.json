@@ -94,6 +94,12 @@
       "confirm": "I have saved this password",
       "done": "Done"
     },
+    "invite": {
+      "title": "{{name}} has been invited",
+      "body": "We emailed {{name}} a link to set their own password. The link works once, for 72 hours.",
+      "show": "Show the temporary password instead",
+      "fallback": "Only if the email does not reach them: read this password to the user or send it to them yourself. They choose their own password when they first sign in with it."
+    },
     "editFor": "Edit {{name}}",
     "deactivateFor": "Deactivate {{name}}",
     "reactivateFor": "Reactivate {{name}}",

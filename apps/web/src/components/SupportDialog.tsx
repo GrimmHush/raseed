@@ -5,7 +5,7 @@ import { recentRequestIds } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useOffline } from '../offline/OfflineProvider';
 import { buildDiagnostic } from '../support/diagnostic';
-import { mailtoLink, supportConfig, whatsappLink } from '../support/supportConfig';
+import { displayWhatsapp, mailtoLink, supportConfig, whatsappLink } from '../support/supportConfig';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
@@ -19,7 +19,8 @@ const LINK_BUTTON =
 /**
  * Help & support (M18 Task 10, owner answers O3 and Q4, D-167): the support channels, "Report a problem" and "Suggest
  * an improvement". It reads nothing from the network, so it works signed out (the sign-in screens) and offline.
- * WhatsApp shows only once its number is set, and its link never carries text (D-147). The problem report is a
+ * WhatsApp is the owner's number unless the build names another (M27, D-198), its link never carries text (D-147), and
+ * the support hours follow it. The problem report is a
  * plain-text block the user copies or emails themselves (`buildDiagnostic`); nothing is sent from here.
  */
 export function SupportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -111,17 +112,19 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
                 </dd>
               </div>
             )}
-            {whatsapp && (
-              <div>
-                <dt className="font-semibold text-ink">{t('support.whatsapp')}</dt>
-                <dd className="space-y-1">
-                  <a href={whatsappLink(whatsapp)} target="_blank" rel="noopener noreferrer" dir="ltr" /* logical-css-ignore: a phone number is direction-fixed content */ className={LINK}>
-                    {`+${whatsapp}`}
-                  </a>
-                  <p className="text-ink-muted">{t('support.whatsappHint')}</p>
-                </dd>
-              </div>
-            )}
+            <div>
+              <dt className="font-semibold text-ink">{t('support.whatsapp')}</dt>
+              <dd className="space-y-1">
+                <a href={whatsappLink(whatsapp)} target="_blank" rel="noopener noreferrer" dir="ltr" /* logical-css-ignore: a phone number is direction-fixed content */ className={LINK}>
+                  {displayWhatsapp(whatsapp)}
+                </a>
+                <p className="text-ink-muted">{t('support.whatsappHint')}</p>
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold text-ink">{t('support.hours')}</dt>
+              <dd>{t('support.hoursValue')}</dd>
+            </div>
           </dl>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={showReport}>{t('support.report')}</Button>

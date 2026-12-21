@@ -1,26 +1,27 @@
 import { useTranslation } from 'react-i18next';
 import { Card } from '../../components/ui/Card';
-import { mailtoLink, supportConfig, whatsappLink } from '../../support/supportConfig';
+import { supportConfig, whatsappLink } from '../../support/supportConfig';
 
 const BASE = 'inline-block whitespace-nowrap rounded-control px-5 py-3 text-base font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2';
 const ON_BRAND = 'border border-white/70 text-white hover:bg-white/10 focus-visible:ring-white focus-visible:ring-offset-brand-700';
 const ON_LIGHT = 'border border-brand-700 text-brand-700 hover:bg-brand-50 focus-visible:ring-brand-600';
 
 /**
- * The secondary call to action (R3, D-179): WhatsApp when the build has a number, otherwise an email asking for a demo.
- * The trial stays the primary action; this one is for a buyer who wants to talk first.
+ * The secondary call to action (R3, D-179): WhatsApp. M27 (D-198): the build always has a number now (the owner's,
+ * `SUPPORT_WHATSAPP`, unless VITE_SUPPORT_WHATSAPP names another), so the demo-email fallback is gone. The trial stays
+ * the primary action; this one is for a buyer who wants to talk first.
  */
 export function ContactCta({ tone }: { tone: 'onBrand' | 'onLight' }) {
   const { t } = useTranslation('landing');
-  const { email, whatsapp } = supportConfig();
-  const href = whatsapp ? whatsappLink(whatsapp) : mailtoLink(email, t('contact.demoSubject'));
+  const { whatsapp } = supportConfig();
   return (
     <a
-      href={href}
-      {...(whatsapp ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      href={whatsappLink(whatsapp)}
+      target="_blank"
+      rel="noopener noreferrer"
       className={`${BASE} ${tone === 'onBrand' ? ON_BRAND : ON_LIGHT}`}
     >
-      {t(whatsapp ? 'contact.whatsapp' : 'contact.demo')}
+      {t('contact.whatsapp')}
     </a>
   );
 }
