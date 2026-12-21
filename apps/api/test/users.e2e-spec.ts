@@ -577,13 +577,16 @@ describe('/users', () => {
     });
 
     it('a lapsed invite is refused', async () => {
-      const res = await post('/users', newUser('keeper')).expect(201);
+      await post('/users', newUser('keeper')).expect(201);
       const token = inviteToken(fake.sent[0]!.text);
-      // The row's CHECK keeps expiresAt after createdAt, so the clock moves instead (reset by resetDb).
-      void res;
+      // The row's CHECK keeps expiresAt after createdAt, so the clock moves instead.
       ctx.clock.advance(72 * 3_600_000 + 1_000);
-      const refused = await http().post('/auth/reset-password').send({ token, newPassword: NEW_PASSWORD }).expect(400);
-      expect(refused.body.code).toBe(ERROR_CODES.RESET_LINK_INVALID);
+      try {
+        const refused = await http().post('/auth/reset-password').send({ token, newPassword: NEW_PASSWORD }).expect(400);
+        expect(refused.body.code).toBe(ERROR_CODES.RESET_LINK_INVALID);
+      } finally {
+        ctx.clock.reset();
+      }
     });
   });
 
