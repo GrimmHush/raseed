@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DAY_MS, dayInZone } from '@raseed/shared';
 import { BillingNoticesService, CAPPED_KINDS, NOTICE_RETRY_MS, SWEEP_RETRIED_KINDS, type CappedKind } from '../billing/billing-notices.service';
+import { cardRenewal, type CardRenewal } from '../billing/card-renewal';
 import { sentPriceNotices } from '../billing/plan-prices.service';
 import { PRICE_NOTICE_MS, exemptFromNotice, raisesPrice, resolvePriceDetailed, sortPriceRows, type PlanPriceRow } from '../billing/pricing';
 import { PaymentsService } from '../billing/payments.service';
@@ -43,11 +44,14 @@ export interface DueReminder {
  * - READ_ONLY: once, for 3 days after it was entered, keyed by that instant: `graceEndsAt` after a missed renewal, or
  *   `trialEndsAt` after a trial (whose READ_ONLY has no grace end, D-048);
  * - CANCELLED: nothing (a scheduled cancel that took effect resolves CANCELLED, so it never gets GRACE_DAY or READ_ONLY).
+ * A live Paddle subscription (M31, D-202) keeps only what is true of it: RENEWAL_DUE_7 ("your card will be charged")
+ * unless a cancel is scheduled there, and READ_ONLY. Paddle itself writes about a failed card, so there is no GRACE_DAY.
  */
 export function dueReminders(
   sub: Pick<CurrentSubscription, 'status' | 'trialEndsAt' | 'periodEndsAt' | 'graceEndsAt' | 'cancelsAt'>,
   now: Date,
   today: string,
+  renewal: CardRenewal = null,
 ): DueReminder[] {
   const t = now.getTime();
   const due: DueReminder[] = [];
@@ -58,14 +62,15 @@ export function dueReminders(
       break;
     }
     case 'ACTIVE': {
-      if (sub.cancelsAt) break;
+      if (sub.cancelsAt || renewal === 'ENDS') break;
       const left = sub.periodEndsAt ? sub.periodEndsAt.getTime() - t : 0;
-      if (sub.periodEndsAt && left > 0 && left <= DAY_MS) due.push({ kind: 'RENEWAL_DUE_1', key: sub.periodEndsAt.toISOString() });
-      else if (sub.periodEndsAt && left > DAY_MS && left <= 7 * DAY_MS) due.push({ kind: 'RENEWAL_DUE_7', key: sub.periodEndsAt.toISOString() });
+      if (sub.periodEndsAt && left > 0 && left <= DAY_MS) {
+        if (!renewal) due.push({ kind: 'RENEWAL_DUE_1', key: sub.periodEndsAt.toISOString() });
+      } else if (sub.periodEndsAt && left > DAY_MS && left <= 7 * DAY_MS) due.push({ kind: 'RENEWAL_DUE_7', key: sub.periodEndsAt.toISOString() });
       break;
     }
     case 'GRACE':
-      due.push({ kind: 'GRACE_DAY', key: today });
+      if (!renewal) due.push({ kind: 'GRACE_DAY', key: today });
       break;
     case 'READ_ONLY': {
       const entered = sub.graceEndsAt ?? sub.trialEndsAt;
@@ -183,7 +188,8 @@ export class BillingSweepJob implements JobRunner {
     let toNotice = new Set<string>();
     if (sub && company && sub.status !== 'CANCELLED') {
       const today = dayInZone(now, company.timezone);
-      for (const due of dueReminders(sub, now, today)) {
+      const renewal = await cardRenewal(db);
+      for (const due of dueReminders(sub, now, today, renewal)) {
         const id = await this.notices.reserve({ kind: due.kind, key: due.key, capDay: today });
         if (id) {
           ids.push(id);
@@ -192,7 +198,8 @@ export class BillingSweepJob implements JobRunner {
       }
       // M18 (owner ruling on B1, D-166): a company with a scheduled cancel gets its price notice too, so a renewal it
       // pays during the cancel is priced like anyone's; `BillingNoticesService.prepare` drops the expected-renewal date.
-      const rows = await db.planPrice.findMany({ where: { planId: sub.planId } });
+      // M31: none for a company Paddle charges: it pays the USD price it subscribed at, not the KES list.
+      const rows = renewal ? [] : await db.planPrice.findMany({ where: { planId: sub.planId } });
       const sent = await sentPriceNotices(db, rows.map((r) => r.id));
       const needed = priceRowsToNotice(rows, company, sent, now);
       toNotice = new Set(needed.map((r) => r.id));

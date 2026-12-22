@@ -449,6 +449,26 @@ export function renewalDueEmail(locale: string, days: 7 | 1, facts: { endsOn: st
   };
 }
 
+/**
+ * M31 (D-202): RENEWAL_DUE_7 for a company whose card Paddle charges: nothing to do, unless they want to stop. No amount:
+ * Paddle adds the tax of the buyer's country, so its own receipt is the one that is right.
+ */
+export function cardRenewalEmail(locale: string, facts: { renewsOn: string }): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody('Your Raseed subscription renews in 7 days', [
+      `Your company's Raseed subscription renews by itself on ${facts.renewsOn}. Paddle, which takes payments for Raseed, will charge your saved card and email you the receipt.`,
+      'You do not need to do anything. To change your card or stop the renewal, use the link in your last receipt from Paddle, before that day.',
+    ]);
+  }
+  return {
+    subject: 'يتجدد اشتراكك في رصيد بعد 7 أيام',
+    ...arBody([
+      ['يتجدد اشتراك شركتك في رصيد تلقائيًا في ', { ltr: facts.renewsOn }, '. ستخصم Paddle، التي تتولى تحصيل مدفوعات رصيد، المبلغ من بطاقتك المحفوظة وترسل إليك الإيصال بالبريد الإلكتروني.'],
+      ['لا يلزمك فعل أي شيء. لتغيير البطاقة أو إيقاف التجديد، استخدم الرابط الموجود في آخر إيصال من Paddle قبل ذلك اليوم.'],
+    ]),
+  };
+}
+
 /** O6: daily while the subscription is in grace (GRACE_DAY). `readOnlyOn`: the company-zone day grace ends. No amount in the subject. */
 export function graceDayEmail(locale: string, facts: { readOnlyOn: string }): EmailContent {
   if (langOf(locale) === 'en') {

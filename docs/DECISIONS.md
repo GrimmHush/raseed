@@ -11,6 +11,41 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-202 — How a Paddle subscription is opened, paid and renewed
+
+**Date:** 2026-12-23
+**Status:** Decided (agent rulings while building M31 tasks 3 to 5). Off until `PAYMENT_PROVIDER=paddle`.
+
+**In plain words.** The server creates the payment, a separate page at `/pay` shows Paddle's window, and only Paddle's
+signed message turns access on.
+
+**Decision.**
+
+- **Its own services, not the invoice path.** `PaddleCheckoutService` and `PaddleWebhookService` sit beside
+  `BillingService`. Paddle is not in `PaymentProviderRegistry`: that seam pays our KES invoices, and Paddle has none.
+- **A checkout is recorded before Paddle is called** (an OPEN `provider_transactions` row with our reference). If Paddle
+  or the last write fails, a payment that arrives anyway still finds its company.
+- **What was paid decides access.** The plan, interval and extra projects are read from the paid items. Anything that is
+  not exactly one of our plans plus our add-ons is recorded, marked `PAYMENT_UNAPPLIED` and logged as an error. Extra
+  users belong to a project, which Paddle does not know, so a difference is logged, not changed.
+- **A period never moves backwards.** A late renewal is recorded and marked unapplied.
+- **Unused trial days** are added to the first period in our database first, then at Paddle. If that call fails the
+  webhook answers 503 and Paddle's next delivery finishes it; running it again changes nothing.
+- **An event we need but cannot read is an error**, so Paddle repeats it, rather than a silent skip.
+- **Emails.** Paddle, as the seller, sends the receipt and the failed-card emails, so Raseed sends neither. A company
+  Paddle charges gets one renewal email, 7 days before ("your card will be charged"), and the read-only one. It gets no
+  "please pay" email the day before, no daily grace email, and no notice of a KES price change.
+- **`/pay` is its own document** with its own policy; the app's policy is unchanged. The page reads Paddle's public client
+  token from `GET /billing/paddle/config`, so one web image works with the sandbox and the live account. Both Paddle
+  environments are therefore in its policy.
+
+**Consequences.** The trial-days call happens before the webhook answers, so a slow Paddle can pass its own 5-second
+limit; Paddle then repeats the event, which is harmless. A company whose card failed cannot open a second subscription
+until Paddle cancels the first; the card-update link comes with the billing page (task 6). Payments, refunds and
+unapplied ones are not yet on the platform console: until then they show only in the logs and the audit trail.
+
+---
+
 ## D-201 — Paddle is the payment provider and the seller; what the sandbox spike settled
 
 **Date:** 2026-12-23

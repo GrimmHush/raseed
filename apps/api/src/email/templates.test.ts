@@ -1,4 +1,4 @@
-import { accountLockedEmail, cancellationEmail, emailChangedNoticeEmail, graceDayEmail, INVITE_LINK_HOURS, inviteEmail, maintenanceEmail, mfaResetEmail, paymentFailedEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, welcomeEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
+import { accountLockedEmail, cancellationEmail, cardRenewalEmail, emailChangedNoticeEmail, graceDayEmail, INVITE_LINK_HOURS, inviteEmail, maintenanceEmail, mfaResetEmail, paymentFailedEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, welcomeEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
 
 /** M26 (T7): the welcome email, sent once to the signup owner after they verify their address. */
@@ -169,6 +169,7 @@ describe('billing emails (D-125)', () => {
     trialEndingEmail(locale, { endsOn: '2027-03-04' }),
     renewalDueEmail(locale, 7, { endsOn: '2027-03-04' }),
     renewalDueEmail(locale, 1, { endsOn: '2027-03-04' }),
+    cardRenewalEmail(locale, { renewsOn: '2027-03-04' }),
     graceDayEmail(locale, { readOnlyOn: '2027-03-09' }),
     readOnlyEmail(locale),
     priceChangeEmail(locale, priceFacts({ monthly: { old: 10_000, new: 12_000 }, annual: { old: 100_000, new: 120_000 } })),
@@ -234,6 +235,15 @@ describe('billing emails (D-125)', () => {
     expect(renewalDueEmail('ar', 7, { endsOn: '2027-03-04' }).subject).toContain('7 أيام');
     expect(renewalDueEmail('ar', 1, { endsOn: '2027-03-04' }).subject).toContain('غدًا');
     for (const locale of ['en', 'ar']) expect(renewalDueEmail(locale, 1, { endsOn: '2027-03-04' }).text).toContain('2027-03-04');
+  });
+
+  it('M31: a card renewal names the day and asks for no payment', () => {
+    for (const locale of ['en', 'ar']) {
+      const mail = cardRenewalEmail(locale, { renewsOn: '2027-03-04' });
+      expect(mail.text).toContain('2027-03-04');
+      expect(mail.text).toContain('Paddle');
+      expect(mail.text).not.toMatch(/read-only|للقراءة فقط/);
+    }
   });
 
   it('grace and read-only subjects carry no amount and no digit at all', () => {
