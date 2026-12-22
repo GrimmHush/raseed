@@ -65,6 +65,22 @@
 		file_server
 	}
 
+	# M31 (D-201): the checkout page, the only one that may load Paddle. Its own document and its own policy
+	# (PAY_CONTENT_SECURITY_POLICY and PAY_PERMISSIONS_POLICY in security-headers.ts, pinned by security-headers.test.ts).
+	@pay path /pay /pay.html
+	handle @pay {
+		root * /srv
+		rewrite * /pay.html
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		header X-Content-Type-Options "nosniff"
+		header X-Frame-Options "DENY"
+		header Referrer-Policy "strict-origin-when-cross-origin"
+		header Permissions-Policy `camera=(), microphone=(), geolocation=(), payment=(self "https://buy.paddle.com" "https://sandbox-buy.paddle.com"), usb=(), serial=(), bluetooth=(), hid=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=(), interest-cohort=()`
+		header Content-Security-Policy "default-src 'self'; script-src 'self' https://cdn.paddle.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com; img-src 'self' data:; connect-src 'self'; frame-src https://buy.paddle.com https://sandbox-buy.paddle.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		header Cache-Control "no-cache"
+		file_server
+	}
+
 	handle {
 		root * /srv
 		# The document users load (index.html, SPA routes, sw.js) carries the same hardening helmet gives

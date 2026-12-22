@@ -29,6 +29,12 @@ export class PaddleCheckoutService {
     private readonly clock: Clock,
   ) {}
 
+  publicConfig(): { environment: 'sandbox' | 'live'; clientToken: string } {
+    const env = getEnv();
+    if (!this.paddle.enabled() || !env.PADDLE_ENV || !env.PADDLE_CLIENT_TOKEN) throw providerUnavailable();
+    return { environment: env.PADDLE_ENV, clientToken: env.PADDLE_CLIENT_TOKEN };
+  }
+
   /**
    * One transaction checks the session and the purchase and records the checkout (OPEN, with our reference); after it
    * commits, Paddle creates its transaction. If Paddle fails, or the last write is lost, the OPEN row stays and grants

@@ -1,0 +1,46 @@
+/* The checkout page's own few rules: it does not load the app's stylesheet. */
+body {
+  margin: 0;
+  background: #f7f8f9;
+  color: #172b4d;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+main {
+  max-inline-size: 28rem;
+  margin: 4rem auto 0;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+h1 {
+  font-size: 1.25rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: center;
+}
+
+button {
+  min-block-size: 2.75rem;
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: 8px;
+  background: #0f766e;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button[hidden] {
+  display: none;
+}
+
+a {
+  color: #0f766e;
+}

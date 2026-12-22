@@ -8,9 +8,11 @@ const problems = [];
 // Minified or not (the bundle is unminified when NODE_ENV is not production), whitespace may differ.
 // The list is /api/, /.well-known/, then the crawler files (M19 T1: robots.txt, sitemap.xml and favicon.ico are plain
 // files, never the shell). The first two stay in this order and the whole list is stripped before the /api check below.
-const DENYLIST = /denylist\s*:\s*\[\s*\/\^\\\/api\\\/\/\s*,\s*\/\^\\\/\\\.well-known\\\/\/\s*,\s*\/\^\\\/\(robots\\\.txt\|sitemap\\\.xml\|favicon\\\.ico\)\$\/\s*\]/;
+const DENYLIST = /denylist\s*:\s*\[\s*\/\^\\\/api\\\/\/\s*,\s*\/\^\\\/\\\.well-known\\\/\/\s*,\s*\/\^\\\/\(robots\\\.txt\|sitemap\\\.xml\|favicon\\\.ico\)\$\/\s*,\s*\/\^\\\/pay\(\\\.html\)\?\$\/\s*\]/;
 
-if (!DENYLIST.test(sw)) problems.push('navigation fallback denylist for /api/, /.well-known/ and the crawler files is missing');
+if (!DENYLIST.test(sw)) problems.push('navigation fallback denylist for /api/, /.well-known/ and the crawler files and /pay is missing');
+// M31: from the precache the checkout page would lose its own security policy.
+if (/url["']?\s*:\s*["']pay\.html["']/.test(sw)) problems.push('pay.html is precached');
 if (!sw.includes('index.html')) problems.push('index.html is not precached');
 // index.html loads it as a blocking script (the CSP allows no inline one): offline, a missing precache entry
 // would drop the Arabic direction boot (M9, checklist 10).

@@ -102,6 +102,10 @@ describe('payments through Paddle (M31, D-201)', () => {
   /** Ends the trial, so a period is exactly what Paddle billed. */
   const endTrial = () => ctx.owner.subscription.updateMany({ where: { companyId }, data: { trialEndsAt: T0 } });
 
+  it('the checkout page reads the public settings without a session, and no secret', async () => {
+    expect((await http().get('/billing/paddle/config').expect(200)).body).toEqual({ environment: 'sandbox', clientToken: 'test_e2e' });
+  });
+
   it('a checkout records itself, sends the buyer to /pay, and grants nothing', async () => {
     const res = await checkout().expect(200);
     expect(res.body).toEqual({ url: `${process.env.PUBLIC_WEB_URL!.replace(/\/+$/, '')}/pay?_ptxn=txn_1` });

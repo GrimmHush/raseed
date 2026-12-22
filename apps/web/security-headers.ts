@@ -44,6 +44,30 @@ export const PERMISSIONS_POLICY = [
   'interest-cohort=()',
 ].join(', ');
 
+/**
+ * M31 (D-201): the checkout page `/pay` alone may load Paddle's script, styles and window. Paddle.js writes inline
+ * styles, so this page allows them; scripts stay ours and Paddle's, with no inline script and no eval. Both Paddle
+ * environments are listed so the image is the same in each. The app's own policy above is not changed by this.
+ */
+export const PAY_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://cdn.paddle.com",
+  "style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com",
+  "img-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src https://buy.paddle.com https://sandbox-buy.paddle.com",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+/** As PERMISSIONS_POLICY, but Paddle's window may ask for Apple Pay or Google Pay. */
+export const PAY_PERMISSIONS_POLICY = PERMISSIONS_POLICY.replace(
+  'payment=()',
+  'payment=(self "https://buy.paddle.com" "https://sandbox-buy.paddle.com")',
+);
+
 /** Every header except the CSP, as the Caddyfile sends them. */
 export const SECURITY_HEADERS: Record<string, string> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',

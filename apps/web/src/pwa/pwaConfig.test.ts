@@ -32,6 +32,13 @@ describe('VitePWA options (D-047)', () => {
     expect(pwaOptions.workbox!.globIgnores).toContain('guide/**');
   });
 
+  it('never answers the checkout page from the cache or with the shell (M31)', () => {
+    const w = pwaOptions.workbox!;
+    expect(w.globIgnores).toContain('pay.html');
+    for (const path of ['/pay', '/pay.html']) expect(w.navigateFallbackDenylist!.some((re) => re.test(path))).toBe(true);
+    expect(w.navigateFallbackDenylist!.some((re) => re.test('/payments'))).toBe(false);
+  });
+
   it('precaches the trimmed woff2 fonts with the shell (M12)', () => {
     expect(pwaOptions.workbox!.globPatterns).toEqual(['**/*.{js,css,html,woff2,png,svg,webmanifest}']);
   });

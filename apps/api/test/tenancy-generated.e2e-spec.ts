@@ -313,6 +313,7 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
 /** Write routes whose body names no tenant row (or that take no body). A new route must be placed in one of the two lists. */
 export const NO_BODY_IDS = new Set([
   'POST /billing/checkout',
+  'POST /billing/paddle/checkout', // M31 (D-201): a plan and an interval
   'POST /billing/invoices/:id/pay',
   'POST /billing/upgrade',
   'POST /billing/extra-projects',

@@ -101,6 +101,18 @@ code=$(get -H 'Host: www.raseedstock.com' "$WEB/x?y=1")
 [ "$(header "$WORK/h" location)" = "https://raseedstock.com/x?y=1" ] || fail "www redirect location is '$(header "$WORK/h" location)'"
 pass "www.raseedstock.com/x?y=1 301 to https://raseedstock.com/x?y=1"
 
+# M31 (D-201): only /pay may load Paddle, and it is its own document.
+for p in /pay '/pay?_ptxn=txn_1'; do
+  code=$(get -H "$APEX_HOST" "$WEB$p")
+  [ "$code" = 200 ] || fail "GET $p answered $code"
+  header "$WORK/h" content-security-policy | grep -q "script-src 'self' https://cdn.paddle.com;" || fail "GET $p does not carry the checkout policy"
+  header "$WORK/h" permissions-policy | grep -q 'payment=(self "https://buy.paddle.com"' || fail "GET $p does not let Paddle take a wallet payment"
+  grep -q 'id="retry"' "$WORK/body" || fail "GET $p is not the checkout page"
+done
+get -H "$APEX_HOST" "$WEB/settings/billing" >/dev/null
+! header "$WORK/h" content-security-policy | grep -q paddle || fail "the app's policy allows Paddle"
+pass "/pay is its own page with its own policy, and the app's policy does not allow Paddle"
+
 get -H 'Host: localhost' "$WEB/" >/dev/null
 [ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET / on localhost has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
 pass "GET / on a non-apex host (localhost) is noindex"

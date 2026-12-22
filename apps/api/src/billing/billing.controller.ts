@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   billingQuoteQuerySchema,
@@ -26,6 +26,9 @@ import {
 } from '@raseed/shared';
 import { z } from 'zod';
 import { AuditService } from '../audit/audit.service';
+import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
+import { PUBLIC_THROTTLER, skipAllBut } from '../auth/auth.throttle';
+import { Public } from '../auth/decorators/public.decorator';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -119,6 +122,18 @@ export class BillingController {
   @RetryOnDeadlock()
   checkout(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput) {
     return this.billing.checkout(body);
+  }
+
+  /**
+   * M31 (D-201): what the checkout page needs to open Paddle. Public: Paddle's emails link there without a session, and
+   * the client token is made to be seen by browsers. 503 unless Paddle is the provider.
+   */
+  @Public()
+  @Get('paddle/config')
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle(skipAllBut(PUBLIC_THROTTLER))
+  paddleConfig() {
+    return this.paddleCheckout.publicConfig();
   }
 
   /**
