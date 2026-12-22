@@ -1,5 +1,5 @@
 {
-  "vatNote": "Prices exclude VAT. Raseed Stock is not registered for VAT.",
+  "vatNote": "Prices exclude VAT and other sales taxes. Tax is added at checkout where it applies.",
   "refundRule": "Payments are not refunded for unused time, except in a dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done.",
   "readOnly": {
     "reason": "Your subscription is read-only, so changes are turned off.",
@@ -42,7 +42,8 @@
     "projectsUnlimited": "{{used}} (no limit)",
     "seats": "Seats per project",
     "seatUsage_one": "{{used}} of {{total}} seat used",
-    "seatUsage_other": "{{used}} of {{total}} seats used"
+    "seatUsage_other": "{{used}} of {{total}} seats used",
+    "nextPayment": "Next payment on"
   },
   "plans": {
     "BASIC": "Basic",
@@ -191,7 +192,13 @@
     "CANCEL_SCHEDULED": "Your subscription is set to cancel. Undo the cancellation first, then try again.",
     "CANCEL_NOT_SCHEDULED": "There is no scheduled cancellation to undo. Refresh the billing page.",
     "RENEWAL_PENDING": "Your renewal has not started yet. You can add seats, projects or a plan change once the new period begins.",
-    "REFUND_ENDED_ACCESS": "This cancellation came with a refund that ends your access early, so it cannot be undone. To keep using Raseed, subscribe again by paying for a new period on this page."
+    "REFUND_ENDED_ACCESS": "This cancellation came with a refund that ends your access early, so it cannot be undone. To keep using Raseed, subscribe again by paying for a new period on this page.",
+    "CARD_PAYMENT_DUE": "Your last card payment has not gone through. Update your card first, then try again.",
+    "NO_CARD_SUBSCRIPTION": "There is no card subscription on your company. Refresh the billing page.",
+    "CHANGE_IN_PROGRESS": "Another change is still being processed. Wait a few minutes, refresh this page, then try again.",
+    "USE_DOWNGRADE": "This plan does not cost more than the one you have, so there is nothing to pay. Use Downgrade instead.",
+    "EXTRA_PROJECTS_MAX": "That is more extra projects than a company can have. Choose a smaller number.",
+    "ALREADY_SUBSCRIBED": "Your company already has a subscription or paid time left, so a second one was not started. Refresh the billing page."
   },
   "export": {
     "title": "Data export",
@@ -200,6 +207,84 @@
     "request": "Request data export",
     "requested": "Your data export has been requested. We will contact you when it is ready.",
     "used": "Your one data export has already been provided."
+  },
+  "usd": "${{amount}}",
+  "failure": {
+    "changeDeclined": "The payment was refused. Nothing was changed and nothing was charged. Update your card or ask your bank, then try again.",
+    "changeUnknown": "We could not confirm the result, so we do not know yet whether the change was made or your card was charged. Refresh this page in a few minutes and check before you try again.",
+    "cancel": "Your subscription was NOT cancelled: we could not reach the payment provider. Please try again.",
+    "undo": "The cancellation was not undone: we could not reach the payment provider. Your subscription is still set to cancel. Please try again.",
+    "paddle": "We could not reach the payment provider. Nothing was charged. Please try again in a few minutes."
+  },
+  "addOnPrice": {
+    "seat_MONTHLY": "An extra seat costs {{price}} per month.",
+    "seat_ANNUAL": "An extra seat costs {{price}} per month. On your annual plan it is billed for 12 months: {{year}} per year.",
+    "project_MONTHLY": "An extra project costs {{price}} per month.",
+    "project_ANNUAL": "An extra project costs {{price}} per month. On your annual plan it is billed for 12 months: {{year}} per year.",
+    "month": "{{price}} per month",
+    "year": "{{price}} per year",
+    "annualNote": "Extra seats and extra projects are priced per month. On an annual plan they are billed for 12 months at once."
+  },
+  "subscribe": {
+    "title": "Subscribe",
+    "button": "Subscribe",
+    "buttonLabel": "Subscribe to {{plan}}",
+    "try": "Try in trial",
+    "tryLabel": "Switch the trial to {{plan}}, free",
+    "trialKept": "You keep the unused days of your trial.",
+    "renews": "The subscription renews automatically, and your card is charged each period, until you cancel.",
+    "seller": "Paddle is the seller and takes the payment. Tax is added at checkout.",
+    "addOns": "Your extra seats and extra projects are added to the price at checkout.",
+    "later": "Your paid time ends on {{date}} and does not renew by itself. You can subscribe here once it has ended."
+  },
+  "card": {
+    "update": "Update card",
+    "updateAndPay": "Update card and pay",
+    "failed": "Your last payment failed. Update your card to pay it and keep your subscription."
+  },
+  "change": {
+    "upgradeLabel": "Upgrade to {{plan}}",
+    "downgradeLabel": "Downgrade to {{plan}}",
+    "chargedNow": "Your card is charged now for the rest of this period.",
+    "net": "Before tax",
+    "tax": "Tax",
+    "total": "Total today",
+    "next": "Next regular payment: {{amount}}, tax included, on {{date}}.",
+    "confirm": "Confirm and pay",
+    "confirmDowngrade": "Confirm downgrade",
+    "downgradeTitle": "Downgrade to {{plan}}",
+    "downgradeBody": "The smaller plan and its limits apply now. Nothing is refunded for this period, and your next payment will be lower.",
+    "donePaid": "Done. Your card was charged {{amount}}. The payment appears in the list below within a few minutes.",
+    "done": "Done. The change was made.",
+    "doneDowngrade": "Done. You are on the smaller plan, and your next payment will be lower.",
+    "lowerNote": "Lowering it refunds nothing for this period. Your next payment will be lower."
+  },
+  "payments": {
+    "title": "Payments",
+    "none": "No payments yet.",
+    "total": "Total",
+    "purpose": {
+      "subscription": "Subscription",
+      "renewal": "Renewal",
+      "change": "Plan change or add-on",
+      "other": "Payment"
+    },
+    "refunded": "Refunded: {{amount}}",
+    "refundPending": "Refund being reviewed: {{amount}}",
+    "refundRejected": "Refund declined: {{amount}}",
+    "credited": "Credited: {{amount}}",
+    "chargeback": "Disputed with the bank: {{amount}}",
+    "chargebackReversed": "Bank dispute closed: {{amount}}",
+    "invoice": "Invoice",
+    "invoiceLabel": "Open invoice {{number}}",
+    "invoiceDateLabel": "Open the invoice of {{date}}",
+    "earlierInvoices": "Earlier invoices"
+  },
+  "paid": {
+    "confirming": "Confirming your payment… This can take a minute. You can stay on this page.",
+    "confirmed": "Payment received. Your subscription is active. Thank you.",
+    "received": "We received your change. Your subscription is active.",
+    "timeout": "We have not received the confirmation yet. It may take a few more minutes: refresh this page then, and do not pay again before that."
   },
   "fake": {
     "title": "Test payment",

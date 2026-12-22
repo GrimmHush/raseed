@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DAY_MS, ERROR_CODES } from '@raseed/shared';
 import { CHECKOUTS_PER_HOUR } from '../src/billing/paddle-checkout.service';
+import { PaddleClient } from '../src/billing/providers/paddle.client';
 import { resetEnvCache } from '../src/config/env';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 
@@ -370,6 +371,55 @@ describe('payments through Paddle (M31, D-201)', () => {
       await as(http().post('/billing/cancel/undo')).send({}).expect(200);
       expect(held.cancel).toBe(false);
       expect((await subscription()).cancelsAt).toBeNull();
+    });
+
+    it('cancel stops every subscription that can charge, also one Paddle has only told us of by its payment', async () => {
+      await send(paid('txn_2', T0, month(1), { subscription_id: 'sub_2' })).expect(200);
+      expect((await checkout().expect(409)).body.details.reason).toBe('ALREADY_SUBSCRIBED');
+      await as(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+      expect(calls.filter((c) => c.url.endsWith('/cancel')).map((c) => c.url.split('/').at(-2))).toEqual(['sub_1', 'sub_2']);
+    });
+
+    it('a cancel whose event arrives before our own write still succeeds and keeps the reason', async () => {
+      jest.spyOn(ctx.app.get(PaddleClient), 'cancel').mockImplementation(async () => {
+        held = { ...held, cancel: true };
+        later(1_000);
+        await send(updated({ scheduled_change: { action: 'cancel', effective_at: nextBilledAt }, next_billed_at: null })).expect(200);
+      });
+      await as(http().post('/billing/cancel')).send({ confirm: true, reason: 'OTHER', note: 'kept' }).expect(200);
+      expect((await subscription()).cancelsAt).toEqual(month(1));
+      const rows = await ctx.owner.auditLog.findMany({ where: { companyId, action: 'SUBSCRIPTION_CANCELLED' }, select: { after: true } });
+      expect(rows.map((r) => (r.after as Json).note ?? null).sort()).toEqual(['kept', null].sort());
+      await as(http().post('/billing/cancel')).send({ confirm: true }).expect(409);
+    });
+
+    it('a change is applied only by its own id: a newer one, not yet charged, is left alone', async () => {
+      const newer = { id: 'newer', change: { kind: 'EXTRA_PROJECTS', qty: 5 }, target: { planId: 'BASIC', interval: 'MONTHLY', extraSeats: 0, extraProjects: 6 } };
+      jest.spyOn(ctx.app.get(PaddleClient), 'setItems').mockImplementationOnce(async () => {
+        // The webhook applied and cleared the first change, and a second request wrote its own down.
+        await ctx.owner.providerSubscription.updateMany({ where: { companyId }, data: { pendingAt: ctx.clock.now(), pendingChange: newer } });
+      });
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+      expect((await subscription()).extraProjects).toBe(0);
+      expect((await stored()).pendingChange).toMatchObject({ id: 'newer' });
+    });
+
+    it('a lost change that meets the renewal is counted once', async () => {
+      const target = { planId: 'BASIC', interval: 'MONTHLY', extraSeats: 0, extraProjects: 1 };
+      await ctx.owner.providerSubscription.updateMany({ where: { companyId }, data: { pendingAt: T0, pendingChange: { id: 'c1', change: { kind: 'EXTRA_PROJECTS', qty: 1 }, target } } });
+      ctx.clock.set(month(1));
+      await send(paid('txn_renew', month(1), month(2), { origin: 'subscription_recurring', items: [item(PRODUCTS.BASIC, 1), item(PRODUCTS.EXTRA_PROJECT, 1)] })).expect(200);
+      expect(await subscription()).toMatchObject({ extraProjects: 1, periodEndsAt: month(2) });
+      expect((await stored()).pendingChange).toBeNull();
+    });
+
+    it('a changed card is no payment: nothing unapplied, nothing listed', async () => {
+      const zero = { subtotal: '0', tax: '0', total: '0', discount: '0', grand_total: '0' };
+      const base = (fixture('transaction-completed').data.details as Json).totals as Json;
+      const details = { ...(fixture('transaction-completed').data.details as Json), totals: { ...base, ...zero } };
+      await send(paid('txn_card', T0, month(1), { origin: 'subscription_payment_method_change', details })).expect(200);
+      expect(await audits('PAYMENT_UNAPPLIED')).toBe(0);
+      expect((await as(http().get('/billing/summary')).expect(200)).body.paddle.payments).toHaveLength(1);
     });
 
     it('a cancel made at Paddle, and its undo, are followed; the paid time stays', async () => {

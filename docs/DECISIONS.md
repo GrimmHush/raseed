@@ -28,8 +28,8 @@ makes the next payment smaller. Cancelling stops the card first. A daily check c
   time, and none in the 30 minutes before a renewal, while a payment is overdue or while a cancel is scheduled.
 - **Using less** (a smaller plan, fewer add-ons, an archived project). Saved here first; Paddle is told after the commit
   with `do_not_bill`. No refund. A failed call is logged and the daily check tries again. That path can only lower a
-  price, never raise one.
-- **Cancelling** asks Paddle first. If Paddle cannot be reached the answer is 503 and nothing is cancelled. Paid time is
+  price, never raise one. It takes the same one-at-a-time place as a purchase.
+- **Cancelling** asks Paddle first, for every subscription that can still charge the company. If Paddle cannot be reached the answer is 503 and nothing is cancelled. Paid time is
   kept; an overdue subscription ends at once, so that no retry charges the card. A cancel or undo made in Paddle is
   followed here.
 - **Refunds** are made in Paddle by the owner. The webhook records them, alerts the owner and shows them in the console

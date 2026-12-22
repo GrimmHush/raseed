@@ -30,6 +30,8 @@ import { providerUnavailable, webhookSignatureInvalid } from './providers/paymen
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
 /** The transactions that pay for a period: our checkout and Paddle's renewals. */
+/** Paddle's transaction for a new card: nothing is charged and nothing is bought. */
+const CARD_CHANGE_ORIGIN = 'subscription_payment_method_change';
 const PERIOD_ORIGINS: ReadonlySet<string> = new Set(['api', 'subscription_recurring']);
 
 /**
@@ -117,6 +119,7 @@ export class PaddleWebhookService {
     // Read again: another payment may have moved the period while this one waited for the lock.
     const sub = await this.subscriptions.current();
     const id = await this.recordPayment(db, event);
+    if (event.origin === CARD_CHANGE_ORIGIN && event.totalMinor === 0) return 'APPLIED';
     // A plan change or add-on: `subscription.updated` applies it, not its payment, which moves no period.
     if (event.origin === 'subscription_update' && (await this.startedHere(db, event.subscriptionId))) return 'APPLIED';
 
@@ -132,6 +135,8 @@ export class PaddleWebhookService {
     if (inPaidTime && sub.periodEndsAt && paidUntil.getTime() <= sub.periodEndsAt.getTime()) {
       return this.unapplied(id, event, 'PERIOD_ALREADY_PAID');
     }
+    // A paid change still open here is applied before the renewal sets what was paid for, so it is not counted twice.
+    if (event.subscriptionId) await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items);
     await this.renew(db, sub, purchase, { start: event.period.startsAt, end: paidUntil }, id);
     await this.reportSeatMismatch(db, purchase, event);
     return 'APPLIED';
@@ -239,7 +244,7 @@ export class PaddleWebhookService {
     const { _sum } = await db.project.aggregate({ where: { status: ProjectStatus.ACTIVE }, _sum: { extraSeats: true } });
     const held = _sum.extraSeats ?? 0;
     if (held !== purchase.extraSeats) {
-      this.logger.error(`paddle seats differ: transaction=${event.transactionId} paid=${purchase.extraSeats} held=${held}`);
+      this.alert(`paddle seats differ: transaction=${event.transactionId} paid=${purchase.extraSeats} held=${held}`);
     }
   }
 
@@ -276,7 +281,7 @@ export class PaddleWebhookService {
         "cancelsAt" = EXCLUDED."cancelsAt", "canceledAt" = EXCLUDED."canceledAt", "lastEventAt" = EXCLUDED."lastEventAt"
       WHERE "provider_subscriptions"."lastEventAt" <= EXCLUDED."lastEventAt"`;
     const live = await db.providerSubscription.count({ where: { provider: PADDLE, status: { not: 'canceled' } } });
-    if (live > 1) this.logger.error(`paddle: a company has ${live} live subscriptions: subscription=${event.subscriptionId}`);
+    if (live > 1) this.alert(`paddle: a company has ${live} live subscriptions: subscription=${event.subscriptionId}`);
     if (written !== 1) return 'DUPLICATE';
     await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items);
     await this.followCancel(db, event, before?.cancelsAt ?? null);
@@ -334,9 +339,14 @@ export class PaddleWebhookService {
     if (written !== 1) return 'DUPLICATE';
     // The owner decides what follows: a refund or a chargeback never ends access by itself (plan ruling 14).
     const message = `paddle ${event.action} ${event.status}: adjustment=${event.adjustmentId} transaction=${event.transactionId}`;
+    this.alert(message);
+    return 'APPLIED';
+  }
+
+  /** Logged, and raised for the owner to settle by hand. */
+  private alert(message: string): void {
     this.logger.error(message);
     const { companyId, requestId } = currentTenant();
     getErrorReporter().report(new Error(message), { companyId, ...(requestId ? { requestId } : {}) });
-    return 'APPLIED';
   }
 }

@@ -13,6 +13,7 @@ import { BillingService } from './billing.service';
 import { checkoutItems, type PaddlePurchase } from './paddle-purchase';
 import { callerLocale } from '../reports/caller-locale';
 import { billingPageUrl, payPageUrl } from './paddle-urls';
+import { chargingSubscriptions } from './paddle-view';
 import type { PaySession } from './payments.service';
 import { PlanPricesService } from './plan-prices.service';
 import { PADDLE } from './providers/paddle-events';
@@ -57,9 +58,9 @@ export class PaddleCheckoutService {
         await this.billing.quote({ kind: 'SUBSCRIPTION', planId: input.planId, interval: input.interval });
         await this.entitlements.lockCompany();
         const sub = await db.subscription.findFirst({ select: { status: true, extraProjects: true } });
-        const live = await db.providerSubscription.count({ where: { provider: PADDLE, status: { not: 'canceled' } } });
+        const charging = await chargingSubscriptions(db);
         // A second subscription would charge the card twice. An ACTIVE company has already paid for its period.
-        if (live > 0 || sub?.status === 'ACTIVE') {
+        if (charging.length > 0 || sub?.status === 'ACTIVE') {
           throw DomainException.conflict(ERROR_CODES.BILLING_ACTION_UNAVAILABLE, { status: sub?.status, reason: 'ALREADY_SUBSCRIBED' });
         }
         const since = new Date(this.clock.now().getTime() - HOUR_MS);

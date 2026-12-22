@@ -10,7 +10,8 @@ export async function paddleBilling(db: TenantDb) {
     select: { status: true, nextBilledAt: true, cancelsAt: true },
   });
   const payments = await db.providerTransactionRecord.findMany({
-    where: { provider: PADDLE, status: 'COMPLETED' },
+    // A changed card is a transaction of 0 at Paddle, and no payment.
+    where: { provider: PADDLE, status: 'COMPLETED', totalMinor: { gt: 0 } },
     orderBy: [{ paidAt: 'desc' }, { id: 'asc' }],
     take: PADDLE_PAYMENTS_SHOWN,
     include: { adjustments: { orderBy: { createdAt: 'asc' }, select: { action: true, status: true, totalMinor: true } } },
@@ -44,4 +45,18 @@ export async function paddleCompanyView(db: TenantDb) {
     : [];
   const unapplied = Object.fromEntries(audits.map((a) => [a.entityId ?? '', String((a.after as { reason?: unknown } | null)?.reason ?? 'UNKNOWN')]));
   return { ...billing, subscriptionId: live?.subscriptionId ?? null, unapplied };
+}
+
+/**
+ * Every subscription that can still charge the company's card, newest first. Includes one we know only from its payment:
+ * Paddle's event about the subscription itself can come later, or be lost.
+ */
+export async function chargingSubscriptions(db: TenantDb): Promise<string[]> {
+  const known = await db.providerSubscription.findMany({ where: { provider: PADDLE }, orderBy: { createdAt: 'desc' }, select: { subscriptionId: true, status: true } });
+  const paid = await db.providerTransactionRecord.findMany({
+    where: { provider: PADDLE, status: 'COMPLETED', subscriptionId: { not: null, notIn: known.map((s) => s.subscriptionId) } },
+    distinct: ['subscriptionId'],
+    select: { subscriptionId: true },
+  });
+  return [...known.filter((s) => s.status !== 'canceled').map((s) => s.subscriptionId), ...paid.flatMap((p) => p.subscriptionId ?? [])];
 }
