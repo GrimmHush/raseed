@@ -12,9 +12,11 @@ runbook is the order to use them in, from first message to sign-off.
 - **The customer's files never enter git.** They stay in `out/pilot-original/` on the owner's workstation (git-ignored,
   D-163), with the customer-confirmed mapping files in `out/pilot-original/mappings/`. Never paste a workbook, a row of
   one or a customer name into an issue, a commit or a chat (`docs/runbooks/ops-review.md`, the public-repository rule).
-- **What is open, the owner's decision:** the price of the service and any allowance of the owner's time (hours of
-  walkthrough, number of rounds of corrections). They are not written here; `docs/raseed-checklists/00-OWNER-ACTIONS.md`
-  section 3 holds the line. Quote the customer only what the owner has decided.
+- **The price (owner answer, 2026-12-22, D-198):** KES 20,000, or the US dollar equivalent. The dollar figure is KES
+  20,000 at the day's rate on the invoice date, rounded up to the whole dollar (plan ruling 1).
+- **What the price includes (owner answer, 2026-12-22, D-198 ruling 1):** one walkthrough; one round of corrections
+  after the customer's first check; one import from one workbook layout (sections 2 to 4); all within 30 days of
+  payment. Anything beyond that is quoted separately. No length is set for the walkthrough.
 
 ## What the tooling can do today
 
@@ -26,8 +28,9 @@ runbook is the order to use them in, from first message to sign-off.
 - The import centre takes five kinds: items, opening balances, historical movements, assets and plan lines, at most 5,000
   rows and 5 MB per file, checked row by row and saved only on confirm
   (`apps/web/src/help/content/en/imports.md`; the in-app guide is `/imports/guide`).
-- Nothing in the product sends the customer an invitation. A manager creates each user and receives a temporary password
-  (D-011).
+- A manager creates each user (D-011). Since M27 (D-198) a user created with an email is emailed a link to set their
+  own password (single use, 72 hours); the temporary password is still shown, behind a button, for a user the email
+  does not reach. A user with only a phone gets the temporary password alone, as before.
 
 ## 1. Intake
 
@@ -131,8 +134,8 @@ usage does not fit.
    - Storekeeper: also `/help/movements`, `/help/transfers`.
    - Accountant: also `/help/valuation`.
 4. The walkthrough, with the customer's own data on the screen: the dashboard's "Get started" list (it ticks itself),
-   one receipt, one issue, one transfer, an item card, one report, and what the phone does offline. The owner's time
-   allowance for it is the open decision above.
+   one receipt, one issue, one transfer, an item card, one report, and what the phone does offline. The price includes
+   one walkthrough (the opening section).
 
 ## 7. Sign-off
 

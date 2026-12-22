@@ -282,6 +282,11 @@ there before merging.
 
 ## Owed to you
 
+> **Answered 2026-12-22 (D-198, "Owner answers to D-196's open items"):** items 1, 2, 3, 5 and 6 below are answered as
+> recommended: the 210 KB budget stays; layout shift in Playwright replaces the Lighthouse job (D-190 part 4's M25 line
+> is closed); zod 4 stays; SBOM downloads are acceptable; `express` is listed (4.22.3). Item 7, the item card's Actions
+> column, is deferred to a later milestone. Item 4 was done: M25 was released on 2026-12-20.
+
 ### 1. Decisions
 
 D-196 holds every ruling, each reversible. These need your word, most important first:

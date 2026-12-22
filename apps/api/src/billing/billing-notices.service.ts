@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { PlanPrice } from '@prisma/client';
 import { addInterval, dayInZone, DEFAULT_TIMEZONE, formatInvoiceNumber, resolveSubscription, type BillingIntervalValue } from '@raseed/shared';
+import { parseMaintenanceKey } from '../me/maintenance';
+import { zonedStamp } from '../reports/zoned-stamp';
 import { LegalVersionsProvider } from '../auth/legal-versions';
 import { Clock } from '../common/clock';
 import { getEnv } from '../config/env';
@@ -12,6 +14,8 @@ import type { EmailContent, PriceChangeFacts } from '../email/templates';
 import {
   cancellationEmail,
   graceDayEmail,
+  maintenanceEmail,
+  paymentFailedEmail,
   paymentReceivedEmail,
   priceChangeEmail,
   readOnlyEmail,
@@ -32,15 +36,19 @@ import { companyEffectiveFrom, resolvePriceDetailed, sortPriceRows } from './pri
 export const CAPPED_KINDS = ['READ_ONLY', 'GRACE_DAY', 'RENEWAL_DUE_1', 'TRIAL_ENDING', 'RENEWAL_DUE_7'] as const;
 export type CappedKind = (typeof CAPPED_KINDS)[number];
 /**
- * The kinds exempt from the cap (O4, P-a; M17-l: TERMS_CHANGE): `capDay` null. A failed send of one of these is retried:
- * PRICE_CHANGE and PAYMENT_RECEIVED by the billing sweep, TERMS_CHANGE by the `terms-notice` job.
+ * The kinds exempt from the cap (O4, P-a; M17-l: TERMS_CHANGE; M27, D-198: MAINTENANCE and PAYMENT_FAILED): `capDay`
+ * null. A failed send of one of these is retried: PRICE_CHANGE and PAYMENT_RECEIVED by the billing sweep's stale rule,
+ * TERMS_CHANGE by the `terms-notice` job, MAINTENANCE and PAYMENT_FAILED by the billing sweep while still true
+ * (billing-sweep.ts).
  */
-export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE'] as const;
+export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE', 'MAINTENANCE', 'PAYMENT_FAILED'] as const;
 export type BillingNoticeKind = CappedKind | (typeof EXEMPT_KINDS)[number];
-/** The exempt kinds the billing sweep retries: every one but TERMS_CHANGE, which the terms-notice job retries. */
-export const SWEEP_RETRIED_KINDS = EXEMPT_KINDS.filter((k): k is Exclude<(typeof EXEMPT_KINDS)[number], 'TERMS_CHANGE'> => k !== 'TERMS_CHANGE');
+/** The exempt kinds the billing sweep's stale rule retries (a price notice still needed; a receipt whose payment exists). */
+export const SWEEP_RETRIED_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED'] as const satisfies readonly BillingNoticeKind[];
 
 const isExemptKind = (kind: string): boolean => (EXEMPT_KINDS as readonly string[]).includes(kind);
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** FR-M3: the pause before retrying a send refused with 429 or 5xx: its Retry-After, else 1 s, at most 2 s. */
 export const SEND_RETRY_DEFAULT_MS = 1_000;
@@ -67,11 +75,13 @@ export type DeliveryResult = Map<string, number | null>;
  */
 export type NoticeFailureKind = BillingNoticeKind | 'CANCELLATION' | 'delivery';
 
-/** A notice ready to send: its row id, kind, and the email for one locale. */
+/** A notice ready to send: its row id, kind, the email for one locale, and its own recipients when not the managers. */
 interface Prepared {
   id: string;
   kind: BillingNoticeKind;
   content: (locale: string) => EmailContent;
+  /** M27 (D-198, plan ruling 4): MAINTENANCE goes to every active user with an email; the rest to `managerRecipients`. */
+  recipients?: Recipient[];
 }
 
 /** One recipient: an active MANAGEMENT user with an email. */
@@ -88,6 +98,19 @@ export interface Recipient {
 export async function managerRecipients(db: TenantDb): Promise<Recipient[]> {
   const users = await db.user.findMany({
     where: { role: 'MANAGEMENT', active: true, email: { not: null } },
+    select: { id: true, email: true, locale: true },
+    orderBy: { id: 'asc' },
+  });
+  return users.filter((u): u is Recipient => u.email !== null);
+}
+
+/**
+ * M27 (D-198, plan ruling 4): the recipients of a maintenance email: every active user with an email, whatever the role
+ * and whether verified, each with their own `users.locale`, in id order.
+ */
+export async function everyoneRecipients(db: TenantDb): Promise<Recipient[]> {
+  const users = await db.user.findMany({
+    where: { active: true, email: { not: null } },
     select: { id: true, email: true, locale: true },
     orderBy: { id: 'asc' },
   });
@@ -112,7 +135,8 @@ export const TERMS_SEND_RETRY_MS = 60 * 60_000;
  * `sentAt` and `recipients` in a second short transaction. Those two columns are all raseed_app may UPDATE.
  *
  * Recipients: every active MANAGEMENT user with an email, each in their own `users.locale` (O6; the lockout email is
- * the precedent). Zero recipients stamps `sentAt` with `recipients = 0` and logs a warning (P-g: a price notice then
+ * the precedent); a MAINTENANCE notice goes to every active user with an email (M27, `everyoneRecipients`). Zero
+ * recipients stamps `sentAt` with `recipients = 0` and logs a warning (P-g: a price notice then
  * counts as sent, so the rise applies 30 days later). No email provider configured (FR-I2) stamps only the capped
  * reminders that way; a PRICE_CHANGE or PAYMENT_RECEIVED stays unsent and is retried, so a rise waits for a real
  * notice. A send refused with 429 or a 5xx is retried once after a short pause (FR-M3). If at least one recipient was
@@ -330,14 +354,18 @@ export class BillingNoticesService {
         // Sentry event: this repeats every sweep while the provider is missing.
         this.logger.warn(`billing notices not sent company=${companyId} reason=no email provider kinds=${read.notices.map((n) => n.kind).join(',')}`);
         for (const n of read.notices) outcome.set(n.id, isExemptKind(n.kind) ? null : 0);
-      } else if (read.recipients.length === 0) {
-        this.logger.warn(`billing notices with no recipient company=${companyId} reason=no active MANAGEMENT user with an email kinds=${read.notices.map((n) => n.kind).join(',')}`);
-        for (const n of read.notices) outcome.set(n.id, 0);
       } else {
         for (const n of read.notices) {
+          // M27: a notice may name its own recipients (MAINTENANCE); every other kind goes to the managers.
+          const recipients = n.recipients ?? read.recipients;
+          if (recipients.length === 0) {
+            this.logger.warn(`billing notices with no recipient company=${companyId} reason=no active ${n.recipients ? 'user' : 'MANAGEMENT user'} with an email kinds=${n.kind}`);
+            outcome.set(n.id, 0);
+            continue;
+          }
           let reached = 0;
           let lastError: unknown = null;
-          for (const r of read.recipients) {
+          for (const r of recipients) {
             try {
               // N3: one key per notice, recipient and delivery (sentAt), shared by the retry inside this call only; a
               // later sweep's attempt builds new content (its own sentAt) and so gets its own key.
@@ -354,7 +382,7 @@ export class BillingNoticesService {
             this.failed(companyId, n.kind, `${n.kind} notice=${n.id}`, lastError, requestId, lastError instanceof Error ? lastError.name : 'error');
             outcome.set(n.id, null);
           } else {
-            if (lastError) this.logger.warn(`billing notice partly sent company=${companyId} kind=${n.kind} notice=${n.id} reached=${reached} of=${read.recipients.length}`);
+            if (lastError) this.logger.warn(`billing notice partly sent company=${companyId} kind=${n.kind} notice=${n.id} reached=${reached} of=${recipients.length}`);
             outcome.set(n.id, reached);
           }
         }
@@ -451,6 +479,33 @@ export class BillingNoticesService {
           // M17c (c1): sent per manager by the terms-notice job (`claimTermsSends`, `deliverTerms`), never from here.
           this.unbuildable(row, 'terms notices are sent per manager by the terms-notice job');
           break;
+        case 'MAINTENANCE': {
+          // M27 (D-198, plan rulings 4 and 5): the window is the key; the times are the company's zone.
+          const window = parseMaintenanceKey(row.key);
+          if (!window) {
+            this.unbuildable(row, 'malformed window key');
+            break;
+          }
+          const facts = { startsAt: zonedStamp(window.startsAt, tz), endsAt: zonedStamp(window.endsAt, tz), zone: tz };
+          notices.push({ id: row.id, kind: row.kind, content: (l) => maintenanceEmail(l, facts), recipients: await everyoneRecipients(db) });
+          break;
+        }
+        case 'PAYMENT_FAILED': {
+          // M27 (D-198, plan ruling 15): only while the invoice is still unpaid; the key is the attempt's id.
+          const attempt = UUID.test(row.key)
+            ? await db.paymentAttempt.findFirst({
+                where: { id: row.key },
+                select: { createdAt: true, invoice: { select: { number: true, amountKes: true, status: true } } },
+              })
+            : null;
+          if (!attempt || attempt.invoice.status !== 'OPEN') {
+            this.unbuildable(row, attempt ? 'invoice no longer open' : 'attempt missing');
+            break;
+          }
+          const facts = { invoiceNumber: formatInvoiceNumber(attempt.invoice.number), amountKes: attempt.invoice.amountKes, attemptedOn: day(attempt.createdAt) };
+          notices.push({ id: row.id, kind: row.kind, content: (l) => paymentFailedEmail(l, facts) });
+          break;
+        }
       }
     }
     return { notices, recipients };

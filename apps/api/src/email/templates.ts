@@ -262,6 +262,56 @@ export function welcomeEmail(locale: string, helpUrl: string): EmailContent {
   };
 }
 
+/** M27 (D-198, plan ruling 7): an invite link's lifetime, in hours (72, single use). */
+export const INVITE_LINK_HOURS = 72;
+
+/**
+ * M27 (D-198, plan rulings 7 and 10): sent once to a user a manager created with an email address. Carries the
+ * set-password link (`${PUBLIC_WEB_URL}/reset-password?token=...&invite=1`), valid 72 hours and once, and the way back
+ * when it has lapsed ("Forgot password?"). `companyName` is the customer's own text: escaped in the HTML. The link is
+ * the secret: never log what this returns.
+ */
+export function inviteEmail(locale: string, facts: { link: string; companyName: string }): EmailContent {
+  const { link, companyName } = facts;
+  const href = escapeHtml(link);
+  const name = escapeHtml(companyName);
+  if (langOf(locale) === 'en') {
+    const intro = `${companyName} has added you to Raseed, its stock and inventory system.`;
+    const lapse = `The link works for ${INVITE_LINK_HOURS} hours, and only once. After that, choose "Forgot password?" on the sign-in page, or ask your manager.`;
+    const notYou = 'If you were not expecting this, ignore this email.';
+    return {
+      subject: `You have been invited to Raseed by ${companyName}`,
+      text: [intro, 'Open this link to set your password and sign in:', link, lapse, notYou].join('\n\n'),
+      html: html('en', [
+        `${name} has added you to Raseed, its stock and inventory system.`,
+        `<a href="${href}">Set your password</a>`,
+        `Or copy this link into your browser:<br>${href}`,
+        escapeHtml(lapse),
+        escapeHtml(notYou),
+      ]),
+    };
+  }
+  const lapse = `يعمل الرابط لمدة ${INVITE_LINK_HOURS} ساعة، ولمرة واحدة فقط. بعد ذلك اختر «نسيت كلمة المرور؟» في صفحة تسجيل الدخول، أو اطلب ذلك من مديرك.`;
+  const notYou = 'إذا لم تكن تنتظر هذه الرسالة فتجاهلها.';
+  return {
+    subject: `دعتك ${companyName} إلى رصيد`,
+    text: [
+      `أضافتك ${companyName} إلى رصيد، نظام المخزون الذي تستخدمه.`,
+      'افتح هذا الرابط لتعيين كلمة المرور وتسجيل الدخول:',
+      link,
+      lapse,
+      notYou,
+    ].join('\n\n'),
+    html: html('ar', [
+      `أضافتك <bdi>${name}</bdi> إلى رصيد، نظام المخزون الذي تستخدمه.`,
+      `<a href="${href}">عيّن كلمة المرور</a>`,
+      `أو انسخ هذا الرابط في المتصفح:<br><span dir="ltr">${href}</span>`,
+      escapeHtml(lapse),
+      escapeHtml(notYou),
+    ]),
+  };
+}
+
 /** What the lockout email states: the limit that was reached, the pause, and the refused attempt's IP when known. */
 export interface AccountLockedFacts {
   attempts: number;
@@ -653,6 +703,71 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
           ]
         : []),
       ['استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.'],
+    ]),
+  };
+}
+
+// ---------------------------------------------------------------- M27 notices (D-198), sent by the billing sweep
+
+/**
+ * What a maintenance email states (M27, D-198, plan rulings 4 and 5): the window's start and end as `YYYY-MM-DD HH:mm`
+ * in the company's zone (`zonedStamp`), and that zone's IANA name. Western digits in both languages.
+ */
+export interface MaintenanceFacts {
+  startsAt: string;
+  endsAt: string;
+  zone: string;
+}
+
+/**
+ * M27 (D-198): a planned maintenance window was announced (MAINTENANCE). Sent once per company and window, before it
+ * starts, to every active user with an email (plan ruling 4). No link: the reader opens Raseed as they always do, where
+ * the same window shows as a banner.
+ */
+export function maintenanceEmail(locale: string, facts: MaintenanceFacts): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody('Planned maintenance on Raseed', [
+      `Raseed will be down for planned maintenance from ${facts.startsAt} to ${facts.endsAt} (${facts.zone} time).`,
+      'During that time Raseed may not open or save. Changes made on a phone without a connection are kept on it and sent once Raseed is back.',
+      'You do not need to do anything. Questions? Open Help & support in the app.',
+    ]);
+  }
+  return {
+    subject: 'صيانة مخطط لها في رصيد',
+    ...arBody([
+      ['سيتوقف رصيد للصيانة المخطط لها من ', { ltr: facts.startsAt }, ' إلى ', { ltr: facts.endsAt }, ' (بتوقيت ', { ltr: facts.zone }, ').'],
+      ['قد لا يفتح رصيد أو يحفظ خلال هذه الفترة. التغييرات المسجّلة على الهاتف دون اتصال تبقى محفوظة عليه وتُرسل عند عودة رصيد.'],
+      ['لا يلزمك فعل أي شيء. لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.'],
+    ]),
+  };
+}
+
+/** What a payment-failed email states (M27, D-198): the invoice (`formatInvoiceNumber`), its amount, and the company-zone day of the attempt. */
+export interface PaymentFailedFacts {
+  invoiceNumber: string;
+  amountKes: number;
+  attemptedOn: string;
+}
+
+/**
+ * M27 (D-198, plan rulings 12 to 15): a payment attempt ended unpaid (PAYMENT_FAILED), learned after the fact: never for
+ * a refusal the payer read on screen at once. To every active MANAGEMENT user with an email. No link, as every billing
+ * email (a link in a billing email is what a phishing copy carries).
+ */
+export function paymentFailedEmail(locale: string, facts: PaymentFailedFacts): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody(`Payment not completed for ${facts.invoiceNumber}`, [
+      `A payment of ${kes('en', facts.amountKes)} for invoice ${facts.invoiceNumber}, started on ${facts.attemptedOn}, did not go through. No payment was recorded, and the invoice is still open.`,
+      'To try again, sign in to Raseed, open Billing and pay the invoice, by M-Pesa or by card. If the money left your account, contact support with the invoice number.',
+      'Questions? Open Help & support in the app.',
+    ]);
+  }
+  return {
+    subject: `لم تكتمل الدفعة للفاتورة ${facts.invoiceNumber}`,
+    ...arBody([
+      ['لم تكتمل دفعة بمبلغ ', { ltr: kes('ar', facts.amountKes) }, ' للفاتورة ', { ltr: facts.invoiceNumber }, '، بدأت في ', { ltr: facts.attemptedOn }, '. لم تُسجَّل أي دفعة، وما زالت الفاتورة مفتوحة.'],
+      ['لتحاول مرة أخرى، سجّل الدخول إلى رصيد وافتح صفحة الفوترة وادفع الفاتورة عبر M-Pesa أو بالبطاقة. إذا خُصم المبلغ من حسابك فتواصل مع الدعم واذكر رقم الفاتورة.'],
+      ['لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.'],
     ]),
   };
 }

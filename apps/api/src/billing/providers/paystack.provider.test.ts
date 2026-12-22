@@ -103,6 +103,22 @@ describe('PaystackPaymentProvider.initiate (D-052, Task 5c)', () => {
     }
   });
 
+  it("a refusal's log line carries Paystack's message, with long digit runs masked and the text cut", async () => {
+    const cases: [number, unknown, string][] = [
+      [400, { status: false, message: 'Invalid phone number +254712345678 for  provider' }, 'reason="Invalid phone number +254… for provider"'],
+      [200, { status: true, message: 'Charge attempted', data: { status: 'failed', gateway_response: 'Insufficient funds' } }, 'reason="Insufficient funds"'],
+      [400, { status: false, message: 'x'.repeat(300) }, `reason="${'x'.repeat(120)}"`],
+      [400, { status: false }, 'reason=none'],
+    ];
+    for (const [status, body, expected] of cases) {
+      const provider = new PaystackPaymentProvider(SECRET, { fetch: fakeFetch(status, body).fn });
+      const warn = jest.spyOn((provider as unknown as { logger: { warn: (m: string) => void } }).logger, 'warn').mockImplementation(() => undefined);
+      expect(await codeOf(() => provider.initiate(mpesaReq))).toBe(ERROR_CODES.PAYMENT_REQUEST_DECLINED);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(expected));
+      expect(warn.mock.calls.flat().join(' ')).not.toContain('12345678');
+    }
+  });
+
   it('an unreachable or misbehaving provider is PAYMENT_PROVIDER_UNAVAILABLE: 5xx, 429, 401 (our key), non-JSON, no authorization_url, a network error', async () => {
     const cases: [number, unknown][] = [
       [500, { status: false, message: 'Server error' }],

@@ -51,6 +51,8 @@ export class FakePaymentProvider implements PaymentProvider {
    * fake is refused in production).
    */
   private readonly paid = new Map<string, ProviderTransaction>();
+  /** M27: the unpaid transactions tests listed (`setListed`). Set by tests and by nothing else. */
+  private readonly listed = new Map<string, ProviderTransaction>();
 
   constructor(
     private readonly secret: string,
@@ -68,9 +70,23 @@ export class FakePaymentProvider implements PaymentProvider {
     return this.verifyAnswers.get(reference) ?? { status: 'PENDING', reason: null };
   }
 
-  /** M15 (D-124): the paid webhooks this process parsed whose paid date is in `[from, to]`. */
+  /**
+   * M15 (D-124): the paid webhooks this process parsed whose paid date is in `[from, to]`. M27 (D-198): plus the
+   * unpaid transactions a test listed (`setListed`), which have no paid date and are always in the window.
+   */
   async listTransactions(from: Date, to: Date): Promise<ProviderTransaction[]> {
-    return [...this.paid.values()].filter((tx) => tx.paidAt !== null && tx.paidAt >= from && tx.paidAt <= to);
+    const paid = [...this.paid.values()].filter((tx) => tx.paidAt !== null && tx.paidAt >= from && tx.paidAt <= to);
+    return [...paid, ...this.listed.values()];
+  }
+
+  /** M27 test hook: an unpaid transaction (FAILED, PENDING) the list shows from now on, by reference. */
+  setListed(tx: ProviderTransaction): void {
+    this.listed.set(tx.reference, tx);
+  }
+
+  /** M27 test hook: forget every transaction `setListed` added. */
+  clearListed(): void {
+    this.listed.clear();
   }
 
   /** Test hook: what `verifyTransaction` answers for `reference` from now on. */

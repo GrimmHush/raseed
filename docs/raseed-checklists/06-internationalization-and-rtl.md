@@ -38,6 +38,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
 - [ ] Animations with horizontal direction respect `dir`
   - Not checked in M13.
   - 2026-12-18 audit: N/A today, nothing to respect: `apps/web/src` has no translate, slide or keyframe animation (only colour `transition` utilities and `motion-safe:animate-pulse` on `PageSkeleton`), and `index.css` disables all motion under `prefers-reduced-motion`. Apply if a sliding drawer or panel is added.
+  - *2026-12-22 audit: still true after M22 to M26 (no `translate-x`, slide or keyframe animation in `apps/web/src`; only `motion-safe:animate-pulse` skeletons), but an audit's N/A is not a D-entry (D-190). To build (S): a guard test that fails on a horizontal animation without an `rtl:` variant, or a D-entry ruling the line N/A (`00-AUDIT-2026-12-22.md`).*
 
 ## Mixed-direction text (bidi)
 - [x] Item codes, document numbers, phone numbers, and emails wrapped in `<bdi>` or `dir="ltr"` spans inside Arabic text
@@ -107,6 +108,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
   - M12's `pnpm screens:capture` takes 272 screens (`out/evidence/m12-screens/`); the 360 px and 1440 px matrix was not rerun for M13's new screens (install banner, guide).
   - 2026-12-18 audit: PARTIAL: `e2e/capture-screens.ts` covers 360x800 and 1440x900 in both languages but is not in CI and was not rerun after M13; M21 owes 390 px screenshots, en and ar, of six screens (`docs/M21-CLOSEOUT.md`, "Your actions" 1).
   - *2026-12-20 M25 (D-196): stays open. `e2e/visual.spec.ts` compares seven key screens (landing, login, signup, dashboard, items, movement entry, item card) in en and ar on every pull request, at the `mobile` project's 412 px (Pixel 7) and the `chromium` project's desktop size; that is not every screen, nor 360 and 1440 px. Checklist 18's visual-regression line carries it.*
+  - *2026-12-22 audit: To build (M). Scope: run `e2e/capture-screens.ts` (360x800 and 1440x900, en and ar, every route including the M22 to M26 screens) in a CI job that uploads the images as an artifact, and link one run here (`00-AUDIT-2026-12-22.md`).*
 - [x] Grep for physical direction utilities; report count (target zero)
   - Evidence: `pnpm lint:rtl` (`scripts/check-logical-css.mjs`) reports zero (audit-06 count 0; root lint exit 0 at `59c6f3e`).
 - [x] Translation key parity check output

@@ -8,7 +8,6 @@ import * as i18nModule from '../../i18n';
 import { initI18n, setLocale } from '../../i18n';
 import { reply, stubApi } from '../../test/stubApi';
 import enLanding from '../../locales/en/landing.json';
-import { mailtoLink } from '../../support/supportConfig';
 import { Landing } from './Landing';
 import { LandingGate } from './LandingGate';
 
@@ -160,13 +159,12 @@ describe('Landing', () => {
       for (const link of links) expect(link).toHaveAttribute('href', 'https://wa.me/254700000001');
     });
 
-    it('is a demo email when no number is set', () => {
+    it('is the owner\'s WhatsApp number when none is set (M27, D-198)', () => {
       vi.stubEnv('VITE_SUPPORT_WHATSAPP', '');
-      vi.stubEnv('VITE_SUPPORT_EMAIL', '');
       renderLanding();
-      const links = screen.getAllByRole('link', { name: enLanding.contact.demo });
+      const links = screen.getAllByRole('link', { name: enLanding.contact.whatsapp });
       expect(links).toHaveLength(2);
-      for (const link of links) expect(link).toHaveAttribute('href', mailtoLink('info@raseedstock.com', enLanding.contact.demoSubject));
+      for (const link of links) expect(link).toHaveAttribute('href', 'https://wa.me/254795029950');
     });
 
     it('offers setup on request, with no price in the block', () => {

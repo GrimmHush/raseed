@@ -21,6 +21,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 ## Keyboard
 - [ ] Every action reachable and operable by keyboard
   - Partly: the four core flows are proved keyboard-only in en and ar (`e2e/keyboard-only.spec.ts`, `e4fc761`). Not every screen's actions were walked.
+  - *2026-12-22 audit: To build (M). Still the four core flows only; M22 to M26 added screens (bottom navigation, help centre, What's new, maintenance banner; global search has its own keyboard steps in `e2e/m23b-search.spec.ts`) that the keyboard-only walk does not cover. Scope: extend `e2e/keyboard-only.spec.ts` to every route's primary actions in en and ar (`00-AUDIT-2026-12-22.md`).*
 - [x] Visible focus indicator (2px minimum, 3:1 contrast) on every interactive element
   - M12 evidence (`34122be`, `c97a5c9`): a global 2 px `:focus-visible` outline (white on the gradient and the red banner); the keyboard-only spec checks an outline or ring of 2 px or more at all 88 stops per language, judged on the ring's outermost band; the 3:1 pairs are in `contrast.test.ts`. The native date input's calendar button is the one exception (Ruling R29, drawn by the browser).
 - [x] Logical tab order in both LTR and RTL
@@ -83,6 +84,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 ## Dynamic content
 - [ ] Toasts announced via a polite live region and stay long enough to read (or until dismissed)
   - N/A today: no toasts (Deferred, M12 close-out). Their job is done by one polite live region above the routes, which re-announces repeats and clears itself (`LiveAnnouncer`, `50d3f56`, `a1586d4`, Ruling R14).
+  - *2026-12-22 audit: Decided, Amended (D-190, the checklist 01 toasts ruling): no toast component; the one polite live region carries non-blocking confirmations. The earlier note named no D-entry.*
 - [x] Alerts bar announced politely on new critical alerts, not on every render
   - M12 evidence (`50d3f56`): `announces when the open-alert count rises, not on first render or a fall` (`AlertBanner.test.tsx`).
 - [x] Sync status changes ("3 movements synced") announced politely

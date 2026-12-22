@@ -18,6 +18,7 @@ type Stage = 'form' | 'done' | 'invalid';
  * M8 Task 12: sets a new password from the emailed link (/reset-password?token=...). The token is read once
  * into state and the URL is replaced at once, so it does not stay in the address bar or the history entry.
  * A dead or missing link, and a 400 RESET_LINK_INVALID, end in the same screen: ask for a new one.
+ * M27 (D-198, plan ruling 7): an invite is the same link with `&invite=1`; the page then reads "Set your password".
  */
 export function ResetPassword() {
   const { t } = useTranslation(['auth', 'common']);
@@ -25,6 +26,8 @@ export function ResetPassword() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [token] = useState(() => params.get('token') ?? '');
+  const [invite] = useState(() => params.get('invite') === '1');
+  const title = invite ? t('auth:resetPassword.inviteTitle') : t('auth:resetPassword.title');
   const [stage, setStage] = useState<Stage>(token ? 'form' : 'invalid');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -74,15 +77,15 @@ export function ResetPassword() {
 
   if (stage === 'done') {
     return (
-      <AuthScreen title={t('auth:resetPassword.title')} footer={loginLink}>
-        <p role="status" className="text-sm leading-relaxed">{t('auth:resetPassword.done')}</p>
+      <AuthScreen title={title} footer={loginLink}>
+        <p role="status" className="text-sm leading-relaxed">{t(invite ? 'auth:resetPassword.inviteDone' : 'auth:resetPassword.done')}</p>
       </AuthScreen>
     );
   }
   if (stage === 'invalid') {
     return (
       <AuthScreen
-        title={t('auth:resetPassword.title')}
+        title={title}
         alerts={<Alert>{t('auth:resetPassword.linkInvalid')}</Alert>}
         footer={<Link to="/forgot-password" className="font-semibold text-brand-700 underline">{t('auth:resetPassword.askNew')}</Link>}
       >
@@ -93,7 +96,7 @@ export function ResetPassword() {
 
   return (
     <AuthScreen
-      title={t('auth:resetPassword.title')}
+      title={title}
       alerts={formError ? <Alert>{formError}</Alert> : undefined}
       footer={loginLink}
     >

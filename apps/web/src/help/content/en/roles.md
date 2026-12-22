@@ -14,7 +14,7 @@ Every person has one role, and the role decides which screens they see and which
 
 # Adding a person
 
-On the Users screen, management picks the project, then chooses **Add user** and gives a name, a role and, if wanted, an email and a phone number. The new person joins the project that is shown. Raseed then shows a temporary password once. It does not email it: read it to the person or send it yourself. They choose their own password when they first sign in with it. If it is lost, choose **Reset password** on that person's row to get a new one.
+On the Users screen, management picks the project, then chooses **Add user** and gives a name, a role and, if wanted, an email and a phone number. The new person joins the project that is shown. If you gave an email, Raseed emails the person a link to set their own password; the link works once, for 72 hours. Check the address before saving: whoever reads that mailbox can set the password. If it was wrong, correct the email or deactivate the user; either cancels the link. Raseed also shows a temporary password once, behind a button when the email was sent: use it only if the email does not reach them, and read it to the person or send it yourself. They choose their own password when they first sign in with it. If it is lost, choose **Reset password** on that person's row to get a new one.
 
 Changing someone's role or project signs them out, and they sign in again. **Deactivate** stops a person from signing in and keeps their records.
 

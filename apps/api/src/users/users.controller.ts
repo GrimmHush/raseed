@@ -17,6 +17,8 @@ import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { AfterCommitEffect } from '../reports/pdf/after-commit';
+import { currentTenant } from '../tenancy/tenant-context';
 import { ManualTenantTransaction, RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { UsersService } from './users.service';
 
@@ -49,11 +51,18 @@ export class UsersController {
     private readonly mfa: MfaService,
   ) {}
 
+  /**
+   * M27 (D-198): a user created with an email is mailed a set-password link once the transaction has committed
+   * (`AfterCommitEffect`, so a deadlock retry or a rollback sends nothing twice or at all). The answer adds `invited`.
+   */
   @Post()
   @Roles(Role.MANAGEMENT)
   @RetryOnDeadlock()
-  create(@Body(new CreateUserPipe()) body: CreateUserInput) {
-    return this.users.create(body);
+  async create(@Body(new CreateUserPipe()) body: CreateUserInput) {
+    const { invite, ...created } = await this.users.create(body);
+    if (!invite) return created;
+    const { requestId, ip } = currentTenant();
+    return new AfterCommitEffect(created, () => invite({ requestId, ip }));
   }
 
   /** STORES_MANAGER may read the list (section 4); only MANAGEMENT manages. */

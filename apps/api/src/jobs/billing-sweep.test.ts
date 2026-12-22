@@ -2,10 +2,16 @@ import { DAY_MS, resolveSubscription } from '@raseed/shared';
 import { NOTICE_RETRY_MS, nextPeriodStartFrom, type BillingNoticesService } from '../billing/billing-notices.service';
 import { PRICE_NOTICE_MS, type PlanPriceRow } from '../billing/pricing';
 import type { SubscriptionService } from '../billing/subscription.service';
+import type { PaymentsService } from '../billing/payments.service';
+import type { PaymentProviderRegistry } from '../billing/providers/provider.registry';
 import { Clock } from '../common/clock';
+import { getEnv } from '../config/env';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage } from '../tenancy/tenant-context';
 import { BillingSweepJob, dueReminders, priceRowsToNotice } from './billing-sweep';
+
+// M27: the sweep reads the maintenance window from the environment; unset unless a case sets it.
+jest.mock('../config/env', () => ({ getEnv: jest.fn(() => ({})) }));
 
 const NOW = new Date('2027-03-10T09:00:00.000Z');
 const at = (ms: number) => new Date(NOW.getTime() + ms);
@@ -224,6 +230,7 @@ describe('BillingSweepJob.runCompany: a scheduled cancel still gets its price no
         ),
       },
       payment: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentAttemptOutcome: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const reserve = jest.fn().mockResolvedValue(null); // the held row already holds the key: ON CONFLICT reserves nothing
     const deliver = jest.fn().mockResolvedValue(new Map());
@@ -232,6 +239,8 @@ describe('BillingSweepJob.runCompany: a scheduled cancel still gets its price no
       clock,
       { current: async () => current } as unknown as SubscriptionService,
       { reserve, deliver } as unknown as BillingNoticesService,
+      { active: () => null } as unknown as PaymentProviderRegistry,
+      { recordOutcome: jest.fn() } as unknown as PaymentsService,
     );
     const result = await tenantStorage.run({ companyId: 'c-1', requestId: 'req-1' } as never, () => job.runCompany('c-1', {} as never));
     await result.afterCommit?.();
@@ -245,5 +254,67 @@ describe('BillingSweepJob.runCompany: a scheduled cancel still gets its price no
     const { reserve, deliver } = await run(cancelsAt);
     expect(reserve).toHaveBeenCalledWith({ kind: 'PRICE_CHANGE', key: RISE.id, capDay: null, planPriceId: RISE.id });
     expect(deliver).toHaveBeenCalledWith('c-1', [HELD.id], 'req-1');
+  });
+});
+
+/**
+ * M27 (D-198, plan rulings 4, 5 and 14): the sweep reserves one MAINTENANCE notice per announced window while it is
+ * ahead, none for a cancelled company; `prepare` reads the provider's failed references and a list that cannot be read
+ * is an empty one. Stubbed database, real job.
+ */
+describe('BillingSweepJob: the maintenance notice and the provider list (M27)', () => {
+  const clock = new (class extends Clock {
+    override now() {
+      return NOW;
+    }
+  })();
+  const WINDOW_ENV = { MAINTENANCE_STARTS_AT: '2027-03-11T21:00:00+03:00', MAINTENANCE_ENDS_AT: '2027-03-11T23:00:00+03:00' };
+
+  function job(status: 'ACTIVE' | 'CANCELLED', provider: unknown = null) {
+    const current = { id: 's-1', planId: 'BASIC', interval: 'MONTHLY', status, trialEndsAt: null, periodEndsAt: at(20 * DAY_MS), graceEndsAt: null, cancelsAt: null };
+    const db = {
+      company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi', createdAt: NOW }) },
+      planPrice: { findMany: jest.fn().mockResolvedValue([]) },
+      billingNotice: { findMany: jest.fn().mockResolvedValue([]) },
+      payment: { findMany: jest.fn().mockResolvedValue([]) },
+      paymentAttemptOutcome: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const reserve = jest.fn().mockResolvedValue('n-1');
+    const sweep = new BillingSweepJob(
+      { db } as unknown as PrismaService,
+      clock,
+      { current: async () => current } as unknown as SubscriptionService,
+      { reserve, deliver: jest.fn().mockResolvedValue(new Map()) } as unknown as BillingNoticesService,
+      { active: () => provider } as unknown as PaymentProviderRegistry,
+      { recordOutcome: jest.fn() } as unknown as PaymentsService,
+    );
+    const run = () => tenantStorage.run({ companyId: 'c-1', requestId: 'req-1' } as never, () => sweep.runCompany('c-1', { failed: new Map() } as never));
+    return { sweep, reserve, run };
+  }
+
+  it('reserves the window keyed by both instants while it is ahead', async () => {
+    (getEnv as jest.Mock).mockReturnValue(WINDOW_ENV);
+    const { reserve, run } = job('ACTIVE');
+    await run();
+    expect(reserve).toHaveBeenCalledWith({ kind: 'MAINTENANCE', key: '2027-03-11T18:00:00.000Z/2027-03-11T20:00:00.000Z', capDay: null });
+  });
+
+  it('reserves nothing for a cancelled company, nor with no window set', async () => {
+    (getEnv as jest.Mock).mockReturnValue(WINDOW_ENV);
+    const cancelled = job('CANCELLED');
+    await cancelled.run();
+    expect(cancelled.reserve).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'MAINTENANCE' }));
+    (getEnv as jest.Mock).mockReturnValue({});
+    const unset = job('ACTIVE');
+    await unset.run();
+    expect(unset.reserve).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'MAINTENANCE' }));
+  });
+
+  it('prepare keeps the failed references, and a list that throws reads as none', async () => {
+    const listed = { listTransactions: jest.fn().mockResolvedValue([{ reference: 'rsd_a_1', status: 'FAILED', amountKes: 1, currency: 'KES', paidAt: null, reason: 'Declined' }]) };
+    expect((await job('ACTIVE', listed).sweep.prepare()).failed).toEqual(new Map([['rsd_a_1', 'Declined']]));
+    const broken = { listTransactions: jest.fn().mockRejectedValue(new Error('down')) };
+    expect((await job('ACTIVE', broken).sweep.prepare()).failed).toEqual(new Map());
+    expect((await job('ACTIVE', null).sweep.prepare()).failed).toEqual(new Map());
   });
 });

@@ -191,8 +191,11 @@ export const userListSchema = z
   .strict();
 export type UserListResponse = z.infer<typeof userListSchema>;
 
-/** `POST /users`: the only answer that ever carries `temporaryPassword`. */
-export const createdUserSchema = z.object({ user: userSchema, temporaryPassword: z.string() }).strict();
+/**
+ * `POST /users`: the only answer that ever carries `temporaryPassword`. M27 (D-198): `invited` is true when a
+ * set-password link was emailed to the new user (an email address and a configured provider), false otherwise.
+ */
+export const createdUserSchema = z.object({ user: userSchema, temporaryPassword: z.string(), invited: z.boolean() }).strict();
 export type CreatedUserResponse = z.infer<typeof createdUserSchema>;
 
 /** `PATCH /users/:id`, deactivate and reactivate. `reauthRequired` is the server's decision. */

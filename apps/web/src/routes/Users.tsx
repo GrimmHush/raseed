@@ -22,7 +22,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 
-interface Issued { name: string; password: string }
+interface Issued { name: string; password: string; invited?: boolean }
 
 /**
  * Users and seats for one project at a time. This component owns what is loaded
@@ -339,9 +339,9 @@ export function Users() {
                 projectId={selected.id}
                 projectName={selected.name}
                 seatsFull={seatsFull}
-                onCreated={async ({ name, password, opener }) => {
+                onCreated={async ({ name, password, invited, opener }) => {
                   openerRef.current = opener;
-                  setIssued({ name, password });
+                  setIssued({ name, password, invited });
                   await loadUsers();
                 }}
                 onSeatLimit={loadUsers}
@@ -382,7 +382,7 @@ export function Users() {
         />
       )}
       {issued && (
-        <TemporaryPasswordDialog userName={issued.name} password={issued.password} onDone={closePasswordDialog} />
+        <TemporaryPasswordDialog userName={issued.name} password={issued.password} invited={issued.invited ?? false} onDone={closePasswordDialog} />
       )}
     </>
   );

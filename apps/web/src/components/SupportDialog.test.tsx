@@ -51,14 +51,26 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     setOnline(true);
   });
 
-  it('until set: info@raseedstock.com, and no WhatsApp at all', () => {
+  it('until set: info@raseedstock.com, the owner\'s WhatsApp number grouped, and the support hours (M27, D-198)', () => {
     vi.stubEnv('VITE_SUPPORT_EMAIL', '');
     vi.stubEnv('VITE_SUPPORT_WHATSAPP', '');
     signIn(false);
     const dialog = renderDialog();
     expect(dialog.getByRole('link', { name: 'info@raseedstock.com' })).toHaveAttribute('href', 'mailto:info@raseedstock.com');
-    expect(dialog.queryByText('WhatsApp')).toBeNull();
-    expect(document.querySelector('a[href*="wa.me"]')).toBeNull();
+    expect(dialog.getByRole('link', { name: '+254 795 029 950' })).toHaveAttribute('href', 'https://wa.me/254795029950');
+    expect(dialog.getByText('Support hours')).toBeInTheDocument();
+    expect(dialog.getByText('Monday to Friday, 08:00 to 17:00, Nairobi time')).toBeInTheDocument();
+    expect(dialog.getByText('We reply within one business day, not counting Kenyan public holidays.')).toBeInTheDocument();
+  });
+
+  it('Arabic: the hours in Western digits, and the number left to right', async () => {
+    vi.stubEnv('VITE_SUPPORT_WHATSAPP', '');
+    await setLocale('ar');
+    signIn(false);
+    render(<MemoryRouter><SupportDialog open onClose={vi.fn()} /></MemoryRouter>);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('من الاثنين إلى الجمعة، من 08:00 إلى 17:00 بتوقيت نيروبي')).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: '+254 795 029 950' })).toHaveAttribute('dir', 'ltr');
   });
 
   it('once set: the support address, and WhatsApp as the bare wa.me link (no prefilled text, D-147)', () => {
@@ -67,7 +79,7 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     signIn(true);
     const dialog = renderDialog();
     expect(dialog.getByRole('link', { name: 'support@raseedstock.com' })).toHaveAttribute('href', 'mailto:support@raseedstock.com');
-    const whatsapp = dialog.getByRole('link', { name: '+254700000001' });
+    const whatsapp = dialog.getByRole('link', { name: '+254 700 000 001' });
     expect(whatsapp.getAttribute('href')).toBe('https://wa.me/254700000001');
     expect(whatsapp).toHaveAttribute('rel', 'noopener noreferrer');
   });

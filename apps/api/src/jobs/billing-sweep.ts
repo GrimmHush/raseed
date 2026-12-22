@@ -1,13 +1,24 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DAY_MS, dayInZone } from '@raseed/shared';
 import { BillingNoticesService, CAPPED_KINDS, NOTICE_RETRY_MS, SWEEP_RETRIED_KINDS, type CappedKind } from '../billing/billing-notices.service';
 import { sentPriceNotices } from '../billing/plan-prices.service';
 import { PRICE_NOTICE_MS, exemptFromNotice, raisesPrice, resolvePriceDetailed, sortPriceRows, type PlanPriceRow } from '../billing/pricing';
+import { PaymentsService } from '../billing/payments.service';
+import { PaymentProviderRegistry } from '../billing/providers/provider.registry';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { Clock } from '../common/clock';
+import { getEnv } from '../config/env';
+import { maintenanceEmailDue, maintenanceKey } from '../me/maintenance';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import type { JobCallState, JobCompanyResult, JobRunner } from './job-runner';
+import { attemptsToRecord, failedReferences, mailableFailures, unresolvedAttempts } from './payment-failed';
+import { PAYSTACK_WINDOW_MS } from './paystack-reconcile';
+
+/** What `prepare` hands every company of one call (M27): the provider list's failed references, with their reason. */
+interface SweepCallState extends JobCallState {
+  failed: Map<string, string | null>;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -119,8 +130,13 @@ export function priceRowsToNotice(
  * - at most one capped reminder (`dueReminders`, highest priority first; the partial unique index allows one per
  *   company-zone day, so a later run that day reserves nothing);
  * - a PRICE_CHANGE notice per row `priceRowsToNotice` returns, keyed by the price row id (`planPriceId` set);
+ * - M27 (D-198): a PAYMENT_FAILED notice per failed attempt still worth mailing (`mailableFailures`: not a refusal shown
+ *   at once, the invoice's newest attempt, the invoice still OPEN, recorded in the last 3 days), after recording, from
+ *   the provider's list `prepare` read, the failures nobody watched (`attemptsToRecord`); and one MAINTENANCE notice
+ *   per announced window that has not started (`maintenanceEmailDue`), to every active user with an email;
  * - and picks up the exempt notices reserved over NOTICE_RETRY_MS ago and still unsent that are still true (a price
- *   row still needing a notice on the current plan; a receipt whose payment exists).
+ *   row still needing a notice on the current plan; a receipt whose payment exists; a failure still mailable; the
+ *   window still announced and ahead).
  * Skipped for a CANCELLED company (and its stale price notices), but its stale receipts are still retried. A company
  * with a scheduled cancel gets its price notices, without the expected renewal date (M18, D-166). The emails
  * go out from `afterCommit`, after the transaction committed (`BillingNoticesService.deliver`). Findings are always 0: a failed send is logged and
@@ -129,15 +145,35 @@ export function priceRowsToNotice(
 @Injectable()
 export class BillingSweepJob implements JobRunner {
   readonly name = 'billing-sweep' as const;
+  private readonly logger = new Logger('BillingSweep');
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
     private readonly subscriptions: SubscriptionService,
     private readonly notices: BillingNoticesService,
+    private readonly providers: PaymentProviderRegistry,
+    private readonly payments: PaymentsService,
   ) {}
 
-  async runCompany(companyId: string, _state: JobCallState): Promise<JobCompanyResult> {
+  /**
+   * M27 (D-198, plan ruling 14): once per call, the provider's transactions of the last 48 hours (as `paystack-reconcile`
+   * reads them), kept as the failed references. A list that cannot be read is a warning and an empty list: the
+   * reminders and receipts still go out, and failures already recorded are still mailed.
+   */
+  async prepare(): Promise<SweepCallState> {
+    const provider = this.providers.active();
+    if (!provider) return { failed: new Map() };
+    const to = this.clock.now();
+    try {
+      return { failed: failedReferences(await provider.listTransactions(new Date(to.getTime() - PAYSTACK_WINDOW_MS), to)) };
+    } catch (err) {
+      this.logger.warn(`billing sweep: the provider's transaction list was not read; no failure is learned from it this call (${err instanceof Error ? err.name : 'error'})`);
+      return { failed: new Map() };
+    }
+  }
+
+  async runCompany(companyId: string, state: JobCallState): Promise<JobCompanyResult> {
     const db = this.prisma.db;
     const now = this.clock.now();
     const ids: string[] = [];
@@ -165,13 +201,31 @@ export class BillingSweepJob implements JobRunner {
         if (id) ids.push(id);
       }
     }
+    // M27 (D-198, plan rulings 13 to 15): failures nobody watched, from the provider's list, recorded as the provider's
+    // own answer; then one PAYMENT_FAILED notice per failed attempt still worth mailing (any subscription status).
+    const failed = (state as Partial<SweepCallState>).failed ?? new Map<string, string | null>();
+    for (const f of attemptsToRecord(await unresolvedAttempts(db, failed), failed, now)) {
+      await this.payments.recordOutcome(db, f.providerRef, 'VERIFY', f.reason);
+    }
+    const mailable = await mailableFailures(db, now);
+    for (const attemptId of mailable) {
+      const id = await this.notices.reserve({ kind: 'PAYMENT_FAILED', key: attemptId, capDay: null });
+      if (id) ids.push(id);
+    }
+    // M27 (plan rulings 4 and 5): one MAINTENANCE notice per announced window, before it starts; none for a cancelled company.
+    const window = sub?.status === 'CANCELLED' ? null : maintenanceEmailDue(getEnv(), now);
+    const maintenance = window ? maintenanceKey(window) : null;
+    if (maintenance) {
+      const id = await this.notices.reserve({ kind: 'MAINTENANCE', key: maintenance, capDay: null });
+      if (id) ids.push(id);
+    }
     // Exempt notices reserved over NOTICE_RETRY_MS ago and still unsent (fix round 1: only those that can still be
     // built and are still true): a price notice only while its row still needs one on the company's CURRENT plan (not
     // after a plan change, a cancellation, a superseding row, or the row's deletion, which nulls planPriceId); a receipt
     // only while its payment exists. The rest stay unsent and are never selected again.
     const stale = await db.billingNotice.findMany({
       // TERMS_CHANGE, the third exempt kind, is retried by the terms-notice job, never here.
-      where: { kind: { in: [...SWEEP_RETRIED_KINDS] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
+      where: { kind: { in: [...SWEEP_RETRIED_KINDS, 'PAYMENT_FAILED', 'MAINTENANCE'] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
       select: { id: true, kind: true, key: true, planPriceId: true },
       orderBy: { reservedAt: 'asc' },
     });
@@ -181,7 +235,16 @@ export class BillingSweepJob implements JobRunner {
         ? new Set<string>()
         : new Set((await db.payment.findMany({ where: { id: { in: receiptKeys.filter((k) => UUID.test(k)) } }, select: { id: true } })).map((p) => p.id));
     for (const n of stale) {
-      if (n.kind === 'PRICE_CHANGE' ? n.planPriceId !== null && toNotice.has(n.planPriceId) : payments.has(n.key)) ids.push(n.id);
+      // M27: a payment-failed notice while its failure is still mailable; a maintenance one while its window is still ahead.
+      const stillTrue =
+        n.kind === 'PRICE_CHANGE'
+          ? n.planPriceId !== null && toNotice.has(n.planPriceId)
+          : n.kind === 'PAYMENT_FAILED'
+            ? mailable.has(n.key)
+            : n.kind === 'MAINTENANCE'
+              ? n.key === maintenance
+              : payments.has(n.key);
+      if (stillTrue) ids.push(n.id);
     }
     const { requestId } = currentTenant();
     return {
