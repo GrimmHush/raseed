@@ -1,0 +1,23 @@
+{
+  "event_id": "evt_01maff0sm2qy99cbz85r5e2d2v",
+  "event_type": "adjustment.created",
+  "occurred_at": "2026-12-22T18:08:04.738567Z",
+  "data": {
+    "id": "adj_01maff0sk9cn6sa1q4mf0z2qew",
+    "action": "refund",
+    "type": "full",
+    "transaction_id": "txn_01mafcqshzpr9qkqv9n4xw8mgf",
+    "subscription_id": "sub_01mafcspcadbzczf30ecdfas6w",
+    "currency_code": "USD",
+    "status": "pending_approval",
+    "totals": {
+      "fee": "659",
+      "tax": "1680",
+      "total": "12180",
+      "earnings": "9841",
+      "subtotal": "10500",
+      "retained_fee": "0",
+      "currency_code": "USD"
+    }
+  }
+}

@@ -40,18 +40,24 @@ decides who can use what. Real test purchases in Paddle's sandbox answered the p
 9. The checkout works, bank approval (3-D Secure) included, with `script-src https://cdn.paddle.com`,
    `style-src https://sandbox-cdn.paddle.com` and `frame-src https://sandbox-buy.paddle.com`, and no Paddle entry in
    `connect-src`. Paddle.js also adds inline styles, which that policy blocked. It has Arabic.
-10. The default payment link must be https. The sandbox's is `https://raseedstock.com/pay`, which does not exist yet.
+10. **A declined renewal still moves the subscription's `current_billing_period` to the new month**, and for about two
+    seconds its status is `active` with the new dates. The renewal that was paid sent `subscription.updated` first too.
+11. Cancelling a `past_due` subscription immediately also cancelled its unpaid renewal transaction.
+12. A refund starts as `pending_approval`, even in the sandbox.
+13. The default payment link must be https. The sandbox's is `https://raseedstock.com/pay`, which does not exist yet.
 
 **Decision.**
 
 - Extra users and extra projects are sold with an inline price of fixed quantity. Items are recognised by product id, not
   price id, and access follows the items Paddle reports, never what the browser asked for.
+- A company's paid period comes only from the `billing_period` of a `transaction.completed`, or from our own move of the
+  first period's end for trial days. A subscription event never sets it (point 10); `parsePaddleEvent` leaves it out.
 - Company matching uses our reference in `custom_data`, never the email, because the buyer can change it.
 - The confirmation of an upgrade shows Paddle's own preview amount (point 7). The added days stay.
 - `/pay` allows inline styles in its own policy only. The app's policy is unchanged.
 - Paystack is removed as soon as Paddle works in the sandbox, not after a month of live renewals.
 
-**Consequences.** Renewal, a declined renewal and the retry window are still being observed. The live origins differ from
+**Consequences.** Still open: the retry window is a dashboard setting, not yet set to 5 days. The live origins differ from
 the sandbox ones and must be checked at launch.
 
 ## D-200 — The forced-JIT leg of the sync reference perf test asserts the plan shape and the second JIT run, not the first
