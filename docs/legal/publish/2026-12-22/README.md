@@ -10,7 +10,7 @@ are those of `docs/runbooks/legal-publish.md`; read its "What happens next" firs
 |---|---|
 | `terms.en.md`, `terms.ar.md` | The two bodies the CLI takes. Each holds all three documents, built from `docs/legal/drafts/`: an introduction with links, then Part A Terms of Service (`#terms`), Part B Privacy Policy (`#privacy`), Part C Data Processing Agreement (`#dpa`). The page shows them at `/terms/<version>`; `/terms/<version>#privacy` opens at the Privacy Policy. |
 | `intro.en.md`, `intro.ar.md` | The introduction at the top of each body. |
-| `build.sh` | Rebuilds the two bodies from the drafts. Run it after any change to a draft: `sh docs/legal/publish/2026-12-22/build.sh` from the repository root. |
+| `build.sh` | Built the two bodies from the drafts. It now refuses to run: this version is published and the drafts have moved on. |
 | `summaries.md` | The one-sentence summaries, English and Arabic. |
 
 The drafts' headings end in `{#terms}`, `{#privacy}` and `{#dpa}`: the app turns those into anchors and does not show
@@ -23,7 +23,7 @@ them (GitHub shows them as text).
    Monday to Friday, 08:00 to 17:00 Nairobi time, except Kenyan public holidays, with a reply within one business day.
    No `[[FILL:` placeholder remains (check: `grep -n "\[\[FILL" docs/legal/publish/2026-12-22/terms.*.md` prints
    nothing); the CLI would refuse one. Once a company is formed, publish a new version naming it (Part A section 19.1).
-2. The Arabic was read and approved by the owner on 2026-12-22. After any change to a draft, run `build.sh` again.
+2. The Arabic was read and approved by the owner on 2026-12-22. Later changes to the drafts belong to a new version in its own folder.
 3. **Material, 30 days' notice** (owner, 2026-12-22): the command below.
 
 ## The command: material, 30 days' notice (the owner's choice, 2026-12-22)

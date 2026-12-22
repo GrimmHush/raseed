@@ -33,7 +33,7 @@ Each customer company decides what its staff and others record in Raseed Stock. 
 - **Two-step sign-in, if turned on:** an encrypted authenticator secret and hashed recovery codes.
 - **When you use the Service:** what you record, and an audit trail of who did what and when, with the IP address and device.
 - **When you accept these documents** (at signup, or by continuing to use the Service after a new version takes effect): the version, the time and the IP address. When we email Management Users about a new version, we record the send and delivery status; we record when the notice in the Service was seen or dismissed.
-- **Billing:** invoices, payments and payment references. The payer's email and, for M-Pesa, phone number are sent to our payment provider, Paystack; we do not store the phone number, and we never receive card numbers.
+- **Billing:** you pay Paddle, the seller of our subscriptions, at its checkout. Paddle collects the payer's email address, country, payment details and any business or tax details entered there. We send Paddle the payer's email address and an identifier for the company. We receive from Paddle, and keep, the invoice and payment details: amounts, tax, dates, status and references. We may also receive the card's type, last four digits and expiry date; we never receive the full card number.
 - **Logs and error reports:** for each request, the time, the page or function requested, the result, how long it took, the browser's user-agent, and the company and user identifiers. Error reports contain the user and company identifiers and a technical description of the error, without IP addresses, cookies or what was typed into forms.
 - **When you contact us:** your message and contact details.
 - **On your device:** see section 9.
@@ -58,7 +58,7 @@ We do not sell personal data, show advertising, use third-party analytics, or ma
 
 ## 5. Who receives it
 
-We use the service providers below to run the Service. They receive personal data only to provide their service to us, under contracts that require them to protect it.
+We use the service providers below to run the Service. Except for Paddle, they receive personal data only to provide their service to us, under contracts that require them to protect it.
 
 | Provider | What for | Where |
 |---|---|---|
@@ -66,17 +66,19 @@ We use the service providers below to run the Service. They receive personal dat
 | Cloudflare (R2) | Encrypted backups (it sees only encrypted files) | European Union |
 | Sentry | Error reports | Germany (Frankfurt) |
 | Resend | Sending service emails | Sent from Ireland; stored in the United States |
-| Paystack | Payments | Ireland |
+| Paddle | Selling subscriptions, taking payment, tax, invoices and refunds | United Kingdom; its group companies and providers also work in other countries, including Ireland, the United States and Canada |
 | Better Stack | Uptime monitoring and a copy of the technical logs (identifiers, pages requested, user-agents; no names, contact details or entered data) | United States |
 | ImprovMX | Receiving email sent to our addresses | France |
 | Google (Gmail) | Our inbox for email sent to our addresses | Not stated by the provider |
 | WhatsApp (Meta) | Support conversations | Including the United States |
 
+Paddle is different: it is the seller, so it decides for itself how it uses the personal data of the people who buy from it, as a separate data controller. [Paddle's privacy policy](https://www.paddle.com/legal/privacy) explains what it does and how to use your rights with it.
+
 We also disclose personal data where the law requires it, for example to comply with a court order or a lawful request from a public authority, after checking that the request is lawful and limiting what we give to what is required. If the business is transferred to a company we control or to a buyer, the data passes to it under the same protections.
 
 ## 6. Transfers outside Kenya
 
-All of the providers in section 5 process data outside Kenya, so using the Service involves transferring personal data abroad. We transfer it under section 48 of the Act, where the transfer is necessary to perform the contract and with appropriate safeguards: each provider's data processing terms, which rely on standard contractual clauses, the EU-US Data Privacy Framework or, for Paystack, binding corporate rules; our own assessment of each transfer; encryption of backups before they leave our hosting; encryption in transit; and keeping the data we send to logs and error reports to a minimum. Kenya does not publish a list of countries with adequate protection, so these safeguards are how we protect the data. You can ask for a copy of the safeguards for a provider by writing to [info@raseedstock.com](mailto:info@raseedstock.com).
+All of the providers in section 5 process data outside Kenya, and we may also access data from outside Kenya ourselves to run and support the Service, so using the Service involves transferring personal data abroad. We transfer it under section 48 of the Act, where the transfer is necessary to perform the contract and with appropriate safeguards: each provider's data processing terms, which rely on standard contractual clauses or the EU-US Data Privacy Framework; our own assessment of each transfer; encryption of backups before they leave our hosting; encryption in transit; and keeping the data we send to logs and error reports to a minimum. Billing data goes to Paddle because it is needed to complete the purchase you ask for; Paddle protects it under the data protection law that applies to it and its own privacy policy. Kenya does not publish a list of countries with adequate protection, so these safeguards are how we protect the data. You can ask for a copy of the safeguards for a provider by writing to [info@raseedstock.com](mailto:info@raseedstock.com).
 
 ## 7. How long we keep it
 
@@ -97,7 +99,7 @@ If a personal data breach is likely to put people at real risk of harm, we notif
 
 ## 9. Cookies and storage on your device
 
-We use one cookie, which is strictly necessary: it keeps you signed in. We also store on your device your language, a device identifier, an offline copy of the data you need to work without a connection, entries waiting to be sent, and a few dismissed reminders. We use no advertising, analytics or third-party cookies, so we do not show a cookie banner. Signing out removes the offline copy of the company's data from the device; entries not yet sent stay on the device until that user signs in again and they are sent.
+We use one cookie, which is strictly necessary: it keeps you signed in. We also store on your device your language, a device identifier, an offline copy of the data you need to work without a connection, entries waiting to be sent, and a few dismissed reminders. We use no advertising or analytics cookies, so we do not show a cookie banner. When you open the checkout to pay, Paddle runs it and may place its own cookies, as its privacy policy explains. Signing out removes the offline copy of the company's data from the device; entries not yet sent stay on the device until that user signs in again and they are sent.
 
 ## 10. Your rights
 

@@ -6,7 +6,7 @@ Please read these Terms before you sign up or pay. By ticking the box at signup,
 
 ## 1. Who we are
 
-Raseed Stock is provided by Seifeldin Adel Elsayed Hassan Ali, an individual trading as Raseed Stock, in Kenya ("Raseed Stock", "we"). We do not have a postal address: we are reached by email.
+Raseed Stock is provided by Seifeldin Adel Elsayed Hassan Ali, an individual trading as Raseed Stock ("Raseed Stock", "we"). We do not have a postal address: we are reached by email.
 
 - Email, for questions and for every formal notice under this agreement (section 19.3): [info@raseedstock.com](mailto:info@raseedstock.com)
 - Security reports: [security@raseedstock.com](mailto:security@raseedstock.com)
@@ -28,7 +28,7 @@ A "business day" is Monday to Friday, except Kenyan public holidays.
 
 The Service is for businesses and organisations, not for personal or household use. The person who signs up confirms that they are at least 18 years old and that they have authority to accept these Terms for the Customer. If they do not have that authority, they must not sign up.
 
-The Service is offered from Kenya. If you use it from another country, you are responsible for following the laws that apply to you there.
+The Service is offered online to businesses in Kenya, Egypt, Turkey and other countries. You are responsible for following the laws that apply to you where you use it.
 
 ## 4. The Service
 
@@ -66,37 +66,40 @@ You and your Users must not:
 
 ## 7. Trial
 
-A new company gets a free trial. The trial lasts 3 days from signup until the signup email address is verified, and 7 days from signup once it is verified. One trial is allowed per mailbox, and disposable email addresses are not accepted. When the trial ends without payment, the company becomes read-only at once (section 10). During the trial, the Service is provided as it is, as far as the law allows.
+A new company gets a free trial. The trial lasts 3 days from signup until the signup email address is verified, and 7 days from signup once it is verified. One trial is allowed per mailbox, and disposable email addresses are not accepted. We do not ask for a card to start a trial, and a trial never turns into a paid Subscription by itself. When the trial ends without payment, the company becomes read-only at once (section 10). During the trial, the Service is provided as it is, as far as the law allows.
 
 ## 8. Plans, prices and payment
 
 1. **Plans and prices.** The plans, what each includes (for example the number of projects and seats), and the prices are those on the Pricing Page at the time you buy. Extra seats and projects can be bought as shown there.
-2. **Currency.** Prices and invoices are in Kenyan shillings (KES). Where we show a price in US dollars, it is for information only; every invoice and charge is in KES, and your bank or card issuer may apply its own conversion rate and fees.
+2. **Currency.** Prices and charges are in US dollars (USD). If your card is in another currency, your bank or card issuer converts the amount and may apply its own rate and fees.
 3. **Billing period.** You pay monthly or annually, in advance, for each period.
-4. **Payment methods.** You pay by M-Pesa or by card through our payment provider, Paystack, or by bank transfer to the account we give you. Your card or M-Pesa details are handled by Paystack and are not stored by us. A card issued outside Kenya may be refused by the card issuer or the payment provider.
-5. **Setup service.** If you ask us to set up your company, a one-off setup fee of KES 20,000 applies, or its equivalent in US dollars where we quote in dollars, invoiced and charged in KES. It covers one walkthrough for your team, one import of your data (such as item lists and opening balances), and one round of corrections, all within 30 days of payment. More work is quoted separately.
-6. **Taxes.** Prices are exclusive of VAT and other applicable taxes. We are not currently registered for VAT. If we become registered, VAT at the applicable rate will be added to invoices from the date of registration, and we will give you notice first. If the law requires you to withhold tax from a payment to us, you will send us the withholding certificate.
-7. **Price changes.** We may change our prices. A price rise reaches an existing Subscription only after we email your Management Users, and applies from the later of its stated date and 30 days after the email. A period you have already paid for keeps its price until it ends; a renewal is charged at the price in force when the new period starts. A price quote shown to you in the Service is honoured for 7 days.
+4. **Who you buy from, and how you pay.** Orders are sold and processed by our reseller, Paddle ("Paddle": Paddle.com Market Limited in the United Kingdom, or the Paddle company named in its terms for buyers in the United States and Canada). Paddle is the seller of record: it takes your payment, adds the tax, sends your invoice and pays any refund. You pay by card, or by another method Paddle offers at checkout. Paddle handles your card details; we do not receive or store your full card number. [Paddle's Buyer Terms](https://www.paddle.com/legal/buyer-terms) are a separate agreement between you and Paddle and apply to the purchase; these Terms apply to your use of the Service.
+5. **Setup service.** If you ask us to set up your company, a one-off setup fee of USD 155, plus any tax, applies and is paid through Paddle. It covers one walkthrough for your team, one import of your data (such as item lists and opening balances), and one round of corrections, all within 30 days of payment. More work is quoted separately.
+6. **Taxes.** Prices do not include VAT, sales tax or similar taxes. Paddle works out any tax due where you are, adds it at checkout and shows you the total before you pay. Tax is also added to renewals and other charges, at the rate that applies on the day. If your business is registered for the tax, you may be able to give your tax number at checkout or ask Paddle for the tax back; Paddle's Buyer Terms set the conditions and the time limit.
+7. **Price changes.** We may change our prices. A price rise reaches an existing Subscription only after we email your Management Users, and applies from the later of its stated date and 30 days after the email. A period you have already paid for keeps its price until it ends; a renewal is charged at the price that applies to your Subscription when the new period starts. If you do not accept a price rise, you can cancel before it applies. A price quote shown to you in the Service is honoured for 7 days.
 
 ## 9. Renewal and late payment
 
-Subscriptions renew for the same period unless cancelled. If a renewal is not paid by the end of the current period, your company has 5 days of grace, during which it works normally. After the grace period, it becomes read-only (section 10) until payment is made.
+1. **Automatic renewal.** Your Subscription renews automatically for the same period (a month or a year) until it is cancelled. By subscribing, you authorise Paddle to charge your saved payment method at the start of each new period for your plan and any extra seats and projects, plus tax.
+2. **Stopping renewal.** Cancel before the current period ends (section 11) and you will not be charged again.
+3. **If a payment fails.** Your company has 5 days of grace from the end of the paid period, during which it works normally and Paddle may try the payment again. You can update your payment method during that time. If the payment has still not succeeded when the grace period ends, the Subscription ends and the company becomes read-only (section 10).
 
 ## 10. Read-only status
 
-While your company is read-only, your Users can sign in and view the data, but cannot add or change data or download reports, item cards or import templates. A Management User may ask once for a full export of the company's data (an Excel workbook) while read-only, without cancelling. Paying the amount due makes the company fully usable again.
+While your company is read-only, your Users can sign in and view the data, but cannot add or change data or download reports, item cards or import templates. A Management User may ask once for a full export of the company's data (an Excel workbook) while read-only, without cancelling. Subscribing again makes the company fully usable again; a new paid period starts on the day you pay.
 
-## 11. Changing plan, cancelling and refunds
+## 11. Changing plan, cancelling and refunds {#refunds}
 
-1. **Upgrading** takes effect when paid.
-2. **Downgrading** to a smaller plan takes effect at once, only if your active projects and Users fit the smaller plan, and the rest of the current period is not refunded.
-3. **Cancelling.** A Management User can cancel in the Service. A paid period is cancelled at its end: you keep full access until then and can undo the cancellation until then; afterwards the company becomes read-only. A trial, or a company already in grace or read-only, is cancelled at once.
+1. **Upgrading**, or adding seats or projects, takes effect when paid. You pay at once for the rest of the current period, less the unused value of what you replace; the amount is shown before you confirm.
+2. **Downgrading** to a smaller plan, or removing extra seats or projects, takes effect at once, only if your active projects and Users fit what remains. The rest of the current period is not refunded; your next renewal is charged at the lower amount.
+3. **Cancelling.** A Management User can cancel in the Service. You can also cancel through the link in Paddle's emails or at [paddle.net](https://paddle.net). A paid period is cancelled at its end: you keep full access until then and can undo the cancellation until then; afterwards the company becomes read-only. A trial, or a company already in grace or read-only, is cancelled at once.
 4. **Refunds.** Payments are not refunded for unused time, except:
    - in a dispute: you forgot to cancel before a renewal, chose the wrong plan, or the Service did not work as promised; we look at each case individually and refund what is fair;
    - when you reject a change to these Terms (section 18) and cancel before it takes effect on an annual plan: we refund the whole months not yet started (a month counts as used once it has started); a monthly plan simply ends at the end of the month paid for;
    - pro-rata for the unused period, where we end the Service for convenience (section 12), where we materially breach these Terms, or where the law requires a refund.
-5. **Setup fee and how refunds are paid.** The setup fee is not refundable once the setup work has been done. Refunds are paid back through the method used to pay, where possible.
-6. **Your statutory rights.** Nothing in these Terms takes away a right you have under the Consumer Protection Act, 2012, the Competition Act, 2010 or other law that cannot be excluded by contract. Where such a right applies, these Terms are read so as to give it effect.
+5. **Setup fee.** The setup fee is not refundable once the setup work has been done.
+6. **How to ask, and how refunds are paid.** Write to [info@raseedstock.com](mailto:info@raseedstock.com), or ask Paddle at [paddle.net](https://paddle.net). Paddle pays refunds, to the payment method you used where possible. [Paddle's Refund Policy](https://www.paddle.com/legal/refund-policy) also applies to your purchase: Paddle may agree to a refund requested within 14 days of a payment, and it explains the withdrawal rights that consumers have in some countries, such as 14 days in Turkey. It does not reduce what we promise in this section. If a payment is refunded in full, the access it paid for may end.
+7. **Your statutory rights.** Nothing in these Terms takes away a right you have under the Consumer Protection Act, 2012, the Competition Act, 2010, the consumer law of your own country or other law that cannot be excluded by contract. Where such a right applies, these Terms are read so as to give it effect.
 
 ## 12. Suspension and termination
 
@@ -118,8 +121,8 @@ While your company is read-only, your Users can sign in and view the data, but c
 
 We will provide the Service with reasonable skill and care. Otherwise, and as far as the law allows, the Service is provided "as is", and we give no other promises, for example that it will be uninterrupted or error-free, or fit for a purpose we did not agree in writing.
 
-1. **Cap.** Our total liability to you under or in connection with this agreement, in any 12-month period, is limited to the fees you paid us in the 12 months before the event giving rise to the claim.
-2. **Data protection cap.** For claims arising from our breach of the Data Processing Agreement or of data protection law, our total liability is limited instead to twice the fees you paid us in the 12 months before the event giving rise to the claim.
+1. **Cap.** Our total liability to you under or in connection with this agreement, in any 12-month period, is limited to the fees you paid for the Service (through Paddle or directly to us, without tax) in the 12 months before the event giving rise to the claim.
+2. **Data protection cap.** For claims arising from our breach of the Data Processing Agreement or of data protection law, our total liability is limited instead to twice the fees you paid for the Service (counted in the same way) in the 12 months before the event giving rise to the claim.
 3. **Excluded losses.** Neither party is liable for indirect or consequential loss, loss of profit, revenue, business or goodwill, or for loss of data that could have been recovered from our backups or from your own exports.
 4. **What is not limited.** Nothing in these Terms limits or excludes liability for fraud or fraudulent misrepresentation, for death or personal injury caused by negligence, for your obligation to pay fees, for your obligations under section 15 (indemnity), or any other liability that cannot be limited or excluded by law. Nothing in these Terms reduces compensation owed to an individual under section 65 of the Data Protection Act, 2019.
 
