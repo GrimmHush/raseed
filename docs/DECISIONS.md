@@ -11,6 +11,49 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-201 — Paddle is the payment provider and the seller; what the sandbox spike settled
+
+**Date:** 2026-12-23
+**Status:** Decided (owner: Paddle, USD, automatic renewal, no M-Pesa, setup fee USD 155, tax added at checkout; agent:
+the rulings in `docs/superpowers/plans/2026-12-22-m31-paddle.md` and below). Amends D-052 and D-147. Nothing is built yet.
+
+**In plain words.** Customers will pay Paddle by card. Paddle adds the tax, renews automatically and pays refunds; Raseed
+decides who can use what. Real test purchases in Paddle's sandbox answered the plan's open questions.
+
+**Context.** Raseed has no customers yet (owner, 2026-12-23), so nothing has to be migrated or run side by side.
+
+**What the sandbox showed (2026-12-22 and 23).**
+
+1. A basic plan with two extra users for a Kenyan buyer is USD 105.00 plus 16% VAT, USD 121.80.
+2. `custom_data` set by our server on the transaction reaches the subscription.
+3. The paid events arrive within a second of each other. `transaction.paid` has no subscription id or invoice number;
+   `transaction.completed` has both. `subscription.activated` came before it.
+4. **The buyer could change the number of extra users on Paddle's page**, because the catalog price allows 1 to 500. An
+   inline price on the same product with `quantity` minimum and maximum both set to the bought number removes the
+   control. Such a price gets a new id (`type: custom`).
+5. The discount box is an account setting and is now off in the sandbox. The email can still be changed on the page.
+6. Moving `next_billed_at` with `do_not_bill` keeps unused trial days: no charge, and the current period ends later.
+7. After that, an upgrade in the same period prices the new plan for the added days too, but credits only what was paid:
+   Basic to Professional cost USD 83.06 before tax, about USD 65 without the four added days.
+8. A downgrade with `do_not_bill` made no transaction. Cancel at period end sets `scheduled_change` and clears
+   `next_billed_at`; setting `scheduled_change` to null undoes it.
+9. The checkout works, bank approval (3-D Secure) included, with `script-src https://cdn.paddle.com`,
+   `style-src https://sandbox-cdn.paddle.com` and `frame-src https://sandbox-buy.paddle.com`, and no Paddle entry in
+   `connect-src`. Paddle.js also adds inline styles, which that policy blocked. It has Arabic.
+10. The default payment link must be https. The sandbox's is `https://raseedstock.com/pay`, which does not exist yet.
+
+**Decision.**
+
+- Extra users and extra projects are sold with an inline price of fixed quantity. Items are recognised by product id, not
+  price id, and access follows the items Paddle reports, never what the browser asked for.
+- Company matching uses our reference in `custom_data`, never the email, because the buyer can change it.
+- The confirmation of an upgrade shows Paddle's own preview amount (point 7). The added days stay.
+- `/pay` allows inline styles in its own policy only. The app's policy is unchanged.
+- Paystack is removed as soon as Paddle works in the sandbox, not after a month of live renewals.
+
+**Consequences.** Renewal, a declined renewal and the retry window are still being observed. The live origins differ from
+the sandbox ones and must be checked at launch.
+
 ## D-200 — The forced-JIT leg of the sync reference perf test asserts the plan shape and the second JIT run, not the first
 
 **Date:** 2026-12-22
