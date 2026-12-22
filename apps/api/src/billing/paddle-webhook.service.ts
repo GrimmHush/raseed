@@ -24,7 +24,7 @@ import {
 } from './providers/paddle-events';
 import { PADDLE_SIGNATURE_HEADER, verifyPaddleSignature } from './providers/paddle-signature';
 import { PaddleClient } from './providers/paddle.client';
-import { webhookSignatureInvalid } from './providers/payment-provider';
+import { providerUnavailable, webhookSignatureInvalid } from './providers/payment-provider';
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
 /** The transactions that pay for a period: our checkout and Paddle's renewals. Plan changes are Task 6. */
@@ -109,10 +109,15 @@ export class PaddleWebhookService {
     await db.$executeRaw`SELECT pg_advisory_xact_lock(${PAYMENT_LOCK_CLASS}::int, hashtext(${`${PADDLE}:${event.transactionId}`}))`;
     const seen = await db.providerTransactionRecord.findFirst({ where: { provider: PADDLE, transactionId: event.transactionId }, select: { status: true } });
     if (seen?.status === 'COMPLETED') return 'DUPLICATE';
-    const sub = await this.subscriptions.current();
+    await this.subscriptions.current();
     await this.entitlements.lockCompany();
+    // Read again: another payment may have moved the period while this one waited for the lock.
+    const sub = await this.subscriptions.current();
     const id = await this.recordPayment(db, event);
 
+    if (event.origin === 'subscription_recurring' && !(await this.startedHere(db, event.subscriptionId))) {
+      return this.unapplied(id, event, 'NOT_OUR_CHECKOUT');
+    }
     const purchase = purchaseOf(event.items, this.paddle.productIds());
     if (!sub || !event.period || !PERIOD_ORIGINS.has(event.origin) || !purchase) {
       return this.unapplied(id, event, 'NOT_A_PERIOD_PAYMENT');
@@ -125,6 +130,15 @@ export class PaddleWebhookService {
     await this.renew(db, sub, purchase, { start: event.period.startsAt, end: paidUntil }, id);
     await this.reportSeatMismatch(db, purchase, event);
     return 'APPLIED';
+  }
+
+  /**
+   * Whether the subscription began with a checkout our server priced. The client token is public, so a browser could open
+   * one of its own on the same products at another price; its renewals must not turn access on.
+   */
+  private async startedHere(db: TenantDb, subscriptionId: string | null): Promise<boolean> {
+    if (!subscriptionId) return false;
+    return (await db.providerTransactionRecord.count({ where: { provider: PADDLE, subscriptionId, origin: 'api', reference: { not: null } } })) > 0;
   }
 
   /** Completes the checkout this payment came from, or adds a row for one we did not open (a renewal). */
@@ -148,7 +162,7 @@ export class PaddleWebhookService {
         provider: PADDLE,
         status: 'OPEN',
         // By our reference only when Paddle's id was never stored: a renewal carries the first checkout's reference too.
-        OR: [{ transactionId: event.transactionId }, ...(event.reference ? [{ reference: event.reference, transactionId: null }] : [])],
+        OR: [{ transactionId: event.transactionId }, ...(event.reference && event.origin === 'api' ? [{ reference: event.reference, transactionId: null }] : [])],
       },
       select: { id: true },
     });
@@ -261,8 +275,9 @@ export class PaddleWebhookService {
   private async applyAdjustment(db: TenantDb, event: PaddleAdjustmentEvent): Promise<WebhookOutcome> {
     const payment = await db.providerTransactionRecord.findFirst({ where: { provider: PADDLE, transactionId: event.transactionId }, select: { id: true } });
     if (!payment) {
+      // Its payment may still be on the way: Paddle sends this again.
       this.logger.error(`paddle ${event.action} of a payment we do not hold: adjustment=${event.adjustmentId}`);
-      return 'UNMATCHED';
+      throw providerUnavailable();
     }
     const written = await db.$executeRaw`
       INSERT INTO "provider_adjustments" ("id", "companyId", "provider", "adjustmentId", "transactionRowId", "action", "status", "currency", "taxMinor", "totalMinor", "lastEventAt")

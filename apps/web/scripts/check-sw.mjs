@@ -8,7 +8,7 @@ const problems = [];
 // Minified or not (the bundle is unminified when NODE_ENV is not production), whitespace may differ.
 // The list is /api/, /.well-known/, then the crawler files (M19 T1: robots.txt, sitemap.xml and favicon.ico are plain
 // files, never the shell). The first two stay in this order and the whole list is stripped before the /api check below.
-const DENYLIST = /denylist\s*:\s*\[\s*\/\^\\\/api\\\/\/\s*,\s*\/\^\\\/\\\.well-known\\\/\/\s*,\s*\/\^\\\/\(robots\\\.txt\|sitemap\\\.xml\|favicon\\\.ico\)\$\/\s*,\s*\/\^\\\/pay\(\\\.html\)\?\$\/\s*\]/;
+const DENYLIST = /denylist\s*:\s*\[\s*\/\^\\\/api\\\/\/\s*,\s*\/\^\\\/\\\.well-known\\\/\/\s*,\s*\/\^\\\/\(robots\\\.txt\|sitemap\\\.xml\|favicon\\\.ico\)\$\/\s*,\s*\/\^\\\/pay\(\\\.html\)\?\(\\\?\|\$\)\/\s*\]/;
 
 if (!DENYLIST.test(sw)) problems.push('navigation fallback denylist for /api/, /.well-known/ and the crawler files and /pay is missing');
 // M31: from the precache the checkout page would lose its own security policy.

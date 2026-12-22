@@ -35,7 +35,7 @@ describe('VitePWA options (D-047)', () => {
   it('never answers the checkout page from the cache or with the shell (M31)', () => {
     const w = pwaOptions.workbox!;
     expect(w.globIgnores).toContain('pay.html');
-    for (const path of ['/pay', '/pay.html']) expect(w.navigateFallbackDenylist!.some((re) => re.test(path))).toBe(true);
+    for (const path of ['/pay', '/pay.html', '/pay?_ptxn=txn_1']) expect(w.navigateFallbackDenylist!.some((re) => re.test(path))).toBe(true);
     expect(w.navigateFallbackDenylist!.some((re) => re.test('/payments'))).toBe(false);
   });
 

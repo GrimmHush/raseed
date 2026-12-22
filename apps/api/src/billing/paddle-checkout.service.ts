@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { ERROR_CODES, ProjectStatus, type CheckoutInput, type PlanIdValue } from '@raseed/shared';
 import { Clock } from '../common/clock';
@@ -16,6 +16,10 @@ import { PlanPricesService } from './plan-prices.service';
 import { PADDLE } from './providers/paddle-events';
 import { PaddleClient } from './providers/paddle.client';
 import { providerUnavailable } from './providers/payment-provider';
+
+const HOUR_MS = 3_600_000;
+/** Each checkout is a row that stays and a call to Paddle, whose rate limit every company shares. */
+export const CHECKOUTS_PER_HOUR = 10;
 
 /** M31 (D-201): opens a Paddle checkout for a new subscription. Nothing here grants access: only the webhook does. */
 @Injectable()
@@ -56,6 +60,9 @@ export class PaddleCheckoutService {
         if (live > 0 || sub?.status === 'ACTIVE') {
           throw DomainException.conflict(ERROR_CODES.BILLING_ACTION_UNAVAILABLE, { status: sub?.status, reason: 'ALREADY_SUBSCRIBED' });
         }
+        const since = new Date(this.clock.now().getTime() - HOUR_MS);
+        const recent = await db.providerTransactionRecord.count({ where: { provider: PADDLE, reference: { not: null }, createdAt: { gt: since } } });
+        if (recent >= CHECKOUTS_PER_HOUR) throw new DomainException(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
         const seats = await db.project.aggregate({ where: { status: ProjectStatus.ACTIVE }, _sum: { extraSeats: true } });
         const wanted: PaddlePurchase = {
           planId: input.planId as PlanIdValue,

@@ -1,12 +1,14 @@
-import { Body, CanActivate, Controller, HttpCode, Injectable, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { SkipThrottle } from '@nestjs/throttler';
+import { Body, CanActivate, Controller, Get, HttpCode, Injectable, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { fakeCompleteSchema, type FakeCompleteInput } from '@raseed/shared';
 import { z } from 'zod';
+import { PUBLIC_THROTTLER, skipAllBut } from '../auth/auth.throttle';
 import { Public } from '../auth/decorators/public.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { SKIP_TENANT_THROTTLERS } from '../common/throttle/tenant-throttle';
+import { PaddleCheckoutService } from './paddle-checkout.service';
 import { PaddleWebhookService } from './paddle-webhook.service';
 import { PaymentWebhookService } from './payment-webhook.service';
 import { PADDLE } from './providers/paddle-events';
@@ -47,6 +49,7 @@ export class PaymentWebhookController {
   constructor(
     private readonly webhooks: PaymentWebhookService,
     private readonly paddle: PaddleWebhookService,
+    private readonly paddleCheckout: PaddleCheckoutService,
   ) {}
 
   /**
@@ -64,6 +67,19 @@ export class PaymentWebhookController {
     if (provider === PADDLE) await this.paddle.handle(raw, flatHeaders(req), req.requestId);
     else await this.webhooks.handle(provider, raw, flatHeaders(req), req.requestId);
     return { received: true };
+  }
+
+  /**
+   * M31 (D-201): what the checkout page needs to open Paddle. Public: Paddle's emails link there without a session, and
+   * the client token is made to be seen by browsers. 503 unless Paddle is the provider. Here and not in
+   * BillingController, whose class-level role would win over `@Public()`.
+   */
+  @Public()
+  @Get('paddle/config')
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle(skipAllBut(PUBLIC_THROTTLER))
+  paddleConfig() {
+    return this.paddleCheckout.publicConfig();
   }
 
   /** The fake checkout's "Pay" button (D-052). 404 unless PAYMENT_PROVIDER=fake. */

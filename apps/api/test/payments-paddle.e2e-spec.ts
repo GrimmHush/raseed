@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DAY_MS, ERROR_CODES } from '@raseed/shared';
+import { CHECKOUTS_PER_HOUR } from '../src/billing/paddle-checkout.service';
 import { resetEnvCache } from '../src/config/env';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 
@@ -93,7 +94,7 @@ describe('payments through Paddle (M31, D-201)', () => {
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const method = init?.method ?? 'GET';
       calls.push({ method, url: String(input), body: init?.body ? (JSON.parse(String(init.body)) as Json) : {} });
-      const data = String(input).endsWith('/transactions') ? { id: 'txn_1' } : { status: 'active', next_billed_at: nextBilledAt };
+      const data = String(input).endsWith('/transactions') ? { id: `txn_${calls.length}` } : { status: 'active', next_billed_at: nextBilledAt };
       return new Response(JSON.stringify({ data }), { status: 200 });
     });
   });
@@ -161,6 +162,27 @@ describe('payments through Paddle (M31, D-201)', () => {
     expect((await transactions()).map((t) => t.status)).toEqual(['COMPLETED', 'COMPLETED', 'COMPLETED']);
   });
 
+  it('two renewals delivered together leave the later period', async () => {
+    await endTrial();
+    await checkout().expect(200);
+    await send(paid('txn_1', T0, month(1))).expect(200);
+    ctx.clock.set(new Date(month(2).getTime() + 1_000));
+    const renewal = { origin: 'subscription_recurring' };
+    await Promise.all([send(paid('txn_3', month(2), month(3), renewal)).expect(200), send(paid('txn_2', month(1), month(2), renewal)).expect(200)]);
+    expect((await subscription()).periodEndsAt).toEqual(month(3));
+  });
+
+  it('a refund that arrives before its payment is asked for again', async () => {
+    await endTrial();
+    await checkout().expect(200);
+    await send(event('subscription-past-due', { id: 'sub_1', status: 'active', custom_data: { raseed_reference: reference() } })).expect(200);
+    const refund = event('adjustment-created', { transaction_id: 'txn_9', subscription_id: 'sub_1' });
+    await send(refund).expect(503);
+    await send(paid('txn_9', T0, month(1))).expect(200);
+    await send(refund).expect(200);
+    expect(await ctx.owner.providerAdjustment.count({ where: { companyId } })).toBe(1);
+  });
+
   it('a declined renewal gives no free month, whatever dates Paddle reports; paying later restores access', async () => {
     await endTrial();
     await checkout().expect(200);
@@ -175,6 +197,21 @@ describe('payments through Paddle (M31, D-201)', () => {
     ctx.clock.set(new Date(month(1).getTime() + 5 * DAY_MS));
     await send(paid('txn_2', month(1), month(2), { origin: 'subscription_recurring' })).expect(200);
     expect(await subscription()).toMatchObject({ status: 'ACTIVE', periodEndsAt: month(2) });
+  });
+
+  it('a subscription our server did not open gives no access, at its first payment or its renewals', async () => {
+    await checkout().expect(200);
+    await ctx.owner.providerTransactionRecord.updateMany({ where: { companyId }, data: { transactionId: null } });
+    await send(paid('txn_web', T0, month(1), { origin: 'web' })).expect(200);
+    await send(paid('txn_next', month(1), month(2), { origin: 'subscription_recurring' })).expect(200);
+    expect((await subscription()).status).toBe('TRIALING');
+    expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'PAYMENT_UNAPPLIED' } })).toBe(2);
+  });
+
+  it('a company can open only so many checkouts an hour', async () => {
+    for (let i = 0; i < CHECKOUTS_PER_HOUR; i++) await checkout().expect(200);
+    expect((await checkout().expect(429)).body.code).toBe(ERROR_CODES.RATE_LIMITED);
+    expect(calls).toHaveLength(CHECKOUTS_PER_HOUR);
   });
 
   it('a subscription keeps its newest state when events arrive out of order', async () => {

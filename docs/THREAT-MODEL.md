@@ -316,16 +316,19 @@ calls** (`billing/providers/paddle.client.ts`): create a transaction, read a sub
 |---|---|---|
 | S | A forged or old webhook turns access on. | `verifyPaddleSignature`: HMAC-SHA256 over the raw bytes, constant time, at most 5 minutes old. Otherwise 401 and nothing recorded. |
 | T | A replayed or reordered event pays twice, or restores an old state. | An advisory lock per transaction and a unique transaction id; COMPLETED rows are final by trigger; a period never moves back; an older subscription event changes nothing. |
-| T | The buyer pays for less than they get. | Our server sets the items, prices and fixed quantities, and access follows the items actually paid. |
+| T | The buyer pays for less than they get. | Our server sets the items, prices and fixed quantities, and access follows the items actually paid. A renewal counts only for a subscription our server opened, since the public client token lets a browser open its own. |
+| D | A company opens checkouts in a loop, filling the table and Paddle's rate limit. | At most `CHECKOUTS_PER_HOUR` per company, counted under the company lock. |
 | E | An event writes to another company. | The company comes from Paddle's ids or our own unguessable reference, never an email (`findProviderCompany`, cross-tenant calls 35 and 36, ids only); every write is under RLS in that company. |
 | T | A declined renewal gives a free month. | A period comes only from `transaction.completed`; Paddle's own dates on a subscription are not read. |
 | I | A key reaches a log or a browser. | Only the path, our reference, the status and Paddle's error code are logged. The config route returns two named fields. |
 | T | Paddle's script is changed and reads the page. | It runs only on `/pay`, a separate document with its own CSP. That page has no form of ours. |
 
 **Residual risk.**
-- Paddle's script runs on our origin and cannot be pinned by hash, because Paddle requires its live address. The session's
-  refresh cookie is httpOnly, but the script could call our API with it, or read this origin's browser storage. A separate
-  host for `/pay` would remove this.
+- **Paddle's script runs on our origin** and cannot be pinned by hash, because Paddle requires its live address. If it were
+  ever malicious, a signed-in user opening `/pay` would give it a full session (`POST /api/auth/refresh` with the httpOnly
+  cookie), this origin's IndexedDB and localStorage, and the service worker's cache, where changed app files would keep
+  running after `/pay` is closed. Accepted for the sandbox only. **Before real customers `/pay` moves to a host of its own**
+  (`pay.raseedstock.com`), with no session cookie and only the public config route.
 - `/pay` allows inline styles (Paddle.js writes them).
 - With `PADDLE_ENV=sandbox` in production, anyone with a test card can activate a company. Only before real customers.
 - Tests: `apps/api/test/payments-paddle.e2e-spec.ts`, `billing/providers/paddle*.test.ts`, `apps/web/security-headers.test.ts`,
