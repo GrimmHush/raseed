@@ -14,3 +14,4 @@ pull request or commit. Never a customer name, email or phone: the repository is
 | Date | Row | By | Outcome | Detail |
 |---|---|---|---|---|
 | 2026-12-11 | `restore-drill` | agent, owner's go | Real offsite restore of `daily/2026-12-11.dump.age` from R2: 28 tables restored, counts equal to production but one `audit_logs` row; RLS diff and scratch sign-in not checked that time. Next drill due 2027-03-11. | `docs/runbooks/restore.md` "Drill log" |
+| 2026-12-22 | `legal-review` | owner (agent checked) | First legal version published: Terms, Privacy Policy and DPA in English and Arabic, version 2026-12-22, material, effective 2027-01-22 00:00 Nairobi; not counsel-reviewed (D-199). Next yearly review 2027-12-01. | `docs/legal/publish/2026-12-22/README.md`, checklist 15 "Documents" |
