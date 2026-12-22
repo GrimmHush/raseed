@@ -82,6 +82,26 @@ const chargeDataSchema = z.object({
   gateway_response: z.string().nullish().catch(null),
 });
 
+/** What a refused envelope's `data` may say about the cause (read leniently: any field may be absent or odd). */
+const refusalDataSchema = z
+  .object({
+    gateway_response: z.string().nullish().catch(null),
+    message: z.string().nullish().catch(null),
+    status: z.string().nullish().catch(null),
+  })
+  .catch({ gateway_response: null, message: null, status: null });
+
+/**
+ * A refusal's text: the envelope's message, then the cause Paystack puts in `data` (production, 2026-12-22: a failed
+ * M-Pesa charge answers 400 "Charge attempted" with the cause in `data.gateway_response` or `data.message`, or only
+ * `data.status`).
+ */
+function refusalText(envelope: { message?: string; data?: unknown }): string | null {
+  const data = refusalDataSchema.parse(envelope.data ?? {});
+  const cause = data.gateway_response || data.message || (data.status ? `status ${data.status}` : null);
+  return [envelope.message, cause].filter((part) => part && part.trim()).join(': ') || null;
+}
+
 /** The longest refusal text a log line keeps. */
 const REFUSAL_TEXT_MAX = 120;
 
@@ -370,7 +390,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
         throw this.unavailable(path, reference, `http ${res.status}, unreadable body`);
       }
       if (res.status >= 400 || !envelope.status) {
-        this.logger.warn(`paystack ${path} declined: ref=${reference} http=${res.status} ${refusalReason(envelope.message)}`);
+        this.logger.warn(`paystack ${path} declined: ref=${reference} http=${res.status} ${refusalReason(refusalText(envelope))}`);
         throw paymentRequestDeclined();
       }
       return opts.whole ? envelope : envelope.data;
