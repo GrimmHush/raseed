@@ -11,6 +11,8 @@ import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingService } from './billing.service';
 import { checkoutItems, type PaddlePurchase } from './paddle-purchase';
+import { callerLocale } from '../reports/caller-locale';
+import { billingPageUrl, payPageUrl } from './paddle-urls';
 import type { PaySession } from './payments.service';
 import { PlanPricesService } from './plan-prices.service';
 import { PADDLE } from './providers/paddle-events';
@@ -33,10 +35,10 @@ export class PaddleCheckoutService {
     private readonly clock: Clock,
   ) {}
 
-  publicConfig(): { environment: 'sandbox' | 'live'; clientToken: string } {
+  publicConfig(): { environment: 'sandbox' | 'live'; clientToken: string; returnUrl: string } {
     const env = getEnv();
     if (!this.paddle.enabled() || !env.PADDLE_ENV || !env.PADDLE_CLIENT_TOKEN) throw providerUnavailable();
-    return { environment: env.PADDLE_ENV, clientToken: env.PADDLE_CLIENT_TOKEN };
+    return { environment: env.PADDLE_ENV, clientToken: env.PADDLE_CLIENT_TOKEN, returnUrl: billingPageUrl() };
   }
 
   /**
@@ -81,7 +83,7 @@ export class PaddleCheckoutService {
           }),
           select: { id: true },
         });
-        return { wanted, prices };
+        return { wanted, prices, locale: await callerLocale(this.prisma) };
       },
       { retryOnDeadlock: 1 },
     );
@@ -90,6 +92,6 @@ export class PaddleCheckoutService {
     await this.prisma.runInTenant(session.partial, (db) =>
       db.providerTransactionRecord.updateMany({ where: { provider: PADDLE, reference, status: 'OPEN' }, data: { transactionId } }),
     );
-    return { url: `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/pay?_ptxn=${encodeURIComponent(transactionId)}` };
+    return { url: payPageUrl(transactionId, purchase.locale) };
   }
 }

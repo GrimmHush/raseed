@@ -36,6 +36,9 @@ describe('payments through Paddle (M31, D-201)', () => {
   let token: string;
   let calls: { method: string; url: string; body: Json }[];
   let nextBilledAt: string;
+  /** What Paddle holds: the fake keeps the subscription's items and cancel, as the real one does. */
+  let held: { items: { quantity: number; price: { product_id: string } }[]; cancel: boolean; status: string };
+  let answer: ((method: string, url: string) => Response | null) | null;
   let eventNumber = 0;
   const saved = Object.fromEntries(Object.keys(ENV).map((k) => [k, process.env[k]]));
 
@@ -91,10 +94,21 @@ describe('payments through Paddle (M31, D-201)', () => {
     token = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-paddle' }).expect(200)).body.accessToken;
     calls = [];
     nextBilledAt = month(1).toISOString();
+    held = { items: [item(PRODUCTS.BASIC, 1)], cancel: false, status: 'active' };
+    answer = null;
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const method = init?.method ?? 'GET';
-      calls.push({ method, url: String(input), body: init?.body ? (JSON.parse(String(init.body)) as Json) : {} });
-      const data = String(input).endsWith('/transactions') ? { id: `txn_${calls.length}` } : { status: 'active', next_billed_at: nextBilledAt };
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Json) : {};
+      calls.push({ method, url, body });
+      const special = answer?.(method, url);
+      if (special) return special;
+      if (method === 'PATCH' && body.items && !url.endsWith('/preview')) held = { ...held, items: body.items as typeof held.items };
+      if (url.endsWith('/cancel')) held = body.effective_from === 'immediately' ? { ...held, status: 'canceled' } : { ...held, cancel: true };
+      if (body.scheduled_change === null) held = { ...held, cancel: false };
+      const data = url.endsWith('/transactions')
+        ? { id: `txn_${calls.length}` }
+        : { id: 'sub_1', status: held.status, next_billed_at: nextBilledAt, scheduled_change: held.cancel ? { action: 'cancel' } : null, items: held.items };
       return new Response(JSON.stringify({ data }), { status: 200 });
     });
   });
@@ -104,12 +118,12 @@ describe('payments through Paddle (M31, D-201)', () => {
   const endTrial = () => ctx.owner.subscription.updateMany({ where: { companyId }, data: { trialEndsAt: T0 } });
 
   it('the checkout page reads the public settings without a session, and no secret', async () => {
-    expect((await http().get('/billing/paddle/config').expect(200)).body).toEqual({ environment: 'sandbox', clientToken: 'test_e2e' });
+    expect((await http().get('/billing/paddle/config').expect(200)).body).toEqual({ environment: 'sandbox', clientToken: 'test_e2e', returnUrl: `${process.env.PUBLIC_WEB_URL!.replace(/\/+$/, '')}/settings/billing` });
   });
 
   it('a checkout records itself, sends the buyer to /pay, and grants nothing', async () => {
     const res = await checkout().expect(200);
-    expect(res.body).toEqual({ url: `${process.env.PUBLIC_WEB_URL!.replace(/\/+$/, '')}/pay?_ptxn=txn_1` });
+    expect(res.body).toEqual({ url: `${process.env.PUBLIC_WEB_URL!.replace(/\/+$/, '')}/pay?_ptxn=txn_1&lang=en` });
     expect(await transactions()).toEqual([expect.objectContaining({ status: 'OPEN', transactionId: 'txn_1', reference: reference(), totalMinor: null })]);
     expect((await subscription()).status).toBe('TRIALING');
   });
@@ -256,5 +270,159 @@ describe('payments through Paddle (M31, D-201)', () => {
     expect(await ctx.owner.paymentEvent.count()).toBe(0);
     await send(paid('txn_other', T0, month(1), { subscription_id: 'sub_other', custom_data: null })).expect(200);
     expect(await ctx.owner.paymentEvent.findMany()).toEqual([expect.objectContaining({ provider: 'paddle', outcome: 'UNMATCHED' })]);
+  });
+
+  describe('after the first payment (D-203)', () => {
+    const as = (req: request.Test) => req.set('Authorization', `Bearer ${token}`);
+    const change = (body: Json) => as(http().post('/billing/paddle/change')).send(body);
+    const stored = () => ctx.owner.providerSubscription.findFirstOrThrow({ where: { companyId } });
+    const updated = (data: Json = {}) =>
+      event('subscription-past-due', { id: 'sub_1', status: held.status, custom_data: { raseed_reference: reference() }, items: held.items, scheduled_change: null, next_billed_at: nextBilledAt, ...data }, { event_type: 'subscription.updated' });
+    const patches = () => calls.filter((c) => c.method === 'PATCH');
+    const audits = (action: string) => ctx.owner.auditLog.count({ where: { companyId, action } });
+    const down = () => new Response('{}', { status: 500 });
+    const later = (ms: number) => ctx.clock.set(new Date(ctx.clock.now().getTime() + ms));
+
+    beforeEach(async () => {
+      await endTrial();
+      await checkout().expect(200);
+      await send(paid('txn_1', T0, month(1))).expect(200);
+      await send(updated()).expect(200);
+      later(1_000);
+    });
+
+    it('an upgrade is charged first, then applied once, whether or not the webhook comes as well', async () => {
+      await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+      expect(patches().at(-1)!.body).toMatchObject({ proration_billing_mode: 'prorated_immediately', on_payment_failure: 'prevent_change' });
+      expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', periodEndsAt: month(1) });
+      expect(await stored()).toMatchObject({ pendingChange: null, pendingAt: null });
+      await send(updated()).expect(200);
+      expect(await audits('SUBSCRIPTION_PLAN_CHANGED')).toBe(1);
+      // Its payment is recorded and moves no period.
+      await send(paid('txn_up', T0, month(1), { origin: 'subscription_update', items: [item(PRODUCTS.PROFESSIONAL, 1), item(PRODUCTS.BASIC, -1)] })).expect(200);
+      expect(await transactions()).toHaveLength(2);
+      expect(await audits('PAYMENT_UNAPPLIED')).toBe(0);
+      expect((await subscription()).periodEndsAt).toEqual(month(1));
+    });
+
+    it('a declined card changes nothing, here or there, and the buyer may try again', async () => {
+      answer = (method) => (method === 'PATCH' ? new Response(JSON.stringify({ error: { code: 'subscription_payment_declined' } }), { status: 400 }) : null);
+      expect((await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(422)).body.code).toBe(ERROR_CODES.PAYMENT_REQUEST_DECLINED);
+      expect((await subscription()).extraProjects).toBe(0);
+      expect((await stored()).pendingChange).toBeNull();
+      answer = null;
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+      expect((await subscription()).extraProjects).toBe(1);
+    });
+
+    it('a charge whose answer was lost is finished by the webhook, once', async () => {
+      answer = (method) => {
+        if (method !== 'PATCH') return null;
+        held = { ...held, items: calls.at(-1)!.body.items as typeof held.items };
+        return down();
+      };
+      await change({ kind: 'EXTRA_PROJECTS', qty: 2 }).expect(503);
+      expect((await subscription()).extraProjects).toBe(0);
+      later(1_000);
+      await send(updated()).expect(200);
+      expect((await subscription()).extraProjects).toBe(2);
+      later(1_000);
+      await send(updated()).expect(200);
+      expect((await subscription()).extraProjects).toBe(2);
+      expect(await audits('EXTRA_PROJECTS_PURCHASED')).toBe(1);
+    });
+
+    it('a change that never reached Paddle holds the next one back for two minutes, then is forgotten', async () => {
+      answer = (method) => (method === 'PATCH' ? down() : null);
+      await change({ kind: 'EXTRA_PROJECTS', qty: 2 }).expect(503);
+      answer = null;
+      expect((await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(409)).body.details.reason).toBe('CHANGE_IN_PROGRESS');
+      later(121_000);
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+      expect((await subscription()).extraProjects).toBe(1);
+    });
+
+    it('two changes at once charge once', async () => {
+      const statuses = await Promise.all([change({ kind: 'EXTRA_PROJECTS', qty: 1 }), change({ kind: 'EXTRA_PROJECTS', qty: 1 })].map(async (r) => (await r).status));
+      const applied = statuses.filter((s) => s === 200).length;
+      expect(statuses.every((s) => s === 200 || s === 409)).toBe(true);
+      expect(patches()).toHaveLength(applied);
+      expect((await subscription()).extraProjects).toBe(applied);
+    });
+
+    it('a smaller plan takes effect here and lowers the next payment without charging', async () => {
+      await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+      expect((await change({ kind: 'PLAN', planId: 'BASIC' }).expect(409)).body.details.reason).toBe('USE_DOWNGRADE');
+      await as(http().post('/billing/plan')).send({ planId: 'BASIC' }).expect(200);
+      expect((await subscription()).planId).toBe('BASIC');
+      expect(patches().at(-1)!.body).toMatchObject({ proration_billing_mode: 'do_not_bill', items: [{ price: { product_id: PRODUCTS.BASIC } }] });
+    });
+
+    it('cancel stops the card first; if Paddle cannot be reached nothing is cancelled', async () => {
+      answer = (_method, url) => (url.endsWith('/cancel') ? down() : null);
+      await as(http().post('/billing/cancel')).send({ confirm: true, reason: 'OTHER', note: 'x' }).expect(503);
+      expect((await subscription()).cancelsAt).toBeNull();
+      answer = null;
+      await as(http().post('/billing/cancel')).send({ confirm: true, reason: 'OTHER', note: 'x' }).expect(200);
+      expect(calls.at(-1)!.body).toEqual({ effective_from: 'next_billing_period' });
+      expect((await subscription()).cancelsAt).toEqual(month(1));
+      expect((await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(409)).body.details.reason).toBe('CANCEL_SCHEDULED');
+      await as(http().post('/billing/cancel/undo')).send({}).expect(200);
+      expect(held.cancel).toBe(false);
+      expect((await subscription()).cancelsAt).toBeNull();
+    });
+
+    it('a cancel made at Paddle, and its undo, are followed; the paid time stays', async () => {
+      const ends = month(1).toISOString();
+      later(1_000);
+      await send(updated({ scheduled_change: { action: 'cancel', effective_at: ends }, next_billed_at: null })).expect(200);
+      expect(await subscription()).toMatchObject({ status: 'ACTIVE', cancelsAt: month(1) });
+      later(1_000);
+      await send(updated()).expect(200);
+      expect(await subscription()).toMatchObject({ status: 'ACTIVE', cancelsAt: null });
+      later(1_000);
+      await send(updated({ status: 'canceled', canceled_at: ctx.clock.now().toISOString() })).expect(200);
+      expect(await subscription()).toMatchObject({ status: 'ACTIVE', cancelsAt: month(1) });
+    });
+
+    it('the billing page and a new card: the summary shows the payment, the links come from Paddle', async () => {
+      const { paddle } = (await as(http().get('/billing/summary')).expect(200)).body;
+      expect(paddle).toMatchObject({ subscription: { status: 'active', cancelsAt: null }, payments: [{ origin: 'api', currency: 'USD', totalMinor: 12_180, adjustments: [] }] });
+      answer = (_method, url) => {
+        if (url.endsWith('/update-payment-method-transaction')) return new Response(JSON.stringify({ data: { id: 'txn_card' } }));
+        return url.endsWith('/transactions/txn_1/invoice') ? new Response(JSON.stringify({ data: { url: 'https://paddle.test/invoice.pdf' } })) : null;
+      };
+      expect((await as(http().post('/billing/paddle/card')).send({}).expect(200)).body.url).toContain('/pay?_ptxn=txn_card');
+      expect((await as(http().post(`/billing/paddle/payments/${paddle.payments[0].id}/invoice`)).send({}).expect(200)).body).toEqual({ url: 'https://paddle.test/invoice.pdf' });
+    });
+
+    it('the daily check: nothing when all agrees; finishes a lost change; reports what no company knows', async () => {
+      process.env.JOBS_TOKEN = 'j'.repeat(40);
+      resetEnvCache();
+      const strangers: Json[] = [];
+      const list = (rows: unknown[]) => new Response(JSON.stringify({ data: rows, meta: { pagination: { has_more: false } } }));
+      answer = (method, url) => {
+        if (url.includes('/transactions?')) return list([{ id: 'txn_1', subscription_id: 'sub_1', custom_data: null, updated_at: T0.toISOString() }, ...strangers]);
+        if (url.includes('/subscriptions?')) return list([{ id: 'sub_1', status: 'active', next_billed_at: nextBilledAt, scheduled_change: null, items: held.items }]);
+        return null;
+      };
+      const run = async () => (await http().post('/jobs/paddle-reconcile').set('Authorization', `Bearer ${'j'.repeat(40)}`).send({}).expect(200)).body;
+      try {
+        later(3_600_000);
+        expect(await run()).toMatchObject({ processed: 1, findings: 0, nextCursor: null });
+        await ctx.owner.providerSubscription.updateMany({
+          where: { companyId },
+          data: { pendingAt: T0, pendingChange: { id: 'c1', change: { kind: 'EXTRA_PROJECTS', qty: 1 }, target: { planId: 'BASIC', interval: 'MONTHLY', extraSeats: 0, extraProjects: 1 } } },
+        });
+        held = { ...held, items: [item(PRODUCTS.BASIC, 1), item(PRODUCTS.EXTRA_PROJECT, 1)] };
+        await run();
+        expect((await subscription()).extraProjects).toBe(1);
+        strangers.push({ id: 'txn_x', subscription_id: null, custom_data: null, updated_at: T0.toISOString() });
+        expect((await run()).findings).toBe(1);
+      } finally {
+        delete process.env.JOBS_TOKEN;
+        resetEnvCache();
+      }
+    });
   });
 });

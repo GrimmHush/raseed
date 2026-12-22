@@ -35,7 +35,8 @@ import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction, RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { BillingService } from './billing.service';
-import { PaddleCheckoutService } from './paddle-checkout.service';
+import { PaddleSubscriptionService } from './paddle-subscription.service';
+import { paySession } from './pay-session';
 import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
 import { SubscriptionService } from './subscription.service';
@@ -63,7 +64,7 @@ export class BillingController {
   constructor(
     private readonly billing: BillingService,
     private readonly payments: PaymentsService,
-    private readonly paddleCheckout: PaddleCheckoutService,
+    private readonly card: PaddleSubscriptionService,
     private readonly subscriptions: SubscriptionService,
     private readonly pdf: PdfRenderer,
     private readonly audit: AuditService,
@@ -119,24 +120,6 @@ export class BillingController {
   @RetryOnDeadlock()
   checkout(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput) {
     return this.billing.checkout(body);
-  }
-
-  /**
-   * M31 (D-201): start a Paddle subscription; 200 with the checkout page's address. 503 unless Paddle is the provider.
-   * `@ManualTenantTransaction` like pay: Paddle is called after the service's own transaction commits.
-   */
-  @Post('paddle/checkout')
-  @HttpCode(200)
-  @AllowWhenReadOnly()
-  @ManualTenantTransaction()
-  startPaddle(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput, @Req() req: Request) {
-    const auth = req.auth;
-    if (!auth) throw DomainException.unauthenticated();
-    return this.paddleCheckout.start(body, {
-      partial: TenantSessionCheck.contextFor(req, auth),
-      auth,
-      gate: { access: 'exempt', subscriptions: this.subscriptions },
-    });
   }
 
   /**
@@ -203,41 +186,44 @@ export class BillingController {
   @Put('extra-projects')
   @AllowWhenReadOnly()
   @RetryOnDeadlock()
-  setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
-    return this.billing.setExtraProjects(body);
+  async setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
+    return this.card.afterLowering(await this.billing.setExtraProjects(body));
   }
 
   @Post('plan')
   @HttpCode(200)
   @RetryOnDeadlock()
-  changePlan(@Body(new ZodValidationPipe(planChangeSchema)) body: PlanChangeInput) {
-    return this.billing.changePlan(body);
+  async changePlan(@Body(new ZodValidationPipe(planChangeSchema)) body: PlanChangeInput) {
+    return this.card.afterLowering(await this.billing.changePlan(body));
   }
 
   /**
    * M18 (O7, M18-a, M18-g, D-168): the body may carry a reason code and a short note. The answer is the summary; the
    * cancellation email goes to each manager once the transaction has committed (`AfterCommitEffect`), so a refused or
    * rolled-back cancel sends nothing, and the response waits for the send.
+   *
+   * M31 (D-203): `@ManualTenantTransaction`, because a card subscription is cancelled at Paddle first.
    */
   @Post('cancel')
   @HttpCode(200)
   @AllowWhenReadOnly()
-  @RetryOnDeadlock()
-  async cancel(@Body(new ZodValidationPipe(cancelSchema)) body: CancelInput) {
-    const { summary, notify } = await this.billing.cancel({ reason: body.reason, note: body.note });
+  @ManualTenantTransaction()
+  async cancel(@Body(new ZodValidationPipe(cancelSchema)) body: CancelInput, @Req() req: Request) {
+    const { summary, notify } = await this.card.cancel({ reason: body.reason, note: body.note }, paySession(req, 'exempt', this.subscriptions));
     return new AfterCommitEffect(summary, notify);
   }
 
   /**
    * M17-e: undo a scheduled cancel while it has not taken effect. `write` (no `@AllowWhenReadOnly()`): once the cancel
    * has taken effect the company is CANCELLED and the read-only gate refuses first; the service answers
-   * `CANCEL_NOT_SCHEDULED` for every other state, and `REFUND_ENDED_ACCESS` when a refund ended access (M18, O4).
+   * `CANCEL_NOT_SCHEDULED` for every other state, and `REFUND_ENDED_ACCESS` when a refund ended access (M18, O4). M31: as
+   * cancel, Paddle first.
    */
   @Post('cancel/undo')
   @HttpCode(200)
-  @RetryOnDeadlock()
-  undoCancel(@Body(emptyBody) _body: unknown) {
-    return this.billing.undoCancel();
+  @ManualTenantTransaction()
+  undoCancel(@Body(emptyBody) _body: unknown, @Req() req: Request) {
+    return this.card.undoCancel(paySession(req, 'write', this.subscriptions));
   }
 
   @Post('export-request')

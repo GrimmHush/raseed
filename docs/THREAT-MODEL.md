@@ -302,14 +302,16 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
 - Webhooks are never rate limited, on purpose (`billing/payment-webhook.controller.ts` `@SkipThrottle`, D-111: a
   refused webhook would be retried or lost); a signature failure costs one HMAC.
 
-### 3b. Paddle (M31, D-201, D-202; off until `PAYMENT_PROVIDER=paddle`)
+### 3b. Paddle (M31, D-201 to D-203; off until `PAYMENT_PROVIDER=paddle`)
 
 **Assets.** As above, plus `PADDLE_API_KEY` (can create charges, cancel and refund) and `PADDLE_WEBHOOK_SECRET`. The client
 token is public by design.
 
-**Entry points.** `POST /billing/webhooks/paddle` (public, raw body); `POST /billing/paddle/checkout` (MANAGEMENT);
+**Entry points.** `POST /billing/webhooks/paddle` (public, raw body); `POST /billing/paddle/checkout`, `change`,
+`change/preview`, `card` and `payments/:id/invoice` (MANAGEMENT);
 `GET /billing/paddle/config` (public, rate limited: the environment and the client token); the page `/pay`. **Outbound
-calls** (`billing/providers/paddle.client.ts`): create a transaction, read a subscription, move its next charge, to
+calls** (`billing/providers/paddle.client.ts`): create a transaction; read, preview, change, cancel and restore a
+subscription; read a card-change transaction, an invoice link and, daily, the lists of payments and subscriptions; to
 `api.paddle.com` or `sandbox-api.paddle.com`, 10 s timeout.
 
 | STRIDE | Threat | Control |
@@ -321,14 +323,16 @@ calls** (`billing/providers/paddle.client.ts`): create a transaction, read a sub
 | E | An event writes to another company. | The company comes from Paddle's ids or our own unguessable reference, never an email (`findProviderCompany`, cross-tenant calls 35 and 36, ids only); every write is under RLS in that company. |
 | T | A declined renewal gives a free month. | A period comes only from `transaction.completed`; Paddle's own dates on a subscription are not read. |
 | I | A key reaches a log or a browser. | Only the path, our reference, the status and Paddle's error code are logged. The config route returns two named fields. |
-| T | Paddle's script is changed and reads the page. | It runs only on `/pay`, a separate document with its own CSP. That page has no form of ours. |
+| T | Two changes at once charge twice, or a crash loses a paid change. | One written-down change per subscription (`pendingChange`), taken under the company lock and applied once; the webhook, the next change and `paddle-reconcile` finish a lost one. |
+| R | A cancelled or deleted company is still charged. | Paddle is cancelled first; `tenant:delete` refuses while a subscription is live; the daily check reports `CHARGES_CANCELLED_COMPANY` and `UNKNOWN_COMPANY`. |
+| T | Paddle's script is changed and reads the page. | It runs only on `/pay`, a separate document with its own CSP, and with `PAY_HOST` set on its own origin. That page has no form of ours. |
 
 **Residual risk.**
-- **Paddle's script runs on our origin** and cannot be pinned by hash, because Paddle requires its live address. If it were
-  ever malicious, a signed-in user opening `/pay` would give it a full session (`POST /api/auth/refresh` with the httpOnly
-  cookie), this origin's IndexedDB and localStorage, and the service worker's cache, where changed app files would keep
-  running after `/pay` is closed. Accepted for the sandbox only. **Before real customers `/pay` moves to a host of its own**
-  (`pay.raseedstock.com`), with no session cookie and only the public config route.
+- **Paddle's script** cannot be pinned by hash, because Paddle requires its live address. With `PAY_HOST` set it runs on
+  `pay.raseedstock.com`, which can read neither the app's session, storage nor cache, and serves no other API route. That
+  host is the same *site* as the app, so a hostile script there could still send blind requests with the refresh cookie;
+  the API sends no CORS headers, so it could not read the answers. **Without `PAY_HOST` the script runs on the app's own
+  origin and could take over a session: never go live that way.**
 - `/pay` allows inline styles (Paddle.js writes them).
 - With `PADDLE_ENV=sandbox` in production, anyone with a test card can activate a company. Only before real customers.
 - Tests: `apps/api/test/payments-paddle.e2e-spec.ts`, `billing/providers/paddle*.test.ts`, `apps/web/security-headers.test.ts`,

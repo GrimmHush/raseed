@@ -52,8 +52,19 @@ const detail = (company = row()) => ({
   ],
   payments: [],
   paymentEvents: [],
+  paddle: { subscription: null, subscriptionId: null, payments: [], unapplied: {} },
   counts: { projects: 4, activeProjects: 3, users: 9, activeUsers: 8, seatCapacity: 30 },
 });
+
+const paddle = {
+  subscription: { status: 'active', nextBilledAt: '2027-01-22T10:00:00.000Z', cancelsAt: null },
+  subscriptionId: 'sub_1',
+  payments: [
+    { id: 'p1', invoiceNumber: '1-1', origin: 'api', currency: 'USD', netMinor: 9000, taxMinor: 1440, totalMinor: 10440, paidAt: '2026-12-22T10:00:00.000Z', adjustments: [{ action: 'refund', status: 'approved', totalMinor: 10440 }] },
+    { id: 'p2', invoiceNumber: null, origin: 'web', currency: 'USD', netMinor: 7500, taxMinor: 0, totalMinor: 7500, paidAt: '2026-12-21T10:00:00.000Z', adjustments: [] },
+  ],
+  unapplied: { p2: 'NOT_OUR_CHECKOUT' },
+};
 
 const unmatched = { events: [{ provider: 'paystack', eventId: 'evt_1', reference: 'ref-zzz', outcome: 'UNMATCHED', receivedAt: '2026-12-03T10:00:00.000Z' }] };
 /** One page of GET /platform/companies?limit= (M15 Task 13, D-129). */
@@ -287,6 +298,17 @@ describe('PlatformApp', () => {
       stubDetail(row({ status: 'CANCELLED', daysLeft: null, cancelledAt: '2026-12-02T08:00:00.000Z' }));
       renderAt(`/platform/companies/${COMPANY}`);
       expect(await screen.findByTestId('cancelled-at')).toHaveTextContent('Cancelled: 2026-12-02');
+    });
+
+    it('M31: shows the card subscription, its payments, a refund, and why a payment gave no access', async () => {
+      signedIn();
+      stubApi({ [`/platform/companies/${COMPANY}`]: reply(200, { ...detail(), paddle }) });
+      renderAt(`/platform/companies/${COMPANY}`);
+      const card = await screen.findByRole('region', { name: 'Card payments (Paddle)' });
+      expect(card).toHaveTextContent('sub_1 · Active · next payment 2027-01-22');
+      expect(within(card).getByText('USD 104.40')).toBeInTheDocument();
+      expect(within(card).getByText('refund USD 104.40 (approved)')).toBeInTheDocument();
+      expect(within(card).getByText('Not applied: NOT_OUR_CHECKOUT')).toBeInTheDocument();
     });
 
     it('aligns invoice and payment amounts to the end (checklist 06)', async () => {

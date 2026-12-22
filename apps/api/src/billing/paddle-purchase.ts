@@ -1,7 +1,7 @@
 import type { BillingIntervalValue, PlanIdValue } from '@raseed/shared';
 import type { PaddleProductIds } from '../config/paddle-env';
 import type { PaddleCheckoutItem } from './providers/paddle.client';
-import type { PaddlePaymentItem } from './providers/paddle-events';
+import type { PaddleItem, PaddlePaymentItem } from './providers/paddle-events';
 import { seatMultiplier } from './pricing';
 
 const PLAN_KEYS = ['BASIC', 'PROFESSIONAL', 'ENTERPRISE'] as const satisfies readonly PlanIdValue[];
@@ -57,6 +57,19 @@ export function purchaseOf(items: readonly PaddlePaymentItem[], products: Paddle
   if (!interval) return null;
   const total = (list: readonly PaddlePaymentItem[]) => list.reduce((sum, i) => sum + i.quantity, 0);
   return { planId: plan.planId, interval, extraSeats: total(seats), extraProjects: total(projects) };
+}
+
+/** What the items cost per period, in cents, before tax. */
+export function purchaseTotal(items: readonly PaddleCheckoutItem[]): number {
+  return items.reduce((sum, i) => sum + i.unitMinor * i.quantity, 0);
+}
+
+/** Whether a subscription holds exactly this purchase. By product and quantity: a price id differs per change. */
+export function holds(items: readonly PaddleItem[], purchase: PaddlePurchase, products: PaddleProductIds): boolean {
+  const wanted: Record<string, number> = { [products[purchase.planId]]: 1, [products.EXTRA_SEAT]: purchase.extraSeats, [products.EXTRA_PROJECT]: purchase.extraProjects };
+  const held: Record<string, number> = {};
+  for (const i of items) held[i.productId] = (held[i.productId] ?? 0) + i.quantity;
+  return [...Object.keys(wanted), ...Object.keys(held)].every((id) => (wanted[id] ?? 0) === (held[id] ?? 0));
 }
 
 /** The paid period's end with the trial days unused when it was paid added to it; `endsAt` itself when none were left. */

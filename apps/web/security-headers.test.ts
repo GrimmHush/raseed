@@ -59,6 +59,7 @@ describe('the checkout page /pay (M31, D-201)', () => {
     expect(start).toBeGreaterThan(-1);
     expect(start).toBeLessThan(caddyfile.indexOf('\thandle {'));
     expect(block).toContain('rewrite * /pay.html');
+    expect(caddyfile.match(/^\timport checkout_page$/gm)).toHaveLength(2); // the app's site, and the payment host's
     const sent = Object.fromEntries([...block.matchAll(/^\s*header ([A-Za-z-]+) (["`])(.*)\2\s*$/gm)].map((m) => [m[1]!, m[3]!]));
     expect(sent).toEqual({
       ...SECURITY_HEADERS,
@@ -134,7 +135,9 @@ describe('openBlocksAt', () => {
 
 describe('Caddyfile: indexing (M19-a, D-177)', () => {
   const lines = caddyfile.split(/\r?\n/).map((l) => l.trim());
-  const firstHandle = caddyfile.search(/^\s*handle(_path)?\b/m);
+  // In the app's own site block: the checkout page's shared block stands before it (M31, D-203).
+  const app = caddyfile.indexOf('\n:{$PORT:8080} {');
+  const firstHandle = app + caddyfile.slice(app).search(/^\s*handle(_path)?\b/m);
   const www = `www.${CANONICAL_HOST}`;
   const siteLevel = [
     `@wwwHost host ${www}`,

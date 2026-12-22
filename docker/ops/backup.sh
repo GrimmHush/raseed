@@ -41,7 +41,7 @@
 #                             <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
 #   JOBS_HOUR_UTC             optional, default the UTC hour when the script STARTS (read before the dump, so a
 #                             backup that runs past the hour still makes the 00 run's Paystack check; FR-M6);
-#                             paystack-reconcile and metrics-rollup run only at 00
+#                             paystack-reconcile, paddle-reconcile and metrics-rollup run only at 00
 #   JOBS_DEADLINE_SECONDS     optional, default 2700 (45 minutes): no job call starts after it; then <url>/fail
 #
 # Exits non-zero on the first failure of the backup. Never prints the database URL, its password, the heartbeat
@@ -173,7 +173,8 @@ run_job() {
 }
 
 # run_jobs: billing-sweep on every run, then terms-notice on every run (M17, O2: the Terms-change email; it does nothing
-# while no Terms version is published), then paystack-reconcile once a day (the 00 UTC run), then ledger-reconcile on
+# while no Terms version is published), then paystack-reconcile and paddle-reconcile (M31; nothing unless Paddle
+# is the provider) once a day (the 00 UTC run), then ledger-reconcile on
 # every run (FR-M6: the customer-facing jobs first, so a long ledger-reconcile can only use up the deadline after the
 # reminders and price notices went out; a long sweep can push ledger-reconcile out of a run instead, which /fails the
 # reconcile heartbeat and is retried 6 hours later), then metrics-rollup once a day (the 00 UTC run; M18 Task 7, D-170:
@@ -200,12 +201,12 @@ run_jobs() {
   [[ "$limit" =~ ^[0-9]{1,9}$ ]] || limit=2700 # base 10 below: a leading zero is not octal
   JOBS_DEADLINE=$((SECONDS + 10#$limit))
   local -a jobs=(billing-sweep terms-notice)
-  [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
+  [ "$hour" != 00 ] || jobs+=(paystack-reconcile paddle-reconcile)
   jobs+=(ledger-reconcile)
   [ "$hour" != 00 ] || jobs+=(metrics-rollup)
   for name in "${jobs[@]}"; do
     if run_job "$name"; then
-      case $name in ledger-reconcile | paystack-reconcile | billing-sweep | terms-notice) findings=$((findings + JOB_FINDINGS)) ;; esac
+      case $name in ledger-reconcile | paystack-reconcile | paddle-reconcile | billing-sweep | terms-notice) findings=$((findings + JOB_FINDINGS)) ;; esac
     else
       failed=1
     fi

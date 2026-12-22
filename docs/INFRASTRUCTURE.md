@@ -22,7 +22,7 @@ repository and deploys on a push to the `release` branch (`docs/OPERATIONS.md` Â
 
 What is deliberately not there:
 - **No Redis, queue or worker.** Scheduled work is the `backup` cron calling `POST /jobs/<job>`: `billing-sweep`,
-  `terms-notice`, `ledger-reconcile` every run, and `paystack-reconcile` and `metrics-rollup` on the 00 UTC run
+  `terms-notice`, `ledger-reconcile` every run, and `paystack-reconcile`, `paddle-reconcile` and `metrics-rollup` on the 00 UTC run
   (D-122, D-170). The rate-limit store is a Postgres table (D-111).
 - **No public API domain.** The browser calls `/api` on the web origin (D-006), so the refresh cookie stays
   same-origin and the Paystack and Resend webhooks come in through `web`.
@@ -93,7 +93,7 @@ table for each service is cited in its heading. The API reads its variables thro
 | `TENANT_MFA_KEY_PREVIOUS` | O | Only during a rotation |
 | `CORS_ORIGINS`, `PUBLIC_WEB_URL` | R | The web origins; the base of links in emails and payment returns |
 | `PAYMENT_PROVIDER`, `PAYSTACK_SECRET_KEY` | O | `paystack` with its key; unset means manual payments only |
-| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | O | Paddle (D-201), being built: not set anywhere yet. All five are required with `PAYMENT_PROVIDER=paddle` |
+| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | O | Paddle (D-201). All five are required with `PAYMENT_PROVIDER=paddle`; `PADDLE_PAY_ORIGIN` (D-203) goes with the web service's `PAY_HOST` |
 | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | R in practice | `resend`. Unset sends no email at all: no resets, receipts or price notices |
 | `MAIL_FROM` | R | An email address, no default (`config/env.ts`). Older: the mail itself goes from `EMAIL_FROM` |
 | `RESEND_WEBHOOK_SECRET` | O | The Resend delivery webhook (D-161); unset, the route answers 404 |
@@ -122,6 +122,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 |---|---|---|
 | `PORT` | R | `8080` |
 | `API_UPSTREAM` | R | `api.railway.internal:3000` |
+| `PAY_HOST` | O | `pay.raseedstock.com`: the checkout page's own host (D-203); with the API's `PADDLE_PAY_ORIGIN` |
 | `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT` | O | Browser error tracking (D-079); a non-EU host fails the build |
 | `VITE_RELEASE` | set by the Dockerfile | The build's release, copied from `RAILWAY_GIT_COMMIT_SHA`; never set it by hand |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | O, as a set | Source-map upload at build time; needs `RAILWAY_GIT_COMMIT_SHA` |

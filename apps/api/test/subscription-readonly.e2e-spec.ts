@@ -50,6 +50,8 @@ const NOT_WRITE_ALLOWLIST = [
   // D-052 (Task 5b): paying is what a read-only company needs most; the provider-facing routes are @Public.
   'POST /billing/invoices/:id/pay',
   'POST /billing/paddle/checkout', // M31 (D-201): the same, through Paddle
+  'POST /billing/paddle/card', // M31 (D-203): a new card pays an overdue renewal
+  'POST /billing/paddle/payments/:id/invoice', // reads the provider's invoice; POST because its link is short-lived
   'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
   'POST /webhooks/resend', // M17c (C4) @Public: Resend's delivery events, Svix-verified
   'POST /billing/fake/complete', // @Public: the fake provider only (404 otherwise)

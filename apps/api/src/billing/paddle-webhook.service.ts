@@ -3,16 +3,18 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { ProjectStatus, renewedTimes } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
+import { getErrorReporter } from '../common/errors/error-reporter';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PlatformDirectoryService } from '../platform/platform-directory.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { tenantCreate } from '../tenancy/tenant-create';
-import { systemTenantContext } from '../tenancy/tenant-context';
+import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
 import { PAYMENT_LOCK_CLASS } from './billing.service';
 import { purchaseOf, withTrialDays, type PaddlePurchase } from './paddle-purchase';
+import { PaddleSubscriptionService } from './paddle-subscription.service';
 import type { WebhookOutcome } from './payment-webhook.service';
 import {
   PADDLE,
@@ -27,7 +29,7 @@ import { PaddleClient } from './providers/paddle.client';
 import { providerUnavailable, webhookSignatureInvalid } from './providers/payment-provider';
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
-/** The transactions that pay for a period: our checkout and Paddle's renewals. Plan changes are Task 6. */
+/** The transactions that pay for a period: our checkout and Paddle's renewals. */
 const PERIOD_ORIGINS: ReadonlySet<string> = new Set(['api', 'subscription_recurring']);
 
 /**
@@ -49,6 +51,7 @@ export class PaddleWebhookService {
     private readonly subscriptions: SubscriptionService,
     private readonly directory: PlatformDirectoryService,
     private readonly paddle: PaddleClient,
+    private readonly card: PaddleSubscriptionService,
   ) {}
 
   async handle(rawBody: Buffer, headers: Record<string, string | undefined>, requestId?: string): Promise<{ outcome: WebhookOutcome }> {
@@ -114,6 +117,8 @@ export class PaddleWebhookService {
     // Read again: another payment may have moved the period while this one waited for the lock.
     const sub = await this.subscriptions.current();
     const id = await this.recordPayment(db, event);
+    // A plan change or add-on: `subscription.updated` applies it, not its payment, which moves no period.
+    if (event.origin === 'subscription_update' && (await this.startedHere(db, event.subscriptionId))) return 'APPLIED';
 
     if (event.origin === 'subscription_recurring' && !(await this.startedHere(db, event.subscriptionId))) {
       return this.unapplied(id, event, 'NOT_OUR_CHECKOUT');
@@ -258,6 +263,10 @@ export class PaddleWebhookService {
   /** Keeps the newest state: an event older than the stored one changes nothing. It never moves a paid period. */
   private async applySubscription(db: TenantDb, event: PaddleSubscriptionEvent): Promise<WebhookOutcome> {
     const items = JSON.stringify(event.items);
+    // The lock order of every billing write; the change and cancel below need both.
+    await this.subscriptions.current();
+    await this.entitlements.lockCompany();
+    const before = await db.providerSubscription.findFirst({ where: { provider: PADDLE, subscriptionId: event.subscriptionId }, select: { cancelsAt: true } });
     const written = await db.$executeRaw`
       INSERT INTO "provider_subscriptions" ("id", "companyId", "provider", "subscriptionId", "customerId", "status", "items", "nextBilledAt", "cancelsAt", "canceledAt", "lastEventAt")
       VALUES (${randomUUID()}::uuid, app_current_company(), ${PADDLE}, ${event.subscriptionId}, ${event.customerId}, ${event.status}, ${items}::jsonb,
@@ -268,7 +277,44 @@ export class PaddleWebhookService {
       WHERE "provider_subscriptions"."lastEventAt" <= EXCLUDED."lastEventAt"`;
     const live = await db.providerSubscription.count({ where: { provider: PADDLE, status: { not: 'canceled' } } });
     if (live > 1) this.logger.error(`paddle: a company has ${live} live subscriptions: subscription=${event.subscriptionId}`);
-    return written === 1 ? 'APPLIED' : 'DUPLICATE';
+    if (written !== 1) return 'DUPLICATE';
+    await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items);
+    await this.followCancel(db, event, before?.cancelsAt ?? null);
+    return 'APPLIED';
+  }
+
+  /**
+   * A cancel or its undo made at Paddle (its emails and portal offer both), or one of ours whose last write was lost. The
+   * company keeps the time it paid for, also when the subscription there ended at once. An unpaid renewal is not a
+   * cancel: the company is then past its paid time, and its own clock moves it to read-only (plan ruling 6).
+   */
+  private async followCancel(db: TenantDb, event: PaddleSubscriptionEvent, cancelledBefore: Date | null): Promise<void> {
+    const sub = await this.subscriptions.current();
+    if (!sub || sub.status !== 'ACTIVE' || !sub.periodEndsAt) return;
+    const others = await db.providerSubscription.count({ where: { provider: PADDLE, status: { not: 'canceled' }, subscriptionId: { not: event.subscriptionId } } });
+    if (others > 0) return;
+    const ends = event.cancelsAt !== null || event.status === 'canceled';
+    if (ends && !sub.cancelsAt) {
+      await db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: sub.periodEndsAt, cancelledAt: event.occurredAt } });
+      await this.audit.record({
+        action: 'SUBSCRIPTION_CANCELLED',
+        entity: 'Subscription',
+        entityId: sub.id,
+        actorId: null,
+        before: { status: sub.status },
+        after: { status: sub.status, cancelledAt: event.occurredAt.toISOString(), cancelsAt: sub.periodEndsAt.toISOString(), provider: PADDLE },
+      });
+    } else if (!ends && sub.cancelsAt && cancelledBefore) {
+      await db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: null, cancelledAt: null } });
+      await this.audit.record({
+        action: 'SUBSCRIPTION_CANCEL_UNDONE',
+        entity: 'Subscription',
+        entityId: sub.id,
+        actorId: null,
+        before: { cancelsAt: sub.cancelsAt.toISOString(), cancelledAt: sub.cancelledAt?.toISOString() ?? null },
+        after: { cancelsAt: null, cancelledAt: null, provider: PADDLE },
+      });
+    }
   }
 
   /** Recorded and raised for the owner; it does not touch access by itself (plan ruling 14). */
@@ -286,7 +332,11 @@ export class PaddleWebhookService {
       ON CONFLICT ("provider", "adjustmentId") DO UPDATE SET "status" = EXCLUDED."status", "lastEventAt" = EXCLUDED."lastEventAt"
       WHERE "provider_adjustments"."lastEventAt" < EXCLUDED."lastEventAt"`;
     if (written !== 1) return 'DUPLICATE';
-    this.logger.error(`paddle ${event.action} ${event.status}: adjustment=${event.adjustmentId} transaction=${event.transactionId}`);
+    // The owner decides what follows: a refund or a chargeback never ends access by itself (plan ruling 14).
+    const message = `paddle ${event.action} ${event.status}: adjustment=${event.adjustmentId} transaction=${event.transactionId}`;
+    this.logger.error(message);
+    const { companyId, requestId } = currentTenant();
+    getErrorReporter().report(new Error(message), { companyId, ...(requestId ? { requestId } : {}) });
     return 'APPLIED';
   }
 }

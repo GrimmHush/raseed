@@ -3,6 +3,7 @@ import { BillingInterval, PaymentMethod, PlanId, SubscriptionStatus } from '../e
 import { emailField } from './auth';
 import { invoiceSchema } from './billing';
 import { offsetDateTime } from './movement';
+import { paddleBillingSchema } from './paddle-billing';
 
 /**
  * D-053: the platform-admin console. A separate realm from the tenant app: its own table
@@ -250,6 +251,8 @@ export const platformCompanyDetailSchema = z
     payments: z.array(platformPaymentSchema),
     /** The webhook events whose reference is one of this company's payment attempts. */
     paymentEvents: z.array(platformPaymentEventSchema),
+    /** M31 (D-203): the card subscription and its payments through Paddle. `unapplied`: the payments that gave no access, by id. */
+    paddle: paddleBillingSchema.extend({ subscriptionId: z.string().nullable(), unapplied: z.record(z.string(), z.string()) }).strict(),
     counts: z
       .object({
         projects: z.number().int().nonnegative(),

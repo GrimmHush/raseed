@@ -36,6 +36,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
+import { getEnv } from '../config/env';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { callerLocale } from '../reports/caller-locale';
@@ -44,9 +45,11 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
+import { paddleBilling } from './paddle-view';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
 import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
+import { PADDLE } from './providers/paddle-events';
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
 /**
@@ -270,6 +273,8 @@ export class BillingService {
       openInvoices: openInvoices.map(toInvoice),
       // M15 (C18, D-123): what the pay form offers; the pay endpoint refuses MPESA by the same rule.
       paymentMethods: paymentMethodsFor(company?.country ?? null),
+      // M31 (D-203): present when payments go through Paddle; the page then shows the card subscription instead.
+      paddle: getEnv().PAYMENT_PROVIDER === PADDLE ? await paddleBilling(db) : null,
     };
   }
 
@@ -559,14 +564,7 @@ export class BillingService {
    * one clock (`billing-refund.ts`). With no `cancelledAt` on record the check fails closed: any such refund binds.
    */
   async undoCancel() {
-    const sub = await this.locked();
-    if (!canUndoCancel(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_NOT_SCHEDULED');
-    // Fails closed (owner ruling, 2026-12-17): a schedule with no cancel date on record is bound by any such refund.
-    const cut = await this.prisma.db.paymentRefund.findFirst({
-      where: { endAccess: { in: ['NOW', 'MONTH_END'] }, at: { gte: sub.cancelledAt ?? new Date(0) } },
-      select: { id: true },
-    });
-    if (cut) throw unavailable(sub.status, 'REFUND_ENDED_ACCESS');
+    const sub = await this.assertCanUndoCancel();
     await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: null, cancelledAt: null } });
     await this.audit.record({
       action: 'SUBSCRIPTION_CANCEL_UNDONE',
@@ -576,6 +574,19 @@ export class BillingService {
       after: { cancelsAt: null, cancelledAt: null },
     });
     return this.summary();
+  }
+
+  /** The checks of `undoCancel`, under the company lock. Also run before Paddle is asked to undo (M31, D-203). */
+  async assertCanUndoCancel(): Promise<CurrentSubscription> {
+    const sub = await this.locked();
+    if (!canUndoCancel(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_NOT_SCHEDULED');
+    // Fails closed (owner ruling, 2026-12-17): a schedule with no cancel date on record is bound by any such refund.
+    const cut = await this.prisma.db.paymentRefund.findFirst({
+      where: { endAccess: { in: ['NOW', 'MONTH_END'] }, at: { gte: sub.cancelledAt ?? new Date(0) } },
+      select: { id: true },
+    });
+    if (cut) throw unavailable(sub.status, 'REFUND_ENDED_ACCESS');
+    return sub;
   }
 
   /** `POST /billing/export-request` (D-051, M17-f): READ_ONLY or CANCELLED (`exportAllowed`), once per lapse. */

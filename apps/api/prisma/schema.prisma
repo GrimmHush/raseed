@@ -1195,6 +1195,9 @@ model ProviderSubscription {
   canceledAt     DateTime? @db.Timestamptz(3)
   /// When the event this state came from happened; an older event never overwrites it.
   lastEventAt    DateTime  @db.Timestamptz(3)
+  /// M31 (D-203): a change asked of the provider and not yet applied here: { id, change, target }.
+  pendingChange  Json?
+  pendingAt      DateTime? @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)

@@ -31,6 +31,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
 import { TableWrap } from '../components/ui/TableWrap';
+import { PaddleSection } from './PaddleSection';
 import { platformPost, platformPut } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
 
@@ -558,6 +559,8 @@ export function CompanyDetail() {
               </TableWrap>
             )}
           </Section>
+
+          <PaddleSection paddle={data.paddle} />
 
           <Section id="events-title-detail" title={t('platform:detail.events')}>
             {data.paymentEvents.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noEvents')}</p> : (

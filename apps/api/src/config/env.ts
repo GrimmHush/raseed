@@ -250,6 +250,8 @@ const envObject = z.object({
     PADDLE_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     PADDLE_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().startsWith('pdl_ntfset_').optional()),
     PADDLE_CLIENT_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+    /** The checkout page's own origin, such as https://pay.raseedstock.com, so Paddle's script never shares the app's. Unset: the app's. */
+    PADDLE_PAY_ORIGIN: z.preprocess(emptyToUndefined, z.string().url().startsWith('https://').optional()),
     /** Paddle's product for each plan and add-on, as JSON. Amounts are not here: they are ours (`plan_prices`). */
     PADDLE_PRODUCT_IDS: z.preprocess(emptyToUndefined, z.string().transform(parsePaddleProducts).optional()),
 

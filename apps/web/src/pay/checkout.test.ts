@@ -24,7 +24,7 @@ describe('the checkout page (M31, D-201)', () => {
     document.body.innerHTML = /<body>([\s\S]*)<script/.exec(payHtml)![1]!;
     document.documentElement.lang = 'en';
     window.history.replaceState(null, '', '/pay?_ptxn=txn_1');
-    stubConfig(200, { environment: 'sandbox', clientToken: 'test_1' });
+    stubConfig(200, { environment: 'sandbox', clientToken: 'test_1', returnUrl: 'https://app.test/settings/billing' });
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -32,6 +32,7 @@ describe('the checkout page (M31, D-201)', () => {
     vi.useRealTimers();
     delete window.Paddle;
     document.documentElement.lang = 'en';
+    document.documentElement.dir = 'ltr'; /* logical-css-ignore: resets the document direction */
   });
 
   it('opens Paddle in sandbox, says so once the window is there, and offers a retry when it is closed', async () => {
@@ -40,8 +41,9 @@ describe('the checkout page (M31, D-201)', () => {
     await startCheckout(reload);
     expect(paddle.Environment.set).toHaveBeenCalledWith('sandbox');
     const options = paddle.Initialize.mock.calls[0]![0];
-    expect(options).toMatchObject({ token: 'test_1', checkout: { settings: { locale: 'en', allowLogout: false, successUrl: `${window.location.origin}/settings/billing` } } });
+    expect(options).toMatchObject({ token: 'test_1', checkout: { settings: { locale: 'en', allowLogout: false, successUrl: 'https://app.test/settings/billing?paid=1' } } });
     expect(message()).toBe(MESSAGES.en.loading);
+    expect(document.getElementById('back')!.getAttribute('href')).toBe('https://app.test/settings/billing');
     options.eventCallback({ name: 'checkout.loaded' });
     expect(message()).toBe(MESSAGES.en.open);
     expect(retry().hidden).toBe(true);
@@ -52,13 +54,14 @@ describe('the checkout page (M31, D-201)', () => {
   });
 
   it('live never selects the sandbox, and an Arabic reader gets an Arabic page and window', async () => {
-    document.documentElement.lang = 'ar';
-    stubConfig(200, { environment: 'live', clientToken: 'live_1' });
+    window.history.replaceState(null, '', '/pay?_ptxn=txn_1&lang=ar');
+    stubConfig(200, { environment: 'live', clientToken: 'live_1', returnUrl: 'https://app.test/settings/billing' });
     const paddle = stubPaddle();
     await startCheckout();
     expect(paddle.Environment.set).not.toHaveBeenCalled();
     expect(paddle.Initialize.mock.calls[0]![0].checkout.settings.locale).toBe('ar');
     expect(message()).toBe(MESSAGES.ar.loading);
+    expect(document.documentElement.dir).toBe('rtl');
   });
 
   it('says the window could not open when the script is blocked or the API has no Paddle', async () => {

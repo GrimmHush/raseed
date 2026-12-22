@@ -9,7 +9,9 @@ import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
 import { FakeProviderOnly, PaymentWebhookController } from './payment-webhook.controller';
 import { PaymentWebhookService } from './payment-webhook.service';
+import { PaddleBillingController } from './paddle-billing.controller';
 import { PaddleCheckoutService } from './paddle-checkout.service';
+import { PaddleSubscriptionService } from './paddle-subscription.service';
 import { PaddleWebhookService } from './paddle-webhook.service';
 import { PaymentsService } from './payments.service';
 import { PlanPricesService } from './plan-prices.service';
@@ -23,11 +25,11 @@ import { SubscriptionService } from './subscription.service';
  */
 @Module({
   imports: [EntitlementsModule, PlatformDirectoryModule, EmailModule, PdfModule, LegalModule],
-  controllers: [BillingController, PaymentWebhookController],
-  providers: [SubscriptionService, PlanPricesService, BillingNoticesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly, PaddleClient, PaddleCheckoutService, PaddleWebhookService],
+  controllers: [BillingController, PaddleBillingController, PaymentWebhookController],
+  providers: [SubscriptionService, PlanPricesService, BillingNoticesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly, PaddleClient, PaddleCheckoutService, PaddleSubscriptionService, PaddleWebhookService],
   // PaymentProviderRegistry: the one provider instance, also read by the Paystack reconciliation (JobsModule, D-124).
   // BillingNoticesService: the billing email sent-log, also driven by the billing sweep (JobsModule) and the platform's
   // manual payments (D-125).
-  exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry, BillingNoticesService, PaymentsService],
+  exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry, BillingNoticesService, PaymentsService, PaddleClient, PaddleSubscriptionService],
 })
 export class BillingModule {}

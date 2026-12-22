@@ -175,6 +175,7 @@ by hand.
 Left on purpose:
 - `platform_audit_logs` rows that name the company id (append-only, no foreign key, D-087): admin ids, IPs and
   `details` without tenant personal data;
+- (before deletion) a card subscription at Paddle: `tenant:delete` refuses until it has ended; cancel it in Paddle's dashboard first;
 - `payment_events` (provider, event id, reference, outcome; no company column);
 - `plans` and `plan_prices` (the global price list).
 

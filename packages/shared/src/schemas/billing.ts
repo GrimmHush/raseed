@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { BillingInterval, InvoiceKind, InvoiceStatus, PlanId, SubscriptionStatus } from '../enums';
+import { paddleBillingSchema } from './paddle-billing';
 
 /**
  * `GET /me`'s `company.subscription` (D-049): the subscription as resolved at the server's clock, not the
@@ -57,6 +58,18 @@ export type ExtraProjectsPurchaseInput = z.infer<typeof extraProjectsPurchaseSch
  */
 export const extraProjectsSetSchema = z.object({ extraProjects: z.number().int().min(0).max(EXTRA_PROJECTS_MAX) }).strict();
 export type ExtraProjectsSetInput = z.infer<typeof extraProjectsSetSchema>;
+
+/**
+ * M31 (D-203): something bought in the middle of a period on a card subscription. `POST /billing/paddle/change` charges
+ * for it now; `POST /billing/paddle/change/preview` answers what that charge would be. Smaller plans and fewer add-ons
+ * keep their own routes, because they charge nothing.
+ */
+export const paddleChangeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('PLAN'), planId }).strict(),
+  z.object({ kind: z.literal('EXTRA_SEATS'), projectId: z.string().uuid(), qty: z.number().int().min(1).max(EXTRA_SEATS_PURCHASE_MAX) }).strict(),
+  z.object({ kind: z.literal('EXTRA_PROJECTS'), qty: z.number().int().min(1).max(EXTRA_PROJECTS_PURCHASE_MAX) }).strict(),
+]);
+export type PaddleChangeInput = z.infer<typeof paddleChangeSchema>;
 
 /** `POST /billing/plan` (D-048, D-051): a free plan change in the trial, or a downgrade while ACTIVE. */
 export const planChangeSchema = z.object({ planId }).strict();
@@ -200,6 +213,8 @@ export const billingSummarySchema = z
     openInvoices: z.array(invoiceSchema),
     /** M15 (C18, D-123): the methods the pay form offers this company, in display order (`paymentMethodsFor`). */
     paymentMethods: z.array(z.enum(['MPESA', 'CARD'])),
+    /** M31 (D-203): the card subscription and its payments, when Paddle takes them; null otherwise. */
+    paddle: paddleBillingSchema.nullable(),
   })
   .strict();
 export type BillingSummary = z.infer<typeof billingSummarySchema>;

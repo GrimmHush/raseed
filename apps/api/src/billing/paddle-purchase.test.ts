@@ -1,4 +1,4 @@
-import { checkoutItems, purchaseOf, withTrialDays } from './paddle-purchase';
+import { checkoutItems, holds, purchaseOf, withTrialDays } from './paddle-purchase';
 
 const products = { BASIC: 'pro_b', PROFESSIONAL: 'pro_p', ENTERPRISE: 'pro_e', EXTRA_SEAT: 'pro_s', EXTRA_PROJECT: 'pro_x' };
 const prices = { monthlyPriceUsd: 75, annualPriceUsd: 750, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 };
@@ -42,6 +42,20 @@ describe('purchaseOf (M31, D-201)', () => {
     ['a weekly plan', [line('pro_b', 1, 'week')]],
   ])('is null for %s', (_label, items) => {
     expect(purchaseOf(items, products)).toBeNull();
+  });
+});
+
+describe('holds (M31, D-203)', () => {
+  const purchase = { planId: 'BASIC', interval: 'MONTHLY', extraSeats: 2, extraProjects: 0 } as const;
+  const [plan, seats] = [{ productId: 'pro_b', quantity: 1 }, { productId: 'pro_s', quantity: 2 }];
+  it.each([
+    ['the same items in any order', [seats, plan], true],
+    ['one line per seat', [plan, { productId: 'pro_s', quantity: 1 }, { productId: 'pro_s', quantity: 1 }], true],
+    ['fewer seats', [plan, { productId: 'pro_s', quantity: 1 }], false],
+    ['another plan', [{ productId: 'pro_p', quantity: 1 }, seats], false],
+    ['something else as well', [plan, seats, { productId: 'pro_other', quantity: 1 }], false],
+  ])('%s: %s', (_label, items, same) => {
+    expect(holds(items, purchase, products)).toBe(same);
   });
 });
 

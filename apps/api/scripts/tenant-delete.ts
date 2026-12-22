@@ -374,6 +374,9 @@ export async function executeDeletion(owner: PrismaClient, companyId: string, fl
     if (!company) throw new Error(`refusing: no company ${companyId}`);
     const verdict = retentionVerdict(company.subscription, now);
     if (!verdict.eligible) throw new Error(`refusing: ${companyId} is not eligible for deletion: ${verdict.reason}`);
+    // M31 (D-203): deleting the company would leave Paddle charging a card for nothing.
+    const charging = await tx.providerSubscription.findFirst({ where: { companyId, status: { not: 'canceled' } }, select: { subscriptionId: true } });
+    if (charging) throw new Error(`refusing: the company still has a card subscription (${charging.subscriptionId}); cancel it at the payment provider first`);
     const state = exportState(company.subscription);
     if (state === 'requested, not served') {
       throw new Error('refusing: the company requested its export and it has not been served; serve it first (--export-offered does not cover this)');

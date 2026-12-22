@@ -11,6 +11,40 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-203 — Changing, cancelling and checking a Paddle subscription; the payment page's own address
+
+**Date:** 2026-12-23
+**Status:** Decided (agent rulings while building M31 tasks 6 to 10). Off until `PAYMENT_PROVIDER=paddle`. Amends D-202.
+
+**In plain words.** Buying more charges the card first and only then takes effect. Using less takes effect at once and
+makes the next payment smaller. Cancelling stops the card first. A daily check compares Raseed with Paddle.
+
+**Decision.**
+
+- **Buying more** (a bigger plan, extra users, extra projects). The limits are checked under the company lock and the
+  change is written down (`provider_subscriptions.pendingChange`). Paddle then charges the difference or changes nothing
+  (`on_payment_failure: prevent_change`), and the change is applied. If the answer is lost, the webhook, the next change
+  or the daily check compares what Paddle holds: it finishes the change, or forgets it after 2 minutes. One change at a
+  time, and none in the 30 minutes before a renewal, while a payment is overdue or while a cancel is scheduled.
+- **Using less** (a smaller plan, fewer add-ons, an archived project). Saved here first; Paddle is told after the commit
+  with `do_not_bill`. No refund. A failed call is logged and the daily check tries again. That path can only lower a
+  price, never raise one.
+- **Cancelling** asks Paddle first. If Paddle cannot be reached the answer is 503 and nothing is cancelled. Paid time is
+  kept; an overdue subscription ends at once, so that no retry charges the card. A cancel or undo made in Paddle is
+  followed here.
+- **Refunds** are made in Paddle by the owner. The webhook records them, alerts the owner and shows them in the console
+  and on the Billing page. A refund does not end access; cancel as well when it should.
+- **`paddle-reconcile`** runs daily (00 UTC). It reports differences and repairs only the two cases above.
+- **`tenant:delete` refuses** while the company has a card subscription that has not ended.
+- **`/pay` can have its own host** (`PAY_HOST` on the web service, `PADDLE_PAY_ORIGIN` on the API). That host serves the
+  checkout page, its files and the public config route, and answers 404 to the rest.
+
+**Not built.** The USD 155 setup fee (it waits for Paddle's answer on its tax category); monthly to yearly in the middle
+of a period (cancel, then subscribe again when the period ends); raising the price of existing subscribers (a USD change
+in `plan_prices` would reach a subscriber at their next change, so do not make one while Paddle is live).
+
+---
+
 ## D-202 — How a Paddle subscription is opened, paid and renewed
 
 **Date:** 2026-12-23
