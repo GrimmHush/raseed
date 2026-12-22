@@ -18,17 +18,13 @@ them (GitHub shows them as text).
 
 ## Before you publish
 
-1. **Fill the two placeholders**, in `docs/legal/drafts/terms.en.md` and `terms.ar.md` (section 1 of each), then run
-   `build.sh`:
-   - `[[FILL: provider's full legal name ...]]`: who contracts. Until a company exists, your full name followed by
-     "trading as Raseed Stock"; once incorporated, the company's registered name and number (then publish a new
-     version, minor, under the transfer clause in Part A section 19.1).
-   - `[[FILL: postal address in Kenya]]`: a postal address (P.O. Box or physical).
-
-   The CLI refuses a body that still contains `[[FILL:` (check: `grep -n "\[\[FILL" docs/legal/publish/2026-12-22/terms.*.md`
-   prints nothing).
-2. Read both bodies once in full. Have the Arabic read by a native speaker if you can (D-029); the English governs.
-3. Decide material or minor (below).
+1. **The owner facts are in** (2026-12-22): the provider is "Seifeldin Adel Elsayed Hassan Ali, trading as Raseed
+   Stock"; there is no postal address, so email to `info@raseedstock.com` is the formal notice channel; support is
+   Monday to Friday, 08:00 to 17:00 Nairobi time, except Kenyan public holidays, with a reply within one business day.
+   No `[[FILL:` placeholder remains (check: `grep -n "\[\[FILL" docs/legal/publish/2026-12-22/terms.*.md` prints
+   nothing); the CLI would refuse one. Once a company is formed, publish a new version naming it (Part A section 19.1).
+2. The Arabic was read and approved by the owner on 2026-12-22. After any change to a draft, run `build.sh` again.
+3. **Decide material or minor (below). Not decided yet.**
 
 ## Choice 1 (recommended, the runbook's default for a first version): material, 30 days' notice
 

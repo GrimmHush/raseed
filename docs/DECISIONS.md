@@ -22,11 +22,10 @@ Drafted, not published: publishing (`legal:publish`) is the owner's command. Pul
 - **What changes for a person using Raseed:** nothing until the owner publishes. Then `/terms` shows one page with the
   Terms of Service, the Privacy Policy and the Data Processing Agreement, in English or Arabic, with links to jump to
   each part; signup shows the checkbox with a "Read the Privacy Policy" link next to "Read the Terms".
-- **What changes for the owner:** fill two placeholders (your full legal name or company, and a postal address), choose
-  material with 30 days' notice (recommended) or minor effective now, and run the commands in
-  `docs/legal/publish/2026-12-22/README.md`.
-- **What is still owed:** a lawyer's review whenever one is retained (`docs/legal/drafts/REVIEW-2026-12-22.md`), and a
-  native reading of the Arabic.
+- **What changes for the owner:** choose material with 30 days' notice (recommended) or minor effective now, and run the
+  commands in `docs/legal/publish/2026-12-22/README.md`. The owner facts are in (below).
+- **What is still owed:** the publish choice, and a lawyer's review whenever one is retained
+  (`docs/legal/drafts/REVIEW-2026-12-22.md`).
 
 **Context.** The drafts in `docs/legal/drafts/` were facts sheets with **[counsel]** gaps (M16, D-147). No lawyer is
 retained, and the owner chose not to wait for one.
@@ -57,14 +56,21 @@ retained, and the owner chose not to wait for one.
    for no gain.
 4. **A guard.** `termsVersionProblems` refuses a body or summary that still contains `[[FILL:`, the mark of an owner
    fact not yet supplied (`TERMS_PLACEHOLDER_MARK`).
-5. **The publish choice is the owner's.** The bundle's README gives the dry-run and `--execute` commands for material
+5. **Owner answers of 2026-12-22, filled in.** The provider is "Seifeldin Adel Elsayed Hassan Ali, trading as Raseed
+   Stock" (in Arabic: the name in Arabic script with the Latin name in parentheses, "Raseed Stock" kept as the trading
+   name). There is no postal or physical address: email to `info@raseedstock.com` is the formal channel for every notice,
+   and a notice by email takes effect when sent unless the sender gets a delivery failure, in which case it is sent again
+   (by us, to another Management User); WhatsApp +254 795 029 950 is for support only. Support is Monday to Friday,
+   08:00 to 17:00 Africa/Nairobi, except Kenyan public holidays, with a reply within one business day. The owner read
+   and approved the Arabic texts as a native reader on 2026-12-22 (D-029 is met for these texts). No placeholder remains.
+6. **The publish choice is the owner's.** The bundle's README gives the dry-run and `--execute` commands for material
    with 30 days' notice (the runbook's default for a first version, recommended) and for minor effective now, with what
    each means for existing customers.
 
 **Consequences.** Raseed can publish its legal texts without a lawyer, at the owner's risk. The top residual risks:
 consumer-law exposure of the refund rule and the caps; cross-border transfers without lodged proof of safeguards;
-the owner's personal liability while trading as an individual; enforcement against customers outside Kenya; an
-unreviewed Arabic translation. Checklist 15's document lines and 23's legal-pages line now read "drafted, awaiting
+the owner's personal liability while trading as an individual; enforcement against customers outside Kenya; no postal
+or physical address, which the ODPC registration and some counterparties may still require (a P.O. Box would do). Checklist 15's document lines and 23's legal-pages line now read "drafted, awaiting
 the owner's publish" and stay unticked until the version is live. `docs/runbooks/legal-publish.md` step 1 no longer
 says "counsel first". Supersedes, for the texts only, the "counsel first" condition of D-161 and M16 O2's "no Arabic
 until the English is approved"; counsel review stays an open owner item (checklist 15, "Legal documents reviewed by

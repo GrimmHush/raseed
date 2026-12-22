@@ -18,12 +18,14 @@ Please read these Terms before you sign up or pay. By ticking the box at signup,
 
 ## 1. Who we are
 
-Raseed Stock is provided by [[FILL: provider's full legal name, for example "Full Name trading as Raseed Stock" or "Company Name Limited, company number ..."]], of [[FILL: postal address in Kenya]] ("Raseed Stock", "we").
+Raseed Stock is provided by Seifeldin Adel Elsayed Hassan Ali, an individual trading as Raseed Stock, in Kenya ("Raseed Stock", "we"). We do not have a postal address: we are reached by email.
 
-- Email: [info@raseedstock.com](mailto:info@raseedstock.com)
+- Email, for questions and for every formal notice under this agreement (section 19.3): [info@raseedstock.com](mailto:info@raseedstock.com)
 - Security reports: [security@raseedstock.com](mailto:security@raseedstock.com)
-- WhatsApp support: +254 795 029 950, 08:00 to 17:00 Nairobi time (East Africa Time)
+- Support: by email, or by WhatsApp on +254 795 029 950, Monday to Friday, 08:00 to 17:00 Nairobi time (East Africa Time), except Kenyan public holidays. We reply within one business day. WhatsApp is for support only, not for notices.
 - Website: [raseedstock.com](https://raseedstock.com)
+
+A "business day" is Monday to Friday, except Kenyan public holidays.
 
 ## 2. Definitions
 
@@ -166,7 +168,7 @@ We may change these Terms. Each version is published at [raseedstock.com/terms](
 
 1. **Transfer of this agreement.** We may transfer this agreement to a company that we control, on written notice to you; your rights are not reduced by the transfer. We may also transfer it as part of a sale of the business, on notice, to a buyer that takes on our obligations. You may transfer it only with our written consent, which we will not refuse unreasonably.
 2. **Subcontractors.** We use the service providers listed in [Part C](#dpa), Annex 2, and remain responsible for them as Part C states.
-3. **Notices.** We send notices to the email addresses of your Management Users and, where relevant, in the Service. You send notices to [info@raseedstock.com](mailto:info@raseedstock.com). A notice by email is received when sent, unless the sender receives a delivery failure. Electronic records and acceptance are valid as allowed by the Kenya Information and Communications Act.
+3. **Notices.** Every notice under this agreement is given by email. We send notices to the email addresses of your Management Users and, where relevant, also in the Service. You send notices to [info@raseedstock.com](mailto:info@raseedstock.com); a message by WhatsApp or through support is not a notice. A notice by email takes effect when it is sent, unless the sender receives a delivery failure, in which case the sender must try again (for us, to another Management User). Electronic records and acceptance are valid as allowed by the Kenya Information and Communications Act.
 4. **Order of precedence.** If documents conflict: for personal data, Part C (the Data Processing Agreement) prevails; otherwise these Terms prevail. The Privacy Policy in Part B is a notice and does not change these Terms.
 5. **Whole agreement.** This page (Parts A, B and C) is the whole agreement between us about the Service and replaces earlier discussions, unless we sign a separate written agreement that says otherwise. Each party confirms that it has not relied on any statement not set out in it; this does not limit liability for fraud.
 6. **Severability and waiver.** If a court finds a provision invalid, the rest stays in force, and the invalid provision is replaced by the closest valid one. A delay in enforcing a right does not waive it.
@@ -181,7 +183,7 @@ We may change these Terms. Each version is published at [raseedstock.com/terms](
 
 ## 21. Contact and support
 
-Questions about these Terms: [info@raseedstock.com](mailto:info@raseedstock.com). Support by WhatsApp on +254 795 029 950, 08:00 to 17:00 Nairobi time, and by email. Please do not send personal data of your staff, or data exports, by WhatsApp.
+Questions about these Terms and formal notices: [info@raseedstock.com](mailto:info@raseedstock.com). Support by email, or by WhatsApp on +254 795 029 950, Monday to Friday, 08:00 to 17:00 Nairobi time, except Kenyan public holidays; we reply within one business day. Please do not send personal data of your staff, or data exports, by WhatsApp.
 
 ---
 
@@ -191,9 +193,9 @@ This Privacy Policy explains how Raseed Stock handles personal data, under the D
 
 ## 1. Who we are and how to contact us
 
-Raseed Stock is provided by the person or company named in [Part A, section 1](#terms), which is the data controller for the data described in section 2.1 below.
+Raseed Stock is provided by Seifeldin Adel Elsayed Hassan Ali, trading as Raseed Stock ([Part A, section 1](#terms)), who is the data controller for the data described in section 2.1 below. We have no postal address: write to us by email.
 
-- Privacy questions and requests: [info@raseedstock.com](mailto:info@raseedstock.com)
+- Privacy questions, requests and formal notices: [info@raseedstock.com](mailto:info@raseedstock.com) (we reply within one business day, and answer requests within the times in section 10)
 - Security reports: [security@raseedstock.com](mailto:security@raseedstock.com)
 
 ## 2. Our two roles
@@ -375,13 +377,14 @@ The Customer acknowledges that the subprocessors in Annex 2 process Customer Per
 2. We make available to the Customer, on written request and no more than once a year (or after a personal data breach, or where the Data Commissioner requires it), the information reasonably needed to show that we meet this DPA: a written description of our measures, our answers to a reasonable security questionnaire, and a summary of relevant tests and reviews. If that is not enough, the Customer may carry out, or have an independent auditor bound by confidentiality carry out, a review of the information and systems relevant to the Service, on at least 30 days' notice, at the Customer's cost, during business hours, without access to other customers' data and without disrupting the Service.
 3. We keep a record of our processing activities for the Customer as the Act requires.
 
-## 12. Liability, law and precedence
+## 12. Liability, law, notices and precedence
 
 1. Each party's liability under this DPA is subject to the limits in Part A, section 14, including the separate limit for data protection claims. Nothing in this DPA limits a data subject's right to compensation under section 65 of the Act.
 2. This DPA is governed by the laws of Kenya, and disputes are resolved as Part A, section 20 provides.
 3. For Customer Personal Data, this DPA prevails over Part A if they conflict.
 4. This DPA lasts as long as we process Customer Personal Data for the Customer.
-5. This DPA is written in English and translated into Arabic. If the English and Arabic versions conflict, the English version prevails.
+5. **Notices.** Notices under this DPA, including breach notices under section 9 and subprocessor notices under section 6, are given by email as Part A, section 19.3 provides: by us to the Customer's Management Users, and by the Customer to [info@raseedstock.com](mailto:info@raseedstock.com). A notice by email takes effect when it is sent, unless the sender receives a delivery failure.
+6. This DPA is written in English and translated into Arabic. If the English and Arabic versions conflict, the English version prevails.
 
 ## Annex 1: Description of the processing
 

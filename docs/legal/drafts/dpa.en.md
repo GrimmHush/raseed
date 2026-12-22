@@ -63,13 +63,14 @@ The Customer acknowledges that the subprocessors in Annex 2 process Customer Per
 2. We make available to the Customer, on written request and no more than once a year (or after a personal data breach, or where the Data Commissioner requires it), the information reasonably needed to show that we meet this DPA: a written description of our measures, our answers to a reasonable security questionnaire, and a summary of relevant tests and reviews. If that is not enough, the Customer may carry out, or have an independent auditor bound by confidentiality carry out, a review of the information and systems relevant to the Service, on at least 30 days' notice, at the Customer's cost, during business hours, without access to other customers' data and without disrupting the Service.
 3. We keep a record of our processing activities for the Customer as the Act requires.
 
-## 12. Liability, law and precedence
+## 12. Liability, law, notices and precedence
 
 1. Each party's liability under this DPA is subject to the limits in Part A, section 14, including the separate limit for data protection claims. Nothing in this DPA limits a data subject's right to compensation under section 65 of the Act.
 2. This DPA is governed by the laws of Kenya, and disputes are resolved as Part A, section 20 provides.
 3. For Customer Personal Data, this DPA prevails over Part A if they conflict.
 4. This DPA lasts as long as we process Customer Personal Data for the Customer.
-5. This DPA is written in English and translated into Arabic. If the English and Arabic versions conflict, the English version prevails.
+5. **Notices.** Notices under this DPA, including breach notices under section 9 and subprocessor notices under section 6, are given by email as Part A, section 19.3 provides: by us to the Customer's Management Users, and by the Customer to [info@raseedstock.com](mailto:info@raseedstock.com). A notice by email takes effect when it is sent, unless the sender receives a delivery failure.
+6. This DPA is written in English and translated into Arabic. If the English and Arabic versions conflict, the English version prevails.
 
 ## Annex 1: Description of the processing
 

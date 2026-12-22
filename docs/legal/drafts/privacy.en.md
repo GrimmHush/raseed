@@ -4,9 +4,9 @@ This Privacy Policy explains how Raseed Stock handles personal data, under the D
 
 ## 1. Who we are and how to contact us
 
-Raseed Stock is provided by the person or company named in [Part A, section 1](#terms), which is the data controller for the data described in section 2.1 below.
+Raseed Stock is provided by Seifeldin Adel Elsayed Hassan Ali, trading as Raseed Stock ([Part A, section 1](#terms)), who is the data controller for the data described in section 2.1 below. We have no postal address: write to us by email.
 
-- Privacy questions and requests: [info@raseedstock.com](mailto:info@raseedstock.com)
+- Privacy questions, requests and formal notices: [info@raseedstock.com](mailto:info@raseedstock.com) (we reply within one business day, and answer requests within the times in section 10)
 - Security reports: [security@raseedstock.com](mailto:security@raseedstock.com)
 
 ## 2. Our two roles

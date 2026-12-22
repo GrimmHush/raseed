@@ -74,12 +74,11 @@ Lines that code can close are being built in their own milestones; lines closed 
 ## 5. Legal
 
 **Drafted, awaiting your publish (D-199, 2026-12-22).** On your instruction the Terms, Privacy Policy and DPA are
-written in English and Arabic without a lawyer (`docs/legal/drafts/`). To publish: fill the two placeholders (your full
-legal name or company, and a postal address) in `terms.en.md` and `terms.ar.md`, rebuild, choose material with 30 days'
-notice (recommended) or minor effective now, and run the commands in `docs/legal/publish/2026-12-22/README.md`. That
+written in English and Arabic without a lawyer (`docs/legal/drafts/`), with your name, email-only notices and support
+hours filled in, and the Arabic approved by you (2026-12-22). To publish: choose material with 30 days' notice
+(recommended) or minor effective now, and run the commands in `docs/legal/publish/2026-12-22/README.md`. That
 moves the checklist 15 document lines (Terms, Privacy, DPA, Arabic and English, acceptance at signup, refund policy) and
-23's legal-pages line. Still owed after that: a native reading of the Arabic (D-029), and a lawyer's review when one is
-retained (`docs/legal/drafts/REVIEW-2026-12-22.md`, with the Kenyan cross-border clauses and the breach categories). Also: ODPC registration after incorporation (15:23), the ODPC email for the
+23's legal-pages line. Still owed after that: a lawyer's review when one is retained (`docs/legal/drafts/REVIEW-2026-12-22.md`, with the Kenyan cross-border clauses and the breach categories). Also: ODPC registration after incorporation (15:23), the ODPC email for the
 breach contacts (15:107), counsel's view on keeping billing records (15:61), trademark searches in Kenya, Egypt and
 Turkey (23:8, 23:10), Egypt's and Turkey's data laws before the first customer there (15:96).
 
