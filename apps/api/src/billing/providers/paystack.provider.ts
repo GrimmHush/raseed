@@ -76,7 +76,29 @@ const STK_STATUSES = new Set(['pay_offline', 'pending', 'success']);
 
 const envelopeSchema = z.object({ status: z.boolean(), message: z.string().optional(), data: z.unknown().optional() });
 const initializeDataSchema = z.object({ authorization_url: z.string().url().startsWith('https://') });
-const chargeDataSchema = z.object({ status: z.string() });
+const chargeDataSchema = z.object({
+  status: z.string(),
+  message: z.string().nullish().catch(null),
+  gateway_response: z.string().nullish().catch(null),
+});
+
+/** The longest refusal text a log line keeps. */
+const REFUSAL_TEXT_MAX = 120;
+
+/**
+ * Paystack's own words for a refusal, for the log line only (never the client): whitespace collapsed, any run of six or
+ * more digits after its first three masked (a phone or card number Paystack may echo), cut to REFUSAL_TEXT_MAX.
+ * `reason=none` when it said nothing.
+ */
+function refusalReason(text: string | null | undefined): string {
+  const clean = (text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(\d{3})\d{3,}/g, '$1…')
+    .replace(/"/g, "'")
+    .slice(0, REFUSAL_TEXT_MAX);
+  return clean ? `reason="${clean}"` : 'reason=none';
+}
 /** The parts of a transaction (verify, or a list entry) the app reads. */
 const transactionSchema = z.object({
   status: z.string(),
@@ -170,7 +192,8 @@ export function toPaystackPhone(phone: string): string {
  *   support (send_otp, send_pin, open_url...) -> 422 PAYMENT_REQUEST_DECLINED.
  * - Webhook: `x-paystack-signature` verified over the raw bytes; `charge.success` parsed, every other
  *   event null. The event id is `charge.success:<data.id>:<data.reference>`, cut to 100 characters.
- * Logs carry the path, the HTTP status, the charge status and the reference: never the key or a body.
+ * Logs carry the path, the HTTP status, the charge status, the reference and, on a refusal, Paystack's own message
+ * (`refusalReason`: digits masked, cut to 120): never the key or a body.
  */
 export class PaystackPaymentProvider implements PaymentProvider {
   readonly id = 'paystack' as const;
@@ -197,7 +220,8 @@ export class PaystackPaymentProvider implements PaymentProvider {
       const charge = chargeDataSchema.safeParse(data);
       if (!charge.success) throw this.unavailable('/charge', req.reference, 'no charge status');
       if (STK_STATUSES.has(charge.data.status)) return { kind: 'STK_SENT' };
-      this.logger.warn(`paystack /charge declined: ref=${req.reference} chargeStatus=${charge.data.status}`);
+      const said = charge.data.gateway_response ?? charge.data.message;
+      this.logger.warn(`paystack /charge declined: ref=${req.reference} chargeStatus=${charge.data.status} ${refusalReason(said)}`);
       throw paymentRequestDeclined();
     }
     const data = await this.post('/transaction/initialize', { ...base, callback_url: req.callbackUrl, channels: ['card'] }, req.reference);
@@ -346,7 +370,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
         throw this.unavailable(path, reference, `http ${res.status}, unreadable body`);
       }
       if (res.status >= 400 || !envelope.status) {
-        this.logger.warn(`paystack ${path} declined: ref=${reference} http=${res.status}`);
+        this.logger.warn(`paystack ${path} declined: ref=${reference} http=${res.status} ${refusalReason(envelope.message)}`);
         throw paymentRequestDeclined();
       }
       return opts.whole ? envelope : envelope.data;
