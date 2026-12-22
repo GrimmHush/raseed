@@ -4,9 +4,12 @@
 -- container.
 --
 -- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`, as tagged
--- release-2026-12-20 (M25 and M26; 57 migrations, newest 20261222110000_m26_sync_outcomes). Updated on 2026-12-20 (the
--- release added three columns and no table: the signup source and the two sync counters are set below); the releases
--- before it were 2026-12-19 (M21 to M24) and 2026-12-18 (M14 to M20), and the first was the M13 release of 2026-12-17. When `release`
+-- release-2026-12-22.2 (M27, PR #59, the third audit and the legal texts; 58 migrations, newest
+-- 20261223100000_m27_notice_kinds). Updated on 2026-12-22 (release-2026-12-22 added no column and no table; its one
+-- migration widens billing_notices_kind_check, so billing_notices below holds a row of each new kind,
+-- PAYMENT_FAILED and MAINTENANCE; release-2026-12-22.2 has no migration); the releases before it were 2026-12-20 (M25
+-- and M26, which added the signup source and the two sync counters set below), 2026-12-19 (M21 to M24) and 2026-12-18
+-- (M14 to M20), and the first was the M13 release of 2026-12-17. When `release`
 -- moves, rewrite it again
 -- (docs/runbooks/release-qa.md "### Gates" item 1): a column the release does not have fails the load, and a table a
 -- new migration alters needs a row here.
@@ -278,13 +281,21 @@ VALUES ('a0000000-0000-4000-8000-000000000015', 'a0000000-0000-4000-8000-0000000
         'a0000000-0000-4000-8000-000000000011', 2000, 'WRONG_PLAN', 'Fixture part refund', 'NONE', 'fixture-refund-1',
         now() - INTERVAL '5 days', 'platform:fixture@upgrade.invalid');
 
--- The sent-log of a billing email, and a terms email that went out under a TERMS_CHANGE notice.
+-- The sent-log of a billing email, and a terms email that went out under a TERMS_CHANGE notice. Since the
+-- 2026-12-22 release (M27, 20261223100000_m27_notice_kinds) also the two new kinds, as the billing sweep writes them:
+-- a PAYMENT_FAILED notice keyed by the failed attempt's id, and a MAINTENANCE notice keyed by the window's two UTC
+-- instants (maintenanceKey), each with capDay NULL.
 INSERT INTO "billing_notices" ("id", "companyId", "kind", "key", "capDay", "planPriceId", "reservedAt", "sentAt",
                                "recipients")
 VALUES ('a0000000-0000-4000-8000-000000000016', 'a0000000-0000-4000-8000-000000000001', 'PAYMENT_RECEIVED',
         'a0000000-0000-4000-8000-000000000011', NULL, NULL, now() - INTERVAL '15 days', now() - INTERVAL '15 days', 1),
        ('a0000000-0000-4000-8000-000000000017', 'a0000000-0000-4000-8000-000000000001', 'TERMS_CHANGE',
-        '2026-12-16', NULL, NULL, now() - INTERVAL '2 days', now() - INTERVAL '2 days', 1);
+        '2026-12-16', NULL, NULL, now() - INTERVAL '2 days', now() - INTERVAL '2 days', 1),
+       ('a0000000-0000-4000-8000-000000000023', 'a0000000-0000-4000-8000-000000000001', 'PAYMENT_FAILED',
+        'a0000000-0000-4000-8000-000000000013', NULL, NULL, now() - INTERVAL '16 days', now() - INTERVAL '16 days', 1),
+       ('a0000000-0000-4000-8000-000000000024', 'a0000000-0000-4000-8000-000000000001', 'MAINTENANCE',
+        '2026-12-21T18:00:00.000Z/2026-12-21T20:00:00.000Z', NULL, NULL, now() - INTERVAL '2 days',
+        now() - INTERVAL '2 days', 2);
 
 INSERT INTO "terms_email_sends" ("id", "companyId", "noticeId", "userId", "version", "locale", "providerMessageId",
                                  "sendStatus", "deliveryStatus", "deliveryAt", "createdAt", "attempts",
