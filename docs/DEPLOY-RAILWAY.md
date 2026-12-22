@@ -180,6 +180,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
 | `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` while Paystack is in test mode, as today) | Paystack dashboard, API keys. Required with `paystack`. |
+| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | omit | Paddle (M31, D-201) is still being built; do not set `PAYMENT_PROVIDER=paddle` yet. The API refuses to boot when the key or token is not of the environment `PADDLE_ENV` names. |
 | `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. Unset also holds every price-change email and receipt unsent, so a scheduled price rise does not reach any company until email works again (FR-I2, D-125). |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `RESEND_WEBHOOK_SECRET` | optional: `whsec_…` | M17c (D-161). The signing secret of the Resend webhook endpoint `https://<web domain>/api/webhooks/resend`. Unset: the route answers 404 and the terms-change emails keep only their send result, not their delivery status. Setup and the one-real-event check: `docs/runbooks/legal-publish.md`. |

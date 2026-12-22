@@ -653,6 +653,66 @@ describe('Postgres Row Level Security', () => {
     });
   });
 
+  describe('M31 Paddle tables (D-201)', () => {
+    const TABLES = ['provider_adjustments', 'provider_transactions', 'provider_subscriptions'] as const;
+    const asApp = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+    const open = (companyId: string, id: string, owner = companyId) =>
+      asApp(companyId, (tx) => tx.$executeRaw`INSERT INTO provider_transactions (id, "companyId", provider, status, reference, requested)
+                                              VALUES (${id}::uuid, ${owner}::uuid, 'paddle', 'OPEN', ${`rsd_${id}`}, '{}'::jsonb)`);
+    const complete = (companyId: string, id: string, total = 116) =>
+      asApp(companyId, (tx) => tx.$executeRaw`UPDATE provider_transactions SET status = 'COMPLETED', "transactionId" = ${`txn_${id}`}, currency = 'USD',
+                                              "netMinor" = 100, "taxMinor" = 16, "totalMinor" = ${total}, "paidAt" = now() WHERE id = ${id}::uuid`);
+    const refund = (companyId: string, rowId: string) =>
+      asApp(companyId, (tx) => tx.$executeRaw`INSERT INTO provider_adjustments (id, "companyId", provider, "adjustmentId", "transactionRowId", action, status, currency, "taxMinor", "totalMinor", "lastEventAt")
+                                              VALUES (gen_random_uuid(), ${companyId}::uuid, 'paddle', ${`adj_${randomUUID()}`}, ${rowId}::uuid, 'refund', 'pending_approval', 'USD', 16, 116, now())`);
+
+    afterEach(async () => {
+      for (const table of TABLES) await admin.$executeRawUnsafe(`DELETE FROM ${table} WHERE "companyId" IN ($1::uuid, $2::uuid)`, companyA, companyB);
+    });
+
+    it('a company sees and writes only its own rows', async () => {
+      const id = randomUUID();
+      await open(companyA, id);
+      expect(await asApp(companyB, (tx) => tx.$queryRaw<unknown[]>`SELECT id FROM provider_transactions`)).toHaveLength(0);
+      expect(await complete(companyB, id)).toBe(0);
+      await expect(open(companyB, randomUUID(), companyA)).rejects.toThrow(/row-level security/);
+      await complete(companyA, id);
+      await expect(refund(companyB, id)).rejects.toThrow(/foreign key/i);
+      expect(await refund(companyA, id)).toBe(1);
+    });
+
+    it('a completed payment is final, and its tax and net add up to its total', async () => {
+      const id = randomUUID();
+      await open(companyA, id);
+      await expect(complete(companyA, id, 117)).rejects.toThrow(/provider_transactions_completed_shape/);
+      expect(await complete(companyA, id)).toBe(1);
+      await expect(complete(companyA, id)).rejects.toThrow(/is completed and cannot change/);
+    });
+
+    it('the app role deletes nothing and cannot move a row to another company; the sign-in role holds nothing', async () => {
+      for (const table of TABLES) {
+        for (const sql of [`DELETE FROM ${table}`, `UPDATE ${table} SET "companyId" = "companyId"`]) {
+          await expect(asApp(companyA, (tx) => tx.$executeRawUnsafe(sql))).rejects.toThrow(/permission denied/i);
+        }
+        const [auth] = await admin.$queryRawUnsafe<{ any: boolean }[]>(`SELECT has_any_column_privilege('raseed_auth', '${table}', 'SELECT, INSERT, UPDATE') AS any`);
+        expect({ table, any: auth?.any }).toEqual({ table, any: false });
+      }
+    });
+
+    it('two live subscriptions of one company can both be recorded', async () => {
+      const insert = (subscriptionId: string) =>
+        asApp(companyA, (tx) => tx.$executeRaw`INSERT INTO provider_subscriptions (id, "companyId", provider, "subscriptionId", "customerId", status, items, "lastEventAt")
+                                               VALUES (gen_random_uuid(), ${companyA}::uuid, 'paddle', ${subscriptionId}, 'ctm_1', 'active', '[]'::jsonb, now())`);
+      await insert('sub_rls_1');
+      await insert('sub_rls_2');
+      expect((await pgRejection(insert('sub_rls_2'))).code).toBe('23505');
+    });
+  });
+
   describe('M17c tables (C3, C5, C8)', () => {
     const version = '2031-01-01';
     /** A version no row names yet, so a forged acceptance of it could only be refused by the policy (M2). */

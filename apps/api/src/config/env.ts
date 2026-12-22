@@ -1,5 +1,9 @@
 import { CLIENT_LEVEL } from '@raseed/shared';
 import { z } from 'zod';
+import { paddleProblems, parsePaddleProducts } from './paddle-env';
+
+/** A variable set to nothing counts as unset. */
+const emptyToUndefined = (v: unknown): unknown => (v === '' ? undefined : v);
 
 /** `user@domain` or `Display Name <user@domain>`: the two forms Resend's `from` accepts. */
 function isSenderAddress(value: string): boolean {
@@ -232,11 +236,22 @@ const envObject = z.object({
      * tests, refused unless NODE_ENV is explicitly `development` or `test` (`parseEnv`); `paystack` is the
      * first real provider (Task 5c).
      */
-    PAYMENT_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['fake', 'paystack']).optional()),
+    PAYMENT_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['fake', 'paystack', 'paddle']).optional()),
     /** HMAC-SHA256 key of the fake provider's webhooks. Required when PAYMENT_PROVIDER=fake. */
     FAKE_PAYMENT_SECRET: z.string().min(16, 'FAKE_PAYMENT_SECRET must be at least 16 characters').optional(),
     /** Paystack's secret key (API calls and the webhook HMAC). Required when PAYMENT_PROVIDER=paystack. */
     PAYSTACK_SECRET_KEY: z.string().min(1).optional(),
+    /**
+     * M31 (D-201): Paddle. All five are required with PAYMENT_PROVIDER=paddle, and the key and the client token must be
+     * of the environment PADDLE_ENV names, so a test key cannot serve real customers nor a live key a test.
+     * PADDLE_CLIENT_TOKEN is public: the checkout page sends it to the browser. The other two are secrets.
+     */
+    PADDLE_ENV: z.preprocess(emptyToUndefined, z.enum(['sandbox', 'live']).optional()),
+    PADDLE_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    PADDLE_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().startsWith('pdl_ntfset_').optional()),
+    PADDLE_CLIENT_TOKEN: z.preprocess(emptyToUndefined, z.string().optional()),
+    /** Paddle's product for each plan and add-on, as JSON. Amounts are not here: they are ours (`plan_prices`). */
+    PADDLE_PRODUCT_IDS: z.preprocess(emptyToUndefined, z.string().transform(parsePaddleProducts).optional()),
 
     /**
      * The email provider (M8 Task 11, R9). Unset (or empty): none -- POST /auth/forgot-password still
@@ -340,6 +355,7 @@ const envSchema = envObject
     if (v.PAYMENT_PROVIDER === 'paystack' && !v.PAYSTACK_SECRET_KEY) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PAYSTACK_SECRET_KEY'], message: 'required when PAYMENT_PROVIDER=paystack' });
     }
+    if (v.PAYMENT_PROVIDER === 'paddle') for (const issue of paddleProblems(v)) ctx.addIssue(issue);
     // The fake email provider's NODE_ENV rule is in parseEnv too, for the same reason.
     if (v.EMAIL_PROVIDER === 'resend' && !v.RESEND_API_KEY) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['RESEND_API_KEY'], message: 'required when EMAIL_PROVIDER=resend' });

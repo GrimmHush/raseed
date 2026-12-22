@@ -93,6 +93,7 @@ table for each service is cited in its heading. The API reads its variables thro
 | `TENANT_MFA_KEY_PREVIOUS` | O | Only during a rotation |
 | `CORS_ORIGINS`, `PUBLIC_WEB_URL` | R | The web origins; the base of links in emails and payment returns |
 | `PAYMENT_PROVIDER`, `PAYSTACK_SECRET_KEY` | O | `paystack` with its key; unset means manual payments only |
+| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | O | Paddle (D-201), being built: not set anywhere yet. All five are required with `PAYMENT_PROVIDER=paddle` |
 | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | R in practice | `resend`. Unset sends no email at all: no resets, receipts or price notices |
 | `MAIL_FROM` | R | An email address, no default (`config/env.ts`). Older: the mail itself goes from `EMAIL_FROM` |
 | `RESEND_WEBHOOK_SECRET` | O | The Resend delivery webhook (D-161); unset, the route answers 404 |

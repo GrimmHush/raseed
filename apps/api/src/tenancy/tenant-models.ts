@@ -50,6 +50,10 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   CompanyMilestone: 'companyId',
   // M24 (D-195): the replay's state every LEDGER_CHECKPOINT_EVERY contributing rows of a ledger (derived data).
   LedgerCheckpoint: 'companyId',
+  // M31 (D-201): what Paddle says about a company: subscriptions, checkouts and payments, refunds.
+  ProviderSubscription: 'companyId',
+  ProviderTransactionRecord: 'companyId',
+  ProviderAdjustment: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

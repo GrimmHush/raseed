@@ -52,6 +52,11 @@ decides who can use what. Real test purchases in Paddle's sandbox answered the p
   price id, and access follows the items Paddle reports, never what the browser asked for.
 - A company's paid period comes only from the `billing_period` of a `transaction.completed`, or from our own move of the
   first period's end for trial days. A subscription event never sets it (point 10); `parsePaddleEvent` leaves it out.
+- Paddle's payments get tables of their own (`provider_subscriptions`, `provider_transactions`, `provider_adjustments`),
+  not new columns on `invoices`, `payments` and `payment_refunds`. Paddle issues the invoice, so ours would be a second
+  one, and no existing KES total can then read cents of a dollar as shillings.
+- Every checkout item is an inline price on a Paddle product, with the amount from our `plan_prices`. Configuration holds
+  five product ids, not price ids, so the two price lists cannot drift apart.
 - Company matching uses our reference in `custom_data`, never the email, because the buyer can change it.
 - The confirmation of an upgrade shows Paddle's own preview amount (point 7). The added days stay.
 - `/pay` allows inline styles in its own policy only. The app's policy is unchanged.

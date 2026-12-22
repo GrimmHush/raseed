@@ -288,6 +288,9 @@ describe('writeBillingExport (M19 T5, ruling M19-f, D-181)', () => {
     invoices: [{ id: 'i1' }, { id: 'i2' }, { id: 'i3' }],
     payments: [{ id: 'p1' }, { id: 'p2' }],
     refunds: [{ id: 'r1' }],
+    providerSubscriptions: [{ id: 's1' }],
+    providerTransactions: [{ id: 't1' }, { id: 't2' }],
+    providerAdjustments: [],
   };
 
   it('writes BILLING_EXPORT_SERVED (counts only) before the JSON, then the JSON once', async () => {
@@ -309,7 +312,7 @@ describe('writeBillingExport (M19 T5, ruling M19-f, D-181)', () => {
     });
     expect(events).toEqual(['audit', 'out']);
     expect(entries).toEqual([
-      { platformAdminId: null, action: 'BILLING_EXPORT_SERVED', companyId: company, details: { via: 'cli', invoices: 3, payments: 2, refunds: 1 } },
+      { platformAdminId: null, action: 'BILLING_EXPORT_SERVED', companyId: company, details: { via: 'cli', invoices: 3, payments: 2, refunds: 1, providerSubscriptions: 1, providerTransactions: 2, providerAdjustments: 0 } },
     ]);
     expect(JSON.stringify(entries)).not.toContain('Acme');
     expect(out).toHaveLength(1);

@@ -441,6 +441,10 @@ export interface BillingExport {
   invoices: unknown[];
   payments: unknown[];
   refunds: unknown[];
+  /** M31 (D-201): what the company bought through Paddle. */
+  providerSubscriptions: unknown[];
+  providerTransactions: unknown[];
+  providerAdjustments: unknown[];
 }
 
 export async function billingExport(owner: PrismaClient, companyId: string, now: Date): Promise<BillingExport> {
@@ -450,7 +454,21 @@ export async function billingExport(owner: PrismaClient, companyId: string, now:
     const invoices = await tx.invoice.findMany({ where: { companyId }, orderBy: { number: 'asc' } });
     const payments = await tx.payment.findMany({ where: { companyId }, orderBy: [{ paidAt: 'asc' }, { id: 'asc' }] });
     const refunds = await tx.paymentRefund.findMany({ where: { companyId }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
-    return { format: 'raseed-billing-export/1', exportedAt: now.toISOString(), company, invoices, payments, refunds };
+    const byCreation = { where: { companyId }, orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }] };
+    const providerSubscriptions = await tx.providerSubscription.findMany(byCreation);
+    const providerTransactions = await tx.providerTransactionRecord.findMany(byCreation);
+    const providerAdjustments = await tx.providerAdjustment.findMany(byCreation);
+    return {
+      format: 'raseed-billing-export/1',
+      exportedAt: now.toISOString(),
+      company,
+      invoices,
+      payments,
+      refunds,
+      providerSubscriptions,
+      providerTransactions,
+      providerAdjustments,
+    };
   });
 }
 
@@ -468,7 +486,15 @@ export async function writeBillingExport(
       platformAdminId: null,
       action: BILLING_EXPORTED,
       companyId,
-      details: { via: 'cli', invoices: data.invoices.length, payments: data.payments.length, refunds: data.refunds.length },
+      details: {
+        via: 'cli',
+        invoices: data.invoices.length,
+        payments: data.payments.length,
+        refunds: data.refunds.length,
+        providerSubscriptions: data.providerSubscriptions.length,
+        providerTransactions: data.providerTransactions.length,
+        providerAdjustments: data.providerAdjustments.length,
+      },
     });
   } catch (error) {
     // A plain Error, so `main` prints this line for the operator (with the trace below it); stdout stays empty.

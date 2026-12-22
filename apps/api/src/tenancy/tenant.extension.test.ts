@@ -127,6 +127,14 @@ describe('TENANT_MODELS registry', () => {
     expect('TermsVersion' in TENANT_MODELS).toBe(false);
   });
 
+  it('registers the M31 Paddle tables per company (D-201)', () => {
+    const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
+    for (const name of ['ProviderSubscription', 'ProviderTransactionRecord', 'ProviderAdjustment']) {
+      expect(models).toContain(name);
+      expect(TENANT_MODELS[name]).toBe('companyId');
+    }
+  });
+
   it('registers the M18 metrics rollups per company (M18-c)', () => {
     const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
     for (const name of ['CompanyActivityWeek', 'CompanyMilestone']) {

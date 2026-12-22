@@ -378,7 +378,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     // M19 (T5, D-181): one BILLING_EXPORT_SERVED platform row, counts only; the refusal below adds none.
     const served = () => ctx.owner.platformAuditLog.findMany({ where: { action: 'BILLING_EXPORT_SERVED' }, select: { platformAdminId: true, companyId: true, details: true } });
     expect(await served()).toEqual([
-      { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', invoices: invoices.length, payments: payments.length, refunds: refunds.length } },
+      { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', invoices: invoices.length, payments: payments.length, refunds: refunds.length, providerSubscriptions: 0, providerTransactions: 0, providerAdjustments: 0 } },
     ]);
 
     const unknown = runCli(['billing-export', randomUUID()]);
