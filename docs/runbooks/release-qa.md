@@ -60,6 +60,10 @@ live, strike its section in the next close-out.
      - Done for the 2026-12-20 release (M25 and M26; tag `release-2026-12-20`), on 2026-12-20: the release added three
        columns and no table, so the fixture sets them (`companies."signupSource"`, and `"syncApplied"` and
        `"syncRejected"` on the activity week) and its header names the 57 migrations.
+     - Done for the 2026-12-22 releases (`release-2026-12-22`: M27, PR #59 and the third audit; `release-2026-12-22.2`:
+       the legal texts), on 2026-12-22: the only migration, `20261223100000_m27_notice_kinds`, widens
+       `billing_notices_kind_check` and adds no column or table, so the fixture adds a `PAYMENT_FAILED` and a
+       `MAINTENANCE` notice (`release-fixture-check.sql` counts 4 notices) and its header names the 58 migrations.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time: any time between 19:00 and 07:00 Nairobi time (16:00 to 04:00 UTC; owner answer 2026-12-22,

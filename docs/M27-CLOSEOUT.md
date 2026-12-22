@@ -1,5 +1,11 @@
 # M27 close-out: the owner's answers of 2026-12-22
 
+> **After this was written (2026-12-22):** the owner said "merge and release". Pull request #61 is merged and M27 is
+> live as `release-2026-12-22` (master `2a4cbd25`), with PR #59 and the third audit; the legal texts followed as
+> `release-2026-12-22.2`. Where the text below says "not merged" or "not released", read this note instead. The release
+> record is the first note of `docs/AGENT-HANDOVER.md` section 1. Still owed: the "M27 checks" in
+> `docs/runbooks/release-qa.md`.
+
 **In plain words.** M27 records the owner's answers to M26's open questions and builds what the owner asked for:
 - a new user with an email gets an **invite email** with a link to set their own password (single use, 72 hours);
 - everyone with an email gets a **maintenance email** before an announced window starts, once per window, beside the
