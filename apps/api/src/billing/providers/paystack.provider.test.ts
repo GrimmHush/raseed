@@ -109,6 +109,10 @@ describe('PaystackPaymentProvider.initiate (D-052, Task 5c)', () => {
       [200, { status: true, message: 'Charge attempted', data: { status: 'failed', gateway_response: 'Insufficient funds' } }, 'reason="Insufficient funds"'],
       [400, { status: false, message: 'x'.repeat(300) }, `reason="${'x'.repeat(120)}"`],
       [400, { status: false }, 'reason=none'],
+      // Production, 2026-12-22: a failed M-Pesa charge answers 400 "Charge attempted"; the cause is in data.
+      [400, { status: false, message: 'Charge attempted', data: { status: 'failed', gateway_response: 'Invalid phone number' } }, 'reason="Charge attempted: Invalid phone number"'],
+      [400, { status: false, message: 'Charge attempted', data: { status: 'failed', message: 'Test mode: use the test number' } }, 'reason="Charge attempted: Test mode: use the test number"'],
+      [400, { status: false, message: 'Charge attempted', data: { status: 'failed' } }, 'reason="Charge attempted: status failed"'],
     ];
     for (const [status, body, expected] of cases) {
       const provider = new PaystackPaymentProvider(SECRET, { fetch: fakeFetch(status, body).fn });
