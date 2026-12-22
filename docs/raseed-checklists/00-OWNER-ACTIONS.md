@@ -75,8 +75,8 @@ Lines that code can close are being built in their own milestones; lines closed 
 
 **Drafted, awaiting your publish (D-199, 2026-12-22).** On your instruction the Terms, Privacy Policy and DPA are
 written in English and Arabic without a lawyer (`docs/legal/drafts/`), with your name, email-only notices and support
-hours filled in, and the Arabic approved by you (2026-12-22). To publish: choose material with 30 days' notice
-(recommended) or minor effective now, and run the commands in `docs/legal/publish/2026-12-22/README.md`. That
+hours filled in, and the Arabic approved by you (2026-12-22). To publish: run the material command (30 days'
+notice, your choice of 2026-12-22) in `docs/legal/publish/2026-12-22/README.md`. That
 moves the checklist 15 document lines (Terms, Privacy, DPA, Arabic and English, acceptance at signup, refund policy) and
 23's legal-pages line. Still owed after that: a lawyer's review when one is retained (`docs/legal/drafts/REVIEW-2026-12-22.md`, with the Kenyan cross-border clauses and the breach categories). Also: ODPC registration after incorporation (15:23), the ODPC email for the
 breach contacts (15:107), counsel's view on keeping billing records (15:61), trademark searches in Kenya, Egypt and

@@ -22,9 +22,9 @@ Drafted, not published: publishing (`legal:publish`) is the owner's command. Pul
 - **What changes for a person using Raseed:** nothing until the owner publishes. Then `/terms` shows one page with the
   Terms of Service, the Privacy Policy and the Data Processing Agreement, in English or Arabic, with links to jump to
   each part; signup shows the checkbox with a "Read the Privacy Policy" link next to "Read the Terms".
-- **What changes for the owner:** choose material with 30 days' notice (recommended) or minor effective now, and run the
-  commands in `docs/legal/publish/2026-12-22/README.md`. The owner facts are in (below).
-- **What is still owed:** the publish choice, and a lawyer's review whenever one is retained
+- **What changes for the owner:** run the material command in `docs/legal/publish/2026-12-22/README.md` (30 days'
+  notice, chosen 2026-12-22). The owner facts are in (below).
+- **What is still owed:** running it, and a lawyer's review whenever one is retained
   (`docs/legal/drafts/REVIEW-2026-12-22.md`).
 
 **Context.** The drafts in `docs/legal/drafts/` were facts sheets with **[counsel]** gaps (M16, D-147). No lawyer is
@@ -63,9 +63,11 @@ retained, and the owner chose not to wait for one.
    (by us, to another Management User); WhatsApp +254 795 029 950 is for support only. Support is Monday to Friday,
    08:00 to 17:00 Africa/Nairobi, except Kenyan public holidays, with a reply within one business day. The owner read
    and approved the Arabic texts as a native reader on 2026-12-22 (D-029 is met for these texts). No placeholder remains.
-6. **The publish choice is the owner's.** The bundle's README gives the dry-run and `--execute` commands for material
-   with 30 days' notice (the runbook's default for a first version, recommended) and for minor effective now, with what
-   each means for existing customers.
+6. **The publish choice: material, 30 days' notice** (owner, 2026-12-22). The bundle's README gives the dry-run and
+   `--execute` commands: `--version` is the run day, `--effective-at` the run day plus 31 days (a bare date is 00:00
+   Nairobi, so day plus 30 falls a few hours short of the CLI's 30 days for any run after midnight). Minor effective now
+   was not chosen. The setup service (KES 20,000 or the USD equivalent) covers one walkthrough, one data import and one
+   round of corrections within 30 days of payment; more is quoted separately (owner, 2026-12-22; Part A s8.5).
 
 **Consequences.** Raseed can publish its legal texts without a lawyer, at the owner's risk. The top residual risks:
 consumer-law exposure of the refund rule and the caps; cross-border transfers without lodged proof of safeguards;

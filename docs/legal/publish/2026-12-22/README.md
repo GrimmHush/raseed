@@ -24,23 +24,28 @@ them (GitHub shows them as text).
    No `[[FILL:` placeholder remains (check: `grep -n "\[\[FILL" docs/legal/publish/2026-12-22/terms.*.md` prints
    nothing); the CLI would refuse one. Once a company is formed, publish a new version naming it (Part A section 19.1).
 2. The Arabic was read and approved by the owner on 2026-12-22. After any change to a draft, run `build.sh` again.
-3. **Decide material or minor (below). Not decided yet.**
+3. **Material, 30 days' notice** (owner, 2026-12-22): the command below.
 
-## Choice 1 (recommended, the runbook's default for a first version): material, 30 days' notice
+## The command: material, 30 days' notice (the owner's choice, 2026-12-22)
 
 Existing customers never ticked anything, so they get 30 days: every Management User of an active, trialling or grace
 company is emailed on the next ops cron run (about every 6 hours) and sees a banner; anyone who does not agree can
 cancel before the effective date (an annual customer gets the whole unused months back, `billing:refund --reason
 TERMS_CHANGE`); continued use after the date is recorded as acceptance. New signups tick the box at once.
 
-The version is the day you run it in Nairobi; the effective date must be at least 30 days later, so use the day 31 days
-after it. Published on 2026-12-22, that is 2027-01-22 (a bare date is 00:00 Nairobi). Change both dates if you run it
-on another day.
+**The two dates.**
 
-In the production `api` container (copy the two body files in first, for example to `/tmp`; see the runbook "Steps"):
+- `--version` is the day you run it, in Nairobi (the CLI refuses a later day).
+- `--effective-at` must be at least 30 days after the moment you run it (the CLI refuses less). A bare date means 00:00
+  Nairobi on that day, and 30 days after a run at, say, 10:00 on 2026-12-23 is 10:00 on 2027-01-22, so 2027-01-22
+  (00:00) would be a few hours short and refused. Use **the run day plus 31 days**: run on 2026-12-23, effective
+  2027-01-23; run on 2026-12-24, effective 2027-01-24. (Only a run at exactly midnight could use day plus 30.)
+
+In the production `api` container (copy the two body files in first, for example to `/tmp`; see the runbook "Steps").
+The example is for a run on 2026-12-23; change both dates to match the day you run it:
 
 ```
-node dist/scripts/legal-publish.js --version 2026-12-22 --effective-at 2027-01-22 --material \
+node dist/scripts/legal-publish.js --version 2026-12-23 --effective-at 2027-01-23 --material \
   --summary-en "Our first published Terms of Service, Privacy Policy and Data Processing Agreement, in one document: how subscriptions, trials, payments, refunds and cancellation work, how we handle personal data, and our commitments when we process your company's data." \
   --summary-ar "أول إصدار منشور من شروط الخدمة وسياسة الخصوصية واتفاقية معالجة البيانات في وثيقة واحدة: كيف تعمل الاشتراكات والفترات التجريبية والمدفوعات والاسترداد والإلغاء، وكيف نتعامل مع البيانات الشخصية، والتزاماتنا عند معالجة بيانات شركتكم." \
   --body-en-file /tmp/terms.en.md --body-ar-file /tmp/terms.ar.md --by <your name>
@@ -53,24 +58,8 @@ with `--execute` added at the end.
 Locally or on staging, the same arguments after `pnpm --filter @raseed/api legal:publish`, with the files' paths
 (`docs/legal/publish/2026-12-22/terms.en.md`, `.../terms.ar.md`).
 
-## Choice 2 (only if you rule it): minor, effective now
-
-The same command with `--effective-at now` and **without** `--material`:
-
-```
-node dist/scripts/legal-publish.js --version 2026-12-22 --effective-at now \
-  --summary-en "..." --summary-ar "..." \
-  --body-en-file /tmp/terms.en.md --body-ar-file /tmp/terms.ar.md --by <your name>
-```
-
-(the two summaries as in Choice 1), then again with `--execute`.
-
-What it means for existing customers: the terms bind them from their next request, recorded as acceptance by
-continued use, before most Management Users have read the email (the emails still go out for 14 days, saying the terms
-"take effect on" a date already past). There is no window in which to object and cancel first, so the refund for
-annual customers who reject the terms does not apply, and a customer could argue that terms imposed without notice
-(the liability caps, the refund rule, the indemnity) do not bind it. Today there are no paying customers, so the
-practical difference is small; it grows with every customer you add before publishing.
+**Not chosen: minor, effective now** (`--effective-at now` without `--material`). It would bind existing customers from
+their next request, with no window to object and cancel first. Recorded here only so the choice is visible (D-199).
 
 ## After publishing
 
