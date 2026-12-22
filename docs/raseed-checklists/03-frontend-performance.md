@@ -67,6 +67,7 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [ ] Responses compressed (gzip/brotli) and only include needed fields
   - Partly: Caddy serves the web origin with `encode zstd gzip` (`apps/web/Caddyfile`). API response fields were not reviewed in M12.
   - *2026-12-18 M22: stays open. Compression is now pinned by `security-headers.test.ts` (`Caddyfile: compression (checklist 03)`); the fields half (only needed fields) was not reviewed.*
+  - *2026-12-22 audit: To build (M). Compression is proven; no review of response fields is recorded since. Scope: list each GET route's response fields against what its screens read, trim or record why a field stays (`00-AUDIT-2026-12-22.md`).*
 
 ## Assets
 - [x] Fonts self-hosted, subset; Arabic font loaded only when Arabic is active or present
@@ -103,5 +104,6 @@ Target devices are mid-range and low-end Android phones on mobile data.
   - M12 evidence (`scripts/perf/inp-trace.mjs`): INP 48 ms at 4x CPU, measured with the web-vitals attribution build (injected through CDP, CSP intact, no violations); the trace is `out/evidence/m12-inp/movement-entry-trace.json` (open in DevTools > Performance).
 - [ ] Item card with 10k movements renders and scrolls smoothly; report timing
   - Deferred (M12 close-out): follows the API's full-replay-per-page cost (audit gap 22).
+  - *2026-12-22 audit: To build (M). The cause is gone (M24, D-195: the running balance comes from checkpoints, checklist 04), but no render or scroll of a 10,000-movement card has been timed. Scope: a Playwright measurement on the perf fixture's large ledger, first page and Load more, figures filed (`00-AUDIT-2026-12-22.md`).*
 - [x] Bundle visualizer output attached
   - M12 evidence: `out/evidence/m12-bundle-stats.html` (git-ignored), regenerated at `c97a5c9`.
