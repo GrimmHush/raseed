@@ -37,6 +37,20 @@ function timeMethod<T extends object>(target: T, name: keyof T & string) {
   return stats;
 }
 
+/** A node of `EXPLAIN (ANALYZE, FORMAT JSON)`, the fields read here. */
+interface PlanNode {
+  'Node Type': string;
+  'Actual Loops'?: number;
+  'Subplan Name'?: string;
+  Plans?: PlanNode[];
+}
+
+/** The nodes of a plan that ran more than once or are a SubPlan: the rescans that pay JIT per row (D-200). */
+function rescannedNodes(node: PlanNode): string[] {
+  const own = (node['Actual Loops'] ?? 1) > 1 || node['Subplan Name'] !== undefined ? [`${node['Node Type']} x${node['Actual Loops'] ?? 1}`] : [];
+  return [...own, ...(node.Plans ?? []).flatMap(rescannedNodes)];
+}
+
 interface Company {
   companyId: string;
   projectA: string;
@@ -459,6 +473,13 @@ describe('sync reference snapshot', () => {
     // The same snapshot with Postgres JIT forced on, as it is wherever the planner's estimate passes
     // `jit_above_cost` (CI's fresh statistics did). A query that rescans a subplan per row pays for JIT
     // on every rescan: the first returnable-issues query took 1.9 s here, against 2.8 s in CI.
+    //
+    // D-200: what this leg guards is a cost paid on EVERY execution (JIT per rescan), so it is asserted two ways
+    // that a one-time cost cannot fail: (1) the raw queries' plans under forced JIT rescan nothing (every node runs
+    // once, no SubPlan), the shape the 1.9 s query had and these two reads do not; (2) the budget holds for the second
+    // of two forced-JIT snapshots in the same backend. The first is timed and logged only: it also pays the backend's
+    // one-time JIT costs (the LLVM library and the code it pages in), which measured 95 ms to 1,222 ms in CI on the
+    // same code, by the runner, not by the snapshot (D-200 has the runs).
     jest.restoreAllMocks();
     const sm = await ctx.owner.user.findFirstOrThrow({ where: { companyId, role: 'STORES_MANAGER' } });
     const service = ctx.app.get(SyncReferenceService, { strict: false });
@@ -466,17 +487,31 @@ describe('sync reference snapshot', () => {
       const available = (await db.$queryRawUnsafe<{ available: boolean }[]>('SELECT pg_jit_available() AS available'))[0]?.available ?? false;
       await db.$executeRawUnsafe('SET LOCAL jit = on');
       await db.$executeRawUnsafe('SET LOCAL jit_above_cost = 0');
-      // One untimed JIT-compiled statement first: the first JIT query in a backend loads the LLVM library (about
-      // 190 MB in the CI image), which took 700 to 900 ms on a cold runner in about one CI run in five and failed this
-      // budget with no change to the snapshot. The leg measures the per-execution JIT cost, which a rescanned subplan
-      // pays every time; a pooled connection loads the library once.
-      await db.$queryRawUnsafe('SELECT count(*)::int AS n FROM pg_class WHERE relpages >= 0');
-      const t0 = performance.now();
-      await service.snapshot();
-      return { available, ms: Math.round(performance.now() - t0) };
+      const timed: number[] = [];
+      for (let k = 0; k < 2; k++) {
+        const t0 = performance.now();
+        await service.snapshot();
+        timed.push(Math.round(performance.now() - t0));
+      }
+      const plans: { key: string; rescans: string[]; jitMs: number | null }[] = [];
+      for (const [key, { sql }] of rawSql) {
+        const rows = await db.$queryRawUnsafe<{ 'QUERY PLAN': [{ Plan: PlanNode; JIT?: { Timing?: { Total?: number } } }] }[]>(
+          `EXPLAIN (ANALYZE, FORMAT JSON) ${sql.text}`,
+          ...sql.values,
+        );
+        const [top] = rows[0]!['QUERY PLAN'];
+        plans.push({ key, rescans: rescannedNodes(top.Plan), jitMs: top.JIT?.Timing?.Total ?? null });
+      }
+      return { available, timed, plans };
     });
-    // eslint-disable-next-line no-console -- the measured time is this spec's output (D-045)
-    console.log(`[perf] snapshot with JIT forced (jit available: ${jit.available}): ${jit.ms} ms (budget ${PERF_BUDGET_MS})`);
-    expect(jit.ms).toBeLessThan(PERF_BUDGET_MS);
+    const [firstMs, steadyMs] = jit.timed as [number, number];
+    // eslint-disable-next-line no-console -- the measured time is this spec's output (D-045, D-200)
+    console.log(
+      `[perf] snapshot with JIT forced (jit available: ${jit.available}): first ${firstMs} ms (logged), second ${steadyMs} ms (budget ${PERF_BUDGET_MS}); ` +
+        `JIT per raw query: ${jit.plans.map((p) => `${p.jitMs === null ? 'none' : `${Math.round(p.jitMs)} ms`} "${p.key}"`).join('; ')}`,
+    );
+    expect(jit.plans).toHaveLength(3);
+    expect(jit.plans.filter((p) => p.rescans.length > 0)).toEqual([]);
+    expect(steadyMs).toBeLessThan(PERF_BUDGET_MS);
   });
 });

@@ -11,6 +11,52 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-200 — The forced-JIT leg of the sync reference perf test asserts the plan shape and the second JIT run, not the first
+
+**Date:** 2026-12-22
+**Status:** Decided (agent, test-only change; M28 list of `docs/raseed-checklists/00-AUDIT-2026-12-22.md`). Amends the
+fix of ledger ruling 9 (one untimed JIT statement before the timed snapshot), which it replaces. Pull request
+`fix/sync-reference-jit-leg`.
+
+**In plain words.** A CI test kept failing on a timing that says nothing about the app. Nothing changes for a person
+using Raseed. The test now checks the thing it was written to catch directly, so it fails on that and not on a slow
+runner.
+
+**Context.** `sync-reference.e2e-spec.ts` "2,000 items x 5 projects" times the snapshot a second time with
+`jit = on, jit_above_cost = 0` (D-045, B8). It was written after a returnable-issues query that rescanned a LATERAL
+sum per issue paid JIT on every rescan (1.6 to 2.8 s). From 2026-12-21 the leg measured 502, 901, 925, 926, 1,094,
+1,178 and 1,222 ms in 7 of 9 CI runs (failing at 1,000), against 95 to 248 ms before, while the same runs' real
+request stayed 95 to 140 ms. Measured:
+
+- **No per-execution cost.** Two instrumented CI runs on master's snapshot code (dispatch runs of this branch) showed
+  every raw query's JIT at 3 to 8 ms total (`Inlining false, Optimization false`: estimated costs are about 6, far
+  under `jit_inline_above_cost` and `jit_optimize_above_cost` of 500,000), every plan node run once, and three more
+  forced-JIT snapshots in the same backend at 124 to 130 ms. Nothing in the snapshot pays JIT per row.
+- **What changed was the order, not the code.** With no timing cache, jest runs the files largest first. M27 grew
+  `deadlock-retry.e2e-spec.ts` from 29,559 to 29,909 bytes, past this spec's 29,746, so since M27 the spec runs right
+  after it (position 30, not 29). Every slow run had that order; every run before it measured 95 to 178 ms. But two
+  runs with that same order measured 134 ms, so the order is correlated, not sufficient: the slow cost is paid once,
+  on the first JIT executions in the backend (the LLVM library and the code it pages in, which the one warm-up
+  statement covers only in part), and depends on the runner's state at that moment.
+
+**Decision.**
+
+1. The leg asserts the guarded property directly: under forced JIT, `EXPLAIN (ANALYZE, FORMAT JSON)` of each raw query
+   the snapshot ran shows no node with more than one loop and no SubPlan (`rescannedNodes`). The old LATERAL form fails
+   this on any machine, fast or slow.
+2. It runs two forced-JIT snapshots in the same backend and holds the 1,000 ms budget on the second: a per-rescan JIT
+   cost is paid on every execution, so the second still fails on it; a one-time cost is not. The first is logged, with
+   each raw query's JIT total, so a slow first run stays visible.
+3. The warm-up statement is removed (the first run now plays that part).
+4. *Alternatives:* raise the budget (hides a real regression up to the new number); mark the leg flaky (the same);
+   pin the spec order (fixes this predecessor, not the next one-time cost).
+
+**Consequences.** The leg no longer measures a backend's first JIT cost. Production pools connections, so a backend
+pays it once; that is acceptable. A future raw query that joins with a nested loop (several loops on its inner side)
+fails (1) on purpose: it is the shape to review for JIT per rescan before it is allowed.
+
+---
+
 ## D-199 — Legal texts drafted by an agent without counsel, in English and Arabic, ready for the owner to publish as one version
 
 **Date:** 2026-12-22
