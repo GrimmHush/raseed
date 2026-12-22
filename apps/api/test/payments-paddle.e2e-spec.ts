@@ -376,6 +376,11 @@ describe('payments through Paddle (M31, D-201)', () => {
     it('cancel stops every subscription that can charge, also one Paddle has only told us of by its payment', async () => {
       await send(paid('txn_2', T0, month(1), { subscription_id: 'sub_2' })).expect(200);
       expect((await checkout().expect(409)).body.details.reason).toBe('ALREADY_SUBSCRIBED');
+      // The fake holds one subscription; the second has a state of its own.
+      answer = (method, url) =>
+        method === 'GET' && url.endsWith('/subscriptions/sub_2')
+          ? new Response(JSON.stringify({ data: { id: 'sub_2', status: 'active', next_billed_at: nextBilledAt, scheduled_change: null, items: held.items } }))
+          : null;
       await as(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
       expect(calls.filter((c) => c.url.endsWith('/cancel')).map((c) => c.url.split('/').at(-2))).toEqual(['sub_1', 'sub_2']);
     });
