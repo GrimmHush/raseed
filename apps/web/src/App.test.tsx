@@ -47,6 +47,8 @@ describe('navigation targets', () => {
     expect(isRealRoute('/account/password')).toBe(true);
     expect(isRealRoute('/terms')).toBe(true); // M17c Task 3: public
     expect(isRealRoute('/terms/2027-01-01')).toBe(true);
+    expect(isRealRoute('/privacy')).toBe(true); // M31 Task 1: public
+    expect(isRealRoute('/refunds')).toBe(true);
     expect(isRealRoute('/ar')).toBe(true); // M19 T2: the Arabic landing
     expect(isRealRoute('/no/such/page')).toBe(false);
   });

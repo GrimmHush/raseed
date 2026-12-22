@@ -24,12 +24,16 @@ export function LandingFooter() {
             {CONTACT_EMAIL}
           </a>
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* M17c Task 3 fix round 1 (c7): the published Terms, every version. */}
           {statusUrl && (
             <a href={statusUrl} target="_blank" rel="noopener noreferrer" className={LOGIN_LINK}>{t('landing:footer.status')}</a>
           )}
           <Link to="/terms" className={LOGIN_LINK}>{t('landing:footer.terms')}</Link>
+          {/* M31 Task 1: Paddle's website review looks for these three beside the Terms. */}
+          <Link to="/privacy" className={LOGIN_LINK}>{t('landing:footer.privacy')}</Link>
+          <Link to="/refunds" className={LOGIN_LINK}>{t('landing:footer.refunds')}</Link>
+          <a href="#pricing" className={LOGIN_LINK}>{t('landing:nav.pricing')}</a>
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
           <LanguageToggle onSwitched={(next) => { void navigate({ pathname: landingPath(next), hash }); }} />
         </div>

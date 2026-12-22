@@ -1,4 +1,11 @@
 {
+  "pages": "Legal pages",
+  "privacy": { "title": "Privacy Policy" },
+  "refunds": { "title": "Cancellation and Refund Policy" },
+  "sectionOf": "This is one part of our agreement.",
+  "sectionMissing": "This part is not on its own page in this version. You can read it in the full agreement.",
+  "sectionError": "This page could not be loaded.",
+  "fullTerms": "Read the full terms",
   "banner": {
     "leaving": "Your subscription ends on {{date}}. If you renew, the terms in effect at that time will apply.",
     "billing": "Go to billing"

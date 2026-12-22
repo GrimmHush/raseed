@@ -74,12 +74,12 @@ done
 pass "noindex on /items, /settings/billing, /platform/login, /forgot-password, static files, /termsx, /ar/, /help and /help/faq"
 
 # indexable: INDEXABLE_PATHS (one /terms/* example) and CRAWLER_FILES
-for p in / /ar /terms /terms/2026-12-15 /login /signup /robots.txt /sitemap.xml; do
+for p in / /ar /terms /terms/2026-12-15 /privacy /refunds /login /signup /robots.txt /sitemap.xml; do
   code=$(get -H "$APEX_HOST" "$WEB$p")
   [ "$code" = 200 ] || fail "GET $p on raseedstock.com answered $code"
   [ -z "$(header "$WORK/h" x-robots-tag)" ] || fail "GET $p on raseedstock.com has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"
 done
-pass "200 and no x-robots-tag on /, /ar, /terms, /terms/<date>, /login, /signup, /robots.txt, /sitemap.xml"
+pass "200 and no x-robots-tag on /, /ar, /terms, /terms/<date>, /privacy, /refunds, /login, /signup, /robots.txt, /sitemap.xml"
 
 get -H "$APEX_HOST" "$WEB/robots.txt" >/dev/null
 header "$WORK/h" content-type | grep -qi 'text/plain' || fail "GET /robots.txt content-type '$(header "$WORK/h" content-type)'"
