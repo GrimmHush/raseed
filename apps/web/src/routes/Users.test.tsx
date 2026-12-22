@@ -595,7 +595,7 @@ describe('Users', () => {
   describe('adding a user and the temporary password', () => {
     function creating(extra: Parameters<typeof stubApi>[0] = {}) {
       return manage([ME], { used: 1, total: 3 }, {
-        '/users': reply(201, { user: user('u9', 'Wanjiku Kamau'), temporaryPassword: PASSWORD }),
+        '/users': reply(201, { user: user('u9', 'Wanjiku Kamau'), temporaryPassword: PASSWORD, invited: false }),
         ...extra,
       });
     }
@@ -652,6 +652,36 @@ describe('Users', () => {
       expect(JSON.stringify([...log.mock.calls, ...err.mock.calls])).not.toContain(PASSWORD);
       // ...and no URL we fetched carried it either.
       expect(mock.mock.calls.map(([url]) => String(url)).join('\n')).not.toContain(PASSWORD);
+    });
+
+    it('an invited user (M27): says the link was emailed, and the password only behind a button', async () => {
+      creating({ '/users': reply(201, { user: user('u9', 'Wanjiku Kamau'), temporaryPassword: PASSWORD, invited: true }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await fillNewUser(u);
+      await u.click(screen.getByRole('button', { name: 'Add user' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Wanjiku Kamau has been invited' });
+      expect(dialog).toHaveTextContent('We emailed Wanjiku Kamau a link to set their own password. The link works once, for 72 hours.');
+      expect(dialog).toHaveTextContent('If the address was wrong, correct the email or deactivate the user: either cancels the link.');
+      expect(within(dialog).queryByText(PASSWORD)).toBeNull();
+      await u.click(within(dialog).getByRole('button', { name: 'Show the temporary password instead' }));
+      expect(within(dialog).getByText(PASSWORD)).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Done' })).toBeDisabled();
+      await u.click(within(dialog).getByRole('checkbox'));
+      await u.click(within(dialog).getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('an invited user can close the dialog without revealing the password', async () => {
+      creating({ '/users': reply(201, { user: user('u9', 'Wanjiku Kamau'), temporaryPassword: PASSWORD, invited: true }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await fillNewUser(u);
+      await u.click(screen.getByRole('button', { name: 'Add user' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Wanjiku Kamau has been invited' });
+      await u.click(within(dialog).getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(document.body).not.toHaveTextContent(PASSWORD);
     });
 
     it('copies the password to the clipboard and says so', async () => {
@@ -950,7 +980,7 @@ describe('Users', () => {
 
     it('says in Arabic that the password will not be shown again', async () => {
       manage([ME], { used: 1, total: 3 }, {
-        '/users': reply(201, { user: user('u9', 'Wanjiku Kamau'), temporaryPassword: PASSWORD }),
+        '/users': reply(201, { user: user('u9', 'Wanjiku Kamau'), temporaryPassword: PASSWORD, invited: false }),
       });
       renderScreen();
       const u = userEvent.setup();

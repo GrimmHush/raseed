@@ -34,6 +34,15 @@ describe('ResetPassword', () => {
     vi.restoreAllMocks();
   });
 
+  it('an invite link (M27): "Set your password", and the same token sent', async () => {
+    const api = stubApi({ '/auth/reset-password': reply(204) });
+    renderPage(`/reset-password?token=${TOKEN}&invite=1`);
+    expect(await screen.findByRole('heading', { name: 'Set your password' })).toBeInTheDocument();
+    await fill('a brand new password', 'a brand new password');
+    expect(await screen.findByText('Your password is set. Log in with it.')).toBeInTheDocument();
+    expect(bodyOf(callsTo(api, '/auth/reset-password')[0])).toEqual({ token: TOKEN, newPassword: 'a brand new password' });
+  });
+
   it('uses new-password autocomplete on both fields', async () => {
     stubApi();
     renderPage();

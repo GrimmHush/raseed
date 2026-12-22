@@ -125,7 +125,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 | `VITE_RELEASE` | set by the Dockerfile | The build's release, copied from `RAILWAY_GIT_COMMIT_SHA`; never set it by hand |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | O, as a set | Source-map upload at build time; needs `RAILWAY_GIT_COMMIT_SHA` |
 | `VITE_SUPPORT_EMAIL` | O | The Help & support dialog's address; unset or malformed means `info@raseedstock.com` (D-167) |
-| `VITE_SUPPORT_WHATSAPP` | O | The support WhatsApp number as E.164 digits; unset means no WhatsApp entry (D-167) |
+| `VITE_SUPPORT_WHATSAPP` | O | The support WhatsApp number as E.164 digits; unset means the built-in +254 795 029 950 (D-167, D-198) |
 | `VITE_STATUS_URL` | O | The status page the landing footer links to, an `https://` URL with no query (owner sets `https://raseed.betteruptime.com`); unset or malformed hides the link (D-179) |
 
 ### `backup` (`docs/runbooks/monitoring.md`, "Backup service" and "Scheduled jobs"; `docker/ops/backup.sh` header)

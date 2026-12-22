@@ -57,9 +57,9 @@ Lines that code can close are being built in their own milestones; lines closed 
   fix needed).
 - 21:69: name the client's contact and a weekly check-in day for the first month.
 - 22:53, 24:38: name the business partner's monthly review day.
-- 21 (setup service, M26): decide the price of the setup service and any allowance of your time (hours of walkthrough,
-  rounds of corrections). `docs/runbooks/setup-service.md` names neither; quote a customer only what you have decided.
-  Record the decision in `docs/DECISIONS.md` and in the runbook's opening section.
+- 21 (setup service, M26): **decided 2026-12-22 (D-198):** KES 20,000 or the US dollar equivalent, for one
+  walkthrough and one round of corrections, with one import from one workbook layout, within 30 days of payment;
+  anything beyond is quoted separately (`docs/runbooks/setup-service.md`).
 
 ## 4. Billing and tax
 
@@ -93,11 +93,11 @@ Turkey (23:8, 23:10), Egypt's and Turkey's data laws before the first customer t
 | 17:60 | The quarterly extraction drill, due 2027-03-11. |
 | 20:61, 20:110 | The rollback drill on the next release (`docs/runbooks/rollback.md`); record the time. |
 | 20:85, 20:100, 20:103 | In Railway: read the service metrics and the month's bill; record them against the tenant count in `docs/SLO.md`'s review log. |
-| 21:41, 23:56 | Set `VITE_SUPPORT_WHATSAPP` and `VITE_STATUS_URL` on the Railway `web` service, redeploy. |
-| 21:43, 21:49, 21:51 | Decide support hours, the response-time promise and the support inbox; an agent then puts the hours in the Help dialog. |
+| 23:56 | Set `VITE_STATUS_URL` on the Railway `web` service, redeploy. The WhatsApp number (+254 795 029 950) is built in since M27 (D-198); `VITE_SUPPORT_WHATSAPP` is needed only to change it. |
+| 21:43, 21:49, 21:51 | Support hours and reply time decided 2026-12-22 (Monday to Friday, 08:00 to 17:00 Nairobi time, a reply within one business day; in the Help dialog since M27, D-198). Still yours: the support inbox. |
 | 21:30, 21:32, 21:37, 21:34 | The partner's role guides, videos, sales summary and the manual refresh. |
-| 20 (maintenance window, M26) | Choose the quiet window: which hours, in your customers' time zone, are the usual quiet time for a release or a planned maintenance window. Tell an agent, who writes them into `docs/runbooks/maintenance-window.md` section 2 and `docs/runbooks/release-qa.md` section A item 3. |
-| 21 (help centre, M26) | Have the business partner read the ten Arabic help articles in `apps/web/src/help/content/ar/` (and the Arabic maintenance and welcome texts) before the release that carries M26 goes out; send the corrections to an agent. Later, each quarter's `help-review` covers the same. |
+| 20 (maintenance window, M26) | Done 2026-12-22 (D-198): the quiet window is any time between 19:00 and 07:00 Nairobi time, written into `docs/runbooks/maintenance-window.md` section 2 and `docs/runbooks/release-qa.md` section A item 3. |
+| 21 (help centre, M26) | Done 2026-12-22 (D-198): the native Arabic read of the M26 help articles, tips, maintenance banner and welcome email passed. The M27 Arabic (the invite, maintenance and payment-failed emails, the invite dialog, the support hours, the help entries) was approved the same day. |
 | 23:29, 23:34, 23:44, 23:62 | Turkish site (only with a Turkish customer), testimonials after the pilot, search research and the launch plan. |
 | 24:108 | Import `out/operations-calendar.ics` (`pnpm ops:calendar`) into your calendar. |
 | 24:92 | Read the registrar's renewal date into `docs/INFRASTRUCTURE.md` §2. |

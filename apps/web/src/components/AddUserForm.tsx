@@ -25,7 +25,8 @@ interface Props {
    * Receives the one-time password. The form keeps no copy of it. `opener` is the element
    * that had focus when the form was submitted, for the caller to hand focus back to.
    */
-  onCreated: (issued: { name: string; password: string; opener: HTMLElement | null }) => void | Promise<void>;
+  /** `invited`: the API emailed the new user a set-password link (M27, D-198). */
+  onCreated: (issued: { name: string; password: string; invited: boolean; opener: HTMLElement | null }) => void | Promise<void>;
   /** The page's idea of the seats was stale; the caller should re-read them. */
   onSeatLimit: () => void | Promise<void>;
 }
@@ -70,7 +71,7 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
       setEmail('');
       setPhone('');
       setRole(Role.STOREKEEPER);
-      await onCreated({ name: created.user.name, password: created.temporaryPassword, opener });
+      await onCreated({ name: created.user.name, password: created.temporaryPassword, invited: created.invited, opener });
     } catch (caught) {
       setError(forError(caught));
       if (caught instanceof ApiError && caught.code === ERROR_CODES.SEAT_LIMIT) await onSeatLimit();
@@ -99,7 +100,8 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
         <Input name="name" value={name} disabled={seatsFull} autoComplete="off" onChange={(event) => setName(event.target.value)} />
       </Field>
       {/* An email address and a phone number read LTR whatever the page language. */}
-      <Field id="user-email" label={t('users.emailLabel')} error={fieldErrors['email']}>
+      {/* M27 fix wave (D-198 ruling 24): the set-password link goes to this address, unverified; say so before saving. */}
+      <Field id="user-email" label={t('users.emailLabel')} hint={t('users.emailInviteHint')} error={fieldErrors['email']}>
         <Input
           name="email" type="email" ltr value={email} disabled={seatsFull} autoComplete="off" autoCapitalize="none"
           onChange={(event) => setEmail(event.target.value)}

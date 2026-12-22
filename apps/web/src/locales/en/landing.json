@@ -62,9 +62,7 @@
     "title": "Talk to us",
     "setupTitle": "Setup and training",
     "setupBody": "We can help you set up your projects, items and users, and train your storekeepers. Setup is available on request: ask us and we will agree it with you.",
-    "whatsapp": "Chat on WhatsApp",
-    "demo": "Ask for a demo",
-    "demoSubject": "Raseed demo request"
+    "whatsapp": "Chat on WhatsApp"
   },
   "final": { "title": "Ready to see your stores clearly?", "cta": "Start free trial" },
   "footer": { "rights": "© {{year}} {{name}}", "contact": "Questions?", "terms": "Terms", "status": "System status" },

@@ -1151,7 +1151,8 @@ model PaymentAttemptOutcome {
 /// and stamped `sentAt` after it, so a 6-hourly sweep sends at most once. `capDay` (company-zone date) carries
 /// O6's one-capped-email-a-day rule as a partial unique index (SQL only). A PRICE_CHANGE row names its
 /// `planPriceId`; its `sentAt` (not `reservedAt`) starts the 30-day notice `PlanPricesService.priceAt` reads.
-/// kind: TRIAL_ENDING | RENEWAL_DUE_7 | RENEWAL_DUE_1 | GRACE_DAY | READ_ONLY | PRICE_CHANGE | PAYMENT_RECEIVED (CHECK).
+/// kind: TRIAL_ENDING | RENEWAL_DUE_7 | RENEWAL_DUE_1 | GRACE_DAY | READ_ONLY | PRICE_CHANGE | PAYMENT_RECEIVED |
+/// TERMS_CHANGE (M17) | MAINTENANCE | PAYMENT_FAILED (M27, D-198) (CHECK).
 model BillingNotice {
   id          String    @id @default(uuid()) @db.Uuid
   companyId   String    @db.Uuid

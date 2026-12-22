@@ -44,6 +44,8 @@ import {
   passwordChangedEmail,
   passwordResetEmail,
   RESET_LINK_MINUTES,
+  INVITE_LINK_HOURS,
+  inviteEmail,
   verifyEmailEmail,
   welcomeEmail,
 } from '../email/templates';
@@ -149,6 +151,8 @@ const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /** Globals: 32 random bytes in the link, SHA-256 hex in the table, 30 minutes, single use. */
 const RESET_TOKEN_BYTES = 32;
 const RESET_LINK_MS = RESET_LINK_MINUTES * 60 * 1000;
+/** M27 (D-198, plan ruling 7): an invite is a reset link that lives 72 hours instead of 30 minutes. */
+const INVITE_LINK_MS = INVITE_LINK_HOURS * 3_600_000;
 const sha256Hex = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
 const resetLinkInvalid = () => new DomainException(ERROR_CODES.RESET_LINK_INVALID, HttpStatus.BAD_REQUEST);
 
@@ -1330,6 +1334,45 @@ export class AuthService {
       }
       if (failed.length > 0) throw new EmailChangeMailError(failed, errorClasses, sent);
       return sent;
+    };
+  }
+
+  /**
+   * M27 (D-198, plan rulings 7 to 11): the invite of a user a manager has just created with an email address. In the
+   * CALLER's tenant transaction (`POST /users`'s, the user row inserted in it): every unspent reset link of the user is
+   * spent and one new `password_reset_tokens` row is written (its SHA-256 only, expiring in INVITE_LINK_HOURS), the
+   * same row `POST /auth/reset-password` spends, so the link is single use and dies with a forgot-password request, a
+   * manager's reset, a password change, a deactivation or an email change, as every reset link does.
+   *
+   * Returns the send, to run once that transaction has COMMITTED (`AfterCommitEffect`), or null when no email provider
+   * is configured (no link is written either, as forgot-password, R9). The send goes through `deliver`: never awaited,
+   * a failure logged by its error class only, never the address or the link.
+   */
+  async prepareInvite(
+    db: TenantContext['db'],
+    target: { id: string; companyId: string; email: string; locale: string },
+  ): Promise<((meta: AuthRequestMeta) => void) | null> {
+    const provider = this.email.provider();
+    if (!provider) {
+      this.logger.warn(`invite for user ${target.id}: EMAIL_PROVIDER is unset; no email sent`);
+      return null;
+    }
+    const token = randomBytes(RESET_TOKEN_BYTES).toString('base64url');
+    const now = this.clock.now();
+    await db.passwordResetToken.updateMany({ where: { userId: target.id, usedAt: null }, data: { usedAt: now } });
+    await db.passwordResetToken.create({
+      data: {
+        companyId: target.companyId,
+        userId: target.id,
+        tokenHash: sha256Hex(token),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + INVITE_LINK_MS),
+      },
+    });
+    const { name: companyName } = await db.company.findUniqueOrThrow({ where: { id: target.companyId }, select: { name: true } });
+    const link = `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/reset-password?token=${token}&invite=1`;
+    return (meta) => {
+      this.deliver(provider, { to: target.email, ...inviteEmail(target.locale, { link, companyName }) }, 'invite', target.id, meta);
     };
   }
 

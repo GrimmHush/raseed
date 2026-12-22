@@ -38,11 +38,7 @@
       "project": ["src/**/*.ts", "scripts/**/*.ts", "prisma/**/*.ts", "test/**/*.ts"],
       "ignoreDependencies": [
         // apps/api/nest-cli.json names it as the schematics collection; @nestjs/cli installs it.
-        "@nestjs/schematics",
-        // src/common/logging/pino-options.test.ts imports it directly; it resolves through
-        // @nestjs/platform-express (pnpm.overrides pins it) but is not listed in this package.json.
-        // A gap for the owner to rule on: adding a dependency is outside this task.
-        "express"
+        "@nestjs/schematics"
       ]
     },
     "apps/web": {
