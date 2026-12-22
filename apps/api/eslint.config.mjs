@@ -64,7 +64,7 @@ export default [
   },
   {
     // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Thirty-four call sites since
-    // M18 Task 8 (the platform metrics, D-172), each marked "cross-tenant call N of 34" and audited.
+    // M18 Task 8 (the platform metrics, D-172), each marked "cross-tenant call N of 36" and audited.
     // The auth client stays banned here.
     files: ['src/platform/platform-directory.service.ts'],
     rules: { 'no-restricted-syntax': ['error', ...crossTenantSelectors(['unsafeCrossTenantPlatform'])] },

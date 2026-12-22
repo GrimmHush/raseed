@@ -16,6 +16,10 @@ describe('parsePaddleEvent (M31, D-201; bodies from the sandbox)', () => {
       subscriptionId: 'sub_01mafcph9t8z9zejt53tfcv7ha',
       reference: 'rsd_spike_1',
       invoiceNumber: '167235-10001',
+      items: [
+        { productId: 'pro_01maf6d7txg6xfrxp2dkva02xw', quantity: 1, interval: 'month' },
+        { productId: 'pro_01maf6day876fxzgdgg4mpbxdt', quantity: 2, interval: 'month' },
+      ],
       origin: 'api',
       currency: 'USD',
       netMinor: 10_500,

@@ -35,6 +35,7 @@ import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction, RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
 import { BillingService } from './billing.service';
+import { PaddleCheckoutService } from './paddle-checkout.service';
 import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
 import { SubscriptionService } from './subscription.service';
@@ -62,6 +63,7 @@ export class BillingController {
   constructor(
     private readonly billing: BillingService,
     private readonly payments: PaymentsService,
+    private readonly paddleCheckout: PaddleCheckoutService,
     private readonly subscriptions: SubscriptionService,
     private readonly pdf: PdfRenderer,
     private readonly audit: AuditService,
@@ -117,6 +119,24 @@ export class BillingController {
   @RetryOnDeadlock()
   checkout(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput) {
     return this.billing.checkout(body);
+  }
+
+  /**
+   * M31 (D-201): start a Paddle subscription; 200 with the checkout page's address. 503 unless Paddle is the provider.
+   * `@ManualTenantTransaction` like pay: Paddle is called after the service's own transaction commits.
+   */
+  @Post('paddle/checkout')
+  @HttpCode(200)
+  @AllowWhenReadOnly()
+  @ManualTenantTransaction()
+  startPaddle(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput, @Req() req: Request) {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    return this.paddleCheckout.start(body, {
+      partial: TenantSessionCheck.contextFor(req, auth),
+      auth,
+      gate: { access: 'exempt', subscriptions: this.subscriptions },
+    });
   }
 
   /**

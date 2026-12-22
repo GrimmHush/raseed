@@ -5,10 +5,18 @@ import { z } from 'zod';
  * (`__fixtures__/paddle-*.json`), not from the docs alone. Amounts are strings in the currency's smallest unit.
  */
 
+/** The `provider` value of every Paddle row and event. */
+export const PADDLE = 'paddle';
+
 /** One thing on a subscription, by product: a plan or an add-on. Never by price id, which differs per checkout (D-201). */
 export interface PaddleItem {
   productId: string;
   quantity: number;
+}
+
+/** One line of a payment, with how often it recurs (`month`, `year`), or null for a one-time charge. */
+export interface PaddlePaymentItem extends PaddleItem {
+  interval: string | null;
 }
 
 interface PaddleEventBase {
@@ -25,6 +33,7 @@ export interface PaddlePaymentEvent extends PaddleEventBase {
   /** The reference our server put on the first transaction; Paddle copies it to the subscription and its renewals. */
   reference: string | null;
   invoiceNumber: string | null;
+  items: PaddlePaymentItem[];
   /** `api` (our checkout), `subscription_recurring` (a renewal), `subscription_update`, `subscription_charge`, ... */
   origin: string;
   currency: string;
@@ -96,6 +105,8 @@ const paymentData = z.object({
   currency_code: z.string().length(3),
   billing_period: z.object({ starts_at: when, ends_at: when }).nullable(),
   billed_at: when.nullable(),
+  // A plan change credits the old plan as a line with a negative quantity.
+  items: z.array(z.object({ quantity: z.number().int(), price: z.object({ product_id: id, billing_cycle: z.object({ interval: z.string(), frequency: z.literal(1) }).nullable() }) })),
   details: z.object({ totals: z.object({ tax: minor, total: minor }) }),
   payments: z.array(z.object({ status: z.string(), captured_at: when.nullish() })),
 });
@@ -162,6 +173,7 @@ export function parsePaddleEvent(json: unknown): PaddleEvent | null {
       subscriptionId: d.subscription_id,
       reference: d.custom_data,
       invoiceNumber: d.invoice_number,
+      items: d.items.map((i) => ({ productId: i.price.product_id, quantity: i.quantity, interval: i.price.billing_cycle?.interval ?? null })),
       origin: d.origin,
       currency: d.currency_code,
       netMinor: d.details.totals.total - d.details.totals.tax,

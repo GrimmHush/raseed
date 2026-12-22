@@ -9,8 +9,11 @@ import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
 import { FakeProviderOnly, PaymentWebhookController } from './payment-webhook.controller';
 import { PaymentWebhookService } from './payment-webhook.service';
+import { PaddleCheckoutService } from './paddle-checkout.service';
+import { PaddleWebhookService } from './paddle-webhook.service';
 import { PaymentsService } from './payments.service';
 import { PlanPricesService } from './plan-prices.service';
+import { PaddleClient } from './providers/paddle.client';
 import { PaymentProviderRegistry } from './providers/provider.registry';
 import { SubscriptionService } from './subscription.service';
 
@@ -21,7 +24,7 @@ import { SubscriptionService } from './subscription.service';
 @Module({
   imports: [EntitlementsModule, PlatformDirectoryModule, EmailModule, PdfModule, LegalModule],
   controllers: [BillingController, PaymentWebhookController],
-  providers: [SubscriptionService, PlanPricesService, BillingNoticesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly],
+  providers: [SubscriptionService, PlanPricesService, BillingNoticesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly, PaddleClient, PaddleCheckoutService, PaddleWebhookService],
   // PaymentProviderRegistry: the one provider instance, also read by the Paystack reconciliation (JobsModule, D-124).
   // BillingNoticesService: the billing email sent-log, also driven by the billing sweep (JobsModule) and the platform's
   // manual payments (D-125).
