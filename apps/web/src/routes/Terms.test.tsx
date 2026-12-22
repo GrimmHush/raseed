@@ -65,6 +65,23 @@ describe('Terms page (M17c Task 3)', () => {
     expect(callsTo(api, '/legal/terms/2027-01-01')[0]![1]).not.toHaveProperty('headers.authorization');
   });
 
+  it('D-199: an address with an anchor scrolls to that part of the body once it is shown, and focuses it', async () => {
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this.id); };
+    try {
+      open('/terms/2027-01-01#privacy', {
+        '/legal/terms/2027-01-01': reply(200, { ...full(V1, 'one'), bodyEn: '# Part A {#terms}\n\nA.\n\n# Part B {#privacy}\n\nB.' }),
+      });
+      const part = await screen.findByRole('heading', { level: 2, name: 'Part B' });
+      await waitFor(() => expect(scrolled).toContain('privacy'));
+      expect(scrolled).not.toContain('terms');
+      expect(part).toHaveFocus();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('a pending version says when it takes effect', async () => {
     open('/terms/2027-01-10');
     expect(await screen.findByText(sentence('Takes effect on 2027-02-10'))).toBeInTheDocument();

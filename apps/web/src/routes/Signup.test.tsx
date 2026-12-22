@@ -308,6 +308,8 @@ describe('Signup', () => {
       await setLocale('en');
       renderSignup();
       await screen.findByRole('checkbox', { name: /Terms of Service \(2027-01-01\)/ });
+      // D-199: the Privacy Policy is Part B of the same body, linked by its anchor.
+      expect(screen.getByRole('link', { name: 'Read the Privacy Policy' })).toHaveAttribute('href', '/terms/2027-01-01#privacy');
       expect(callsTo(api, '/legal/terms/current/meta')).toHaveLength(1);
       expect(callsTo(api, '/legal/terms/current')).toHaveLength(0);
     });

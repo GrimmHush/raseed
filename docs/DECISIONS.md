@@ -11,6 +11,75 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-199 — Legal texts drafted by an agent without counsel, in English and Arabic, ready for the owner to publish as one version
+
+**Date:** 2026-12-22
+**Status:** Decided by the owner's instruction of 2026-12-22: "Legal docs should be drafted by you and put on the site."
+Drafted, not published: publishing (`legal:publish`) is the owner's command. Pull request `legal-drafts-2026-12-22`.
+
+**In plain words.**
+
+- **What changes for a person using Raseed:** nothing until the owner publishes. Then `/terms` shows one page with the
+  Terms of Service, the Privacy Policy and the Data Processing Agreement, in English or Arabic, with links to jump to
+  each part; signup shows the checkbox with a "Read the Privacy Policy" link next to "Read the Terms".
+- **What changes for the owner:** run the material command in `docs/legal/publish/2026-12-22/README.md` (30 days'
+  notice, chosen 2026-12-22). The owner facts are in (below).
+- **What is still owed:** running it, and a lawyer's review whenever one is retained
+  (`docs/legal/drafts/REVIEW-2026-12-22.md`).
+
+**Context.** The drafts in `docs/legal/drafts/` were facts sheets with **[counsel]** gaps (M16, D-147). No lawyer is
+retained, and the owner chose not to wait for one.
+
+**Decision.**
+
+1. **The texts.** `terms.en.md`, `privacy.en.md` and `dpa.en.md` are rewritten as publishable documents: every former
+   **[counsel]** gap drafted (acceptable use, the customer's duties for its users, indemnities, force majeure, the
+   liability cap of 12 months' fees with a separate data-protection cap of twice that, governing law and disputes,
+   assignment to a future company, a saving clause for the Consumer Protection Act and the Competition Act, the
+   cross-references between the three), grounded in the Data Protection Act 2019 and its regulations, the Consumer
+   Protection Act 2012, the Computer Misuse and Cybercrimes Act 2018 and the positions of D-147. Owner facts filled:
+   setup fee KES 20,000 or the USD equivalent; WhatsApp +254 795 029 950, 08:00 to 17:00 Nairobi time; maintenance
+   between 19:00 and 07:00; `info@raseedstock.com`; prices as on the pricing page; Paystack in KES by card and M-Pesa.
+   Internal notes (D-numbers, markers, rulings) are out of the bodies. Arabic versions (`*.ar.md`) use the glossary's
+   terms (الباقة for a subscription plan, الفترة التجريبية, فترة السماح); each document says the English prevails.
+2. **Agent choices a lawyer should check** (listed with the law relied on and the residual risk in
+   `docs/legal/drafts/REVIEW-2026-12-22.md`): the 2x data-protection cap; 14 days' notice of a new subprocessor with a
+   right to object and cancel; 5 working days to help with a data-subject request; audits once a year on 30 days'
+   notice; termination for convenience on 30 days with a pro-rata refund; suspension after 7 days' notice except in
+   emergencies.
+3. **How they reach the site: one body, three anchored parts, no schema change.** A version row holds one English and
+   one Arabic body, and Terms and Privacy already share it (D-161). The bundle body is an introduction plus Parts A, B
+   and C. The Markdown renderer gains heading anchors (`# Part B: Privacy Policy {#privacy}` becomes `id="privacy"`)
+   and same-page links (`#privacy`); the Terms page scrolls to the anchor in the address once the body has loaded
+   (`/terms/<version>#privacy`); signup links the Privacy Policy part. Footer and sidebar keep their one "Terms" link,
+   which leads to the page with all three: adding links there would change the visual baselines (`e2e/visual.spec.ts`)
+   for no gain.
+4. **A guard.** `termsVersionProblems` refuses a body or summary that still contains `[[FILL:`, the mark of an owner
+   fact not yet supplied (`TERMS_PLACEHOLDER_MARK`).
+5. **Owner answers of 2026-12-22, filled in.** The provider is "Seifeldin Adel Elsayed Hassan Ali, trading as Raseed
+   Stock" (in Arabic: the name in Arabic script with the Latin name in parentheses, "Raseed Stock" kept as the trading
+   name). There is no postal or physical address: email to `info@raseedstock.com` is the formal channel for every notice,
+   and a notice by email takes effect when sent unless the sender gets a delivery failure, in which case it is sent again
+   (by us, to another Management User); WhatsApp +254 795 029 950 is for support only. Support is Monday to Friday,
+   08:00 to 17:00 Africa/Nairobi, except Kenyan public holidays, with a reply within one business day. The owner read
+   and approved the Arabic texts as a native reader on 2026-12-22 (D-029 is met for these texts). No placeholder remains.
+6. **The publish choice: material, 30 days' notice** (owner, 2026-12-22). The bundle's README gives the dry-run and
+   `--execute` commands: `--version` is the run day, `--effective-at` the run day plus 31 days (a bare date is 00:00
+   Nairobi, so day plus 30 falls a few hours short of the CLI's 30 days for any run after midnight). Minor effective now
+   was not chosen. The setup service (KES 20,000 or the USD equivalent) covers one walkthrough, one data import and one
+   round of corrections within 30 days of payment; more is quoted separately (owner, 2026-12-22; Part A s8.5).
+
+**Consequences.** Raseed can publish its legal texts without a lawyer, at the owner's risk. The top residual risks:
+consumer-law exposure of the refund rule and the caps; cross-border transfers without lodged proof of safeguards;
+the owner's personal liability while trading as an individual; enforcement against customers outside Kenya; no postal
+or physical address, which the ODPC registration and some counterparties may still require (a P.O. Box would do). Checklist 15's document lines and 23's legal-pages line now read "drafted, awaiting
+the owner's publish" and stay unticked until the version is live. `docs/runbooks/legal-publish.md` step 1 no longer
+says "counsel first". Supersedes, for the texts only, the "counsel first" condition of D-161 and M16 O2's "no Arabic
+until the English is approved"; counsel review stays an open owner item (checklist 15, "Legal documents reviewed by
+counsel").
+
+---
+
 ## D-198 — M27: the owner's answers of 2026-12-22: the setup price, the quiet window, the Arabic read, three emails (invite, maintenance, payment failed) and the support WhatsApp (M27)
 
 **Date:** 2026-12-22

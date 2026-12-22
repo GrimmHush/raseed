@@ -99,6 +99,9 @@ export function compareTermsVersions(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** D-199: how the legal drafts mark a fact the owner must supply (`[[FILL: postal address]]`). */
+export const TERMS_PLACEHOLDER_MARK = '[[FILL:';
+
 /**
  * C3: what a version must be to be published. Returns the problems found, none when it is fine.
  * - `version` well formed (`isTermsVersion`), not dated after its publication day in Africa/Nairobi, and later than
@@ -106,7 +109,8 @@ export function compareTermsVersions(a: string, b: string): number {
  * - `effectiveAt` not before `publishedAt`, and for a material change at least TERMS_MATERIAL_NOTICE_DAYS after it;
  * - `effectiveAt` not before `latest`'s (one date for everyone, T4: an older version can never take effect last);
  * - not minor while `latest` is material and not yet in effect (only a material version can follow it until then);
- * - both summaries and both bodies non-empty.
+ * - both summaries and both bodies non-empty, and none still holding a `[[FILL: ...]]` placeholder (D-199: the drafts
+ *   mark the facts the owner must supply that way, so a draft cannot be published with a gap in it).
  */
 export function termsVersionProblems(
   v: TermsVersionDraft,
@@ -144,6 +148,7 @@ export function termsVersionProblems(
   }
   for (const key of ['summaryEn', 'summaryAr', 'bodyEn', 'bodyAr'] as const) {
     if (v[key].trim().length === 0) problems.push(`${key}: is empty`);
+    else if (v[key].includes(TERMS_PLACEHOLDER_MARK)) problems.push(`${key}: still has a ${TERMS_PLACEHOLDER_MARK} placeholder to fill`);
   }
   return problems;
 }

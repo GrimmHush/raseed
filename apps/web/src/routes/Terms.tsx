@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { DEFAULT_TIMEZONE, ERROR_CODES, dayInZone, type TermsVersion, type TermsVersionMeta } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { fetchTermsList, fetchTermsVersion } from '../api/legalTerms';
@@ -24,10 +24,15 @@ type Shown =
  * `/terms` shows the latest. The emailed link and the shell's banner land here, signed in or not, so it needs no session
  * and carries its own language toggle. The body is Markdown from `terms_versions`, in the page's language, rendered as
  * text (`Markdown`); the summary of what changed comes first, and every version is listed after the body.
+ *
+ * D-199: the body holds the Terms, the Privacy Policy and the DPA, each under a heading anchor (`#terms`, `#privacy`,
+ * `#dpa`). The body arrives after the first paint, so the browser cannot jump to `/terms#privacy` by itself: once the
+ * version is shown, the page scrolls to the anchor the address names and moves focus there.
  */
 export function Terms() {
   const { t, i18n } = useTranslation(['legal', 'common']);
   const { version } = useParams<{ version?: string }>();
+  const { hash } = useLocation();
   const { session } = useAuth();
   const zone = session?.company.timezone ?? DEFAULT_TIMEZONE;
   const [shown, setShown] = useState<Shown>({ state: 'loading' });
@@ -59,6 +64,14 @@ export function Terms() {
     );
     return () => { live = false; };
   }, [version, attempt]);
+
+  const loaded = shown.state === 'ok' ? shown.terms.version : null;
+  useEffect(() => {
+    if (loaded === null || !/^#[a-z][a-z0-9-]{0,40}$/.test(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    target?.scrollIntoView?.();
+    target?.focus({ preventScroll: true });
+  }, [loaded, hash, i18n.language]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const day = (iso: string) => <bdi className="tabular-nums">{dayInZone(new Date(iso), zone)}</bdi>;

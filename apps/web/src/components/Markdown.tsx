@@ -10,10 +10,14 @@ import { Fragment, type ReactNode } from 'react';
  * same-site path; anything else (`javascript:`, `data:`) stays as its literal text.
  *
  * Headings move one level down (`#` is an h2), so the page around the body keeps its one h1.
+ *
+ * D-199: one version body holds the Terms, the Privacy Policy and the DPA, so a heading may end in an anchor,
+ * `# Part B: Privacy Policy {#privacy}`, which becomes the heading's `id` (lower-case letters, digits and hyphens only),
+ * and a link may point at one, `[Privacy Policy](#privacy)`.
  */
 
 type Block =
-  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'heading'; level: number; text: string; id: string | null }
   | { kind: 'paragraph'; text: string }
   | { kind: 'quote'; text: string }
   | { kind: 'rule' }
@@ -26,6 +30,8 @@ interface ListItem {
 }
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+/** An explicit heading anchor at the end of the heading text: `{#privacy}`. */
+const HEADING_ANCHOR = /\s*\{#([a-z][a-z0-9-]{0,40})\}$/;
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
@@ -99,7 +105,9 @@ export function parseMarkdown(source: string): Block[] {
     if (isBlank(line)) { i += 1; continue; }
     const heading = HEADING.exec(line);
     if (heading) {
-      blocks.push({ kind: 'heading', level: heading[1]!.length, text: heading[2]! });
+      const anchor = HEADING_ANCHOR.exec(heading[2]!);
+      const text = anchor ? heading[2]!.slice(0, anchor.index) : heading[2]!;
+      blocks.push({ kind: 'heading', level: heading[1]!.length, text, id: anchor ? anchor[1]! : null });
       i += 1;
       continue;
     }
@@ -174,6 +182,8 @@ export function safeHref(href: string): string | null {
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(href)) return null;
   if (/^(https?:|mailto:)/i.test(href)) return href;
+  // D-199: an anchor on this page (a heading's `{#id}`).
+  if (/^#[a-z][a-z0-9-]{0,40}$/.test(href)) return href;
   // A same-site path only: `//host` and `/\host` (browsers read a backslash as a slash) both leave the site.
   if (/^\/(?![\\/])/.test(href)) return href;
   return null;
@@ -228,7 +238,11 @@ function renderBlock(block: Block, key: number): ReactNode {
     case 'heading': {
       const level = Math.min(block.level + 1, 6);
       const Tag = `h${level}` as 'h2';
-      return <Tag key={key} className={HEADING_CLASS[level]}>{inline(block.text)}</Tag>;
+      return (
+        <Tag key={key} {...(block.id ? { id: block.id, tabIndex: -1 } : {})} className={HEADING_CLASS[level]}>
+          {inline(block.text)}
+        </Tag>
+      );
     }
     case 'paragraph':
       return <p key={key} className="mt-3 leading-relaxed">{inline(block.text)}</p>;

@@ -1,202 +1,174 @@
-# DRAFT for counsel — not legal advice — not published
+# Part A: Terms of Service {#terms}
 
-# Raseed Terms of Service: facts sheet and skeleton (English)
+These Terms of Service ("Terms") are an agreement between the provider of Raseed Stock named in section 1 ("we", "us") and the company or organisation that signs up for Raseed Stock ("you", the "Customer"). The Privacy Policy is in [Part B](#privacy) and the Data Processing Agreement is in [Part C](#dpa) of this page. Together they form the whole agreement.
 
-**What this is.** A skeleton for the owner's lawyer, written in M16 (2026-12-15, Task 8; owner ruling M16 O2). Each
-section holds only facts about how Raseed works as built, each with its source in the repository, so counsel's time
-goes on the law rather than on finding out how the product behaves. Until 2026-12-15 it contained no legal
-wording. Since then (D-147) the clauses marked "draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine"
-are the owner's adopted working position, taken from legal research that is not a lawyer's opinion: no lawyer has
-reviewed them. Where a clause still has no draft, the section says **[counsel]**. Where a business fact is the owner's to give, it says **[owner]**.
+Please read these Terms before you sign up or pay. By ticking the box at signup, or by continuing to use the Service after a new version takes effect (section 18), you accept them on behalf of the Customer.
 
-**Not published.** Nothing here is served by the app. After counsel approves a text, it is published with the
-`legal:publish` command (`docs/runbooks/legal-publish.md`) as a versioned row served at `/terms/<version>`, which
-switches on the signup checkbox (Ruling M16-g, D-161). No Arabic version is drafted
-until the English text is approved (M16 O2).
+## 1. Who we are
 
-Sources: `D-NNN` is an entry in `docs/DECISIONS.md`; "M16 O-n" and "Ruling M16-x" are in the header of
-`docs/superpowers/plans/2026-12-15-m16-checklists-15-18.md`.
+Raseed Stock is provided by Seifeldin Adel Elsayed Hassan Ali, an individual trading as Raseed Stock, in Kenya ("Raseed Stock", "we"). We do not have a postal address: we are reached by email.
 
----
+- Email, for questions and for every formal notice under this agreement (section 19.3): [info@raseedstock.com](mailto:info@raseedstock.com)
+- Security reports: [security@raseedstock.com](mailto:security@raseedstock.com)
+- Support: by email, or by WhatsApp on +254 795 029 950, Monday to Friday, 08:00 to 17:00 Nairobi time (East Africa Time), except Kenyan public holidays. We reply within one business day. WhatsApp is for support only, not for notices.
+- Website: [raseedstock.com](https://raseedstock.com)
 
-## 1. Who the parties are
+A "business day" is Monday to Friday, except Kenyan public holidays.
 
-- The provider: the owner, trading as Raseed Stock (Raseed Stock is the product, not a company; owner, 2026-12-15). No
-  registered business, address or registration number yet. The owner plans to incorporate a private limited company
-  before or soon after the first paying customer (D-147); until then the owner contracts personally. An unregistered
-  trader carries the liability personally. Whether to register the business name under the Registration of Business
-  Names Act, and the tax position of the move to a company, are for counsel and an accountant. **[counsel]**.
-- Assignment (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "We may transfer this agreement
-  to a company we control on written notice; your rights are not reduced."
-- The customer: the company that signs up (the tenant). One person signs it up and becomes its first MANAGEMENT user
-  (the signup owner); they must give an email address (D-094).
-- Users: the people the customer's managers add. They are covered by the customer's acceptance; they do not accept
-  these terms themselves (Ruling M16-g). **[counsel]**: is that enough, or do users need their own notice or
-  acceptance?
+## 2. Definitions
 
-## 2. Acceptance and versions
+- **Service**: the Raseed Stock web application (including its installable phone version and its offline mode), its emails, and the support we give.
+- **Customer Data**: everything you or your Users enter or upload into the Service, such as items, stock movements, transfers, equipment records, imports, notes and attachments.
+- **User**: a person to whom you give an account in the Service. The person who signs up becomes your first Management User.
+- **Management User**: a User with the Management role, who can manage Users, billing and company settings.
+- **Subscription**: your paid right to use the Service on a plan, for a monthly or annual period.
+- **Pricing Page**: the prices and plans shown at [raseedstock.com](https://raseedstock.com/#pricing) and on the Billing page in the Service.
 
-- At signup the signup owner ticks an unticked box accepting the Terms and the Privacy Policy. Raseed records the
-  version, the user, the company, the time and the IP address in `terms_acceptances` (method `SIGNUP`; M17c T1,
-  D-161). This is switched off until counsel-approved text is published with `legal:publish` (no published version
-  means no checkbox).
-- **Changes to the terms (M17c, D-161; owner answers T1 to T8; counsel to refine).** A material change takes effect
-  at least 30 days after it is published. On publishing, every manager of an active, trialling or grace company gets
-  an email in their language, and managers see a banner from publication until 14 days after the effective date. Each
-  version stays readable at `/terms/<version>`. There is no accept or reject step: continued use after the effective
-  date is acceptance, and Raseed records it (`terms_acceptances`, method `CONTINUED_USE`, at each user's first request
-  on or after that date). A customer that does not agree can cancel before the effective date: on a monthly plan the
-  subscription ends at the end of the month paid for, with no refund; on an annual plan the whole months not yet
-  started are refunded (a month counts as used once it has started: used for one and a half months, ten months come
-  back). A non-price change applies to every company on the effective date; a price change applies from each company's
-  first renewal on or after its date (the 30-day price notice). The Privacy Policy is a notice: changes are
-  notified, not accepted.
+## 3. Who may use the Service
 
-## 3. The service
+The Service is for businesses and organisations, not for personal or household use. The person who signs up confirms that they are at least 18 years old and that they have authority to accept these Terms for the Customer. If they do not have that authority, they must not sign up.
 
-- A web app (installable on a phone) for recording construction stock and equipment: items, movements in and out,
-  transfers between projects, equipment custody, imports from Excel, reports.
-- It works offline on a phone and syncs when the connection returns (D-046).
-- Plans differ by the number of projects and the seats per project; more seats and projects can be bought (D-050,
-  D-051). The plans and prices are those on the pricing page at the time **[owner]**.
-- Availability (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "We aim for 99.5% monthly
-  availability, excluding scheduled maintenance announced at least 24 hours ahead and events beyond our reasonable
-  control. This is a target, not a commitment, and no service credits apply." The text should mention offline mode.
-  99.5% is an internal target (`docs/SLO.md`; D-146 item 6), not a promise.
+The Service is offered from Kenya. If you use it from another country, you are responsible for following the laws that apply to you there.
 
-## 4. Trial
+## 4. The Service
 
-- A new company gets a free trial of 7 days (`TRIAL_DAYS` in `packages/shared/src/subscription.ts`).
-- Until the signup email address is verified, the trial is 3 days; verifying it extends the trial to 7 days from
-  signup (`UNVERIFIED_TRIAL_DAYS`; D-090).
-- One trial per mailbox: address variants count as one, and throwaway email domains are refused (D-095).
-- When the trial ends without payment, the company becomes read-only at once, with no grace period (D-048).
+The Service lets you record construction stock and equipment: items, receipts, issues, returns, transfers between projects, equipment custody, imports from spreadsheets and reports. It works offline on a phone and sends saved entries when the connection returns. Entries saved offline are held only on that device until they are sent; if the device is lost or its storage is cleared before then, they are lost.
 
-## 5. Payment
+We may improve and change the Service. We will not make a change that materially reduces the core functions of your plan during a paid period without giving you notice and the right to cancel with a pro-rata refund of the unused period.
 
-- Prices and invoices are in Kenyan shillings (KES). Prices shown in US dollars are for display only; every invoice
-  and charge is in KES (D-072).
-- Monthly or annual billing (`BillingInterval` in `apps/api/prisma/schema.prisma`; D-050).
-- Payment by M-Pesa or card through Paystack (`apps/api/src/billing/providers/paystack.provider.ts`), or by bank
-  transfer recorded by Raseed's operator (D-053).
-- An optional one-off setup fee may be charged, recorded by Raseed's operator (D-050, D-053). **[owner]**: whether the
-  terms mention it.
-- Taxes and VAT (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "Prices are exclusive of VAT
-  and other applicable taxes. We are not currently registered for VAT. If we become registered, VAT at the applicable
-  rate will be added to invoices from the date of registration, and we will give you notice." Withholding: "If you are
-  required by law to withhold tax, you will provide the withholding certificate." The VAT registration threshold is
-  KES 5 million of taxable supplies in 12 months. The product states "Prices exclude VAT. Raseed Stock is not registered
-  for VAT." under the pricing, on Billing, on the invoice PDF and in the receipt email (D-148).
+### Availability
 
-## 6. Renewal, grace and read-only
+We aim for 99.5% availability each calendar month, not counting scheduled maintenance and events beyond our reasonable control (section 16). We announce scheduled maintenance at least 24 hours ahead by email or in the Service, and we do it between 19:00 and 07:00 Nairobi time where we can. This is a target, not a commitment: no service credits or other compensation apply if we miss it. While the Service is unreachable, the offline mode lets your Users keep recording on their phones.
 
-- If a renewal is not paid by the end of the period, the company has 5 days of grace, during which it works
-  normally; then it becomes read-only (`GRACE_DAYS`; D-048).
-- Read-only: the company's users can sign in and view their data, but cannot change it or export reports, item cards
-  or import templates until a payment is made (D-049). A manager may ask once for a full export of the company's data
-  without cancelling (D-149, D-146 item 3). Paying makes it writable again (D-048).
+## 5. Accounts and your Users
 
-## 7. Price changes
+You are responsible for:
 
-- A price rise reaches an existing customer only after a notice email, and applies from the later of its effective
-  date and 30 days after the notice was sent (D-117; the notices: D-125).
-- A paid period keeps the price it was paid at until it ends: an annual subscriber keeps its price to the end of
-  its year, and a renewal is priced at the start of the new period (D-117, "Which date prices a charge").
-- A quote shown to the customer is honoured for 7 days (D-117, `QUOTE_HONOUR_MS`).
+- the Users you create, the role and projects you give each of them, and what they do in the Service;
+- making sure your Users keep their passwords and sign-in codes secret, and do not share accounts;
+- deactivating a User who leaves or should no longer have access, without delay;
+- keeping the contact details of your Management Users accurate, as we send important notices to them;
+- telling us at once, at [security@raseedstock.com](mailto:security@raseedstock.com), if you suspect that an account has been used without permission.
 
-## 8. Changing plan and cancelling
+Your Users do not accept these Terms themselves. You must make sure that they use the Service in line with these Terms, in particular section 6. Two-step sign-in is available for every User; we recommend it for Management Users.
 
-- A move to a smaller plan takes effect at once, with no refund for the rest of the period, and only if the company's
-  active projects and users fit the smaller plan (D-051, Ruling M6-d).
-- Cancellation is by a MANAGEMENT user. For a paid period it takes effect at the end of that period, with full access
-  until then, and can be undone until then; after it the company becomes read-only. A trial, or a company already in
-  grace or read-only, is cancelled at once. The rest of a paid period is not refunded, except as the next point says
-  (D-148, amending D-051's Ruling M6-e; M17b O1).
-- Refunds (draft from `docs/legal/legal-answers-2026-12-15.md` and the owner's answer M17b O1; counsel to refine):
-  cancellation takes effect at the end of the paid period, with access until then; no refund of unused time, except:
-  - in a dispute: the customer forgot to cancel before a renewal, chose the wrong plan, or the app did not work as
-    promised (each handled case by case, `docs/runbooks/refunds.md`);
-  - when the customer rejects a change to the terms on an annual plan: the whole months not yet started are refunded
-    (a monthly plan just ends at the end of the month paid for, with no refund);
-  - pro-rata where Raseed ends the service for convenience, materially breaches the terms, or the law requires it.
+## 6. Acceptable use
 
-  The setup fee is non-refundable once setup is done. Refunds are paid back through the payment provider by Raseed's
-  operator. The product shows the rule at checkout, above Pay: "Payments are not refunded for unused time, except in a
-  dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you
-  reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done." (D-148, M17b O1).
-  The research says no
-  refund of unused time is probably enforceable against businesses if shown clearly before payment and accepted, but
-  not completely safe (the Competition Act's "consumer" may include a company buying software for its own use; the
-  Consumer Protection Act ss31 to 33 on internet agreements may reach companies). A 14-day refund window on annual
-  plans was declined by the owner for now (O1, 2026-12-16). **[counsel]**: the consumer-law exposure.
-- After cancelling, or while read-only, the company may ask once for a full export of its data (an Excel workbook),
-  which Raseed's operator serves (D-051, D-053, D-149). One export per lapse: if it pays again and lapses or cancels
-  again, it gets one more; a company that took its export while read-only and then cancels has used it.
+You and your Users must not:
 
-## 9. Data after the service ends
+1. use the Service for anything unlawful, fraudulent or harmful, or to store or send unlawful content;
+2. access, or try to access, another customer's data, an account that is not yours, or any part of our systems you are not given access to; probe, scan or test the Service for weaknesses, or get round its security, except as allowed in our security policy at [raseedstock.com/.well-known/security.txt](https://raseedstock.com/.well-known/security.txt) (these acts may also be offences under the Computer Misuse and Cybercrimes Act, 2018);
+3. upload viruses or other harmful code, or interfere with the Service or with other customers' use of it, for example by automated traffic or load beyond ordinary use;
+4. copy, modify, decompile or reverse-engineer the Service, except to the extent the law allows it despite this restriction;
+5. resell, sublicense or provide the Service to third parties as a service bureau, or use it to build a competing product;
+6. enter personal data into the Service without a lawful basis, or enter sensitive personal data (such as health data) that the Service is not designed for;
+7. use the Service in a way that breaches the rights of others, including intellectual property and privacy rights.
 
-As decided by the owner (M16 O1; `docs/runbooks/tenant-deletion.md`). Deletion is done by Raseed's operator, never
-automatically, and the export is offered first:
-- a cancelled company: deleted 12 months after the later of the cancellation and the end of the period it had paid;
-- a company that paid and then stayed read-only: deleted 12 months after it has been read-only for 90 days;
-- a trial that never paid: deleted 6 months after the trial ended.
+## 7. Trial
 
-Copies in encrypted backups age out within 400 days of a deletion (`docs/privacy/data-inventory.md`, "Retention in one
-place"). Raseed's own billing records for the company are saved before deletion and kept for 7 years, apart from app data
-(D-147; Ruling M16-r). A customer's early deletion request never removes billing records. Exact minimum period for a
-company once incorporated (Companies Act): **[counsel]**.
+A new company gets a free trial. The trial lasts 3 days from signup until the signup email address is verified, and 7 days from signup once it is verified. One trial is allowed per mailbox, and disposable email addresses are not accepted. When the trial ends without payment, the company becomes read-only at once (section 10). During the trial, the Service is provided as it is, as far as the law allows.
 
-## 10. Customer data and privacy
+## 8. Plans, prices and payment
 
-- The customer owns the data it enters; Raseed processes it on the customer's behalf (`docs/privacy/data-inventory.md`,
-  "Roles"). The Data Processing Agreement (`docs/legal/drafts/dpa.en.md`) and the Privacy Policy
-  (`docs/legal/drafts/privacy.en.md`) cover it. **[counsel]**: how the three documents refer to each other.
-- Requests from the customer's staff about their personal data go to the customer's managers first; Raseed assists
-  (M16 O4; `docs/runbooks/privacy-requests.md`).
+1. **Plans and prices.** The plans, what each includes (for example the number of projects and seats), and the prices are those on the Pricing Page at the time you buy. Extra seats and projects can be bought as shown there.
+2. **Currency.** Prices and invoices are in Kenyan shillings (KES). Where we show a price in US dollars, it is for information only; every invoice and charge is in KES, and your bank or card issuer may apply its own conversion rate and fees.
+3. **Billing period.** You pay monthly or annually, in advance, for each period.
+4. **Payment methods.** You pay by M-Pesa or by card through our payment provider, Paystack, or by bank transfer to the account we give you. Your card or M-Pesa details are handled by Paystack and are not stored by us. A card issued outside Kenya may be refused by the card issuer or the payment provider.
+5. **Setup service.** If you ask us to set up your company, a one-off setup fee of KES 20,000 applies, or its equivalent in US dollars where we quote in dollars, invoiced and charged in KES. It covers one walkthrough for your team, one import of your data (such as item lists and opening balances), and one round of corrections, all within 30 days of payment. More work is quoted separately.
+6. **Taxes.** Prices are exclusive of VAT and other applicable taxes. We are not currently registered for VAT. If we become registered, VAT at the applicable rate will be added to invoices from the date of registration, and we will give you notice first. If the law requires you to withhold tax from a payment to us, you will send us the withholding certificate.
+7. **Price changes.** We may change our prices. A price rise reaches an existing Subscription only after we email your Management Users, and applies from the later of its stated date and 30 days after the email. A period you have already paid for keeps its price until it ends; a renewal is charged at the price in force when the new period starts. A price quote shown to you in the Service is honoured for 7 days.
 
-## 11. Accounts and security
+## 9. Renewal and late payment
 
-- Managers create users, reset their passwords (`POST /users/:id/reset-password`, `docs/THREAT-MODEL.md` §7) and
-  deactivate them; they may correct another user's email or phone (Ruling M16-h). A session is bound to one device
-  (`docs/THREAT-MODEL.md` §7).
-- Optional two-step sign-in (TOTP) for every user (D-110).
-- **[counsel]**: the customer's duties for its users' conduct and credentials.
+Subscriptions renew for the same period unless cancelled. If a renewal is not paid by the end of the current period, your company has 5 days of grace, during which it works normally. After the grace period, it becomes read-only (section 10) until payment is made.
 
-## 12. Acceptable use
+## 10. Read-only status
 
-No suspension or termination-for-misuse feature exists in the product today, beyond managers deactivating their own
-users. Acceptable-use rules: no draft. **[counsel]**.
+While your company is read-only, your Users can sign in and view the data, but cannot add or change data or download reports, item cards or import templates. A Management User may ask once for a full export of the company's data (an Excel workbook) while read-only, without cancelling. Paying the amount due makes the company fully usable again.
 
-Suspension (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): "We may suspend access immediately
-where needed to protect the Service, other customers or the law. Otherwise we will give 7 days' written notice to cure
-non-payment or misuse. During suspension we will keep your data and, on request, provide an export."
+## 11. Changing plan, cancelling and refunds
 
-## 13. Liability, warranties, indemnities, force majeure
+1. **Upgrading** takes effect when paid.
+2. **Downgrading** to a smaller plan takes effect at once, only if your active projects and Users fit the smaller plan, and the rest of the current period is not refunded.
+3. **Cancelling.** A Management User can cancel in the Service. A paid period is cancelled at its end: you keep full access until then and can undo the cancellation until then; afterwards the company becomes read-only. A trial, or a company already in grace or read-only, is cancelled at once.
+4. **Refunds.** Payments are not refunded for unused time, except:
+   - in a dispute: you forgot to cancel before a renewal, chose the wrong plan, or the Service did not work as promised; we look at each case individually and refund what is fair;
+   - when you reject a change to these Terms (section 18) and cancel before it takes effect on an annual plan: we refund the whole months not yet started (a month counts as used once it has started); a monthly plan simply ends at the end of the month paid for;
+   - pro-rata for the unused period, where we end the Service for convenience (section 12), where we materially breach these Terms, or where the law requires a refund.
+5. **Setup fee and how refunds are paid.** The setup fee is not refundable once the setup work has been done. Refunds are paid back through the method used to pay, where possible.
+6. **Your statutory rights.** Nothing in these Terms takes away a right you have under the Consumer Protection Act, 2012, the Competition Act, 2010 or other law that cannot be excluded by contract. Where such a right applies, these Terms are read so as to give it effect.
 
-The service runs on third-party infrastructure listed in `docs/privacy/subprocessors.md`. Drafts from
-`docs/legal/legal-answers-2026-12-15.md`; counsel to refine:
+## 12. Suspension and termination
 
-- Warranties: "We will provide the Service with reasonable skill and care. Otherwise the Service is provided as is.
-  Stock valuations and reports are tools, not accounting, tax or professional advice, and you remain responsible for
-  your records and filings."
-- Liability: "Our total liability in any 12 months is limited to the fees you paid in the 12 months before the claim."
-  "Neither party is liable for indirect or consequential loss, loss of profit, or loss of data that could have been
-  restored from our backups or your exports." Carve-outs: fraud; death or personal injury caused by negligence; the
-  customer's payment obligations. Nothing removes what is owed to individuals under the Data Protection Act (s65
-  compensation). **[counsel]**: whether to add a separate higher cap for data protection breaches.
-- Indemnities and force majeure: no draft. **[counsel]**.
+1. **Suspension.** We may suspend access immediately where this is needed to protect the Service, other customers or Users, or to comply with the law, for example during a security incident or after a serious breach of section 6. Otherwise, before suspending for misuse or for non-payment beyond what section 9 already provides, we give your Management Users 7 days' written notice to put the matter right. During a suspension we keep your data and, on request, provide an export.
+2. **Termination by you.** You may end the agreement at any time by cancelling (section 11).
+3. **Termination by us for breach.** We may end the agreement by written notice if you materially breach these Terms and do not remedy the breach within 14 days of our notice, or at once if the breach cannot be remedied or is a serious breach of section 6.
+4. **Termination by us for convenience.** We may end the Service for you, or for everyone, on at least 30 days' written notice. We then refund the unused part of any period you have paid for, pro rata, and provide your data export.
+5. **Insolvency.** Either party may end the agreement by written notice if the other becomes insolvent, enters into an arrangement with its creditors, or is wound up, as far as the law allows.
 
-## 14. Governing law, disputes and language
+## 13. Your data, our software, and confidentiality
 
-- Governing law: Kenya (checklist 15 line 12, `docs/raseed-checklists/15-privacy-legal-and-compliance.md`; confirmed
-  in the owner's answers, D-147).
-- Disputes (draft from `docs/legal/legal-answers-2026-12-15.md`; counsel to refine): 30 days of negotiation, then the
-  courts of Kenya at Nairobi; small claims may go to the Small Claims Court. Arbitration is possible but costly.
-  **[counsel]**: whether a Kenyan judgment can be enforced against a customer outside Kenya.
-- Governing language: English governs (Ruling M16-q). The sentence for an Arabic version (draft from the same answers;
-  counsel to refine): "If the English and Arabic versions conflict, the English version prevails." D-029 covers the
-  native review of the Arabic.
+1. **Your data.** You own the Customer Data. You give us the right to host, copy, process and display it only as needed to provide and support the Service, to keep it secure, and as the Data Processing Agreement in [Part C](#dpa) allows. We process personal data in it as your processor under Part C.
+2. **Our software.** We, or our licensors, own the Service, its software, design and content. You get a non-exclusive, non-transferable right to use the Service during your Subscription or trial, for your internal business purposes, under these Terms. If you send us suggestions, we may use them freely.
+3. **Accuracy of your records.** The Service is a tool for keeping your records. You are responsible for the accuracy of what you and your Users enter, and for checking reports before relying on them. Stock valuations and reports are not accounting, tax or professional advice, and you remain responsible for your books and filings.
+4. **Confidentiality.** Each party keeps the other's non-public business information confidential, uses it only for this agreement, and shares it only with people who need it for this agreement and are bound to keep it confidential. This does not apply to information that is or becomes public through no fault of the receiving party, that it already had or develops independently, or that the law or a court requires it to disclose (after telling the other party where lawful).
+5. **Your export.** You can ask for an export of your data as described in sections 10 and 17. Keep your own copies of anything you must keep by law.
 
-## 15. Contact
+## 14. Warranties and liability
 
-`info@raseedstock.com` (`docs/AGENT-HANDOVER.md` §1 "Email"). Postal address: **[owner]**.
+We will provide the Service with reasonable skill and care. Otherwise, and as far as the law allows, the Service is provided "as is", and we give no other promises, for example that it will be uninterrupted or error-free, or fit for a purpose we did not agree in writing.
+
+1. **Cap.** Our total liability to you under or in connection with this agreement, in any 12-month period, is limited to the fees you paid us in the 12 months before the event giving rise to the claim.
+2. **Data protection cap.** For claims arising from our breach of the Data Processing Agreement or of data protection law, our total liability is limited instead to twice the fees you paid us in the 12 months before the event giving rise to the claim.
+3. **Excluded losses.** Neither party is liable for indirect or consequential loss, loss of profit, revenue, business or goodwill, or for loss of data that could have been recovered from our backups or from your own exports.
+4. **What is not limited.** Nothing in these Terms limits or excludes liability for fraud or fraudulent misrepresentation, for death or personal injury caused by negligence, for your obligation to pay fees, for your obligations under section 15 (indemnity), or any other liability that cannot be limited or excluded by law. Nothing in these Terms reduces compensation owed to an individual under section 65 of the Data Protection Act, 2019.
+
+## 15. Indemnities
+
+1. **By you.** You will compensate us for losses, damages, fines and reasonable legal costs arising from a claim by a third party (including a regulator or one of your Users) that results from Customer Data, from your or your Users' breach of section 6, or from your use of the Service in breach of law.
+2. **Intellectual property claims.** If a third party claims that the Service, used as these Terms allow, infringes its intellectual property rights, we will deal with the claim at our cost and, at our option, get you the right to keep using the Service, change it so that it no longer infringes, or end your Subscription and refund the unused part of any paid period. This does not apply to claims caused by Customer Data, by changes not made by us, or by use in breach of these Terms. This section states our whole liability for such claims, and it is subject to section 14.
+3. **How claims are handled.** The party claiming under this section tells the other promptly, lets it control the defence and settlement (a settlement may not admit fault for the other party without its consent), and gives reasonable help at the other's cost.
+
+## 16. Events beyond reasonable control
+
+Neither party is liable for a delay or failure caused by events beyond its reasonable control, such as natural disasters, epidemics, war, civil unrest, government action, strikes (other than by its own staff), a general failure of the internet, power or telecommunications, or a failure of a hosting, payment or email provider that we could not reasonably have avoided. The affected party tells the other as soon as it can and does what it reasonably can to limit the effect. This does not excuse payment of fees for Service received. If such an event prevents the Service for more than 30 days in a row, either party may end the agreement by written notice, and we refund the unused part of any paid period pro rata.
+
+## 17. Your data after the Service ends
+
+We delete a company's data, after offering the export first:
+
+- for a cancelled company, 12 months after the later of the cancellation and the end of the period it paid for;
+- for a company that paid and then stayed read-only, 12 months after it has been read-only for 90 days;
+- for a trial that never paid, 6 months after the trial ended.
+
+You may ask us in writing to delete your company's data earlier; we do so within 30 days. Copies in our encrypted backups expire within 400 days of deletion. We keep our own billing records about you (invoices, payments, credit notes and payment references) for 7 years, as the law requires us to keep tax records; an early deletion request does not remove them. The details are in [Part B](#privacy) and [Part C](#dpa).
+
+## 18. Changes to these Terms
+
+We may change these Terms. Each version is published at [raseedstock.com/terms](https://raseedstock.com/terms), and earlier versions stay readable there.
+
+- **Material changes** take effect at least 30 days after we publish them. We email your Management Users and show a notice in the Service. If you do not agree, you may cancel before the change takes effect: a monthly plan ends at the end of the month paid for, and on an annual plan we refund the whole months not yet started (section 11).
+- **Minor changes** (for example, clarifications, corrections, or changes required by law or that do not reduce your rights) may take effect when published, with notice by email and in the Service.
+- Continuing to use the Service after a change takes effect means you accept it. We record that acceptance.
+- A change to prices follows section 8.7, not this section.
+
+## 19. General
+
+1. **Transfer of this agreement.** We may transfer this agreement to a company that we control, on written notice to you; your rights are not reduced by the transfer. We may also transfer it as part of a sale of the business, on notice, to a buyer that takes on our obligations. You may transfer it only with our written consent, which we will not refuse unreasonably.
+2. **Subcontractors.** We use the service providers listed in [Part C](#dpa), Annex 2, and remain responsible for them as Part C states.
+3. **Notices.** Every notice under this agreement is given by email. We send notices to the email addresses of your Management Users and, where relevant, also in the Service. You send notices to [info@raseedstock.com](mailto:info@raseedstock.com); a message by WhatsApp or through support is not a notice. A notice by email takes effect when it is sent, unless the sender receives a delivery failure, in which case the sender must try again (for us, to another Management User). Electronic records and acceptance are valid as allowed by the Kenya Information and Communications Act.
+4. **Order of precedence.** If documents conflict: for personal data, Part C (the Data Processing Agreement) prevails; otherwise these Terms prevail. The Privacy Policy in Part B is a notice and does not change these Terms.
+5. **Whole agreement.** This page (Parts A, B and C) is the whole agreement between us about the Service and replaces earlier discussions, unless we sign a separate written agreement that says otherwise. Each party confirms that it has not relied on any statement not set out in it; this does not limit liability for fraud.
+6. **Severability and waiver.** If a court finds a provision invalid, the rest stays in force, and the invalid provision is replaced by the closest valid one. A delay in enforcing a right does not waive it.
+7. **No partnership.** Nothing in this agreement creates a partnership, agency or employment relationship.
+8. **Third parties.** Only you and we have rights under this agreement.
+
+## 20. Law, disputes and language
+
+1. **Governing law.** This agreement is governed by the laws of Kenya.
+2. **Disputes.** If a dispute arises, either party may send the other a written notice describing it, and both will try in good faith to settle it by negotiation for 30 days. If it is not settled, it will be decided by the courts of Kenya sitting in Nairobi, which have exclusive jurisdiction; a claim within its limits may be brought in the Small Claims Court. Nothing stops a party from asking a court for urgent interim relief at any time.
+3. **Language.** These Terms are written in English and translated into Arabic. If the English and Arabic versions conflict, the English version prevails.
+
+## 21. Contact and support
+
+Questions about these Terms and formal notices: [info@raseedstock.com](mailto:info@raseedstock.com). Support by email, or by WhatsApp on +254 795 029 950, Monday to Friday, 08:00 to 17:00 Nairobi time, except Kenyan public holidays; we reply within one business day. Please do not send personal data of your staff, or data exports, by WhatsApp.
