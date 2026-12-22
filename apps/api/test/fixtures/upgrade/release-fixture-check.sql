@@ -4,6 +4,8 @@
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
 --
+-- The fixture moved to release-2026-12-22.2 (58 migrations) on 2026-12-22: billing_notices holds 4 rows (a PAYMENT_FAILED
+-- and a MAINTENANCE notice added, the kinds m27_notice_kinds allows), so its count below is 4.
 -- The fixture moved to release-2026-12-20 (57 migrations) on 2026-12-20; nothing this file reads changed.
 -- Re-based on 2026-12-19 with the fixture, against release-2026-12-19 (54 migrations; the M24 ledger checkpoints are in
 -- release's schema, so their block below is a survival check like the rest). Re-based on 2026-12-18 before that, when
@@ -31,12 +33,12 @@ BEGIN
 
   -- The tables the release added (M14 to M18) keep the fixture's rows, by exact count. scripts/ci/upgrade-from-release.sh
   -- step 4 asserts only that every one of the 42 tables has a row.
-  IF (SELECT count(*) FROM "user_mfa") <> 1 OR (SELECT count(*) FROM "billing_notices") <> 2
+  IF (SELECT count(*) FROM "user_mfa") <> 1 OR (SELECT count(*) FROM "billing_notices") <> 4
      OR (SELECT count(*) FROM "payment_attempt_outcomes") <> 1 OR (SELECT count(*) FROM "terms_versions") <> 1
      OR (SELECT count(*) FROM "terms_acceptances") <> 1 OR (SELECT count(*) FROM "terms_banner_states") <> 1
      OR (SELECT count(*) FROM "terms_email_sends") <> 1 OR (SELECT count(*) FROM "payment_refunds") <> 1
      OR (SELECT count(*) FROM "company_activity_weeks") <> 1 OR (SELECT count(*) FROM "company_milestones") <> 2 THEN
-    RAISE EXCEPTION 'upgrade check: a table the release added lost or gained rows (user_mfa 1, billing_notices 2, payment_attempt_outcomes 1, terms_versions 1, terms_acceptances 1, terms_banner_states 1, terms_email_sends 1, payment_refunds 1, company_activity_weeks 1, company_milestones 2)';
+    RAISE EXCEPTION 'upgrade check: a table the release added lost or gained rows (user_mfa 1, billing_notices 4, payment_attempt_outcomes 1, terms_versions 1, terms_acceptances 1, terms_banner_states 1, terms_email_sends 1, payment_refunds 1, company_activity_weeks 1, company_milestones 2)';
   END IF;
 
   -- m15_plan_prices: each plan's baseline price row is release's (the fixture's prices and createdBy 'migration', as

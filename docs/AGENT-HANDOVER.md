@@ -8,7 +8,36 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
-> **Update 2026-12-22 (M27 built; supersedes the notes below where they differ):** M27 (the owner's answers of
+> **Update 2026-12-22 (two releases; supersedes the notes below where they differ):**
+> - **`release-2026-12-22` = master `2a4cbd25`**, pushed about 05:12 UTC (08:12 Nairobi) on the owner's "merge and
+>   release": M27 (PR #61, D-198), PR #59 (Paystack's own refusal reason in the log) and the third checklist audit
+>   (PR #60). One migration, `20261223100000_m27_notice_kinds` (widens `billing_notices_kind_check`). After it: the
+>   `api` container `1ada10b468b8` serving from 05:14 UTC, `/api/health/ready` 200 throughout, no error-level log line;
+>   `web` rebuilt at 05:13 UTC with the WhatsApp number in the bundle.
+> - **`release-2026-12-22.2` = master `28214d8f`**, about 05:30 UTC: PR #62, the legal texts (D-199). No migration. The
+>   web Terms page has its three parts and the signup form links the Privacy Policy (seen in the Signup chunk). The
+>   Terms flow stays dormant until the owner runs `legal:publish` (material, effective date at least 31 days after the
+>   run day; `docs/legal/publish/2026-12-22/README.md`).
+> - **The owner's decision, 2026-12-22:** skip the pre-release `pg_dump` and the migration rehearsal ("we are not live
+>   yet") and release outside the 19:00 to 07:00 Nairobi quiet window. The newest copy of production was the 00:30 UTC
+>   scheduled offsite backup. Logged in `docs/runbooks/release-rehearsal.md` (Log) as not run.
+> - **Release notes and SBOMs:** `pnpm release:notes release-2026-12-20` (to master `28214d8f`; no "Unlabelled", no
+>   "Breaking") and the SBOMs of CI run 50972616428 (PR #62's final green run) are in `out/releases/release-2026-12-22/`.
+> - **CI flakes for M28** (added to the M28 item of `docs/raseed-checklists/00-AUDIT-2026-12-22.md`): on run
+>   50972616428 the JIT-forced leg of `apps/api/test/sync-reference.e2e-spec.ts` measured 1,094 and 1,178 ms against
+>   its 1,000 ms budget while the real snapshot stayed about 100 ms (95 to 1,178 ms across recent runs on identical
+>   code); attempt 3 passed. The browser test "a session replaced while offline keeps the outbox, and it syncs after
+>   signing in again" (`e2e/m5-offline.spec.ts:744`) failed once with a 401 and passed on rerun.
+> - **Owed to the owner:** the "M27 checks" in `docs/runbooks/release-qa.md` (the CHECK lists `MAINTENANCE` and
+>   `PAYMENT_FAILED` on production; an invite email and its set-password link, and a phone-only user with no email; the
+>   maintenance email on a staging copy or a real window, never a test window on production; a failed M-Pesa payment
+>   on Paystack test mode and the managers' email; the WhatsApp number, hours and reply line in both languages, with
+>   `VITE_SUPPORT_WHATSAPP` unset or `254795029950`; `/help/whats-new` with the M27 entries), the M25 and M26 checks
+>   still open from the 2026-12-20 release, items 25 to 27 on real devices, `legal:publish`, and Paystack live.
+> - Checklist 21 "Support hours and response-time commitment published" is ticked (D-198). The upgrade fixture is on
+>   the new release schema (58 migrations; a `PAYMENT_FAILED` and a `MAINTENANCE` notice added).
+>
+> **Update 2026-12-22 (M27 built):** M27 (the owner's answers of
 > 2026-12-22) is built on branch `m27-owner-answers`, pull request #61, not merged, not released; both wait for the
 > owner's word. Record: `docs/M27-CLOSEOUT.md`; decision D-198; plan `docs/superpowers/plans/2026-12-22-m27-owner-answers.md`.
 > - **Settled by the owner:** the setup price (KES 20,000 or the dollar equivalent), the quiet window (19:00 to 07:00
