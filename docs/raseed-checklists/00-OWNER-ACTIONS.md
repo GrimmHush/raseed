@@ -74,8 +74,8 @@ Lines that code can close are being built in their own milestones; lines closed 
 ## 5. Legal
 
 **Published 2026-12-22 (D-199).** You published version 2026-12-22 (material, effective 2027-01-22 00:00 Nairobi) with
-`legal:publish`; the checklist 15 document lines and 23's legal-pages line are ticked. Left for you: after the first
-new signup, confirm its `terms_acceptances` row (15, "Acceptance recorded at signup"). Still owed after that: a lawyer's review when one is retained (`docs/legal/drafts/REVIEW-2026-12-22.md`, with the Kenyan cross-border clauses and the breach categories). Also: ODPC registration after incorporation (15:23), the ODPC email for the
+`legal:publish`; the checklist 15 document lines and 23's legal-pages line are ticked. Acceptance at signup was
+confirmed in production the same day (your test signup's `terms_acceptances` row). Still owed after that: a lawyer's review when one is retained (`docs/legal/drafts/REVIEW-2026-12-22.md`, with the Kenyan cross-border clauses and the breach categories). Also: ODPC registration after incorporation (15:23), the ODPC email for the
 breach contacts (15:107), counsel's view on keeping billing records (15:61), trademark searches in Kenya, Egypt and
 Turkey (23:8, 23:10), Egypt's and Turkey's data laws before the first customer there (15:96).
 

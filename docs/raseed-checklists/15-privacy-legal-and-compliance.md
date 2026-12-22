@@ -58,12 +58,13 @@ lines M17 built carry an "M17" sub-line with the commit, test or D-entry (D-148 
   - *2026-12-18 audit: GAP. No Arabic text exists; waits for approved English and a native translation (D-029, D-145).*
   - D-199 (2026-12-22): the Arabic texts are written (`docs/legal/drafts/*.ar.md`), agent-translated with the glossary's terms; each document says the English prevails. The owner read and approved the Arabic as a native reader on 2026-12-22. Awaiting the owner's publish.
   - **Published 2026-12-22** by the owner (`legal:publish`, material): version 2026-12-22, both languages (each states the English prevails), published 2026-12-22T12:16:55Z, effective 2027-01-21T21:00Z (2027-01-22 00:00 Nairobi); live at `/api/legal/terms/current` and `/terms/2026-12-22`, checked by the agent the same day. Not counsel-reviewed (D-199): the lawyer's review stays owed (`docs/legal/drafts/REVIEW-2026-12-22.md`).
-- [ ] Acceptance recorded at signup (version and timestamp)
+- [x] Acceptance recorded at signup (version and timestamp)
   - Built and switched off (owner ruling O2, ruling M16-g, D-134; amended by D-161). A signup checkbox and a `terms_acceptances` row appear only once a version is published with `legal:publish` (no row means dormant; `LEGAL_VERSIONS` no longer exists). Test: `test/auth.e2e-spec.ts` "Terms and Privacy acceptance (O2, Ruling M16-g)" (`ff37c9c`). Ticked when counsel's texts are published (`docs/runbooks/legal-publish.md`); the `/terms` pages exist (M17c).
   - M17c (D-161): existing customers are told by email and banner and accept by continued use, recorded in `terms_acceptances` (method CONTINUED_USE, with the IP, cleared on de-identification). The M17 click-through (`POST /company/terms-acceptance`) is removed. Tests: `test/legal.e2e-spec.ts`, `test/terms-notice.e2e-spec.ts`, `apps/web/src/components/TermsNotice.test.tsx`.
   - *2026-12-18 audit: PARTIAL. Built and dormant (`terms_acceptances`, tests in `test/auth.e2e-spec.ts`, `test/legal.e2e-spec.ts`); no version is published, so nothing is recorded in production. Done when counsel's texts are published with `legal:publish`.*
   - D-199 (2026-12-22): the texts to publish are ready (`docs/legal/publish/2026-12-22/README.md`); recording starts when the owner publishes.
   - Switched on 2026-12-22: version 2026-12-22 is published (12:16:55Z), so the signup checkbox and `terms_acceptances` rows are live from then. The box stays open until a production signup's row (version and timestamp) is seen: the owner checks it after the first new signup.
+  - **Seen in production 2026-12-22:** the owner's test signup at 12:28:34Z has a `terms_acceptances` row (version 2026-12-22, method SIGNUP, the same instant) and the same version and time on its `users` row (`termsVersion`, `termsAcceptedAt`); read by the owner in the Railway Postgres console.
 
 ## Data handling
 - [x] Data inventory: every table and field containing personal data, purpose, retention
