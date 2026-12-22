@@ -58,10 +58,10 @@ released: both wait for the owner's word.
 
 **Plan rulings (each with its cost if wrong).**
 
-1. Setup allowance: two walkthrough sessions, about three hours in all; one import from one workbook layout; two
-   rounds of corrections; within 30 days of payment. The dollar price is KES 20,000 at the day's rate on the invoice
-   date, rounded up. *For the owner to confirm.* Cost if wrong: a quote to a customer that promises more or less than
-   the owner meant; a text change in the runbook.
+1. Setup allowance, **now the owner's answer (2026-12-22, "1 walkthrough, 1 round of corrections")**: one walkthrough
+   (no length set) and one round of corrections; the ruling's one import from one workbook layout and 30 days from
+   payment stand. Anything beyond is quoted separately. The dollar price is KES 20,000 at the day's rate on the
+   invoice date, rounded up (the agent's ruling). Cost if wrong: a text change in the runbook.
 2. The quiet window is not enforced by the API. Cost if wrong: a window set at noon by mistake is not refused; the
    runbook is the only guard.
 3. No new job or table: `billing-sweep` reserves `MAINTENANCE` and `PAYMENT_FAILED` rows in `billing_notices` (the
@@ -137,7 +137,7 @@ released: both wait for the owner's word.
     `UsersService.voidResetLinks`). No new UI. Cost if wrong: a typo still hands a 72-hour link to the typed mailbox's
     owner until the manager notices.
 
-**Not done, the owner's:** confirming the setup allowance (plan ruling 1); whether Paystack card
+**Not done, the owner's:** whether Paystack card
 payments from Egypt and Turkey go through once the account is live (a Paystack question, not a code one); going live
 on Paystack.
 

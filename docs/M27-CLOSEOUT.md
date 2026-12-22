@@ -11,8 +11,7 @@
 - the **setup price** (KES 20,000 or the dollar equivalent) and the **quiet window** (19:00 to 07:00 Nairobi) are in the
   runbooks, and the native Arabic read of M26 is recorded as passed.
 
-What is still owed: the owner's word on the setup allowance, the support days and response time, Paystack going live,
-and when to merge and release ("Owed to you" below).
+What is still owed: Paystack going live, and when to merge and release ("Owed to you" below).
 
 - **Plan:** `docs/superpowers/plans/2026-12-22-m27-owner-answers.md`.
 - **Decision:** D-198 (new). It holds the owner's answers verbatim and every ruling with its cost if wrong.
@@ -34,8 +33,8 @@ and when to merge and release ("Owed to you" below).
 ## Rulings
 
 D-198 lists all 21 with their cost if wrong. The ones the owner may not expect:
-- **The setup allowance** (plan ruling 1): two walkthrough sessions of about three hours in all, one import from one
-  workbook layout, two rounds of corrections, within 30 days of payment. *For the owner to confirm.*
+- **The setup allowance** (plan ruling 1, now the owner's answer): one walkthrough and one round of corrections, with
+  one import from one workbook layout, within 30 days of payment; more is quoted separately.
 - **The temporary password is still issued** with an invite, behind a button (plan ruling 8): installed clients expect
   it, and it covers a user whose email does not arrive.
 - **No email for a refusal shown at once** (plan ruling 13), and only for the invoice's newest attempt while it is open
@@ -56,10 +55,9 @@ D-198 lists all 21 with their cost if wrong. The ones the owner may not expect:
 
 ## Owed to you
 
-1. **Confirm or change the setup allowance** (D-198 plan ruling 1; `docs/runbooks/setup-service.md`).
-2. **Paystack live.** The account is verified but in test mode. Whether cards from Egypt and Turkey are accepted is
+1. **Paystack live.** The account is verified but in test mode. Whether cards from Egypt and Turkey are accepted is
    Paystack's answer once live, not a code change; ask Paystack support which card countries your account accepts.
-3. **Merge and release**, after the `gate` check on pull request #61 is green. Then run release-qa "M27 checks". The
+2. **Merge and release**, after the `gate` check on pull request #61 is green. Then run release-qa "M27 checks". The
    most important: setting a maintenance window now emails every user, so never set a test window on production.
 
 ## Answered on 2026-12-22, after the build
@@ -67,6 +65,7 @@ D-198 lists all 21 with their cost if wrong. The ones the owner may not expect:
 - Support: Monday to Friday, 08:00 to 17:00 Nairobi time, a reply within one business day (Kenyan public holidays
   excluded). In Help & support (`support.hoursValue`, `support.replyTime`) and the What's new entry.
 - The native Arabic read of the M27 text: approved.
+- The setup allowance: one walkthrough and one round of corrections (D-198 ruling 1, now the owner's answer).
 - D-196's open items (M25): all accepted as recommended; recorded in D-198 and marked in `docs/M25-CLOSEOUT.md`.
   `express` is now an `apps/api` devDependency (4.22.3) and leaves knip's ignore list.
 

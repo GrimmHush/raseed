@@ -20,8 +20,8 @@ from it.
 > - **One migration (expand-only):** `20261223100000_m27_notice_kinds` widens `billing_notices_kind_check`.
 >   `docs/API-CHANGELOG.md` "M27": additive, `CLIENT_LEVEL` stays 2.
 > - **Easy to break:** see §4, "Owner's answers (M27, D-198)". Setting a maintenance window now emails every user.
-> - **Open for the owner** (`docs/M27-CLOSEOUT.md` "Owed to you"): confirm the setup allowance; the support days and
->   response time; Paystack live; merge and release, with the release-qa "M27 checks".
+> - **Open for the owner** (`docs/M27-CLOSEOUT.md` "Owed to you"): Paystack live; merge and release, with the
+>   release-qa "M27 checks". The setup allowance is answered: one walkthrough and one round of corrections.
 >
 > **Update 2026-12-20 (release; supersedes the notes below where they differ):** **Released 2026-12-20 at about 09:22
 > UTC** (the owner's "merge", then "release"): pull request #57 (M26) merged, `release` moved by fast-forward from the

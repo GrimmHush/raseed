@@ -57,10 +57,9 @@ Lines that code can close are being built in their own milestones; lines closed 
   fix needed).
 - 21:69: name the client's contact and a weekly check-in day for the first month.
 - 22:53, 24:38: name the business partner's monthly review day.
-- 21 (setup service, M26): **price decided 2026-12-22 (D-198):** KES 20,000 or the US dollar equivalent. **Still
-  yours to confirm:** the time it includes. M27 plan ruling 1 wrote two walkthrough sessions of about three hours in
-  all, one import from one workbook layout and two rounds of corrections, within 30 days of payment
-  (`docs/runbooks/setup-service.md`). Tell an agent if it should differ.
+- 21 (setup service, M26): **decided 2026-12-22 (D-198):** KES 20,000 or the US dollar equivalent, for one
+  walkthrough and one round of corrections, with one import from one workbook layout, within 30 days of payment;
+  anything beyond is quoted separately (`docs/runbooks/setup-service.md`).
 
 ## 4. Billing and tax
 

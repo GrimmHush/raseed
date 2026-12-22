@@ -14,10 +14,9 @@ runbook is the order to use them in, from first message to sign-off.
   one or a customer name into an issue, a commit or a chat (`docs/runbooks/ops-review.md`, the public-repository rule).
 - **The price (owner answer, 2026-12-22, D-198):** KES 20,000, or the US dollar equivalent. The dollar figure is KES
   20,000 at the day's rate on the invoice date, rounded up to the whole dollar (plan ruling 1).
-- **What the price includes (plan ruling 1, the owner to confirm):** two walkthrough sessions of about three hours in
-  all; one import from one workbook layout (sections 2 to 4); two rounds of corrections after the customer's first
-  check; all within 30 days of payment. More than that is quoted separately. Until the owner confirms, say "about" to
-  the customer and offer no fixed number of hours beyond these.
+- **What the price includes (owner answer, 2026-12-22, D-198 ruling 1):** one walkthrough; one round of corrections
+  after the customer's first check; one import from one workbook layout (sections 2 to 4); all within 30 days of
+  payment. Anything beyond that is quoted separately. No length is set for the walkthrough.
 
 ## What the tooling can do today
 
@@ -135,8 +134,8 @@ usage does not fit.
    - Storekeeper: also `/help/movements`, `/help/transfers`.
    - Accountant: also `/help/valuation`.
 4. The walkthrough, with the customer's own data on the screen: the dashboard's "Get started" list (it ticks itself),
-   one receipt, one issue, one transfer, an item card, one report, and what the phone does offline. The owner's time
-   allowance for it is the open decision above.
+   one receipt, one issue, one transfer, an item card, one report, and what the phone does offline. The price includes
+   one walkthrough (the opening section).
 
 ## 7. Sign-off
 
