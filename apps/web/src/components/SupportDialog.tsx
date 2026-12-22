@@ -124,6 +124,7 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
             <div>
               <dt className="font-semibold text-ink">{t('support.hours')}</dt>
               <dd>{t('support.hoursValue')}</dd>
+              <dd className="text-ink-muted">{t('support.replyTime')}</dd>
             </div>
           </dl>
           <div className="flex flex-wrap gap-2">

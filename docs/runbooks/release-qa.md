@@ -386,7 +386,7 @@ new key the old web ignores, and the new web reads it from an API that sends it.
 - **A failed payment.** On Paystack test mode, start an M-Pesa payment and let it fail (cancel the prompt): the pay
   panel shows the failure, and within 6 hours each manager receives "Payment not completed for INV-...". A card
   refusal shown at once on the pay panel sends no email (plan ruling 13).
-- **Support.** Help & support shows WhatsApp `+254 795 029 950` and "08:00 to 17:00, Nairobi time", in both
+- **Support.** Help & support shows WhatsApp `+254 795 029 950`, "Monday to Friday, 08:00 to 17:00, Nairobi time" and the one-business-day reply line, in both
   languages; the landing page's second button is "Chat on WhatsApp". If `VITE_SUPPORT_WHATSAPP` is set on the `web`
   service, it wins; remove it or set it to `254795029950`.
 - **The release's What's new.** `/help/whats-new` (both languages) has the M27 entries.

@@ -59,7 +59,8 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     expect(dialog.getByRole('link', { name: 'info@raseedstock.com' })).toHaveAttribute('href', 'mailto:info@raseedstock.com');
     expect(dialog.getByRole('link', { name: '+254 795 029 950' })).toHaveAttribute('href', 'https://wa.me/254795029950');
     expect(dialog.getByText('Support hours')).toBeInTheDocument();
-    expect(dialog.getByText('08:00 to 17:00, Nairobi time')).toBeInTheDocument();
+    expect(dialog.getByText('Monday to Friday, 08:00 to 17:00, Nairobi time')).toBeInTheDocument();
+    expect(dialog.getByText('We reply within one business day, not counting Kenyan public holidays.')).toBeInTheDocument();
   });
 
   it('Arabic: the hours in Western digits, and the number left to right', async () => {
@@ -68,7 +69,7 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     signIn(false);
     render(<MemoryRouter><SupportDialog open onClose={vi.fn()} /></MemoryRouter>);
     const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getByText('من 08:00 إلى 17:00 بتوقيت نيروبي')).toBeInTheDocument();
+    expect(dialog.getByText('من الاثنين إلى الجمعة، من 08:00 إلى 17:00 بتوقيت نيروبي')).toBeInTheDocument();
     expect(dialog.getByRole('link', { name: '+254 795 029 950' })).toHaveAttribute('dir', 'ltr');
   });
 

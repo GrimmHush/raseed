@@ -35,8 +35,8 @@ released: both wait for the owner's word.
 
 - **What changes for a person using Raseed:** a new user with an email gets an email with a link to set their own
   password; everyone with an email hears of a planned maintenance window before it starts; management hears when a
-  payment did not go through; Help & support shows WhatsApp +254 795 029 950 and the hours, 08:00 to 17:00 Nairobi
-  time.
+  payment did not go through; Help & support shows WhatsApp +254 795 029 950, the hours (Monday to Friday, 08:00 to
+  17:00 Nairobi time) and a reply within one business day.
 - **What changes for the owner of Raseed:** the setup service has a price (KES 20,000 or the dollar equivalent); the
   quiet window for releases and maintenance is 19:00 to 07:00 Nairobi time; setting a maintenance window now emails
   every user, so a test window must never be set on production.
@@ -50,8 +50,11 @@ released: both wait for the owner's word.
 2. **The quiet window:** any time between 19:00 and 07:00 Africa/Nairobi (16:00 to 04:00 UTC),
    `docs/runbooks/maintenance-window.md` section 2 and `docs/runbooks/release-qa.md` section A item 3.
 3. **The native Arabic read** of the M26 help articles, tips, maintenance banner and welcome email: done and passed
-   (owner, 2026-12-22). The M27 Arabic is new and unread; the quarterly `help-review` covers it.
-4. **Support:** WhatsApp +254 795 029 950; hours 08:00 to 17:00 Africa/Nairobi.
+   (owner, 2026-12-22). The M27 Arabic was approved the same day (item 5).
+4. **Support:** WhatsApp +254 795 029 950; hours 08:00 to 17:00 Africa/Nairobi. Later the same day: Monday to Friday,
+   a reply within one business day, Kenyan public holidays excluded (owner: "Monday to Friday, within 1 business day").
+5. **The native Arabic read of the M27 text** (the three emails, the invite dialog and the form note, the support
+   hours, the What's new entries): approved by the owner, 2026-12-22.
 
 **Plan rulings (each with its cost if wrong).**
 
@@ -104,6 +107,19 @@ released: both wait for the owner's word.
     wrong: a buyer who prefers email uses the footer address.
 21. A Kenyan number is grouped `+254 xxx xxx xxx`; any other is shown as `+` and its digits. Cost if wrong: display only.
 
+**Owner answers to D-196's open items (M25; 2026-12-22, "approved": the owner accepted the agent's recommendations).**
+
+- **The initial-JS budget stays 210 KB gzip** (M25 ledger ruling 7, amending D-098).
+- **zod 4 stays.**
+- **Lighthouse stays manual** (D-175); the Playwright layout-shift check is accepted in its place. This closes D-190
+  part 4's M25 line ("a Lighthouse job").
+- **SBOM artifacts** that anyone signed in to GitHub can download while the repository is public are acceptable.
+- **`express` is an `apps/api` devDependency pinned at 4.22.3** (the version `pnpm.overrides` uses);
+  `pino-options.test.ts` imports it. Its knip ignore is removed (`knip.jsonc`).
+- **Accepted as Amended** (the 2026-12-18 audit's extra items): the font fallbacks and the IndexedDB lookups.
+- **The item card's cut-off Actions column** (desktop, 1280 px) stays deferred to a later milestone; fixing it changes
+  that screenshot baseline.
+
 **Fix-wave rulings (after an independent whole-branch review: no Critical or Important findings).**
 
 22. **A card attempt is marked failed from the provider list only once it is 24 hours old** (an M-Pesa one after an
@@ -121,7 +137,7 @@ released: both wait for the owner's word.
     `UsersService.voidResetLinks`). No new UI. Cost if wrong: a typo still hands a 72-hour link to the typed mailbox's
     owner until the manager notices.
 
-**Not done, the owner's:** the days of the week for support and a response-time promise; whether Paystack card
+**Not done, the owner's:** confirming the setup allowance (plan ruling 1); whether Paystack card
 payments from Egypt and Turkey go through once the account is live (a Paystack question, not a code one); going live
 on Paystack.
 

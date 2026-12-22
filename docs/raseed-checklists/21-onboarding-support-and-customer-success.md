@@ -51,7 +51,7 @@ D-entry. What is left is **[owner]**, or "Deferred" with where. Lines ticked bef
 - [x] In-app "Report a problem" that attaches app version, user, company, last request IDs, and sync status
   - M18 evidence (D-167): `apps/web/src/support/diagnostic.ts` `buildDiagnostic` builds a plain-text block: release, time, user id, company id, role, language, online state, queued-entry count, last sync failure code and the last 5 request ids (`apps/web/src/api/client.ts` `recentRequestIds`). The user copies it or opens their mail app with it; the app sends nothing. Tests: `diagnostic.test.ts`, `client.test.ts`, `SupportDialog.test.tsx`.
 - [ ] Support hours and response-time commitment published — *2026-12-18 audit: OWNER; no hours text in `SupportDialog.tsx` or the landing.*
-  - M27 evidence (D-198): the hours, 08:00 to 17:00 Nairobi time, are in Help & support in both languages (`support.hours`, `support.hoursValue`). **Still the owner's:** the days of the week and a response-time promise.
+  - M27 evidence (D-198): Monday to Friday, 08:00 to 17:00 Nairobi time, and a reply within one business day (Kenyan public holidays excluded), in Help & support in both languages (`support.hours`, `support.hoursValue`, `support.replyTime`).
   - M18 status (D-167): not shown; the hours are the owner's to decide (audit-21 item 17). **[owner].**
 - [ ] Support inbox/tool chosen (shared inbox or help desk) **[owner]** — *2026-12-18 audit: OWNER; forwarders only (`info@`, `security@`).*
   - M18 status: forwarders only (`info@`, `security@`). **[owner].**

@@ -5,7 +5,8 @@
 - everyone with an email gets a **maintenance email** before an announced window starts, once per window, beside the
   M26 banner;
 - management gets a **payment-failed email** when a payment did not go through, once per attempt;
-- **Help & support** shows WhatsApp +254 795 029 950 and the hours, 08:00 to 17:00 Nairobi time; the landing page's
+- **Help & support** shows WhatsApp +254 795 029 950, the hours (Monday to Friday, 08:00 to 17:00 Nairobi time) and a
+  reply within one business day; the landing page's
   second button is "Chat on WhatsApp";
 - the **setup price** (KES 20,000 or the dollar equivalent) and the **quiet window** (19:00 to 07:00 Nairobi) are in the
   runbooks, and the native Arabic read of M26 is recorded as passed.
@@ -52,18 +53,22 @@ D-198 lists all 21 with their cost if wrong. The ones the owner may not expect:
 
 - An invite resend button. "Forgot password?" and the manager's "Reset password" cover a lost invite.
 - A notification list in the app. The banner is the in-app notice.
-- Support days of the week and a response-time promise: the owner gave hours only.
 
 ## Owed to you
 
 1. **Confirm or change the setup allowance** (D-198 plan ruling 1; `docs/runbooks/setup-service.md`).
-2. **Support days and response time.** Which days the 08:00 to 17:00 hours cover, and how fast you promise an answer.
-3. **Paystack live.** The account is verified but in test mode. Whether cards from Egypt and Turkey are accepted is
+2. **Paystack live.** The account is verified but in test mode. Whether cards from Egypt and Turkey are accepted is
    Paystack's answer once live, not a code change; ask Paystack support which card countries your account accepts.
-4. **A native read of the new Arabic:** the three emails, the invite dialog, the support hours and the two What's new
-   entries. The quarterly `help-review` can cover it.
-5. **Merge and release**, after the `gate` check on pull request #61 is green. Then run release-qa "M27 checks". The
+3. **Merge and release**, after the `gate` check on pull request #61 is green. Then run release-qa "M27 checks". The
    most important: setting a maintenance window now emails every user, so never set a test window on production.
+
+## Answered on 2026-12-22, after the build
+
+- Support: Monday to Friday, 08:00 to 17:00 Nairobi time, a reply within one business day (Kenyan public holidays
+  excluded). In Help & support (`support.hoursValue`, `support.replyTime`) and the What's new entry.
+- The native Arabic read of the M27 text: approved.
+- D-196's open items (M25): all accepted as recommended; recorded in D-198 and marked in `docs/M25-CLOSEOUT.md`.
+  `express` is now an `apps/api` devDependency (4.22.3) and leaves knip's ignore list.
 
 ## Verification
 
