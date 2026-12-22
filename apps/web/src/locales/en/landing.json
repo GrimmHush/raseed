@@ -65,7 +65,7 @@
     "whatsapp": "Chat on WhatsApp"
   },
   "final": { "title": "Ready to see your stores clearly?", "cta": "Start free trial" },
-  "footer": { "rights": "© {{year}} {{name}}", "contact": "Questions?", "terms": "Terms", "status": "System status" },
+  "footer": { "rights": "© {{year}} {{name}}", "contact": "Questions?", "terms": "Terms", "privacy": "Privacy", "refunds": "Refunds", "status": "System status" },
   "meta": {
     "title": "Raseed: construction stores and inventory, online and offline",
     "description": "Track materials across every project and warehouse. Works offline on site, in English and Arabic. Free trial: 7 days with a verified email."

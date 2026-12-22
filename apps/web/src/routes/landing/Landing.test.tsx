@@ -124,6 +124,19 @@ describe('Landing', () => {
     await setLocale('en');
   });
 
+  it.each([['en', 'Privacy', 'Refunds', 'Pricing'], ['ar', 'الخصوصية', 'الاسترداد', 'الأسعار']] as const)(
+    'M31: links privacy, refunds and pricing from the footer (%s)',
+    async (lng, privacy, refunds, pricing) => {
+      await setLocale(lng);
+      renderLanding();
+      const footer = within(screen.getByRole('contentinfo'));
+      expect(footer.getByRole('link', { name: privacy })).toHaveAttribute('href', '/privacy');
+      expect(footer.getByRole('link', { name: refunds })).toHaveAttribute('href', '/refunds');
+      expect(footer.getByRole('link', { name: pricing })).toHaveAttribute('href', '#pricing');
+      await setLocale('en');
+    },
+  );
+
   it('shows eight feature cards and the pricing anchor', () => {
     const { container } = renderLanding();
     const features = container.querySelector('#features')!;

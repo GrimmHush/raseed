@@ -10,10 +10,10 @@ export const CANONICAL_HOST = 'raseedstock.com';
 export const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
 
 /** Indexable pages, in Caddy `path` syntax: a trailing `/*` matches any path that starts with that prefix and slash (`/terms/2026-12-15`, `/terms/`, `/terms/x/y`), as Caddy does; `/terms` itself is the exact entry. */
-export const INDEXABLE_PATHS = ['/', '/ar', '/terms', '/terms/*', '/login', '/signup'] as const;
+export const INDEXABLE_PATHS = ['/', '/ar', '/terms', '/terms/*', '/privacy', '/refunds', '/login', '/signup'] as const;
 
 /** The pages the sitemap lists. */
-export const SITEMAP_PATHS = ['/', '/ar', '/terms'] as const;
+export const SITEMAP_PATHS = ['/', '/ar', '/terms', '/privacy', '/refunds'] as const;
 
 /**
  * Files the crawler must read as they are, with no noindex: robots.txt and the sitemap. They are not in

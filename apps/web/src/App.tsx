@@ -48,6 +48,8 @@ const ResetPassword = lazyRoute(() => import('./routes/ResetPassword'), 'ResetPa
 const Signup = lazyRoute(() => import('./routes/Signup'), 'Signup');
 const SyncIssues = lazyRoute(() => import('./routes/SyncIssues'), 'SyncIssues');
 const Terms = lazyRoute(() => import('./routes/Terms'), 'Terms');
+const Privacy = lazyRoute(() => import('./routes/LegalSectionPage'), 'Privacy');
+const Refunds = lazyRoute(() => import('./routes/LegalSectionPage'), 'Refunds');
 const TransferDetail = lazyRoute(() => import('./routes/TransferDetail'), 'TransferDetail');
 const TransferNew = lazyRoute(() => import('./routes/TransferNew'), 'TransferNew');
 const Transfers = lazyRoute(() => import('./routes/Transfers'), 'Transfers');
@@ -70,6 +72,9 @@ export const appRoutes: RouteObject[] = [
   // M17c Task 3 (T2): the published Terms, public: the emailed link and the shell's banner land here, signed in or not.
   { path: '/terms', element: <Terms /> },
   { path: '/terms/:version', element: <Terms /> },
+  // M31 Task 1: two parts of the published Terms on their own pages, public (Paddle's website review asks for both).
+  { path: '/privacy', element: <Privacy /> },
+  { path: '/refunds', element: <Refunds /> },
   // M26 Task 2: the help centre, public and not indexed (D-177): static articles in the bundle, no API.
   { path: '/help', element: <Help /> },
   { path: '/help/:slug', element: <Help /> },

@@ -29,7 +29,7 @@
 	redir @wwwHost https://raseedstock.com{uri} 301
 	@notApex not host raseedstock.com
 	header @notApex X-Robots-Tag "noindex"
-	@noindexPath not path / /ar /terms /terms/* /login /signup /robots.txt /sitemap.xml
+	@noindexPath not path / /ar /terms /terms/* /privacy /refunds /login /signup /robots.txt /sitemap.xml
 	header @noindexPath X-Robots-Tag "noindex"
 
 	# The scheduled-job route (M15, D-122) is for the backup cron over Railway's private network only: it is never
