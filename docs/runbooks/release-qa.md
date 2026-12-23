@@ -414,7 +414,8 @@ declined at the renewal.
 - **A declined renewal**, to the end: grace, then read-only, then a new card brings the company back. **Started 2026-12-23:**
   declined, grace and the red notice seen. Read-only is due 2026-12-28 14:26 UTC; do not change that card before then.
 - **The failed-renewal emails (D-208).** Ours arrives within about 6 hours of the failure. Paddle's comes after its first
-  retry ("Your ... subscription payment failed"); in test mode it goes to the Paddle account's own inbox.
+  retry ("Your ... subscription payment failed"). Do not count on seeing Paddle's in test mode: its guide says it is sent
+  there, but the owner found no Payment Recovery settings in our test account (2026-12-23), and none had come.
 - **A full and a part refund** in Paddle: both appear in the console and on Billing, and access does not change.
   **Done 2026-12-23** on Billing: USD 20 of a monthly payment, and a whole yearly one.
 - **The daily check.** After the next 00 UTC run, no `paddle mismatch` line in the API log.
