@@ -64,6 +64,8 @@ live, strike its section in the next close-out.
        the legal texts), on 2026-12-22: the only migration, `20261223100000_m27_notice_kinds`, widens
        `billing_notices_kind_check` and adds no column or table, so the fixture adds a `PAYMENT_FAILED` and a
        `MAINTENANCE` notice (`release-fixture-check.sql` counts 4 notices) and its header names the 58 migrations.
+     - Done for the 2026-12-23 releases (`release-2026-12-23` and `.2`: M31, Paddle), on 2026-12-23: the release added the
+       three `provider_*` tables, so the fixture has rows in all 45 tables and its header names the 60 migrations.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time: any time between 19:00 and 07:00 Nairobi time (16:00 to 04:00 UTC; owner answer 2026-12-22,
@@ -387,13 +389,28 @@ new key the old web ignores, and the new web reads it from an API that sends it.
 - **A maintenance window now emails everyone.** Setting the two variables (the M26 check above, or a real window)
   mails every active user of every company within 6 hours. Do not set a test window on production; check the email on
   a staging copy, or with a real window you mean to announce.
-- **A failed payment.** On Paystack test mode, start an M-Pesa payment and let it fail (cancel the prompt): the pay
-  panel shows the failure, and within 6 hours each manager receives "Payment not completed for INV-...". A card
-  refusal shown at once on the pay panel sends no email (plan ruling 13).
+- **A failed payment.** Superseded by M31: Paddle sends the failed-card emails, and Raseed sends none for a company it
+  charges (D-202). See "M31 checks". (The old step, cancelling an M-Pesa prompt, never worked: Paystack's test mode has no
+  failing M-Pesa number.)
 - **Support.** Help & support shows WhatsApp `+254 795 029 950`, "Monday to Friday, 08:00 to 17:00, Nairobi time" and the one-business-day reply line, in both
   languages; the landing page's second button is "Chat on WhatsApp". If `VITE_SUPPORT_WHATSAPP` is set on the `web`
   service, it wins; remove it or set it to `254795029950`.
 - **The release's What's new.** `/help/whats-new` (both languages) has the M27 entries.
+
+### M31 checks (Paddle; plan tasks 13 and 14, D-201 to D-204)
+In Paddle's test mode, on a new trial company, in English and once more in Arabic. Any name, any future expiry date and
+CVC `100`. Cards: `4242 4242 4242 4242` works; `4000 0000 0000 0002` is declined; `4000 0027 6000 3184` works first and is
+declined at the renewal.
+- **A declined first card.** Subscribe with the declined card: Paddle refuses it and the company stays on its trial.
+- **Subscribe**, monthly and (another company) yearly, once with an extra user and an extra project. Billing shows the
+  plan, the next payment with tax, and the payment with its invoice. Unused trial days are added to the first period.
+- **Change.** Upgrade, downgrade, add and remove an extra user. Each confirmation shows an amount before it charges.
+- **The smallest charge (D-204).** Add one extra user in the last day and a half before a renewal: the confirmation says
+  USD 0.70 before tax and why, and the user can be added at once. Not yet tried in the app.
+- **Cancel, undo, and cancel in Paddle's own portal.** Billing follows each one.
+- **A declined renewal**, to the end: grace, then read-only, then a new card brings the company back.
+- **A full and a part refund** in Paddle: both appear in the console and on Billing, and access does not change.
+- **The daily check.** After the next 00 UTC run, no `paddle mismatch` line in the API log.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")
 4. **`TENANT_MFA_KEY` on `api`** (`openssl rand -base64 32`, different from `PLATFORM_MFA_KEY`; a copy in

@@ -4,6 +4,7 @@
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
 --
+-- The fixture moved to release-2026-12-23.2 (60 migrations) on 2026-12-23: the three provider_* tables of M31 have rows.
 -- The fixture moved to release-2026-12-22.2 (58 migrations) on 2026-12-22: billing_notices holds 4 rows (a PAYMENT_FAILED
 -- and a MAINTENANCE notice added, the kinds m27_notice_kinds allows), so its count below is 4.
 -- The fixture moved to release-2026-12-20 (57 migrations) on 2026-12-20; nothing this file reads changed.
@@ -32,7 +33,7 @@ BEGIN
   IF n <> 4 THEN RAISE EXCEPTION 'upgrade check: % of the 4 fixture movements survived', n; END IF;
 
   -- The tables the release added (M14 to M18) keep the fixture's rows, by exact count. scripts/ci/upgrade-from-release.sh
-  -- step 4 asserts only that every one of the 42 tables has a row.
+  -- step 4 asserts only that every one of the 45 tables has a row.
   IF (SELECT count(*) FROM "user_mfa") <> 1 OR (SELECT count(*) FROM "billing_notices") <> 4
      OR (SELECT count(*) FROM "payment_attempt_outcomes") <> 1 OR (SELECT count(*) FROM "terms_versions") <> 1
      OR (SELECT count(*) FROM "terms_acceptances") <> 1 OR (SELECT count(*) FROM "terms_banner_states") <> 1
@@ -120,6 +121,21 @@ BEGIN
     AND "itemId" = 'a0000000-0000-4000-8000-000000000007' AND "rowsFolded" = 2 AND "qty" = 70 AND "avgCost" = '650'
     AND "pricePendingCount" = 0;
   IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the fixture ledger checkpoint did not come through with its values'; END IF;
+
+  -- m31_paddle_billing and m31_paddle_changes (in release's schema): the open change, the two checkouts and the refund.
+  SELECT count(*) INTO n FROM "provider_subscriptions"
+  WHERE "subscriptionId" = 'sub_fixture_1' AND "status" = 'active' AND "pendingChange"->>'id' = 'fixture-change-1' AND "pendingAt" IS NOT NULL;
+  IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the Paddle subscription lost its open change'; END IF;
+  SELECT count(*) INTO n FROM "provider_transactions"
+  WHERE ("status" = 'OPEN' AND "reference" = 'fixture-paddle-ref-1' AND "totalMinor" IS NULL)
+     OR ("status" = 'COMPLETED' AND "transactionId" = 'txn_fixture_1' AND "netMinor" = 13100 AND "taxMinor" = 2096 AND "totalMinor" = 15196);
+  IF n <> 2 OR (SELECT count(*) FROM "provider_transactions") <> 2 THEN
+    RAISE EXCEPTION 'upgrade check: % of the 2 Paddle transactions came through unchanged', n;
+  END IF;
+  SELECT count(*) INTO n FROM "provider_adjustments"
+  WHERE "adjustmentId" = 'adj_fixture_1' AND "status" = 'approved' AND "totalMinor" = 1160
+    AND "transactionRowId" = 'a0000000-0000-4000-8000-000000000027';
+  IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the Paddle refund did not come through with its values'; END IF;
 
   -- The tables that have been empty in every release since M13 now hold the fixture's rows, and the migrations on top
   -- left them be.

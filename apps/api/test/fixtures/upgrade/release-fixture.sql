@@ -4,12 +4,10 @@
 -- container.
 --
 -- Written against the RELEASE schema: `git show origin/release:apps/api/prisma/schema.prisma`, as tagged
--- release-2026-12-22.2 (M27, PR #59, the third audit and the legal texts; 58 migrations, newest
--- 20261223100000_m27_notice_kinds). Updated on 2026-12-22 (release-2026-12-22 added no column and no table; its one
--- migration widens billing_notices_kind_check, so billing_notices below holds a row of each new kind,
--- PAYMENT_FAILED and MAINTENANCE; release-2026-12-22.2 has no migration); the releases before it were 2026-12-20 (M25
--- and M26, which added the signup source and the two sync counters set below), 2026-12-19 (M21 to M24) and 2026-12-18
--- (M14 to M20), and the first was the M13 release of 2026-12-17. When `release`
+-- release-2026-12-23.2 (M31, billing through Paddle; 60 migrations, newest 20261224110000_m31_paddle_changes). Updated on
+-- 2026-12-23: the three provider_* tables of M31 have rows below. The releases before it were 2026-12-22.2 (M27 and the
+-- legal texts), 2026-12-20 (M25 and M26), 2026-12-19 (M21 to M24) and 2026-12-18 (M14 to M20), and the first was the M13
+-- release of 2026-12-17. When `release`
 -- moves, rewrite it again
 -- (docs/runbooks/release-qa.md "### Gates" item 1): a column the release does not have fails the load, and a table a
 -- new migration alters needs a row here.
@@ -30,7 +28,7 @@
 -- and the columns and tables the release added carry what the running app writes into them.
 --
 -- Content rule: at least one row in every table a migration after this release may alter, so a later backfill or
--- constraint meets data, not an empty table. Every one of the release schema's 42 tables has a row here (keep step 4
+-- constraint meets data, not an empty table. Every one of the release schema's 45 tables has a row here (keep step 4
 -- of scripts/ci/upgrade-from-release.sh, which asserts them, and this list in step):
 --   plans, plan_prices, companies, subscriptions, users, projects, categories, items, movements, item_balances,
 --   ledger_checkpoints (M24), transfers, transfer_lines, edit_requests, project_list_entries, plan_lines,
@@ -38,7 +36,8 @@
 --   payments, payment_attempts, payment_events, platform_admins, password_reset_tokens, email_verification_tokens,
 --   rate_limit_buckets, audit_logs, platform_audit_logs; added since M13: user_mfa (m14), billing_notices (m15),
 --   payment_attempt_outcomes (m15), terms_versions, terms_acceptances, terms_banner_states (m16), terms_email_sends,
---   payment_refunds (m17c), company_activity_weeks, company_milestones (m18).
+--   payment_refunds (m17c), company_activity_weeks, company_milestones (m18), provider_subscriptions,
+--   provider_transactions, provider_adjustments (m31).
 --   release-fixture-check.sql asserts the tables a later migration is most likely to meet.
 -- Limits: the transfer holds no TRANSFER_OUT/TRANSFER_IN movement (no movement names its line), no edit request is
 -- approved (so no movement names one), and the one checkpoint sits after the ledger's second row, where a checkpoint
@@ -304,6 +303,36 @@ VALUES ('a0000000-0000-4000-8000-000000000018', 'a0000000-0000-4000-8000-0000000
         'a0000000-0000-4000-8000-000000000017', 'a0000000-0000-4000-8000-000000000004', '2026-12-16', 'en',
         'fixture-message-1', 'SENT', 'delivered', now() - INTERVAL '2 days', now() - INTERVAL '2 days', 1,
         now() - INTERVAL '2 days');
+
+-- Paddle (m31): a subscription with a change still open, an abandoned checkout, a paid one with 16% VAT, and a refund of
+-- part of it. One company would not hold these beside a period paid in shillings; the rows are here for their shape.
+INSERT INTO "provider_subscriptions" ("id", "companyId", "provider", "subscriptionId", "customerId", "status", "items",
+                                      "nextBilledAt", "cancelsAt", "canceledAt", "lastEventAt", "createdAt",
+                                      "pendingChange", "pendingAt")
+VALUES ('a0000000-0000-4000-8000-000000000025', 'a0000000-0000-4000-8000-000000000001', 'paddle', 'sub_fixture_1',
+        'ctm_fixture_1', 'active', '[{"productId": "pro_fixture_professional", "quantity": 1}]',
+        now() + INTERVAL '20 days', NULL, NULL, now() - INTERVAL '10 days', now() - INTERVAL '10 days',
+        '{"id": "fixture-change-1", "change": {"kind": "LOWER"}, "target": {"planId": "PROFESSIONAL", "interval": "MONTHLY", "extraSeats": 0, "extraProjects": 0}}',
+        now() - INTERVAL '1 minute');
+
+INSERT INTO "provider_transactions" ("id", "companyId", "provider", "status", "reference", "transactionId",
+                                     "subscriptionId", "origin", "requested", "invoiceNumber", "currency", "netMinor",
+                                     "taxMinor", "totalMinor", "periodStartsAt", "periodEndsAt", "paidAt", "createdAt")
+VALUES ('a0000000-0000-4000-8000-000000000026', 'a0000000-0000-4000-8000-000000000001', 'paddle', 'OPEN',
+        'fixture-paddle-ref-1', NULL, NULL, NULL,
+        '{"planId": "BASIC", "interval": "MONTHLY", "extraSeats": 0, "extraProjects": 0}', NULL, NULL, NULL, NULL, NULL,
+        NULL, NULL, NULL, now() - INTERVAL '11 days'),
+       ('a0000000-0000-4000-8000-000000000027', 'a0000000-0000-4000-8000-000000000001', 'paddle', 'COMPLETED',
+        'fixture-paddle-ref-2', 'txn_fixture_1', 'sub_fixture_1', 'api',
+        '{"planId": "PROFESSIONAL", "interval": "MONTHLY", "extraSeats": 0, "extraProjects": 0}', 'fixture-1001', 'USD',
+        13100, 2096, 15196, now() - INTERVAL '10 days', now() + INTERVAL '20 days', now() - INTERVAL '10 days',
+        now() - INTERVAL '10 days');
+
+INSERT INTO "provider_adjustments" ("id", "companyId", "provider", "adjustmentId", "transactionRowId", "action", "status",
+                                    "currency", "taxMinor", "totalMinor", "lastEventAt", "createdAt")
+VALUES ('a0000000-0000-4000-8000-000000000028', 'a0000000-0000-4000-8000-000000000001', 'paddle', 'adj_fixture_1',
+        'a0000000-0000-4000-8000-000000000027', 'refund', 'approved', 'USD', 160, 1160, now() - INTERVAL '5 days',
+        now() - INTERVAL '5 days');
 
 INSERT INTO "audit_logs" ("id", "companyId", "actorId", "action", "entity", "entityId", "before", "after")
 VALUES ('a0000000-0000-4000-8000-000000000012', 'a0000000-0000-4000-8000-000000000001',

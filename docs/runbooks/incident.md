@@ -58,7 +58,7 @@ Fix the problem with the matching runbook:
 |---|---|
 | A bad deploy | `rollback.md` |
 | Data lost or corrupted | `restore.md` |
-| Payments failing | `payment-outage.md` |
+| Payments failing | `payment-outage.md` (to stop Paddle: `paddle-stop.md`) |
 | A tenant's sync stuck | `stuck-sync.md` |
 | A replay failure | `replay-failure.md` |
 | The region or Railway is down | `region-outage.md` |

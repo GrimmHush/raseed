@@ -97,7 +97,8 @@ for t in plans plan_prices companies subscriptions users projects categories ite
   field_definitions import_jobs sync_commands invoices payments payment_attempts payment_events platform_admins \
   password_reset_tokens email_verification_tokens rate_limit_buckets audit_logs platform_audit_logs user_mfa \
   billing_notices payment_attempt_outcomes terms_versions terms_acceptances terms_banner_states terms_email_sends \
-  payment_refunds company_activity_weeks company_milestones; do
+  payment_refunds company_activity_weeks company_milestones provider_subscriptions provider_transactions \
+  provider_adjustments; do
   # q puts the SQL inside double quotes for sh -c, so no double-quoted identifiers here (every name is lower case).
   n=$(q "$SUPER/$UP" "SELECT count(*) FROM public.$t")
   [ "$n" -gt 0 ] || fail "the fixture left $t empty"
