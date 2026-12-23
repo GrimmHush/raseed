@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkMigration, checkDir, CUTOFF } from './check-migration-headers.mjs';
+import { checkLargeTables, checkMigration, checkDir, CUTOFF, LARGE_TABLE_CUTOFF } from './check-migration-headers.mjs';
 
 const WITH = '-- Rollback: forward-fix only; a new migration drops the column.\nALTER TABLE t ADD COLUMN c int;\n';
 const WITHOUT = 'ALTER TABLE t ADD COLUMN c int;\n';
@@ -64,4 +64,36 @@ test('a folder without migration.sql is skipped, any other read error is thrown'
 
 test('the repository migrations all pass', async () => {
   assert.deepEqual(await checkDir('apps/api/prisma/migrations'), []);
+});
+
+const NEW = '20270101000000_x';
+
+test('large tables: an index, an update, a rewrite or a checked constraint needs its reason', () => {
+  for (const sql of [
+    'CREATE INDEX "m_x" ON "movements"("companyId");',
+    'CREATE UNIQUE INDEX m_x ON public.audit_logs (id);',
+    'UPDATE movements SET "docNo" = NULL;',
+    'UPDATE "movements" m\nSET "docNo" = NULL WHERE true;',
+    'ALTER TABLE "movements" ALTER COLUMN "qty" TYPE numeric(20,4);',
+    'ALTER TABLE "sync_commands" ALTER COLUMN "x" SET NOT NULL;',
+    'ALTER TABLE "movements" ADD COLUMN "k" uuid DEFAULT gen_random_uuid();',
+    'ALTER TABLE "movements" ADD CONSTRAINT "c" CHECK (qty > 0);',
+  ]) {
+    assert.equal(checkLargeTables(NEW, sql).length, 1, sql);
+    assert.deepEqual(checkLargeTables(NEW, `-- Large table: 2,000 rows today\n${sql}`), [], sql);
+    assert.deepEqual(checkLargeTables('20261224110000_old', sql), [], 'exempt');
+  }
+  assert.ok(LARGE_TABLE_CUTOFF > CUTOFF);
+});
+
+test('large tables: what does not hold the table passes', () => {
+  for (const sql of [
+    'CREATE INDEX CONCURRENTLY "m_x" ON "movements"("companyId");',
+    'CREATE INDEX "i_x" ON "items"("companyId");',
+    'CREATE INDEX "p_x" ON "movements_archive"("id");',
+    'ALTER TABLE "movements" ADD COLUMN "note" text;',
+    'ALTER TABLE "movements" ADD CONSTRAINT "c" CHECK (qty > 0) NOT VALID;',
+    'CREATE TRIGGER t BEFORE UPDATE ON movements FOR EACH ROW EXECUTE FUNCTION f();',
+    '-- UPDATE movements SET x = 1;\nSELECT 1;',
+  ]) assert.deepEqual(checkLargeTables(NEW, sql), [], sql);
 });

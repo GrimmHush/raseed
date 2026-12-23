@@ -116,9 +116,10 @@ export function TransferNew() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+            <Button variant="ghost" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
+        {!projects && !loadError && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
         {session && projects && <Card><DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} prefetched={prefetchRef.current} /></Card>}
       </Page>
     </AppShell>

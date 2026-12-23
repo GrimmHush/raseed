@@ -29,6 +29,7 @@ import { SummaryCard } from './SummaryCard';
 import { useBillingAct } from './useBillingAct';
 import type { BillingPageProps } from './useBillingData';
 import { useSubscriptionActions } from './useSubscriptionActions';
+import { RetryButton } from '../../components/ui/RetryButton';
 
 /** What the pay form offers when the summary does not say (an API from before M15): both, as before. */
 const ALL_METHODS: readonly PayMethod[] = ['MPESA', 'CARD'];
@@ -103,7 +104,7 @@ export function KesBilling({ plans, summary, data, companyName, day }: BillingPa
     return (
       <>
         <Alert>{loadError}</Alert>
-        <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+        <RetryButton onRetry={() => load()} />
       </>
     );
   }

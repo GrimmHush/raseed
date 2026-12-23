@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Locale, type LocaleValue } from '@raseed/shared';
@@ -17,14 +17,21 @@ import { signOutPlatform, usePlatformAdmin } from './platformClient';
 export function PlatformLanguageToggle() {
   const { t, i18n } = useTranslation('common');
   const next: LocaleValue = i18n.language === Locale.AR ? Locale.EN : Locale.AR;
+  const [busy, setBusy] = useState(false);
+  const toggle = () => {
+    if (busy) return;
+    setBusy(true);
+    // A failed language chunk leaves the current language in place (setLocale changes nothing before it loads).
+    void setLocale(next).catch(() => undefined).finally(() => setBusy(false));
+  };
   return (
     <button
       type="button"
-      // A failed language chunk leaves the current language in place (setLocale changes nothing before it loads).
-      onClick={() => void setLocale(next).catch(() => undefined)}
+      onClick={toggle}
+      aria-busy={busy || undefined}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-busy:opacity-60"
     >
       {t(`language.${next}`)}
     </button>

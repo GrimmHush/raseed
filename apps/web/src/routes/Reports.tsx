@@ -149,6 +149,8 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** The file last asked for: only its button is busy while it downloads. */
+  const [format, setFormat] = useState<'pdf' | 'xlsx'>('pdf');
 
   // A scoped role always names its home project and is offered no other choice: the API answers a
   // scoped role's projectless request with 403 by design (D-031). A company-wide report (the audit
@@ -221,7 +223,10 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   const periodText = period && (from !== defaultFrom || to !== defaultTo) ? periodChipText(tc, from, to) : null;
   if (periodText !== null) chips.push({ key: 'period', label: t('common:range.label'), value: periodText, onRemove: clearWindow });
 
-  const file = (format: 'pdf' | 'xlsx') => void download.run(() => api.downloadReport(id, format, query));
+  const file = (format: 'pdf' | 'xlsx') => {
+    setFormat(format);
+    void download.run(() => api.downloadReport(id, format, query));
+  };
 
   return (
     <div className="space-y-6">
@@ -272,8 +277,8 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
           )}
         >
           <div className="flex flex-wrap gap-3">
-            <Button variant="ghost" className="min-h-11" disabled={download.busy} onClick={() => file('pdf')}>{t('reports:pdf')}</Button>
-            <Button variant="ghost" className="min-h-11" disabled={download.busy} onClick={() => file('xlsx')}>{t('reports:excel')}</Button>
+            <Button variant="ghost" className="min-h-11" loading={download.busy && format === 'pdf'} disabled={download.busy} onClick={() => file('pdf')}>{t('reports:pdf')}</Button>
+            <Button variant="ghost" className="min-h-11" loading={download.busy && format === 'xlsx'} disabled={download.busy} onClick={() => file('xlsx')}>{t('reports:excel')}</Button>
           </div>
           {download.busy && <p role="status" className="text-sm text-ink-muted">{t('reports:downloading')}</p>}
           {download.error && <Alert>{download.error}</Alert>}

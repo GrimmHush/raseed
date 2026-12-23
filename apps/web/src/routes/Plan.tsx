@@ -18,6 +18,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Quantity } from '../components/ui/Figures';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
@@ -31,6 +32,7 @@ import {
 import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
 /** The sortable columns and what each compares as; numbers and text sort on the raw value, never the shown string. */
@@ -342,7 +344,7 @@ export function Plan() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
 
@@ -392,7 +394,7 @@ export function Plan() {
                       </th>
                       <td role="cell" className={`${STACK_TD} ${STACK_HIDE} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
                       <td role="cell" className={`${STACK_TD} ${STACK_HIDE} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
-                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:planned'), t)}>{formatQtyUnit(row.planned, row.item.unit, locale)}</td>
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:planned'), t)}><Quantity value={row.planned} unit={row.item.unit} /></td>
                       <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatQty(row.issued, locale)}</td>
                       <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE} align-top`}>{formatQty(row.returned, locale)}</td>
                       <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL} align-top`} {...cellLabel(t('plan:actual'), t)}>{formatQty(row.actual, locale)}</td>

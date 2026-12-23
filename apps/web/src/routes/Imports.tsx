@@ -247,7 +247,7 @@ export function Imports() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant="ghost" className="min-h-11" disabled={template.busy} onClick={() => void template.run(() => api.downloadImportTemplate(kind))}>
+              <Button variant="ghost" className="min-h-11" loading={template.busy} onClick={() => void template.run(() => api.downloadImportTemplate(kind))}>
                 {t('downloadTemplate')}
               </Button>
               {template.busy && <p role="status" className="text-sm text-ink-muted">{t('downloading')}</p>}

@@ -1,0 +1,68 @@
+name: screens
+
+# M28 (checklists 06 and 14): a picture of every screen, per role, at 360x800 and 1440x900, in English and Arabic,
+# with the import preview's row errors (e2e/capture-screens.ts). For people to look at: nothing is compared and it is
+# not a required check. Run it by hand from the Actions tab before a release; it also runs when the capture changes.
+# The database steps are those of ci.yml's `browser` job; keep them in step.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/screens.yml
+      - playwright.screens.config.ts
+      - e2e/capture-screens.ts
+      - e2e/helpers/seed-screens.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: capture every screen
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: raseed
+          POSTGRES_PASSWORD: raseed_ci
+          POSTGRES_DB: raseed_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U raseed -d raseed_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: 9.12.0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24.17.0, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Create database roles
+        env: { PGPASSWORD: raseed_ci }
+        run: bash scripts/ci/create-roles.sh raseed_test
+      - name: Write .env
+        run: bash scripts/ci/write-env.sh .env
+      - name: Build, migrate and seed
+        run: |
+          pnpm --filter @raseed/shared build
+          pnpm --filter @raseed/api db:generate
+          pnpm --filter @raseed/api db:deploy
+          pnpm --filter @raseed/api db:seed
+          pnpm --filter @raseed/api build
+      - run: npx playwright install --with-deps chromium
+      - name: Capture
+        run: pnpm screens:capture
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: out/evidence/m12-screens/
+          retention-days: 30
+          if-no-files-found: error

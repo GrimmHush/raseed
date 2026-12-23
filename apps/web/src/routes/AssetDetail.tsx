@@ -17,6 +17,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 /**
  * One asset with its history, newest first as the server orders it (D-028). A stores manager may
@@ -109,7 +110,7 @@ export function AssetDetail() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
         {asset && (

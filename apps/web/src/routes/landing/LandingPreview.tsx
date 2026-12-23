@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import { formatInt, formatMoney, formatQty, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
+import { formatInt, formatQty, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { Money } from '../../components/ui/Figures';
 import { MovementTypeBadge } from '../../components/ui/MovementTypeBadge';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../../components/ui/table';
 
@@ -38,7 +39,7 @@ export function LandingPreview() {
           </div>
           <div className="rounded-control bg-surface p-2.5">
             <dt className="text-xs text-ink-subtle">{t('preview.value')}</dt>
-            <dd className="mt-1 whitespace-nowrap text-base font-bold text-ink">{formatMoney(ON_HAND * UNIT_PRICE, locale)}</dd>
+            <dd className="mt-1 whitespace-nowrap text-base font-bold text-ink"><Money value={ON_HAND * UNIT_PRICE} /></dd>
           </div>
         </dl>
         <table className={`${TABLE} mt-3`}>

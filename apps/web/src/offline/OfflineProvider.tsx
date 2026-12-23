@@ -110,6 +110,13 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const currentUser = useRef(userId);
   currentUser.current = userId;
 
+  // A read of the local store can outlive the provider (sign-out, a closing test): its answer then has nowhere to go.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const [meta, setMeta] = useState<{ lastRefreshedAt: number | null; oldestPendingAt: number | null }>(
     { lastRefreshedAt: null, oldestPendingAt: null },
   );
@@ -128,6 +135,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     const [next, mine, reference] = await Promise.all([
       outboxCounts(userId), listMine(userId), withReference ? readReference(userId) : Promise.resolve(undefined),
     ]);
+    if (!mounted.current) return;
     setCounts(next);
     if (currentUser.current !== userId) return;
     const oldest = mine[0] ? Date.parse(mine[0].createdAt) : Number.NaN;

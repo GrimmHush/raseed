@@ -28,6 +28,7 @@ const pattern = new RegExp(
 // catch them; the logical-css-ignore escape hatch covers genuine exceptions.
 const GAP_HINT =
   'use flex/grid with gap-* instead (space-x/divide-x put the margin or border on the wrong side in RTL)';
+const MOTION_HINT = 'give it an rtl: counterpart and mark the line logical-css-ignore: <reason>, or move it along Y';
 const EXTRA_RULES = [
   // Tailwind utilities with direction baked in.
   { re: /(?<![\w-])-?(?:space-x|divide-x)(?:-[\w./[\]%-]+)?(?![\w-])/g, hint: GAP_HINT },
@@ -46,6 +47,10 @@ const EXTRA_RULES = [
   { re: /\b(?:textAlign|float|clear)\s*:\s*['"](?:left|right)['"]/g },
   // Physical offsets: `left: 0`, `right: 4px`, `left: auto`.
   { re: /(?<![\w-])(?:left|right)\s*:\s*['"]?(?:-?\d|auto\b|var\(|calc\()/g },
+  // Horizontal motion (M28, checklist 06): a slide or a keyframe along X runs the wrong way in one of the two languages.
+  { re: /\btranslateX\s*\(/g, hint: MOTION_HINT },
+  { re: /\btranslate(?:3d)?\s*\(\s*(?!0(?:px|%|rem)?\s*[,)])[^)]*\)/g, hint: MOTION_HINT },
+  { re: /(?<![\w-])(?:animate-)?slide-(?:in|out)-(?:from-|to-)?(?:left|right)(?![\w])/g, hint: MOTION_HINT },
   // Hardcoded direction.
   { re: /\bdir\s*=\s*\{?\s*['"]ltr['"]/g },
 ];
@@ -67,8 +72,8 @@ export function findPhysicalUtilities(file, source) {
 }
 
 // Scanned: app code, plus any stylesheet or HTML in the web app (index.html,
-// stray .css outside src). Dependencies and build output are skipped.
-const SCAN = ['apps/web/src/**/*.{ts,tsx,css}', 'apps/web/**/*.{css,html}'];
+// stray .css outside src) and the Tailwind config (keyframes). Dependencies and build output are skipped.
+const SCAN = ['apps/web/src/**/*.{ts,tsx,css}', 'apps/web/**/*.{css,html}', 'apps/web/tailwind.config.ts'];
 const skip = (entry) =>
   /(^|[\\/])(node_modules|dist|dev-dist)([\\/]|$)/.test(typeof entry === 'string' ? entry : entry.name);
 

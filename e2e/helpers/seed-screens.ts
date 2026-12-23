@@ -45,6 +45,8 @@ export interface SeededScreens {
   asset: { id: string; name: string };
   customFieldLabel: { en: string; ar: string };
   voidReason: string;
+  /** An Items workbook with one good row and four broken ones, for the import preview. */
+  brokenImport: Buffer;
 }
 
 interface AdminClient {
@@ -74,8 +76,11 @@ async function json<T>(response: APIResponse, status: number): Promise<T> {
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60 * 1000).toISOString();
 
-/** The Items template from the API with one item added below its example row (the columns found by their English half). */
-async function itemsWorkbook(api: APIRequestContext, auth: { authorization: string }, code: string): Promise<Buffer> {
+/** One row of the Items template, by the English half of each column's header. */
+type ItemRow = Partial<Record<'Item code' | 'Name (English)' | 'Category' | 'Unit' | 'Minimum quantity', string>>;
+
+/** The Items template from the API with these rows below its example row (the columns found by their English half). */
+async function itemsWorkbook(api: APIRequestContext, auth: { authorization: string }, rows: ItemRow[]): Promise<Buffer> {
   const template = await api.get('/imports/templates/ITEMS.xlsx', { headers: auth });
   expect(template.status()).toBe(200);
   const wb = new ExcelJS.Workbook();
@@ -86,13 +91,15 @@ async function itemsWorkbook(api: APIRequestContext, auth: { authorization: stri
     const english = String(cell.value).split(' / ')[1]?.replace(/\s*\*$/, '');
     if (english) columnOf.set(english, n);
   });
-  const row = sheet.getRow(3);
-  for (const [header, value] of [['Item code', code], ['Name (English)', 'Imported paint 18L'], ['Category', 'Paint'], ['Unit', 'tin']] as const) {
-    const n = columnOf.get(header);
-    if (n === undefined) throw new Error(`the Items template has no column "${header}"`);
-    row.getCell(n).value = value;
-  }
-  row.commit();
+  rows.forEach((values, i) => {
+    const row = sheet.getRow(3 + i);
+    for (const [header, value] of Object.entries(values)) {
+      const n = columnOf.get(header);
+      if (n === undefined) throw new Error(`the Items template has no column "${header}"`);
+      row.getCell(n).value = value;
+    }
+    row.commit();
+  });
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -185,11 +192,22 @@ export async function seedScreens(lang: 'en' | 'ar', label = 'screens'): Promise
         file: {
           name: 'items.xlsx',
           mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          buffer: await itemsWorkbook(api, stores, `IMP-${digits}`),
+          buffer: await itemsWorkbook(api, stores, [{ 'Item code': `IMP-${digits}`, 'Name (English)': 'Imported paint 18L', Category: 'Paint', Unit: 'tin' }]),
         },
       },
     });
     expect(job.status(), await job.text()).toBe(201);
+
+    // Not uploaded here: the screens capture uploads it to picture the preview's row errors (M28, checklist 14). Row 3
+    // is good; then a code used twice, a row with no code, one with no unit and one whose minimum is not a number.
+    const good = { 'Item code': `BAD-${digits}`, 'Name (English)': 'Wall paint 18L', Category: 'Paint', Unit: 'tin' };
+    const brokenImport = await itemsWorkbook(api, stores, [
+      good,
+      { ...good, 'Name (English)': 'The same code again' },
+      { 'Name (English)': 'No code', Category: 'Paint', Unit: 'tin' },
+      { 'Item code': `BAD2-${digits}`, 'Name (English)': 'No unit', Category: 'Paint' },
+      { ...good, 'Item code': `BAD3-${digits}`, 'Minimum quantity': 'ten' },
+    ]);
 
     // The storekeeper's own issue and the void he asks for (he lacks the direct right).
     const keeper = await bearer(storekeeper, `e2e-${label}-seed-sk-${stamp}`);
@@ -217,6 +235,7 @@ export async function seedScreens(lang: 'en' | 'ar', label = 'screens'): Promise
       asset: { id: asset.id, name: assetName },
       customFieldLabel,
       voidReason,
+      brokenImport,
     };
   } finally {
     await admin.$disconnect();

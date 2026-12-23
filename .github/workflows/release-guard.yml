@@ -1,0 +1,30 @@
+name: release guard
+
+# M28 (checklist 20, "changes only through CI"). Railway deploys every push to `release`, so a commit that never went
+# through a pull request to master would ship untested. This fails, and GitHub emails whoever pushed, when the pushed
+# commit is not on master. It cannot stop the deploy, which starts from the same push: what to do then is
+# docs/OPERATIONS.md section 8.
+on:
+  push:
+    branches: [release]
+
+permissions:
+  contents: read
+
+jobs:
+  on-master:
+    name: the released commit is on master
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Check the commit
+        run: |
+          set -euo pipefail
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "$GITHUB_SHA is on master"
+          else
+            echo "::error::$GITHUB_SHA was pushed to release but is not on master: it is deploying without CI. See docs/OPERATIONS.md section 8."
+            exit 1
+          fi

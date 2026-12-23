@@ -24,6 +24,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { Page } from '../components/ui/Page';
 import { STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD, TABLE, TABLE_WRAP, TH, TH_NUM } from '../components/ui/table';
+import { RetryButton } from '../components/ui/RetryButton';
 
 const SEARCH_DELAY_MS = 300;
 
@@ -147,7 +148,7 @@ export function Catalog() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton onRetry={() => load()} />
           </div>
         )}
 

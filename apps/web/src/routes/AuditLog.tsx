@@ -25,6 +25,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 /** A date input's day, as the first instant (or last millisecond) of that day in the company's zone (D-024). */
 const dayStart = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).start.toISOString();
@@ -237,7 +238,7 @@ export function AuditLog() {
         {error && (
           <div className="space-y-2">
             <Alert>{error}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
         {rows && rows.length === 0 && !error && (

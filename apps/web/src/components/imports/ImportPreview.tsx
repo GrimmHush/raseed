@@ -316,7 +316,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
 
       <div className="flex flex-wrap items-center gap-3">
         {issues.length > 0 && (
-          <Button variant="ghost" className="min-h-11" disabled={report.busy} onClick={() => void report.run(() => api.downloadImportIssues(job.id))}>
+          <Button variant="ghost" className="min-h-11" loading={report.busy} onClick={() => void report.run(() => api.downloadImportIssues(job.id))}>
             {t('preview.downloadIssues')}
           </Button>
         )}

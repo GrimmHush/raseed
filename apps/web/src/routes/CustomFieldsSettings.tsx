@@ -29,6 +29,7 @@ import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 const ENTITIES = [CustomFieldEntity.ITEM, CustomFieldEntity.MOVEMENT] as const;
 const TYPES = [CustomFieldType.TEXT, CustomFieldType.NUMBER, CustomFieldType.DATE, CustomFieldType.SELECT] as const;
@@ -73,7 +74,7 @@ export function CustomFieldsSettings() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton onRetry={() => load()} />
           </div>
         )}
         {lists && ENTITIES.map((entity) => {

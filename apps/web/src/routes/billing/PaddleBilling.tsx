@@ -22,6 +22,7 @@ import { useCardPurchases } from './useCardPurchases';
 import { usePaidReturn } from './usePaidReturn';
 import { useSubscriptionActions } from './useSubscriptionActions';
 import { UsdPlansCard, useAddOnPrice } from './UsdPlansCard';
+import { RetryButton } from '../../components/ui/RetryButton';
 
 /** Billing by card subscription, in USD (M31, D-203): Paddle sells and charges, this page starts it and shows it. */
 export function PaddleBilling({ plans, summary, data, companyName, day }: BillingPageProps) {
@@ -77,7 +78,7 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
       {loadError && (
         <>
           <Alert>{loadError}</Alert>
-          <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+          <RetryButton onRetry={() => load()} />
         </>
       )}
       <PaidNotice phase={paidPhase} />

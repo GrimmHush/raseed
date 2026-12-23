@@ -83,3 +83,12 @@ test('logical properties and logical-css-ignore pass for the new rules', () => {
   assert.deepEqual(names('.a { margin-inline-start: 4px; inset-inline-start: 0; text-align: start }'), []);
   assert.deepEqual(names('<div className="-translate-x-1/2">x</div> {/* logical-css-ignore: centred overlay */}'), []);
 });
+
+test('flags motion along X in raw CSS, keyframes and slide utilities, not along Y', () => {
+  for (const src of ['transform: translateX(100%)', "from: { transform: 'translate(-50%, 0)' }", 'transform: translate3d(8px, 0, 0)', 'animate-slide-in-right', 'slide-in-from-left-4', 'translate-x-full']) {
+    assert.ok(names(src).length > 0, src);
+  }
+  for (const src of ['transform: translateY(8px)', 'transform: translate(0, 8px)', 'motion-safe:animate-pulse', 'translate-y-2', "t('nav.translate')"]) {
+    assert.deepEqual(names(src), [], src);
+  }
+});

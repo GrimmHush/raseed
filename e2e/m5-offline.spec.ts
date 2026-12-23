@@ -758,10 +758,11 @@ test.describe.serial('M13: offline sync verification, in Arabic', () => {
     await expect(page.getByRole('heading', { name: arAuth.login.title, level: 1 })).toBeVisible();
     await expect(page.getByText(arErrors.SESSION_REPLACED)).toBeVisible();
 
-    // Signing in again sends both entries.
-    const synced = page.waitForResponse(isSyncCommands);
+    // Signing in again sends both entries. Waited for by its REQUEST: the replaced session's own sync call may still be
+    // unanswered here, and its 401 would be taken for the new session's answer (seen once in CI, M28).
+    const sent = page.waitForRequest((r) => r.url().endsWith('/api/sync/commands') && r.method() === 'POST');
     await signIn(page, who);
-    const response = await synced;
+    const response = (await (await sent).response())!;
     expect(response.status()).toBe(200);
     expect(((await response.json()) as SyncAnswer).results.map((r) => r.status)).toEqual(['APPLIED', 'APPLIED']);
     await expect(page.getByTestId('sync-pending')).toHaveCount(0);

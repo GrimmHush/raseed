@@ -15,6 +15,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { SEVERITY_ORDER, severityOfRow, type Severity } from '../components/alertSeverity';
+import { RetryButton } from '../components/ui/RetryButton';
 
 const KNOWN: readonly string[] = Object.values(AlertType);
 
@@ -136,7 +137,7 @@ export function Alerts() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
         {loading && <LoadingStatus />}
