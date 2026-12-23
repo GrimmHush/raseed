@@ -11,6 +11,29 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-209 — Going live on Paddle: test subscriptions are ended, not erased, and only cards at first
+
+**Date:** 2026-12-23
+**Status:** Decided (agent rulings while writing `docs/runbooks/paddle-go-live.md`). Amends the note in
+`docs/DEPLOY-RAILWAY.md` that test rows must be cleared before the live keys.
+
+**In plain words.** Before real money moves, every test subscription is cancelled and the time it gave is ended. The test
+payments stay in the history of the test companies. At first customers can pay by card only.
+
+**Decision.**
+
+- **Ended is enough.** Our rows do not say which Paddle account they came from. The ones that could do harm are those not
+  `canceled`: they refuse a new checkout and the daily check reports them. So they are cancelled at Paddle while the site
+  still listens to the test account. A completed test payment grants nothing by itself. Erasing would need a new tool that
+  deletes payment records on production, used once: not worth its risk.
+- **The real test uses a new company**, never one with test payments.
+- **Card only at launch.** The test account also offers PayPal and Bancontact, and we never tried a renewal or a refund with
+  them.
+- **No abandoned-checkout emails.** Their link opens an old transaction, which can be paid after the company subscribed.
+- **The API key expires** (the test key on 2027-03-23), so its replacement is a row in `docs/operations-calendar.md`.
+
+---
+
 ## D-208 — Raseed writes once when a card renewal fails, and an ended subscription has no undo
 
 **Date:** 2026-12-23
