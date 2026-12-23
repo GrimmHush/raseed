@@ -39,6 +39,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'GET /billing/invoices/:id:id': 'invoice',
   'GET /billing/invoices/:id.pdf:id': 'invoice',
   'POST /billing/invoices/:id/pay:id': 'invoice',
+  'POST /billing/paddle/payments/:id/invoice:id': 'cardPayment',
   'GET /billing/invoices/:id/attempt:id': 'invoice',
   'PATCH /catalog/categories/:id:id': 'category',
   'GET /catalog/items/:id:id': 'item',
@@ -97,6 +98,7 @@ const COMPANY_WIDE_FIXTURES: Record<string, string> = {
   category: 'the catalog is company-wide',
   customField: 'field definitions are company-wide (D-035)',
   invoice: 'billing is the company\'s (and MANAGEMENT-only)',
+  cardPayment: 'billing is the company\'s (and MANAGEMENT-only)',
 };
 
 /**
@@ -287,6 +289,9 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
     multipart: true,
     ownAnswer: { code: 'IMPORT_NO_ROWS', why: 'the template has no rows; the project is checked before the rows are (ImportsService.upload)' },
     cases: [{ body: (ids) => ({ kind: 'OPENING_BALANCES', projectId: ids.projectP1 }), ids: { projectId: 'projectP1' } }] },
+  // M31 (D-203)
+  'POST /billing/paddle/change': { ownAnswer: { code: 'BILLING_ACTION_UNAVAILABLE', why: 'the fixture company has no card subscription; the project is checked first' }, cases: [{ body: (ids) => ({ kind: 'EXTRA_SEATS', projectId: ids.projectP1, qty: 1 }), ids: { projectId: 'projectP1' } }] },
+  'POST /billing/paddle/change/preview': { ownAnswer: { code: 'BILLING_ACTION_UNAVAILABLE', why: 'the fixture company has no card subscription; the project is checked first' }, cases: [{ body: (ids) => ({ kind: 'EXTRA_SEATS', projectId: ids.projectP1, qty: 1 }), ids: { projectId: 'projectP1' } }] },
   'POST /sync/commands': {
     token: 'storesManager',
     refused: (res) => ['FORBIDDEN', 'NOT_FOUND'].includes(syncCode(res) ?? ''),
@@ -313,6 +318,9 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
 /** Write routes whose body names no tenant row (or that take no body). A new route must be placed in one of the two lists. */
 export const NO_BODY_IDS = new Set([
   'POST /billing/checkout',
+  'POST /billing/paddle/checkout', // M31 (D-201): a plan and an interval
+  'POST /billing/paddle/card', // no body
+  'POST /billing/paddle/payments/:id/invoice', // no body
   'POST /billing/invoices/:id/pay',
   'POST /billing/upgrade',
   'POST /billing/extra-projects',
@@ -517,6 +525,15 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     await resetThrottle(ctx);
     b = await buildTenantFixture(ctx.app, ctx, 'tenant-b');
     await resetThrottle(ctx);
+    for (const f of [a, b]) {
+      const { id } = await ctx.owner.providerTransactionRecord.create({
+        data: {
+          companyId: f.companyId, provider: 'paddle', status: 'COMPLETED', transactionId: `txn_${f.companyId}`, origin: 'api', currency: 'USD',
+          netMinor: 7500, taxMinor: 0, totalMinor: 7500, paidAt: new Date(),
+        },
+      });
+      f.ids.cardPayment = id;
+    }
     snapshotB = await snapshotTenant(ctx, b.companyId);
   }, 120_000);
   afterAll(() => ctx.close());

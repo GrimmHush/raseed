@@ -14,21 +14,23 @@ The Plans table lists **Basic**, **Professional** and **Enterprise**, each with 
 - **Extra projects**: buy projects beyond what the plan allows.
 - **Upgrade** moves you to a larger plan, for a prorated amount for the rest of the period. **Downgrade** is possible only when your active projects and seats fit the smaller plan; the screen lists what to archive or free first.
 
-During the trial, extra seats and extra projects are free to set up. Once you are paying, they are bought and invoiced.
+During the trial, extra seats and extra projects are free to set up, and they are added to the price when you subscribe. Once you are paying, an upgrade, an extra seat or an extra project charges your card for the rest of the period. The screen shows the amount first, and nothing is charged until you confirm. A smaller plan or fewer extras makes the next payment smaller.
 
 # Paying and renewing
 
-A renewal, an upgrade or an extra seat or project creates an invoice. Choose **Pay** on it and pay by M-Pesa or by card. Invoices stay listed under Invoices, where you can download each as a PDF. Use **Renew now** to start a new period on your current plan.
+Choose **Subscribe** and pay by card. Prices are in US dollars, and tax is added at checkout where it applies. Payments are handled by Paddle, our payment partner: its name is on the receipt and on your card statement.
+
+The subscription **renews automatically**: your card is charged at the start of each month or year until you cancel. The Billing screen shows the date of the next payment and lists your payments, each with its invoice. Use **Update card** to change the card.
 
 # When payment is late
 
-If a renewal is not paid by the end of the paid period, the status becomes **Payment overdue**. You get 5 days in which the app still works, with a banner counting down the days. After that the status becomes **Read-only**.
+If your card is refused at a renewal, choose **Update card and pay** on the Billing screen. If the renewal is not paid by the end of the paid period, the status becomes **Payment overdue**. You get 5 days in which the app still works, with a banner counting down the days. After that the status becomes **Read-only**.
 
 When a subscription is read-only, or cancelled, you can still look at your records, but changes and downloads are turned off, and entries recorded offline are not accepted until the company pays again. Management can still pay, and can ask for one export of the company's data. Paying again restores the app.
 
 # Cancelling
 
-Choose **Cancel subscription** on the Billing screen. You type the company name to confirm, and you may say why.
+Choose **Cancel subscription** on the Billing screen. You type the company name to confirm, and you may say why. Your card is not charged again.
 
 - If you have paid time left, the cancellation takes effect at the end of the paid period. You keep full access until then, and the screen shows the date. While it is scheduled, you can choose **Undo cancellation**.
 - If the subscription is in its trial, overdue or read-only, the cancellation takes effect at once.

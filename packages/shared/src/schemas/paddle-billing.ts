@@ -1,0 +1,49 @@
+import { z } from 'zod';
+
+/** Amounts are in the currency's smallest unit (cents). */
+export const paddlePreviewSchema = z
+  .object({
+    currency: z.string().length(3),
+    netMinor: z.number().int(),
+    taxMinor: z.number().int(),
+    totalMinor: z.number().int(),
+    /** The next regular payment, tax included; null when none is due. */
+    nextTotalMinor: z.number().int().nullable(),
+    nextBilledAt: z.string().datetime().nullable(),
+  })
+  .strict();
+export type PaddlePreview = z.infer<typeof paddlePreviewSchema>;
+
+export const paddlePaymentSchema = z
+  .object({
+    id: z.string().uuid(),
+    invoiceNumber: z.string().nullable(),
+    /** Paddle's word for why it was taken: `api`, `subscription_recurring`, `subscription_update`, ... */
+    origin: z.string(),
+    currency: z.string().length(3),
+    netMinor: z.number().int(),
+    taxMinor: z.number().int(),
+    totalMinor: z.number().int(),
+    paidAt: z.string().datetime(),
+    /** Refunds, credits and chargebacks of it, with Paddle's status (`approved`, `pending_approval`, `rejected`). */
+    adjustments: z.array(z.object({ action: z.string(), status: z.string(), totalMinor: z.number().int() }).strict()),
+  })
+  .strict();
+export type PaddlePayment = z.infer<typeof paddlePaymentSchema>;
+
+/** The company's card subscription and its payments, newest first (at most PADDLE_PAYMENTS_SHOWN). */
+export const paddleBillingSchema = z
+  .object({
+    subscription: z
+      .object({
+        status: z.enum(['active', 'past_due', 'paused', 'trialing']),
+        nextBilledAt: z.string().datetime().nullable(),
+        cancelsAt: z.string().datetime().nullable(),
+      })
+      .strict()
+      .nullable(),
+    payments: z.array(paddlePaymentSchema),
+  })
+  .strict();
+export type PaddleBilling = z.infer<typeof paddleBillingSchema>;
+export const PADDLE_PAYMENTS_SHOWN = 100;

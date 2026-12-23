@@ -63,6 +63,7 @@ export const EXPLAIN_EXEMPT: Readonly<Record<string, string>> = {
   'GET /items/:itemId/card.xlsx': 'same statement shapes as `GET /items/:itemId/card`, over the whole window, not one page',
   'GET /imports/:id/issues.xlsx': 'same statement shapes as `GET /imports/:id`, over every issue, not one page',
   'GET /health': 'platform route, not tenant data: one `SELECT current_database()`',
+  'GET /billing/paddle/config': 'no database read',
   'GET /health/live': 'no database read',
   'GET /health/ready': 'platform route, not tenant data: one `SELECT 1`',
   'GET /public/plans': 'platform route, not tenant data',

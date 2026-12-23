@@ -13,6 +13,7 @@ import { EmailRegistry } from '../email/email.registry';
 import type { EmailContent, PriceChangeFacts } from '../email/templates';
 import {
   cancellationEmail,
+  cardRenewalEmail,
   graceDayEmail,
   maintenanceEmail,
   paymentFailedEmail,
@@ -26,6 +27,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
+import { cardRenewal } from './card-renewal';
 import { sentPriceNotices } from './plan-prices.service';
 import { companyEffectiveFrom, resolvePriceDetailed, sortPriceRows } from './pricing';
 
@@ -432,6 +434,16 @@ export class BillingNoticesService {
           // M17-q: reserved before a cancel was scheduled (or before it took effect): no renewal reminder once it is.
           if (effective?.cancelsAt) {
             this.unbuildable(row, 'cancel scheduled');
+            break;
+          }
+          // M31 (D-202): the card is charged, so nothing is asked for. Read at the send: it may have changed since.
+          const renewal = await cardRenewal(db);
+          if (renewal === 'ENDS' || (renewal === 'CHARGES' && row.kind === 'RENEWAL_DUE_1')) {
+            this.unbuildable(row, 'the renewal is Paddle\'s');
+            break;
+          }
+          if (renewal === 'CHARGES') {
+            notices.push({ id: row.id, kind: row.kind, content: (l) => cardRenewalEmail(l, { renewsOn: day(at) }) });
             break;
           }
           const days = row.kind === 'RENEWAL_DUE_7' ? 7 : 1;

@@ -8,6 +8,7 @@ import {
 } from '@raseed/shared';
 import { z } from 'zod';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
+import { PaddleSubscriptionService } from '../billing/paddle-subscription.service';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { RetryOnDeadlock } from '../tenancy/transaction-timeout.decorator';
@@ -17,7 +18,10 @@ const idParam = new ZodValidationPipe(z.string().uuid());
 
 @Controller('projects')
 export class ProjectsController {
-  constructor(private readonly projects: ProjectsService) {}
+  constructor(
+    private readonly projects: ProjectsService,
+    private readonly card: PaddleSubscriptionService,
+  ) {}
 
   @Post()
   @Roles(Role.MANAGEMENT)
@@ -43,11 +47,12 @@ export class ProjectsController {
   @Patch(':id')
   @Roles(Role.MANAGEMENT, Role.STORES_MANAGER)
   @RetryOnDeadlock()
-  update(
+  async update(
     @Param('id', idParam) id: string,
     @Body(new ZodValidationPipe(updateProjectSchema)) body: UpdateProjectInput,
   ) {
-    return this.projects.update(id, body);
+    const project = await this.projects.update(id, body);
+    return body.extraSeats === undefined ? project : this.card.afterLowering(project);
   }
 
   /**
@@ -60,7 +65,7 @@ export class ProjectsController {
   @AllowWhenReadOnly()
   @HttpCode(201)
   @RetryOnDeadlock()
-  archive(@Param('id', idParam) id: string) {
-    return this.projects.archive(id);
+  async archive(@Param('id', idParam) id: string) {
+    return this.card.afterLowering(await this.projects.archive(id));
   }
 }

@@ -16,6 +16,24 @@
 	}
 }
 
+(checkout_page) {
+	# M31 (D-201): the checkout page, the only one that may load Paddle. Its own document and its own policy
+	# (PAY_CONTENT_SECURITY_POLICY and PAY_PERMISSIONS_POLICY in security-headers.ts, pinned by security-headers.test.ts).
+	@pay path /pay /pay.html
+	handle @pay {
+		root * /srv
+		rewrite * /pay.html
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		header X-Content-Type-Options "nosniff"
+		header X-Frame-Options "DENY"
+		header Referrer-Policy "strict-origin-when-cross-origin"
+		header Permissions-Policy `camera=(), microphone=(), geolocation=(), payment=(self "https://buy.paddle.com" "https://sandbox-buy.paddle.com"), usb=(), serial=(), bluetooth=(), hid=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=(), interest-cohort=()`
+		header Content-Security-Policy "default-src 'self'; script-src 'self' https://cdn.paddle.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com; img-src 'self' data:; connect-src 'self'; frame-src https://buy.paddle.com https://sandbox-buy.paddle.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		header Cache-Control "no-cache"
+		file_server
+	}
+}
+
 :{$PORT:8080} {
 	encode zstd gzip
 
@@ -65,6 +83,14 @@
 		file_server
 	}
 
+	# With PAY_HOST set the checkout page has its own origin (D-203), and an old link to it here moves there.
+	@payMoved {
+		path /pay /pay.html
+		expression `"{$PAY_HOST:}" != ""`
+	}
+	redir @payMoved https://{$PAY_HOST:pay.invalid}{uri} 302
+	import checkout_page
+
 	handle {
 		root * /srv
 		# The document users load (index.html, SPA routes, sw.js) carries the same hardening helmet gives
@@ -90,5 +116,28 @@
 			header /assets/* Cache-Control "public, max-age=31536000, immutable"
 			file_server
 		}
+	}
+}
+
+# M31 (D-203): the checkout page on its own host, so that Paddle's script never runs on the origin that holds the app's
+# session. It serves that page, its files and the one public setting it reads; the rest of the API and the app are a 404.
+http://{$PAY_HOST:pay.invalid}:{$PORT:8080} {
+	encode zstd gzip
+	header X-Robots-Tag "noindex"
+	redir /settings/billing https://raseedstock.com{uri} 302
+	import checkout_page
+	handle /api/billing/paddle/config {
+		uri strip_prefix /api
+		reverse_proxy {$API_UPSTREAM}
+	}
+	@payFiles path /assets/* /icons/* /locale-boot.js
+	handle @payFiles {
+		root * /srv
+		header X-Content-Type-Options "nosniff"
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle {
+		respond 404
 	}
 }

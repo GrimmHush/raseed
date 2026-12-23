@@ -42,7 +42,7 @@ RUN VITE_SENTRY_DSN="$VITE_SENTRY_DSN" VITE_SENTRY_ENVIRONMENT="$VITE_SENTRY_ENV
     VITE_SUPPORT_EMAIL="$VITE_SUPPORT_EMAIL" VITE_SUPPORT_WHATSAPP="$VITE_SUPPORT_WHATSAPP" \
     VITE_STATUS_URL="$VITE_STATUS_URL" \
     SENTRY_ORG="$SENTRY_ORG" SENTRY_PROJECT="$SENTRY_PROJECT" \
-    pnpm --filter @raseed/web build && test -f apps/web/dist/index.html && test -f apps/web/dist/sw.js
+    pnpm --filter @raseed/web build && test -f apps/web/dist/index.html && test -f apps/web/dist/pay.html && test -f apps/web/dist/sw.js
 
 # ---- runtime ----
 # An exact Caddy release (M14, audit-10 item 35): the version `caddy:2-alpine` resolved to on 2026-12-14

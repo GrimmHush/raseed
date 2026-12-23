@@ -11,6 +11,129 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-203 — Changing, cancelling and checking a Paddle subscription; the payment page's own address
+
+**Date:** 2026-12-23
+**Status:** Decided (agent rulings while building M31 tasks 6 to 10). Off until `PAYMENT_PROVIDER=paddle`. Amends D-202.
+
+**In plain words.** Buying more charges the card first and only then takes effect. Using less takes effect at once and
+makes the next payment smaller. Cancelling stops the card first. A daily check compares Raseed with Paddle.
+
+**Decision.**
+
+- **Buying more** (a bigger plan, extra users, extra projects). The limits are checked under the company lock and the
+  change is written down (`provider_subscriptions.pendingChange`). Paddle then charges the difference or changes nothing
+  (`on_payment_failure: prevent_change`), and the change is applied. If the answer is lost, the webhook, the next change
+  or the daily check compares what Paddle holds: it finishes the change, or forgets it after 2 minutes. One change at a
+  time, and none in the 30 minutes before a renewal, while a payment is overdue or while a cancel is scheduled.
+- **Using less** (a smaller plan, fewer add-ons, an archived project). Saved here first; Paddle is told after the commit
+  with `do_not_bill`. No refund. A failed call is logged and the daily check tries again. That path can only lower a
+  price, never raise one. It takes the same one-at-a-time place as a purchase.
+- **Cancelling** asks Paddle first, for every subscription that can still charge the company. If Paddle cannot be reached the answer is 503 and nothing is cancelled. Paid time is
+  kept; an overdue subscription ends at once, so that no retry charges the card. A cancel or undo made in Paddle is
+  followed here.
+- **Refunds** are made in Paddle by the owner. The webhook records them, alerts the owner and shows them in the console
+  and on the Billing page. A refund does not end access; cancel as well when it should.
+- **`paddle-reconcile`** runs daily (00 UTC). It reports differences and repairs only the two cases above.
+- **`tenant:delete` refuses** while the company has a card subscription that has not ended.
+- **`/pay` can have its own host** (`PAY_HOST` on the web service, `PADDLE_PAY_ORIGIN` on the API). That host serves the
+  checkout page, its files and the public config route, and answers 404 to the rest.
+
+**Not built.** The USD 155 setup fee (it waits for Paddle's answer on its tax category); monthly to yearly in the middle
+of a period (cancel, then subscribe again when the period ends); raising the price of existing subscribers (a USD change
+in `plan_prices` would reach a subscriber at their next change, so do not make one while Paddle is live).
+
+---
+
+## D-202 — How a Paddle subscription is opened, paid and renewed
+
+**Date:** 2026-12-23
+**Status:** Decided (agent rulings while building M31 tasks 3 to 5). Off until `PAYMENT_PROVIDER=paddle`.
+
+**In plain words.** The server creates the payment, a separate page at `/pay` shows Paddle's window, and only Paddle's
+signed message turns access on.
+
+**Decision.**
+
+- **Its own services, not the invoice path.** `PaddleCheckoutService` and `PaddleWebhookService` sit beside
+  `BillingService`. Paddle is not in `PaymentProviderRegistry`: that seam pays our KES invoices, and Paddle has none.
+- **A checkout is recorded before Paddle is called** (an OPEN `provider_transactions` row with our reference). If Paddle
+  or the last write fails, a payment that arrives anyway still finds its company.
+- **What was paid decides access.** The plan, interval and extra projects are read from the paid items. Anything that is
+  not exactly one of our plans plus our add-ons is recorded, marked `PAYMENT_UNAPPLIED` and logged as an error. Extra
+  users belong to a project, which Paddle does not know, so a difference is logged, not changed.
+- **A period never moves backwards.** A late renewal is recorded and marked unapplied.
+- **Unused trial days** are added to the first period in our database first, then at Paddle. If that call fails the
+  webhook answers 503 and Paddle's next delivery finishes it; running it again changes nothing.
+- **An event we need but cannot read is an error**, so Paddle repeats it, rather than a silent skip.
+- **Emails.** Paddle, as the seller, sends the receipt and the failed-card emails, so Raseed sends neither. A company
+  Paddle charges gets one renewal email, 7 days before ("your card will be charged"), and the read-only one. It gets no
+  "please pay" email the day before, no daily grace email, and no notice of a KES price change.
+- **`/pay` is its own document** with its own policy; the app's policy is unchanged. The page reads Paddle's public client
+  token from `GET /billing/paddle/config`, so one web image works with the sandbox and the live account. Both Paddle
+  environments are therefore in its policy.
+
+**Consequences.** The trial-days call happens before the webhook answers, so a slow Paddle can pass its own 5-second
+limit; Paddle then repeats the event, which is harmless. A company whose card failed cannot open a second subscription
+until Paddle cancels the first; the card-update link comes with the billing page (task 6). Payments, refunds and
+unapplied ones are not yet on the platform console: until then they show only in the logs and the audit trail.
+
+---
+
+## D-201 — Paddle is the payment provider and the seller; what the sandbox spike settled
+
+**Date:** 2026-12-23
+**Status:** Decided (owner: Paddle, USD, automatic renewal, no M-Pesa, setup fee USD 155, tax added at checkout; agent:
+the rulings in `docs/superpowers/plans/2026-12-22-m31-paddle.md` and below). Amends D-052 and D-147. Nothing is built yet.
+
+**In plain words.** Customers will pay Paddle by card. Paddle adds the tax, renews automatically and pays refunds; Raseed
+decides who can use what. Real test purchases in Paddle's sandbox answered the plan's open questions.
+
+**Context.** Raseed has no customers yet (owner, 2026-12-23), so nothing has to be migrated or run side by side.
+
+**What the sandbox showed (2026-12-22 and 23).**
+
+1. A basic plan with two extra users for a Kenyan buyer is USD 105.00 plus 16% VAT, USD 121.80.
+2. `custom_data` set by our server on the transaction reaches the subscription.
+3. The paid events arrive within a second of each other. `transaction.paid` has no subscription id or invoice number;
+   `transaction.completed` has both. `subscription.activated` came before it.
+4. **The buyer could change the number of extra users on Paddle's page**, because the catalog price allows 1 to 500. An
+   inline price on the same product with `quantity` minimum and maximum both set to the bought number removes the
+   control. Such a price gets a new id (`type: custom`).
+5. The discount box is an account setting and is now off in the sandbox. The email can still be changed on the page.
+6. Moving `next_billed_at` with `do_not_bill` keeps unused trial days: no charge, and the current period ends later.
+7. After that, an upgrade in the same period prices the new plan for the added days too, but credits only what was paid:
+   Basic to Professional cost USD 83.06 before tax, about USD 65 without the four added days.
+8. A downgrade with `do_not_bill` made no transaction. Cancel at period end sets `scheduled_change` and clears
+   `next_billed_at`; setting `scheduled_change` to null undoes it.
+9. The checkout works, bank approval (3-D Secure) included, with `script-src https://cdn.paddle.com`,
+   `style-src https://sandbox-cdn.paddle.com` and `frame-src https://sandbox-buy.paddle.com`, and no Paddle entry in
+   `connect-src`. Paddle.js also adds inline styles, which that policy blocked. It has Arabic.
+10. **A declined renewal still moves the subscription's `current_billing_period` to the new month**, and for about two
+    seconds its status is `active` with the new dates. The renewal that was paid sent `subscription.updated` first too.
+11. Cancelling a `past_due` subscription immediately also cancelled its unpaid renewal transaction.
+12. A refund starts as `pending_approval`, even in the sandbox.
+13. The default payment link must be https. The sandbox's is `https://raseedstock.com/pay`, which does not exist yet.
+
+**Decision.**
+
+- Extra users and extra projects are sold with an inline price of fixed quantity. Items are recognised by product id, not
+  price id, and access follows the items Paddle reports, never what the browser asked for.
+- A company's paid period comes only from the `billing_period` of a `transaction.completed`, or from our own move of the
+  first period's end for trial days. A subscription event never sets it (point 10); `parsePaddleEvent` leaves it out.
+- Paddle's payments get tables of their own (`provider_subscriptions`, `provider_transactions`, `provider_adjustments`),
+  not new columns on `invoices`, `payments` and `payment_refunds`. Paddle issues the invoice, so ours would be a second
+  one, and no existing KES total can then read cents of a dollar as shillings.
+- Every checkout item is an inline price on a Paddle product, with the amount from our `plan_prices`. Configuration holds
+  five product ids, not price ids, so the two price lists cannot drift apart.
+- Company matching uses our reference in `custom_data`, never the email, because the buyer can change it.
+- The confirmation of an upgrade shows Paddle's own preview amount (point 7). The added days stay.
+- `/pay` allows inline styles in its own policy only. The app's policy is unchanged.
+- Paystack is removed as soon as Paddle works in the sandbox, not after a month of live renewals.
+
+**Consequences.** Still open: the retry window is a dashboard setting, not yet set to 5 days. The live origins differ from
+the sandbox ones and must be checked at launch.
+
 ## D-200 — The forced-JIT leg of the sync reference perf test asserts the plan shape and the second JIT run, not the first
 
 **Date:** 2026-12-22

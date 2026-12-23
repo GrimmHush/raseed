@@ -25,7 +25,7 @@ const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
 const INV = '33333333-3333-4333-8333-333333333333';
 // O3 (VAT) and O1 (refund rule): the exact copy.
-const VAT_NOTE = 'Prices exclude VAT. Raseed Stock is not registered for VAT.';
+const VAT_NOTE = 'Prices exclude VAT and other sales taxes. Tax is added at checkout where it applies.';
 const REFUND_RULE = 'Payments are not refunded for unused time, except in a dispute (you forgot to cancel before a renewal, chose the wrong plan, or the app did not work as promised) or when you reject a change to our terms on an annual plan. The setup fee is not refundable once setup is done.';
 
 const plans = {
@@ -53,6 +53,7 @@ const summaryOf = (raw: Record<string, unknown>, over: Record<string, unknown> =
     ],
   },
   openInvoices: [],
+  paddle: null,
   };
 };
 
@@ -252,7 +253,7 @@ describe('Billing', () => {
     await setLocale('ar');
     open(PRO_ACTIVE, {}, {}, [invoice()]);
     await screen.findByRole('table', { name: 'الباقات' });
-    expect(screen.getByText('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.')).toBeInTheDocument();
+    expect(screen.getByText('الأسعار لا تشمل ضريبة القيمة المضافة ولا ضرائب المبيعات الأخرى. تُضاف الضريبة عند الدفع حيثما تنطبق.')).toBeInTheDocument();
     // M18 (carry T-ar): the pay panel's refund rule is the Arabic copy, compared with the locale file's own value (not a
     // literal), so the owner's edit of the Arabic text does not churn this test.
     expect(screen.queryByText(arBilling.refundRule)).not.toBeInTheDocument();

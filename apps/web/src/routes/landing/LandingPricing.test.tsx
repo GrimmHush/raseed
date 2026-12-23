@@ -35,7 +35,7 @@ describe('LandingPricing', () => {
     expect(await screen.findByText('$75')).toBeInTheDocument();
     expect(screen.getByText('$140')).toBeInTheDocument();
     expect(screen.getByText('$230')).toBeInTheDocument();
-    expect(screen.getAllByText('or the equivalent in local currency')).toHaveLength(3);
+    expect(screen.getAllByText('billed in US dollars')).toHaveLength(3);
     expect(screen.getByRole('radio', { name: 'Monthly' })).toBeChecked();
     expect(screen.getByText('Popular')).toBeInTheDocument();
     expect(screen.getByText('Extra user: $15 per month')).toBeInTheDocument();
@@ -136,19 +136,19 @@ describe('LandingPricing', () => {
     stubPlans(SEED);
     const first = renderPricing();
     await screen.findByText('$75');
-    expect(screen.getByText('Prices exclude VAT. Raseed Stock is not registered for VAT.')).toBeInTheDocument();
+    expect(screen.getByText('Prices exclude VAT and other sales taxes. Tax is added at checkout where it applies.')).toBeInTheDocument();
     first.unmount();
     stubApi({ '/public/plans': reply(500, { code: 'INTERNAL' }) });
     renderPricing();
     await screen.findByText('See current prices after you sign up.');
-    expect(screen.getByText('Prices exclude VAT. Raseed Stock is not registered for VAT.')).toBeInTheDocument();
+    expect(screen.getByText('Prices exclude VAT and other sales taxes. Tax is added at checkout where it applies.')).toBeInTheDocument();
   });
 
   it('O3: the VAT line in Arabic', async () => {
     await setLocale('ar');
     stubPlans(SEED);
     renderPricing();
-    expect(await screen.findByText('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.')).toBeInTheDocument();
+    expect(await screen.findByText('الأسعار لا تشمل ضريبة القيمة المضافة ولا ضرائب المبيعات الأخرى. تُضاف الضريبة عند الدفع حيثما تنطبق.')).toBeInTheDocument();
   });
 
   it('uses Western digits in Arabic', async () => {

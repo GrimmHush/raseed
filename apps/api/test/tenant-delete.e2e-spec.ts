@@ -86,6 +86,16 @@ describe('tenant:delete (M16 Task 3)', () => {
     await ctx.owner.termsBannerState.create({ data: { companyId, userId, version } });
     const notice = await ctx.owner.billingNotice.create({ data: { companyId, kind: 'TERMS_CHANGE', key: version } });
     await ctx.owner.termsEmailSend.create({ data: { companyId, noticeId: notice.id, userId, version, locale: 'en', sendStatus: 'SENT' } });
+    // M31 (D-201, D-203): an ended card subscription (a live one refuses the deletion), its payment and a refund of it.
+    await ctx.owner.providerSubscription.create({
+      data: { companyId, provider: 'paddle', subscriptionId: `sub_${slug}`, customerId: `ctm_${slug}`, status: 'canceled', items: [], canceledAt: ago(400), lastEventAt: ago(400) },
+    });
+    const cardPayment = await ctx.owner.providerTransactionRecord.create({
+      data: { companyId, provider: 'paddle', status: 'COMPLETED', transactionId: `txn_${slug}`, origin: 'api', currency: 'USD', netMinor: 7500, taxMinor: 0, totalMinor: 7500, paidAt: ago(430) },
+    });
+    await ctx.owner.providerAdjustment.create({
+      data: { companyId, provider: 'paddle', adjustmentId: `adj_${slug}`, transactionRowId: cardPayment.id, action: 'refund', status: 'approved', currency: 'USD', taxMinor: 0, totalMinor: 7500, lastEventAt: ago(420) },
+    });
     // M18 (T7, D-170): the metrics rollups.
     await ctx.owner.companyActivityWeek.create({ data: { companyId, weekStart: new Date('2027-03-08T00:00:00Z'), movements: 1, computedAt: ago(10) } });
     await ctx.owner.companyMilestone.create({ data: { companyId, firstMovementAt: ago(10) } });
@@ -378,7 +388,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     // M19 (T5, D-181): one BILLING_EXPORT_SERVED platform row, counts only; the refusal below adds none.
     const served = () => ctx.owner.platformAuditLog.findMany({ where: { action: 'BILLING_EXPORT_SERVED' }, select: { platformAdminId: true, companyId: true, details: true } });
     expect(await served()).toEqual([
-      { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', invoices: invoices.length, payments: payments.length, refunds: refunds.length } },
+      { platformAdminId: null, companyId: a.companyId, details: { via: 'cli', invoices: invoices.length, payments: payments.length, refunds: refunds.length, providerSubscriptions: 1, providerTransactions: 1, providerAdjustments: 1 } },
     ]);
 
     const unknown = runCli(['billing-export', randomUUID()]);

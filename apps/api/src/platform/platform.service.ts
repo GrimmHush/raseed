@@ -44,6 +44,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
+import { paddleCompanyView } from '../billing/paddle-view';
 import { FullExportService } from './full-export.service';
 import { computeMetrics, firstRowWeek } from './platform-metrics';
 import { decryptSecret, encryptSecret } from '../common/mfa/mfa-crypto';
@@ -352,6 +353,7 @@ export class PlatformService {
           refundedKes: refunded.get(p.id) ?? 0,
         })),
         refs: attempts.map((a) => a.providerRef),
+        paddle: await paddleCompanyView(db),
         counts: {
           projects: projects.length,
           activeProjects: active.length,
@@ -374,6 +376,7 @@ export class PlatformService {
         return { ...p, resolvedAt: resolved ? resolved.at.toISOString() : null, resolvedNote: resolved?.note ?? null };
       }),
       paymentEvents: events.map(eventView),
+      paddle: inTenant.paddle,
       counts: inTenant.counts,
     };
   }

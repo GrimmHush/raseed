@@ -170,6 +170,9 @@ model Company {
   termsBannerStates       TermsBannerState[]
   termsEmailSends         TermsEmailSend[]
   paymentRefunds          PaymentRefund[]
+  providerSubscriptions   ProviderSubscription[]
+  providerTransactions    ProviderTransactionRecord[]
+  providerAdjustments     ProviderAdjustment[]
   activityWeeks           CompanyActivityWeek[]
   milestones              CompanyMilestone?
 
@@ -1173,6 +1176,93 @@ model BillingNotice {
   @@unique([companyId, id])
   @@index([planPriceId])
   @@map("billing_notices")
+}
+
+/// M31 (D-201): the latest state of a subscription the payment provider (Paddle) runs for a company. It holds no paid
+/// period: only a COMPLETED transaction does.
+model ProviderSubscription {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  provider       String    @db.VarChar(20)
+  subscriptionId String    @db.VarChar(100)
+  customerId     String    @db.VarChar(100)
+  /// The provider's own word (CHECK): active | canceled | past_due | paused | trialing.
+  status         String    @db.VarChar(10)
+  /// [{ productId, quantity }]
+  items          Json
+  nextBilledAt   DateTime? @db.Timestamptz(3)
+  cancelsAt      DateTime? @db.Timestamptz(3)
+  canceledAt     DateTime? @db.Timestamptz(3)
+  /// When the event this state came from happened; an older event never overwrites it.
+  lastEventAt    DateTime  @db.Timestamptz(3)
+  /// M31 (D-203): a change asked of the provider and not yet applied here: { id, change, target }.
+  pendingChange  Json?
+  pendingAt      DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, subscriptionId])
+  @@index([companyId, status])
+  @@map("provider_subscriptions")
+}
+
+/// M31 (D-201): a checkout we opened (OPEN) or a payment the provider took (COMPLETED, then final by trigger). Amounts are
+/// in the currency's smallest unit; net plus tax is the total (CHECK).
+model ProviderTransactionRecord {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  provider       String    @db.VarChar(20)
+  /// OPEN | COMPLETED (CHECK)
+  status         String    @db.VarChar(10)
+  /// Ours, sent with the checkout. NULL on a renewal.
+  reference      String?   @db.VarChar(100)
+  transactionId  String?   @db.VarChar(100)
+  subscriptionId String?   @db.VarChar(100)
+  origin         String?   @db.VarChar(100)
+  /// What the checkout asked for: plan, interval, extra users, extra projects.
+  requested      Json?
+  invoiceNumber  String?   @db.VarChar(100)
+  currency       String?   @db.VarChar(3)
+  netMinor       Int?
+  taxMinor       Int?
+  totalMinor     Int?
+  periodStartsAt DateTime? @db.Timestamptz(3)
+  periodEndsAt   DateTime? @db.Timestamptz(3)
+  paidAt         DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  adjustments ProviderAdjustment[]
+
+  @@unique([provider, reference])
+  @@unique([provider, transactionId])
+  @@unique([companyId, id])
+  @@index([companyId, paidAt])
+  @@map("provider_transactions")
+}
+
+/// M31 (D-201): a refund, credit or chargeback of one payment, with its latest status.
+model ProviderAdjustment {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @db.Uuid
+  provider         String   @db.VarChar(20)
+  adjustmentId     String   @db.VarChar(100)
+  transactionRowId String   @db.Uuid
+  action           String   @db.VarChar(100)
+  status           String   @db.VarChar(100)
+  currency         String   @db.VarChar(3)
+  taxMinor         Int
+  totalMinor       Int
+  lastEventAt      DateTime @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  company     Company                   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transaction ProviderTransactionRecord @relation(fields: [companyId, transactionRowId], references: [companyId, id], onDelete: NoAction)
+
+  @@unique([provider, adjustmentId])
+  @@index([companyId, transactionRowId])
+  @@map("provider_adjustments")
 }
 
 /// Platform-global: one row per provider webhook event received, for idempotency. No tenant

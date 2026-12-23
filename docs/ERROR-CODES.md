@@ -97,16 +97,16 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `EXTRA_PROJECTS_PAYMENT_REQUIRED` | 409 | Extra projects must be purchased. Buy them from the billing page. | يجب شراء المشاريع الإضافية. اشترها من صفحة الفوترة. | (text only) |
 | `EXTRA_PROJECTS_IN_USE` | 409 | You have more active projects than that limit allows. Archive projects first. | لديك مشاريع نشطة أكثر مما يسمح به هذا الحد. أرشف بعض المشاريع أولاً. | (text only) |
 | `EXTRA_PROJECTS_MAX` | 409 | A company can have at most 500 extra projects. | لا يمكن أن يتجاوز عدد المشاريع الإضافية للشركة 500 مشروع. | (text only) |
-| `PLAN_DOWNGRADE_BLOCKED` | 409 | Your company does not fit the smaller plan yet. Archive the listed projects or free up seats first. | شركتك لا تناسب الخطة الأصغر بعد. أرشف المشاريع المذكورة أو حرّر بعض المقاعد أولاً. | `routes/Billing.tsx` |
+| `PLAN_DOWNGRADE_BLOCKED` | 409 | Your company does not fit the smaller plan yet. Archive the listed projects or free up seats first. | شركتك لا تناسب الخطة الأصغر بعد. أرشف المشاريع المذكورة أو حرّر بعض المقاعد أولاً. | `routes/billing/useBillingAct.ts` |
 | `EXPORT_ALREADY_REQUESTED` | 409 | Your data export has already been requested. | تم طلب تصدير بياناتك بالفعل. | (text only) |
 | `EXPORT_ALREADY_USED` | 409 | Your one data export has already been provided. | تم تقديم تصدير بياناتك الوحيد بالفعل. | (text only) |
 | `EXPORT_NOT_REQUESTED` | 409 | This company has not requested its data export. | لم تطلب هذه الشركة تصدير بياناتها. | (text only) |
 | `EXPORT_TOO_LARGE` | 409 | The export is too large to produce. Contact support. | التصدير أكبر من أن يُنتج. تواصل مع الدعم. | (text only) |
 | `PAYMENT_PROVIDER_UNAVAILABLE` | 503 | Online payment is not available right now. Contact support to pay another way. | الدفع الإلكتروني غير متاح حالياً. تواصل مع الدعم للدفع بطريقة أخرى. | (text only) |
-| `BILLING_EMAIL_REQUIRED` | 422 | Enter an email address for the payment receipt. | أدخل بريداً إلكترونياً لإيصال الدفع. | `routes/Billing.tsx` |
+| `BILLING_EMAIL_REQUIRED` | 422 | Enter an email address for the payment receipt. | أدخل بريداً إلكترونياً لإيصال الدفع. | `routes/billing/PayPanel.tsx` |
 | `WEBHOOK_SIGNATURE_INVALID` | 401 | The payment notification could not be verified. | تعذّر التحقق من إشعار الدفع. | (text only) |
 | `INVOICE_NOT_PAYABLE` | 409 | This invoice can no longer be paid. Refresh the billing page. | لم يعد بالإمكان دفع هذه الفاتورة. حدّث صفحة الفوترة. | (text only) |
-| `BILLING_ACTION_UNAVAILABLE` | 409 | This billing action is not available for your subscription right now. Refresh the billing page. | هذا الإجراء غير متاح لاشتراكك حالياً. حدّث صفحة الفوترة. | `routes/Billing.tsx` |
+| `BILLING_ACTION_UNAVAILABLE` | 409 | This billing action is not available for your subscription right now. Refresh the billing page. | هذا الإجراء غير متاح لاشتراكك حالياً. حدّث صفحة الفوترة. | `routes/billing/useBillingAct.ts` |
 | `PAYMENT_REQUEST_DECLINED` | 422 | The payment could not be started. Check the phone number, or try another payment method. | تعذّر بدء الدفع. تحقق من رقم الهاتف أو جرّب طريقة دفع أخرى. | (text only) |
 | `SETUP_FEE_ALREADY_RECORDED` | 409 | A setup fee with this reference is already recorded for this company. | رسوم إعداد بهذا المرجع مسجّلة بالفعل لهذه الشركة. | (text only) |
 | `MFA_INVALID_CODE` | 401 | The code is not correct, or it has already been used. Try the current code. | الرمز غير صحيح أو سبق استخدامه. جرّب الرمز الحالي. | `components/MfaParts.tsx` |

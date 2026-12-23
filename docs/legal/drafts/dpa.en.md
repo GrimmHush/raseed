@@ -34,7 +34,7 @@ We implement and maintain the technical and organisational measures in Annex 3, 
 
 ## 7. Transfers outside Kenya
 
-The Customer acknowledges that the subprocessors in Annex 2 process Customer Personal Data outside Kenya, and instructs us to transfer it to them for the purpose of providing the Service. We transfer it only in line with Part VI of the Act and its regulations, with appropriate safeguards: the subprocessor's data processing terms and the transfer mechanisms they rely on, our written assessment of each transfer, and the measures in Annex 3. Where the law requires further safeguards, such as standard clauses issued by the Data Commissioner, we will put them in place, and the Customer will sign any document needed for that. We will give the Customer, on request, the information it needs to show the Data Commissioner the safeguards for these transfers.
+The Customer acknowledges that the subprocessors in Annex 2 process Customer Personal Data outside Kenya and that we may access it from outside Kenya, and instructs us to transfer it for the purpose of providing the Service. We transfer it only in line with Part VI of the Act and its regulations, with appropriate safeguards: the subprocessor's data processing terms and the transfer mechanisms they rely on, our written assessment of each transfer, and the measures in Annex 3. Where the law requires further safeguards, such as standard clauses issued by the Data Commissioner, we will put them in place, and the Customer will sign any document needed for that. We will give the Customer, on request, the information it needs to show the Data Commissioner the safeguards for these transfers.
 
 ## 8. Requests from data subjects
 
@@ -97,7 +97,7 @@ The Customer acknowledges that the subprocessors in Annex 2 process Customer Per
 | Google (Gmail) | Our inbox for email sent to our addresses, which may include support and privacy requests | Not stated by the provider |
 | WhatsApp (Meta) | Support conversations | Including the United States |
 
-Paystack, our payment provider (Ireland), receives billing data for which we are the controller, not Customer Personal Data.
+Paddle, the seller of our subscriptions (United Kingdom), receives billing data as a separate controller. That is not Customer Personal Data, so Paddle is not a subprocessor.
 
 ## Annex 3: Technical and organisational measures
 

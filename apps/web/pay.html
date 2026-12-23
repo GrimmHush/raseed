@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- M31 (D-201): Paddle's checkout, outside the app so that only this page may load Paddle's script (its own headers in
+     security-headers.ts and the Caddyfile). lang and dir are placeholders; locale-boot.js sets both. -->
+<html lang="en" dir="ltr"> <!-- logical-css-ignore: static default document direction -->
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f766e" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <title>Raseed</title>
+    <script src="/locale-boot.js"></script>
+    <link rel="stylesheet" href="/src/pay/pay.css" />
+  </head>
+  <body>
+    <main>
+      <h1 id="title"></h1>
+      <p id="message" role="status"></p>
+      <p class="actions">
+        <button id="retry" type="button" hidden></button>
+        <a id="back" href="/settings/billing"></a>
+      </p>
+    </main>
+    <script type="module" src="/src/pay/main.ts"></script>
+  </body>
+</html>

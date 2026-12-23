@@ -222,6 +222,7 @@ describe('BillingSweepJob.runCompany: a scheduled cancel still gets its price no
     const current = { ...stored, ...resolveSubscription(stored, NOW) };
     const db = {
       company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi', createdAt: BORN }) },
+      providerSubscription: { findMany: jest.fn(async () => []) },
       planPrice: { findMany: jest.fn().mockResolvedValue([BASE, RISE]) },
       // sentPriceNotices (sentAt not null): none sent; the stale pick-up: the held notice, reserved over an hour ago.
       billingNotice: {
@@ -274,6 +275,7 @@ describe('BillingSweepJob: the maintenance notice and the provider list (M27)', 
     const current = { id: 's-1', planId: 'BASIC', interval: 'MONTHLY', status, trialEndsAt: null, periodEndsAt: at(20 * DAY_MS), graceEndsAt: null, cancelsAt: null };
     const db = {
       company: { findFirst: jest.fn().mockResolvedValue({ timezone: 'Africa/Nairobi', createdAt: NOW }) },
+      providerSubscription: { findMany: jest.fn(async () => []) },
       planPrice: { findMany: jest.fn().mockResolvedValue([]) },
       billingNotice: { findMany: jest.fn().mockResolvedValue([]) },
       payment: { findMany: jest.fn().mockResolvedValue([]) },
@@ -316,5 +318,26 @@ describe('BillingSweepJob: the maintenance notice and the provider list (M27)', 
     const broken = { listTransactions: jest.fn().mockRejectedValue(new Error('down')) };
     expect((await job('ACTIVE', broken).sweep.prepare()).failed).toEqual(new Map());
     expect((await job('ACTIVE', null).sweep.prepare()).failed).toEqual(new Map());
+  });
+});
+
+describe('dueReminders for a company Paddle charges (M31, D-202)', () => {
+  const now = new Date('2027-03-01T08:00:00Z');
+  const base = { trialEndsAt: null, periodEndsAt: null, graceEndsAt: null, cancelsAt: null };
+  const kinds = (sub: Partial<Parameters<typeof dueReminders>[0]> & Pick<Parameters<typeof dueReminders>[0], 'status'>, renewal: 'CHARGES' | 'ENDS' | null) =>
+    dueReminders({ ...base, ...sub }, now, '2027-03-01', renewal).map((d) => d.kind);
+  const inHours = (h: number) => new Date(now.getTime() + h * 3_600_000);
+
+  it('keeps the 7-day notice and the read-only one, and drops what Paddle says itself', () => {
+    expect(kinds({ status: 'ACTIVE', periodEndsAt: inHours(100) }, 'CHARGES')).toEqual(['RENEWAL_DUE_7']);
+    expect(kinds({ status: 'ACTIVE', periodEndsAt: inHours(10) }, 'CHARGES')).toEqual([]);
+    expect(kinds({ status: 'GRACE' }, 'CHARGES')).toEqual([]);
+    expect(kinds({ status: 'READ_ONLY', graceEndsAt: inHours(-1) }, 'CHARGES')).toEqual(['READ_ONLY']);
+  });
+
+  it('says nothing of a renewal that will not happen, and changes nothing without Paddle', () => {
+    expect(kinds({ status: 'ACTIVE', periodEndsAt: inHours(100) }, 'ENDS')).toEqual([]);
+    expect(kinds({ status: 'ACTIVE', periodEndsAt: inHours(10) }, null)).toEqual(['RENEWAL_DUE_1']);
+    expect(kinds({ status: 'GRACE' }, null)).toEqual(['GRACE_DAY']);
   });
 });

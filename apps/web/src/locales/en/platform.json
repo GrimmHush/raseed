@@ -126,6 +126,7 @@
       "note": "Note"
     },
     "applied": "Applied",
+    "paddle": {"title":"Card payments (Paddle)","hint":"Refunds are made in Paddle’s dashboard and appear here. A refund does not end access: cancel the subscription too if it should.","none":"No active card subscription.","origin":"Origin","next":"next payment {{day}}","cancels":"cancels {{day}}","status":{"active":"Active","past_due":"Payment overdue","paused":"Paused","trialing":"Trial"}},
     "unapplied": "Not applied: {{reason}}",
     "resolvedOn": "Resolved {{day}}",
     "resolve": {

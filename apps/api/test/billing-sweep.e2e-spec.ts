@@ -11,7 +11,7 @@ import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
 import { EmailSendError, type EmailMessage } from '../src/email/email-provider';
 import { FakeEmailProvider } from '../src/email/fake.provider';
-import { graceDayEmail, maintenanceEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
+import { cardRenewalEmail, graceDayEmail, maintenanceEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -335,6 +335,25 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       expect(sent()).toEqual([]);
       expect(await ctx.owner.billingNotice.count()).toBe(0);
       for (const id of [a, b]) expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: id } })).status).toBe('CANCELLED');
+    });
+  });
+
+  describe('M31 (D-202): a company whose card Paddle charges', () => {
+    const paddle = (companyId: string, cancelsAt: Date | null = null) =>
+      ctx.owner.providerSubscription.create({
+        data: { companyId, provider: 'paddle', subscriptionId: `sub_${companyId}`, customerId: 'ctm_1', status: 'active', items: [], cancelsAt, lastEventAt: T0 },
+      });
+
+    it('is told once, at 7 days, that the card will be charged; never the day before, in grace, or about a KES price', async () => {
+      const week = at(6 * DAY_MS);
+      await paddle(await company('week', { status: 'ACTIVE', periodEndsAt: week }, [{ locale: 'en', email: 'week@paddle.test' }]));
+      await paddle(await company('day', { status: 'ACTIVE', periodEndsAt: at(HOUR_MS) }, [{ locale: 'en', email: 'day@paddle.test' }]));
+      await paddle(await company('grace', { status: 'ACTIVE', periodEndsAt: at(-HOUR_MS) }, [{ locale: 'en', email: 'grace@paddle.test' }]));
+      await paddle(await company('leaving', { status: 'ACTIVE', periodEndsAt: week }, [{ locale: 'en', email: 'leaving@paddle.test' }]), week);
+      await addPrice(at(40 * DAY_MS), 99_000);
+      await sweep();
+      expect(sent()).toEqual([{ to: 'week@paddle.test', subject: cardRenewalEmail('en', { renewsOn: dayInZone(week, 'Africa/Nairobi') }).subject }]);
+      expect(fake.sent[0]!.text).toContain('will charge your saved card');
     });
   });
 

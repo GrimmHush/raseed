@@ -29,6 +29,7 @@ export * from './schemas/custom-fields';
 export * from './imports';
 export * from './schemas/sync';
 export * from './schemas/billing';
+export * from './schemas/paddle-billing';
 export * from './schemas/platform';
 export * from './schemas/jobs';
 export * from './schemas/paging';

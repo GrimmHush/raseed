@@ -178,7 +178,7 @@ the 1st (each run on the 1st replaces it, so the last run of the 1st stays), so 
 After `backup: done`, the same run calls the API's `POST /jobs/<job>` over the private network, every page of
 each job (`nextCursor`, at most 200 calls a job, 120 s a call), in this order: `billing-sweep` every run,
 `terms-notice` every run (M17: the Terms-change email, idle while no Terms version is published),
-`paystack-reconcile` on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
+`paystack-reconcile` and `paddle-reconcile` (D-203) on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
 `ledger-reconcile` every run (FR-M6), then `metrics-rollup` on the 00 UTC run only (M18, D-170: the platform metrics'
 weekly counts; a failed call pings the reconcile heartbeat `/fail`, and the next day's run recomputes what it missed).
 It runs last on purpose (ledger-reconcile matters more), so a long ledger-reconcile can use up the deadline before it:
@@ -247,6 +247,20 @@ dealt with, after which it leaves this line too), an unapplied payment Paystack 
 successes in other reference formats (another integration on the same Paystack account). A reference with unusual
 characters is logged as `<invalid len=N>`; look it up in the dashboard by date. A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
 was compared; the next 00 UTC run tries again. Nothing is fixed automatically.
+
+`paddle-reconcile` (00 UTC run, D-203; nothing unless `PAYMENT_PROVIDER=paddle`) compares Paddle's last 48 h of payments
+and its live subscriptions with ours: ONE `PaddleMismatchError` per company and log lines `paddle mismatch company=…
+kind=… id=…` with Paddle's ids. Look the id up in Paddle's dashboard.
+
+- `PAID_NOT_RECORDED`, `STATUS_DIFFERS`: a webhook was missed. Replay it (Developer tools, Notifications).
+- `UNAPPLIED`: a payment that gave no access; the reason is on the company's page in the console. Refund it in Paddle.
+- `UNKNOWN_COMPANY` (`company=none`), `CHARGES_CANCELLED_COMPANY`, `TWO_SUBSCRIPTIONS`: a card is charged for nothing.
+  Cancel that subscription in Paddle and refund what it took.
+- `CANCEL_DIFFERS`: make both sides agree with what the customer asked for.
+- `ITEMS_DIFFER`: when ours is the smaller, the same run lowers Paddle's and the next run is clean. Otherwise the customer
+  has more than they pay for: compare the items and settle it with them.
+
+A `jobs: paddle-reconcile failed` line with a 503 is Paddle unreachable or the key refused.
 
 #### Database size (audit-16 L20, M16-l; the connections check, M24, D-195)
 

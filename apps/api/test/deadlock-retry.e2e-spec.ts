@@ -30,7 +30,8 @@ const ADMIN_PASSWORD = 'platform admin passphrase';
  * M18 (ruling M18-d, D-171): every route that carries `@RetryOnDeadlock()`, each read in full for an effect outside its
  * transaction before it opted in (the plan's T6 table; D-171 lists the verdicts). A retry re-runs the whole handler, so
  * a route joins this list only after that read; the meta-test below fails on a flagged route missing here, and on a
- * listed route that lost its flag.
+ * listed route that lost its flag. `POST /billing/cancel` and its undo open their own transactions since M31 (D-203) and
+ * pass the option themselves; the cancel case below still forces its deadlock.
  */
 const RETRY_REVIEWED = [
   'POST /billing/checkout',
@@ -39,8 +40,6 @@ const RETRY_REVIEWED = [
   'POST /billing/extra-projects',
   'PUT /billing/extra-projects',
   'POST /billing/plan',
-  'POST /billing/cancel',
-  'POST /billing/cancel/undo',
   'POST /billing/export-request',
   'POST /projects',
   'PATCH /projects/:id',

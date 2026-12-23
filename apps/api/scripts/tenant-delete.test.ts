@@ -204,7 +204,7 @@ describe('parseArgs', () => {
  * tenant-delete.ts makes, by their SQL text. `deleted` is what `DELETE FROM companies` reports; `survivors` the rows
  * the second count finds per table. `inserts` counts the COMPANY_DELETED audit inserts.
  */
-function stubOwner(companyId: string, opts: { deleted?: number; survivors?: Record<string, number> } = {}) {
+function stubOwner(companyId: string, opts: { deleted?: number; survivors?: Record<string, number>; cancelledAt?: Date; card?: string } = {}) {
   const state = { deletedRan: false, inserts: 0 };
   const sqlOf = (strings: TemplateStringsArray | string) => (typeof strings === 'string' ? strings : strings.join('?'));
   const tx = {
@@ -229,7 +229,8 @@ function stubOwner(companyId: string, opts: { deleted?: number; survivors?: Reco
       const table = /FROM "([^"]+)"/.exec(sql)![1]!;
       return [{ n: state.deletedRan ? (opts.survivors?.[table] ?? 0) : 2 }];
     }),
-    subscription: { findFirst: jest.fn(async () => null) },
+    subscription: { findFirst: jest.fn(async () => (opts.cancelledAt ? { status: 'CANCELLED', trialEndsAt: null, periodEndsAt: null, graceEndsAt: null, cancelledAt: opts.cancelledAt, cancelsAt: null, exportUsed: true, exportRequestedAt: null } : null)) },
+    providerSubscription: { findFirst: jest.fn(async () => (opts.card ? { subscriptionId: opts.card } : null)) },
   };
   const owner = { $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) } as unknown as PrismaClient;
   return { owner, state };
@@ -256,6 +257,20 @@ describe('carry D2: the defensive checks of the deletion, without a database', (
     const { owner, state } = stubOwner(companyId, { survivors: { movements: 3 } });
     await expect(reapplyDeletion(owner, companyId, deletedAt, now, [])).rejects.toThrow('refusing: rows survived the cascade (movements 3); nothing was changed');
     expect(state.inserts).toBe(0);
+  });
+});
+
+describe('a card subscription at the payment provider (M31, D-203)', () => {
+  const companyId = '0b0e1d7e-5555-4555-8555-555555555555';
+  const flags = { billingSaved: true, exportOffered: true };
+  const cancelledAt = at('2026-01-01T00:00:00.000Z');
+
+  it('blocks the deletion while it can still charge a card, and not once it has ended', async () => {
+    const live = stubOwner(companyId, { cancelledAt, card: 'sub_1' });
+    await expect(executeDeletion(live.owner, companyId, flags, at('2027-06-02T00:00:00.000Z'), [])).rejects.toThrow('still has a card subscription (sub_1)');
+    expect(live.state.deletedRan).toBe(false);
+    const ended = stubOwner(companyId, { cancelledAt });
+    await expect(executeDeletion(ended.owner, companyId, flags, at('2027-06-02T00:00:00.000Z'), [])).resolves.toMatchObject({ companyId });
   });
 });
 
@@ -288,6 +303,9 @@ describe('writeBillingExport (M19 T5, ruling M19-f, D-181)', () => {
     invoices: [{ id: 'i1' }, { id: 'i2' }, { id: 'i3' }],
     payments: [{ id: 'p1' }, { id: 'p2' }],
     refunds: [{ id: 'r1' }],
+    providerSubscriptions: [{ id: 's1' }],
+    providerTransactions: [{ id: 't1' }, { id: 't2' }],
+    providerAdjustments: [],
   };
 
   it('writes BILLING_EXPORT_SERVED (counts only) before the JSON, then the JSON once', async () => {
@@ -309,7 +327,7 @@ describe('writeBillingExport (M19 T5, ruling M19-f, D-181)', () => {
     });
     expect(events).toEqual(['audit', 'out']);
     expect(entries).toEqual([
-      { platformAdminId: null, action: 'BILLING_EXPORT_SERVED', companyId: company, details: { via: 'cli', invoices: 3, payments: 2, refunds: 1 } },
+      { platformAdminId: null, action: 'BILLING_EXPORT_SERVED', companyId: company, details: { via: 'cli', invoices: 3, payments: 2, refunds: 1, providerSubscriptions: 1, providerTransactions: 2, providerAdjustments: 0 } },
     ]);
     expect(JSON.stringify(entries)).not.toContain('Acme');
     expect(out).toHaveLength(1);

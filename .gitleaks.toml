@@ -112,3 +112,10 @@ targetRules = ["generic-api-key"]
 paths = ['''^apps/web/src/routes/VerifyEmail\.test\.tsx$''']
 regexTarget = "line"
 regexes = ['''TOKEN''']
+
+[[allowlists]]
+description = "Paddle e2e spec: made-up API key (M31)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/test/payments-paddle\.e2e-spec\.ts$''']
+regexes = ['''^pdl_sdbx_apikey_e2e$''']

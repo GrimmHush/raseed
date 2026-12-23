@@ -45,7 +45,7 @@ case "$MODE" in
   --image)
     PORT=${WEB_SMOKE_PORT:-18080}
     CONTAINER="raseed-web-smoke-$$"
-    docker run -d --name "$CONTAINER" -p "127.0.0.1:$PORT:8080" -e API_UPSTREAM=127.0.0.1:9 "$ARG" >/dev/null
+    docker run -d --name "$CONTAINER" -p "127.0.0.1:$PORT:8080" -e API_UPSTREAM=127.0.0.1:9 -e PAY_HOST=pay.example.test "$ARG" >/dev/null
     WEB="http://127.0.0.1:$PORT"
     ready=""
     for _ in $(seq 1 30); do
@@ -100,6 +100,40 @@ code=$(get -H 'Host: www.raseedstock.com' "$WEB/x?y=1")
 [ "$code" = 301 ] || fail "GET www.raseedstock.com/x?y=1 answered $code"
 [ "$(header "$WORK/h" location)" = "https://raseedstock.com/x?y=1" ] || fail "www redirect location is '$(header "$WORK/h" location)'"
 pass "www.raseedstock.com/x?y=1 301 to https://raseedstock.com/x?y=1"
+
+# M31 (D-201): only /pay may load Paddle, and it is its own document.
+CHECKOUT_HOST=$APEX_HOST
+if [ "$MODE" = --image ]; then
+  code=$(get -H "$APEX_HOST" "$WEB/pay?_ptxn=txn_1")
+  [ "$code" = 302 ] || fail "GET /pay on the apex answered $code with a payment host set"
+  [ "$(header "$WORK/h" location)" = "https://pay.example.test/pay?_ptxn=txn_1" ] || fail "/pay moved to '$(header "$WORK/h" location)'"
+  CHECKOUT_HOST='Host: pay.example.test'
+fi
+for p in /pay '/pay?_ptxn=txn_1'; do
+  code=$(get -H "$CHECKOUT_HOST" "$WEB$p")
+  [ "$code" = 200 ] || fail "GET $p answered $code"
+  header "$WORK/h" content-security-policy | grep -q "script-src 'self' https://cdn.paddle.com;" || fail "GET $p does not carry the checkout policy"
+  header "$WORK/h" permissions-policy | grep -q 'payment=(self "https://buy.paddle.com"' || fail "GET $p does not let Paddle take a wallet payment"
+  grep -q 'id="retry"' "$WORK/body" || fail "GET $p is not the checkout page"
+done
+get -H "$APEX_HOST" "$WEB/settings/billing" >/dev/null
+! header "$WORK/h" content-security-policy | grep -q paddle || fail "the app's policy allows Paddle"
+pass "/pay is its own page with its own policy, and the app's policy does not allow Paddle"
+
+# M31 (D-203): with PAY_HOST set, the checkout page is alone on its own host.
+if [ "$MODE" = --image ]; then
+  PAY='Host: pay.example.test'
+  code=$(get -H "$PAY" "$WEB/pay?_ptxn=txn_1")
+  [ "$code" = 200 ] || fail "GET /pay on the payment host answered $code"
+  header "$WORK/h" content-security-policy | grep -q "script-src 'self' https://cdn.paddle.com;" || fail "the payment host's /pay does not carry the checkout policy"
+  for p in / /items /sw.js /api/me /api/jobs /api/auth/login; do
+    code=$(get -H "$PAY" "$WEB$p")
+    [ "$code" = 404 ] || fail "GET $p on the payment host answered $code"
+  done
+  code=$(get -H "$PAY" "$WEB/locale-boot.js")
+  [ "$code" = 200 ] || fail "GET /locale-boot.js on the payment host answered $code"
+  pass "the payment host serves the checkout page and neither the app nor the API"
+fi
 
 get -H 'Host: localhost' "$WEB/" >/dev/null
 [ "$(header "$WORK/h" x-robots-tag)" = "noindex" ] || fail "GET / on localhost has x-robots-tag '$(header "$WORK/h" x-robots-tag)'"

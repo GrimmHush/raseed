@@ -180,6 +180,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
 | `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` while Paystack is in test mode, as today) | Paystack dashboard, API keys. Required with `paystack`. |
+| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | omit | `PADDLE_PAY_ORIGIN` = `https://pay.raseedstock.com` goes with them (D-203). Before the live keys: every sandbox subscription, payment row and period it granted cleared, because the rows do not say which account they came from. Set all of them before `PAYMENT_PROVIDER=paddle`. The API refuses to boot when the key or token is not of the environment `PADDLE_ENV` names. |
 | `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. Unset also holds every price-change email and receipt unsent, so a scheduled price rise does not reach any company until email works again (FR-I2, D-125). |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `RESEND_WEBHOOK_SECRET` | optional: `whsec_…` | M17c (D-161). The signing secret of the Resend webhook endpoint `https://<web domain>/api/webhooks/resend`. Unset: the route answers 404 and the terms-change emails keep only their send result, not their delivery status. Setup and the one-real-event check: `docs/runbooks/legal-publish.md`. |
@@ -290,6 +291,7 @@ first. Railway issues the HTTPS certificates itself once the records resolve, wh
 |---|---|---|
 | `PORT` | `8080` | Fixed (Railway routes the public domain to it). |
 | `API_UPSTREAM` | `api.railway.internal:3000` | The api service's private name and `PORT`. |
+| `PAY_HOST` | `pay.raseedstock.com` | M31 (D-203). Add it as a custom domain of this service first. The checkout page is then served only there. Set together with the API's `PADDLE_PAY_ORIGIN`. |
 | `VITE_SENTRY_DSN` | optional: an EU DSN for project `raseed-web` | M9 (D-079). Baked into the bundle at build time and passed as a Docker `ARG`. Empty means the build contains no Sentry code; a non-EU host fails the build. |
 | `VITE_SENTRY_ENVIRONMENT` | optional | M9. Build argument. |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | optional, as a set | M9. Source-map upload at build time only. With the token set the build also needs `RAILWAY_GIT_COMMIT_SHA` (Railway sets it) or it fails. The token stays in the build stage's layers, not in the runtime image (D-079). |

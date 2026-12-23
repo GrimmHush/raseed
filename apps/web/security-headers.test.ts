@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import caddyfile from './Caddyfile?raw';
 import indexHtml from './index.html?raw';
 import { CANONICAL_HOST, CANONICAL_ORIGIN, CRAWLER_FILES, INDEXABLE_PATHS } from './src/seo/site';
-import { CONTENT_SECURITY_POLICY, PERMISSIONS_POLICY, SECURITY_HEADERS } from './security-headers';
+import payHtml from './pay.html?raw';
+import { CONTENT_SECURITY_POLICY, PAY_CONTENT_SECURITY_POLICY, PAY_PERMISSIONS_POLICY, PERMISSIONS_POLICY, SECURITY_HEADERS } from './security-headers';
 
 /** The `header { ... }` block of the document handler: name -> value, as written in the Caddyfile. */
 function caddyHeaders(): Record<string, string> {
@@ -46,6 +47,34 @@ describe('security headers (M9 checklist 10)', () => {
   it('the locale boot script is a classic blocking script in <head>', () => {
     const head = /<head>([\s\S]*?)<\/head>/.exec(indexHtml)![1]!;
     expect(head).toMatch(/<script src="\/locale-boot\.js"><\/script>/);
+  });
+});
+
+describe('the checkout page /pay (M31, D-201)', () => {
+  const start = caddyfile.indexOf('handle @pay {');
+  const block = caddyfile.slice(start, caddyfile.indexOf('\n\t}', start));
+
+  it('is served as its own document, before the app, with exactly its own headers', () => {
+    expect(caddyfile).toMatch(/^\s*@pay path \/pay \/pay\.html\s*$/m);
+    expect(start).toBeGreaterThan(-1);
+    expect(start).toBeLessThan(caddyfile.indexOf('\thandle {'));
+    expect(block).toContain('rewrite * /pay.html');
+    expect(caddyfile.match(/^\timport checkout_page$/gm)).toHaveLength(2); // the app's site, and the payment host's
+    const sent = Object.fromEntries([...block.matchAll(/^\s*header ([A-Za-z-]+) (["`])(.*)\2\s*$/gm)].map((m) => [m[1]!, m[3]!]));
+    expect(sent).toEqual({
+      ...SECURITY_HEADERS,
+      'Permissions-Policy': PAY_PERMISSIONS_POLICY,
+      'Content-Security-Policy': PAY_CONTENT_SECURITY_POLICY,
+      'Cache-Control': 'no-cache',
+    });
+  });
+
+  it('allows only Paddle beyond this site, and no inline script or eval', () => {
+    const hosts = PAY_CONTENT_SECURITY_POLICY.match(/https:\/\/[^\s;]+/g)!;
+    for (const host of hosts) expect(host).toMatch(/^https:\/\/[a-z-]+\.paddle\.com$/);
+    expect(/script-src ([^;]*)/.exec(PAY_CONTENT_SECURITY_POLICY)![1]).toBe("'self' https://cdn.paddle.com");
+    expect([...payHtml.matchAll(/<script\b([^>]*)>/gi)].filter((m) => !/\bsrc\s*=/.test(m[1]!))).toEqual([]);
+    expect(CONTENT_SECURITY_POLICY).not.toContain('paddle');
   });
 });
 
@@ -106,7 +135,9 @@ describe('openBlocksAt', () => {
 
 describe('Caddyfile: indexing (M19-a, D-177)', () => {
   const lines = caddyfile.split(/\r?\n/).map((l) => l.trim());
-  const firstHandle = caddyfile.search(/^\s*handle(_path)?\b/m);
+  // In the app's own site block: the checkout page's shared block stands before it (M31, D-203).
+  const app = caddyfile.indexOf('\n:{$PORT:8080} {');
+  const firstHandle = app + caddyfile.slice(app).search(/^\s*handle(_path)?\b/m);
   const www = `www.${CANONICAL_HOST}`;
   const siteLevel = [
     `@wwwHost host ${www}`,

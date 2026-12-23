@@ -1,0 +1,42 @@
+{
+  "event_id": "evt_01mafcqqkbwb4g1pbh48m94ef1",
+  "event_type": "subscription.updated",
+  "occurred_at": "2026-12-22T17:28:10.603454Z",
+  "data": {
+    "id": "sub_01mafcph9t8z9zejt53tfcv7ha",
+    "status": "active",
+    "customer_id": "ctm_01mafcna5r9rcv5c41p7dyf806",
+    "currency_code": "USD",
+    "next_billed_at": null,
+    "canceled_at": null,
+    "current_billing_period": {
+      "ends_at": "2027-01-26T17:27:31Z",
+      "starts_at": "2026-12-22T17:27:31.102445Z"
+    },
+    "scheduled_change": {
+      "items": null,
+      "action": "cancel",
+      "resume_at": null,
+      "effective_at": "2027-01-26T17:27:31Z"
+    },
+    "items": [
+      {
+        "quantity": 1,
+        "price": {
+          "id": "pri_01maf6dbxxqbjq5gjpm26ndmfk",
+          "product_id": "pro_01maf6day876fxzgdgg4mpbxdt"
+        }
+      },
+      {
+        "quantity": 1,
+        "price": {
+          "id": "pri_01maf6d82vxy8fmf3tz5cp29nk",
+          "product_id": "pro_01maf6d7txg6xfrxp2dkva02xw"
+        }
+      }
+    ],
+    "custom_data": {
+      "raseed_reference": "rsd_spike_1"
+    }
+  }
+}

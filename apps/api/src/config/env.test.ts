@@ -174,6 +174,47 @@ describe('parseEnv', () => {
       expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack' })).toThrow(/PAYSTACK_SECRET_KEY/);
     });
 
+    describe('paddle (M31, D-201)', () => {
+      const ids = Object.fromEntries(['BASIC', 'PROFESSIONAL', 'ENTERPRISE', 'EXTRA_SEAT', 'EXTRA_PROJECT'].map((k, i) => [k, `pro_${String(i).repeat(26)}`]));
+      const paddle = {
+        ...base,
+        PAYMENT_PROVIDER: 'paddle',
+        PADDLE_ENV: 'sandbox',
+        PADDLE_API_KEY: 'pdl_sdbx_apikey_x',
+        PADDLE_WEBHOOK_SECRET: 'pdl_ntfset_x',
+        PADDLE_CLIENT_TOKEN: 'test_x',
+        PADDLE_PRODUCT_IDS: JSON.stringify(ids),
+      };
+
+      it('accepts a complete sandbox or live configuration, with the product ids as an object', () => {
+        expect(parseEnv(paddle).PADDLE_PRODUCT_IDS).toEqual(ids);
+        expect(parseEnv({ ...paddle, PADDLE_ENV: 'live', PADDLE_API_KEY: 'pdl_live_apikey_x', PADDLE_CLIENT_TOKEN: 'live_x' }).PADDLE_ENV).toBe('live');
+      });
+
+      it.each(['PADDLE_ENV', 'PADDLE_API_KEY', 'PADDLE_WEBHOOK_SECRET', 'PADDLE_CLIENT_TOKEN', 'PADDLE_PRODUCT_IDS'])('requires %s, set and not empty', (key) => {
+        for (const value of [undefined, '']) expect(() => parseEnv({ ...paddle, [key]: value })).toThrow(new RegExp(`${key}: required when PAYMENT_PROVIDER=paddle`));
+      });
+
+      it('refuses a key of the other environment, without printing it', () => {
+        expect(() => parseEnv({ ...paddle, PADDLE_ENV: 'live' })).toThrow(/PADDLE_API_KEY: must start with pdl_live_apikey_[\s\S]*PADDLE_CLIENT_TOKEN: must start with live_/);
+        expect(() => parseEnv({ ...paddle, PADDLE_API_KEY: 'pdl_live_apikey_hidden' })).toThrow(/^(?![\s\S]*hidden)[\s\S]*PADDLE_API_KEY/);
+      });
+
+      it.each([
+        ['not JSON', 'pro_1'],
+        ['a missing product', JSON.stringify({ ...ids, EXTRA_SEAT: undefined })],
+        ['an unknown product', JSON.stringify({ ...ids, SETUP: `pro_${'9'.repeat(26)}` })],
+        ['one id twice', JSON.stringify({ ...ids, EXTRA_SEAT: ids.BASIC })],
+        ['a price id', JSON.stringify({ ...ids, BASIC: `pri_${'0'.repeat(26)}` })],
+      ])('refuses product ids with %s', (_label, value) => {
+        expect(() => parseEnv({ ...paddle, PADDLE_PRODUCT_IDS: value })).toThrow(/PADDLE_PRODUCT_IDS: must be JSON/);
+      });
+
+      it('asks for nothing of Paddle when it is not the provider', () => {
+        expect(parseEnv(base).PADDLE_ENV).toBeUndefined();
+      });
+    });
+
     it('refuses to boot with PAYMENT_PROVIDER=fake in production', () => {
       expect(() => parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret })).toThrow(
         /PAYMENT_PROVIDER: .*production/,

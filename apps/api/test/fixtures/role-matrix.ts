@@ -89,6 +89,12 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /billing/invoices/:id': tenant([M]),
   'POST /billing/invoices/:id/pay': tenant([M]),
   'GET /billing/invoices/:id/attempt': tenant([M]), // M15 (C21, D-123): the pay panel's poll
+  'POST /billing/paddle/checkout': tenant([M]), // M31 (D-201)
+  'POST /billing/paddle/change': tenant([M]), // M31 (D-203), and the next three
+  'POST /billing/paddle/change/preview': tenant([M]),
+  'POST /billing/paddle/card': tenant([M]),
+  'POST /billing/paddle/payments/:id/invoice': tenant([M]),
+  'GET /billing/paddle/config': PUBLIC,
   'POST /billing/plan': tenant([M]),
   'GET /billing/plans': tenant('ANY'),
   'GET /billing/quote': tenant([M]),

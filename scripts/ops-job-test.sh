@@ -553,17 +553,17 @@ backup_ok() {
 run_jobs_backup jobs-ok ok 00 || { cat "$WORK/jobs-ok.out" >&2; fail "backup.sh with good jobs exited non-zero"; }
 sed 's/^/      /' "$WORK/jobs-ok.out"
 backup_ok jobs-ok
-for r in "JOB ok ledger-reconcile -" "JOB ok ledger-reconcile page-2" "JOB ok paystack-reconcile -" "JOB ok billing-sweep -" "JOB ok terms-notice -" "JOB ok metrics-rollup -" "GET /hb/jobs-ok-rec"; do
+for r in "JOB ok ledger-reconcile -" "JOB ok ledger-reconcile page-2" "JOB ok paystack-reconcile -" "JOB ok paddle-reconcile -" "JOB ok billing-sweep -" "JOB ok terms-notice -" "JOB ok metrics-rollup -" "GET /hb/jobs-ok-rec"; do
   hit "$r" || fail "the good run did not make: $r"
 done
 ! hit "GET /hb/jobs-ok-rec/fail" || fail "the good run pinged the reconcile /fail"
 # FR-M6: the customer-facing job first. Line numbers of the first call of each job in the request log.
 first_call() { grep -nxF "JOB ok $1 -" "$REQLOG" | head -1 | cut -d: -f1; }
 [ "$(first_call billing-sweep)" -lt "$(first_call terms-notice)" ] && [ "$(first_call terms-notice)" -lt "$(first_call paystack-reconcile)" ] \
-  && [ "$(first_call paystack-reconcile)" -lt "$(first_call ledger-reconcile)" ] \
+  && [ "$(first_call paystack-reconcile)" -lt "$(first_call paddle-reconcile)" ] && [ "$(first_call paddle-reconcile)" -lt "$(first_call ledger-reconcile)" ] \
   && [ "$(grep -nxF "JOB ok ledger-reconcile page-2" "$REQLOG" | head -1 | cut -d: -f1)" -lt "$(first_call metrics-rollup)" ] \
   || fail "the jobs did not run billing-sweep, then terms-notice, then paystack-reconcile, then ledger-reconcile, then metrics-rollup: $(grep '^JOB ok' "$REQLOG" | tr '\n' ',')"
-pass "good run (00 UTC): billing-sweep, then terms-notice, then paystack-reconcile, then both ledger-reconcile pages, then metrics-rollup; reconcile heartbeat OK; exit 0"
+pass "good run (00 UTC): billing-sweep, then terms-notice, then paystack-reconcile, then paddle-reconcile, then both ledger-reconcile pages, then metrics-rollup; reconcile heartbeat OK; exit 0"
 # FR-M6: the hour gate is read before the dump starts (a backup past the hour still makes the 00 run's Paystack check).
 hour_line=$(grep -n 'jobs_hour=\${JOBS_HOUR_UTC:-\$(date -u +%H)}' docker/ops/backup.sh | head -1 | cut -d: -f1)
 dump_line=$(grep -n '^pg_dump ' docker/ops/backup.sh | head -1 | cut -d: -f1)
@@ -574,6 +574,7 @@ pass "the jobs' hour gate is read before the dump (line $hour_line < pg_dump at 
 run_jobs_backup jobs-day ok 07 || { cat "$WORK/jobs-day.out" >&2; fail "backup.sh at 07 UTC exited non-zero"; }
 backup_ok jobs-day
 [ "$(grep -cxF "JOB ok paystack-reconcile -" "$REQLOG")" = 1 ] || fail "paystack-reconcile ran outside the 00 UTC run"
+[ "$(grep -cxF "JOB ok paddle-reconcile -" "$REQLOG")" = 1 ] || fail "paddle-reconcile ran outside the 00 UTC run"
 [ "$(grep -cxF "JOB ok metrics-rollup -" "$REQLOG")" = 1 ] || fail "metrics-rollup ran outside the 00 UTC run"
 [ "$(grep -cxF "JOB ok billing-sweep -" "$REQLOG")" = 2 ] || fail "billing-sweep did not run on the 07 UTC run"
 [ "$(grep -cxF "JOB ok terms-notice -" "$REQLOG")" = 2 ] || fail "terms-notice did not run on the 07 UTC run"

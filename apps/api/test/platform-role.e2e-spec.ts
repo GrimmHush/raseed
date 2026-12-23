@@ -254,6 +254,23 @@ describe('raseed_platform (D-055)', () => {
       expect(refusal.code).toBe('42501');
     });
 
+    it('M31 (D-201): finds the company of a Paddle reference, transaction or subscription, and reads nothing else of them', async () => {
+      await ctx.owner.providerTransactionRecord.create({ data: { companyId: ids.a, provider: 'paddle', status: 'OPEN', reference: 'rsd_1', transactionId: 'txn_1', requested: {} } });
+      await ctx.owner.providerSubscription.create({ data: { companyId: ids.b, provider: 'paddle', subscriptionId: 'sub_1', customerId: 'ctm_1', status: 'active', items: [], lastEventAt: new Date() } });
+      expect(await platform.$queryRaw`SELECT "companyId"::text AS "companyId" FROM provider_transactions WHERE provider = 'paddle' AND (reference = 'rsd_1' OR "transactionId" = 'txn_1')`).toEqual([{ companyId: ids.a }]);
+      expect(await platform.$queryRaw`SELECT "companyId"::text AS "companyId" FROM provider_subscriptions WHERE provider = 'paddle' AND "subscriptionId" = 'sub_1'`).toEqual([{ companyId: ids.b }]);
+      for (const sql of [
+        `SELECT "totalMinor" FROM provider_transactions`,
+        `SELECT "customerId" FROM provider_subscriptions`,
+        `UPDATE provider_subscriptions SET status = 'canceled'`,
+        `DELETE FROM provider_transactions`,
+        `SELECT 1 FROM provider_adjustments`,
+      ]) {
+        const refusal = await pgRejection(platform.$queryRawUnsafe(sql));
+        expect({ sql, code: refusal.code }).toEqual({ sql, code: '42501' });
+      }
+    });
+
     it('holds nothing on billing_notices (42501)', async () => {
       const refusal = await pgRejection(platform.$queryRawUnsafe(`SELECT 1 FROM billing_notices LIMIT 1`));
       expect(refusal.code).toBe('42501');

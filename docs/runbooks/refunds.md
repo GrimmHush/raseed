@@ -3,6 +3,12 @@
 Owner: the platform operator, with the owner's go for every refund. The rules are the owner's answers M17b O1 and
 M17c P5, P9 and T8, and the controller ruling C8 (`.superpowers/sdd/2026-12-16-m17c-continued-use-and-refunds/`).
 
+**A payment through Paddle (D-203) is not recorded with this command.** Refund it in Paddle's dashboard (Transactions, the
+payment, Refund). It then appears by itself on the company's page in the console and on the customer's Billing page.
+Paddle may take time to approve it. Access is not cut: if it should end, also cancel the subscription in Paddle, or use
+`docs/runbooks/subscription-override.md` to end it before the paid time is up. The rest of this page is about Paystack and
+bank payments.
+
 The app pays nothing back. A refund is made **by hand**: in the Paystack dashboard for a Paystack payment, or by the
 channel the payment came in on otherwise. The app records it with the CLI `billing:refund`: one refund of one payment,
 a `payment_refunds` row, and what it does to access.
