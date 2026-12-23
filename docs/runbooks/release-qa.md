@@ -325,8 +325,6 @@ What CI does not prove, for the release that carries M25:
   counts the same problems as before (3 on the empty item form).
 - **A phone offline across the deploy.** Queue a movement on a phone while it is offline before the deploy, bring it
   online after: the command syncs (the sync schemas accept what zod 3 accepted, including dates without seconds).
-- **The first real Paystack payment after the release reaches "paid".** zod 4 refused provider ids past 2^53 until
-  `wholeNumber()` (D-196): watch the first real `charge.success` webhook after the deploy mark its invoice paid.
 - **No eval under the Content-Security-Policy.** There is no CSP report endpoint (no `report-uri` in
   `apps/web/security-headers.ts`), so check in the browser: with the console open, load `/` signed out and the
   dashboard signed in, in a fresh tab; there is no "unsafe-eval" or `script-src` violation (as in the live CSP walk,
@@ -494,7 +492,7 @@ run `billing:set-price` between a partial deploy and that check.
       `20261216120700_m17c_send_attempts` and `20261217120000_m17c_refund_month_end` (widens the CHECK on
       `payment_refunds.endAccess` to accept `MONTH_END`: without it every `billing:refund --end-access month-end`
       fails, the usual mode for a TERMS_CHANGE refund of unused months). `db:release` applies all five.
-    - **Unchanged:** a refund is paid by hand in Paystack and recorded with `billing:refund` (`refunds.md`), whose
+    - **Unchanged:** a refund of a bank payment is paid by hand and recorded with `billing:refund` (`refunds.md`), whose
       `billing:refund-unused` predecessor no longer exists.
 15. **Privacy CLIs.** No production `tenant:delete --execute` until counsel answers on billing records
     (`docs/runbooks/tenant-deletion.md`, D-133). The CLIs ship in the image but run only on request.
@@ -541,7 +539,7 @@ run `billing:set-price` between a partial deploy and that check.
 ## C. After the deploy
 
 18. **Health and monitors.** `https://raseedstock.com/api/health/ready` answers 200. Better Stack: "API ready", "Web"
-    and the Paystack webhook monitor are up; the `synthetic` and `backup` heartbeats are up.
+    and the payment webhook monitor are up; the `synthetic` and `backup` heartbeats are up.
     - The synthetic tenant's trial lapses about 2026-12-18; check its heartbeat after that date (checklist 16).
 19. **Prices.** `railway ssh --service api -- node dist/scripts/set-plan-price.js list` shows the baseline prices
     (`docs/runbooks/plan-prices.md`; `docs/M15-CLOSEOUT.md` item 9), and **only** the baseline rows: one per plan, in

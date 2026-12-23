@@ -178,9 +178,8 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `CORS_ORIGINS` | `https://<web domain>`, comma-separated if several | Section 4's domains, https only in production. Live: `https://raseedstock.com,https://www.raseedstock.com,https://web-production-b9b533dd.up.railway.app`. |
 | `PUBLIC_WEB_URL` | `https://<web domain>` | Same. Card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=…`. |
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
-| `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
-| `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` while Paystack is in test mode, as today) | Paystack dashboard, API keys. Required with `paystack`. |
-| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | omit | `PADDLE_PAY_ORIGIN` = `https://pay.raseedstock.com` goes with them (D-203). Before the live keys: every sandbox subscription, payment row and period it granted cleared, because the rows do not say which account they came from. Set all of them before `PAYMENT_PROVIDER=paddle`. The API refuses to boot when the key or token is not of the environment `PADDLE_ENV` names. |
+| `PAYMENT_PROVIDER` | `paddle`, or unset for manual payments only | `fake` is refused in production, and so is `paystack` since it was removed (D-205). Never unset it to stop Paddle: `docs/runbooks/paddle-stop.md`. |
+| `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | from Paddle's dashboard; required with `paddle` | `PADDLE_PAY_ORIGIN` = `https://pay.raseedstock.com` goes with them (D-203). Before the live keys: every sandbox subscription, payment row and period it granted cleared, because the rows do not say which account they came from. Set all of them before `PAYMENT_PROVIDER=paddle`. The API refuses to boot when the key or token is not of the environment `PADDLE_ENV` names. |
 | `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. Unset also holds every price-change email and receipt unsent, so a scheduled price rise does not reach any company until email works again (FR-I2, D-125). |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `RESEND_WEBHOOK_SECRET` | optional: `whsec_…` | M17c (D-161). The signing secret of the Resend webhook endpoint `https://<web domain>/api/webhooks/resend`. Unset: the route answers 404 and the terms-change emails keep only their send result, not their delivery status. Setup and the one-real-event check: `docs/runbooks/legal-publish.md`. |
@@ -304,7 +303,7 @@ value after the PWA update prompt.
 
 The Content-Security-Policy is sent by Caddy on every document response (D-081); it allows
 `https://*.ingest.de.sentry.io` only. After the first release that carries it, check in a browser with
-the console open: sign in, switch to Arabic, export a PDF and an Excel file, and a test-mode Paystack checkout.
+the console open: sign in, switch to Arabic, export a PDF and an Excel file, and a test-mode Paddle checkout.
 
 ### The `pay` service (the checkout page's own host, M31)
 
@@ -352,7 +351,7 @@ Response to an alert: `docs/runbooks/monitoring.md` ("Database size").
 **Scheduled jobs (M15, C17, D-122).** After each successful backup, the `backup` service also calls the API's
 `POST /jobs/<job>` over the private network (`http://api.railway.internal:3000`, no `/api` prefix; the web
 service's Caddy answers 404 to `/api/jobs/*`, so the route is never reachable from the public domain). It runs
-`billing-sweep` every run, then `terms-notice` every run (M17), then `paystack-reconcile` on the 00 UTC run (the hour the backup started), then
+`billing-sweep` every run, then `terms-notice` every run (M17), then `paddle-reconcile` on the 00 UTC run (the hour the backup started), then
 `ledger-reconcile` every run, then `metrics-rollup` on the 00 UTC run (M18, D-170). Set the same
 random `JOBS_TOKEN` (`openssl rand -hex 32`) on the `api` service and on the `backup` service, `JOBS_URL` on the
 `backup` service, and `JOBS_SKIP_COMPANY_IDS` (the synthetic tenant's company id) on the `api` service. The jobs'
@@ -370,7 +369,7 @@ is set the route answers 404 and the reconcile heartbeat reports `/fail`. Variab
   - A capped reminder cut that way is not retried; that one reminder is lost. The capped kinds are trial ending,
     renewal due, grace day and read-only (`CAPPED_KINDS`).
 - A call that fails `/fail`s the reconcile heartbeat. The next cron run, 6 hours later, calls `billing-sweep` and
-  `ledger-reconcile` again; `paystack-reconcile` runs on the next 00 UTC run, and its 48-hour window covers the gap.
+  `ledger-reconcile` again; `paddle-reconcile` runs on the next 00 UTC run, and its 48-hour window covers the gap.
 
 The image is Caddy running as a non-root user with `apps/web/Caddyfile`: the PWA from `/srv`, `/api/*`
 to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`, `registerSW.js` and
@@ -446,16 +445,17 @@ in a known breach when `BREACHED_PASSWORD_CHECK` is `hibp`.
 
 It also runs non-interactively: `railway ssh --service api -- sh -c "PLATFORM_ADMIN_PASSWORD='…' node dist/scripts/create-platform-admin.js --email … --name …"`.
 
-## 7. The Paystack webhook
+## 7. The Paddle webhook
 
-In the Paystack dashboard (where the API keys are), set the webhook URL to:
+In Paddle (Developer tools, Notifications), the destination is:
 
 ```
-https://<web domain>/api/billing/webhooks/paystack
+https://<web domain>/api/billing/webhooks/paddle
 ```
 
 The API has no public domain of its own, so the webhook comes in through the web service like every
-other call. It is verified with `x-paystack-signature`; a bad signature is 401 and records nothing.
+other call. It is verified with the `Paddle-Signature` header and `PADDLE_WEBHOOK_SECRET`; a bad signature is 401 and
+records nothing. The test and the live account have a destination and a secret each.
 
 ## 8. Loading the pilot into a deployment
 
@@ -555,7 +555,7 @@ item-card PDF from the image's Chromium. It removes its containers and volume on
 ## 11. Changing variables later
 
 - **Dashboard edits are staged.** A variable added or changed in the dashboard does nothing until you
-  press **Deploy** on the "N changes" bar at the top of the project canvas. On 2026-12-10 the Paystack
+  press **Deploy** on the "N changes" bar at the top of the project canvas. On 2026-12-10 a payment
   key sat staged and unseen by the API. Check what is waiting with
   `railway api '{ environmentStagedChanges(environmentId: "<env id>") { status patch } }'` (values come
   back masked), and apply it with

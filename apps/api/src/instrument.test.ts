@@ -43,7 +43,7 @@ describe('buildSentryOptions: the log shipper stays out of Sentry (M20, D-188)',
     const options = (Sentry.nativeNodeFetchIntegration as jest.Mock).mock.calls.at(-1)![0] as { ignoreOutgoingRequests: (url: string) => boolean };
     expect(options.ignoreOutgoingRequests(SHIPPER)).toBe(true);
     expect(options.ignoreOutgoingRequests(`${SHIPPER}/`)).toBe(true);
-    expect(options.ignoreOutgoingRequests('https://api.paystack.co/transaction/verify/x')).toBe(false);
+    expect(options.ignoreOutgoingRequests('https://api.paddle.com/transactions/x')).toBe(false);
     expect(options.ignoreOutgoingRequests('https://api.resend.com/emails')).toBe(false);
     expect(options.ignoreOutgoingRequests('https://in.logs.example.test.evil.test/')).toBe(false);
   });

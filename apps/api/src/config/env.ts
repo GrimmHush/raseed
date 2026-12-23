@@ -233,14 +233,12 @@ const envObject = z.object({
     /**
      * The payment provider (D-052). Unset (or empty): none -- the pay endpoint answers
      * PAYMENT_PROVIDER_UNAVAILABLE and only manual payments work. `fake` is for development and
-     * tests, refused unless NODE_ENV is explicitly `development` or `test` (`parseEnv`); `paystack` is the
-     * first real provider (Task 5c).
+     * tests, refused unless NODE_ENV is explicitly `development` or `test` (`parseEnv`); `paddle` is the
+     * real one (M31, D-201). Paystack was removed (D-205).
      */
-    PAYMENT_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['fake', 'paystack', 'paddle']).optional()),
+    PAYMENT_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['fake', 'paddle']).optional()),
     /** HMAC-SHA256 key of the fake provider's webhooks. Required when PAYMENT_PROVIDER=fake. */
     FAKE_PAYMENT_SECRET: z.string().min(16, 'FAKE_PAYMENT_SECRET must be at least 16 characters').optional(),
-    /** Paystack's secret key (API calls and the webhook HMAC). Required when PAYMENT_PROVIDER=paystack. */
-    PAYSTACK_SECRET_KEY: z.string().min(1).optional(),
     /**
      * M31 (D-201): Paddle. All five are required with PAYMENT_PROVIDER=paddle, and the key and the client token must be
      * of the environment PADDLE_ENV names, so a test key cannot serve real customers nor a live key a test.
@@ -353,9 +351,6 @@ const envSchema = envObject
     // The fake provider's NODE_ENV rule is in parseEnv: it needs the raw value, before the default.
     if (v.PAYMENT_PROVIDER === 'fake' && !v.FAKE_PAYMENT_SECRET) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAKE_PAYMENT_SECRET'], message: 'required when PAYMENT_PROVIDER=fake' });
-    }
-    if (v.PAYMENT_PROVIDER === 'paystack' && !v.PAYSTACK_SECRET_KEY) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PAYSTACK_SECRET_KEY'], message: 'required when PAYMENT_PROVIDER=paystack' });
     }
     if (v.PAYMENT_PROVIDER === 'paddle') for (const issue of paddleProblems(v)) ctx.addIssue(issue);
     // The fake email provider's NODE_ENV rule is in parseEnv too, for the same reason.

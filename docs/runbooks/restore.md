@@ -176,7 +176,7 @@ person reads the SQL before it runs. Do not improvise it.
 | (c) The whole company gone | only operator SQL, or `tenant:delete` (`docs/runbooks/tenant-deletion.md`) | Offer a restore only after the deletion rules allow it. Simplest technically (nothing live to conflict with), but check `users.email` and `users.phone`, which are unique across ALL companies (the owner may have signed up again), and invoice numbers. |
 
 Billing is never merged from a backup unless the company is wholly gone: `invoices`, `payments`, `payment_attempts`,
-`payment_attempt_outcomes`, `billing_notices` and `companies."nextInvoiceNumber"` come from Paystack's records.
+`payment_attempt_outcomes`, `billing_notices` and `companies."nextInvoiceNumber"` come from Paddle's records.
 Also leave out `user_mfa` and the token tables (users re-enrol; password resets are re-requested) and `item_balances`
 (recomputed, never copied). Movement valuation columns (`unitCost`, `totalValue`, `sourceUnitCost`) come across but are
 recomputed afterwards.
@@ -436,10 +436,10 @@ owner approves. If a missing row is a `movements` row, stop and read C4 first.
    `payment_attempt_outcomes` and `billing_notices` in that order, after `users`, and `companies."nextInvoiceNumber"`
    comes back with the company row. `payments."platformAdminId"` and `billing_notices."planPriceId"` point at global
    tables (`platform_admins`, `plan_prices`); a row whose admin or price is gone fails its foreign key (the reset
-   above, then ask the owner). The backup holds the billing up to its own time only: compare it with Paystack's records,
+   above, then ask the owner). The backup holds the billing up to its own time only: compare it with Paddle's records,
    and for a company removed by `tenant:delete` with the billing file saved before the deletion
    (`docs/runbooks/tenant-deletion.md` step 3, which is kept 7 years in two places, Ruling M16-r). A payment made after
-   the backup's time is taken from Paystack's records, never typed in by hand (D-146 item 8); **[owner]**: how it is
+   the backup's time is taken from Paddle's records, never typed in by hand (D-146 item 8); **[owner]**: how it is
    entered (there is no tool for it).
 7. **Do not UPDATE or un-void anything in `movements`.** The trigger `movements_value_rules` refuses an un-void for every
    role, and the append-only grants refuse the rest. For the ledger, prefer re-entry through the app over INSERTing old

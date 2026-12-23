@@ -43,7 +43,7 @@ export type ResendWebhookOutcome = 'updated' | 'stale' | 'ignored' | 'unknown';
  *
  * The webhook has no tenant: the company is found through the platform role (`PlatformDirectoryService`, a SELECT the
  * `platform_directory` policy allows), then the row is updated as the app role in a system tenant context, as the
- * Paystack webhook applies a payment. Every other email Raseed sends shares the Resend account, so most events match
+ * Paddle webhook applies a payment. Every other email Raseed sends shares the Resend account, so most events match
  * no row: those are answered 200 and dropped (`unknown`), so Resend does not retry them.
  */
 @Injectable()

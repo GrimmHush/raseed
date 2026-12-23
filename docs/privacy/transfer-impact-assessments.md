@@ -154,7 +154,10 @@ against the Kenyan clauses; date checked.
   **[counsel]**.
 - **Date checked.** Provider facts 2026-12-15 (`subprocessors.md`); this assessment 2026-12-16.
 
-## Paystack
+## Paystack (removed)
+
+> Paystack was removed on 2026-12-23 (D-205). It only ever ran in test mode, so no customer's data was sent to it. Kept as the record of the
+> assessment; nothing below is still to do.
 
 - **Purpose.** Taking payments for Raseed's subscriptions. Raseed is the controller here (billing is Raseed's own
   data).

@@ -197,7 +197,7 @@ What it does not erase (tell the requester):
   and are kept with the audit trail (as the copies above, pending counsel question 6); `privacy:user-export` gives them
   the text.
 - Copies outside the database age out on their own schedule: backups (up to 400 days), Railway logs (7 days) and Sentry (30 days)
-  (see `docs/privacy/data-inventory.md`), Resend (30 days) and Paystack (by its policy), and the app on the person's own phone (at the next sign-out).
+  (see `docs/privacy/data-inventory.md`), Resend (30 days) and Paddle (by its policy), and the app on the person's own phone (at the next sign-out).
 - A signup owner de-identified with `--company-deleted-next`: the company's `signupEmailKey` holds their signup address
   until `tenant:delete` runs.
 

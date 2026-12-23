@@ -7,7 +7,7 @@ accounts to run: with no DSN and no heartbeat URL, error tracking and heartbeats
 - **Sentry:** org `raseed-5y` (EU, `de.sentry.io`), projects `raseed-api` and `raseed-web`, team `raseed`.
   Alert rules "New issue" and "Spike: >10 events in 5 minutes" on both, emailing the team; "Prevent
   storing of IP addresses" on. The web build's org token is `SENTRY_AUTH_TOKEN` on the `web` service.
-- **Better Stack (free):** monitors Web, API ready and Paystack webhook (API ready is set to 1 min, but the free plan's dashboard shows
+- **Better Stack (free):** monitors Web, API ready and Payment webhook (API ready is set to 1 min, but the free plan's dashboard shows
   every 3 min); heartbeats
   `backup` and `synthetic`. **Alerts are email only**: the free plan refuses call, SMS and push.
   The webhook route answers a GET with **404** (it is POST only), so its monitor expects 404 or 405.
@@ -63,7 +63,7 @@ on the phone, or move to a paid plan for calls (checklist 16).
 |---|---|---|---|---|
 | API ready | HTTP | `https://raseedstock.com/api/health/ready` | 1 minute | not 200 (it answers 503 when the database is unreachable) |
 | Web | HTTP | `https://raseedstock.com/` | 3 minutes | not 200 |
-| Paystack webhook | HTTP | `https://raseedstock.com/api/billing/webhooks/paystack` | 3 minutes | a 5xx or a timeout. A GET is expected to answer a 4xx: set the expected status range to 4xx so a healthy route is "up". |
+| Payment webhook | HTTP | `https://raseedstock.com/api/billing/webhooks/paddle` | 3 minutes | a 5xx or a timeout. A GET is expected to answer a 4xx: set the expected status range to 4xx so a healthy route is "up". |
 | `backup` | Heartbeat | the cron service pings it | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
 | `synthetic` | Heartbeat | the cron service pings it | period 15 minutes, grace 10 minutes | no ping in 25 minutes, or a `/fail` ping |
 | `reconcile` | Heartbeat | the `backup` service pings it after its scheduled jobs (D-122) | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
@@ -178,7 +178,7 @@ the 1st (each run on the 1st replaces it, so the last run of the 1st stays), so 
 After `backup: done`, the same run calls the API's `POST /jobs/<job>` over the private network, every page of
 each job (`nextCursor`, at most 200 calls a job, 120 s a call), in this order: `billing-sweep` every run,
 `terms-notice` every run (M17: the Terms-change email, idle while no Terms version is published),
-`paystack-reconcile` and `paddle-reconcile` (D-203) on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
+`paddle-reconcile` (D-203) on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
 `ledger-reconcile` every run (FR-M6), then `metrics-rollup` on the 00 UTC run only (M18, D-170: the platform metrics'
 weekly counts; a failed call pings the reconcile heartbeat `/fail`, and the next day's run recomputes what it missed).
 It runs last on purpose (ledger-reconcile matters more), so a long ledger-reconcile can use up the deadline before it:
@@ -193,7 +193,7 @@ jobs (the backup heartbeat's `/fail` is the alert).
 | `JOBS_TOKEN` | `backup` and `api` | the same random value, `openssl rand -hex 32`; never in git or a log |
 | `RECONCILE_HEARTBEAT_URL` | `backup` | the Better Stack `reconcile` heartbeat URL |
 | `JOBS_SKIP_COMPANY_IDS` | `api` | the synthetic tenant's company id (P-c), comma-separated if more |
-| `JOBS_HOUR_UTC` | leave unset | tests only: the hour the paystack gate reads |
+| `JOBS_HOUR_UTC` | leave unset | tests only: the hour the 00 UTC gate reads |
 | `JOBS_DEADLINE_SECONDS` | leave unset | default 2700 (45 minutes): no job call starts after it, then `/fail` |
 
 The `reconcile` heartbeat gets a success ping only when every job call succeeded and both reconciliations,
@@ -231,29 +231,14 @@ figures and the line `checkpoints N mismatch(es) with a whole replay: the next s
 checkpoint`. `--execute` rewrites each drifted ledger, checkpoints included. Run the dry run again: it should report
 `0 ledger(s) drifted`.
 
-`paystack-reconcile` (00 UTC run, D-124) compares Paystack's last 48 h with the payments: ONE `PaystackMismatchError`
-event per company (counts by kind, the first 10 references or payment ids) and log lines `paystack mismatch
-company=… kind=…`. Kinds: `PAID_NOT_RECORDED` (Paystack took the money, no payment row: replay the webhook from the
-Paystack dashboard, `docs/runbooks/payment-outage.md`, or record it manually), `AMOUNT_MISMATCH`, `RECORDED_NOT_PAID`
-(a webhook payment Paystack does not list as paid: check the transaction in the dashboard before anything else; a
-`reversed` one whose refunds recorded with `billing:refund` total its full amount is matched and not reported, M17c C8,
-so a reported reversal means the refund is not recorded in full: record it, `docs/runbooks/refunds.md`),
-`UNAPPLIED` (a payment that did not apply, recorded in the last 48 h: refund or apply it by hand, then press Resolve on
-it in the platform console's company page, with a note saying what was done), and
-`UNKNOWN_REFERENCE` (`company=none`: a success in Raseed's `rsd_…` format that no attempt owns). Not findings (info
-lines `paystack info …`, never counted): unapplied payments older than 48 h (one line per company per run with the count
-and the first 10 payment ids; they are not alerted again; work them from this line or the platform console, and Resolve each once
-dealt with, after which it leaves this line too), an unapplied payment Paystack lists as `reversed` (refunded), and the count of
-successes in other reference formats (another integration on the same Paystack account). A reference with unusual
-characters is logged as `<invalid len=N>`; look it up in the dashboard by date. A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
-was compared; the next 00 UTC run tries again. Nothing is fixed automatically.
-
 `paddle-reconcile` (00 UTC run, D-203; nothing unless `PAYMENT_PROVIDER=paddle`) compares Paddle's last 48 h of payments
 and its live subscriptions with ours: ONE `PaddleMismatchError` per company and log lines `paddle mismatch company=…
 kind=… id=…` with Paddle's ids. Look the id up in Paddle's dashboard.
 
 - `PAID_NOT_RECORDED`, `STATUS_DIFFERS`: a webhook was missed. Replay it (Developer tools, Notifications).
 - `UNAPPLIED`: a payment that gave no access; the reason is on the company's page in the console. Refund it in Paddle.
+  A manual KES payment that did not apply is not reported here (D-205): the console says so when it is entered, and lists
+  it on the company's page until someone presses Resolve.
 - `UNKNOWN_COMPANY` (`company=none`), `CHARGES_CANCELLED_COMPANY`, `TWO_SUBSCRIPTIONS`: a card is charged for nothing.
   Cancel that subscription in Paddle and refund what it took.
 - `CANCEL_DIFFERS`: make both sides agree with what the customer asked for.

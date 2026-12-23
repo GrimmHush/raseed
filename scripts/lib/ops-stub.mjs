@@ -22,9 +22,9 @@
 //                               404 for a job not in JOB_NAMES. ledger-reconcile answers two pages (nextCursor
 //                               "page-2", then null), the others one. <mode>: ok (no findings), findings (2 on
 //                               ledger-reconcile's second page), down (500), notjson (200 with a text body),
-//                               stuck (ledger-reconcile answers nextCursor "page-2" forever), paystackdown (as ok,
-//                               but paystack-reconcile answers 503 PAYMENT_PROVIDER_UNAVAILABLE, as the API does when
-//                               Paystack cannot be read: M15 Task 8, D-124), sweepfail / termsfail / metricsfail (as ok,
+//                               stuck (ledger-reconcile answers nextCursor "page-2" forever), paddledown (as ok,
+//                               but paddle-reconcile answers 503 PAYMENT_PROVIDER_UNAVAILABLE, as the API does when
+//                               Paddle cannot be read: D-203), sweepfail / termsfail / metricsfail (as ok,
 //                               but billing-sweep / terms-notice / metrics-rollup answers findings 1: the count the API
 //                               gives a company that threw in JobsController; M19 T5, D-181).
 //                               Each job call also logs "JOB <mode> <job> <cursor or ->" (the cursor is no secret).
@@ -37,7 +37,7 @@ if (!logFile || !portFile) {
   process.exit(2);
 }
 const { STUB_TOKEN, STUB_IDENTIFIER, STUB_PASSWORD, STUB_JOBS_TOKEN } = process.env;
-const JOB_NAMES = ['ledger-reconcile', 'paystack-reconcile', 'paddle-reconcile', 'billing-sweep', 'terms-notice', 'metrics-rollup'];
+const JOB_NAMES = ['ledger-reconcile', 'paddle-reconcile', 'billing-sweep', 'terms-notice', 'metrics-rollup'];
 
 /** POST /jobs/:job as the API answers it (src/jobs/jobs.controller.ts), restated for the stub. */
 function job(res, mode, name, req, raw) {
@@ -55,7 +55,7 @@ function job(res, mode, name, req, raw) {
   if (!JOB_NAMES.includes(name)) return send(res, 404, { code: 'NOT_FOUND' });
   appendFileSync(logFile, `JOB ${mode} ${name} ${body.cursor ?? '-'}\n`);
   if (mode === 'down') return send(res, 500, { code: 'INTERNAL' });
-  if (mode === 'paystackdown' && name === 'paystack-reconcile') return send(res, 503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' });
+  if (mode === 'paddledown' && name === 'paddle-reconcile') return send(res, 503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' });
   if (mode === 'notjson') {
     res.writeHead(200, { 'content-type': 'text/plain' });
     return res.end('ok');
@@ -92,7 +92,7 @@ const server = createServer((req, res) => {
   req.on('data', (chunk) => (raw += chunk));
   req.on('end', () => {
     if (path.startsWith('/hb/')) return send(res, 200, { ok: true });
-    const j = /^\/jobs-(ok|findings|down|notjson|stuck|paystackdown|sweepfail|termsfail|metricsfail)\/jobs\/([^/]+)$/.exec(path);
+    const j = /^\/jobs-(ok|findings|down|notjson|stuck|paddledown|sweepfail|termsfail|metricsfail)\/jobs\/([^/]+)$/.exec(path);
     if (j && req.method === 'POST') return job(res, j[1], j[2], req, raw);
     const m = /^\/(ok|dashfail|down)(\/api\/.*)$/.exec(path);
     if (!m) return send(res, 404, { error: 'not found' });

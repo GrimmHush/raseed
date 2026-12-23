@@ -17,12 +17,12 @@ outage will outlast the RTO or the project is lost.
    is at most 6 hours old (the RPO, D-084).
 3. Deploy `api` and `web` against it following `docs/DEPLOY-RAILWAY.md` (roles come from the restore; set
    the four database URLs, the JWT secrets, `TRUST_PROXY` (3 on Railway; measure it again on any other
-   host, section 5 step 4), `PUBLIC_WEB_URL`, `CORS_ORIGINS`, the Paystack and Resend variables). Keep the
+   host, section 5 step 4), `PUBLIC_WEB_URL`, `CORS_ORIGINS`, the Paddle and Resend variables). Keep the
    SAME JWT secrets if you want sessions to survive; new ones sign everyone out.
 4. Check `/api/health/ready`, sign in as a real owner, open a recent item card.
 5. **DNS cutover.** In the DNS host for `raseedstock.com`, point `@` and `www` at the new web service
    (`docs/DEPLOY-RAILWAY.md` section 4 lists the records) and lower the TTL beforehand if you can. Until
-   DNS moves, give affected customers the new service's own URL. Update the Paystack webhook URL if the
+   DNS moves, give affected customers the new service's own URL. Update Paddle's webhook URL if the
    domain does not move.
 6. Move the monitors: Better Stack monitor URLs follow the domain; the cron services (backup,
    synthetic) must be recreated on the new host with the same variables (`docs/runbooks/monitoring.md`).

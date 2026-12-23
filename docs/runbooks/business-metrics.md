@@ -83,8 +83,8 @@ WHERE outcome = 'FAILED' AND "recordedAt" > now() - interval '30 days'
 GROUP BY 1, 2, 3 ORDER BY 1 DESC, 4 DESC;
 ```
 
-**Payment attempts with no outcome older than 1 hour** (started, never settled or failed; the Paystack
-reconcile job reports these as findings):
+**Payment attempts with no outcome older than 1 hour** (started, never settled or failed; KES invoices
+only, so none are expected since D-205):
 
 ```sql
 SELECT a."companyId", a.provider, a.method, a."createdAt", a."providerRef"

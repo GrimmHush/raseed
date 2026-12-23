@@ -27,7 +27,7 @@ import { SubscriptionService } from './subscription.service';
   imports: [EntitlementsModule, PlatformDirectoryModule, EmailModule, PdfModule, LegalModule],
   controllers: [BillingController, PaddleBillingController, PaymentWebhookController],
   providers: [SubscriptionService, PlanPricesService, BillingNoticesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly, PaddleClient, PaddleCheckoutService, PaddleSubscriptionService, PaddleWebhookService],
-  // PaymentProviderRegistry: the one provider instance, also read by the Paystack reconciliation (JobsModule, D-124).
+  // PaymentProviderRegistry: the one provider instance, also read by the billing sweep (JobsModule, D-198).
   // BillingNoticesService: the billing email sent-log, also driven by the billing sweep (JobsModule) and the platform's
   // manual payments (D-125).
   exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry, BillingNoticesService, PaymentsService, PaddleClient, PaddleSubscriptionService],

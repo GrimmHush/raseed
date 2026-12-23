@@ -7,6 +7,7 @@ import { resetEnvCache } from '../src/config/env';
 import { mpesaPhoneRequired, paymentRequestDeclined, providerUnavailable } from '../src/billing/providers/payment-provider';
 import { PaymentsService } from '../src/billing/payments.service';
 import { PaymentProviderRegistry } from '../src/billing/providers/provider.registry';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { raceOnCompanyLock } from './helpers/company-lock';
 import { forgeAccess } from './helpers/tenants';
@@ -114,6 +115,43 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       const inv = await checkout();
       const res = await pay(inv.id, { method: 'MPESA', phone: '+254700000000' }).expect(200);
       expect(res.body).toEqual({ kind: 'STK_SENT' });
+    });
+
+    it('the attempt is committed before the provider is called, and no transaction is open during the call (Task 5c)', async () => {
+      const inv = await checkout();
+      const prisma = ctx.app.get(PrismaService);
+      const original = prisma.runInTenant.bind(prisma);
+      let open = 0;
+      const tenantSpy = jest.spyOn(prisma, 'runInTenant').mockImplementation((async (...args: Parameters<PrismaService['runInTenant']>) => {
+        open += 1;
+        try {
+          return await original(...args);
+        } finally {
+          open -= 1;
+        }
+      }) as PrismaService['runInTenant']);
+      const during: { open: number; attempts: number; invoiceRef: string | null }[] = [];
+      const provider = ctx.app.get(PaymentProviderRegistry).fake()!;
+      const initiateSpy = jest.spyOn(provider, 'initiate').mockImplementationOnce(async () => {
+        // Read through the owner's own connection: only what is already committed is seen.
+        during.push({ open, attempts: await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } }), invoiceRef: (await invoice(inv.id)).providerRef });
+        return { kind: 'STK_SENT' };
+      });
+      try {
+        await pay(inv.id, { method: 'MPESA', phone: '+254700000000' }).expect(200);
+        expect(tenantSpy).toHaveBeenCalled();
+      } finally {
+        initiateSpy.mockRestore();
+        tenantSpy.mockRestore();
+      }
+      expect(during).toEqual([{ open: 0, attempts: 1, invoiceRef: refOf(inv.id, 1) }]);
+    });
+
+    it('the route checks the session itself: a replaced session is 401, with no attempt', async () => {
+      const inv = await checkout();
+      const res = await pay(inv.id, { method: 'CARD' }, forgeAccess(tokens.MANAGEMENT, { sv: 99 })).expect(401);
+      expect(res.body.code).toBe(ERROR_CODES.SESSION_REPLACED);
+      expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(0);
     });
 
     it('refuses an invoice that is not OPEN with INVOICE_NOT_PAYABLE', async () => {
@@ -308,7 +346,7 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       fake().setVerifyAnswer(refOf(inv.id, 1), { status: 'FAILED', reason: 'Wrong PIN entered' });
       ctx.clock.advance(15_000);
       expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
-      // Paystack's answer was wrong, or the customer retried on the same push: the signed webhook still pays.
+      // The provider's answer was wrong, or the customer retried on the same push: the signed webhook still pays.
       expect((await complete(refOf(inv.id, 1)).expect(200)).body).toEqual({ outcome: 'APPLIED' });
       expect(await invoice(inv.id)).toMatchObject({ status: 'PAID' });
       const [payment] = await payments();
@@ -317,7 +355,7 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PAID', reason: null });
     });
 
-    it('an abandoned M-Pesa push counts as failed only once the attempt is 180 s old (Paystack may still be prompting)', async () => {
+    it('an abandoned M-Pesa push counts as failed only once the attempt is 180 s old (the provider may still be prompting)', async () => {
       const inv = await checkout();
       await pay(inv.id, mpesa).expect(200);
       const { createdAt } = await ctx.owner.paymentAttempt.findFirstOrThrow({ where: { invoiceId: inv.id } });

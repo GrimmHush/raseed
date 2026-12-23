@@ -20,6 +20,8 @@ from it.
 > - **There are no customers yet** (the owner, 2026-12-23): no step needs to protect existing ones.
 > - **Terms version 2026-12-22 is published**, effective 2027-01-22. The text for Paddle is drafted in
 >   `docs/legal/drafts/` and the owner approved it.
+> - **Paystack is removed** (D-205). The KES invoices, payments and refunds it made stay readable; a bank payment is still
+>   entered by hand in the console.
 > - **To stop Paddle**, never start with the variable: `docs/runbooks/paddle-stop.md`.
 > - **Owed:** the "M31 checks" in `docs/runbooks/release-qa.md`, above all the smallest charge (about 2027-01-21, before the
 >   test company's renewal on the 23rd); the USD 155 setup fee, which waits for Paddle's answer on its tax category.
@@ -382,7 +384,7 @@ controller's final gate comes next, then the PR.
     production too:** the first was RASEED-API-3 (2026-12-12), an aborted `POST /auth/refresh` body reported as a 500.
     M12 Task 1 (`d07e2b1`, not yet released) makes such body-parser client errors a 4xx that is not reported (it reports
     5xx only).
-  - **Better Stack (free, email alerts only):** monitors Web, API ready, Paystack webhook (expects 404/405);
+  - **Better Stack (free, email alerts only):** monitors Web, API ready, the payment webhook (expects 404/405);
     heartbeats `backup` (6 h, 1 h grace) and `synthetic` (15 min). The free plan checks every 3 minutes.
     The "Sample incident" (google.com) in its list is Better Stack's demo. **Alerts proven 2026-12-11**: a
     failing monitor, a heartbeat `/fail` and a Sentry new issue each emailed the owner (`monitoring.md`).
@@ -708,7 +710,7 @@ and "What is deferred" sections.
   `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
   `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
   `run_jobs`): `billing-sweep`, `terms-notice` (M17, D-151, reworked in M17c, D-161; sends nothing while no `terms_versions` row exists),
-  `paystack-reconcile` (daily), `ledger-reconcile` and `metrics-rollup` (daily; M18, D-170), in that order (D-122, D-124,
+  `paddle-reconcile` (daily), `ledger-reconcile` and `metrics-rollup` (daily; M18, D-170), in that order (D-122, D-124,
   D-125, FR-M6).
 - **A deadlock retry only where nothing leaves the transaction before the commit** (M17-n, D-157). Pass
   `runInTenant(..., { retryOnDeadlock: 1 })` only when the body sends no mail, calls no provider and writes on no other

@@ -82,21 +82,6 @@ describe('PlatformDirectoryService.recordPlatformAuditStrict (M19 T4, M19-f)', (
   });
 });
 
-describe('PlatformDirectoryService.findAttemptOwners (M15 Task 8, D-124)', () => {
-  it('selects the reference and the company only, by provider and reference; none asked → no query', async () => {
-    const findMany = jest.fn().mockResolvedValue([{ providerRef: 'rsd_a_1', companyId: 'c1' }]);
-    const prisma = { unsafeCrossTenantPlatform: { paymentAttempt: { findMany } } } as unknown as PrismaService;
-    const directory = new PlatformDirectoryService(prisma);
-    expect(await directory.findAttemptOwners('paystack', ['rsd_a_1', 'ext_9'])).toEqual(new Map([['rsd_a_1', 'c1']]));
-    expect(findMany).toHaveBeenCalledWith({
-      where: { provider: 'paystack', providerRef: { in: ['rsd_a_1', 'ext_9'] } },
-      select: { providerRef: true, companyId: true },
-    });
-    expect(await directory.findAttemptOwners('paystack', [])).toEqual(new Map());
-    expect(findMany).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('PlatformDirectoryService: the unapplied-payment resolve marker (M16 Task 2)', () => {
   const entry = { platformAdminId: 'a', companyId: 'c', paymentId: 'p', invoiceId: 'i', note: 'refunded' };
 

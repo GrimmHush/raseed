@@ -30,8 +30,8 @@ From `docs/privacy/data-inventory.md`:
 - **Operational free text:** the names of site supervisors, suppliers and people holding equipment, typed by tenant
   users (`movements.supervisor`, `movements.supplier`, `asset_assignments.personName`), and whole import files
   (`import_jobs.rows`, D-039).
-- **Billing:** invoices and payments, provider references. Card and M-Pesa details go to Paystack, not to Raseed's
-  database (`apps/api/src/billing/providers/paystack.provider.ts`).
+- **Billing:** invoices and payments, provider references. Card details are typed on Paddle's checkout and never
+  reach Raseed (D-201).
 - **No special categories** are asked for or designed in (no health, biometric, religious, ethnic or political data,
   no children's data). Free-text fields could hold anything a user types; nothing in the product invites it.
 - **No profiling, no automated decisions** about people, and no analytics or tracking
@@ -48,7 +48,7 @@ From `docs/privacy/data-inventory.md`:
 
 Owner's facts (2026-12-15): two people, no revenue yet, so below both reg 13(2) thresholds. Position adopted by the
 owner (D-147, from legal research that is not a lawyer's opinion): registration is not required today, because
-subscriptions through Paystack very probably are not "financial services" (paying for one's own subscription through a
+subscriptions through a payment company very probably are not "financial services" (paying for one's own subscription through a
 licensed provider is using a financial service, not providing one; the answer changes if Raseed holds customer money,
 offers credit or instalments, or lets customers pay suppliers through the app). Exempt entities are still bound by the
 Act's principles, security, breach and transfer rules. Register voluntarily once a company exists (as the company, not
@@ -71,7 +71,7 @@ https://www.odpc.go.ke/wp-content/uploads/2024/03/THE-DATA-PROTECTION-REGISTRATI
 | Personal data leaks into logs or error reports | The request log is a whitelist of fields; Sentry collects no IP, cookie, body or query, and messages are scrubbed; Sentry is in the EU. Since M20 a copy of the API logs goes to Better Stack Logs (D-188): the same whitelisted lines (ids, user-agent; no contact detail, body or IP; the logger call sites were checked and the platform sign-in lines lost their IP), over HTTPS, kept for the plan's retention, in Better Stack's US region (`us_west`; the account offers no other, so the owner's wish for `europe` could not be met, 2026-12-18) | D-079, D-188; `apps/api/src/common/logging/pino-options.ts`; `apps/api/src/common/logging/log-shipper.ts`; `apps/api/src/common/errors/sentry-scrub.ts` |
 | Backups are read by someone else | `age`-encrypted before upload with a key whose private half is held by the owner; a bucket-scoped key | D-082 |
 | Data is kept longer than needed | Retention windows for cancelled, lapsed and never-paid companies, applied by `tenant:delete`; user erasure by de-identification | M16 O1, O4; `docs/runbooks/tenant-deletion.md`; `docs/runbooks/privacy-requests.md` |
-| Personal data is transferred outside Kenya | Every provider processes outside Kenya (Railway primarily in the US, Resend in the US, Sentry in Germany, Paystack in Ireland, Better Stack in the US and elsewhere, ImprovMX in France). The providers rely on their own SCCs, the EU-US DPF or, for Paystack, Binding Corporate Rules (`docs/privacy/subprocessors.md`). Planned, not done (D-147; an M17 task): Railway counted as a United States transfer; a short transfer impact assessment per provider; each provider's DPA checked against the ODPC's Kenyan Standard Clauses, recording where it gives equivalent protection; the customer DPA lists subprocessors and countries and the customer authorises them. **[counsel]**: the Kenyan clauses have no processor-to-processor set, and what "proof to the Data Commissioner" (s48) requires. Backups are `age`-encrypted before upload | `docs/privacy/subprocessors.md`; D-082 |
+| Personal data is transferred outside Kenya | Every provider processes outside Kenya (Railway primarily in the US, Resend in the US, Sentry in Germany, Better Stack in the US and elsewhere, ImprovMX in France). The providers rely on their own SCCs, or the EU-US DPF (`docs/privacy/subprocessors.md`). Planned, not done (D-147; an M17 task): Railway counted as a United States transfer; a short transfer impact assessment per provider; each provider's DPA checked against the ODPC's Kenyan Standard Clauses, recording where it gives equivalent protection; the customer DPA lists subprocessors and countries and the customer authorises them. **[counsel]**: the Kenyan clauses have no processor-to-processor set, and what "proof to the Data Commissioner" (s48) requires. Backups are `age`-encrypted before upload | `docs/privacy/subprocessors.md`; D-082 |
 | A breach is not noticed or not reported | Alerts from Sentry and Better Stack; the data-breach runbook | `docs/runbooks/monitoring.md`; `docs/runbooks/data-breach.md` |
 | A lost phone exposes offline data | The offline copy holds no token and is cleared at sign-out, except unsynced commands (D-046) | `docs/privacy/storage-and-cookies.md` |
 

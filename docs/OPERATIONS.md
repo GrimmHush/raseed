@@ -34,12 +34,12 @@ API environment (validated at boot; every problem is listed at once):
 | `TRUST_PROXY` | the real proxy hop count (1 or more in production). **Railway: 3** (D-077). Local stacks: 2. |
 | `LOG_LEVEL` | optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace`, `silent` (D-078) |
 | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | optional: error tracking is off without a DSN; a malformed or non-EU DSN is refused at boot (D-079) |
-| `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only. `fake` is refused outside development and test. |
-| `PAYSTACK_SECRET_KEY` | required with `paystack`; signs API calls and verifies webhooks |
+| `PAYMENT_PROVIDER` | `paddle`, or unset for manual payments only. `fake` is refused outside development and test. |
+| `PADDLE_*` | required with `paddle`: `docs/DEPLOY-RAILWAY.md` section 3 |
 | `PUBLIC_WEB_URL` | the web app's public origin; card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=...` |
 
-The Paystack webhook is `https://<web domain>/api/billing/webhooks/paystack`
-(`docs/DEPLOY-RAILWAY.md` section 7). A bad `x-paystack-signature` is 401 and records nothing; a replayed
+The Paddle webhook is `https://<web domain>/api/billing/webhooks/paddle`
+(`docs/DEPLOY-RAILWAY.md` section 7). A bad `Paddle-Signature` is 401 and records nothing; a replayed
 event applies once.
 
 ### If a migration failed because a role was missing

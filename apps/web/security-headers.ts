@@ -5,7 +5,7 @@
  *
  * Scripts are never relaxed: no inline script (the locale boot is public/locale-boot.js), no eval.
  * connect-src names Sentry's EU ingest, used only when VITE_SENTRY_DSN is set at build time.
- * Paystack checkout is a top-level navigation (window.location.assign), which CSP does not restrict.
+ * The payment page (pay.<domain>) is a top-level navigation (window.location.assign), which CSP does not restrict.
  * No upgrade-insecure-requests: the smoke stack is plain http, and HSTS covers production.
  */
 export const CONTENT_SECURITY_POLICY = [

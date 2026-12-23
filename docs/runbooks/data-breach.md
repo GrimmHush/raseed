@@ -69,7 +69,7 @@ Then:
 
 Stop the leak before you study it. Pick what fits:
 - **A leaked secret:** rotate it (`credential-rotation.md`, one section per secret: database roles, JWT secrets,
-  `PLATFORM_MFA_KEY`, `TENANT_MFA_KEY`, Paystack, Resend, Sentry, the bucket keys, the age key).
+  `PLATFORM_MFA_KEY`, `TENANT_MFA_KEY`, Paddle, Resend, Sentry, the bucket keys, the age key).
 - **Sign everyone out:** rotate the JWT secrets (`credential-rotation.md` "JWT secrets"): every session signed with the
   old secret ends.
 - **One user's account:** a manager deactivates the user in Users; the session check re-reads `active` and

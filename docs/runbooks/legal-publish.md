@@ -97,7 +97,7 @@ result, but not its delivery.
 
 1. In the Resend dashboard, Webhooks, add an endpoint:
    `https://raseedstock.com/api/webhooks/resend` (the web service proxies `/api/*` to the API, which has no global
-   prefix, so the API route is `POST /webhooks/resend`; the Paystack webhook is wired the same way,
+   prefix, so the API route is `POST /webhooks/resend`; the Paddle webhook is wired the same way,
    `docs/DEPLOY-RAILWAY.md` section 7).
 2. Subscribe to the email events: `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`,
    `email.complained`, `email.failed` and `email.suppressed`. Other events are ignored (answered 200). Every email

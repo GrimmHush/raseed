@@ -1,6 +1,6 @@
 # Raseed Checklists
 
-Quality and best-practice checklists for Raseed, the multi-tenant warehouse and project inventory SaaS (NestJS 10 + Prisma 6 + PostgreSQL 16 API, React 18 + Vite 6 + Tailwind 3 PWA with Dexie, Caddy web image, Paystack, Railway target). Put this folder at `docs/checklists/` and reference it from `CLAUDE.md`.
+Quality and best-practice checklists for Raseed, the multi-tenant warehouse and project inventory SaaS (NestJS 10 + Prisma 6 + PostgreSQL 16 API, React 18 + Vite 6 + Tailwind 3 PWA with Dexie, Caddy web image, Paddle, Railway target). Put this folder at `docs/checklists/` and reference it from `CLAUDE.md`.
 
 ## Relationship to the handover spec
 

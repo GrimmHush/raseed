@@ -4,14 +4,17 @@ import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
 
 /**
- * A whole number from a provider's JSON, of any size. zod 4's `.int()` refuses anything past 2^53, and a Paystack
- * transaction id is unsigned 64-bit (D-052): a refused `charge.success` is a paid invoice never marked paid. This is
+ * A whole number from a provider's JSON, of any size. zod 4's `.int()` refuses anything past 2^53, and a
+ * provider's transaction id may be unsigned 64-bit: a refused event is a paid invoice never marked paid. This is
  * zod 3's `.int()`, which was `Number.isInteger`.
  */
 export const wholeNumber = () => z.number().refine(Number.isInteger, 'Expected an integer');
 
-/** The provider ids `PAYMENT_PROVIDER` selects (D-052). Also the `provider` column of attempts and payments. */
-export type PaymentProviderId = 'fake' | 'paystack';
+/**
+ * The provider ids of this seam (D-052). Also the `provider` column of attempts and payments, where rows from before
+ * D-205 say `paystack`.
+ */
+export type PaymentProviderId = 'fake';
 
 /** How a customer pays through a provider. */
 export type ProviderPaymentMethod = 'MPESA' | 'CARD';
@@ -43,10 +46,10 @@ export interface VerifyResult {
   reason: string | null;
 }
 
-/** M15 (C14, D-123): one provider transaction in a time window, for the reconciliation (Task 8). */
+/** M15 (C14, D-123): one provider transaction in a time window, for the billing sweep's failed payments (D-198). */
 export interface ProviderTransaction {
   reference: string;
-  /** REVERSED: Paystack `reversed`, a refunded payment (M15 Task 8 fix round 1). */
+  /** REVERSED: a refunded payment. */
   status: 'SUCCESS' | 'FAILED' | 'PENDING' | 'REVERSED';
   /** In whole shillings when the currency is KES; the provider's amount divided by 100 (it may carry cents). */
   amountKes: number;
@@ -74,12 +77,12 @@ export interface ParsedWebhook {
 export interface PaymentProvider {
   readonly id: PaymentProviderId;
   /**
-   * Whether `initiate` needs a payer email (Paystack does). Not in the plan's interface text: added
+   * Whether `initiate` needs a payer email (the fake does not). Not in the plan's interface text: added
    * so the pay endpoint can refuse `BILLING_EMAIL_REQUIRED` without knowing provider names.
    */
   readonly requiresEmail: boolean;
   /**
-   * Whether an MPESA `initiate` needs `phone` (Paystack's STK push does; the fake does not). Like
+   * Whether an MPESA `initiate` needs `phone` (a real STK push does; the fake does not). Like
    * `requiresEmail`, added so the pay endpoint refuses a missing phone (422 VALIDATION_FAILED on `phone`)
    * before it records an attempt, without knowing provider names (Task 5c).
    */

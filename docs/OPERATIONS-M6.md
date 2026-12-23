@@ -1,6 +1,7 @@
 # Operations: putting M6 (subscriptions) on a server
 
-> Superseded by `docs/OPERATIONS.md`, which absorbs this runbook; read that one first.
+> Superseded by `docs/OPERATIONS.md`, which absorbs this runbook; read that one first. Paystack, which sections 3 and 5 set up, was
+> removed on 2026-12-23 (D-205).
 
 A short runbook for an existing deployment that is moving to M6. It covers the fourth database role,
 the new environment variables, the migrations, the first platform admin and the Paystack webhook.

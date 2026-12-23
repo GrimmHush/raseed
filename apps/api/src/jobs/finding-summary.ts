@@ -1,6 +1,6 @@
 /**
  * The bounded alert of one job run (M15, C7, D-122, D-124): what a company's findings become. Shared by the ledger and
- * Paystack reconciliations so both keep the same caps (controller ruling, Task 6 fix round 1): at most LOG_LINE_CAP log
+ * Paddle reconciliations so both keep the same caps (controller ruling, Task 6 fix round 1): at most LOG_LINE_CAP log
  * lines plus one line counting the rest, and ONE Sentry event per company per run with counts and the first
  * EVENT_ITEM_CAP items, ids only (never a name or an amount). A systemic cause costs one event per company, not one per
  * finding; `findings` in the job's answer stays exact.

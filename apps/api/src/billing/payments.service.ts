@@ -33,15 +33,6 @@ export function providerReference(invoiceId: string, attempt: number): string {
   return `rsd_${invoiceId.replace(/-/g, '')}_${attempt}`;
 }
 
-/** `providerReference`'s exact shape: the invoice uuid's 32 lower-case hex digits and an attempt number from 1. */
-const PROVIDER_REFERENCE = /^rsd_([0-9a-f]{32})_([1-9][0-9]{0,8})$/;
-
-/** The parts of a reference `providerReference` wrote; null for any other string (M15 Task 8, D-124). */
-export function parseProviderReference(reference: string): { invoiceHex: string; attempt: number } | null {
-  const match = PROVIDER_REFERENCE.exec(reference);
-  return match ? { invoiceHex: match[1]!, attempt: Number(match[2]) } : null;
-}
-
 /** C21 (D-123): an MPESA attempt is first verified with the provider once it is this old (the push takes a moment). */
 export const VERIFY_AFTER_MS = 15_000;
 /** C21: at most one provider verify call per attempt per this many milliseconds, whatever the number of pollers. */
@@ -57,11 +48,10 @@ export function attemptNumber(providerRef: string): number {
 
 /**
  * A refusal that means nothing was started at the provider: the only initiate failures that release the hold.
- * PAYMENT_REQUEST_DECLINED is the provider refusing to start it (Paystack: a 4xx other than 401, 403 and 429,
- * `status: false`, a `failed` charge, or a step this app does not support); VALIDATION_FAILED is the phone refused
+ * PAYMENT_REQUEST_DECLINED is the provider refusing to start it; VALIDATION_FAILED is the phone refused
  * before any call. Everything else, above all a 503 PAYMENT_PROVIDER_UNAVAILABLE (a timeout, a transport error, a 5xx,
  * a 429, our key refused), is an UNKNOWN outcome:
- * Paystack may already have sent the M-Pesa prompt, so the hold stands and verify or the webhook learns the truth.
+ * the provider may already have sent the M-Pesa prompt, so the hold stands and verify or the webhook learns the truth.
  */
 function isDefiniteRefusal(error: unknown): boolean {
   return (
@@ -114,7 +104,7 @@ export class PaymentsService {
    * route is exempt from the read-only gate, so nothing resolves the subscription and no subscription
    * row lock is taken (see `BillingService.applyPayment` on lock order).
    *
-   * Then `initiate`, outside any transaction (a Paystack call may take up to 10 s; no pooled
+   * Then `initiate`, outside any transaction (a provider call may take up to 10 s; no pooled
    * connection or company lock is held meanwhile). If it fails, the committed attempt remains: a
    * later attempt gets n+1, and a late webhook for this reference is still matched.
    *
@@ -123,14 +113,14 @@ export class PaymentsService {
    *      and is not KE: 422 PAYMENT_METHOD_UNAVAILABLE), all before the company lock;
    *   2. the company lock, the invoice lookup (404) and INVOICE_NOT_PAYABLE (409);
    *   3. the hold, per COMPANY (fix round 1 ruling): any attempt of the company, on any invoice not PAID, younger than
-   *      PAYMENT_HOLD_MS (180 s, Paystack's M-Pesa approval window) with no outcome row is 409 PAYMENT_IN_PROGRESS
+   *      PAYMENT_HOLD_MS (180 s, the M-Pesa approval window) with no outcome row is 409 PAYMENT_IN_PROGRESS
    *      { retryAfterSeconds } (from the newest such attempt). Under the company lock, so two parallel pays write one
    *      attempt, and a renewal and an add-on quote cannot both send a prompt;
    *   4. the attempt (with its method and the Clock's createdAt), committed.
    * `pay` voids and creates no invoice: every refusal above leaves the invoices (and Task 1's honoured quotes) as
    * they were. Only a DEFINITE refusal from `initiate` (PAYMENT_REQUEST_DECLINED, or VALIDATION_FAILED on the phone)
    * records a FAILED INITIATE outcome, in its own short transaction, releasing the hold at once. A 503 (timeout,
-   * transport, 5xx, 429) records nothing: Paystack may already have sent the prompt, so the hold stands and verify
+   * transport, 5xx, 429) records nothing: the provider may already have sent the prompt, so the hold stands and verify
    * learns the truth. The provider's error is rethrown whatever the write does.
    */
   async pay(invoiceId: string, input: PayInvoiceInput, session: PaySession): Promise<PayInvoiceResult> {
@@ -247,7 +237,7 @@ export class PaymentsService {
     if (!verifiable || !this.takeVerifySlot(latest.id, now.getTime())) return { status: 'PENDING', reason: null };
 
     const answer = await this.verify(provider, latest.providerRef);
-    // Fix round 1 ruling: an M-Pesa push Paystack calls `abandoned` may still be live on the phone; it counts as failed
+    // Fix round 1 ruling: an M-Pesa push the provider calls `abandoned` may still be live on the phone; it counts as failed
     // only once the attempt is past the approval window (PAYMENT_HOLD_MS). `failed` counts at once.
     const failed =
       answer.status === 'FAILED' || (answer.status === 'ABANDONED' && now.getTime() - latest.createdAt.getTime() >= PAYMENT_HOLD_MS);

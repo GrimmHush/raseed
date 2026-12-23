@@ -6,8 +6,8 @@ M17c P5, P9 and T8, and the controller ruling C8 (`.superpowers/sdd/2026-12-16-m
 **A payment through Paddle (D-203) is not recorded with this command.** Refund it in Paddle's dashboard (Transactions, the
 payment, Refund). It then appears by itself on the company's page in the console and on the customer's Billing page.
 Paddle may take time to approve it. Access is not cut: if it should end, also cancel the subscription in Paddle, or use
-`docs/runbooks/subscription-override.md` to end it before the paid time is up. The rest of this page is about Paystack and
-bank payments.
+`docs/runbooks/subscription-override.md` to end it before the paid time is up. The rest of this page is about bank
+payments, and about the Paystack payments made before it was removed (D-205; test mode only).
 
 The app pays nothing back. A refund is made **by hand**: in the Paystack dashboard for a Paystack payment, or by the
 channel the payment came in on otherwise. The app records it with the CLI `billing:refund`: one refund of one payment,
@@ -122,14 +122,6 @@ Always record the real reason.
    reference>` and `--by <your name>`. It refuses, changing nothing, unless the amount equals the one it computes now
    (a month may have started since the dry run: run the dry run again). It writes the refund row, the access change,
    and `SUBSCRIPTION_REFUND_RECORDED` in the company's audit log.
-   - **The daily Paystack check.** A payment whose recorded refunds total its full amount and which Paystack lists as
-     `reversed` is matched. That match does not tell a refund from a chargeback: a customer who disputes a payment you
-     also refunded by hand (money out twice) looks matched. The check only sees payments made in the last 48 hours,
-     so this covers a refund made within about two days of the payment. For any `reversed` transaction, look at the
-     Paystack dashboard: a chargeback shows as a dispute there. A partial refund leaves the transaction a `success` at its original amount, and that is
-     matched too. A `reversed` transaction without a full refund recorded (a partial refund Paystack reversed, or a
-     refund not yet recorded) is still reported as `RECORDED_NOT_PAID`: record the refund, or look into it as in
-     `docs/runbooks/monitoring.md`.
    - **Afterwards, check for a late payment.** A customer may complete a checkout they had open for a voided invoice.
      Look in the company's audit log for `PAYMENT_UNAPPLIED` after the refund, and refund any you find.
 5. **Tell the customer.** The amount and the refund reference; that the bank may take several working days; and when

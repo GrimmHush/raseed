@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { getEnv } from '../../config/env';
 import { FakePaymentProvider } from './fake.provider';
 import type { PaymentProvider } from './payment-provider';
-import { PaystackPaymentProvider } from './paystack.provider';
 
 /**
- * D-052: the one configured payment provider, chosen by `PAYMENT_PROVIDER` when the app is built
- * (`fake` | `paystack` | unset). config/env.ts has already required the provider's secret and refused
- * `fake` in production.
+ * D-052: the provider behind the shilling (KES) invoices, chosen by `PAYMENT_PROVIDER` when the app is built. Only
+ * `fake` is left (D-205): production has none, so a KES invoice there is settled by a manual payment. Paddle bills in
+ * dollars through its own services (`PaddleClient`), not through this seam. config/env.ts has already required the
+ * fake's secret and refused it in production.
  */
 @Injectable()
 export class PaymentProviderRegistry {
@@ -15,16 +15,7 @@ export class PaymentProviderRegistry {
 
   constructor() {
     const env = getEnv();
-    switch (env.PAYMENT_PROVIDER) {
-      case 'fake':
-        this.provider = new FakePaymentProvider(env.FAKE_PAYMENT_SECRET as string, env.PUBLIC_WEB_URL);
-        break;
-      case 'paystack':
-        this.provider = new PaystackPaymentProvider(env.PAYSTACK_SECRET_KEY as string);
-        break;
-      default:
-        this.provider = null;
-    }
+    this.provider = env.PAYMENT_PROVIDER === 'fake' ? new FakePaymentProvider(env.FAKE_PAYMENT_SECRET as string, env.PUBLIC_WEB_URL) : null;
   }
 
   /** The configured provider, or null (only manual payments work). */
