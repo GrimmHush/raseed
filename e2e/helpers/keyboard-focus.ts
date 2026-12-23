@@ -76,7 +76,7 @@ export async function focusStop(page: Page): Promise<FocusStop> {
     }
     // The calendar button of a native date field lives in the browser's closed shadow root: the field matches only
     // :focus-within, and the ring on the button is the browser's own, which the page cannot read.
-    const nativePicker = el instanceof HTMLInputElement && el.type === 'date' && !el.matches(':focus') && el.matches(':focus-within');
+    const nativePicker = el instanceof HTMLInputElement && ['date', 'datetime-local'].includes(el.type) && !el.matches(':focus') && el.matches(':focus-within');
     return { described, focusVisible: el.matches(':focus-visible'), indicator, nativePicker };
   });
 }

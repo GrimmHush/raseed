@@ -46,8 +46,8 @@ const ORIGIN = 'http://localhost:5173';
 const DESKTOP = { width: 1280, height: 720 };
 const PHONE = { width: 390, height: 844 };
 const MAX_STOPS = 250;
-/** A native date field is one element with a stop for each part and one for its calendar. */
-const MAX_STOPS_IN_ONE = 6;
+/** A native date-and-time field is one element with a stop for each of its six parts and one for its calendar. */
+const MAX_STOPS_IN_ONE = 8;
 /** Expanders tried on one screen: a table repeats the same button on every row. */
 const MAX_EXPANDERS = 3;
 
@@ -66,13 +66,14 @@ const PUBLIC_PATHS = [
 ];
 
 /** The dialogs a role's own buttons open on each screen. Opened and dismissed, never confirmed. */
-type Dialogs = Record<string, (copy: (typeof COPY)[Lang], seeded: SeededScreens) => string[]>;
+type Dialogs = Record<string, (copy: (typeof COPY)[Lang]) => string[]>;
 const DIALOGS: Partial<Record<Role, Dialogs>> = {
   MANAGEMENT: {
     'settings-custom-fields': ({ settings }) => [fill(settings.customFields.addTo, { entity: settings.customFields.entities.ITEM })],
-    'settings-users': ({ settings }, { resettable }) => [
-      fill(settings.users.deactivateFor, { name: resettable.name }),
-      fill(settings.users.resetPasswordFor, { name: resettable.name }),
+    // The list opens on the first project; its storekeeper is there (seed-screens.ts).
+    'settings-users': ({ settings }) => [
+      fill(settings.users.deactivateFor, { name: 'A11y Keeper' }),
+      fill(settings.users.resetPasswordFor, { name: 'A11y Keeper' }),
     ],
   },
   STORES_MANAGER: {
@@ -331,7 +332,7 @@ for (const lang of ['en', 'ar'] as const) {
           await focusMain(page);
           problems.push(...(await tabThrough(page, 'main', where)));
           problems.push(...(await expanders(page, where)));
-          for (const name of DIALOGS[role]?.[route.name]?.(COPY[lang], seeded) ?? []) problems.push(...(await dialogByKeyboard(page, name, where)));
+          for (const name of DIALOGS[role]?.[route.name]?.(COPY[lang]) ?? []) problems.push(...(await dialogByKeyboard(page, name, where)));
         }
 
         // The phone: the bottom bar, and the menu that slides over the page.
