@@ -31,6 +31,10 @@ owner: a company that does not renew would have used it for nothing.
 - **A lost answer is recovered.** The charge carries our change's id. Its payment event, the next change or the daily
   check finds it paid and finishes the change. For the first 2 minutes the event is refused, so that Paddle sends it
   again: the request may still be running.
+- **It never pays past its own period.** If the renewal comes before a lost change could be finished, the change is
+  dropped and the owner is alerted to refund it.
+- **A confirmation is tied to the renewal its amount counted to.** Confirmed after that renewal, it is refused
+  `PREVIEW_OUTDATED`: the same change would then cost almost a full period.
 - **A change is refused `RENEWAL_DUE`** in the 30 minutes before a renewal, no longer `CHANGE_IN_PROGRESS`.
 - **While a cancel is scheduled** the page offers nothing to buy or lower and says to undo the cancel first.
 - **The message after a purchase names no amount.** Paddle prorates by the minute, so the charge can differ by a cent from

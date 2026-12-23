@@ -50,7 +50,7 @@ describe('buying on a card subscription', () => {
     await waitFor(() => expect(screen.getByTestId('billing-plan')).toHaveTextContent('Enterprise'));
     await waitFor(() => expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore));
     const change = { kind: 'PLAN', planId: 'ENTERPRISE' };
-    expect([PREVIEW, CHANGE].map((path) => bodyOf(postsTo(mock, path)[0]))).toEqual([change, change]);
+    expect([PREVIEW, CHANGE].map((path) => bodyOf(postsTo(mock, path)[0]))).toEqual([change, { ...change, nextBilledAt: previewOf().nextBilledAt }]);
     expect(screen.queryByTestId('charge-today')).not.toBeInTheDocument();
   });
 
@@ -113,7 +113,7 @@ describe('buying on a card subscription', () => {
     expect(screen.getByRole('status')).toHaveTextContent(enBilling.change.donePaid);
   });
 
-  it.each(['CHANGE_IN_PROGRESS', 'RENEWAL_DUE', 'CANCEL_SCHEDULED', 'NO_CARD_SUBSCRIPTION', 'USE_DOWNGRADE', 'EXTRA_PROJECTS_MAX'] as const)('a preview refused %s reads its own copy', async (reason) => {
+  it.each(['CHANGE_IN_PROGRESS', 'RENEWAL_DUE', 'PREVIEW_OUTDATED', 'CANCEL_SCHEDULED', 'NO_CARD_SUBSCRIPTION', 'USE_DOWNGRADE', 'EXTRA_PROJECTS_MAX'] as const)('a preview refused %s reads its own copy', async (reason) => {
     open({ [PREVIEW]: reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { reason } }) });
     await userEvent.setup().click(await button('Upgrade to Enterprise'));
     expect(await screen.findByText(enBilling.unavailable[reason])).toBeInTheDocument();

@@ -36,7 +36,7 @@ export function useCardPurchases(act: Act, { choosePlan, refresh }: {
   const confirm = async () => {
     if (!pending) return;
     const succeeded = pending.kind === 'purchase'
-      ? await act(async () => { await api.paddleChange(pending.change); }, 'change')
+      ? await act(async () => { await api.paddleChange({ ...pending.change, nextBilledAt: pending.preview.nextBilledAt }); }, 'change')
       : await choosePlan(pending.planId);
     // Closed on a failure too: after an unknown result, a button left here would invite a second charge.
     setPending(null);

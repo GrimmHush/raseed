@@ -64,10 +64,14 @@ export type ExtraProjectsSetInput = z.infer<typeof extraProjectsSetSchema>;
  * for it now; `POST /billing/paddle/change/preview` answers what that charge would be. Smaller plans and fewer add-ons
  * keep their own routes, because they charge nothing.
  */
+const previewed = {
+  /** The renewal the confirmed preview counted to: once it has passed, the same change costs far more (D-204). */
+  nextBilledAt: z.string().datetime().nullish(),
+};
 export const paddleChangeSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('PLAN'), planId }).strict(),
-  z.object({ kind: z.literal('EXTRA_SEATS'), projectId: z.string().uuid(), qty: z.number().int().min(1).max(EXTRA_SEATS_PURCHASE_MAX) }).strict(),
-  z.object({ kind: z.literal('EXTRA_PROJECTS'), qty: z.number().int().min(1).max(EXTRA_PROJECTS_PURCHASE_MAX) }).strict(),
+  z.object({ kind: z.literal('PLAN'), planId, ...previewed }).strict(),
+  z.object({ kind: z.literal('EXTRA_SEATS'), projectId: z.string().uuid(), qty: z.number().int().min(1).max(EXTRA_SEATS_PURCHASE_MAX), ...previewed }).strict(),
+  z.object({ kind: z.literal('EXTRA_PROJECTS'), qty: z.number().int().min(1).max(EXTRA_PROJECTS_PURCHASE_MAX), ...previewed }).strict(),
 ]);
 export type PaddleChangeInput = z.infer<typeof paddleChangeSchema>;
 

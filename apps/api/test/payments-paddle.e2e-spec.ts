@@ -428,6 +428,31 @@ describe('payments through Paddle (M31, D-201)', () => {
       expect((await subscription()).extraProjects).toBe(2);
     });
 
+    it('paid items Paddle refuses are kept and tried again; once the paid period is over nothing is given', async () => {
+      const refuseItems = (method: string, url: string) =>
+        method === 'PATCH' && !url.endsWith('/preview') && calls.at(-1)!.body.proration_billing_mode === 'do_not_bill'
+          ? new Response(JSON.stringify({ error: { code: 'subscription_locked_renewal' } }), { status: 400 })
+          : tooLittle(method, url);
+      answer = refuseItems;
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(503);
+      expect((await stored()).pendingChange).not.toBeNull();
+      answer = null;
+      nextBilledAt = month(2).toISOString();
+      later(121_000);
+      await send(minimumPayment(minimumCharges[0]!)).expect(200);
+      expect((await subscription()).extraProjects).toBe(0);
+      expect((await stored()).pendingChange).toBeNull();
+      expect(held.items).toHaveLength(1);
+    });
+
+    it('an amount confirmed after the renewal it counted to is refused, and nothing is charged', async () => {
+      const before = patches().length;
+      const refused = await change({ kind: 'EXTRA_PROJECTS', qty: 1, nextBilledAt: T0.toISOString() }).expect(409);
+      expect(refused.body.details.reason).toBe('PREVIEW_OUTDATED');
+      expect(patches()).toHaveLength(before);
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1, nextBilledAt }).expect(200);
+    });
+
     it('just before a renewal a change says why it must wait', async () => {
       ctx.clock.set(new Date(month(1).getTime() - 20 * 60_000));
       expect((await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(409)).body.details.reason).toBe('RENEWAL_DUE');

@@ -197,6 +197,7 @@
     "NO_CARD_SUBSCRIPTION": "There is no card subscription on your company. Refresh the billing page.",
     "CHANGE_IN_PROGRESS": "Another change is still being processed. Wait a few minutes, refresh this page, then try again.",
     "RENEWAL_DUE": "Your subscription is about to renew, so it cannot be changed right now. Try again once the renewal payment appears in your payments.",
+    "PREVIEW_OUTDATED": "Your subscription has renewed since this amount was shown, so the cost is different now. Nothing was charged. Start again to see the new amount.",
     "USE_DOWNGRADE": "This plan does not cost more than the one you have, so there is nothing to pay. Use Downgrade instead.",
     "EXTRA_PROJECTS_MAX": "That is more extra projects than a company can have. Choose a smaller number.",
     "ALREADY_SUBSCRIBED": "Your company already has a subscription or paid time left, so a second one was not started. Refresh the billing page."
