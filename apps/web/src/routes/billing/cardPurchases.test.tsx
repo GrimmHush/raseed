@@ -46,12 +46,19 @@ describe('buying on a card subscription', () => {
     const meBefore = callsTo(mock, '/me').length;
 
     await u.click(screen.getByRole('button', { name: 'Confirm and pay' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Your card was charged $52.26');
+    expect(await screen.findByRole('status')).toHaveTextContent(enBilling.change.donePaid);
     await waitFor(() => expect(screen.getByTestId('billing-plan')).toHaveTextContent('Enterprise'));
     await waitFor(() => expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore));
     const change = { kind: 'PLAN', planId: 'ENTERPRISE' };
-    expect([PREVIEW, CHANGE].map((path) => bodyOf(postsTo(mock, path)[0]))).toEqual([change, change]);
+    expect([PREVIEW, CHANGE].map((path) => bodyOf(postsTo(mock, path)[0]))).toEqual([change, { ...change, nextBilledAt: previewOf().nextBilledAt }]);
     expect(screen.queryByTestId('charge-today')).not.toBeInTheDocument();
+  });
+
+  it('the smallest charge explains itself before it is confirmed', async () => {
+    open({ [PREVIEW]: reply(200, previewOf({ netMinor: 70, taxMinor: 11, totalMinor: 81, atMinimum: true })) });
+    await userEvent.setup().click(await button('Buy extra projects'));
+    expect(await screen.findByText(enBilling.change.minimum)).toBeInTheDocument();
+    expect(screen.getByTestId('charge-today')).toHaveTextContent('$0.81');
   });
 
   it('Cancel on the confirmation charges nothing', async () => {
@@ -103,10 +110,10 @@ describe('buying on a card subscription', () => {
     });
     await upgrade();
     expect(await button('Retry')).toBeEnabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Your card was charged $52.26');
+    expect(screen.getByRole('status')).toHaveTextContent(enBilling.change.donePaid);
   });
 
-  it.each(['CHANGE_IN_PROGRESS', 'CANCEL_SCHEDULED', 'NO_CARD_SUBSCRIPTION', 'USE_DOWNGRADE', 'EXTRA_PROJECTS_MAX'] as const)('a preview refused %s reads its own copy', async (reason) => {
+  it.each(['CHANGE_IN_PROGRESS', 'RENEWAL_DUE', 'PREVIEW_OUTDATED', 'CANCEL_SCHEDULED', 'NO_CARD_SUBSCRIPTION', 'USE_DOWNGRADE', 'EXTRA_PROJECTS_MAX'] as const)('a preview refused %s reads its own copy', async (reason) => {
     open({ [PREVIEW]: reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { reason } }) });
     await userEvent.setup().click(await button('Upgrade to Enterprise'));
     expect(await screen.findByText(enBilling.unavailable[reason])).toBeInTheDocument();

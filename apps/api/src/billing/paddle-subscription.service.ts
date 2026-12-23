@@ -5,6 +5,7 @@ import { ERROR_CODES, EXTRA_PROJECTS_MAX, ProjectStatus, cancelScheduled, planCa
 import { AuditService } from '../audit/audit.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
+import { getErrorReporter } from '../common/errors/error-reporter';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { callerLocale } from '../reports/caller-locale';
@@ -19,7 +20,7 @@ import { chargingSubscriptions } from './paddle-view';
 import type { PaySession } from './payments.service';
 import { PlanPricesService } from './plan-prices.service';
 import { PADDLE, type PaddleItem } from './providers/paddle-events';
-import { PaddleClient } from './providers/paddle.client';
+import { BelowMinimumChargeError, PaddleClient, type PaddleCheckoutItem } from './providers/paddle.client';
 import { providerUnavailable } from './providers/payment-provider';
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
@@ -29,6 +30,8 @@ interface PendingChange {
   /** LOWER holds the place of a change while Paddle is told of a smaller price: there is nothing to apply here. */
   change: PaddleChangeInput | { kind: 'LOWER' };
   target: PaddlePurchase;
+  /** The renewal it was priced up to: a minimum charge pays for nothing after it. Absent when unknown. */
+  renewsAt?: string;
 }
 
 /** Past this, a change Paddle has not made was refused or lost: its call gives up after 10 seconds. */
@@ -65,10 +68,23 @@ export class PaddleSubscriptionService {
 
   async preview(input: PaddleChangeInput, session: PaySession): Promise<PaddlePreview> {
     const { subscriptionId, items } = await this.inSession(session, (db) => this.plan(db, input));
-    const p = await this.paddle.previewItems(subscriptionId, items);
+    let p: Awaited<ReturnType<PaddleClient['previewItems']>>;
+    let atMinimum = false;
+    try {
+      p = await this.paddle.previewItems(subscriptionId, items, true);
+    } catch (error) {
+      if (!(error instanceof BelowMinimumChargeError)) throw error;
+      const [charge, later] = await Promise.all([
+        this.paddle.previewMinimum(subscriptionId, this.boughtProduct(input)),
+        this.paddle.previewItems(subscriptionId, items, false),
+      ]);
+      p = { ...later, immediate_transaction: charge.immediate_transaction };
+      atMinimum = true;
+    }
     const now = p.immediate_transaction?.details.totals;
     return {
       currency: p.currency_code,
+      atMinimum,
       netMinor: now?.subtotal ?? 0,
       taxMinor: now?.tax ?? 0,
       totalMinor: now?.total ?? 0,
@@ -85,7 +101,7 @@ export class PaddleSubscriptionService {
     await this.settle(session.partial.companyId, session.partial.requestId);
     const { subscriptionId, items, pending } = await this.inSession(session, async (db) => {
       const planned = await this.plan(db, input);
-      const pending: PendingChange = { id: randomUUID(), change: input, target: planned.target };
+      const pending: PendingChange = { id: randomUUID(), change: input, target: planned.target, ...(planned.renewsAt ? { renewsAt: planned.renewsAt.toISOString() } : {}) };
       const { count } = await db.providerSubscription.updateMany({
         where: { provider: PADDLE, subscriptionId: planned.subscriptionId, pendingChange: { equals: Prisma.DbNull } },
         data: { pendingChange: pending as unknown as Prisma.InputJsonObject, pendingAt: this.clock.now() },
@@ -94,7 +110,7 @@ export class PaddleSubscriptionService {
       return { ...planned, pending };
     });
     try {
-      await this.paddle.setItems(subscriptionId, items, true);
+      await this.charge(subscriptionId, items, input, pending.id, session.partial.companyId);
     } catch (error) {
       // Refused: nothing was charged. Unreachable: it may have been, so the change stays written down.
       if (error instanceof DomainException && error.code === ERROR_CODES.PAYMENT_REQUEST_DECLINED) {
@@ -115,6 +131,52 @@ export class PaddleSubscriptionService {
     if (now && !samePurchase(now, pending.target)) await this.lower(session.partial.companyId, session.partial.requestId);
   }
 
+  /**
+   * Charges for the rest of the period and sets the items. When that is less than Paddle can take from a card (one extra
+   * user in the last day or two of a month), the smallest payment is taken on its own instead, never nothing (D-204).
+   */
+  private async charge(subscriptionId: string, items: readonly PaddleCheckoutItem[], input: PaddleChangeInput, changeId: string, companyId: string): Promise<void> {
+    try {
+      await this.paddle.setItems(subscriptionId, items, true);
+    } catch (error) {
+      if (!(error instanceof BelowMinimumChargeError)) throw error;
+      await this.paddle.chargeMinimum(subscriptionId, this.boughtProduct(input), changeId);
+      await this.setPaidItems(subscriptionId, items, companyId);
+    }
+  }
+
+  /**
+   * After a minimum charge. The company has paid, so a refusal here is not "declined": the change stays written down, the
+   * owner is told, and the webhook, the next change or the daily check tries again until the renewal it was paid up to.
+   */
+  private async setPaidItems(subscriptionId: string, items: readonly PaddleCheckoutItem[], companyId: string): Promise<void> {
+    try {
+      await this.paddle.setItems(subscriptionId, items, false);
+    } catch (error) {
+      if (!(error instanceof DomainException) || error.code !== ERROR_CODES.PAYMENT_REQUEST_DECLINED) throw error;
+      this.alert(`paddle: a paid change was refused its items: subscription=${subscriptionId}`, companyId);
+      throw providerUnavailable();
+    }
+  }
+
+  /** Logged, and raised for the owner to settle by hand. */
+  private alert(message: string, companyId: string): void {
+    this.logger.error(message);
+    getErrorReporter().report(new Error(message), { companyId });
+  }
+
+  private boughtProduct(input: PaddleChangeInput): string {
+    const products = this.paddle.productIds();
+    switch (input.kind) {
+      case 'PLAN':
+        return products[input.planId];
+      case 'EXTRA_SEATS':
+        return products.EXTRA_SEAT;
+      case 'EXTRA_PROJECTS':
+        return products.EXTRA_PROJECT;
+    }
+  }
+
   /** What the change leads to, checked under the company lock against today's plan, projects and card subscription. */
   private async plan(db: TenantDb, input: PaddleChangeInput) {
     const sub = await this.locked();
@@ -123,13 +185,14 @@ export class PaddleSubscriptionService {
     if (!live || sub.status !== 'ACTIVE') throw unavailable(sub.status, live ? 'CARD_PAYMENT_DUE' : 'NO_CARD_SUBSCRIPTION');
     if (live.status !== 'active') throw unavailable(sub.status, 'CARD_PAYMENT_DUE');
     // Paddle refuses a change this close to a renewal it may already be charging for.
-    if (live.nextBilledAt && live.nextBilledAt.getTime() - this.clock.now().getTime() < RENEWAL_GUARD_MS) throw unavailable(sub.status, 'CHANGE_IN_PROGRESS');
+    if (live.nextBilledAt && live.nextBilledAt.getTime() - this.clock.now().getTime() < RENEWAL_GUARD_MS) throw unavailable(sub.status, 'RENEWAL_DUE');
+    if (input.nextBilledAt && live.nextBilledAt && live.nextBilledAt.getTime() > new Date(input.nextBilledAt).getTime()) throw unavailable(sub.status, 'PREVIEW_OUTDATED');
     if (live.cancelsAt || cancelScheduled(sub, this.clock.now())) throw unavailable(sub.status, 'CANCEL_SCHEDULED');
     const held = await this.held(db, sub);
     const target = await this.target(db, held, input);
     const items = await this.items(target);
     if (input.kind === 'PLAN' && purchaseTotal(items) <= purchaseTotal(await this.items(held))) throw unavailable(sub.status, 'USE_DOWNGRADE');
-    return { subscriptionId: live.subscriptionId, items, target };
+    return { subscriptionId: live.subscriptionId, items, target, renewsAt: live.nextBilledAt };
   }
 
   private async assertActiveProject(db: TenantDb, projectId: string): Promise<void> {
@@ -166,7 +229,7 @@ export class PaddleSubscriptionService {
     if (pending?.id !== changeId) return false;
     await this.forget(db, subscriptionId, pending.id);
     const { change } = pending;
-    const by = { provider: PADDLE, subscriptionId };
+    const by = { provider: PADDLE, subscriptionId, changeId };
     switch (change.kind) {
       case 'LOWER':
         return true;
@@ -217,7 +280,23 @@ export class PaddleSubscriptionService {
     return pending && holds(items, pending.target, this.paddle.productIds()) ? this.applyPending(db, subscriptionId, pending.id) : false;
   }
 
-  /** Finishes a change a crash or an unreachable Paddle left open: applied if Paddle made it, forgotten if it did not. */
+  /** The webhook's half for a minimum charge: Paddle's items do not show that it was paid, only the payment does. */
+  async finishPaid(companyId: string, subscriptionId: string, changeId: string, requestId?: string): Promise<void> {
+    const { open, applied } = await this.prisma.runInTenant(systemTenantContext(companyId, requestId), async (db) => ({
+      open: await db.providerSubscription.count({ where: { provider: PADDLE, subscriptionId, pendingChange: { path: ['id'], equals: changeId } } }),
+      applied: await db.auditLog.count({
+        where: { action: { in: ['SUBSCRIPTION_PLAN_CHANGED', 'EXTRA_PROJECTS_PURCHASED', 'EXTRA_SEATS_PURCHASED'] }, after: { path: ['changeId'], equals: changeId } },
+      }),
+    }));
+    // Too early to tell from a change still running: `settle` refuses, and Paddle's next delivery asks again.
+    if (open > 0) await this.settle(companyId, requestId);
+    else if (applied === 0) this.alert(`paddle: a minimum charge was paid and its change was never applied: subscription=${subscriptionId} change=${changeId}`, companyId);
+  }
+
+  /**
+   * Finishes a change a crash or an unreachable Paddle left open: applied if Paddle made it or its minimum charge was
+   * paid, forgotten if neither.
+   */
   async settle(companyId: string, requestId?: string): Promise<void> {
     const inCompany = <T>(fn: (db: TenantDb) => Promise<T>) => this.prisma.runInTenant(systemTenantContext(companyId, requestId), fn, { retryOnDeadlock: 1 });
     const open = await inCompany((db) =>
@@ -225,9 +304,20 @@ export class PaddleSubscriptionService {
     );
     if (!open?.pendingAt) return;
     const pending = open.pendingChange as unknown as PendingChange;
-    const { items } = await this.paddle.getSubscription(open.subscriptionId);
+    const theirs = await this.paddle.getSubscription(open.subscriptionId);
+    const { items } = theirs;
     if (await inCompany((db) => this.applyPendingIfHeld(db, open.subscriptionId, items))) return;
     if (this.clock.now().getTime() - open.pendingAt.getTime() < PENDING_SETTLE_MS) throw unavailable('ACTIVE', 'CHANGE_IN_PROGRESS');
+    if (pending.change.kind !== 'LOWER' && (await this.paddle.minimumPaid(open.subscriptionId, pending.id))) {
+      const renewed = pending.renewsAt !== undefined && theirs.nextBilledAt !== null && theirs.nextBilledAt.getTime() > new Date(pending.renewsAt).getTime();
+      if (theirs.status === 'active' && !renewed) {
+        await this.setPaidItems(open.subscriptionId, await inCompany(() => this.items(pending.target)), companyId);
+        await inCompany((db) => this.applyPending(db, open.subscriptionId, pending.id));
+        return;
+      }
+      // What it paid for is over: applied now, it would give the new period without paying for it.
+      this.alert(`paddle: a minimum charge was paid but its period ended first, refund it: subscription=${open.subscriptionId} change=${pending.id}`, companyId);
+    }
     await inCompany((db) => this.forget(db, open.subscriptionId, pending.id));
   }
 
@@ -359,9 +449,11 @@ export class PaddleSubscriptionService {
     });
     if ('done' in first) return first.done as Awaited<ReturnType<BillingService['summary']>>;
     this.requireEnabled();
-    await this.paddle.undoCancel(first.subscriptionId);
-    const summary = await this.inSession(session, async () => {
+    const { nextBilledAt } = await this.paddle.undoCancel(first.subscriptionId);
+    const summary = await this.inSession(session, async (db) => {
       const sub = await this.locked();
+      // The answer shows the next payment at once; Paddle's event brings the same later.
+      await db.providerSubscription.updateMany({ where: { provider: PADDLE, subscriptionId: first.subscriptionId }, data: { nextBilledAt, cancelsAt: null } });
       // Paddle's event for this undo may have arrived first.
       return sub.status === 'ACTIVE' && !sub.cancelsAt ? this.billing.summary() : this.billing.undoCancel();
     });

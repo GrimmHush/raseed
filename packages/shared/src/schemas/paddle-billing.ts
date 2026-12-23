@@ -7,6 +7,8 @@ export const paddlePreviewSchema = z
     netMinor: z.number().int(),
     taxMinor: z.number().int(),
     totalMinor: z.number().int(),
+    /** The rest of the period costs less than a card can be charged, so today's charge is the smallest one (D-204). */
+    atMinimum: z.boolean(),
     /** The next regular payment, tax included; null when none is due. */
     nextTotalMinor: z.number().int().nullable(),
     nextBilledAt: z.string().datetime().nullable(),

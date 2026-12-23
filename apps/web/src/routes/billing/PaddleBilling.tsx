@@ -45,11 +45,12 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
   const current = plans.find((p) => p.id === sub.planId) ?? summary.plan;
   const active = sub.status === SubscriptionStatus.ACTIVE;
   const trialing = sub.status === SubscriptionStatus.TRIALING;
-  const canBuy = active && card !== null;
   // A payment may be on its way: offering to pay again could charge twice.
   const awaitingPayment = paidPhase === 'confirming' || paidPhase === 'timeout';
   const overdue = card !== null && (card.status === 'past_due' || sub.status === SubscriptionStatus.GRACE);
   const cancelling = scheduledCancel(sub) !== null || (card?.cancelsAt ?? null) !== null;
+  const subscribed = active && card !== null;
+  const canBuy = subscribed && !cancelling;
 
   // The same tab: a popup would be blocked after the wait for the address, and an installed app has no tabs.
   const goTo = (ask: () => Promise<{ url: string }>) =>
@@ -57,7 +58,7 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
   const updateCard = () => goTo(() => api.paddleCardPage());
 
   const changeAction = (plan: BillingPlan) => {
-    if (plan.id === sub.planId) return null;
+    if (plan.id === sub.planId || !canBuy) return null;
     const name = t(`billing:plans.${plan.id}`);
     return plan.monthlyPriceUsd > current.monthlyPriceUsd ? (
       <Button writes loading={busy} aria-label={t('billing:change.upgradeLabel', { plan: name })} onClick={() => void preview(t('billing:quote.upgradeTitle', { plan: name }), { kind: 'PLAN', planId: plan.id })}>
@@ -105,7 +106,11 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
           </p>
         </Card>
       )}
-      {canBuy && <UsdPlansCard title={t('billing:table.title')} plans={plans} summary={summary} interval={sub.interval} blocked={blocked} action={changeAction} />}
+      {subscribed && (
+        <UsdPlansCard title={t('billing:table.title')} plans={plans} summary={summary} interval={sub.interval} blocked={blocked} action={changeAction}>
+          {cancelling && <p className="text-sm text-ink">{t('billing:change.cancelling')}</p>}
+        </UsdPlansCard>
+      )}
 
       {(trialing || canBuy) && (
         <SeatsCard
@@ -116,7 +121,7 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
           onBuy={({ projectId, name }, count) => void preview(t('billing:quote.seatsTitle', { count, name }), { kind: 'EXTRA_SEATS', projectId, qty: count })}
         />
       )}
-      {(trialing || canBuy || sub.extraProjects > 0) && (
+      {(trialing || canBuy || (sub.extraProjects > 0 && !cancelling)) && (
         <ExtraProjectsCard
           owned={sub.extraProjects}
           trialing={trialing}
@@ -125,7 +130,7 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
           busy={busy}
           lowerNote={card ? t('billing:change.lowerNote') : undefined}
           onBuy={(count) => void preview(t('billing:quote.projectsTitle', { count }), { kind: 'EXTRA_PROJECTS', qty: count })}
-          onSet={setExtraProjects}
+          onSet={(count) => { dismiss(); return setExtraProjects(count); }}
         />
       )}
 
@@ -142,7 +147,7 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
         />
       )}
 
-      <CancelCard sub={sub} companyName={companyName} day={day} busy={busy} onCancel={(why) => void cancel(why)} onUndo={() => void undoCancel()} />
+      <CancelCard sub={sub} companyName={companyName} day={day} busy={busy} onCancel={(why) => { dismiss(); void cancel(why); }} onUndo={() => { dismiss(); void undoCancel(); }} />
       <ExportCard sub={sub} busy={busy} onRequest={() => void requestExport()} />
     </>
   );

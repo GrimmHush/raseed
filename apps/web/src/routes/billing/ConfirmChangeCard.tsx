@@ -46,6 +46,7 @@ function Charge({ preview, day }: { preview: PaddlePreview; day: (iso: string) =
         <Line label={t('billing:change.tax')}>{amount(preview.taxMinor)}</Line>
         <Line label={t('billing:change.total')} strong>{amount(preview.totalMinor)}</Line>
       </dl>
+      {preview.atMinimum && <p className="text-sm text-ink">{t('billing:change.minimum')}</p>}
       {preview.nextTotalMinor !== null && preview.nextBilledAt && (
         <p data-testid="charge-next" className="text-sm text-ink">
           {isolateValues(t, 'billing:change.next', {

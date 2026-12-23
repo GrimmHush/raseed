@@ -1,10 +1,8 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isolateValues } from '../../components/isolateName';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { FocusOnShow } from './FocusOnShow';
-import { useMoney } from './money';
 import type { DoneChange } from './useCardPurchases';
 import type { usePaidReturn } from './usePaidReturn';
 
@@ -18,14 +16,12 @@ export function PaidNotice({ phase }: { phase: ReturnType<typeof usePaidReturn> 
 
 export function DoneNotice({ done }: { done: DoneChange }) {
   const { t } = useTranslation('billing');
-  const { minor } = useMoney();
   const charged = done.kind === 'purchase' && done.preview.totalMinor > 0;
   return (
     <FocusOnShow>
       <Status>
-        {charged
-          ? isolateValues(t, 'billing:change.donePaid', { amount: minor(done.preview.totalMinor, done.preview.currency) })
-          : t(done.kind === 'purchase' ? 'billing:change.done' : 'billing:change.doneDowngrade')}
+        {/* No amount: Paddle prorates by the minute, so the charge can be a cent off the one that was confirmed. */}
+        {t(charged ? 'billing:change.donePaid' : done.kind === 'purchase' ? 'billing:change.done' : 'billing:change.doneDowngrade')}
       </Status>
     </FocusOnShow>
   );

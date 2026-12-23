@@ -8,7 +8,7 @@ import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../../components/ui/table';
 import { TableWrap } from '../../components/ui/TableWrap';
 import { useMoney } from './money';
 
-const PURPOSES: Partial<Record<string, string>> = { api: 'subscription', subscription_recurring: 'renewal', subscription_update: 'change' };
+const PURPOSES: Partial<Record<string, string>> = { api: 'subscription', subscription_recurring: 'renewal', subscription_update: 'change', subscription_charge: 'change' };
 
 type Adjustment = PaddlePayment['adjustments'][number];
 

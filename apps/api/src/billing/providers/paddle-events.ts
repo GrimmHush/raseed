@@ -36,6 +36,8 @@ export interface PaddlePaymentEvent extends PaddleEventBase {
   items: PaddlePaymentItem[];
   /** `api` (our checkout), `subscription_recurring` (a renewal), `subscription_update`, `subscription_charge`, ... */
   origin: string;
+  /** Our change this payment is the minimum charge of (D-204), or null. */
+  changeId: string | null;
   currency: string;
   netMinor: number;
   taxMinor: number;
@@ -95,6 +97,14 @@ const reference = z
   .catch(null)
   .transform((v) => v ?? null);
 
+/** The change id our minimum charge carries on its price; anything else reads as none. */
+export const changeTag = z
+  .object({ raseed_change: id })
+  .transform((d) => d.raseed_change)
+  .nullish()
+  .catch(null)
+  .transform((v) => v ?? null);
+
 const paymentData = z.object({
   id,
   status: z.literal('completed'),
@@ -106,7 +116,7 @@ const paymentData = z.object({
   billing_period: z.object({ starts_at: when, ends_at: when }).nullable(),
   billed_at: when.nullable(),
   // A plan change credits the old plan as a line with a negative quantity.
-  items: z.array(z.object({ quantity: z.number().int(), price: z.object({ product_id: id, billing_cycle: z.object({ interval: z.string(), frequency: z.literal(1) }).nullable() }) })),
+  items: z.array(z.object({ quantity: z.number().int(), price: z.object({ product_id: id, custom_data: changeTag, billing_cycle: z.object({ interval: z.string(), frequency: z.literal(1) }).nullable() }) })),
   details: z.object({ totals: z.object({ tax: minor, total: minor }) }),
   payments: z.array(z.object({ status: z.string(), captured_at: when.nullish() })),
 });
@@ -175,6 +185,7 @@ export function parsePaddleEvent(json: unknown): PaddleEvent | null {
       invoiceNumber: d.invoice_number,
       items: d.items.map((i) => ({ productId: i.price.product_id, quantity: i.quantity, interval: i.price.billing_cycle?.interval ?? null })),
       origin: d.origin,
+      changeId: d.items.find((i) => i.price.custom_data)?.price.custom_data ?? null,
       currency: d.currency_code,
       netMinor: d.details.totals.total - d.details.totals.tax,
       taxMinor: d.details.totals.tax,

@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { getEnv } from '../../config/env';
 import type { PaddleProductIds } from '../../config/paddle-env';
-import type { PaddleItem } from './paddle-events';
+import { changeTag, type PaddleItem } from './paddle-events';
 import { paymentRequestDeclined, providerUnavailable } from './payment-provider';
 
 const BASE_URLS = { sandbox: 'https://sandbox-api.paddle.com', live: 'https://api.paddle.com' } as const;
@@ -41,7 +41,11 @@ const transactionList = z.object({
   data: z.array(z.object({ id: z.string(), subscription_id: z.string().nullable(), custom_data: z.object({ raseed_reference: z.string().optional() }).nullable().catch(null), updated_at: when })),
   meta,
 });
+const changeCharges = z.object({ data: z.array(z.object({ id: z.string(), items: z.array(z.object({ price: z.object({ custom_data: changeTag }) })) })), meta });
 const subscriptionList = z.object({ data: z.array(subscriptionData), meta });
+
+/** The change costs something, but less than Paddle can take from a card. Nothing was charged or changed. */
+export class BelowMinimumChargeError extends Error {}
 
 /** A completed payment, as the daily check reads it. `reference` is the one our server put on the checkout. */
 export interface PaddlePaidTransaction {
@@ -84,9 +88,35 @@ function wireItems(items: readonly PaddleCheckoutItem[]) {
   }));
 }
 
+/** The smallest payment, once, beside the subscription. `changeId` comes back on the payment and its event. */
+function minimumCharge(productId: string, changeId: string) {
+  return {
+    effective_from: 'immediately',
+    on_payment_failure: 'prevent_change',
+    items: [
+      {
+        quantity: 1,
+        price: {
+          product_id: productId,
+          description: 'MINIMUM_CHARGE',
+          name: 'Rest of this period',
+          tax_mode: 'external',
+          custom_data: { raseed_change: changeId },
+          unit_price: { amount: String(MINIMUM_CHARGE_MINOR), currency_code: 'USD' },
+          quantity: { minimum: 1, maximum: 1 },
+        },
+      },
+    ],
+  };
+}
+
 const subscriptionPath = (id: string) => `/subscriptions/${encodeURIComponent(id)}`;
 /** A failed charge leaves the subscription as it was. */
 const CHARGE_NOW = { proration_billing_mode: 'prorated_immediately', on_payment_failure: 'prevent_change' };
+const NO_CHARGE = { proration_billing_mode: 'do_not_bill' };
+/** Paddle's smallest card payment is 70 US cents, tax included; before tax this is never under it (D-204). */
+const MINIMUM_CHARGE_MINOR = 70;
+const BELOW_MINIMUM_CODE = 'subscription_update_transaction_balance_less_than_charge_limit';
 const refusal = z.object({ error: z.object({ code: z.string().max(100) }) });
 
 /**
@@ -126,22 +156,39 @@ export class PaddleClient {
     return state((await this.request('GET', subscriptionPath(id), subscription, id)).data);
   }
 
-  /** What replacing the items and charging the difference now would cost. Changes nothing. */
-  async previewItems(id: string, items: readonly PaddleCheckoutItem[]): Promise<z.infer<typeof preview>['data']> {
-    return (await this.request('PATCH', `${subscriptionPath(id)}/preview`, preview, id, { items: wireItems(items), ...CHARGE_NOW })).data;
+  /** What `setItems` would do. Changes nothing. */
+  async previewItems(id: string, items: readonly PaddleCheckoutItem[], charge: boolean): Promise<z.infer<typeof preview>['data']> {
+    return (await this.request('PATCH', `${subscriptionPath(id)}/preview`, preview, id, { items: wireItems(items), ...(charge ? CHARGE_NOW : NO_CHARGE) })).data;
   }
 
-  /** Replaces the items. `charge`: the card pays the difference now, or nothing changes. Otherwise only later payments differ. */
+  /** What `chargeMinimum` would take. Changes nothing. */
+  async previewMinimum(id: string, productId: string): Promise<z.infer<typeof preview>['data']> {
+    return (await this.request('POST', `${subscriptionPath(id)}/charge/preview`, preview, id, minimumCharge(productId, 'preview'))).data;
+  }
+
+  /** Takes the smallest payment now, or nothing. The subscription's items and dates stay as they are. */
+  async chargeMinimum(id: string, productId: string, changeId: string): Promise<void> {
+    await this.request('POST', `${subscriptionPath(id)}/charge`, subscription, id, minimumCharge(productId, changeId));
+  }
+
+  /** Whether the minimum charge made for this change was paid. */
+  async minimumPaid(id: string, changeId: string): Promise<boolean> {
+    const query = { subscription_id: id, origin: 'subscription_charge', status: 'paid,completed' };
+    const charges = await this.pages('/transactions', query, changeCharges, id);
+    return charges.some((t) => t.items.some((i) => i.price.custom_data === changeId));
+  }
+
+  /** Replaces the items. `charge`: the card pays the difference now, or nothing changes; `BelowMinimumChargeError` when that is too little to charge. Otherwise only later payments differ. */
   async setItems(id: string, items: readonly PaddleCheckoutItem[], charge: boolean): Promise<void> {
-    await this.request('PATCH', subscriptionPath(id), subscription, id, { items: wireItems(items), ...(charge ? CHARGE_NOW : { proration_billing_mode: 'do_not_bill' }) });
+    await this.request('PATCH', subscriptionPath(id), subscription, id, { items: wireItems(items), ...(charge ? CHARGE_NOW : NO_CHARGE) });
   }
 
   async cancel(id: string, when: 'next_billing_period' | 'immediately'): Promise<void> {
     await this.request('POST', `${subscriptionPath(id)}/cancel`, subscription, id, { effective_from: when });
   }
 
-  async undoCancel(id: string): Promise<void> {
-    await this.request('PATCH', subscriptionPath(id), subscription, id, { scheduled_change: null });
+  async undoCancel(id: string): Promise<PaddleSubscriptionState> {
+    return state((await this.request('PATCH', subscriptionPath(id), subscription, id, { scheduled_change: null })).data);
   }
 
   /** The transaction whose checkout changes the card, or pays an overdue renewal with a new one. */
@@ -165,11 +212,11 @@ export class PaddleClient {
     return (await this.pages('/subscriptions', { status: 'active,past_due,paused,trialing' }, subscriptionList)).map(state);
   }
 
-  private async pages<T extends { id: string }>(path: string, query: Record<string, string>, schema: z.ZodType<{ data: T[]; meta: z.infer<typeof meta> }>): Promise<T[]> {
+  private async pages<T extends { id: string }>(path: string, query: Record<string, string>, schema: z.ZodType<{ data: T[]; meta: z.infer<typeof meta> }>, reference = 'daily-check'): Promise<T[]> {
     const all: T[] = [];
     for (let after: string | undefined; ; ) {
       const params = new URLSearchParams({ ...query, per_page: String(PAGE_SIZE), ...(after ? { after } : {}) });
-      const page = await this.request('GET', `${path}?${params}`, schema, 'daily-check');
+      const page = await this.request('GET', `${path}?${params}`, schema, reference);
       all.push(...page.data);
       after = page.data.at(-1)?.id;
       if (!page.meta.pagination.has_more || !after) return all;
@@ -180,7 +227,7 @@ export class PaddleClient {
   async moveNextBilling(id: string, at: Date): Promise<void> {
     await this.request('PATCH', subscriptionPath(id), subscription, id, {
       next_billed_at: at.toISOString(),
-      proration_billing_mode: 'do_not_bill',
+      ...NO_CHARGE,
     });
   }
 
@@ -214,6 +261,7 @@ export class PaddleClient {
     if (status >= 400) {
       const code = refusal.safeParse(json);
       this.logger.warn(`paddle ${method} ${path} declined: ref=${reference} http ${status} ${code.success ? code.data.error.code : ''}`);
+      if (code.success && code.data.error.code === BELOW_MINIMUM_CODE) throw new BelowMinimumChargeError();
       throw paymentRequestDeclined();
     }
     const parsed = schema.safeParse(json);

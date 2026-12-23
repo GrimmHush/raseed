@@ -196,6 +196,8 @@
     "CARD_PAYMENT_DUE": "Your last card payment has not gone through. Update your card first, then try again.",
     "NO_CARD_SUBSCRIPTION": "There is no card subscription on your company. Refresh the billing page.",
     "CHANGE_IN_PROGRESS": "Another change is still being processed. Wait a few minutes, refresh this page, then try again.",
+    "RENEWAL_DUE": "Your subscription is about to renew, so it cannot be changed right now. Try again once the renewal payment appears in your payments.",
+    "PREVIEW_OUTDATED": "Your subscription has renewed since this amount was shown, so the cost is different now. Nothing was charged. Start again to see the new amount.",
     "USE_DOWNGRADE": "This plan does not cost more than the one you have, so there is nothing to pay. Use Downgrade instead.",
     "EXTRA_PROJECTS_MAX": "That is more extra projects than a company can have. Choose a smaller number.",
     "ALREADY_SUBSCRIBED": "Your company already has a subscription or paid time left, so a second one was not started. Refresh the billing page."
@@ -246,6 +248,8 @@
     "upgradeLabel": "Upgrade to {{plan}}",
     "downgradeLabel": "Downgrade to {{plan}}",
     "chargedNow": "Your card is charged now for the rest of this period.",
+    "minimum": "The rest of this period costs less than the smallest amount a card can be charged, so you pay that smallest amount.",
+    "cancelling": "Your subscription is set to cancel. To change your plan or buy more, undo the cancellation first.",
     "net": "Before tax",
     "tax": "Tax",
     "total": "Total today",
@@ -254,7 +258,7 @@
     "confirmDowngrade": "Confirm downgrade",
     "downgradeTitle": "Downgrade to {{plan}}",
     "downgradeBody": "The smaller plan and its limits apply now. Nothing is refunded for this period, and your next payment will be lower.",
-    "donePaid": "Done. Your card was charged {{amount}}. The payment appears in the list below within a few minutes.",
+    "donePaid": "Done. Your card was charged. The payment and its exact amount appear in the list below within a few minutes.",
     "done": "Done. The change was made.",
     "doneDowngrade": "Done. You are on the smaller plan, and your next payment will be lower.",
     "lowerNote": "Lowering it refunds nothing for this period. Your next payment will be lower."

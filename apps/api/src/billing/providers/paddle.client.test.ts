@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
-import { PaddleClient } from './paddle.client';
+import { BelowMinimumChargeError, PaddleClient } from './paddle.client';
 
 jest.mock('../../config/env', () => ({ getEnv: () => ({ PAYMENT_PROVIDER: 'paddle', PADDLE_ENV: 'sandbox', PADDLE_API_KEY: 'pdl_sdbx_apikey_secret' }) }));
 
@@ -53,6 +53,28 @@ describe('PaddleClient (M31, D-201)', () => {
     const sent = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
     expect(sent[0]).toMatchObject({ proration_billing_mode: 'prorated_immediately', on_payment_failure: 'prevent_change' });
     expect(sent[1]).toEqual({ items: sent[0].items, proration_billing_mode: 'do_not_bill' });
+  });
+
+  it('a change too small to charge is told apart from a refusal, and the minimum is charged on its own', async () => {
+    answer(400, { error: { code: 'subscription_update_transaction_balance_less_than_charge_limit' } });
+    await expect(client.setItems('sub_1', [], true)).rejects.toBeInstanceOf(BelowMinimumChargeError);
+    const fetch = answer(200, { data: SUB });
+    fetch.mockClear();
+    await client.chargeMinimum('sub_1', 'pro_s', 'c1');
+    const [url, init] = fetch.mock.calls[0]!;
+    expect([url, init?.method]).toEqual(['https://sandbox-api.paddle.com/subscriptions/sub_1/charge', 'POST']);
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      effective_from: 'immediately',
+      on_payment_failure: 'prevent_change',
+      items: [{ quantity: 1, price: { product_id: 'pro_s', custom_data: { raseed_change: 'c1' }, unit_price: { amount: '70', currency_code: 'USD' } } }],
+    });
+  });
+
+  it('a minimum charge is found by its change id only', async () => {
+    const charge = (custom_data: unknown) => ({ id: 'txn_1', items: [{ price: { custom_data } }] });
+    const fetch = answer(200, { data: [charge(null), charge({ raseed_change: 'c1' })], meta: { pagination: { has_more: false } } });
+    expect([await client.minimumPaid('sub_1', 'c1'), await client.minimumPaid('sub_1', 'c2')]).toEqual([true, false]);
+    expect(String(fetch.mock.calls[0]![0])).toContain('subscription_id=sub_1&origin=subscription_charge&status=paid%2Ccompleted');
   });
 
   it('reads a subscription, and every page of a list', async () => {

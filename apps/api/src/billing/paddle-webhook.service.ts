@@ -29,10 +29,16 @@ import { PaddleClient } from './providers/paddle.client';
 import { providerUnavailable, webhookSignatureInvalid } from './providers/payment-provider';
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
-/** The transactions that pay for a period: our checkout and Paddle's renewals. */
 /** Paddle's transaction for a new card: nothing is charged and nothing is bought. */
 const CARD_CHANGE_ORIGIN = 'subscription_payment_method_change';
+/** Our own minimum charge for a change (D-204); it carries the change's id. */
+const MINIMUM_CHARGE_ORIGIN = 'subscription_charge';
+/** The transactions that pay for a period: our checkout and Paddle's renewals. */
 const PERIOD_ORIGINS: ReadonlySet<string> = new Set(['api', 'subscription_recurring']);
+
+function isMinimumCharge(event: PaddlePaymentEvent): event is PaddlePaymentEvent & { subscriptionId: string; changeId: string } {
+  return event.origin === MINIMUM_CHARGE_ORIGIN && event.subscriptionId !== null && event.changeId !== null;
+}
 
 /**
  * M31 (D-201): `POST /billing/webhooks/paddle`. A verified event is recorded, its company found by Paddle's ids or our
@@ -98,6 +104,7 @@ export class PaddleWebhookService {
         const outcome = await inCompany((db) => this.applyPayment(db, event));
         // After the commit, and on a replay too: a call that failed is made again by Paddle's next delivery.
         await this.keepTrialDays(event, inCompany);
+        if (isMinimumCharge(event)) await this.card.finishPaid(companyId, event.subscriptionId, event.changeId, requestId);
         return outcome;
       }
       case 'SUBSCRIPTION':
@@ -121,7 +128,8 @@ export class PaddleWebhookService {
     const id = await this.recordPayment(db, event);
     if (event.origin === CARD_CHANGE_ORIGIN && event.totalMinor === 0) return 'APPLIED';
     // A plan change or add-on: `subscription.updated` applies it, not its payment, which moves no period.
-    if (event.origin === 'subscription_update' && (await this.startedHere(db, event.subscriptionId))) return 'APPLIED';
+    // A minimum charge is the same: `finishPaid` applies its change.
+    if ((event.origin === 'subscription_update' || isMinimumCharge(event)) && (await this.startedHere(db, event.subscriptionId))) return 'APPLIED';
 
     if (event.origin === 'subscription_recurring' && !(await this.startedHere(db, event.subscriptionId))) {
       return this.unapplied(id, event, 'NOT_OUR_CHECKOUT');
