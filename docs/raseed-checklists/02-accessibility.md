@@ -19,9 +19,10 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
   - M12 evidence (`34122be`, `54ef5c2`): `skip link focuses main` and `skip link names an element` (`AppShell.test.tsx`, the href resolves to `<main>` without a click); every screen that renders AppShell gives its one `<main>` `id="main"` (`skipLinkTarget.test.ts`); the a11y e2e runs axe's `skip-link` rule on every route, blocking at any impact. Lighthouse's `skip-link` audit failed before the final fix wave.
 
 ## Keyboard
-- [ ] Every action reachable and operable by keyboard
+- [x] Every action reachable and operable by keyboard
   - Partly: the four core flows are proved keyboard-only in en and ar (`e2e/keyboard-only.spec.ts`, `e4fc761`). Not every screen's actions were walked.
   - *2026-12-22 audit: To build (M). Still the four core flows only; M22 to M26 added screens (bottom navigation, help centre, What's new, maintenance banner; global search has its own keyboard steps in `e2e/m23b-search.spec.ts`) that the keyboard-only walk does not cover. Scope: extend `e2e/keyboard-only.spec.ts` to every route's primary actions in en and ar (`00-AUDIT-2026-12-22.md`).*
+  - *2026-12-23 M29: ticked (D-210). `e2e/keyboard-routes.spec.ts` walks every screen with Tab, as every role that may open it, in en and ar, with the public pages, the phone menu and the platform console, and opens the main dialogs by Enter and closes them by Escape. A test plants five faults and requires each to be reported. The walk found no fault in the app. Not walked: what shows only after an action the walk does not take, or with data the seed does not have.*
 - [x] Visible focus indicator (2px minimum, 3:1 contrast) on every interactive element
   - M12 evidence (`34122be`, `c97a5c9`): a global 2 px `:focus-visible` outline (white on the gradient and the red banner); the keyboard-only spec checks an outline or ring of 2 px or more at all 88 stops per language, judged on the ring's outermost band; the 3:1 pairs are in `contrast.test.ts`. The native date input's calendar button is the one exception (Ruling R29, drawn by the browser).
 - [x] Logical tab order in both LTR and RTL

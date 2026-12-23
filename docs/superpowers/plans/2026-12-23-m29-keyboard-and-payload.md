@@ -24,7 +24,7 @@ a screen only what it shows.
 
 ## Tasks
 
-- [ ] Move the focus checks and the screen list into `e2e/helpers/` (`keyboard-focus.ts`, `screen-routes.ts`).
-- [ ] The walk, and a fix for each finding.
-- [ ] The field review, and the trims.
-- [ ] Close-out: D-210, the two checklist lines, `docs/API-CHANGELOG.md` if an answer changed.
+- [x] Move the focus checks and the screen list into `e2e/helpers/` (`keyboard-focus.ts`, `screen-routes.ts`).
+- [x] The walk, and a fix for each finding.
+- [x] The field review, and the trims.
+- [x] Close-out: D-210, the two checklist lines, `docs/API-CHANGELOG.md` if an answer changed.

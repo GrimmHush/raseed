@@ -26,6 +26,9 @@ from it.
 >   entered by hand in the console.
 > - **M28 is released** (D-206): busy states, `Money`/`Quantity`, the release guard, the large-table check, the
 >   `screens` workflow. A new migration on a large table needs a `-- Large table: <reason>` line (`docs/OPERATIONS.md` §4).
+> - **M29 is built, not released** (D-210): the keyboard walk of every screen, smaller list answers, and stock figures on the
+>   Items page for storekeepers and accountants, who were refused them. A list answer carries what its screen shows: a new
+>   column needs its field added to the server's select and the shared schema.
 > - **To stop Paddle**, never start with the variable: `docs/runbooks/paddle-stop.md`.
 > - **Owed:** the rest of the "M31 checks" in `docs/runbooks/release-qa.md` (each says what is done; the declined
 >   renewal ends on 2026-12-28); the USD 155 setup
