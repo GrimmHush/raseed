@@ -130,6 +130,8 @@ if [ "$MODE" = --image ]; then
   [ "$code" = 200 ] || fail "GET / on the payment host answered $code"
   grep -q 'https://raseedstock.com/terms' "$WORK/body" || fail "GET / on the payment host is not its front page"
   header "$WORK/h" content-security-policy | grep -q "^default-src 'none'; style-src 'self';" || fail "the payment host's front page has the policy '$(header "$WORK/h" content-security-policy)'"
+  code=$(get -H "$APEX_HOST" "$WEB/pay-home.html")
+  [ "$code" = 404 ] || fail "GET /pay-home.html on raseedstock.com answered $code"
   for p in /items /sw.js /api/me /api/jobs /api/auth/login; do
     code=$(get -H "$PAY" "$WEB$p")
     [ "$code" = 404 ] || fail "GET $p on the payment host answered $code"

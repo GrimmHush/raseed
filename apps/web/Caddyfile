@@ -83,6 +83,11 @@
 		file_server
 	}
 
+	# The payment host's front page (D-207) belongs to that host alone.
+	handle /pay-home.html {
+		respond 404
+	}
+
 	# With PAY_HOST set the checkout page has its own origin (D-203), and an old link to it here moves there.
 	@payMoved {
 		path /pay /pay.html

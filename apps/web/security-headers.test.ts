@@ -88,6 +88,7 @@ describe("the payment host's front page (D-207)", () => {
     expect(start).toBeGreaterThan(caddyfile.indexOf('http://{$PAY_HOST'));
     expect(caddyfile.match(/handle @payHome \{/g)).toHaveLength(1);
     expect(block).toContain('rewrite * /pay-home.html');
+    expect(caddyfile).toMatch(/handle \/pay-home\.html \{\s*respond 404\s*\}/); // never on the app's host
     const sent = Object.fromEntries([...block.matchAll(/^\s*header ([A-Za-z-]+) "(.*)"\s*$/gm)].map((m) => [m[1]!, m[2]!]));
     expect(sent).toEqual({ ...SECURITY_HEADERS, 'Content-Security-Policy': PAY_HOME_CONTENT_SECURITY_POLICY, 'Cache-Control': 'no-cache' });
   });
