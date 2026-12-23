@@ -68,6 +68,16 @@ export const PAY_PERMISSIONS_POLICY = PERMISSIONS_POLICY.replace(
   'payment=(self "https://buy.paddle.com" "https://sandbox-buy.paddle.com")',
 );
 
+/** The payment host's front page (D-207): a static page with no script, so nothing but its style and icon may load. */
+export const PAY_HOME_CONTENT_SECURITY_POLICY = [
+  "default-src 'none'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 /** Every header except the CSP, as the Caddyfile sends them. */
 export const SECURITY_HEADERS: Record<string, string> = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',

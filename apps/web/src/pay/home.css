@@ -1,0 +1,43 @@
+/* The payment address's front page (pay-home.html): its own few rules, as the checkout page has in pay.css. */
+body {
+  margin: 0;
+  background: #f7f8f9;
+  color: #172b4d;
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+}
+
+main {
+  max-inline-size: 36rem;
+  margin: 2rem auto;
+  padding: 1.5rem;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+section + section {
+  margin-block-start: 2rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid #cbd5e1;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li a {
+  display: inline-block;
+  padding-block: 0.625rem;
+}
+
+a {
+  color: #0f766e;
+}

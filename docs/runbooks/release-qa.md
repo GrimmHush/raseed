@@ -404,7 +404,9 @@ declined at the renewal.
   plan, the next payment with tax, and the payment with its invoice. Unused trial days are added to the first period.
 - **Change.** Upgrade, downgrade, add and remove an extra user. Each confirmation shows an amount before it charges.
 - **The smallest charge (D-204).** Add one extra user in the last day and a half before a renewal: the confirmation says
-  USD 0.70 before tax and why, and the user can be added at once. Not yet tried in the app.
+  USD 0.70 before tax and why, and the user can be added at once. **Done 2026-12-23** on the live site in test mode: the subscription's next payment was
+  moved to 24 hours ahead in Paddle (`next_billed_at`, `do_not_bill`), one extra user cost USD 0.70 plus 0.08 tax and was
+  added at once, and the date was moved back.
 - **Cancel, undo, and cancel in Paddle's own portal.** Billing follows each one.
 - **A declined renewal**, to the end: grace, then read-only, then a new card brings the company back.
 - **A full and a part refund** in Paddle: both appear in the console and on Billing, and access does not change.

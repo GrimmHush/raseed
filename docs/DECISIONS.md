@@ -11,6 +11,29 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-207 — The payment address has a front page
+
+**Date:** 2026-12-23
+**Status:** Decided (agent ruling, after Paddle refused the address). Amends D-203.
+
+**In plain words.** Paddle checks every address a checkout opens from. It refused `pay.raseedstock.com` because it "can't
+reach the domain". The address worked, but its front page answered 404 by design, which is what a reviewer saw.
+
+**Decision.**
+
+- **`/` on the payment host is a page, `apps/web/pay-home.html`:** what Raseed Stock is, and links to the prices, Terms,
+  Privacy Policy, Refund Policy, sign-in and `info@raseedstock.com`, in English and Arabic. Paddle asks that these be easy
+  to find from the address it reviews.
+- **It keeps D-203's point.** The page is static, runs no script and has the strictest policy of any page. The app and the
+  API are still a 404 on that host.
+- **A page, not a redirect** to the main site: a redirect would answer for another address than the one reviewed.
+- It names no price, so a price change does not leave it wrong.
+
+**Consequence.** The 404 is the likely cause, not a confirmed one: Paddle gave no more than the sentence above. The address
+has to be submitted again.
+
+---
+
 ## D-206 — M28: the house component kit, and what each new guard does and does not stop
 
 **Date:** 2026-12-23
