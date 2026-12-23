@@ -109,6 +109,25 @@ describe('the card', () => {
     expect(screen.queryByTestId('billing-next-payment')).not.toBeInTheDocument();
   });
 
+  it('a scheduled cancel offers nothing to buy or lower, and says why', async () => {
+    openPaddleBilling(ACTIVE, { subscription: card({ nextBilledAt: null }), payments: [] }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z', extraProjects: 2 } });
+    expect(await screen.findByText(enBilling.change.cancelling)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Upgrade|Downgrade|Buy|Lower)/ })).not.toBeInTheDocument();
+  });
+
+  it('cancelling takes away the notice of an earlier change', async () => {
+    const cancelled = summaryOf(ACTIVE, WITH_CARD, { cancelsAt: '2026-12-30T00:00:00.000Z' });
+    openPaddleBilling(ACTIVE, WITH_CARD, { handlers: { '/billing/plan': reply(200, summaryOf(ACTIVE, WITH_CARD)), '/billing/cancel': reply(200, cancelled) } });
+    const u = userEvent.setup();
+    await u.click(await button('Downgrade to Basic'));
+    await u.click(await button('Confirm downgrade'));
+    expect(await screen.findByText(enBilling.change.doneDowngrade)).toBeInTheDocument();
+    await u.type(screen.getByLabelText(/Type .* to confirm/), 'Nairobi Contractors Ltd');
+    await u.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    expect(await button('Undo cancellation')).toBeEnabled();
+    expect(screen.queryByText(enBilling.change.doneDowngrade)).not.toBeInTheDocument();
+  });
+
   it('a cancel Paddle could not be told about says it was NOT cancelled', async () => {
     openPaddleBilling(ACTIVE, WITH_CARD, { handlers: { '/billing/cancel': reply(503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' }) } });
     const u = userEvent.setup();
@@ -130,6 +149,7 @@ describe('payments', () => {
       payment({ id: 'b', origin: 'subscription_recurring', adjustments: adjusted('refund', 'approved') }),
       payment({ id: 'c', origin: 'subscription_update', adjustments: adjusted('refund', 'pending_approval') }),
       payment({ id: 'd', origin: 'web', currency: 'EUR', totalMinor: 123456789, adjustments: adjusted('chargeback', 'approved') }),
+      payment({ id: 'f', origin: 'subscription_charge' }),
       payment({ id: 'e', adjustments: adjusted('chargeback_warning', 'pending_approval') }),
     ]);
     const cells = (await rows()).map((row) => within(row).getAllByRole('cell').slice(0, 2).map((c) => c.textContent));
@@ -138,6 +158,7 @@ describe('payments', () => {
       ['RenewalRefunded: $10.05', '$162.40'],
       ['Plan change or add-onRefund being reviewed: $10.05', '$162.40'],
       ['PaymentDisputed with the bank: 10.05 EUR', '1,234,567.89 EUR'],
+      ['Plan change or add-on', '$162.40'],
       ['Subscription', '$162.40'],
     ]);
   });

@@ -21,6 +21,7 @@ describe('parsePaddleEvent (M31, D-201; bodies from the sandbox)', () => {
         { productId: 'pro_01maf6day876fxzgdgg4mpbxdt', quantity: 2, interval: 'month' },
       ],
       origin: 'api',
+      changeId: null,
       currency: 'USD',
       netMinor: 10_500,
       taxMinor: 1_680,
@@ -59,6 +60,13 @@ describe('parsePaddleEvent (M31, D-201; bodies from the sandbox)', () => {
 
   it.each([null, {}, { raseed_reference: 7 }, 'text', undefined])('custom_data %p reads as no reference, not as an error', (custom_data) => {
     expect(parsePaddleEvent(withData(fixture('transaction-completed'), { custom_data }))).toMatchObject({ kind: 'PAYMENT', reference: null });
+  });
+
+  it('a minimum charge names our change; any other custom data on a price reads as none', () => {
+    const items = (custom_data: unknown) => [{ quantity: 1, price: { product_id: 'pro_s', billing_cycle: null, custom_data } }];
+    const read = (custom_data: unknown) => parsePaddleEvent(withData(fixture('transaction-completed'), { origin: 'subscription_charge', items: items(custom_data) }));
+    expect(read({ raseed_change: 'c1' })).toMatchObject({ origin: 'subscription_charge', changeId: 'c1' });
+    for (const other of [null, undefined, 'x', { raseed_change: 7 }]) expect(read(other)).toMatchObject({ changeId: null });
   });
 
   it('a type the app does not use, or a body that is not an event, is null', () => {

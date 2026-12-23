@@ -11,6 +11,37 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-204 — The smallest card charge, and what the test in Paddle's test mode corrected
+
+**Date:** 2026-12-23
+**Status:** Decided (the owner ruled out a later charge; the rest are agent rulings). Amends D-203.
+
+**In plain words.** Someone who buys an extra user on the last day of a month owes a few cents, and Paddle cannot take
+that little from a card. They now pay the smallest amount a card can be charged, and get the user at once.
+
+**Context.** Paddle refuses a change whose prorated charge, tax included, is above 0 and under 70 US cents
+(`subscription_update_transaction_balance_less_than_charge_limit`). For one extra user that is about the last day and a
+half of a month. The page then said Paddle could not be reached. Moving the cost to the next payment was rejected by the
+owner: a company that does not renew would have used it for nothing.
+
+**Decision.**
+
+- **The smallest charge is USD 0.70 before tax**, taken on its own (`POST /subscriptions/{id}/charge`); the new items are
+  then set with `do_not_bill`. The confirmation shows the amount and why. The next payment is the full price.
+- **A lost answer is recovered.** The charge carries our change's id. Its payment event, the next change or the daily
+  check finds it paid and finishes the change. For the first 2 minutes the event is refused, so that Paddle sends it
+  again: the request may still be running.
+- **A change is refused `RENEWAL_DUE`** in the 30 minutes before a renewal, no longer `CHANGE_IN_PROGRESS`.
+- **While a cancel is scheduled** the page offers nothing to buy or lower and says to undo the cancel first.
+- **The message after a purchase names no amount.** Paddle prorates by the minute, so the charge can differ by a cent from
+  the one confirmed; the payment list has the exact one.
+- **An undone cancel** stores the next payment date from Paddle's answer, without waiting for its event.
+
+**Consequence.** If the prorated amount falls under the limit between the preview and the confirmation, the charge can be
+a few cents more than shown.
+
+---
+
 ## D-203 — Changing, cancelling and checking a Paddle subscription; the payment page's own address
 
 **Date:** 2026-12-23

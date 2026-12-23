@@ -27,7 +27,7 @@ export const payment = (over: Partial<PaddlePayment> = {}): PaddlePayment => ({
   paidAt: '2026-12-01T09:00:00.000Z', adjustments: [], ...over,
 });
 export const previewOf = (over: Partial<PaddlePreview> = {}): PaddlePreview => ({
-  currency: 'USD', netMinor: 4505, taxMinor: 721, totalMinor: 5226, nextTotalMinor: 26680, nextBilledAt: '2026-12-30T09:00:00.000Z', ...over,
+  currency: 'USD', netMinor: 4505, taxMinor: 721, totalMinor: 5226, atMinimum: false, nextTotalMinor: 26680, nextBilledAt: '2026-12-30T09:00:00.000Z', ...over,
 });
 
 export const summaryOf = (subscription: Record<string, unknown>, paddle: PaddleBilling, over: Record<string, unknown> = {}) => ({

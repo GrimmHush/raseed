@@ -39,6 +39,8 @@ describe('payments through Paddle (M31, D-201)', () => {
   let nextBilledAt: string;
   /** What Paddle holds: the fake keeps the subscription's items and cancel, as the real one does. */
   let held: { items: { quantity: number; price: { product_id: string } }[]; cancel: boolean; status: string };
+  /** The change ids whose minimum charge Paddle took. */
+  let minimumCharges: string[];
   let answer: ((method: string, url: string) => Response | null) | null;
   let eventNumber = 0;
   const saved = Object.fromEntries(Object.keys(ENV).map((k) => [k, process.env[k]]));
@@ -70,6 +72,7 @@ describe('payments through Paddle (M31, D-201)', () => {
       items: [item(PRODUCTS.BASIC, 1)],
       ...data,
     });
+  const changeIdOf = (body: Json) => (body.items as { price: { custom_data: { raseed_change: string } } }[])[0]!.price.custom_data.raseed_change;
   const month = (n: number) => new Date(Date.UTC(2027, 2 + n, 1, 8));
 
   beforeAll(async () => {
@@ -97,6 +100,7 @@ describe('payments through Paddle (M31, D-201)', () => {
     nextBilledAt = month(1).toISOString();
     held = { items: [item(PRODUCTS.BASIC, 1)], cancel: false, status: 'active' };
     answer = null;
+    minimumCharges = [];
     jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const method = init?.method ?? 'GET';
       const url = String(input);
@@ -104,6 +108,11 @@ describe('payments through Paddle (M31, D-201)', () => {
       calls.push({ method, url, body });
       const special = answer?.(method, url);
       if (special) return special;
+      if (url.endsWith('/charge')) minimumCharges.push(changeIdOf(body));
+      if (url.includes('/transactions?')) {
+        const rows = minimumCharges.map((id) => ({ id: `txn_${id}`, items: [{ price: { custom_data: { raseed_change: id } } }] }));
+        return new Response(JSON.stringify({ data: rows, meta: { pagination: { has_more: false } } }));
+      }
       if (method === 'PATCH' && body.items && !url.endsWith('/preview')) held = { ...held, items: body.items as typeof held.items };
       if (url.endsWith('/cancel')) held = body.effective_from === 'immediately' ? { ...held, status: 'canceled' } : { ...held, cancel: true };
       if (body.scheduled_change === null) held = { ...held, cancel: false };
@@ -343,6 +352,87 @@ describe('payments through Paddle (M31, D-201)', () => {
       expect((await subscription()).extraProjects).toBe(1);
     });
 
+    /** Paddle refuses to prorate less than it can take from a card. */
+    const tooLittle = (method: string, url: string) =>
+      method === 'PATCH' && (calls.at(-1)!.body.proration_billing_mode === 'prorated_immediately')
+        ? new Response(JSON.stringify({ error: { code: 'subscription_update_transaction_balance_less_than_charge_limit' } }), { status: 400 })
+        : url.endsWith('/preview')
+          ? new Response(JSON.stringify({ data: previewed(url.endsWith('/charge/preview')) }))
+          : null;
+    const totals = (subtotal: string, tax: string, total: string) => ({ details: { totals: { subtotal, tax, total } } });
+    const previewed = (charge: boolean) => ({
+      currency_code: 'USD',
+      next_billed_at: nextBilledAt,
+      immediate_transaction: charge ? totals('70', '11', '81') : null,
+      next_transaction: charge ? totals('7500', '1200', '8700') : totals('11500', '1840', '13340'),
+    });
+    const minimumPayment = (changeId: string) =>
+      paid('txn_min', T0, month(1), {
+        origin: 'subscription_charge',
+        items: [{ quantity: 1, price: { product_id: PRODUCTS.EXTRA_PROJECT, billing_cycle: null, custom_data: { raseed_change: changeId } } }],
+      });
+
+    it('a change that costs less than a card can be charged takes the smallest charge, shown first, never nothing', async () => {
+      answer = tooLittle;
+      const shown = (await as(http().post('/billing/paddle/change/preview')).send({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200)).body;
+      expect(shown).toMatchObject({ atMinimum: true, netMinor: 70, taxMinor: 11, totalMinor: 81, nextTotalMinor: 13_340 });
+      expect(minimumCharges).toHaveLength(0);
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+      expect(minimumCharges).toHaveLength(1);
+      expect(patches().at(-1)!.body).toMatchObject({ proration_billing_mode: 'do_not_bill', items: [{ price: { product_id: PRODUCTS.BASIC } }, { quantity: 1, price: { product_id: PRODUCTS.EXTRA_PROJECT } }] });
+      expect((await subscription()).extraProjects).toBe(1);
+      // Its payment is recorded, applies nothing twice and moves no period.
+      await send(minimumPayment(minimumCharges[0]!)).expect(200);
+      expect(await subscription()).toMatchObject({ extraProjects: 1, periodEndsAt: month(1) });
+      expect(await transactions()).toHaveLength(2);
+      expect(await audits('PAYMENT_UNAPPLIED')).toBe(0);
+    });
+
+    it('a declined smallest charge gives nothing', async () => {
+      answer = (method, url) => (url.endsWith('/charge') ? new Response(JSON.stringify({ error: { code: 'subscription_payment_declined' } }), { status: 400 }) : tooLittle(method, url));
+      expect((await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(422)).body.code).toBe(ERROR_CODES.PAYMENT_REQUEST_DECLINED);
+      expect((await subscription()).extraProjects).toBe(0);
+      expect((await stored()).pendingChange).toBeNull();
+    });
+
+    it('a smallest charge whose answer was lost is finished by its payment, once', async () => {
+      answer = (method, url) => {
+        if (!url.endsWith('/charge')) return tooLittle(method, url);
+        minimumCharges.push(changeIdOf(calls.at(-1)!.body));
+        return down();
+      };
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(503);
+      answer = null;
+      const payment = minimumPayment(minimumCharges[0]!);
+      // While the request could still be running the event is asked for again.
+      await send(payment).expect(409);
+      expect((await subscription()).extraProjects).toBe(0);
+      later(121_000);
+      await send(payment).expect(200);
+      await send(payment).expect(200);
+      expect((await subscription()).extraProjects).toBe(1);
+      expect(await audits('EXTRA_PROJECTS_PURCHASED')).toBe(1);
+      expect(held.items).toHaveLength(2);
+    });
+
+    it('a lost smallest charge is found by the next change too', async () => {
+      answer = (method, url) => {
+        if (!url.endsWith('/charge')) return tooLittle(method, url);
+        minimumCharges.push(changeIdOf(calls.at(-1)!.body));
+        return down();
+      };
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(503);
+      answer = null;
+      later(121_000);
+      await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+      expect((await subscription()).extraProjects).toBe(2);
+    });
+
+    it('just before a renewal a change says why it must wait', async () => {
+      ctx.clock.set(new Date(month(1).getTime() - 20 * 60_000));
+      expect((await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(409)).body.details.reason).toBe('RENEWAL_DUE');
+    });
+
     it('two changes at once charge once', async () => {
       const statuses = await Promise.all([change({ kind: 'EXTRA_PROJECTS', qty: 1 }), change({ kind: 'EXTRA_PROJECTS', qty: 1 })].map(async (r) => (await r).status));
       const applied = statuses.filter((s) => s === 200).length;
@@ -368,7 +458,11 @@ describe('payments through Paddle (M31, D-201)', () => {
       expect(calls.at(-1)!.body).toEqual({ effective_from: 'next_billing_period' });
       expect((await subscription()).cancelsAt).toEqual(month(1));
       expect((await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(409)).body.details.reason).toBe('CANCEL_SCHEDULED');
-      await as(http().post('/billing/cancel/undo')).send({}).expect(200);
+      later(1_000);
+      await send(updated({ scheduled_change: { action: 'cancel', effective_at: nextBilledAt }, next_billed_at: null })).expect(200);
+      // The next payment is back in the answer itself, before Paddle's event.
+      const undone = (await as(http().post('/billing/cancel/undo')).send({}).expect(200)).body;
+      expect(undone.paddle.subscription).toMatchObject({ nextBilledAt, cancelsAt: null });
       expect(held.cancel).toBe(false);
       expect((await subscription()).cancelsAt).toBeNull();
     });
