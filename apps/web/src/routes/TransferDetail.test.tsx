@@ -69,6 +69,12 @@ describe('TransferDetail', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('still has its one heading when the transfer cannot be read (M28)', async () => {
+    open({ '/transfers/t1': reply(404, { code: 'NOT_FOUND', message: 'Not found' }) });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Transfers' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
   it('has one page heading', async () => {
     open({ '/transfers/t1': get(view()) });
     await screen.findByLabelText(/Received quantity for/);

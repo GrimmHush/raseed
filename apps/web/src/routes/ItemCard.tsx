@@ -23,6 +23,7 @@ import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { HelpTip } from '../components/ui/HelpTip';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 /** What an absent figure reads as, as in the ledger itself. */
 const DASH = '—';
@@ -93,7 +94,7 @@ export function ItemCard() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+            <Button variant="ghost" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
         {/* Keyed on the item, so another item is another card and not this one with stale rows. */}
@@ -335,10 +336,10 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
         <div className="space-y-2">
           {/* The card's own filters, so the PDF and the workbook are the window on screen (D-033, C28). */}
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" className="min-h-11" disabled={pdf.busy || !canWrite} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+            <Button variant="ghost" className="min-h-11" loading={pdf.busy} disabled={!canWrite} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
               {t('card.pdf')}
             </Button>
-            <Button variant="ghost" className="min-h-11" disabled={xlsx.busy || !canWrite} onClick={() => void xlsx.run(() => api.downloadItemCardXlsx(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+            <Button variant="ghost" className="min-h-11" loading={xlsx.busy} disabled={!canWrite} onClick={() => void xlsx.run(() => api.downloadItemCardXlsx(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
               {t('card.excel')}
             </Button>
           </div>
@@ -351,7 +352,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       {error && (
         <div className="space-y-2">
           <Alert>{error}</Alert>
-          <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+          <RetryButton className="min-h-11" onRetry={() => load()} />
         </div>
       )}
 

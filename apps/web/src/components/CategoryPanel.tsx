@@ -10,6 +10,7 @@ import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Field } from './ui/Field';
 import { Input } from './ui/Input';
+import { RetryButton } from './ui/RetryButton';
 
 /**
  * The categories an item can be filed under, on the catalog screen: every role reads the list, only a
@@ -87,7 +88,7 @@ export function CategoryPanel() {
       {loadError && (
         <div className="space-y-2">
           <Alert>{loadError}</Alert>
-          <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+          <RetryButton onRetry={() => load()} />
         </div>
       )}
 

@@ -65,6 +65,24 @@ describe('LanguageToggle', () => {
     await waitFor(() => expect(callsTo(api, '/me/locale')).toHaveLength(1));
   });
 
+  it('is busy while the language loads, and a second press starts nothing', async () => {
+    for (const ns of Object.keys(i18next.store.data.en ?? {})) i18next.removeResourceBundle('en', ns);
+    const real = localeChunks.load;
+    let go = () => {};
+    const gate = new Promise<void>((resolve) => { go = resolve; });
+    const load = vi.spyOn(localeChunks, 'load').mockImplementation(async (locale) => { await gate; return real(locale); });
+    render(<AuthProvider><LanguageToggle /></AuthProvider>);
+    const button = screen.getByRole('button');
+    await userEvent.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveFocus();
+    await userEvent.click(button);
+    expect(load).toHaveBeenCalledTimes(1);
+    go();
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'));
+    expect(document.documentElement.dir).toBe('ltr');
+  });
+
   it('labels the button with the target language for screen readers', async () => {
     render(<AuthProvider><LanguageToggle /></AuthProvider>);
     expect(screen.getByRole('button')).toHaveAttribute('aria-label', expect.stringContaining('English') as never);

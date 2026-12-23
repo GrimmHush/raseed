@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable no-console -- a command-line tool that prints its results */
-// Mobile Lighthouse on the signed-out landing /, on /login and on / signed in as MANAGEMENT (checklist 03 "Lighthouse mobile on login and
-// dashboard"). M12 Task 14. Run by hand, never in CI; reports go to out/evidence/m12-lighthouse/ (git-ignored).
+/* global localStorage -- set inside the page, through Playwright */
+// Mobile Lighthouse on the signed-out landing / and /ar, on /login and on / signed in as MANAGEMENT (checklist 03
+// "Lighthouse mobile on login and dashboard"). M12 Task 14. Run by hand, never in CI; reports go to out/evidence/m12-lighthouse/ (git-ignored).
 //
 // Usage, from the repo root, with the local stack up (the same two servers playwright.config.ts starts):
 //   1. API on the TEST database:  pnpm --filter @raseed/api build, then `node dist/main.js` in apps/api with
@@ -98,8 +99,12 @@ async function main() {
   try {
     // M19 T3 (D-179, checklist 23): the signed-out landing first, before the scripted login, so its SEO score is on record.
     results.push(summary('landing (signed out)', await lighthouse(`${WEB}/`, 'landing')));
-    results.push(summary('login', await lighthouse(`${WEB}/login`, 'login')));
+    results.push(summary('landing in Arabic (signed out)', await lighthouse(`${WEB}/ar`, 'landing-ar')));
+    // Opening /ar stored Arabic as this browser's language; the sign-in below looks for English labels.
     const page = context.pages()[0] ?? (await context.newPage());
+    await page.goto(`${WEB}/login`);
+    await page.evaluate(() => localStorage.setItem('raseed.locale', 'en'));
+    results.push(summary('login', await lighthouse(`${WEB}/login`, 'login')));
     await signIn(page, seeded.founder, 'Dashboard');
     const dashboard = await lighthouse(`${WEB}/`, 'dashboard-management');
     assertDashboard(dashboard);

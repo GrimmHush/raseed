@@ -21,6 +21,7 @@ import { SelectField } from '../components/ui/SelectField';
 import { useCacheRead } from '../offline/cache';
 import type { CachedReference } from '../offline/reference';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 type Tab = 'all' | 'incoming' | 'outgoing';
 
@@ -206,7 +207,7 @@ export function Transfers() {
         {error && (
           <div className="space-y-2">
             <Alert>{error}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
         {loading && <LoadingStatus />}

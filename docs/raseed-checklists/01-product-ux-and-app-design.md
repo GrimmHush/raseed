@@ -144,10 +144,11 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
   - Evidence: `auth/formErrors.ts` maps `details.fields` to fields; `shows a CUSTOM_FIELD_INVALID reason under its field` (`MovementEntry.test.tsx`).
 
 ## Feedback and states
-- [ ] Every async action has loading, success, and error states
+- [x] Every async action has loading, success, and error states
   - Partly (`50d3f56`): list screens show a loading status with `aria-busy` (`shows a loading status until the first page arrives`); not every action was audited.
   - *2026-12-18 M22: stays open. Task 6 audited the 95 `void`-wrapped handlers under `apps/web/src` by reading the call sites (grouped table in `docs/M22-CLOSEOUT.md`) and fixed three gaps (`SignOutButton`, the list-remove button, `UserRow` Reactivate). Gaps left: the language toggle (`LanguageToggle`, shell and platform) has no busy state while its chunk loads; download buttons use `disabled` plus a "Downloading" status line (`useDownload`), not `aria-busy` on the button; retry buttons rely on the region's loading state, not their own busy. The audit read code and did not drive each flow.*
   - *2026-12-22 audit: To build (S). The three gaps M22 named are unchanged: the language toggle's busy state while its chunk loads, `aria-busy` on download buttons (`useDownload`), and retry buttons' own busy state (`00-AUDIT-2026-12-22.md`).*
+  - *2026-12-23 M28 (D-206): closed. `RetryButton` is busy until its load settles; download buttons and the language toggles carry `aria-busy` (`RetryButton.test.tsx`, `LanguageToggle.test.tsx`).*
 - [x] Skeletons for page loads; spinners only for short actions
   - Partly (`983125a`): `PageSkeleton` is the route-chunk fallback. Skeletons beyond it: Deferred (M12 close-out).
   - *2026-12-18 M22: `LoadingStatus` (`components/ui/LoadingStatus.tsx`) now renders one `role="status"` "Loading" plus an `aria-hidden` `TableSkeleton` (header bar and five rows, `motion-safe:animate-pulse`), so every list and data screen that used it shows a skeleton; spinners remain only inside `Button loading`. Pinned in `LoadingStatus.test.tsx`. Deferred at task review: the item card's page-level skeleton shape.*
@@ -180,10 +181,11 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 ## Design system
 - [x] Tokens for color, spacing (4/8px), type scale, radius, elevation, defined once in Tailwind config/theme
   - Evidence: `apps/web/tailwind.config.ts`; M12 (`294e959`) adds `pnpm lint:tokens`, which fails on a raw hex colour or an arbitrary px class in the web app.
-- [ ] Component library (shadcn/ui or Radix-based) with app-specific variants: money, quantity, status badge, alert, movement type badge
+- [x] Component library (shadcn/ui or Radix-based) with app-specific variants: money, quantity, status badge, alert, movement type badge
   - Partly: own primitives in `components/ui/` (Badge, Alert, MovementTypeBadge `6ae6322`, TransferStatusBadge). Money and quantity are helpers (`formatMoney`, `formatQtyUnit`), not components; not Radix-based.
   - 2026-12-18 audit: PARTIAL, unchanged: `components/ui/` holds Badge, Alert, MovementTypeBadge, StatTile (M21), Page; money and quantity stay helpers, not Radix-based.
   - *2026-12-22 audit: To build (S), no ruling covers it. Recommended: a D-entry that amends "shadcn/ui or Radix-based" to the house kit in `components/ui/` (no new dependency), plus `Money` and `Quantity` components over `formatMoney` and `formatQtyUnit` (`00-AUDIT-2026-12-22.md`).*
+  - *2026-12-23 M28 (D-206): closed with an amendment: the kit is our own `components/ui/`, now with `Money` and `Quantity` (`Figures.tsx`), not shadcn/ui or Radix.*
 - [x] Movement types and statuses have consistent colors and icons app-wide, never color alone
   - M12 evidence (`6ae6322`): `MovementTypeBadge`, a colour and an icon per family plus the type's name, on the item card ledger; transfer statuses use `TransferStatusBadge` with text.
 - [x] Money always formatted the same way (KES, thousands separators, 2 decimals) through one helper

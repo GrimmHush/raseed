@@ -163,6 +163,10 @@ to the table until it finishes. That is invisible at pilot size and matters late
   held 1,983 rows when it was written. Both live in SQL only; see the same `schema.prisma` comment.
   The next index on `movements` follows the `CONCURRENTLY` steps above unless the table is still that
   small and a ruling says so.
+- `pnpm lint:migrations` (M28) refuses a new migration that may lock or rewrite a large table for long: a plain
+  `CREATE INDEX`, an `UPDATE` of the whole table, a rewriting `ALTER TABLE`, a constraint without `NOT VALID`. If it is
+  all right, say why on a line of its own: `-- Large table: <reason>`. The list of tables is `LARGE_TABLES` in
+  `scripts/check-migration-headers.mjs`. It reads patterns, so the rehearsal still has the last word.
 - Take the section 2 dump before any of this.
 
 ## 5. Platform admin
@@ -315,6 +319,9 @@ To release:
    push (`release-qa.md` §A, "M18 checks").
 5. Railway builds the changed services, and the api's pre-deploy runs the migrations. Then check
    `curl -s https://raseedstock.com/api/health` and sign in.
+   The `release guard` workflow then checks that the pushed commit is on master. If it fails, the commit is already
+   deploying without having passed CI: redeploy the previous deployment (step 6), then bring the change in through a pull
+   request to master. Do not move `release` back.
 6. **Rolling back:** redeploy the previous deployment in Railway (`docs/DEPLOY-RAILWAY.md` section 9).
    Do not move `release` backwards.
 

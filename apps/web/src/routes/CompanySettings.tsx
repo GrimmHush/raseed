@@ -17,6 +17,7 @@ import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
@@ -138,7 +139,7 @@ export function CompanySettings() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton onRetry={() => load()} />
           </div>
         )}
         {values && (

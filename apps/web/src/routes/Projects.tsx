@@ -19,6 +19,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 type ProjectToggle = 'requireApprovalOverPlan' | 'storekeeperCanEnterPrices';
 const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeeperCanEnterPrices'];
@@ -209,7 +210,7 @@ export function Projects() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton onRetry={() => load()} />
           </div>
         )}
 

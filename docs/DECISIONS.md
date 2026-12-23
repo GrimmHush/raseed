@@ -11,6 +11,36 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-206 — M28: the house component kit, and what each new guard does and does not stop
+
+**Date:** 2026-12-23
+**Status:** Decided (agent rulings; the plan is `docs/superpowers/plans/2026-12-23-m28-evidence-and-guards.md`).
+
+**In plain words.** We keep our own small set of buttons, badges and figures instead of adopting a ready-made library.
+Three rules that people had to remember are now checked by a machine.
+
+**Decision.**
+
+- **The kit.** Checklist 01 asked for a kit "shadcn/ui or Radix-based". Ours is `apps/web/src/components/ui/`: it has every
+  part named there, now with `Money` and `Quantity`, and no new dependency. Those two are for display; text that needs a
+  string (a sentence, an export, a label) still calls `formatMoney` and `formatQtyUnit`.
+- **A busy button** is `Button loading` (disabled, `aria-busy`). A retry is `RetryButton`, busy until its load settles.
+  The language toggles stay focusable while busy, so the keyboard user keeps their place; a second press does nothing.
+- **The release guard reports, it does not prevent.** Railway deploys from the same push that starts the check. Blocking
+  would need a required check on `release`, and CI runs on pull requests only. What to do when it fails:
+  `docs/OPERATIONS.md` §8.
+- **The large-table check** covers migrations from `20261224120000` on. It reads SQL with patterns, so it catches the usual
+  slow statements, not every one; the rehearsal still measures. `-- Large table: <reason>` lets one through.
+- **The screens workflow** is not required for merging and compares nothing. The pictures are for people.
+- **Item card rows are remembered between draws** (`LedgerRow`): each Load more redrew every row already shown. Not
+  windowed: the rows differ in height, and nobody has been seen to load 1,000 of them.
+- **Lighthouse stays a manual run** (D-175, D-179).
+
+**Consequence.** A prop of `LedgerRow` that is made anew on each draw would silently bring the slowness back; no test
+measures it. `scripts/perf/item-card.mjs` does.
+
+---
+
 ## D-205 — Paystack is removed; the KES seam stays for the test provider and manual payments
 
 **Date:** 2026-12-23

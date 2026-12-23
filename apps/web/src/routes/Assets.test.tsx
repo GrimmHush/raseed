@@ -70,6 +70,12 @@ describe('Assets', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('the detail page still has its one heading when the asset cannot be read (M28)', async () => {
+    openDetail('ACCOUNTANT', { [`/assets/${A1}`]: reply(404, { code: 'NOT_FOUND', message: 'Not found' }) });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Assets' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
   it('has one page heading', async () => {
     openList('ACCOUNTANT', { '/assets': reply(200, page([asset()])) });
     await screen.findByTestId('asset-row');

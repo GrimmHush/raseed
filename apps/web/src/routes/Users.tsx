@@ -15,12 +15,12 @@ import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog';
 import { UserRow, type UserChanges } from '../components/UserRow';
 import { Alert } from '../components/ui/Alert';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
-import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 interface Issued { name: string; password: string; invited?: boolean }
 
@@ -248,7 +248,7 @@ export function Users() {
           {loadError && (
             <div className="space-y-2">
               <Alert>{loadError}</Alert>
-              <Button variant="ghost" onClick={() => void retry()}>{t('common:actions.retry')}</Button>
+              <RetryButton onRetry={() => retry()} />
             </div>
           )}
           {actionError && <div ref={actionErrorRef} tabIndex={-1}><Alert>{actionError}</Alert></div>}

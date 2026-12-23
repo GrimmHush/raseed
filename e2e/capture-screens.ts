@@ -5,12 +5,15 @@ import { seedScreens, type Credentials, type SeededScreens } from './helpers/see
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import enAuth from '../apps/web/src/locales/en/auth.json' with { type: 'json' };
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
+import arImports from '../apps/web/src/locales/ar/imports.json' with { type: 'json' };
+import enImports from '../apps/web/src/locales/en/imports.json' with { type: 'json' };
 import enMovements from '../apps/web/src/locales/en/movements.json' with { type: 'json' };
 
-// `pnpm screens:capture` (playwright.screens.config.ts; never run by CI): a screenshot of every screen each role may
-// open, at a phone and a desktop size, in English and Arabic (checklist 01's Verify item, M12 Task 13), written to
-// out/evidence/m12-screens/<lang>/<viewport>/<role>/<route>.png. The data comes from helpers/seed-screens.ts, which
-// writes only through the API and the TEST_DATABASE_URL-guarded admin client, one company per language.
+// `pnpm screens:capture` (playwright.screens.config.ts; in CI only by the `screens` workflow, never by ci.yml): a
+// screenshot of every screen each role may open, at a phone and a desktop size, in English and Arabic (checklist 01's
+// Verify item, M12 Task 13), written to out/evidence/m12-screens/<lang>/<viewport>/<role>/<route>.png. The data comes
+// from helpers/seed-screens.ts, which writes only through the API and the TEST_DATABASE_URL-guarded admin client, one
+// company per language.
 //
 // Each role signs in once (one device per user: a second sign-in would end the first session) and visits its routes
 // with page.goto, at each viewport in turn. A screenshot is taken once the screen's h1 is up and the network is quiet.
@@ -84,12 +87,14 @@ const ROUTES: Route[] = [
   { name: 'imports', path: () => '/imports', roles: ['STORES_MANAGER'] },
   { name: 'imports-guide', path: () => '/imports/guide', roles: COMPANY_WIDE },
   { name: 'assets', path: () => '/assets', roles: ALL },
+  // The accountant's picture is the refusal: the seeded asset is out at a project that is not theirs (O4, D-107).
   { name: 'assets-detail', path: (s) => `/assets/${s.asset.id}`, roles: ALL },
   { name: 'sync', path: () => '/sync', roles: ALL },
 ];
 
 const AUTH = { en: enAuth, ar: arAuth } as const;
 const ROW_ACTIONS = { en: enMovements.card.rowActions, ar: arMovements.card.rowActions } as const;
+const IMPORTS = { en: enImports, ar: arImports } as const;
 const CHANGE_REASON = { en: enMovements.entry.mode.changeReason, ar: arMovements.entry.mode.changeReason } as const;
 
 async function signIn(page: Page, lang: 'en' | 'ar', who: Credentials): Promise<void> {
@@ -109,6 +114,24 @@ async function settled(page: Page): Promise<void> {
     const running = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
     await Promise.all(running.map((a) => a.finished.catch(() => undefined)));
   });
+}
+
+/** Checklist 14: a workbook with broken rows, uploaded, and the preview naming each row's error. */
+async function captureImportErrors(page: Page, lang: 'en' | 'ar', workbook: Buffer): Promise<void> {
+  const copy = IMPORTS[lang];
+  await page.goto('/imports');
+  await settled(page);
+  await page.getByLabel(copy.kind, { exact: true }).selectOption('ITEMS');
+  await page.getByLabel(copy.file, { exact: true }).setInputFiles({
+    name: 'items.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: workbook,
+  });
+  await page.getByRole('button', { name: copy.upload, exact: true }).click();
+  await expect(page.locator('tr[data-severity="ERROR"]').nth(3)).toBeVisible();
+  for (const viewport of VIEWPORTS) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await settled(page);
+    await page.screenshot({ path: `${OUT}/${lang}/${viewport.name}/STORES_MANAGER/imports-row-errors.png`, fullPage: true });
+  }
 }
 
 test.describe.serial('screens', () => {
@@ -145,6 +168,7 @@ test.describe.serial('screens', () => {
           await page.screenshot({ path: `${dir}/${route.name}.png`, fullPage: true });
         }
       }
+      if (role === 'STORES_MANAGER') await captureImportErrors(page, lang, seeded.brokenImport);
     });
   }
 });

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, formatInt, formatMoney, PAGE_LIMIT_DEFAULT, Role, type AssetPage, type LocaleValue, type RoleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, formatInt, PAGE_LIMIT_DEFAULT, Role, type AssetPage, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi, type Asset } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -15,6 +15,7 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Money } from '../components/ui/Figures';
 import { PageHeader } from '../components/ui/PageHeader';
 import { cellLabel } from '../components/ui/cellLabel';
 import {
@@ -22,6 +23,7 @@ import {
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 /**
  * Assets (HANDOVER 7.7, D-028): company-wide equipment. Total, assigned, lost, available and value are
@@ -102,7 +104,7 @@ export function Assets() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
         {loading && <LoadingStatus />}
@@ -148,8 +150,8 @@ export function Assets() {
                       {fullFigures && (
                         <td role="cell" className={`${STACK_TD_NUM} ${STACK_LABEL}`} {...cellLabel(t('assets:available'), t)}>{a.availableQty !== null ? formatInt(a.availableQty, locale) : ''}</td>
                       )}
-                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}>{formatMoney(a.unitPrice, locale)}</td>
-                      {fullFigures && <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}>{a.value !== null ? formatMoney(a.value, locale) : ''}</td>}
+                      <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}><Money value={a.unitPrice} /></td>
+                      {fullFigures && <td role="cell" className={`${STACK_TD_NUM} ${STACK_HIDE}`}><Money value={a.value} empty="" /></td>}
                     </tr>
                   ))}
                 </tbody>

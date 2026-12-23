@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Locale, type LocaleValue } from '@raseed/shared';
 import { setLocale } from '../i18n';
@@ -9,12 +10,19 @@ export function LanguageToggle({ onSwitched }: { onSwitched?: (next: LocaleValue
   const { session, authedFetch } = useAuth();
   const next: LocaleValue = i18n.language === Locale.AR ? Locale.EN : Locale.AR;
 
+  // Busy while the language chunk loads. Not `disabled`: the button keeps the keyboard's focus.
+  const [busy, setBusy] = useState(false);
+
   async function onToggle() {
+    if (busy) return;
+    setBusy(true);
     try {
       await setLocale(next);
     } catch {
       // The language chunk did not load: stay in the current language, and record no change on the user.
       return;
+    } finally {
+      setBusy(false);
     }
     onSwitched?.(next);
     if (session) {
@@ -31,9 +39,10 @@ export function LanguageToggle({ onSwitched }: { onSwitched?: (next: LocaleValue
     <button
       type="button"
       onClick={() => void onToggle()}
+      aria-busy={busy || undefined}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-busy:opacity-60"
     >
       {t(`language.${next}`)}
     </button>

@@ -20,6 +20,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
+import { Money } from '../components/ui/Figures';
 import { Input } from '../components/ui/Input';
 import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
@@ -27,6 +28,7 @@ import { listMine, onOutboxChange } from '../offline/outbox';
 import { readReference } from '../offline/reference';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { Page } from '../components/ui/Page';
+import { RetryButton } from '../components/ui/RetryButton';
 
 /** True while `typed` is a quantity strictly below `sent`: a comparison only, never a computed value. */
 function isBelow(typed: string, sent: string): boolean {
@@ -100,10 +102,12 @@ export function TransferDetail() {
     <AppShell>
       <Page width="reading">
         <Link to="/transfers" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('transfers:detail.back')}</Link>
+        {/* Nothing to name (a wrong address, another project's record): the page still needs its one h1. */}
+        {loadError && !view && <PageHeader title={t('transfers:title')} />}
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
         {notice && <p role="status" className="rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">{notice}</p>}
@@ -216,7 +220,7 @@ function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue
       <td className={TD_NUM}>{qty(line.sentQty)}</td>
       <td className={TD_NUM}>{line.receivedQty === null ? <span className="text-ink-subtle">{t('detail.notYet')}</span> : qty(line.receivedQty)}</td>
       <td className={`${TD_NUM} ${short ? 'font-semibold text-danger-700' : ''}`}>{line.shortQty === null ? '' : qty(line.shortQty)}</td>
-      <td className={`${TD_NUM} ${short ? 'font-semibold text-danger-700' : ''}`}>{line.shortValue === null ? '' : formatMoney(line.shortValue, locale)}</td>
+      <td className={`${TD_NUM} ${short ? 'font-semibold text-danger-700' : ''}`}><Money value={line.shortValue} empty="" /></td>
     </tr>
   );
 }

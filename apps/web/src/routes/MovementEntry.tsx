@@ -253,7 +253,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+            <Button variant="ghost" className="min-h-11" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
         {confirming && retry && (
@@ -266,6 +266,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
             onConfirm={() => setConfirmedId(retry.issueId)}
           />
         )}
+        {!projects && !loadError && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
         {session && projects && ready && !confirming && (projects.length === 0
           ? <Card><EmptyState title={t('movements:entry.noProjects')} /></Card>
           : <Card><EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} readCurrency={readCurrency} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} /></Card>)}

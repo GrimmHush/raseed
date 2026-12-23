@@ -30,6 +30,13 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### The Paystack removal (D-205, pull request #72, not released)
+
+`CLIENT_LEVEL` stays 2: no installed client calls what is gone.
+
+- `POST /billing/webhooks/paystack` answers `404`, like any provider name the API does not know.
+- The job `paystack-reconcile` is gone from the jobs the API accepts; the daily payment check is Paddle's.
+
 ### M27 (branch `m27-owner-answers`, pull request #61, not released; D-198)
 
 Additive only; `CLIENT_LEVEL` stays 2. No route added or removed; no error code added.

@@ -23,11 +23,12 @@ open until the owner confirms. What is left is **[owner]** or
 - [ ] PR preview environments on Railway if affordable; otherwise staging deploy on merge to `develop`/`main`
   - Not built by decision (O6, D-175): no previews and no staging; a merge to `master` deploys nothing (`docs/OPERATIONS.md` §8).
   - *2026-12-18 audit: N/A by decision (O6, D-175): no previews and no staging; releases are a fast-forward of `release` (`docs/OPERATIONS.md` §8).*
-- [ ] Production access limited; changes only through CI
+- [x] Production access limited; changes only through CI
   - M18 status (audit-20 row 5): deploys go through git only (a push to `release`), and the `gate` check (D-165) now always reports, so it can be required. **[owner]:** branch protection is not on (`master` requires nothing; `release` allows force pushes). It needs the owner's settings, and on a private repository GitHub Pro.
   - *2026-12-18 audit: PARTIAL. Deploys go only through a push to `release` (Railway deploys that branch). No branch protection, so a direct push is possible. See the required-checks line.*
   - *2026-12-18 close-out: better, not closed. `master` now takes changes only through a PR with `gate` and `gitleaks` green (branch protection, see the required-checks line); `release` cannot be force-pushed or deleted. Still open: nothing stops a push to `release` of a commit that never went through `master` (CI runs on pull requests only, so a required check on `release` would block every release). Closing it needs a check that `release` only fast-forwards to a `master` commit, or the release made by a PR from `master` to `release`.*
   - *2026-12-22 audit: To build (S), unchanged. The three releases since (2026-12-18, -19, -20) were fast-forwards to a `master` commit, but nothing enforces it. Scope: a workflow on push to `release` that fails and alerts when the pushed commit is not on `master`, or releases made by a PR from `master` to `release` (`00-AUDIT-2026-12-22.md`).*
+  - *2026-12-23 M28 (D-206): closed. `release guard` fails when a commit pushed to `release` is not on `master`. It reports and does not block, since Railway deploys from the same push (`docs/OPERATIONS.md` §8).*
 
 ## CI pipeline (GitHub Actions)
 - [x] Install with frozen lockfile and cache
@@ -56,10 +57,11 @@ open until the owner confirms. What is left is **[owner]** or
   - M18 evidence (audit-20, per docs): `apps/api/railway.json` `preDeployCommand` `npm run db:release` (`migrate-release.js`, then the seed); a failed pre-deploy keeps the old version serving (`docs/DEPLOY-RAILWAY.md` §5).
 - [x] Expand-and-contract migrations: additive first, backfill, switch code, remove old columns in a later release
   - M18 evidence (audit-20): D-141, `docs/runbooks/rollback.md`, the PR template and `docs/AGENT-HANDOVER.md` §4; practised by D-144 (the `plans` price columns, dropped only in a later release). M18's migration is expand-only (D-170).
-- [ ] No long-locking migrations on large tables (concurrent index creation, batched backfills)
+- [x] No long-locking migrations on large tables (concurrent index creation, batched backfills)
   - M18 status (audit-20 row 16): the rule is written (`docs/OPERATIONS.md` §4, `CREATE INDEX CONCURRENTLY` by hand for `movements` and `audit_logs`; release-qa item 3), and M18 adds the way to measure it: `docs/runbooks/release-rehearsal.md` times each migration and its locks on a restored production backup. Nothing checks a new migration automatically, and the rehearsal has not run yet: **[owner]**, before the M14 to M18 release.
   - *2026-12-18 audit: PARTIAL. Rule written (`docs/OPERATIONS.md` §4); the 2026-12-18 rehearsal measured the 20 M14 to M18 migrations (longest 84 ms, no lock wait; `docs/runbooks/release-rehearsal.md` log). Nothing checks a new migration automatically, and the tables are small today.*
   - *2026-12-22 audit: To build (S). The 2026-12-19 and 2026-12-20 rehearsals also show no lock wait (`docs/runbooks/release-rehearsal.md` Log), but on about 2,000 movements, which proves nothing for large tables. Scope: extend `scripts/check-migration-headers.mjs` (`pnpm lint:migrations`, today the rollback header only) so that it flags, in new migrations, a plain `CREATE INDEX`, a table rewrite or an unbatched `UPDATE` on `movements`, `audit_logs` and the other large tables unless a comment names the reason (`00-AUDIT-2026-12-22.md`).*
+  - *2026-12-23 M28 (D-206): closed. `pnpm lint:migrations` refuses a plain index, a whole-table UPDATE, a rewriting ALTER or an unvalidated constraint on a large table, unless a `-- Large table: <reason>` line says why (new migrations only).*
 - [x] Health-checked deploys; failed health checks keep the old version
   - M18 evidence (audit-20, per docs): `apps/api/railway.json` `healthcheckPath /health` (120 s; `HealthController.check` queries the database), `apps/web/railway.json` `/` (60 s), restart on failure; both Dockerfiles have a `HEALTHCHECK`. The 30 s draining variable is still an owner item (release-qa item 11, D-138).
 - [ ] Rollback procedure documented and tested (app rollback plus migration compatibility)

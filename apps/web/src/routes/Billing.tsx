@@ -5,12 +5,12 @@ import { useAuth } from '../auth/AuthProvider';
 import { useSubscription } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
 import { Page } from '../components/ui/Page';
 import { PageHeader } from '../components/ui/PageHeader';
 import { KesBilling } from './billing/KesBilling';
 import { PaddleBilling } from './billing/PaddleBilling';
 import { useBillingData } from './billing/useBillingData';
+import { RetryButton } from '../components/ui/RetryButton';
 
 /**
  * Management's billing page (D-054). It shows and starts; every rule is the server's. The summary says who takes the
@@ -30,7 +30,7 @@ export function Billing() {
         {loadError ? (
           <>
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+            <RetryButton onRetry={() => load()} />
           </>
         ) : (
           <p className="text-ink-muted">{t('billing:page.loading')}</p>

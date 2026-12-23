@@ -125,9 +125,10 @@ export function ItemForm() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+            <Button variant="ghost" onClick={() => { setLoadError(null); setAttempt((n) => n + 1); }}>{t('common:actions.retry')}</Button>
           </div>
         )}
+        {!ready && !loadError && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
         {ready && (
           <ItemEditor
             // A different item is a different form, not the same one with stale values; so is the same item read again
