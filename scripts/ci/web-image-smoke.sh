@@ -126,13 +126,17 @@ if [ "$MODE" = --image ]; then
   code=$(get -H "$PAY" "$WEB/pay?_ptxn=txn_1")
   [ "$code" = 200 ] || fail "GET /pay on the payment host answered $code"
   header "$WORK/h" content-security-policy | grep -q "script-src 'self' https://cdn.paddle.com;" || fail "the payment host's /pay does not carry the checkout policy"
-  for p in / /items /sw.js /api/me /api/jobs /api/auth/login; do
+  code=$(get -H "$PAY" "$WEB/")
+  [ "$code" = 200 ] || fail "GET / on the payment host answered $code"
+  grep -q 'https://raseedstock.com/terms' "$WORK/body" || fail "GET / on the payment host is not its front page"
+  header "$WORK/h" content-security-policy | grep -q "^default-src 'none'; style-src 'self';" || fail "the payment host's front page has the policy '$(header "$WORK/h" content-security-policy)'"
+  for p in /items /sw.js /api/me /api/jobs /api/auth/login; do
     code=$(get -H "$PAY" "$WEB$p")
     [ "$code" = 404 ] || fail "GET $p on the payment host answered $code"
   done
   code=$(get -H "$PAY" "$WEB/locale-boot.js")
   [ "$code" = 200 ] || fail "GET /locale-boot.js on the payment host answered $code"
-  pass "the payment host serves the checkout page and neither the app nor the API"
+  pass "the payment host serves its front page and the checkout page, and neither the app nor the API"
 fi
 
 get -H 'Host: localhost' "$WEB/" >/dev/null

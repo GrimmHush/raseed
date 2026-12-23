@@ -9,24 +9,26 @@ from it.
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
-> - **`release-2026-12-23.2` = master `0dba8da6`** is what runs. It followed `release-2026-12-22.3` (`0c530367`: records,
+> - **`release-2026-12-23.3` = master `8adb55cf`** is what runs: Paystack removed (D-205) and M28 (D-206), no migration.
+>   `release-2026-12-23.2` (`0dba8da6`) came before it, and followed `release-2026-12-22.3` (`0c530367`: records,
 >   Paystack's refusal cause, D-200), `release-2026-12-22.4` (`ec156375`: `/privacy` and `/refunds`) and
->   `release-2026-12-23` (`2cbc52ca`: PR #68, M31, two migrations). PR #69 (D-204) is the difference between the last two.
+>   `release-2026-12-23` (`2cbc52ca`: PR #68, M31, two migrations). PR #69 (D-204) is the difference between those two.
 > - **Payments go through Paddle** (`PAYMENT_PROVIDER=paddle`, `PADDLE_ENV=sandbox`; D-201 to D-204): no real money moves.
 >   Going live is the owner's, not before early January 2027 (the owner, 2026-12-23): plan task 14 in
 >   `docs/superpowers/plans/2026-12-22-m31-paddle.md`. Clear the test subscriptions, their payment rows and the access they
 >   gave before the live keys.
 > - **A sixth Railway service, `pay`**, serves the checkout page at `pay.raseedstock.com` (`docs/DEPLOY-RAILWAY.md` §4).
 > - **There are no customers yet** (the owner, 2026-12-23): no step needs to protect existing ones.
-> - **Terms version 2026-12-22 is published**, effective 2027-01-22. The text for Paddle is drafted in
->   `docs/legal/drafts/` and the owner approved it.
+> - **Terms version 2026-12-23 is published** (selling through Paddle), effective 2027-01-23. Version 2026-12-22 came before it.
+> - **Paddle refused `pay.raseedstock.com`** on 2026-12-23 because its front page was a 404; it now has one (D-207). Submit the
+>   address again once that is released.
 > - **Paystack is removed** (D-205). The KES invoices, payments and refunds it made stay readable; a bank payment is still
 >   entered by hand in the console.
-> - **M28 is built, not released** (D-206): busy states, `Money`/`Quantity`, the release guard, the large-table check, the
+> - **M28 is released** (D-206): busy states, `Money`/`Quantity`, the release guard, the large-table check, the
 >   `screens` workflow. A new migration on a large table needs a `-- Large table: <reason>` line (`docs/OPERATIONS.md` §4).
 > - **To stop Paddle**, never start with the variable: `docs/runbooks/paddle-stop.md`.
-> - **Owed:** the "M31 checks" in `docs/runbooks/release-qa.md`, above all the smallest charge (about 2027-01-21, before the
->   test company's renewal on the 23rd); the USD 155 setup fee, which waits for Paddle's answer on its tax category.
+> - **Owed:** the rest of the "M31 checks" in `docs/runbooks/release-qa.md` (the smallest charge is done); the USD 155 setup
+>   fee, which waits for Paddle's answer on its tax category.
 >
 > **Update 2026-12-22 (two releases; supersedes the notes below where they differ):**
 > - **`release-2026-12-22` = master `2a4cbd25`**, pushed about 05:12 UTC (08:12 Nairobi) on the owner's "merge and

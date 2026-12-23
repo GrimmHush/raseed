@@ -61,9 +61,9 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//, /^\/(robots\.txt|sitemap\.xml|favicon\.ico)$/, /^\/pay(\.html)?(\?|$)/],
     sourcemap: false,
     cleanupOutdatedCaches: true,
-    // pay.html (M31; Workbox matches the denylist against the path AND its query, `?_ptxn=`): from the cache it would carry no security policy of its own, so it is always fetched.
+    // pay.html (M31; Workbox matches the denylist against the path AND its query, `?_ptxn=`): from the cache it would carry no security policy of its own, so it is always fetched. pay-home.html (D-207) is the payment host's front page, never the app's.
     // guide/**: the import guide's screenshots (about 1.1 MB) belong to an online screen and are never precached (R5).
-    globIgnores: ['**/node_modules/**/*', 'stats.html', 'guide/**', 'pay.html'],
+    globIgnores: ['**/node_modules/**/*', 'stats.html', 'guide/**', 'pay.html', 'pay-home.html'],
     // woff2 (M12): the trimmed Latin and Arabic font files, so the offline UI renders in its own typeface.
     globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
   },
@@ -127,7 +127,7 @@ export default defineConfig({
   // M13 (ruling M13-d): the browser floor, as in package.json browserslist. Safari 15.4 is the owner's iOS floor;
   // Firefox 98 is native <dialog> (ruling F-2). APIs newer than the floor are kept out by the lint guard
   // (eslint-shared.cjs BROWSER_FLOOR_RULES): esbuild lowers syntax to this target, never library calls.
-  build: { sourcemap: uploadMaps ? 'hidden' : false, target: ['chrome92', 'edge92', 'firefox98', 'safari15.4', 'ios15.4'], rollupOptions: { input: { index: 'index.html', pay: 'pay.html' } } },
+  build: { sourcemap: uploadMaps ? 'hidden' : false, target: ['chrome92', 'edge92', 'firefox98', 'safari15.4', 'ios15.4'], rollupOptions: { input: { index: 'index.html', pay: 'pay.html', payHome: 'pay-home.html' } } },
   server: {
     port: 5173,
     // Proxying in dev keeps the API same-origin, so the httpOnly refresh

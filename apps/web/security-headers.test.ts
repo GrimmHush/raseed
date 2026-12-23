@@ -3,7 +3,8 @@ import caddyfile from './Caddyfile?raw';
 import indexHtml from './index.html?raw';
 import { CANONICAL_HOST, CANONICAL_ORIGIN, CRAWLER_FILES, INDEXABLE_PATHS } from './src/seo/site';
 import payHtml from './pay.html?raw';
-import { CONTENT_SECURITY_POLICY, PAY_CONTENT_SECURITY_POLICY, PAY_PERMISSIONS_POLICY, PERMISSIONS_POLICY, SECURITY_HEADERS } from './security-headers';
+import payHomeHtml from './pay-home.html?raw';
+import { CONTENT_SECURITY_POLICY, PAY_CONTENT_SECURITY_POLICY, PAY_HOME_CONTENT_SECURITY_POLICY, PAY_PERMISSIONS_POLICY, PERMISSIONS_POLICY, SECURITY_HEADERS } from './security-headers';
 
 /** The `header { ... }` block of the document handler: name -> value, as written in the Caddyfile. */
 function caddyHeaders(): Record<string, string> {
@@ -75,6 +76,25 @@ describe('the checkout page /pay (M31, D-201)', () => {
     expect(/script-src ([^;]*)/.exec(PAY_CONTENT_SECURITY_POLICY)![1]).toBe("'self' https://cdn.paddle.com");
     expect([...payHtml.matchAll(/<script\b([^>]*)>/gi)].filter((m) => !/\bsrc\s*=/.test(m[1]!))).toEqual([]);
     expect(CONTENT_SECURITY_POLICY).not.toContain('paddle');
+  });
+});
+
+describe("the payment host's front page (D-207)", () => {
+  const start = caddyfile.indexOf('handle @payHome {');
+  const block = caddyfile.slice(start, caddyfile.indexOf('\n\t}', start));
+
+  it('is served at / of the payment host only, with its own headers', () => {
+    expect(caddyfile).toMatch(/^\s*@payHome path \/\s*$/m);
+    expect(start).toBeGreaterThan(caddyfile.indexOf('http://{$PAY_HOST'));
+    expect(caddyfile.match(/handle @payHome \{/g)).toHaveLength(1);
+    expect(block).toContain('rewrite * /pay-home.html');
+    const sent = Object.fromEntries([...block.matchAll(/^\s*header ([A-Za-z-]+) "(.*)"\s*$/gm)].map((m) => [m[1]!, m[2]!]));
+    expect(sent).toEqual({ ...SECURITY_HEADERS, 'Content-Security-Policy': PAY_HOME_CONTENT_SECURITY_POLICY, 'Cache-Control': 'no-cache' });
+  });
+
+  it('runs no script and links to the prices and every legal page', () => {
+    expect(payHomeHtml).not.toMatch(/<script\b|\sstyle=/i);
+    for (const path of ['/', '/#pricing', '/terms', '/privacy', '/refunds']) expect(payHomeHtml).toContain(`href="${CANONICAL_ORIGIN}${path}"`);
   });
 });
 

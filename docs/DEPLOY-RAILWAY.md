@@ -319,8 +319,9 @@ its own, created on 2026-12-23. It runs the `web` image from the same repository
 
 Custom domain: `railway domain pay.raseedstock.com --service pay --port 8080` prints the CNAME (and the ownership TXT) for
 the DNS zone. No watch patterns were set when it was created, so expect it to rebuild on every push to `release`, a
-docs-only one included. It has no health check either: `/` is a 404 on this host by design, so if you add one, use `/pay`.
-Check after a deploy: `https://pay.raseedstock.com/pay` is 200, and `/` and `/api/me` there are 404.
+docs-only one included. It has no health check either; if you add one, use `/pay`.
+Check after a deploy: `https://pay.raseedstock.com/` (its front page, which Paddle's reviewers open, D-207) and `/pay` are
+200, and `/items` and `/api/me` there are 404.
 
 In Paddle, the default payment link is `https://pay.raseedstock.com/pay` and the webhook goes to
 `https://raseedstock.com/api/billing/webhooks/paddle`. The live account needs `pay.raseedstock.com` approved as a checkout

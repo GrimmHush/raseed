@@ -120,12 +120,26 @@
 }
 
 # M31 (D-203): the checkout page on its own host, so that Paddle's script never runs on the origin that holds the app's
-# session. It serves that page, its files and the one public setting it reads; the rest of the API and the app are a 404.
+# session. It serves that page, its files, the one public setting it reads and a front page (D-207: Paddle's reviewers
+# open the bare address, and a 404 there was refused as unreachable); the rest of the API and the app are a 404.
 http://{$PAY_HOST:pay.invalid}:{$PORT:8080} {
 	encode zstd gzip
 	header X-Robots-Tag "noindex"
 	redir /settings/billing https://raseedstock.com{uri} 302
 	import checkout_page
+	@payHome path /
+	handle @payHome {
+		root * /srv
+		rewrite * /pay-home.html
+		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		header X-Content-Type-Options "nosniff"
+		header X-Frame-Options "DENY"
+		header Referrer-Policy "strict-origin-when-cross-origin"
+		header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=(), interest-cohort=()"
+		header Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		header Cache-Control "no-cache"
+		file_server
+	}
 	handle /api/billing/paddle/config {
 		uri strip_prefix /api
 		reverse_proxy {$API_UPSTREAM}
