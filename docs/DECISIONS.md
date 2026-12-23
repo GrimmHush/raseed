@@ -20,8 +20,8 @@ snapshot's items) and D-129 (the item page).
 **In plain words.** A test now goes through every screen in both languages with the keyboard alone. The server stopped
 sending long lists of things no screen shows.
 
-**Decision, keyboard.** `e2e/keyboard-routes.spec.ts` walks each screen once per language, as the first role that may open
-it. It fails on a control Tab never reaches, a stop with no visible focus, a trap, a click handler on something that is not
+**Decision, keyboard.** `e2e/keyboard-routes.spec.ts` walks each screen in each language as every role that may open
+it, and opens the main dialogs. A test plants five faults and requires each to be reported. The walk fails on a control Tab never reaches, a stop with no visible focus, a trap, a click handler on something that is not
 a control, a dialog that does not open by Enter, close by Escape or give the focus back.
 
 **Decision, answers.** Every JSON GET route was compared with what its screens read (2026-12-23).

@@ -2,9 +2,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { PLATFORM_ADMIN_PASSWORD } from './global-setup.ts';
 import { homeHeading } from './helpers/home.ts';
-import { focusStop } from './helpers/keyboard-focus.ts';
+import { focusStop, tabTo } from './helpers/keyboard-focus.ts';
 import { enrolThroughUi, platformPasswordStep } from './helpers/platform-mfa.ts';
-import { SCREEN_ROUTES, type Role } from './helpers/screen-routes.ts';
+import { ALL_ROLES, SCREEN_ROUTES, type Role } from './helpers/screen-routes.ts';
 import { seedScreens, type Credentials, type SeededScreens } from './helpers/seed-screens.ts';
 import enAssets from '../apps/web/src/locales/en/assets.json' with { type: 'json' };
 import arAssets from '../apps/web/src/locales/ar/assets.json' with { type: 'json' };
@@ -26,6 +26,8 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 //
 // On each screen, walk() finds every control on show and presses Tab from the start of the screen to its end. It reports:
 //  - a control Tab never reached;
+//  - a button, link or field taken out of the tab order (tabindex -1), unless it is a radio of a group or an option, which
+//    the arrows reach;
 //  - an element with a click handler that is not a control and holds none (a clickable div). React keeps an element's
 //    handlers on the DOM node, in production builds too, so they can be read;
 //  - a stop with no visible focus indicator (helpers/keyboard-focus.ts);
@@ -34,9 +36,11 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 // draws itself is tried: the buttons that expand something, the dialogs (opened by Enter, walked, closed by Escape, with
 // the focus back on the opener), the phone's menu and bottom bar.
 //
-// The sign-in forms are filled, not typed: keyboard-only.spec.ts signs in by keyboard. A screen several roles may open is
-// walked as the first role that sees it below; the shell round it is walked once per role. Findings are collected, so
-// one run names them all.
+// Every role walks every screen it may open: one screen shows different controls to different roles. What only shows after
+// an action, or with data the seed does not have, is walked where DIALOGS opens it and not otherwise.
+//
+// The sign-in forms are filled, not typed: keyboard-only.spec.ts signs in by keyboard. Findings are collected, so one run
+// names them all.
 
 const ORIGIN = 'http://localhost:5173';
 const DESKTOP = { width: 1280, height: 720 };
@@ -61,13 +65,23 @@ const PUBLIC_PATHS = [
   '/terms', '/privacy', '/refunds', '/help', '/help/transfers', '/platform/login',
 ];
 
-/** The dialogs each screen's own buttons open. Opened and dismissed, never confirmed. */
-const DIALOGS: Record<string, (copy: (typeof COPY)[Lang]) => string[]> = {
-  'settings-custom-fields': ({ settings }) => [fill(settings.customFields.addTo, { entity: settings.customFields.entities.ITEM })],
-  'items-card': ({ movements }) => [movements.card.rowActions.void],
-  'transfers-detail': ({ transfers }) => [transfers.cancel.open],
-  assets: ({ assets }) => [assets.form.new],
-  'assets-detail': ({ assets }) => [assets.form.edit, assets.assign.open, assets.return.open],
+/** The dialogs a role's own buttons open on each screen. Opened and dismissed, never confirmed. */
+type Dialogs = Record<string, (copy: (typeof COPY)[Lang], seeded: SeededScreens) => string[]>;
+const DIALOGS: Partial<Record<Role, Dialogs>> = {
+  MANAGEMENT: {
+    'settings-custom-fields': ({ settings }) => [fill(settings.customFields.addTo, { entity: settings.customFields.entities.ITEM })],
+    'settings-users': ({ settings }, { resettable }) => [
+      fill(settings.users.deactivateFor, { name: resettable.name }),
+      fill(settings.users.resetPasswordFor, { name: resettable.name }),
+    ],
+  },
+  STORES_MANAGER: {
+    'items-card': ({ movements }) => [movements.card.rowActions.void],
+    'transfers-detail': ({ transfers }) => [transfers.cancel.open],
+    assets: ({ assets }) => [assets.form.new],
+    'assets-detail': ({ assets }) => [assets.form.edit, assets.assign.open, assets.return.open],
+  },
+  STOREKEEPER: { 'edit-requests': ({ movements }) => [movements.editRequests.cancel] },
 };
 
 /** The screen at rest: its h1, a quiet network. */
@@ -81,7 +95,7 @@ async function settled(page: Page): Promise<void> {
  * on something else. Left out: disabled and inert controls, tabindex -1 (an option, or the radios of a group that are not
  * the group's one stop), and a native radio that is not its group's stop.
  */
-async function controls(page: Page, scope: string): Promise<{ names: string[]; clickOnly: string[] }> {
+async function controls(page: Page, scope: string): Promise<{ names: string[]; clickOnly: string[]; removed: string[] }> {
   return page.evaluate((selector) => {
     const root = document.querySelector(selector);
     if (!root) throw new Error(`no ${selector} on the page`);
@@ -108,15 +122,22 @@ async function controls(page: Page, scope: string): Promise<{ names: string[]; c
       if (el.matches('[role=option], [role=radio], label, dialog')) return false;
       return !el.closest('[data-kbd]') && !el.querySelector('[data-kbd]');
     });
-    return { names: stops.map(nameOf), clickOnly: clickOnly.map(nameOf) };
+    const removed = Array.from(root.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea')).filter(
+      (el) => (el as HTMLElement).tabIndex < 0 && shown(el) && !el.matches(':disabled, [role=radio], [role=option]'),
+    );
+    return { names: stops.map(nameOf), clickOnly: clickOnly.map(nameOf), removed: removed.map(nameOf) };
   }, scope);
 }
 
 /** Tabs through `scope` from where the focus is until it leaves, or comes round again, and answers what is wrong there. */
 async function tabThrough(page: Page, scope: string, where: string): Promise<string[]> {
-  const { names, clickOnly } = await controls(page, scope);
-  const problems = clickOnly.map((name) => `${where}: ${name} answers a click but is no control`);
+  const { names, clickOnly, removed } = await controls(page, scope);
+  const problems = [
+    ...clickOnly.map((name) => `${where}: ${name} answers a click but is no control`),
+    ...removed.map((name) => `${where}: ${name} is out of the tab order`),
+  ];
   const reached = new Set<string>();
+  let first: string | null = null;
   let last: string | null = null;
   let repeats = 0;
   for (let i = 0; ; i += 1) {
@@ -127,7 +148,10 @@ async function tabThrough(page: Page, scope: string, where: string): Promise<str
     await page.keyboard.press('Tab');
     const at = await page.evaluate((selector) => {
       const el = document.activeElement;
-      return el && el !== document.body && document.querySelector(selector)?.contains(el) ? (el.getAttribute('data-kbd') ?? 'new') : null;
+      if (!el || el === document.body || !document.querySelector(selector)?.contains(el)) return null;
+      // A stop that was not there at the start (a list that filled late) gets a mark of its own and is judged like any other.
+      if (!el.hasAttribute('data-kbd')) el.setAttribute('data-kbd', `late-${document.querySelectorAll('[data-kbd^="late-"]').length}`);
+      return el.getAttribute('data-kbd');
     }, scope);
     if (at === null) break;
     repeats = at === last ? repeats + 1 : 0;
@@ -135,9 +159,13 @@ async function tabThrough(page: Page, scope: string, where: string): Promise<str
       problems.push(`${where}: the focus stays on ${names[Number(at)] ?? at}`);
       break;
     }
-    if (at !== last && reached.has(at)) break;
-    // A stop that was not there at the start (a list that filled late) is judged like any other, but has no number.
-    if (at !== 'new') reached.add(at);
+    if (at !== last && reached.has(at)) {
+      // A dialog, or a whole page, comes round to its first stop. Coming back anywhere else is a trap.
+      if (scope === 'main' || at !== first) problems.push(`${where}: the focus goes round to ${names[Number(at)] ?? at} and never leaves`);
+      break;
+    }
+    first ??= at;
+    reached.add(at);
     last = at;
     const stop = await focusStop(page);
     if (!stop.nativePicker && (!stop.focusVisible || stop.indicator === null)) problems.push(`${where}: ${stop.described} shows no focus`);
@@ -175,8 +203,8 @@ async function expanders(page: Page, where: string): Promise<string[]> {
 }
 
 /** Opens the dialog with Enter on its button, walks it, closes it with Escape, and checks where the focus went. */
-async function dialogByKeyboard(page: Page, name: string, where: string): Promise<string[]> {
-  const opener = page.locator('main').getByRole('button', { name, exact: true }).first();
+async function dialogByKeyboard(page: Page, name: string, where: string, within = 'main'): Promise<string[]> {
+  const opener = page.locator(within).getByRole('button', { name, exact: true }).first();
   await expect(opener, `${where}: the button "${name}"`).toBeVisible();
   await opener.focus();
   await page.keyboard.press('Enter');
@@ -205,10 +233,6 @@ async function signIn(page: Page, lang: Lang, who: Credentials): Promise<void> {
   await expect(homeHeading(page, lang)).toBeVisible();
 }
 
-/** Each screen once, as the first of these roles that may open it. */
-const WALK_ORDER: Role[] = ['STORES_MANAGER', 'MANAGEMENT', 'STOREKEEPER', 'ACCOUNTANT'];
-const walkedAs = (role: Role) => SCREEN_ROUTES.filter((route) => WALK_ORDER.find((r) => route.roles.includes(r)) === role);
-
 for (const lang of ['en', 'ar'] as const) {
   // Not serial: a finding on one role must not hide the next one's.
   test.describe(`every screen by keyboard, in ${lang}`, () => {
@@ -223,6 +247,36 @@ for (const lang of ['en', 'ar'] as const) {
     test.beforeAll(async ({ browserName: _browserName }, testInfo) => {
       testInfo.setTimeout(120_000);
       seeded = await seedScreens(lang, 'kbdroutes');
+    });
+
+    // The walk itself: each fault it claims to find, planted on a real page, must be reported, and nothing else.
+    test('the walk reports planted faults', async ({ page }) => {
+      await page.goto('/login');
+      await settled(page);
+      await page.evaluate(() => {
+        const main = document.querySelector('main')!;
+        const add = (tag: string, text: string) => {
+          const el = document.createElement(tag);
+          el.textContent = text;
+          main.append(el);
+          return el;
+        };
+        add('button', 'planted no ring').style.setProperty('outline', 'none', 'important');
+        add('button', 'planted removed').tabIndex = -1;
+        Object.assign(add('div', 'planted click'), { __reactProps$planted: { onClick: () => undefined } });
+        add('button', 'planted trap').addEventListener('keydown', (event) => { if (event.key === 'Tab') event.preventDefault(); });
+        add('button', 'planted beyond the trap');
+      });
+      await focusMain(page);
+      const found = await tabThrough(page, 'main', 'login');
+      for (const fault of [
+        /"planted no ring" shows no focus/,
+        /"planted removed" is out of the tab order/,
+        /"planted click" answers a click/,
+        /the focus stays on .*"planted trap"/,
+        /never reaches .*"planted beyond the trap"/,
+      ]) expect(found.some((line) => fault.test(line)), `${String(fault)} in ${JSON.stringify(found)}`).toBe(true);
+      expect(found.filter((line) => !line.includes('planted'))).toEqual([]);
     });
 
     test('the public pages', async ({ page }) => {
@@ -242,7 +296,7 @@ for (const lang of ['en', 'ar'] as const) {
       expect(problems).toEqual([]);
     });
 
-    for (const role of WALK_ORDER) {
+    for (const role of ALL_ROLES) {
       test(`${role}: the shell and the screens`, async ({ page }) => {
         test.setTimeout(8 * 60_000);
         const { common, movements } = COPY[lang];
@@ -260,8 +314,10 @@ for (const lang of ['en', 'ar'] as const) {
         await page.goto('/sync');
         await settled(page);
         problems.push(...(await tabThrough(page, 'body', `${role} shell`)));
+        problems.push(...(await dialogByKeyboard(page, common.support.open, `${role} shell`, 'body')));
+        if (role === 'MANAGEMENT' || role === 'STORES_MANAGER') problems.push(...(await dialogByKeyboard(page, common.search.open, `${role} shell`, 'body')));
 
-        for (const route of walkedAs(role)) {
+        for (const route of SCREEN_ROUTES.filter((r) => r.roles.includes(role))) {
           const where = `${role} ${route.name}`;
           await page.goto(route.path(seeded));
           await settled(page);
@@ -275,7 +331,7 @@ for (const lang of ['en', 'ar'] as const) {
           await focusMain(page);
           problems.push(...(await tabThrough(page, 'main', where)));
           problems.push(...(await expanders(page, where)));
-          for (const name of DIALOGS[route.name]?.(COPY[lang]) ?? []) problems.push(...(await dialogByKeyboard(page, name, where)));
+          for (const name of DIALOGS[role]?.[route.name]?.(COPY[lang], seeded) ?? []) problems.push(...(await dialogByKeyboard(page, name, where)));
         }
 
         // The phone: the bottom bar, and the menu that slides over the page.
@@ -335,8 +391,8 @@ test.describe('the platform console by keyboard', () => {
       // The table holds every company of the test database, so only its first link is tried, and that company walked.
       const first = table.getByRole('link').first();
       await expect(first).toBeVisible();
-      await first.focus();
-      expect((await focusStop(page)).focusVisible).toBe(true);
+      await focusMain(page);
+      await tabTo(page, first, `platform companies ${lang}`);
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/platform\/companies\/[0-9a-f-]+$/);
       await walk('company');

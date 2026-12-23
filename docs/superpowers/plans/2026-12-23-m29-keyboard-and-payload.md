@@ -16,8 +16,8 @@ a screen only what it shows.
 1. **Reachable, visible, operable.** For each screen: Tab reaches every control, each stop shows its focus, nothing traps the
    focus, and nothing but a real control answers a click. Native controls then work by the browser's rules; what we draw
    ourselves (expanders, dialogs, the phone menu) is opened and closed by key.
-2. **Each screen once per language**, as the first role that may open it, and the frame around it once per role. Walking all
-   pairs would triple the time and repeat the same components.
+2. **Every role walks every screen it may open**, in each language, and the frame around it once. Changed during review: one
+   walk per screen missed the controls only another role sees, and the walk is fast enough.
 3. **Findings are collected**, so one run names them all.
 4. **Bytes are trimmed where rows repeat.** A spare field in a one-row answer stays: removing it risks an installed client
    for nothing. A field an installed client still reads is never removed (`docs/API-CHANGELOG.md`).

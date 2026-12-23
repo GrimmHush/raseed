@@ -51,10 +51,12 @@ export function AlertBanner() {
     let stale = false;
     void (async () => {
       try {
-        const result = await api.alertCounts();
+        const { counts: byType } = await api.alertCounts();
+        // An answer without them is a failed read, never "all clear".
+        if (!byType) throw new Error('alerts: no counts');
         if (stale || mine !== latest.current) return;
         setFailed(false);
-        writeKnown(owner, severityOfCounts(result?.counts ?? {}));
+        writeKnown(owner, severityOfCounts(byType));
       } catch {
         if (stale || mine !== latest.current) return;
         setFailed(true);
