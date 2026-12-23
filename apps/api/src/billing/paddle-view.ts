@@ -33,7 +33,23 @@ export async function paddleBilling(db: TenantDb) {
   };
 }
 
-/** The same for the platform console, with Paddle's subscription id and why a payment gave no access. */
+/**
+ * The card subscription that paid for the current period is over at Paddle and none replaced it, so no cancel is left to
+ * undo: nothing would renew. A payment keeps the period it bought, so one paid by hand (also in grace, where it starts at
+ * the old end) matches no Paddle payment, and its cancel can be undone.
+ */
+export async function cardSubscriptionEnded(db: TenantDb, periodStartsAt: Date | null): Promise<boolean> {
+  if (!periodStartsAt) return false;
+  const rows = await db.providerSubscription.findMany({ where: { provider: PADDLE }, select: { subscriptionId: true, status: true } });
+  if (rows.length === 0 || rows.some((s) => s.status !== 'canceled')) return false;
+  const paid = await db.providerTransactionRecord.findFirst({
+    where: { provider: PADDLE, status: 'COMPLETED', periodStartsAt, subscriptionId: { in: rows.map((s) => s.subscriptionId) } },
+    select: { id: true },
+  });
+  return paid !== null;
+}
+
+/** `paddleBilling` for the platform console, with Paddle's subscription id and why a payment gave no access. */
 export async function paddleCompanyView(db: TenantDb) {
   const billing = await paddleBilling(db);
   const live = await db.providerSubscription.findFirst({ where: { provider: PADDLE, status: { not: 'canceled' } }, orderBy: { createdAt: 'desc' }, select: { subscriptionId: true } });

@@ -324,7 +324,7 @@ describe('BillingSweepJob: the maintenance notice and the provider list (M27)', 
 describe('dueReminders for a company Paddle charges (M31, D-202)', () => {
   const now = new Date('2027-03-01T08:00:00Z');
   const base = { trialEndsAt: null, periodEndsAt: null, graceEndsAt: null, cancelsAt: null };
-  const kinds = (sub: Partial<Parameters<typeof dueReminders>[0]> & Pick<Parameters<typeof dueReminders>[0], 'status'>, renewal: 'CHARGES' | 'ENDS' | null) =>
+  const kinds = (sub: Partial<Parameters<typeof dueReminders>[0]> & Pick<Parameters<typeof dueReminders>[0], 'status'>, renewal: 'CHARGES' | 'FAILED' | 'ENDS' | null) =>
     dueReminders({ ...base, ...sub }, now, '2027-03-01', renewal).map((d) => d.kind);
   const inHours = (h: number) => new Date(now.getTime() + h * 3_600_000);
 
@@ -333,6 +333,17 @@ describe('dueReminders for a company Paddle charges (M31, D-202)', () => {
     expect(kinds({ status: 'ACTIVE', periodEndsAt: inHours(10) }, 'CHARGES')).toEqual([]);
     expect(kinds({ status: 'GRACE' }, 'CHARGES')).toEqual([]);
     expect(kinds({ status: 'READ_ONLY', graceEndsAt: inHours(-1) }, 'CHARGES')).toEqual(['READ_ONLY']);
+  });
+
+  it('D-208: a failed charge is one reminder per grace period, keyed by its end; READ_ONLY still follows', () => {
+    const graceEndsAt = inHours(100);
+    const due = (now2: Date, today: string) => dueReminders({ ...base, status: 'GRACE', graceEndsAt }, now2, today, 'FAILED');
+    expect(due(now, '2027-03-01')).toEqual([{ kind: 'GRACE_DAY', key: graceEndsAt.toISOString() }]);
+    expect(due(inHours(24), '2027-03-02')).toEqual(due(now, '2027-03-01'));
+    expect(kinds({ status: 'READ_ONLY', graceEndsAt: inHours(-1) }, 'FAILED')).toEqual(['READ_ONLY']);
+    // Still inside the paid time: nothing that says the card will be charged.
+    expect(kinds({ status: 'ACTIVE', periodEndsAt: inHours(100) }, 'FAILED')).toEqual([]);
+    expect(kinds({ status: 'ACTIVE', periodEndsAt: inHours(10) }, 'FAILED')).toEqual([]);
   });
 
   it('says nothing of a renewal that will not happen, and changes nothing without Paddle', () => {

@@ -15,12 +15,13 @@ export function scheduledCancel(sub: Subscription): string | null {
   return sub.status === SubscriptionStatus.ACTIVE ? (sub.cancelsAt ?? null) : null;
 }
 
-/** Cancel, or undo a scheduled cancel; nothing once cancelled. */
-export function CancelCard({ sub, companyName, day, busy, onCancel, onUndo }: {
+/** Cancel, or undo a scheduled cancel; nothing once cancelled. `ended`: Paddle has ended the subscription, so no undo. */
+export function CancelCard({ sub, companyName, day, busy, ended = false, onCancel, onUndo }: {
   sub: Subscription;
   companyName: string;
   day: (iso: string) => string;
   busy: boolean;
+  ended?: boolean;
   onCancel: (why: Omit<CancelInput, 'confirm'>) => void;
   onUndo: () => void;
 }) {
@@ -32,7 +33,7 @@ export function CancelCard({ sub, companyName, day, busy, onCancel, onUndo }: {
         <p data-testid="cancel-scheduled" className="text-sm text-ink">
           {isolateValues(t, 'billing:cancel.scheduled', { date: <bdi className="tabular-nums">{day(cancelsAt)}</bdi> })}
         </p>
-        <Button loading={busy} onClick={() => onUndo()}>{t('billing:cancel.undo')}</Button>
+        {!ended && <Button loading={busy} onClick={() => onUndo()}>{t('billing:cancel.undo')}</Button>}
       </Card>
     );
   }

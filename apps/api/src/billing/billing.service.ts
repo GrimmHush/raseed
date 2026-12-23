@@ -45,7 +45,7 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { BillingNoticesService } from './billing-notices.service';
-import { paddleBilling } from './paddle-view';
+import { cardSubscriptionEnded, paddleBilling } from './paddle-view';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
 import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
@@ -274,7 +274,7 @@ export class BillingService {
       // M15 (C18, D-123): what the pay form offers; the pay endpoint refuses MPESA by the same rule.
       paymentMethods: paymentMethodsFor(company?.country ?? null),
       // M31 (D-203): present when payments go through Paddle; the page then shows the card subscription instead.
-      paddle: getEnv().PAYMENT_PROVIDER === PADDLE ? await paddleBilling(db) : null,
+      paddle: getEnv().PAYMENT_PROVIDER === PADDLE ? { ...(await paddleBilling(db)), ended: await cardSubscriptionEnded(db, sub.periodStartsAt) } : null,
     };
   }
 

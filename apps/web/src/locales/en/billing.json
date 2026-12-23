@@ -200,7 +200,8 @@
     "PREVIEW_OUTDATED": "Your subscription has renewed since this amount was shown, so the cost is different now. Nothing was charged. Start again to see the new amount.",
     "USE_DOWNGRADE": "This plan does not cost more than the one you have, so there is nothing to pay. Use Downgrade instead.",
     "EXTRA_PROJECTS_MAX": "That is more extra projects than a company can have. Choose a smaller number.",
-    "ALREADY_SUBSCRIBED": "Your company already has a subscription or paid time left, so a second one was not started. Refresh the billing page."
+    "ALREADY_SUBSCRIBED": "Your company already has a subscription or paid time left, so a second one was not started. Refresh the billing page.",
+    "SUBSCRIPTION_ENDED": "This subscription has already ended, so its cancellation cannot be undone. You keep your access until the end of the time you paid for, then you can subscribe again here."
   },
   "export": {
     "title": "Data export",

@@ -1,4 +1,4 @@
-import { accountLockedEmail, cancellationEmail, cardRenewalEmail, emailChangedNoticeEmail, graceDayEmail, INVITE_LINK_HOURS, inviteEmail, maintenanceEmail, mfaResetEmail, paymentFailedEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, welcomeEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
+import { accountLockedEmail, cancellationEmail, cardFailedEmail, cardRenewalEmail, emailChangedNoticeEmail, graceDayEmail, INVITE_LINK_HOURS, inviteEmail, maintenanceEmail, mfaResetEmail, paymentFailedEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, termsChangeEmail, trialEndingEmail, verifyEmailEmail, welcomeEmail, type PriceChangeFacts, type TermsChangeFacts } from './templates';
 import { GRACE_DAYS } from '@raseed/shared';
 
 /** M26 (T7): the welcome email, sent once to the signup owner after they verify their address. */
@@ -170,6 +170,7 @@ describe('billing emails (D-125)', () => {
     renewalDueEmail(locale, 7, { endsOn: '2027-03-04' }),
     renewalDueEmail(locale, 1, { endsOn: '2027-03-04' }),
     cardRenewalEmail(locale, { renewsOn: '2027-03-04' }),
+    cardFailedEmail(locale, { readOnlyOn: '2027-03-09' }),
     graceDayEmail(locale, { readOnlyOn: '2027-03-09' }),
     readOnlyEmail(locale),
     priceChangeEmail(locale, priceFacts({ monthly: { old: 10_000, new: 12_000 }, annual: { old: 100_000, new: 120_000 } })),
@@ -192,10 +193,10 @@ describe('billing emails (D-125)', () => {
     }
     // Any locale but en is Arabic, as every other template.
     expect(all('fr').map((m) => m.subject)).toEqual(all('ar').map((m) => m.subject));
-    // Nine distinct subjects per language: no two kinds read alike (the terms notice, which carries a link, is tested
+    // Ten distinct subjects per language: no two kinds read alike (the terms notice, which carries a link, is tested
     // on its own below; its subject is checked distinct there).
-    expect(new Set(all('en').map((m) => m.subject)).size).toBe(9);
-    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(9);
+    expect(new Set(all('en').map((m) => m.subject)).size).toBe(10);
+    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(10);
   });
 
   it('M18 (D-168): the cancellation email gives the end date and how to undo before it, or says today and how to subscribe again; data kept; Help & support, no address', () => {
@@ -244,6 +245,17 @@ describe('billing emails (D-125)', () => {
       expect(mail.text).toContain('Paddle');
       expect(mail.text).not.toMatch(/read-only|للقراءة فقط/);
     }
+  });
+
+  it('D-208: a failed card names the read-only day and the button on Billing, in the words Billing uses', () => {
+    const [en, ar] = ['en', 'ar'].map((l) => cardFailedEmail(l, { readOnlyOn: '2027-03-09' }));
+    for (const mail of [en!, ar!]) {
+      expect(mail.text).toContain('2027-03-09');
+      expect(mail.text).toContain('Paddle');
+      expect(mail.subject).not.toMatch(/\d/);
+    }
+    expect(en!.text).toContain('Update card and pay');
+    expect(ar!.text).toContain('«تحديث البطاقة والدفع»');
   });
 
   it('grace and read-only subjects carry no amount and no digit at all', () => {

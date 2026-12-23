@@ -11,6 +11,34 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-208 — Raseed writes once when a card renewal fails, and an ended subscription has no undo
+
+**Date:** 2026-12-23
+**Status:** Decided (the owner agreed to both; the details are agent rulings). Amends D-202 ("Emails").
+
+**In plain words.** We had left the "your payment failed" email to Paddle. The test-mode run showed that Paddle does not
+write when the renewal fails: its guide says it writes after each of its first four retries, at times it chooses. Meanwhile
+our 5 days of grace are running. So we now write too, once.
+
+**Decision.**
+
+- **One email per grace period**, in each manager's language: the card could not be charged, the day the account becomes
+  read-only, and where to pay (Billing, "Update card and pay"). The billing sweep sends it, so within about 6 hours.
+- **Only when Paddle says `past_due`.** A sweep can run between the end of the paid time and Paddle's charge; then nothing
+  has failed yet.
+- **It is a `GRACE_DAY` notice** keyed by the end of grace, so there is no migration. Because no later email makes up for a
+  lost one, the next sweep retries a send that failed, while the charge is still owed.
+- **Not daily**, unlike a company that pays by hand: Paddle writes as well, and may charge the card without anyone acting.
+- **An ended subscription cannot be un-cancelled.** When Paddle has ended the subscription that paid for the current period,
+  Billing shows the end date without "Undo cancellation", and `POST /billing/cancel/undo` is refused `SUBSCRIPTION_ENDED`.
+  Before this, the undo succeeded here and the company was told nothing was ending, though nothing would renew. The company
+  subscribes again when its paid time ends.
+
+**Consequence.** Paddle's own settings now matter at go-live: Payment recovery emails on, and cancel after 5 days, not
+Paddle's default of 30 (plan task 14).
+
+---
+
 ## D-207 — The payment address has a front page
 
 **Date:** 2026-12-23
@@ -30,7 +58,7 @@ reach the domain". The address worked, but its front page answered 404 by design
 - It names no price, so a price change does not leave it wrong.
 
 **Consequence.** The 404 is the likely cause, not a confirmed one: Paddle gave no more than the sentence above. The address
-has to be submitted again.
+was submitted again once the page was live, and Paddle approved it the same day (the owner, 2026-12-23).
 
 ---
 
@@ -183,7 +211,7 @@ signed message turns access on.
 - **Unused trial days** are added to the first period in our database first, then at Paddle. If that call fails the
   webhook answers 503 and Paddle's next delivery finishes it; running it again changes nothing.
 - **An event we need but cannot read is an error**, so Paddle repeats it, rather than a silent skip.
-- **Emails.** Paddle, as the seller, sends the receipt and the failed-card emails, so Raseed sends neither. A company
+- **Emails** (amended by D-208: Raseed also writes once when a renewal fails). Paddle, as the seller, sends the receipt and the failed-card emails, so Raseed sends neither. A company
   Paddle charges gets one renewal email, 7 days before ("your card will be charged"), and the read-only one. It gets no
   "please pay" email the day before, no daily grace email, and no notice of a KES price change.
 - **`/pay` is its own document** with its own policy; the app's policy is unchanged. The page reads Paddle's public client

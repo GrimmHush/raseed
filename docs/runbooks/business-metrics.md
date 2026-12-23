@@ -116,11 +116,13 @@ a notice reserved (`reservedAt`) whose send never completed (`sentAt` is null; `
   not fixing it (a price rise waits for its notice).
 - The capped reminders (`READ_ONLY`, `GRACE_DAY`, `RENEWAL_DUE_1`, `TRIAL_ENDING`, `RENEWAL_DUE_7`) are sent at most
   once: when every send failed, the row stays unsent **by design** and is never retried. One here is a reminder the
-  company did not get; worth a look only when many appear (a provider outage).
+  company did not get; worth a look only when many appear (a provider outage). One exception: a `GRACE_DAY` whose key is a
+  timestamp, not a day, is the failed-renewal email of a card subscription (D-208), and the sweep retries it while the
+  charge is owed. If the company is still in grace, it is **stuck**.
 
 ```sql
 SELECT "companyId", kind, key, "reservedAt",
-       kind IN ('PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE') AS retried_kind
+       (kind IN ('PRICE_CHANGE', 'PAYMENT_RECEIVED', 'TERMS_CHANGE') OR (kind = 'GRACE_DAY' AND key LIKE '%T%')) AS retried_kind
 FROM billing_notices
 WHERE "sentAt" IS NULL AND "reservedAt" < now() - interval '1 day'
 ORDER BY retried_kind DESC, "reservedAt";

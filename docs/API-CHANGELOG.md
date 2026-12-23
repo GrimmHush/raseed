@@ -30,6 +30,16 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### The failed-renewal email and the ended subscription (D-208, not released)
+
+Additive only; `CLIENT_LEVEL` stays 2.
+
+- `GET /billing/summary` answers a new key, `paddle.ended` (boolean): the card subscription that paid for this period is over
+  at Paddle. The web types this answer without parsing it, so an installed client ignores the key.
+- `POST /billing/cancel/undo` is then refused `409 BILLING_ACTION_UNAVAILABLE { reason: 'SUBSCRIPTION_ENDED' }`. An installed
+  client shows its general message for a reason it does not know.
+- `POST /jobs/billing-sweep` (the cron job) also sends the failed-renewal email. Its answer is unchanged.
+
 ### The Paystack removal (D-205, pull request #72, not released)
 
 `CLIENT_LEVEL` stays 2: no installed client calls what is gone.

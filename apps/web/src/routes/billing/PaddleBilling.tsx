@@ -148,7 +148,7 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
         />
       )}
 
-      <CancelCard sub={sub} companyName={companyName} day={day} busy={busy} onCancel={(why) => { dismiss(); void cancel(why); }} onUndo={() => { dismiss(); void undoCancel(); }} />
+      <CancelCard sub={sub} companyName={companyName} day={day} busy={busy} ended={summary.paddle?.ended ?? false} onCancel={(why) => { dismiss(); void cancel(why); }} onUndo={() => { dismiss(); void undoCancel(); }} />
       <ExportCard sub={sub} busy={busy} onRequest={() => void requestExport()} />
     </>
   );

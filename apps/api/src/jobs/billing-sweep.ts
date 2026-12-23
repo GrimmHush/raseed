@@ -47,7 +47,8 @@ export interface DueReminder {
  *   `trialEndsAt` after a trial (whose READ_ONLY has no grace end, D-048);
  * - CANCELLED: nothing (a scheduled cancel that took effect resolves CANCELLED, so it never gets GRACE_DAY or READ_ONLY).
  * A live Paddle subscription (M31, D-202) keeps only what is true of it: RENEWAL_DUE_7 ("your card will be charged")
- * unless a cancel is scheduled there, and READ_ONLY. Paddle itself writes about a failed card, so there is no GRACE_DAY.
+ * unless a cancel is scheduled there, READ_ONLY, and one GRACE_DAY per grace period, keyed by its end, once Paddle says
+ * the charge failed (D-208): Paddle's own first email waits for a retry of its choosing, and grace is only 5 days.
  */
 export function dueReminders(
   sub: Pick<CurrentSubscription, 'status' | 'trialEndsAt' | 'periodEndsAt' | 'graceEndsAt' | 'cancelsAt'>,
@@ -64,7 +65,7 @@ export function dueReminders(
       break;
     }
     case 'ACTIVE': {
-      if (sub.cancelsAt || renewal === 'ENDS') break;
+      if (sub.cancelsAt || renewal === 'ENDS' || renewal === 'FAILED') break;
       const left = sub.periodEndsAt ? sub.periodEndsAt.getTime() - t : 0;
       if (sub.periodEndsAt && left > 0 && left <= DAY_MS) {
         if (!renewal) due.push({ kind: 'RENEWAL_DUE_1', key: sub.periodEndsAt.toISOString() });
@@ -73,6 +74,7 @@ export function dueReminders(
     }
     case 'GRACE':
       if (!renewal) due.push({ kind: 'GRACE_DAY', key: today });
+      else if (renewal === 'FAILED' && sub.graceEndsAt) due.push({ kind: 'GRACE_DAY', key: sub.graceEndsAt.toISOString() });
       break;
     case 'READ_ONLY': {
       const entered = sub.graceEndsAt ?? sub.trialEndsAt;
@@ -143,7 +145,7 @@ export function priceRowsToNotice(
  *   per announced window that has not started (`maintenanceEmailDue`), to every active user with an email;
  * - and picks up the exempt notices reserved over NOTICE_RETRY_MS ago and still unsent that are still true (a price
  *   row still needing a notice on the current plan; a receipt whose payment exists; a failure still mailable; the
- *   window still announced and ahead).
+ *   window still announced and ahead), and the failed-renewal GRACE_DAY while that charge is still owed (D-208).
  * Skipped for a CANCELLED company (and its stale price notices), but its stale receipts are still retried. A company
  * with a scheduled cancel gets its price notices, without the expected renewal date (M18, D-166). The emails
  * go out from `afterCommit`, after the transaction committed (`BillingNoticesService.deliver`). Findings are always 0: a failed send is logged and
@@ -187,10 +189,14 @@ export class BillingSweepJob implements JobRunner {
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
     // The price rows that still need a notice: reserved now when new, and the only PRICE_CHANGE rows a retry may send.
     let toNotice = new Set<string>();
+    // The one failed-renewal email of this grace period (D-208): unlike the daily one, no later email makes up for a lost send.
+    let failedRenewal: string | null = null;
     if (sub && company && sub.status !== 'CANCELLED') {
       const today = dayInZone(now, company.timezone);
       const renewal = await cardRenewal(db);
-      for (const due of dueReminders(sub, now, today, renewal)) {
+      const reminders = dueReminders(sub, now, today, renewal);
+      if (renewal === 'FAILED') failedRenewal = reminders.find((d) => d.kind === 'GRACE_DAY')?.key ?? null;
+      for (const due of reminders) {
         const id = await this.notices.reserve({ kind: due.kind, key: due.key, capDay: today });
         if (id) {
           ids.push(id);
@@ -230,10 +236,10 @@ export class BillingSweepJob implements JobRunner {
     // Exempt notices reserved over NOTICE_RETRY_MS ago and still unsent (fix round 1: only those that can still be
     // built and are still true): a price notice only while its row still needs one on the company's CURRENT plan (not
     // after a plan change, a cancellation, a superseding row, or the row's deletion, which nulls planPriceId); a receipt
-    // only while its payment exists. The rest stay unsent and are never selected again.
+    // only while its payment exists; the failed-renewal GRACE_DAY only in the same grace period (D-208). The rest stay unsent and are never selected again.
     const stale = await db.billingNotice.findMany({
       // TERMS_CHANGE, the third exempt kind, is retried by the terms-notice job, never here.
-      where: { kind: { in: [...SWEEP_RETRIED_KINDS, 'PAYMENT_FAILED', 'MAINTENANCE'] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
+      where: { kind: { in: [...SWEEP_RETRIED_KINDS, 'PAYMENT_FAILED', 'MAINTENANCE', 'GRACE_DAY'] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
       select: { id: true, kind: true, key: true, planPriceId: true },
       orderBy: { reservedAt: 'asc' },
     });
@@ -251,7 +257,9 @@ export class BillingSweepJob implements JobRunner {
             ? mailable.has(n.key)
             : n.kind === 'MAINTENANCE'
               ? n.key === maintenance
-              : payments.has(n.key);
+              : n.kind === 'GRACE_DAY'
+                ? n.key === failedRenewal
+                : payments.has(n.key);
       if (stillTrue) ids.push(n.id);
     }
     const { requestId } = currentTenant();

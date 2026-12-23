@@ -45,6 +45,8 @@ export const paddleBillingSchema = z
       .strict()
       .nullable(),
     payments: z.array(paddlePaymentSchema),
+    /** The subscription that paid for this period is over at Paddle: its cancel cannot be undone. Absent on the console. */
+    ended: z.boolean().optional(),
   })
   .strict();
 export type PaddleBilling = z.infer<typeof paddleBillingSchema>;
