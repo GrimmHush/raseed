@@ -30,7 +30,22 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
-### The failed-renewal email and the ended subscription (D-208, not released)
+### M29: smaller answers (D-210, not released)
+
+`CLIENT_LEVEL` stays 2. Keys are removed, which this file otherwise treats with care: the web source at the tags
+`release-2026-12-13` to `release-2026-12-23.5` was searched, and no installed client needs one of them.
+
+- `GET /catalog/items`: a row is `id, code, nameEn, nameAr, unit, tracksExpiry, active` (`itemSummarySchema`). The item's own
+  routes are unchanged.
+- `GET /items/:id/card`: rows lose `createdAt`, `createdById`, `replacedBy`.
+- `GET /reports/:id`: rows lose `nameEn` and `nameAr`. An installed client falls back to `name`.
+- `GET /sync/reference`: `items[]` lose `customFields`. An installed client stores `undefined`, which nothing offline reads.
+- `GET /edit-requests` and the answers of its writes lose `decidedAt`, `voidMovementId`, `replacementMovementId`, and in
+  `movement` `projectId`, `itemId`, `createdAt`, `voided`, `docNo`.
+- New, optional: `GET /alerts?only=counts` (an empty `alerts`, the usual `counts`) and
+  `GET /reports/STOCK_ON_HAND?only=quantities` (rows of `itemId` and `qty`, no columns or totals).
+
+### The failed-renewal email and the ended subscription (D-208, `release-2026-12-23.5`)
 
 Additive only; `CLIENT_LEVEL` stays 2.
 

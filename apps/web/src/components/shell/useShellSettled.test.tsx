@@ -86,7 +86,8 @@ async function fail(path: string) {
   await act(async () => { pending[path]?.shift()?.reject(new Error('network')); });
   await flush();
 }
-const URGENT = { alerts: [{ id: 'x', type: 'MIN_QTY', status: 'OPEN' }] };
+const URGENT = { alerts: [], counts: { MIN_QTY: 1 } };
+const NONE = { alerts: [], counts: {} };
 
 describe('useShellSettled (M22 T15)', () => {
   beforeEach(async () => {
@@ -120,7 +121,7 @@ describe('useShellSettled (M22 T15)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading');
     await answer('/me', { company: { subscription: null } });
     expect(content()).toHaveAttribute('hidden');
-    await answer('/alerts', URGENT);
+    await answer('/alerts?only=counts', URGENT);
     expect(content()).not.toHaveAttribute('hidden');
     expect(content()).toHaveClass('contents');
     expect(screen.queryByRole('status')).toBeNull();
@@ -133,7 +134,7 @@ describe('useShellSettled (M22 T15)', () => {
     signInAs();
     renderApp();
     await flush();
-    await answer('/alerts', { alerts: [] });
+    await answer('/alerts?only=counts', NONE);
     expect(content()).toHaveAttribute('hidden');
     await answer('/me', {});
     expect(content()).not.toHaveAttribute('hidden');
@@ -145,7 +146,7 @@ describe('useShellSettled (M22 T15)', () => {
     await flush();
     expect(calls).toContain('/legal/status');
     await answer('/me', {});
-    await answer('/alerts', { alerts: [] });
+    await answer('/alerts?only=counts', NONE);
     expect(content()).toHaveAttribute('hidden');
     await answer('/legal/status', null);
     expect(content()).not.toHaveAttribute('hidden');
@@ -157,7 +158,7 @@ describe('useShellSettled (M22 T15)', () => {
     await flush();
     await fail('/me');
     expect(content()).toHaveAttribute('hidden');
-    await fail('/alerts');
+    await fail('/alerts?only=counts');
     expect(content()).not.toHaveAttribute('hidden');
     expect(screen.getByTestId('alert-banner-unknown')).toBeVisible();
   });
@@ -197,7 +198,7 @@ describe('useShellSettled (M22 T15)', () => {
     renderApp();
     await flush();
     await answer('/me', {});
-    await answer('/alerts', { alerts: [] });
+    await answer('/alerts?only=counts', NONE);
     expect(content()).not.toHaveAttribute('hidden');
     // The next screen's shell is a new mount (another route), its alerts read again in flight.
     fireEvent.click(screen.getByRole('button', { name: 'Go' }));
@@ -224,7 +225,7 @@ describe('useShellSettled (M22 T15)', () => {
     const { unmount } = renderApp();
     await flush();
     await answer('/me', {});
-    await answer('/alerts', { alerts: [] });
+    await answer('/alerts?only=counts', NONE);
     expect(content()).not.toHaveAttribute('hidden');
     unmount();
     clearKnown(); // AuthProvider does this when another user is adopted
@@ -254,7 +255,7 @@ describe('useShellSettled (M22 T15)', () => {
     renderApp();
     await flush();
     await answer('/me', {});
-    await answer('/alerts', { alerts: [] });
+    await answer('/alerts?only=counts', NONE);
     // A fresh page view for the same owner would not hold, so reset and navigate before settling.
     resetShellSettled();
     clearKnown();

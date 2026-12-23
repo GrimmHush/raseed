@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 import type { CustomFieldEntityValue, FieldDefinitionDto } from '@raseed/shared';
 import { ApiError, NETWORK_ERROR } from '../api/client';
-import type { Item, Project, ReturnableIssue, TransferView } from '../api/queries';
+import type { ItemSummary, Project, ReturnableIssue, TransferView } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useOffline } from './OfflineProvider';
 import { readReference, type CachedReference } from './reference';
@@ -82,18 +82,9 @@ export function useCacheRead(): {
 type CachedItem = CachedReference['data']['items'][number];
 type CachedProject = CachedReference['data']['projects'][number];
 
-/**
- * A cached item as the screens' `Item`. The snapshot carries ACTIVE items only, and only what entry
- * needs; the fields it leaves out are not read by the entry screens.
- */
-export function itemFromCache(item: CachedItem): Item {
-  return {
-    id: item.id, code: item.code, nameEn: item.nameEn, nameAr: item.nameAr, unit: item.unit, tracksExpiry: item.tracksExpiry,
-    customFields: item.customFields, active: true,
-    categoryId: '', minQty: null, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, createdAt: '', updatedAt: '',
-    // Not in the snapshot, and no entry screen saves an item: a save sending it would be refused STALE_WRITE, never applied.
-    version: 0,
-  };
+/** A cached item as the entry screens hold one. The snapshot carries ACTIVE items only. */
+export function itemFromCache(item: CachedItem): ItemSummary {
+  return { id: item.id, code: item.code, nameEn: item.nameEn, nameAr: item.nameAr, unit: item.unit, tracksExpiry: item.tracksExpiry, active: true };
 }
 
 export function projectFromCache(project: CachedProject): Project {

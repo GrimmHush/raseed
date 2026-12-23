@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, formatQtyUnit, Role, type LocaleValue } from '@raseed/shared';
-import { useApi, type EditRequestMovement, type EditRequestView, type Item } from '../api/queries';
+import { useApi, type EditRequestMovement, type EditRequestView, type ItemSummary } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -136,12 +136,12 @@ const STATUS_TONE: Record<string, 'warning' | 'success' | 'danger' | 'neutral'> 
 const textOf = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
 /** The item an ISSUE request proposes to issue: found, still loading, or `failed` (shown, and approval is held back). */
-interface ProposedItem { itemId: string | null; item: Item | null; failed: boolean }
+interface ProposedItem { itemId: string | null; item: ItemSummary | null; failed: boolean }
 
 function useProposedItem(request: EditRequestView): ProposedItem {
   const api = useApi();
   const itemId = request.kind === 'ISSUE' ? textOf(request.proposed?.itemId) : null;
-  const [state, setState] = useState<{ item: Item | null; failed: boolean }>({ item: null, failed: false });
+  const [state, setState] = useState<{ item: ItemSummary | null; failed: boolean }>({ item: null, failed: false });
   useEffect(() => {
     if (!itemId) return;
     let live = true;

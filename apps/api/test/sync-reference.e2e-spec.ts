@@ -189,7 +189,6 @@ describe('sync reference snapshot', () => {
       nameAr: null,
       unit: 'bag',
       tracksExpiry: false,
-      customFields: null,
     });
     expect(snap.customFields.map((f) => `${f.entity}:${f.key}`).sort()).toEqual(['ITEM:brand', 'MOVEMENT:truck']);
 

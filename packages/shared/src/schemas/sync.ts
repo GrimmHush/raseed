@@ -166,7 +166,6 @@ export const syncReferenceSchema = z
           nameAr: z.string().nullable(),
           unit: z.string(),
           tracksExpiry: z.boolean(),
-          customFields: z.record(z.string(), z.union([z.string(), z.null()])).nullable(),
         })
         .strict(),
     ),

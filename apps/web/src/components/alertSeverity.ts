@@ -40,6 +40,13 @@ export function countBySeverity(alerts: ReadonlyArray<{ type: string }>): Record
   return counts;
 }
 
+/** The same from the server's own count of each type. */
+export function severityOfCounts(byType: Readonly<Record<string, number>>): Record<Severity, number> {
+  const counts: Record<Severity, number> = { urgent: 0, attention: 0, followUp: 0 };
+  for (const [type, n] of Object.entries(byType)) counts[severityOfRow(type)] += n;
+  return counts;
+}
+
 export function totalOf(counts: Record<Severity, number>): number {
   return counts.urgent + counts.attention + counts.followUp;
 }

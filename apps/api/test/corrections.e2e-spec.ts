@@ -14,9 +14,7 @@ interface CardRow {
   voided: boolean;
   inBalance: boolean;
   voidReason: string | null;
-  replacedBy: string | null;
   transferId: string | null;
-  createdById: string;
   actions: { void: boolean; correct: boolean; requestEdit: boolean };
 }
 
@@ -149,7 +147,7 @@ describe('voids and corrections', () => {
 
       const rows = await cardRows(sk.token);
       const target = rows.find((r) => r.id === rec.id)!;
-      expect(target).toMatchObject({ voided: true, inBalance: false, voidReason: 'wrong delivery note', createdById: sk.id });
+      expect(target).toMatchObject({ voided: true, inBalance: false, voidReason: 'wrong delivery note' });
       expect(target.actions).toEqual({ void: false, correct: false, requestEdit: false });
       const voidRow = rows.find((r) => r.id === res.body.void.id)!;
       expect(voidRow).toMatchObject({ type: 'VOID', inBalance: false });
@@ -322,7 +320,7 @@ describe('voids and corrections', () => {
       expect((await movementRow(res.body.replacement.id)).createdById).toBe(sk.id);
 
       const target = (await cardRows(sk.token)).find((r) => r.id === rec.id)!;
-      expect(target).toMatchObject({ voided: true, replacedBy: res.body.replacement.id, voidReason: 'wrong quantity' });
+      expect(target).toMatchObject({ voided: true, voidReason: 'wrong quantity' });
     });
 
     it("fixing a same-day receipt's price at its ORIGINAL instant succeeds; restamped as now it would land after the issue it covers", async () => {
@@ -616,7 +614,7 @@ describe('voids and corrections', () => {
       expect(forSk.get(fresh.id)!.actions).toEqual({ void: true, correct: true, requestEdit: false });
       expect(forSk.get(old.id)!.actions).toEqual({ void: false, correct: false, requestEdit: true });
       expect(forSk.get(bySm.id)!.actions).toEqual({ void: false, correct: false, requestEdit: false });
-      expect(forSk.get(fresh.id)).toMatchObject({ createdById: sk.id, transferId: null, replacedBy: null, voidReason: null });
+      expect(forSk.get(fresh.id)).toMatchObject({ transferId: null, voidReason: null });
 
       for (const r of await cardRows(sm.token)) expect(r.actions).toEqual({ void: true, correct: true, requestEdit: false });
       for (const r of await cardRows(mgmt.token)) expect(r.actions).toEqual({ void: true, correct: false, requestEdit: false });

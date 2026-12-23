@@ -243,8 +243,6 @@ describe('reports', () => {
         value: '400',
         minQty: '50',
         belowMin: 'Below minimum',
-        nameEn: 'Floor tile',
-        nameAr: 'بلاط أرضي',
         name: 'Floor tile',
       });
       const c = one(r.rows, 'CEM-01');
@@ -258,6 +256,12 @@ describe('reports', () => {
         value: dec(t.value!).plus(c.value!).toString(),
       });
       expect(r.provisional).toBe(false);
+
+      // M29 (D-210): the item list's read is the same rows, the item and its quantity only; the storekeeper's own project.
+      const quantities = await get(`/reports/STOCK_ON_HAND?only=quantities&projectId=${projectA}`, skA.token).expect(200);
+      expect(quantities.body.rows).toEqual(r.rows.map((x) => ({ itemId: x.itemId, qty: x.qty })));
+      expect(quantities.body.columns).toEqual([]);
+      expect(quantities.body.totals).toBeUndefined();
     });
 
     it('consolidated: summed qty and value, avg = value / qty, plus the quantity in transit', async () => {
@@ -687,8 +691,7 @@ describe('reports', () => {
         to: 'Site B',
         status: 'Partially received',
         code: 'CEM-01',
-        nameEn: 'Cement bag',
-        nameAr: 'كيس أسمنت',
+        name: 'Cement bag',
         unit: 'bag',
         sentQty: '2',
         receivedQty: '1',
@@ -1314,8 +1317,6 @@ describe('reports', () => {
     expect(one(r.rows, 'TIL-01')).toMatchObject({
       name: 'بلاط أرضي',
       category: 'بلاط',
-      nameEn: 'Floor tile',
-      nameAr: 'بلاط أرضي',
     });
     expect(r.rows.find((x) => x.rowKind === 'SUBTOTAL')!.name).toBe('المجموع الفرعي');
 

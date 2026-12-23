@@ -372,8 +372,6 @@ export class ReportsService {
         itemId: null,
         code: null,
         name: ctx.labels.words.subtotal,
-        nameEn: null,
-        nameAr: null,
         unit: null,
         qty: null,
         avgCost: null,
@@ -556,8 +554,6 @@ export class ReportsService {
           itemId: null,
           code: null,
           name: ctx.labels.words.subtotal,
-          nameEn: null,
-          nameAr: null,
           unit: null,
           issuedQty: null,
           returnedQty: null,
@@ -735,8 +731,6 @@ export class ReportsService {
         itemId: null,
         code: null,
         name: ctx.labels.words.subtotal,
-        nameEn: null,
-        nameAr: null,
         unit: null,
         sentQty: null,
         receivedQty: null,
@@ -1030,7 +1024,7 @@ export class ReportsService {
     }));
   }
 
-  /** The item cells every item row carries: both names for the web (section 12), and `name` resolved for the reader. */
+  /** The item cells every item row carries. `name` is resolved for the reader (section 12); the two names are not sent (D-210). */
   private itemCells(
     ctx: Ctx,
     i: {
@@ -1045,8 +1039,6 @@ export class ReportsService {
       itemId: i.itemId,
       code: i.code,
       name: localName(ctx.locale, i, i.code),
-      nameEn: i.nameEn,
-      nameAr: i.nameAr,
       unit: i.unit,
     };
   }

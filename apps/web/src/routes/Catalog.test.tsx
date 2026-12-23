@@ -362,14 +362,16 @@ describe('Catalog', () => {
       await screen.findByRole('link', { name: 'Item card for CEM-01' });
       await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
       await screen.findByRole('link', { name: 'Item card for REB-12' });
-      expect(callsTo(mock, '/reports/STOCK_ON_HAND')).toHaveLength(1);
+      expect(callsTo(mock, '/reports/STOCK_ON_HAND?only=quantities')).toHaveLength(1);
     });
 
     it('a scoped role sees its own project in the heading of the figure', async () => {
-      open('STOREKEEPER', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([scopedStockRow('i1', 'CEM-01', '5')]) }, '44444444-4444-4444-8444-444444444444');
+      const mock = open('STOREKEEPER', { '/catalog/items': MIXED, '/reports/STOCK_ON_HAND': stockReport([scopedStockRow('i1', 'CEM-01', '5')]) }, '44444444-4444-4444-8444-444444444444');
       const rows = within(await screen.findByRole('table', { name: 'Items' })).getAllByRole('row').slice(1);
       await waitFor(() => expect(rows[0]).toHaveTextContent('5'));
       expect(screen.getByRole('columnheader', { name: 'On hand, your project' })).toBeInTheDocument();
+      // The API refuses a scoped role that names no project (reports.e2e-spec.ts "roles and scope").
+      expect(callsTo(mock, '/reports/STOCK_ON_HAND?only=quantities&projectId=44444444-4444-4444-8444-444444444444')).toHaveLength(1);
     });
 
     it('a scoped role with a known home project sees its name in the column head', async () => {

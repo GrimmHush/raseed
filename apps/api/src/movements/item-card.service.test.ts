@@ -278,7 +278,9 @@ async function walkAndCompare(f: Fixture, scope: string | null, window: { from?:
     if (body.nextCursor === null) return pages;
     cursor = body.nextCursor;
     const last = body.rows.at(-1)!;
-    cursorKey = { id: last.id, occurredAt: new Date(last.occurredAt), createdAt: new Date(last.createdAt) };
+    // A row does not carry its createdAt (D-210); the cursor does: [occurredAt, createdAt, id].
+    const [, createdAt] = JSON.parse(Buffer.from(body.nextCursor, 'base64url').toString('utf8')) as [string, string, string];
+    cursorKey = { id: last.id, occurredAt: new Date(last.occurredAt), createdAt: new Date(createdAt) };
   }
 }
 

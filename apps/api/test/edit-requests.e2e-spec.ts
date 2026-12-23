@@ -12,7 +12,6 @@ interface CardRow {
   id: string;
   type: string;
   voided: boolean;
-  replacedBy: string | null;
 }
 
 /** Edit requests (HANDOVER section 7.4, D-021) through HTTP. */
@@ -172,7 +171,7 @@ describe('edit requests', () => {
     expect(replacement.editWindowFrom?.toISOString()).toBe(original.createdAt.toISOString());
 
     const card = (await get(`/items/${itemId}/card?projectId=${projectId}`, sm.token).expect(200)).body.rows as CardRow[];
-    expect(card.find((r) => r.id === issued.id)).toMatchObject({ voided: true, replacedBy: replacement.id });
+    expect(card.find((r) => r.id === issued.id)).toMatchObject({ voided: true });
     expect(card.find((r) => r.id === replacement.id)).toMatchObject({ type: 'ISSUE', voided: false });
   });
 

@@ -54,7 +54,13 @@ export const itemDetailSchema = itemSchema.extend({ hasMovements: z.boolean() })
 export type ItemDetailResponse = z.infer<typeof itemDetailSchema>;
 
 /** `GET /catalog/items`, keyset-paged by `(code, id)`. */
-export const itemPageSchema = z.object({ items: z.array(itemSchema), nextCursor: nextCursorSchema }).strict();
+export const itemSummarySchema = itemSchema
+  .pick({ id: true, code: true, nameEn: true, nameAr: true, unit: true, tracksExpiry: true, active: true })
+  .strict();
+export type ItemSummaryResponse = z.infer<typeof itemSummarySchema>;
+
+/** `GET /catalog/items`. A row is what the list and the pickers show (M29, D-210); the rest is on the item itself. */
+export const itemPageSchema = z.object({ items: z.array(itemSummarySchema), nextCursor: nextCursorSchema }).strict();
 export type ItemPageResponse = z.infer<typeof itemPageSchema>;
 
 // ---------------------------------------------------------------- the item card
@@ -85,7 +91,6 @@ export const cardRowSchema = z
     totalValue: decimal.nullable(),
     pricePending: z.boolean(),
     occurredAt: instant,
-    createdAt: instant,
     docNo: z.string().nullable(),
     supplier: z.string().nullable(),
     /** A receipt's expiry day, YYYY-MM-DD. */
@@ -99,9 +104,7 @@ export const cardRowSchema = z
     /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
     voided: z.boolean(),
     voidReason: z.string().nullable(),
-    replacedBy: uuid.nullable(),
     transferId: uuid.nullable(),
-    createdById: uuid,
     /** False for a row the replay left out; `runningBalance` is null for exactly those rows. */
     inBalance: z.boolean(),
     /** The running balance went below zero here. Reported, never an error (section 14). */

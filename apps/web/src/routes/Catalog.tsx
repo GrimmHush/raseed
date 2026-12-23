@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { AlertType, COMPANY_WIDE_ROLES, formatQty, ReportId, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
+import { AlertType, COMPANY_WIDE_ROLES, formatQty, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi, type AlertRow, type ItemPage } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -61,6 +61,9 @@ export function Catalog() {
   }, [text]);
 
   const signedIn = session !== null;
+  // D-031: only a company-wide role may ask for every project at once; the others must name their own, or are refused.
+  const role = session?.user.role as RoleValue | undefined;
+  const scope = role && !(COMPANY_WIDE_ROLES as readonly RoleValue[]).includes(role) ? (session?.user.homeProjectId ?? undefined) : undefined;
   const load = useCallback(async () => {
     const run = ++latest.current;
     try {
@@ -78,7 +81,7 @@ export function Catalog() {
     if (!signedIn) return undefined;
     let current = true;
     // A failed alerts read only means no Low marks; a failed report is what hides the quantities.
-    Promise.all([api.getReport(ReportId.STOCK_ON_HAND), api.listAlerts().catch(() => ({ alerts: [] as AlertRow[] }))]).then(
+    Promise.all([api.stockQuantities(scope), api.listAlerts().catch(() => ({ alerts: [] as AlertRow[] }))]).then(
       ([report, alerts]) => {
         if (!current) return;
         // STOCK_ON_HAND rows carry no rowKind (only the grouped reports set it): every row with an itemId is an item
@@ -100,7 +103,7 @@ export function Catalog() {
       () => { if (current) setStock('failed'); },
     );
     return () => { current = false; };
-  }, [signedIn, api]);
+  }, [signedIn, api, scope]);
 
   async function loadMore() {
     if (!page?.nextCursor) return;

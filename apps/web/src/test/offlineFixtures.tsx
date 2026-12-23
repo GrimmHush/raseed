@@ -36,8 +36,8 @@ export function referenceData(over: Partial<CachedReference['data']> = {}): Cach
     projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', storekeeperCanEnterPrices: false, requireApprovalOverPlan: false }],
     projectLists: { [P1]: { BLOCK: [{ id: 'b1', value: 'Block A' }, { id: 'b2', value: 'Block B' }], FLOOR: [], ELEMENT: [] } },
     items: [
-      { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag', tracksExpiry: false, customFields: null },
-      { id: I2, code: 'STL-02', nameEn: 'Steel bar', nameAr: 'حديد تسليح', unit: 'pc', tracksExpiry: false, customFields: null },
+      { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag', tracksExpiry: false },
+      { id: I2, code: 'STL-02', nameEn: 'Steel bar', nameAr: 'حديد تسليح', unit: 'pc', tracksExpiry: false },
     ],
     customFields: [{
       id: '88888888-8888-4888-8888-888888888888', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: 'البوابة',

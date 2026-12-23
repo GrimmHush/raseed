@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
-import { isCompanyWideReport, reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
+import { ReportId, isCompanyWideReport, reportIdSchema, reportQuerySchemaFor, reportViewSchema, type ReportIdValue } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
@@ -96,6 +96,10 @@ export class ReportsController {
   async json(@Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue, @Query() raw: unknown): Promise<ReportResult> {
     // The query schema depends on the report (period reports require from/to), so it is chosen here.
     const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);
-    return this.reports.run(id, query, await this.reports.callerLocale());
+    const { only } = new ZodValidationPipe(reportViewSchema).transform(raw);
+    const result = await this.reports.run(id, query, await this.reports.callerLocale());
+    if (only !== 'quantities' || id !== ReportId.STOCK_ON_HAND) return result;
+    const { totals: _totals, ...rest } = result;
+    return { ...rest, columns: [], rows: result.rows.map(({ itemId, qty }) => ({ itemId: itemId ?? null, qty: qty ?? null })) };
   }
 }

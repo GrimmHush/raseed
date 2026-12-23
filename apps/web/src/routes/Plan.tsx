@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { createPlanLineSchema, formatPercent, formatQty, formatQtyUnit, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
-import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
+import { useApi, type ItemSummary, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -121,7 +121,7 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
   const { t } = useTranslation('plan');
   const api = useApi();
   const { forError, forIssues } = useErrorText();
-  const [item, setItem] = useState<Item | null>(null);
+  const [item, setItem] = useState<ItemSummary | null>(null);
   const [tags, setTags] = useState<Tags>(NO_TAGS);
   const [qty, setQty] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
