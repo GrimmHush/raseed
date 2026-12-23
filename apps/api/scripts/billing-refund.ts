@@ -22,8 +22,8 @@ import { logToStderr } from './privacy-user-export';
 
 /**
  * M17c (P5, P9, T8, C8; it replaces M17b's `billing:refund-unused`): records ONE refund of ONE payment, as a
- * `payment_refunds` row, and what it does to access. The money itself is refunded BY HAND in the Paystack dashboard
- * (M17b R2): nothing here calls a payment provider. Runbook: docs/runbooks/refunds.md. Run with production database
+ * `payment_refunds` row, and what it does to access. The money itself is refunded BY HAND, by the channel
+ * the payment came through (M17b R2): nothing here calls a payment provider. Runbook: docs/runbooks/refunds.md. Run with production database
  * access:
  *
  *   pnpm --filter @raseed/api billing:refund --company <uuid> [--payment <uuid>] --reason <reason> [--amount-kes <n> --note <text>]
@@ -225,7 +225,7 @@ export async function recordRefund(args: RefundArgs, deps: RefundDeps, now: Date
   if (args.execute) {
     if (args.endAccess === undefined) throw new Error('invalid input: --execute needs --end-access now|month-end|period-end|none');
     if (args.expectKes === undefined || !Number.isSafeInteger(args.expectKes) || args.expectKes <= 0) {
-      throw new Error('invalid input: --execute needs --expect-kes <whole KES refunded in Paystack>');
+      throw new Error('invalid input: --execute needs --expect-kes <whole KES you refunded>');
     }
   }
   if (args.paystackRef !== undefined && !/^[\w.:-]{1,100}$/.test(args.paystackRef)) throw new Error('invalid input: --paystack-ref (letters, digits, . _ : -; at most 100)');
@@ -800,7 +800,7 @@ async function main(): Promise<void> {
     } else {
       console.log(
         `${formatRefund(done)}\nRecorded: refund ${done.refundId} (payment_refunds) and audit SUBSCRIPTION_REFUND_RECORDED; ${done.voidedInvoices} open invoice(s) voided. ` +
-          'Nothing was paid out by this tool: the refund is made in the Paystack dashboard. Tell the customer (docs/runbooks/refunds.md).',
+          'Nothing was paid out by this tool: refund it by the channel the payment came through, if you have not yet. Tell the customer (docs/runbooks/refunds.md).',
       );
     }
   } finally {

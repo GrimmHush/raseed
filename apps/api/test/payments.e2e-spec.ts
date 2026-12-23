@@ -4,7 +4,7 @@ import { Logger } from '@nestjs/common';
 import { DAY_MS, ERROR_CODES, invoiceSchema, PAYMENT_HOLD_MS, paymentAttemptStatusSchema, Role, type RoleValue } from '@raseed/shared';
 import { AuditService } from '../src/audit/audit.service';
 import { resetEnvCache } from '../src/config/env';
-import { mpesaPhoneRequired, paymentRequestDeclined, providerUnavailable } from '../src/billing/providers/payment-provider';
+import { mpesaPhoneRequired, paymentRequestDeclined, providerUnavailable, type PaymentProvider } from '../src/billing/providers/payment-provider';
 import { PaymentsService } from '../src/billing/payments.service';
 import { PaymentProviderRegistry } from '../src/billing/providers/provider.registry';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -297,6 +297,23 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: null });
       await pay(inv.id, mpesa).expect(200); // no clock move: the failed attempt holds nothing
       expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(2);
+    });
+
+    it('a provider that needs a phone or an email is refused without one, before any attempt is written', async () => {
+      const inv = await checkout();
+      const provider: PaymentProvider = fake();
+      const needsPhone = jest.replaceProperty(provider, 'requiresMpesaPhone', true);
+      const needsEmail = jest.replaceProperty(provider, 'requiresEmail', true);
+      try {
+        expect((await pay(inv.id, { method: 'MPESA' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        await ctx.owner.user.updateMany({ where: { companyId, role: Role.MANAGEMENT }, data: { email: null, phone: '+254711000111' } });
+        expect((await pay(inv.id, mpesa).expect(422)).body.code).toBe(ERROR_CODES.BILLING_EMAIL_REQUIRED);
+        expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(0);
+        await pay(inv.id, { ...mpesa, email: 'payer@payments.test' }).expect(200);
+      } finally {
+        needsPhone.restore();
+        needsEmail.restore();
+      }
     });
 
     it('a phone refusal at initiate (VALIDATION_FAILED) releases the hold too', async () => {

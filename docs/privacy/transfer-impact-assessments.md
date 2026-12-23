@@ -195,7 +195,7 @@ against the Kenyan clauses; date checked.
   plus-address of the owner's own mailbox, so the only personal data is the owner's. **Logs (M20), once the owner sets
   the two variables on `api`:** customers' users and companies, by id: every request line carries the request id,
   method, path without query string, route, status, duration, raw user-agent, `companyId` and `userId`, and the app
-  lines carry ids, counts, Paystack references and error classes. Pseudonymous, but personal data. No body, header,
+  lines carry ids, counts, payment references and error classes. Pseudonymous, but personal data. No body, header,
   cookie, query string, email, phone, name or IP address (the logger's whitelist; the call sites checked in M20).
 - **Recipient and country.** Better Stack: "in the United States of America and other locations" (DPA s7.1). The
   Logs source `raseed-api` is in the **United States** (`us_west`, created 2026-12-18): the owner wanted `europe`, but
@@ -329,9 +329,7 @@ against the Kenyan clauses; date checked.
 ## What is owed
 
 - **[owner]:** Cloudflare's and Sentry's terms and Better Stack's DPA are recorded (read 2026-12-16, O5) and are to
-  be re-checked against the live pages. Still owed: accept Sentry's DPA in the account and record the date; read
-  Paystack's pages in a browser and record the date, retention and transfer mechanism (they refused automated
-  fetches); ask Better Stack for its monitor and heartbeat retention if it matters; for Better Stack Logs (M20, D-188), the
+  be re-checked against the live pages. Still owed: accept Sentry's DPA in the account and record the date; ask Better Stack for its monitor and heartbeat retention if it matters; for Better Stack Logs (M20, D-188), the
   source is in the US region with 3 days' retention (2026-12-18) and its variables are set; **accept the DPA and confirm it covers the account
   BEFORE the M14 to M20 release, when shipping starts**; record GitHub's data protection
   terms (D-163); move the inbound mailbox; keep customer data out of the personal WhatsApp.
