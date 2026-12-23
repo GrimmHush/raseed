@@ -15,10 +15,12 @@ const LARGE_TABLES = ['movements', 'audit_logs', 'sync_commands', 'ledger_checkp
 const LARGE_TABLE_NOTE = /^--[ \t]*Large table:[ \t]*\S/im;
 const TABLE = `(?:"?public"?\\.)?"?(${LARGE_TABLES.join('|')})"?(?![\\w"])`;
 const SLOW = [
-  [new RegExp(`\\bCREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+(?!CONCURRENTLY)[^;]*?\\bON\\s+(?:ONLY\\s+)?${TABLE}`, 'gi'), 'a plain CREATE INDEX blocks writes'],
+  [new RegExp(`\\bCREATE\\s+(?:UNIQUE\\s+)?INDEX(?!\\s+CONCURRENTLY\\b)\\s[^;]*?\\bON\\s+(?:ONLY\\s+)?${TABLE}`, 'gi'), 'a plain CREATE INDEX blocks writes'],
   [new RegExp(`\\bUPDATE\\s+(?:ONLY\\s+)?${TABLE}[^;]*?\\bSET\\b`, 'gi'), 'an UPDATE of the whole table in one transaction'],
-  [new RegExp(`\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?${TABLE}[^;]*?\\b(?:TYPE\\s|SET\\s+NOT\\s+NULL|GENERATED\\s+ALWAYS\\s+AS\\s*\\([^;]*STORED|DEFAULT\\s+(?:gen_random_uuid|random|clock_timestamp)\\b)`, 'gi'), 'an ALTER TABLE that rewrites or scans the table'],
+  [new RegExp(`\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?${TABLE}[^;]*?\\b(?:ALTER\\s+(?:COLUMN\\s+)?\\S+\\s+(?:SET\\s+DATA\\s+)?TYPE\\s|SET\\s+NOT\\s+NULL|GENERATED\\s+ALWAYS\\s+AS\\s*\\([^;]*STORED|DEFAULT\\s+(?:gen_random_uuid|random|clock_timestamp)\\b)`, 'gi'), 'an ALTER TABLE that rewrites or scans the table'],
   [new RegExp(`\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?${TABLE}(?![^;]*\\bNOT\\s+VALID\\b)[^;]*?\\bADD\\s+(?:CONSTRAINT\\s+\\S+\\s+)?(?:CHECK|FOREIGN\\s+KEY|UNIQUE|PRIMARY\\s+KEY)\\b`, 'gi'), 'a constraint checked against every row (add it NOT VALID, then VALIDATE)'],
+  [new RegExp(`\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?${TABLE}[^;]*?\\bADD\\s+COLUMN\\b[^;,]*?\\b(?:UNIQUE|REFERENCES|CHECK|(?:BIG|SMALL)?SERIAL|IDENTITY)\\b`, 'gi'), 'a new column that builds an index, checks or rewrites the table'],
+  [new RegExp(`\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?${TABLE}`, 'gi'), 'a DELETE in one transaction'],
 ];
 
 const HEADER = /^-- Rollback:[ \t]*\S/;

@@ -22,6 +22,8 @@ from it.
 >   `docs/legal/drafts/` and the owner approved it.
 > - **Paystack is removed** (D-205). The KES invoices, payments and refunds it made stay readable; a bank payment is still
 >   entered by hand in the console.
+> - **M28 is built, not released** (D-206): busy states, `Money`/`Quantity`, the release guard, the large-table check, the
+>   `screens` workflow. A new migration on a large table needs a `-- Large table: <reason>` line (`docs/OPERATIONS.md` §4).
 > - **To stop Paddle**, never start with the variable: `docs/runbooks/paddle-stop.md`.
 > - **Owed:** the "M31 checks" in `docs/runbooks/release-qa.md`, above all the smallest charge (about 2027-01-21, before the
 >   test company's renewal on the 23rd); the USD 155 setup fee, which waits for Paddle's answer on its tax category.

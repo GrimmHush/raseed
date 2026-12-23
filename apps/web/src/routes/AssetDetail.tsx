@@ -107,6 +107,8 @@ export function AssetDetail() {
     <AppShell>
       <Page width="data">
         <Link className="text-sm font-semibold text-brand-700 underline" to="/assets">{t('assets:back')}</Link>
+        {/* Nothing to name (a wrong address, another project's record): the page still needs its one h1. */}
+        {loadError && !asset && <PageHeader title={t('assets:title')} />}
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>

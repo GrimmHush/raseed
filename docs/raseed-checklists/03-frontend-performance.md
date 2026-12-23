@@ -102,8 +102,9 @@ Target devices are mid-range and low-end Android phones on mobile data.
     The signed-in run is a scripted login in Playwright Chromium, then the Lighthouse CLI attached to that browser (user-flow needs packages the repo does not install). Its storage reset clears the service worker and caches, so it is a cold load; the run is checked to have restored the session and loaded `/dashboard`.
 - [x] Chrome DevTools performance trace of movement entry on CPU 4x slowdown; report INP
   - M12 evidence (`scripts/perf/inp-trace.mjs`): INP 48 ms at 4x CPU, measured with the web-vitals attribution build (injected through CDP, CSP intact, no violations); the trace is `out/evidence/m12-inp/movement-entry-trace.json` (open in DevTools > Performance).
-- [ ] Item card with 10k movements renders and scrolls smoothly; report timing
+- [x] Item card with 10k movements renders and scrolls smoothly; report timing
   - Deferred (M12 close-out): follows the API's full-replay-per-page cost (audit gap 22).
   - *2026-12-22 audit: To build (M). The cause is gone (M24, D-195: the running balance comes from checkpoints, checklist 04), but no render or scroll of a 10,000-movement card has been timed. Scope: a Playwright measurement on the perf fixture's large ledger, first page and Load more, figures filed (`00-AUDIT-2026-12-22.md`).*
+  - *2026-12-23 M28 (D-206): measured with `scripts/perf/item-card.mjs` (412 px, CPU slowed 4x, local servers, a ledger of 10,000). First page of 50 rows: 1.3 to 1.5 s. Load more, 19 times to 1,000 rows: median 3.7 s and slowest 8.0 s before the fix it led to (`LedgerRow`), median 1.6 s and slowest 3.5 s after. Scrolling 1,000 rows: median frame 33 ms, slowest 67 ms. Still slower the more rows are loaded; the date filter is the quick way to old rows.*
 - [x] Bundle visualizer output attached
   - M12 evidence: `out/evidence/m12-bundle-stats.html` (git-ignored), regenerated at `c97a5c9`.

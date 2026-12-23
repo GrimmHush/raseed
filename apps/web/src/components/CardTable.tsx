@@ -1,6 +1,7 @@
 /* Explicit ARIA roles on purpose: display:block/flex on table parts drops their semantics in Safari/VoiceOver. */
 /* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
-import { Fragment, useState } from 'react';
+import { memo, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { dayInZone, formatMoney, formatQty, MovementType, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
@@ -101,20 +102,151 @@ const placeOf = (row: CardRow): string => [row.block, row.floor, row.element].fi
 
 const actionsOffered = (row: CardRow): boolean => row.actions.void || row.actions.correct || row.actions.requestEdit;
 
+// The shared table classes (figures line up on their last digit; logical `end`, so in Arabic they sit on the left with
+// the reading order). The date never wraps, and the running quantity, the figure a bin card is read for, is set apart:
+// heavier, on the brand tint, header and cells alike.
+const td = `${STACK_TD} text-start align-top tabular-nums`;
+const tdNum = `${STACK_TD_NUM} align-top`;
+const tdDate = `${td} whitespace-nowrap`;
+const tdRun = `${tdNum} bg-brand-50 font-semibold`;
+
+interface LedgerRowProps extends Pick<CardTableProps, 'locale' | 'timeZone' | 'itemId'> {
+  row: CardRow;
+  t: TFunction<'movements'>;
+  /** The project's name; undefined when the card has no project column. */
+  project: string | undefined;
+  /** The first row still waiting for a price: the notice above sends the reader here. */
+  anchored: boolean;
+  tagged: boolean;
+  actions: boolean;
+  /** Whether this row offers price entry. */
+  offer: boolean;
+  columns: number;
+  setPricing: (id: string | null) => void;
+  setVoiding: (id: string | null) => void;
+  /** Given only while this row's price form is open. */
+  onPriceSettled: ((notice: string) => void) | undefined;
+}
+
+/**
+ * One movement, remembered (M28): each Load more drew every row already on screen again, so the twentieth page took
+ * about nine times as long as the first (`scripts/perf/item-card.mjs`). Every prop is a value or a stable function;
+ * one made on each render would undo it.
+ */
+const LedgerRow = memo(function LedgerRow({
+  row, t, locale, timeZone, itemId, project, anchored, tagged, actions, offer, columns, setPricing, setVoiding, onPriceSettled,
+}: LedgerRowProps) {
+  const qty = formatQty(row.qty, locale);
+  return (
+    <>
+      <tr
+        role="row"
+        id={anchored ? FIRST_PENDING_ROW_ID : undefined}
+        // Focusable only programmatically, for the notice's own control: it is a row, not a
+        // stop on the way to the save button.
+        tabIndex={anchored ? -1 : undefined}
+        className={`${STACK_TR} ${row.voided ? 'text-ink-subtle line-through' : 'text-ink'}`}
+      >
+        <td role="cell" className={`${tdDate} ${STACK_LABEL}`} {...cellLabel(t('card.date'), t)}>{dayInZone(row.occurredAt, timeZone)}</td>
+        {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
+        {project !== undefined && <td role="cell" className={`${td} ${STACK_HIDE}`}><bdi>{project}</bdi></td>}
+        <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.type'), t)}>
+          <div className="space-y-1">
+            <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} voided={row.voided} /></span>
+            {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
+            <span className="flex flex-wrap gap-1">
+              {row.voided && <Badge tone="neutral">{t('card.voided')}</Badge>}
+              {!row.inBalance && <Badge tone="neutral">{t('card.notCounted')}</Badge>}
+              {row.negative && <Badge tone="warning">{t('card.negative')}</Badge>}
+              {row.pricePending && <Badge tone="warning">{t('card.pricePending')}</Badge>}
+            </span>
+            {row.voided && row.voidReason && (
+              // Inline-block: the row's line-through stops at it, and the reason is what the strike-through needs.
+              <span className="inline-block text-xs text-ink-muted no-underline">
+                {t('card.voidReason')}: <bdi>{row.voidReason}</bdi>
+              </span>
+            )}
+            {row.transferId && (
+              <Link to={`/transfers/${row.transferId}`} className="inline-flex min-h-8 items-center text-xs font-semibold text-brand-700 underline coarse:min-h-11">
+                {t('card.viewTransfer')}
+              </Link>
+            )}
+          </div>
+        </td>
+        {/* Tags are user text of unknown direction: isolated like a project name. */}
+        {tagged && <td role="cell" className={`${td} ${STACK_HIDE}`}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
+        {/* One quantity on a card, labelled by its direction; the other column is empty and stays out of it. */}
+        <td
+          role="cell"
+          className={row.direction === 'IN' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
+          data-cell={row.direction === 'IN' ? 'qty' : undefined}
+          {...(row.direction === 'IN' ? cellLabel(t('card.in'), t) : {})}
+        >{row.direction === 'IN' ? qty : ''}</td>
+        <td
+          role="cell"
+          className={row.direction === 'OUT' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
+          data-cell={row.direction === 'OUT' ? 'qty' : undefined}
+          {...(row.direction === 'OUT' ? cellLabel(t('card.out'), t) : {})}
+        >{row.direction === 'OUT' ? qty : ''}</td>
+        <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.unitCost} /></td>
+        <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.totalValue} /></td>
+        <td role="cell" className={`${tdRun} ${STACK_LABEL}`} {...cellLabel(t('card.runningQty'), t)} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
+        <td role="cell" className={`${tdNum} ${STACK_HIDE}`} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
+        {actions && (
+          <td role="cell" className={`${td} ${STACK_FULL}`}>
+            <div className="flex flex-wrap gap-1" data-testid="row-actions">
+            {offer && !onPriceSettled && (
+              <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setPricing(row.id)}>
+                {t('card.price.action')}
+              </Button>
+            )}
+            {row.actions.void && (
+              <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setVoiding(row.id)}>
+                {t('card.rowActions.void')}
+              </Button>
+            )}
+            {row.actions.correct && (
+              <Link
+                to={`/movements/${row.id}/correct`}
+                state={{ movement: prefillOf(row, itemId) }}
+                className="flex min-h-8 items-center whitespace-nowrap rounded-control px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 coarse:min-h-11"
+              >
+                {t('card.rowActions.correct')}
+              </Link>
+            )}
+            {row.actions.requestEdit && (
+              <Link
+                to={`/movements/${row.id}/request-edit`}
+                state={{ movement: prefillOf(row, itemId) }}
+                className="flex min-h-8 items-center whitespace-nowrap rounded-control px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 coarse:min-h-11"
+              >
+                {t('card.rowActions.requestEdit')}
+              </Link>
+            )}
+            </div>
+          </td>
+        )}
+      </tr>
+      {/* The form sits under its own row, across the table: a price input inside one cell of a
+          ledger is unusable on a phone. */}
+      {onPriceSettled && (
+        <tr role="row" className="block sm:table-row">
+          <td role="cell" colSpan={columns} className="block px-3 py-3 sm:table-cell">
+            <PriceEntry row={row} onSettled={onPriceSettled} onCancel={() => setPricing(null)} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+});
+
 export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, onPriceSettled, itemId, onVoided }: CardTableProps) {
   const { t } = useTranslation('movements');
   const [pricing, setPricing] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
-  // The shared table classes (figures line up on their last digit; logical `end`, so in Arabic they sit on the left
-  // with the reading order). The date never wraps, and the running quantity, the figure a bin card is read for, is
-  // set apart: heavier, on the brand tint, header and cells alike.
   const th = TH;
-  const td = `${STACK_TD} text-start align-top tabular-nums`;
   const thNum = TH_END;
-  const tdNum = `${STACK_TD_NUM} align-top`;
-  const tdDate = `${td} whitespace-nowrap`;
   const thRun = `${thNum} bg-brand-50`;
-  const tdRun = `${tdNum} bg-brand-50 font-semibold`;
 
   const offersPrice = (row: CardRow): boolean =>
     needsPrice(row) && canEnterPrice !== undefined && onPriceSettled !== undefined && canEnterPrice(row);
@@ -150,109 +282,27 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
         </thead>
         <tbody role="rowgroup" className={STACK_TBODY}>
           {rows.map((row) => {
-            const qty = formatQty(row.qty, locale);
             const offer = offersPrice(row);
             const open = offer && pricing === row.id;
             return (
-              <Fragment key={row.id}>
-              <tr
-                role="row"
-                id={row.id === anchor ? FIRST_PENDING_ROW_ID : undefined}
-                // Focusable only programmatically, for the notice's own control: it is a row, not a
-                // stop on the way to the save button.
-                tabIndex={row.id === anchor ? -1 : undefined}
-                className={`${STACK_TR} ${row.voided ? 'text-ink-subtle line-through' : 'text-ink'}`}
-              >
-                <td role="cell" className={`${tdDate} ${STACK_LABEL}`} {...cellLabel(t('card.date'), t)}>{dayInZone(row.occurredAt, timeZone)}</td>
-                {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
-                {projectName && <td role="cell" className={`${td} ${STACK_HIDE}`}><bdi>{projectName(row.projectId)}</bdi></td>}
-                <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.type'), t)}>
-                  <div className="space-y-1">
-                    <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} voided={row.voided} /></span>
-                    {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
-                    <span className="flex flex-wrap gap-1">
-                      {row.voided && <Badge tone="neutral">{t('card.voided')}</Badge>}
-                      {!row.inBalance && <Badge tone="neutral">{t('card.notCounted')}</Badge>}
-                      {row.negative && <Badge tone="warning">{t('card.negative')}</Badge>}
-                      {row.pricePending && <Badge tone="warning">{t('card.pricePending')}</Badge>}
-                    </span>
-                    {row.voided && row.voidReason && (
-                      // Inline-block: the row's line-through stops at it, and the reason is what the strike-through needs.
-                      <span className="inline-block text-xs text-ink-muted no-underline">
-                        {t('card.voidReason')}: <bdi>{row.voidReason}</bdi>
-                      </span>
-                    )}
-                    {row.transferId && (
-                      <Link to={`/transfers/${row.transferId}`} className="inline-flex min-h-8 items-center text-xs font-semibold text-brand-700 underline coarse:min-h-11">
-                        {t('card.viewTransfer')}
-                      </Link>
-                    )}
-                  </div>
-                </td>
-                {/* Tags are user text of unknown direction: isolated like a project name. */}
-                {tagged && <td role="cell" className={`${td} ${STACK_HIDE}`}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
-                {/* One quantity on a card, labelled by its direction; the other column is empty and stays out of it. */}
-                <td
-                  role="cell"
-                  className={row.direction === 'IN' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
-                  data-cell={row.direction === 'IN' ? 'qty' : undefined}
-                  {...(row.direction === 'IN' ? cellLabel(t('card.in'), t) : {})}
-                >{row.direction === 'IN' ? qty : ''}</td>
-                <td
-                  role="cell"
-                  className={row.direction === 'OUT' ? `${tdNum} ${STACK_LABEL}` : `${tdNum} ${STACK_HIDE}`}
-                  data-cell={row.direction === 'OUT' ? 'qty' : undefined}
-                  {...(row.direction === 'OUT' ? cellLabel(t('card.out'), t) : {})}
-                >{row.direction === 'OUT' ? qty : ''}</td>
-                <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.unitCost} /></td>
-                <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.totalValue} /></td>
-                <td role="cell" className={`${tdRun} ${STACK_LABEL}`} {...cellLabel(t('card.runningQty'), t)} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
-                <td role="cell" className={`${tdNum} ${STACK_HIDE}`} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
-                {actions && (
-                  <td role="cell" className={`${td} ${STACK_FULL}`}>
-                    <div className="flex flex-wrap gap-1" data-testid="row-actions">
-                    {offer && !open && (
-                      <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setPricing(row.id)}>
-                        {t('card.price.action')}
-                      </Button>
-                    )}
-                    {row.actions.void && (
-                      <Button variant="ghost" size="sm" className="whitespace-nowrap" onClick={() => setVoiding(row.id)}>
-                        {t('card.rowActions.void')}
-                      </Button>
-                    )}
-                    {row.actions.correct && (
-                      <Link
-                        to={`/movements/${row.id}/correct`}
-                        state={{ movement: prefillOf(row, itemId) }}
-                        className="flex min-h-8 items-center whitespace-nowrap rounded-control px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 coarse:min-h-11"
-                      >
-                        {t('card.rowActions.correct')}
-                      </Link>
-                    )}
-                    {row.actions.requestEdit && (
-                      <Link
-                        to={`/movements/${row.id}/request-edit`}
-                        state={{ movement: prefillOf(row, itemId) }}
-                        className="flex min-h-8 items-center whitespace-nowrap rounded-control px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 coarse:min-h-11"
-                      >
-                        {t('card.rowActions.requestEdit')}
-                      </Link>
-                    )}
-                    </div>
-                  </td>
-                )}
-              </tr>
-              {/* The form sits under its own row, across the table: a price input inside one cell of a
-                  ledger is unusable on a phone. */}
-              {open && onPriceSettled && (
-                <tr role="row" className="block sm:table-row">
-                  <td role="cell" colSpan={columns} className="block px-3 py-3 sm:table-cell">
-                    <PriceEntry row={row} onSettled={onPriceSettled} onCancel={() => setPricing(null)} />
-                  </td>
-                </tr>
-              )}
-              </Fragment>
+              <LedgerRow
+                key={row.id}
+                row={row}
+                t={t}
+                locale={locale}
+                timeZone={timeZone}
+                itemId={itemId}
+                project={projectName?.(row.projectId)}
+                anchored={row.id === anchor}
+                tagged={tagged}
+                actions={actions}
+                offer={offer}
+                columns={columns}
+                setPricing={setPricing}
+                setVoiding={setVoiding}
+                // The caller's function is new on every render: only the open row needs it.
+                onPriceSettled={open ? onPriceSettled : undefined}
+              />
             );
           })}
         </tbody>

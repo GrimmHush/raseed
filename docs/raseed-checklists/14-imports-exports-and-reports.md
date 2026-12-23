@@ -93,11 +93,12 @@
   - **M19 evidence: ticked Amended (D-175).** The reconciliation was run (M17 close-out O6, `pilot:reconcile`, 2026-12-16): 178 items compared, 0 differences, locally against the workbooks and a local-only company, not against staging; the output is kept in git-ignored `out/pilot-reconcile-2026-12-16.txt`. The import itself: M7 (D-056; `test/imports-pilot.e2e-spec.ts`).
   - Imported in M7 (D-056; `test/imports-pilot.e2e-spec.ts`). Deferred (M15 close-out): the reconciliation, with the `pilot:reconcile` script above.
   - M17 status: the script exists (above); its run against the real workbooks is owed (operator, close-out).
-- [ ] Import with deliberately broken rows; screenshot of row-level errors in Arabic and English
+- [x] Import with deliberately broken rows; screenshot of row-level errors in Arabic and English
   - Deferred (M15 close-out): the en and ar captures of an import preview with errors.
   - M17 status: deferred again to M18 (ruling M17-c): the captures come from a CI Playwright artifact run.
   - *2026-12-18 audit: GAP. Carried in `docs/M18-CLOSEOUT.md` (11o); no capture in `e2e/capture-screens.ts`.*
   - *2026-12-22 audit: To build (S), unchanged since M18. Scope: a Playwright case that uploads a workbook with broken rows and captures the preview's row errors in en and ar as a CI artifact (fits the 06 capture job) (`00-AUDIT-2026-12-22.md`).*
+  - *2026-12-23 M28 (D-206): closed. `imports-row-errors.png` in the `screens` artifact, en and ar, both sizes: a repeated code, two missing values and a wrong number, each beside its row.*
 - [x] Every report exported to PDF and Excel in both languages; attached
   - M15 evidence (M13 Task 10, `5d11ba8`): `pnpm --filter @raseed/api reports:samples` writes every report in PDF and Excel in en and ar under `out/reports-samples/` (`test/report-samples.e2e-spec.ts`); attached in the M13 and M15 close-outs. **[owner]**: a native Arabic speaker's read of the Arabic files.
 - [x] Spot check: three report numbers traced to item card values

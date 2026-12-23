@@ -78,6 +78,10 @@ test('large tables: an index, an update, a rewrite or a checked constraint needs
     'ALTER TABLE "sync_commands" ALTER COLUMN "x" SET NOT NULL;',
     'ALTER TABLE "movements" ADD COLUMN "k" uuid DEFAULT gen_random_uuid();',
     'ALTER TABLE "movements" ADD CONSTRAINT "c" CHECK (qty > 0);',
+    'ALTER TABLE movements ADD COLUMN x text UNIQUE;',
+    'ALTER TABLE movements ADD COLUMN "u" uuid REFERENCES users(id);',
+    'ALTER TABLE movements ADD COLUMN x bigserial;',
+    'DELETE FROM "movements" WHERE qty = 0;',
   ]) {
     assert.equal(checkLargeTables(NEW, sql).length, 1, sql);
     assert.deepEqual(checkLargeTables(NEW, `-- Large table: 2,000 rows today\n${sql}`), [], sql);
@@ -89,6 +93,8 @@ test('large tables: an index, an update, a rewrite or a checked constraint needs
 test('large tables: what does not hold the table passes', () => {
   for (const sql of [
     'CREATE INDEX CONCURRENTLY "m_x" ON "movements"("companyId");',
+    'CREATE INDEX  CONCURRENTLY m_x ON movements(a);',
+    'ALTER TABLE movements ADD CONSTRAINT c CHECK (type IN (1)) NOT VALID;',
     'CREATE INDEX "i_x" ON "items"("companyId");',
     'CREATE INDEX "p_x" ON "movements_archive"("id");',
     'ALTER TABLE "movements" ADD COLUMN "note" text;',

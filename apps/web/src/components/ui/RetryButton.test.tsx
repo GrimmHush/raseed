@@ -10,7 +10,7 @@ describe('RetryButton (M28)', () => {
     await setLocale('en');
   });
 
-  it('is busy until the load settles, then can be pressed again', async () => {
+  it('is busy until the load settles, keeps the focus, then can be pressed again', async () => {
     let settle = () => {};
     const onRetry = vi.fn(() => new Promise<void>((resolve) => { settle = resolve; }));
     render(<RetryButton onRetry={onRetry} />);
@@ -18,11 +18,14 @@ describe('RetryButton (M28)', () => {
     expect(button).not.toHaveAttribute('aria-busy');
     await userEvent.click(button);
     expect(button).toHaveAttribute('aria-busy', 'true');
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
     await userEvent.click(button);
     expect(onRetry).toHaveBeenCalledTimes(1);
     settle();
-    await waitFor(() => expect(button).toBeEnabled());
-    expect(button).not.toHaveAttribute('aria-busy');
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'));
+    expect(button).toHaveFocus();
+    await userEvent.click(button);
+    expect(onRetry).toHaveBeenCalledTimes(2);
   });
 });

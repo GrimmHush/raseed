@@ -49,7 +49,7 @@ const EXTRA_RULES = [
   { re: /(?<![\w-])(?:left|right)\s*:\s*['"]?(?:-?\d|auto\b|var\(|calc\()/g },
   // Horizontal motion (M28, checklist 06): a slide or a keyframe along X runs the wrong way in one of the two languages.
   { re: /\btranslateX\s*\(/g, hint: MOTION_HINT },
-  { re: /\btranslate(?:3d)?\s*\(\s*(?!0(?:px|%|rem)?\s*[,)])[^)]*\)/g, hint: MOTION_HINT },
+  { re: /\btranslate(?:3d)?\s*\((?!\s*0(?:px|%|rem)?\s*[,)])\s*(?:[-+.\d]|var\(|calc\()[^)]*\)/g, hint: MOTION_HINT },
   { re: /(?<![\w-])(?:animate-)?slide-(?:in|out)-(?:from-|to-)?(?:left|right)(?![\w])/g, hint: MOTION_HINT },
   // Hardcoded direction.
   { re: /\bdir\s*=\s*\{?\s*['"]ltr['"]/g },

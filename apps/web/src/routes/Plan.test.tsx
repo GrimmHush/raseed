@@ -81,6 +81,20 @@ describe('Plan', () => {
     expect(within(other).queryByRole('link')).not.toBeInTheDocument();
   });
 
+  it('Retry asks for the project list again when that is what failed (M28)', async () => {
+    let answers = 0;
+    open('ACCOUNTANT', {
+      [VS]: reply(200, { rows: [row()] }),
+      '/projects': () => {
+        answers += 1;
+        return Promise.resolve(answers === 1 ? reply(500, { code: 'INTERNAL', message: 'x' }) : reply(200, { projects: [project] }));
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findAllByTestId('plan-row')).not.toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows a loading status until the plan rows arrive, and none while no project is chosen', async () => {
     let arrive: () => void = () => undefined;
     const mock = open('ACCOUNTANT', { [VS]: () => new Promise((resolve) => { arrive = () => resolve(reply(200, { rows: [row()] })); }) });

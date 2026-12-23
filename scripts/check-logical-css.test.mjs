@@ -88,7 +88,7 @@ test('flags motion along X in raw CSS, keyframes and slide utilities, not along 
   for (const src of ['transform: translateX(100%)', "from: { transform: 'translate(-50%, 0)' }", 'transform: translate3d(8px, 0, 0)', 'animate-slide-in-right', 'slide-in-from-left-4', 'translate-x-full']) {
     assert.ok(names(src).length > 0, src);
   }
-  for (const src of ['transform: translateY(8px)', 'transform: translate(0, 8px)', 'motion-safe:animate-pulse', 'translate-y-2', "t('nav.translate')"]) {
+  for (const src of ['transform: translateY(8px)', 'transform: translate(0, 8px)', 'translate3d( 0, 4px, 0)', 'const x = translate(key)', 'motion-safe:animate-pulse', 'translate-y-2', "t('nav.translate')"]) {
     assert.deepEqual(names(src), [], src);
   }
 });

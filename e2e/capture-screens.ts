@@ -9,10 +9,11 @@ import arImports from '../apps/web/src/locales/ar/imports.json' with { type: 'js
 import enImports from '../apps/web/src/locales/en/imports.json' with { type: 'json' };
 import enMovements from '../apps/web/src/locales/en/movements.json' with { type: 'json' };
 
-// `pnpm screens:capture` (playwright.screens.config.ts; in CI only by the `screens` workflow, never by ci.yml): a screenshot of every screen each role may
-// open, at a phone and a desktop size, in English and Arabic (checklist 01's Verify item, M12 Task 13), written to
-// out/evidence/m12-screens/<lang>/<viewport>/<role>/<route>.png. The data comes from helpers/seed-screens.ts, which
-// writes only through the API and the TEST_DATABASE_URL-guarded admin client, one company per language.
+// `pnpm screens:capture` (playwright.screens.config.ts; in CI only by the `screens` workflow, never by ci.yml): a
+// screenshot of every screen each role may open, at a phone and a desktop size, in English and Arabic (checklist 01's
+// Verify item, M12 Task 13), written to out/evidence/m12-screens/<lang>/<viewport>/<role>/<route>.png. The data comes
+// from helpers/seed-screens.ts, which writes only through the API and the TEST_DATABASE_URL-guarded admin client, one
+// company per language.
 //
 // Each role signs in once (one device per user: a second sign-in would end the first session) and visits its routes
 // with page.goto, at each viewport in turn. A screenshot is taken once the screen's h1 is up and the network is quiet.
@@ -86,6 +87,7 @@ const ROUTES: Route[] = [
   { name: 'imports', path: () => '/imports', roles: ['STORES_MANAGER'] },
   { name: 'imports-guide', path: () => '/imports/guide', roles: COMPANY_WIDE },
   { name: 'assets', path: () => '/assets', roles: ALL },
+  // The accountant's picture is the refusal: the seeded asset is out at a project that is not theirs (O4, D-107).
   { name: 'assets-detail', path: (s) => `/assets/${s.asset.id}`, roles: ALL },
   { name: 'sync', path: () => '/sync', roles: ALL },
 ];

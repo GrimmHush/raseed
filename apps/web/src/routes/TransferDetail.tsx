@@ -102,6 +102,8 @@ export function TransferDetail() {
     <AppShell>
       <Page width="reading">
         <Link to="/transfers" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('transfers:detail.back')}</Link>
+        {/* Nothing to name (a wrong address, another project's record): the page still needs its one h1. */}
+        {loadError && !view && <PageHeader title={t('transfers:title')} />}
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>

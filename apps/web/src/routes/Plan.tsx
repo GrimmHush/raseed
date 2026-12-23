@@ -222,6 +222,7 @@ export function Plan() {
   // The list's own failure, and the plan read's failure with the project it belongs to: a provisional id's failure is
   // not shown until the list confirms the id (a stale ?projectId= must not raise an alert the fallback answers).
   const [listError, setListError] = useState<string | null>(null);
+  const [listAttempt, setListAttempt] = useState(0);
   const [planError, setPlanError] = useState<{ projectId: string; message: string } | null>(null);
   // The sort belongs to the project it was chosen on: another project (picked or defaulted) starts unsorted.
   const [sortChoice, setSortChoice] = useState<{ projectId: string; sort: SortState } | null>(null);
@@ -256,7 +257,7 @@ export function Plan() {
       (failure) => { if (live) setListError(forError(failure)); },
     );
     return () => { live = false; };
-  }, [api, forError, signedIn, requestedProjectId, homeProjectId]);
+  }, [api, forError, signedIn, requestedProjectId, homeProjectId, listAttempt]);
 
   // Which read may still write to state: a slow answer for project A must not replace project B's.
   const latest = useRef(0);
@@ -278,6 +279,14 @@ export function Plan() {
     }
   }, [api, forError, projectId]);
   useEffect(() => { void load(); }, [load]);
+  /** Asks again for what failed: the project list when that is what is missing, and the plan either way. */
+  const retry = () => {
+    if (listError !== null) {
+      setListError(null);
+      setListAttempt((n) => n + 1);
+    }
+    return load();
+  };
 
   // Rows count only for the project now chosen: a seeded project the list replaced leaves none behind.
   const rows = loaded && loaded.projectId === projectId ? loaded.rows : null;
@@ -344,7 +353,7 @@ export function Plan() {
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
-            <RetryButton className="min-h-11" onRetry={() => load()} />
+            <RetryButton className="min-h-11" onRetry={retry} />
           </div>
         )}
 
