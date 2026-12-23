@@ -17,6 +17,7 @@ repository and deploys on a push to the `release` branch (`docs/OPERATIONS.md` �
 | `Postgres` | Postgres 16, volume in `ams`, private host `postgres.railway.internal:5432` | The image `ghcr.io/railwayapp-templates/postgres-ssl:16`, not the repository | Railway's own | always on | `docs/DEPLOY-RAILWAY.md` §1 and §2 |
 | `api` | NestJS API; Chromium for PDF exports in the same container (D-033, no PDF worker) | `apps/api/Dockerfile`; pre-deploy `npm run db:release` (migrations in a UTC session, then the plan seed) | `/health`, 120 s; restart on failure up to 5 times | always on; no public domain (D-006) | `docs/DEPLOY-RAILWAY.md` §3; `apps/api/railway.json` is the record |
 | `web` | Caddy serving the PWA, and `/api/*` proxied to `api` with the prefix stripped | `apps/web/Dockerfile` | `/`, 60 s | always on; public domains `raseedstock.com` and `www.raseedstock.com` | `docs/DEPLOY-RAILWAY.md` §4; `apps/web/railway.json` |
+| `pay` | The same image as `web`, for the Paddle checkout page only: with `PAY_HOST` set, that host answers 404 to everything but the page, its files and the public Paddle settings (D-203). A service of its own because the plan allows two custom domains per service and `web` has both | `apps/web/Dockerfile` (through `RAILWAY_DOCKERFILE_PATH`), branch `release` | none was set when it was created | always on; public domain `pay.raseedstock.com` | `docs/DEPLOY-RAILWAY.md` §4 |
 | `backup` | `/ops/backup.sh`: encrypted `pg_dump` to R2, then the scheduled jobs over the private network (`POST /jobs/<job>`) | `docker/ops/Dockerfile` | Better Stack heartbeats `backup`, `reconcile` (and optional `db-size`) | cron `30 */6 * * *` UTC | `docs/runbooks/monitoring.md`; `docker/ops/railway.backup.json` |
 | `synthetic` | `/ops/synthetic.sh`: health, sign-in and dashboard as the synthetic tenant | `docker/ops/Dockerfile` | Better Stack heartbeat `synthetic` | cron `*/15 * * * *` | `docs/runbooks/monitoring.md`; `docker/ops/railway.synthetic.json` |
 
@@ -123,7 +124,7 @@ rebuild (Railway rebuilds on a variable change) and reaches phones after the PWA
 |---|---|---|
 | `PORT` | R | `8080` |
 | `API_UPSTREAM` | R | `api.railway.internal:3000` |
-| `PAY_HOST` | O | `pay.raseedstock.com`: the checkout page's own host (D-203); with the API's `PADDLE_PAY_ORIGIN` |
+| `PAY_HOST` | O | `pay.raseedstock.com`: the checkout page's own host (D-203); with the API's `PADDLE_PAY_ORIGIN`. Set on both `web` (which then sends `/pay` there) and `pay` (which serves it). `pay` has only this, `PORT` and `API_UPSTREAM` |
 | `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT` | O | Browser error tracking (D-079); a non-EU host fails the build |
 | `VITE_RELEASE` | set by the Dockerfile | The build's release, copied from `RAILWAY_GIT_COMMIT_SHA`; never set it by hand |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | O, as a set | Source-map upload at build time; needs `RAILWAY_GIT_COMMIT_SHA` |

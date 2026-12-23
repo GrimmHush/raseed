@@ -291,7 +291,7 @@ first. Railway issues the HTTPS certificates itself once the records resolve, wh
 |---|---|---|
 | `PORT` | `8080` | Fixed (Railway routes the public domain to it). |
 | `API_UPSTREAM` | `api.railway.internal:3000` | The api service's private name and `PORT`. |
-| `PAY_HOST` | `pay.raseedstock.com` | M31 (D-203). Add it as a custom domain of this service first. The checkout page is then served only there. Set together with the API's `PADDLE_PAY_ORIGIN`. |
+| `PAY_HOST` | `pay.raseedstock.com` | M31 (D-203). Create the `pay` service below first. `web` then sends `/pay` to that host. Set together with the API's `PADDLE_PAY_ORIGIN`. |
 | `VITE_SENTRY_DSN` | optional: an EU DSN for project `raseed-web` | M9 (D-079). Baked into the bundle at build time and passed as a Docker `ARG`. Empty means the build contains no Sentry code; a non-EU host fails the build. |
 | `VITE_SENTRY_ENVIRONMENT` | optional | M9. Build argument. |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | optional, as a set | M9. Source-map upload at build time only. With the token set the build also needs `RAILWAY_GIT_COMMIT_SHA` (Railway sets it) or it fails. The token stays in the build stage's layers, not in the runtime image (D-079). |
@@ -305,6 +305,27 @@ value after the PWA update prompt.
 The Content-Security-Policy is sent by Caddy on every document response (D-081); it allows
 `https://*.ingest.de.sentry.io` only. After the first release that carries it, check in a browser with
 the console open: sign in, switch to Arabic, export a PDF and an Excel file, and a test-mode Paystack checkout.
+
+### The `pay` service (the checkout page's own host, M31)
+
+Railway's Hobby plan allows two custom domains per service and `web` uses both, so the checkout page has a service of
+its own, created on 2026-12-23. It runs the `web` image from the same repository and the `release` branch:
+
+| Variable | Value |
+|---|---|
+| `RAILWAY_DOCKERFILE_PATH` | `apps/web/Dockerfile` |
+| `PORT` | `8080` |
+| `API_UPSTREAM` | `api.railway.internal:3000` |
+| `PAY_HOST` | `pay.raseedstock.com` |
+
+Custom domain: `railway domain pay.raseedstock.com --service pay --port 8080` prints the CNAME (and the ownership TXT) for
+the DNS zone. No watch patterns were set when it was created, so expect it to rebuild on every push to `release`, a
+docs-only one included. It has no health check either: `/` is a 404 on this host by design, so if you add one, use `/pay`.
+Check after a deploy: `https://pay.raseedstock.com/pay` is 200, and `/` and `/api/me` there are 404.
+
+In Paddle, the default payment link is `https://pay.raseedstock.com/pay` and the webhook goes to
+`https://raseedstock.com/api/billing/webhooks/paddle`. The live account needs `pay.raseedstock.com` approved as a checkout
+domain; the test account does not.
 
 ### Cron services (backup and synthetic check)
 

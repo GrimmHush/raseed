@@ -8,6 +8,22 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
+> - **`release-2026-12-23.2` = master `0dba8da6`** is what runs. It followed `release-2026-12-22.3` (`0c530367`: records,
+>   Paystack's refusal cause, D-200), `release-2026-12-22.4` (`ec156375`: `/privacy` and `/refunds`) and
+>   `release-2026-12-23` (`2cbc52ca`: PR #68, M31, two migrations). PR #69 (D-204) is the difference between the last two.
+> - **Payments go through Paddle** (`PAYMENT_PROVIDER=paddle`, `PADDLE_ENV=sandbox`; D-201 to D-204): no real money moves.
+>   Going live is the owner's, not before early January 2027 (the owner, 2026-12-23): plan task 14 in
+>   `docs/superpowers/plans/2026-12-22-m31-paddle.md`. Clear the test subscriptions, their payment rows and the access they
+>   gave before the live keys.
+> - **A sixth Railway service, `pay`**, serves the checkout page at `pay.raseedstock.com` (`docs/DEPLOY-RAILWAY.md` §4).
+> - **There are no customers yet** (the owner, 2026-12-23): no step needs to protect existing ones.
+> - **Terms version 2026-12-22 is published**, effective 2027-01-22. The text for Paddle is drafted in
+>   `docs/legal/drafts/` and the owner approved it.
+> - **To stop Paddle**, never start with the variable: `docs/runbooks/paddle-stop.md`.
+> - **Owed:** the "M31 checks" in `docs/runbooks/release-qa.md`, above all the smallest charge (about 2027-01-21, before the
+>   test company's renewal on the 23rd); the USD 155 setup fee, which waits for Paddle's answer on its tax category.
+>
 > **Update 2026-12-22 (two releases; supersedes the notes below where they differ):**
 > - **`release-2026-12-22` = master `2a4cbd25`**, pushed about 05:12 UTC (08:12 Nairobi) on the owner's "merge and
 >   release": M27 (PR #61, D-198), PR #59 (Paystack's own refusal reason in the log) and the third checklist audit
