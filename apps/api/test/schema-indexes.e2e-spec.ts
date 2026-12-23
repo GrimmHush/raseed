@@ -79,6 +79,13 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
     expect(next).toBeGreaterThan(max);
   });
 
+  /** Thrown to roll a seeding transaction back once the plan is captured. */
+  class RollBack extends Error {
+    constructor(readonly plan: string) {
+      super('roll back the seeded rows');
+    }
+  }
+
   // M17 (audit A1): the resolve-marker lookup binds `action` as a parameter (Prisma sends $1, $2), and a partial index
   // WHERE action = 'PAYMENT_UNAPPLIED_RESOLVED' is only provable from a literal. RESULT, recorded by this test: a
   // CUSTOM plan (parameter values known; what an unnamed or the first executions of a prepared statement get, and what
@@ -86,25 +93,40 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
   // and falls back to the (at) index with a filter. So the index is not wasted, but it depends on custom plans: if this
   // lookup is ever seen scanning the platform trail, plan_cache_mode or a literal predicate is the first thing to check.
   describe('the partial resolve-marker index under custom and generic plans (M17, A1)', () => {
-    const explain = async (mode: 'force_custom_plan' | 'force_generic_plan'): Promise<string> =>
-      admin.$transaction(async (tx) => {
-        // One connection for SET / PREPARE / EXPLAIN. enable_seqscan = off: the question is whether the index CAN be
-        // used, not what the planner prefers on a small table.
-        await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
-        await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = ${mode}`);
-        const stmt = `m17_a1_${mode}`;
-        await tx.$executeRawUnsafe(
-          `PREPARE ${stmt}(text, uuid) AS SELECT "at", "details" FROM platform_audit_logs WHERE "action" = $1 AND "company_id" = $2 ORDER BY "at" ASC, "id" ASC`,
-        );
-        try {
-          const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
-            `EXPLAIN EXECUTE ${stmt}('PAYMENT_UNAPPLIED_RESOLVED', '00000000-0000-4000-8000-000000000001')`,
+    // M29: on a near-empty trail both indexes cost the same and the planner took either (it failed a CI run). So, as for the
+    // M24 indexes below, rows are seeded and analysed inside the transaction, which is then rolled back.
+    const explain = async (mode: 'force_custom_plan' | 'force_generic_plan'): Promise<string> => {
+      try {
+        await admin.$transaction(async (tx) => {
+          await tx.$executeRaw`INSERT INTO platform_audit_logs (id, action, company_id, at)
+            SELECT gen_random_uuid(), 'INDEX_PROBE', gen_random_uuid(), now() - n * interval '1 minute'
+            FROM generate_series(1, 4000) AS n`;
+          await tx.$executeRawUnsafe('ANALYZE platform_audit_logs');
+          // One connection for SET / PREPARE / EXPLAIN. enable_seqscan = off: the question is whether the index CAN be
+          // used, not what the planner prefers on a small table.
+          await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+          await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = ${mode}`);
+          const stmt = `m17_a1_${mode}`;
+          await tx.$executeRawUnsafe(
+            `PREPARE ${stmt}(text, uuid) AS SELECT "at", "details" FROM platform_audit_logs WHERE "action" = $1 AND "company_id" = $2 ORDER BY "at" ASC, "id" ASC`,
           );
-          return rows.map((r) => r['QUERY PLAN']).join('\n');
-        } finally {
-          await tx.$executeRawUnsafe(`DEALLOCATE ${stmt}`);
-        }
-      });
+          let plan: string;
+          try {
+            const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+              `EXPLAIN EXECUTE ${stmt}('PAYMENT_UNAPPLIED_RESOLVED', '00000000-0000-4000-8000-000000000001')`,
+            );
+            plan = rows.map((r) => r['QUERY PLAN']).join('\n');
+          } finally {
+            await tx.$executeRawUnsafe(`DEALLOCATE ${stmt}`);
+          }
+          throw new RollBack(plan);
+        });
+      } catch (error) {
+        if (error instanceof RollBack) return error.plan;
+        throw error;
+      }
+      throw new Error('the seeding transaction committed');
+    };
 
     it('a custom plan uses platform_audit_logs_company_id_unapplied_resolved_idx', async () => {
       expect(await explain('force_custom_plan')).toContain('platform_audit_logs_company_id_unapplied_resolved_idx');
@@ -155,13 +177,6 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
         args: `('${company}', '${project}', '${item}')`,
       },
     } as const;
-
-    /** Thrown to roll the seeding transaction back once the plan is captured. */
-    class RollBack extends Error {
-      constructor(readonly plan: string) {
-        super('roll back the seeded ledger');
-      }
-    }
 
     const explain = async (which: keyof typeof statements, mode: 'force_custom_plan' | 'force_generic_plan'): Promise<string> => {
       try {
@@ -259,13 +274,6 @@ describe('indexes the keyset pages and foreign keys use (M16, D-129, D-132)', ()
       movements: { table: 'movements', build: movementsQuery },
       transfers: { table: 'transfers', build: transfersQuery },
     } as const;
-
-    /** Thrown to roll the seeding transaction back once the plan is captured. */
-    class RollBack extends Error {
-      constructor(readonly plan: string) {
-        super('roll back the seeded ledger');
-      }
-    }
 
     const literal = (v: unknown): string => (typeof v === 'string' ? `'${v.replace(/'/g, "''")}'` : String(v));
 
