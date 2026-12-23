@@ -11,6 +11,35 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-205 — Paystack is removed; the KES seam stays for the test provider and manual payments
+
+**Date:** 2026-12-23
+**Status:** Decided (the owner asked for the removal; the details are agent rulings). Supersedes D-124 and the Paystack
+parts of D-052 and D-123.
+
+**In plain words.** Payments go through Paddle, so the code for the old payment company is gone. Everything it recorded
+can still be read, and a bank payment can still be entered by hand.
+
+**Context.** Paystack only ever ran in test mode, and production has used Paddle since 2026-12-23. Unused payment code
+still has to be reviewed, patched and kept secret.
+
+**Decision.**
+
+- **Gone:** the Paystack adapter, `paystack-reconcile`, `PAYSTACK_SECRET_KEY`, and `paystack` as a value of
+  `PAYMENT_PROVIDER` (the API now refuses to boot with it). A leftover `PAYSTACK_SECRET_KEY` is ignored, so it can be
+  deleted after the release.
+- **Kept:** every row it wrote, `billing:refund` with its `--paystack-ref`, and the KES screens. No migration.
+- **The seam of D-052 stays** (`PaymentProvider`, the pay route, the KES webhook) with the `fake` provider only. The test
+  suites drive billing through it, and a local provider is the plan's fallback if banks refuse dollar charges.
+- **An unapplied manual payment is no longer in the daily check.** The old job reported it even with no provider. The
+  console tells the admin at the moment of entry and lists it on the company's page until it is resolved.
+- **Secret-scan exceptions stay** for the deleted files: the scan reads the whole history.
+
+**Consequence.** The `backup` and `api` services must both be on this release. If the 00 UTC run falls between the two
+deploys, the old script asks for a job that is gone and the reconcile heartbeat fails once.
+
+---
+
 ## D-204 — The smallest card charge, and what the test in Paddle's test mode corrected
 
 **Date:** 2026-12-23

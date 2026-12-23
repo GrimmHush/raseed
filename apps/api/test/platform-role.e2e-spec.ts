@@ -244,7 +244,7 @@ describe('raseed_platform (D-055)', () => {
         const refusal = await pgRejection(platform.$queryRawUnsafe(sql));
         expect({ sql, code: refusal.code }).toEqual({ sql, code: '42501' });
       }
-      // The Resend webhook's lookup (cross-tenant call 30) reads only those columns.
+      // The Resend webhook's lookup (cross-tenant call 29) reads only those columns.
       const directory = ctx.app.get(PlatformDirectoryService);
       expect(await directory.findTermsEmailSendCompany('msg-b')).toBe(ids.b);
     });

@@ -4,7 +4,7 @@ Owner: the owner. Written in M16 (2026-12-15, Task 8; checklist 15 line 40: "Acc
 people with 2FA; access reviewed quarterly"). The register below lists every account that can reach production data
 or change what runs in production. Holders (owner, 2026-12-15): the owner holds every account below; Mr Eid, the backup person, has been given access
 (which accounts: list them in the Holders column at the first review). Two-factor sign-in is the owner's choice per
-account (owner, 2026-12-15); recommended on at least for Railway, GitHub, Cloudflare, Paystack and the Gmail, since
+account (owner, 2026-12-15); recommended on at least for Railway, GitHub, Cloudflare, Paddle and the Gmail, since
 one stolen password there reaches every tenant's data or the deploy path.
 
 ## Every quarter
@@ -43,7 +43,7 @@ Also do a review at once when someone with access leaves, changes role, or loses
 | Resend | Outgoing email; sending keys | The owner | **[owner]** | **[owner]** | `docs/AGENT-HANDOVER.md` §1 "Email" |
 | Hostinger (DNS) | The domain's DNS: a change can redirect the site or the mail | The owner | **[owner]** | **[owner]** | `docs/AGENT-HANDOVER.md` §1 "Email" |
 | GitHub (`raseed` repository) | The code; pushing to `release` deploys to production | The owner | **[owner]** | **[owner]** | `docs/AGENT-HANDOVER.md` §1; `docs/OPERATIONS.md` §8 |
-| Paystack | Payments; the secret key | The owner | **[owner]** | **[owner]** | `docs/AGENT-HANDOVER.md` §1 |
+| Paddle (test and live accounts) | Payments, refunds, every subscription; the API keys | The owner | **[owner]** | **[owner]** | `docs/AGENT-HANDOVER.md` §1 |
 | ImprovMX | Inbound mail routing for `info@` and `security@` | The owner | **[owner]** | **[owner]** | `docs/AGENT-HANDOVER.md` §1 "Email" |
 | The owner's Gmail | Every `info@` and `security@` message, privacy requests included; replies as both addresses | The owner | **[owner]** | **[owner]** | `docs/AGENT-HANDOVER.md` §1 "Email" |
 | WhatsApp support line +254 795 029 950 | Support conversations with tenants' owners | The owner | **[owner]** | n/a | `incident.md` §2 |

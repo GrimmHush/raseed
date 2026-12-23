@@ -232,7 +232,7 @@ export type PlatformPayment = z.infer<typeof platformPaymentSchema>;
 /**
  * `POST /platform/payments/:id/resolve` (M16, M15 ruling 36): an admin marks an unapplied payment dealt with (refunded,
  * or applied by hand some other way). The payment row is not changed (payments are insert-only): the marker is a
- * `PAYMENT_UNAPPLIED_RESOLVED` platform audit row carrying the note, and the Paystack reconciliation stops counting it.
+ * `PAYMENT_UNAPPLIED_RESOLVED` platform audit row carrying the note, and the console stops listing it as open.
  */
 export const platformResolvePaymentSchema = z.object({ note: z.string().trim().min(1).max(500) }).strict();
 export type PlatformResolvePaymentInput = z.infer<typeof platformResolvePaymentSchema>;
@@ -297,7 +297,7 @@ export const PLATFORM_AUDIT_ACTIONS = [
   // M15 (C18, D-123): the platform admin set or cleared a company's country.
   'PLATFORM_COMPANY_COUNTRY_SET',
   // M16 (M15 ruling 36): an unapplied payment marked resolved; `details: { paymentId, invoiceId, note }`. The row IS
-  // the resolved state (payments are insert-only), read by the console and the Paystack reconciliation.
+  // the resolved state (payments are insert-only), read by the console.
   'PAYMENT_UNAPPLIED_RESOLVED',
   // M16 Task 3 (O1, M16-e): a company deleted by the tenant:delete CLI; `details: { via, rule, since, exportUsed,
   // exportOffered, billingSaved, counts }` (row counts per tenant table, never a name). Written by the owner role.

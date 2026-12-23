@@ -599,7 +599,7 @@ export class PlatformService {
 
   /**
    * `POST /platform/payments/:id/resolve` (M16 Task 2, M15 ruling 36): marks an unapplied payment dealt with (refunded,
-   * or settled by hand), so the Paystack reconciliation stops counting or listing it. The payment row is not touched
+   * or settled by hand), so the console stops listing it as open. The payment row is not touched
    * (payments are insert-only); the marker is a `PAYMENT_UNAPPLIED_RESOLVED` platform audit row `{ paymentId,
    * invoiceId, note }`, and "resolved" means such a row exists.
    *

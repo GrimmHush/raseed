@@ -126,6 +126,7 @@ States: `TRIALING -> ACTIVE -> GRACE -> READ_ONLY`, plus `CANCELLED`.
 
 - Enforce READ_ONLY in the API: a global guard rejects all mutating endpoints AND all export/print endpoints with `SUBSCRIPTION_READ_ONLY`. Also hide/disable in UI.
 - Never delete tenant data because of non-payment.
+- *(Superseded 2026-12-22, D-201: payments go through Paddle, in dollars. Paystack, built for this rule, was removed in D-205.)*
 - Payment: M-Pesa (STK push) and card through a Kenyan aggregator. Wrap behind a `PaymentProvider` interface; implement one provider first (candidates: Paystack, IntaSend, Pesapal: see Q4). Handle webhooks idempotently.
 - Record every invoice/payment in the DB. Support manual payment entry by platform admin (bank transfer).
 

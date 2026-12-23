@@ -1,6 +1,6 @@
 /**
- * M17b (owner answer O1, rulings R3 and R4): the refund of unused whole months. Refunds are paid by hand in the
- * Paystack dashboard and recorded with `billing:refund` (apps/api/scripts/billing-refund.ts, docs/runbooks/refunds.md),
+ * M17b (owner answer O1, rulings R3 and R4): the refund of unused whole months. Refunds are paid by hand,
+ * the way the payment came, and recorded with `billing:refund` (apps/api/scripts/billing-refund.ts, docs/runbooks/refunds.md),
  * one `payment_refunds` row per refund (M17c, C8).
  */
 

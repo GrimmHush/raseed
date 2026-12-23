@@ -5,7 +5,7 @@ import { z } from 'zod';
  * network with the bearer `JOBS_TOKEN`. Not a client route: no web code calls it.
  */
 /** M18 (T7, D-170): `metrics-rollup` writes the count-only weekly rollups the platform metrics read (daily, the 00 UTC run). */
-export const JOB_NAMES = ['ledger-reconcile', 'paystack-reconcile', 'paddle-reconcile', 'billing-sweep', 'terms-notice', 'metrics-rollup'] as const;
+export const JOB_NAMES = ['ledger-reconcile', 'paddle-reconcile', 'billing-sweep', 'terms-notice', 'metrics-rollup'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 export const jobNameSchema = z.enum(JOB_NAMES);
 

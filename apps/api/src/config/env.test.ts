@@ -158,20 +158,23 @@ describe('parseEnv', () => {
       expect(parseEnv({ ...base, PAYMENT_PROVIDER: '' }).PAYMENT_PROVIDER).toBeUndefined();
     });
 
-    it('accepts fake with FAKE_PAYMENT_SECRET, and paystack with PAYSTACK_SECRET_KEY', () => {
+    it('accepts fake with FAKE_PAYMENT_SECRET', () => {
       expect(parseEnv({ ...base, NODE_ENV: 'development', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
       expect(parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
-      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).PAYMENT_PROVIDER).toBe('paystack');
     });
 
-    it('rejects an unknown provider', () => {
+    it('rejects an unknown provider, and paystack, which was removed (D-205)', () => {
       expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'mpesa' })).toThrow(/PAYMENT_PROVIDER/);
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack' })).toThrow(/PAYMENT_PROVIDER/);
     });
 
-    it('requires FAKE_PAYMENT_SECRET (16+ chars) for fake and PAYSTACK_SECRET_KEY for paystack', () => {
+    it('boots with a Paystack key still set, so the variable can be deleted after the release', () => {
+      expect(parseEnv({ ...base, PAYSTACK_SECRET_KEY: 'left-over' })).not.toHaveProperty('PAYSTACK_SECRET_KEY');
+    });
+
+    it('requires FAKE_PAYMENT_SECRET (16+ chars) for fake', () => {
       expect(() => parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake' })).toThrow(/FAKE_PAYMENT_SECRET/);
       expect(() => parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: 'short' })).toThrow(/FAKE_PAYMENT_SECRET/);
-      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack' })).toThrow(/PAYSTACK_SECRET_KEY/);
     });
 
     describe('paddle (M31, D-201)', () => {
@@ -227,8 +230,6 @@ describe('parseEnv', () => {
           CORS_ORIGINS: 'https://app.raseed.example',
           PUBLIC_WEB_URL: 'https://app.raseed.example',
           DATABASE_URL: `${base.DATABASE_URL}&connection_limit=10`,
-          PAYMENT_PROVIDER: 'paystack',
-          PAYSTACK_SECRET_KEY: 'sk_live_x',
           PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
           TENANT_MFA_KEY: Buffer.alloc(32, 9).toString('base64'),
         }).NODE_ENV,
@@ -242,7 +243,7 @@ describe('parseEnv', () => {
         /PAYMENT_PROVIDER: fake is refused unless NODE_ENV is explicitly development or test/,
       );
       // Without the fake provider an unset NODE_ENV still boots as development.
-      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).NODE_ENV).toBe('development');
+      expect(parseEnv(base).NODE_ENV).toBe('development');
     });
   });
   describe('email provider (M8 Task 11, R9)', () => {
@@ -612,8 +613,8 @@ describe('parseEnv', () => {
       ['LEDGER_CHECKPOINT_EVERY', { value: 256 }, { refused: true }, '16', { value: 16 }],
       // z.string().regex(digits).default('0').transform(Number)
       ['TRUST_PROXY', { value: 0 }, { refused: true }, '2', { value: 2 }],
-      // z.string().min(1).optional(), no preprocess: empty is refused
-      ['PAYSTACK_SECRET_KEY', { value: undefined }, { refused: true }, 'sk_test_x', { value: 'sk_test_x' }],
+      // z.string().min(16).optional(), no preprocess: empty is refused
+      ['FAKE_PAYMENT_SECRET', { value: undefined }, { refused: true }, 'f'.repeat(16), { value: 'f'.repeat(16) }],
       // z.preprocess('' -> undefined, z.string().max(320).optional()).refine(sender address)
       ['EMAIL_FROM', { value: undefined }, { value: undefined }, 'Raseed <no-reply@raseed.local>', { value: 'Raseed <no-reply@raseed.local>' }],
       // z.string().min(1), required

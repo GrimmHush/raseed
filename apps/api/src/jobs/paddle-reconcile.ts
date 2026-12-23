@@ -11,7 +11,7 @@ import { currentTenant } from '../tenancy/tenant-context';
 import { summarizeFindings } from './finding-summary';
 import type { JobCallState, JobCompanyResult, JobRunContext, JobRunner } from './job-runner';
 
-/** As paystack-reconcile: each daily run overlaps the one before, and what is minutes old may still be on its way. */
+/** Each daily run overlaps the one before, and what is minutes old may still be on its way. */
 export const PADDLE_WINDOW_MS = 48 * 3_600_000;
 export const PADDLE_SETTLE_MS = 10 * 60_000;
 

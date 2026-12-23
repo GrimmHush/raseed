@@ -23,10 +23,10 @@ repository and deploys on a push to the `release` branch (`docs/OPERATIONS.md` ย
 
 What is deliberately not there:
 - **No Redis, queue or worker.** Scheduled work is the `backup` cron calling `POST /jobs/<job>`: `billing-sweep`,
-  `terms-notice`, `ledger-reconcile` every run, and `paystack-reconcile`, `paddle-reconcile` and `metrics-rollup` on the 00 UTC run
+  `terms-notice`, `ledger-reconcile` every run, and `paddle-reconcile` and `metrics-rollup` on the 00 UTC run
   (D-122, D-170). The rate-limit store is a Postgres table (D-111).
 - **No public API domain.** The browser calls `/api` on the web origin (D-006), so the refresh cookie stays
-  same-origin and the Paystack and Resend webhooks come in through `web`.
+  same-origin and the Paddle and Resend webhooks come in through `web`.
 - **No Railway volume backups** (they need a Pro workspace): the offsite backup is the only layer (D-084: RPO 6 h,
   RTO 4 h).
 
@@ -47,7 +47,7 @@ each quarter. Where the local copies of secrets are kept: `docs/AGENT-HANDOVER.m
 | Sentry, org `raseed-5y` (EU) | Error tracking, projects `raseed-api` and `raseed-web` | `SENTRY_DSN` on `api`; `VITE_SENTRY_DSN` and the build-time `SENTRY_AUTH_TOKEN` on `web` | `credential-rotation.md` |
 | Better Stack (free plan) | Uptime monitors, heartbeats, the status page; since M20, Logs: a copy of every `api` log line (D-188) into the source `raseed-api`, region `us_west` (US), 3 days' retention | Heartbeat URLs on `backup` and `synthetic`; `BETTERSTACK_LOGS_URL` and `BETTERSTACK_LOGS_TOKEN` (the source token) on `api` | `docs/runbooks/monitoring.md`; the source token in `credential-rotation.md` |
 | Resend (region `eu-west-1`) | Outgoing email from `no-reply@raseedstock.com`; the delivery webhook | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` on `api` | `credential-rotation.md` |
-| Paystack (test mode today) | Card payments and their webhook | `PAYSTACK_SECRET_KEY` on `api` | `credential-rotation.md`; `docs/runbooks/payment-outage.md` |
+| Paddle (test mode today, D-201) | Card payments, as the seller of record, and their webhook | `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET` on `api` | `credential-rotation.md`; `docs/runbooks/payment-outage.md` |
 | ImprovMX | Inbound mail: `info@` and `security@raseedstock.com` forward to the owner's mailbox | The ImprovMX login | `access-review.md` |
 | Hostinger | DNS for `raseedstock.com` (the domain's records, mail included) | The Hostinger login | `access-review.md`; the MX gotcha in `docs/DEPLOY-RAILWAY.md` ยง3 |
 
@@ -93,7 +93,7 @@ table for each service is cited in its heading. The API reads its variables thro
 | `TENANT_MFA_KEY` | R | Encrypts tenant users' authenticator secrets (D-110) |
 | `TENANT_MFA_KEY_PREVIOUS` | O | Only during a rotation |
 | `CORS_ORIGINS`, `PUBLIC_WEB_URL` | R | The web origins; the base of links in emails and payment returns |
-| `PAYMENT_PROVIDER`, `PAYSTACK_SECRET_KEY` | O | `paystack` with its key; unset means manual payments only |
+| `PAYMENT_PROVIDER` | O | `paddle`; unset means manual payments only |
 | `PADDLE_ENV`, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_PRODUCT_IDS` | O | Paddle (D-201). All five are required with `PAYMENT_PROVIDER=paddle` |
 | `PADDLE_PAY_ORIGIN` | O | `https://pay.raseedstock.com`: the checkout page's own origin (D-203); set together with the web service's `PAY_HOST` |
 | `EMAIL_PROVIDER`, `RESEND_API_KEY`, `EMAIL_FROM` | R in practice | `resend`. Unset sends no email at all: no resets, receipts or price notices |

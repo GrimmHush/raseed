@@ -7,7 +7,7 @@ every row that belongs to it go in one transaction, and the only copies left are
 > kept for 7 years, in two places, one of them offline. The hold set by M16-c is lifted on that condition only. Why: the
 > billing rows are the only records the owner's legal position (adopted from legal research that is not a lawyer's
 > opinion, `docs/legal/legal-answers-2026-12-15.md`) requires to stay, and the export keeps them apart from app data.
-> Cost if wrong: a deleted company's billing must be rebuilt from Paystack's records. A customer's request for earlier
+> Cost if wrong: a deleted company's billing must be rebuilt from Paddle's records (card payments) and the bank statement (manual ones). A customer's request for earlier
 > deletion never removes billing records. Do not pass `--billing-saved` until the file is stored in both places.
 
 ## When a company may be deleted (owner ruling O1)
@@ -183,6 +183,6 @@ Ages out by itself:
 - **Backups:** `daily/` objects after at most 35 days, `monthly/` after at most 400 days (the bucket's lifecycle,
   D-082). Until then the encrypted dumps hold the company, which is why the register exists.
 - **Railway logs and Sentry events:** by plan (ids and user-agents, no stock data).
-- **Resend and Paystack:** by their own policies. Ask them to delete the company's addresses or customer records only
+- **Resend and Paddle:** by their own policies. Ask them to delete the company's addresses or customer records only
   if the request asks for it.
 - **Tenants' phones:** the offline copy is cleared at the next sign-out or reinstall.

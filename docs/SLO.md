@@ -19,7 +19,7 @@ Production has not been measured against these yet.
 
 What does not count against availability:
 - a planned release whose deploy passes `/health` (Railway keeps the old container serving until then);
-- an outage of Paystack alone, since site work does not depend on it (D-145);
+- an outage of Paddle alone, since site work does not depend on it (D-145);
 - a phone working offline, since the outbox queues and syncs later (checklist 07).
 
 An API outage still counts, even when the phones queue through it.

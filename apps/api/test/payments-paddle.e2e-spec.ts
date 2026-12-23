@@ -593,6 +593,10 @@ describe('payments through Paddle (M31, D-201)', () => {
         expect((await subscription()).extraProjects).toBe(1);
         strangers.push({ id: 'txn_x', subscription_id: null, custom_data: null, updated_at: T0.toISOString() });
         expect((await run()).findings).toBe(1);
+        // Paddle cannot be read: the call fails, so the cron's reconcile heartbeat gets /fail, never a clean run.
+        answer = () => new Response('{}', { status: 500 });
+        const down = await http().post('/jobs/paddle-reconcile').set('Authorization', `Bearer ${'j'.repeat(40)}`).send({}).expect(503);
+        expect(down.body.code).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
       } finally {
         delete process.env.JOBS_TOKEN;
         resetEnvCache();

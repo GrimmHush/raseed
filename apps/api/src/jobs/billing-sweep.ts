@@ -14,7 +14,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import type { JobCallState, JobCompanyResult, JobRunner } from './job-runner';
 import { attemptsToRecord, failedReferences, mailableFailures, unresolvedAttempts } from './payment-failed';
-import { PAYSTACK_WINDOW_MS } from './paystack-reconcile';
+
+/** The provider list each call reads: 48 h, so a run that could not read it is made up by a later one. */
+const PROVIDER_LIST_WINDOW_MS = 2 * DAY_MS;
 
 /** What `prepare` hands every company of one call (M27): the provider list's failed references, with their reason. */
 interface SweepCallState extends JobCallState {
@@ -162,8 +164,7 @@ export class BillingSweepJob implements JobRunner {
   ) {}
 
   /**
-   * M27 (D-198, plan ruling 14): once per call, the provider's transactions of the last 48 hours (as `paystack-reconcile`
-   * reads them), kept as the failed references. A list that cannot be read is a warning and an empty list: the
+   * M27 (D-198, plan ruling 14): once per call, the provider's transactions of the last 48 hours kept as the failed references. A list that cannot be read is a warning and an empty list: the
    * reminders and receipts still go out, and failures already recorded are still mailed.
    */
   async prepare(): Promise<SweepCallState> {
@@ -171,7 +172,7 @@ export class BillingSweepJob implements JobRunner {
     if (!provider) return { failed: new Map() };
     const to = this.clock.now();
     try {
-      return { failed: failedReferences(await provider.listTransactions(new Date(to.getTime() - PAYSTACK_WINDOW_MS), to)) };
+      return { failed: failedReferences(await provider.listTransactions(new Date(to.getTime() - PROVIDER_LIST_WINDOW_MS), to)) };
     } catch (err) {
       this.logger.warn(`billing sweep: the provider's transaction list was not read; no failure is learned from it this call (${err instanceof Error ? err.name : 'error'})`);
       return { failed: new Map() };

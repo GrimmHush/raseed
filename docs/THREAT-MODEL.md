@@ -207,16 +207,17 @@ IndexedDB and localStorage; a phone left unlocked.
 
 ---
 
-## 3. Payment webhooks (Paystack)
+## 3. Payment webhooks (the KES seam)
 
-**Assets.** Invoices and their status; the subscription state (ACTIVE, READ_ONLY); `PAYSTACK_SECRET_KEY` (signs
-outbound calls and verifies webhooks); `payment_events` (global, idempotency).
+> Paystack, the provider this section was written for, was removed on 2026-12-23 (D-205). The seam stays with the `fake`
+> provider only, which production refuses, so there `POST /billing/webhooks/:provider` answers 404 to everything but
+> Paddle (3b), and a KES invoice is settled by a manual payment. The controls below still hold for any provider added.
+
+**Assets.** Invoices and their status; the subscription state (ACTIVE, READ_ONLY); the provider's secret; `payment_events` (global, idempotency).
 
 **Entry points.** `POST /billing/webhooks/:provider` (public, raw body); `POST /billing/fake/complete` (fake provider
 only); `POST /billing/invoices/:id/pay` (MANAGEMENT); `GET /billing/invoices/:id/attempt` (MANAGEMENT, M15);
-`PUT /platform/companies/:id/country` (platform realm, M15). **Outbound calls** (D-123): `GET /transaction/verify/:reference`
-(from the attempt route) and `GET /transaction?from&to&perPage&page` (`listTransactions`, the reconciliation job), both
-with the secret key to `api.paystack.co`, 10 s timeout each.
+`PUT /platform/companies/:id/country` (platform realm, M15). No outbound calls.
 
 **Threats.**
 
@@ -233,8 +234,8 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
 | T | A verify answer, or the client, marks an invoice paid. |
 
 **Controls.**
-- **Signature over the raw bytes.** `billing/providers/paystack.provider.ts:PaystackPaymentProvider` (`parseWebhook`):
-  a 128-hex `x-paystack-signature`, `timingSafeEqual` against HMAC-SHA512 of the raw body; otherwise 401
+- **Signature over the raw bytes.** The provider's `parseWebhook` (`billing/providers/fake.provider.ts:FakePaymentProvider`):
+  `timingSafeEqual` against an HMAC of the raw body; otherwise 401
   `WEBHOOK_SIGNATURE_INVALID` and nothing is recorded. The raw body is mounted only on `/billing/webhooks` with a
   100 KB limit (`common/configure-app.ts:WEBHOOK_BODY_LIMIT`, D-052 A9).
 - **The tenant comes from our own attempt, not the body.** `billing/payment-webhook.service.ts:PaymentWebhookService`
@@ -277,28 +278,21 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
   (`POST /platform/payments/:id/resolve`) is in the platform realm only (a tenant token is 401) and takes a zod body
   (`platformResolvePaymentSchema`: a note of 1 to 500 characters). It writes no tenant row: payments stay insert-only.
   The payment's company is found by id across tenants (`PlatformDirectoryService.findPaymentCompany`, cross-tenant
-  call 25: the company id only); its `PAYMENT_UNAPPLIED` row is read under RLS in that company's transaction, under a
+  call 24: the company id only); its `PAYMENT_UNAPPLIED` row is read under RLS in that company's transaction, under a
   transaction-scoped advisory lock on the payment (class 4047), so two resolves give one 200 and one 409
   `PAYMENT_ALREADY_RESOLVED`. The marker is a `PAYMENT_UNAPPLIED_RESOLVED` platform audit row (`{ paymentId,
   invoiceId, note }`, append-only), written under that lock and not best-effort (a failed write fails the request). The
-  console and the Paystack reconciliation read it (cross-tenant call 26, one company's markers). Tests:
-  `apps/api/test/platform-admin.e2e-spec.ts` "resolving an unapplied payment", `jobs.e2e-spec.ts` "a resolved unapplied
-  payment".
+  console reads it (cross-tenant call 25, one company's markers). Tests:
+  `apps/api/test/platform-admin.e2e-spec.ts` "resolving an unapplied payment".
   - **Residual (D-143).** The marker is written through the platform connection inside the tenant transaction's
     callback. It therefore commits on its own, before that transaction (reads and the lock only) ends. If the tenant
     transaction then failed at commit, the marker would stand. That is harmless: the resolve changes no tenant row, and
     the marker only says an operator handled the payment.
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
-  signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
-  `billing/providers/paystack.provider.test.ts`.
+  signature, A1 crash-and-retry, the deadlock race).
 
 **Residual risk.**
-- The Paystack adapter is unverified against a live sandbox (gap 16; no merchant account yet, D-052).
-- Paystack's newer `Paystack-Signature` scheme (timestamped, per-endpoint secret) is not used; the documented
-  `x-paystack-signature` has no timestamp, so replay protection rests on the event-id idempotency (D-052).
-- The same key signs outbound calls and webhooks; rotation is `docs/runbooks/credential-rotation.md` "Paystack".
 - The verify rate map is per process: N API instances may each make one call per attempt per 10 s.
-- Paystack documents no failed-charge webhook, so a failure is learned only by polling verify (D-123).
 - Webhooks are never rate limited, on purpose (`billing/payment-webhook.controller.ts` `@SkipThrottle`, D-111: a
   refused webhook would be retried or lost); a signature failure costs one HMAC.
 
@@ -320,7 +314,7 @@ subscription; read a card-change transaction, an invoice link and, daily, the li
 | T | A replayed or reordered event pays twice, or restores an old state. | An advisory lock per transaction and a unique transaction id; COMPLETED rows are final by trigger; a period never moves back; an older subscription event changes nothing. |
 | T | The buyer pays for less than they get. | Our server sets the items, prices and fixed quantities, and access follows the items actually paid. A renewal counts only for a subscription our server opened, since the public client token lets a browser open its own. |
 | D | A company opens checkouts in a loop, filling the table and Paddle's rate limit. | At most `CHECKOUTS_PER_HOUR` per company, counted under the company lock. |
-| E | An event writes to another company. | The company comes from Paddle's ids or our own unguessable reference, never an email (`findProviderCompany`, cross-tenant calls 35 and 36, ids only); every write is under RLS in that company. |
+| E | An event writes to another company. | The company comes from Paddle's ids or our own unguessable reference, never an email (`findProviderCompany`, cross-tenant calls 34 and 35, ids only); every write is under RLS in that company. |
 | T | A declined renewal gives a free month. | A period comes only from `transaction.completed`; Paddle's own dates on a subscription are not read. |
 | I | A key reaches a log or a browser. | Only the path, our reference, the status and Paddle's error code are logged. The config route returns two named fields. |
 | T | Two changes at once charge twice, or a crash loses a paid change. | One written-down change per subscription (`pendingChange`), taken under the company lock and applied once; the webhook, the next change and `paddle-reconcile` finish a lost one. |
@@ -653,9 +647,8 @@ integrity alerts themselves (a reconciliation that is silenced or faked hides dr
 (`docker/ops/backup.sh` `run_jobs`) over Railway's private network at `http://api.railway.internal:3000`. The public
 web service never forwards it: `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with a plain 404 before
 `/api/*` is proxied (checked against Caddy 2.11.9 in M15 Task 6, case and `..` variants included). The API has no
-public domain of its own (`docs/DEPLOY-RAILWAY.md`). `paystack-reconcile` (Task 8, D-124) makes the route's one
-outbound call: `GET https://api.paystack.co/transaction?from&to&perPage=100&page=n` with the API's own Paystack secret,
-from the API (the cron never holds the key).
+public domain of its own (`docs/DEPLOY-RAILWAY.md`). `paddle-reconcile` (D-203) makes the route's
+outbound calls, to Paddle with the API's own key (the cron never holds it).
 
 **Threats.**
 
@@ -668,8 +661,8 @@ from the API (the cron never holds the key).
 | T | A reconciliation "repairs" a ledger and destroys the evidence of what went wrong. |
 | D | The route is called in a loop, or one company's run holds a connection or locks for too long. |
 | R | A finding cannot be traced to the company and ledger it is about. |
-| T/D | Paystack's list is unreachable, partial or forged in transit, so money taken reads as reconciled (or a flood of false findings). |
-| I | The list's contents (another integration's references, amounts) leak into logs or Sentry, or one company's payments into another's findings. |
+| T/D | Paddle's list is unreachable, partial or forged in transit, so money taken reads as reconciled (or a flood of false findings). |
+| I | The list's contents (ids, amounts) leak into logs or Sentry, or one company's payments into another's findings. |
 | I | The metrics rollup (M18) copies business values, names or a cancellation note into rows the platform role can read across tenants. |
 
 **Controls.**
@@ -688,7 +681,7 @@ from the API (the cron never holds the key).
 - **Tenancy.** Each company runs in its own `runInTenant(systemTenantContext(companyId, requestId))` (60 s
   transaction, `JOB_COMPANY_TIMEOUT_MS`), as `raseed_app` under RLS, the webhook's pattern (section 3). The only
   cross-tenant read is the company id list, `platform/platform-directory.service.ts:listCompanyIdsAfter` (cross-tenant
-  call 23 of 27: ids only, keyset by id; call 24 is the Paystack job's reference owners, below). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
+  call 23: ids only, keyset by id). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
 - **Alert, never fix (C7).** `jobs/ledger-reconcile.ts:LedgerReconcileJob` reads through `ValuationService.readLedgers`
   and the pure `replay`, never `recompute`; a mismatch is a log line naming company, project, item and field plus a
   `LedgerMismatchError` Sentry event per company per run (ids and counts only; at most 200 log lines), sent after the
@@ -700,19 +693,11 @@ from the API (the cron never holds the key).
   most 200 calls per job with a 120 s timeout each, stops a job whose cursor does not advance, and starts no call
   after the step's 45-minute deadline. `@SkipThrottle` for the
   tenant buckets (no tenant is charged for the cron's work); the token is the limit.
-- **The Paystack list (Task 8, D-124).** `jobs/paystack-reconcile.ts:PaystackReconcileJob.prepare` reads it once per
-  call through `PaystackPaymentProvider.listTransactions` over HTTPS to the fixed base URL (10 s timeout per page, at
-  most 50 pages, bearer key never logged). Any failure on any page (transport, timeout, 5xx, 429, a refused key, an
-  unreadable body or `meta`) is 503 `PAYMENT_PROVIDER_UNAVAILABLE` out of the whole call before a company runs, so the
-  cron's reconcile heartbeat gets `/fail`; a partial list is never compared (`apps/api/test/jobs.e2e-spec.ts` "a
-  provider outage makes the job call 503 and the cron pings /fail"; `scripts/ops-job-test.sh` step 8
-  `jobs-paystackdown`). The comparison only alerts; it never pays, voids or writes (the e2e snapshots both companies,
-  `payment_events` and `platform_audit_logs`). Which company a reference belongs to is read under RLS in that company's
-  transaction; the cross-tenant reads are `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 27:
-  reference to company id, nothing else), used only to tell references no company owns (`UNKNOWN_REFERENCE`, reported
-  with no company), and `listUnappliedResolutions` (call 26: the company's own `PAYMENT_UNAPPLIED_RESOLVED` markers in
-  `platform_audit_logs`, which `raseed_app` cannot read), so a resolved unapplied payment is neither counted nor listed
-  (M16, M15 ruling 36). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
+- **Paddle's lists (D-203).** `jobs/paddle-reconcile.ts:PaddleReconcileJob.prepare` reads them once per call. Any failure
+  is 503 out of the whole call before a company runs, so the cron's reconcile heartbeat gets `/fail` and a partial list is
+  never compared (`scripts/ops-job-test.sh` step 8 `jobs-paddledown`). Which company an id belongs to is read under RLS;
+  `findProviderCompany` (section 3b) only finds what no company owns. Log lines and the one Sentry event per company carry
+  ids and kinds, never an amount.
 - **The billing sweep sends only what O6 allows (Task 9, D-125).** `jobs/billing-sweep.ts:BillingSweepJob` reserves
   each email in `billing_notices` (`BillingNoticesService.reserve`: `INSERT … ON CONFLICT DO NOTHING RETURNING id` in
   the company's transaction, RLS) before it is sent, so any number of calls or concurrent runs send a reminder once:
@@ -852,7 +837,7 @@ the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
 - Whoever holds the owner URL can delete a company by hand without the CLI's checks or its audit row (the owner role
   is the migration role; that has always been so).
 - Copies outside the database age out on their own schedule: backups up to 400 days, Railway logs and Sentry by plan,
-  Resend and Paystack by theirs, tenants' phones at the next sign-out (`docs/runbooks/tenant-deletion.md`).
+  Resend and Paddle by theirs, tenants' phones at the next sign-out (`docs/runbooks/tenant-deletion.md`).
 - No signup-email tombstone (M16-d): a deleted mailbox can start a new trial.
 
 ## 11. Privacy requests (the privacy:user-export and privacy:anonymise-user CLIs)

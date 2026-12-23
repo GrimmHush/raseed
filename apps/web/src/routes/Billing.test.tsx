@@ -835,7 +835,7 @@ describe('Billing', () => {
     const REF = `rsd_${INV.replace(/-/g, '')}_2`;
 
     it.each([
-      ['ref (ours, with what Paystack appends)', `?ref=${REF}&trxref=${REF}&reference=${REF}`],
+      ['ref (ours, with what a provider appends)', `?ref=${REF}&trxref=${REF}&reference=${REF}`],
       ['reference only', `?reference=${REF}`],
     ])('%s: opens that invoice confirming the payment, polls, and re-reads /me when PAID', async (_name, query) => {
       let polls = 0;

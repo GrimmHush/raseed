@@ -85,13 +85,18 @@ So never drop `TENANT_MFA_KEY_PREVIOUS` until every enrolled user has signed in 
 **Losing the key** (not rotating it) makes every tenant authenticator unreadable: every enrolled user needs a
 recovery code or a reset. Store it like the age key. Rotate on suspicion of exposure; there is no scheduled rotation.
 
-## Paystack (`PAYSTACK_SECRET_KEY`)
+## Paddle (`PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`)
 
-1. Paystack dashboard, Settings, API Keys & Webhooks: roll or regenerate the secret key (the live key for
-   production, `sk_test_` for staging).
-2. Set `PAYSTACK_SECRET_KEY` on `api`, apply, redeploy. The same key signs API calls and verifies webhook
-   signatures, so webhooks sent between the roll and the redeploy answer 401: replay them from the Paystack
-   dashboard (Events) afterwards (`docs/runbooks/payment-outage.md`).
+The two are separate secrets. `PADDLE_CLIENT_TOKEN` is public (the checkout page sends it to the browser).
+
+1. **API key.** In Paddle, Developer tools, Authentication: create a new key with the same permissions, set
+   `PADDLE_API_KEY` on `api`, deploy, open a checkout from the Billing page, then revoke the old key. Until the deploy
+   both keys work, so nothing is missed.
+2. **Webhook secret.** It belongs to the notification destination (Developer tools, Notifications). Set the new value as
+   `PADDLE_WEBHOOK_SECRET` on `api` and deploy. Events signed with the other secret answer 401 meanwhile: replay them from
+   that page afterwards (`docs/runbooks/payment-outage.md`).
+3. A key goes straight into Railway, never into a chat, a file or CI. A test key does not work in live mode: the API
+   refuses to boot when the key and `PADDLE_ENV` disagree.
 
 ## Resend (`RESEND_API_KEY`)
 
@@ -206,7 +211,7 @@ rotates whatever is due.
 |---|---|---|---|---|
 | Database role passwords (`raseed_owner`, `raseed_app`, `raseed_auth`, `raseed_platform`) | `api` URLs | yes | yearly | [owner] |
 | `raseed_backup` password | `backup` (`BACKUP_DATABASE_URL`) | yes | yearly | [owner] |
-| `PAYSTACK_SECRET_KEY` | `api` | yes | yearly (and when the live key is first issued) | [owner] |
+| `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET` | `api` | yes | yearly (the live ones are new at go-live) | [owner] |
 | `RESEND_API_KEY` | `api` | yes | yearly | [owner] |
 | `RESEND_WEBHOOK_SECRET` | `api` | yes | yearly | [owner] |
 | Offsite bucket keys (`RCLONE_CONFIG_OFFSITE_*`) | `backup` | yes | yearly | [owner] |

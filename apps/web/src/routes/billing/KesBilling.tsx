@@ -42,7 +42,7 @@ interface PendingQuote {
 
 /**
  * D-052: a provider reference is `rsd_<invoice uuid without dashes>_<attempt>`. A card payment returns to
- * `/settings/billing?ref=<reference>` (Paystack appends `trxref` and `reference`, the same value), so the
+ * `/settings/billing?ref=<reference>` (a provider may append `trxref` and `reference`, the same value), so the
  * invoice is found from it without another lookup. Anything else names no invoice.
  */
 function invoiceIdFromReference(reference: string | null): string | null {
