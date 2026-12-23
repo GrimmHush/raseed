@@ -387,8 +387,8 @@ new key the old web ignores, and the new web reads it from an API that sends it.
 - **A maintenance window now emails everyone.** Setting the two variables (the M26 check above, or a real window)
   mails every active user of every company within 6 hours. Do not set a test window on production; check the email on
   a staging copy, or with a real window you mean to announce.
-- **A failed payment.** Superseded by M31: Paddle sends the failed-card emails, and Raseed sends none for a company it
-  charges (D-202). See "M31 checks". (The old step, cancelling an M-Pesa prompt, never worked: Paystack's test mode has no
+- **A failed payment.** Superseded by M31: for a company Paddle charges, Raseed sends one email per failed renewal and
+  Paddle sends its own (D-208). See "M31 checks". (The old step, cancelling an M-Pesa prompt, never worked: Paystack's test mode has no
   failing M-Pesa number.)
 - **Support.** Help & support shows WhatsApp `+254 795 029 950`, "Monday to Friday, 08:00 to 17:00, Nairobi time" and the one-business-day reply line, in both
   languages; the landing page's second button is "Chat on WhatsApp". If `VITE_SUPPORT_WHATSAPP` is set on the `web`
@@ -400,16 +400,24 @@ In Paddle's test mode, on a new trial company, in English and once more in Arabi
 CVC `100`. Cards: `4242 4242 4242 4242` works; `4000 0000 0000 0002` is declined; `4000 0027 6000 3184` works first and is
 declined at the renewal.
 - **A declined first card.** Subscribe with the declined card: Paddle refuses it and the company stays on its trial.
+  **Done 2026-12-23**, and a second card then subscribed.
 - **Subscribe**, monthly and (another company) yearly, once with an extra user and an extra project. Billing shows the
   plan, the next payment with tax, and the payment with its invoice. Unused trial days are added to the first period.
+  **Done 2026-12-23**, monthly and yearly, without add-ons.
 - **Change.** Upgrade, downgrade, add and remove an extra user. Each confirmation shows an amount before it charges.
 - **The smallest charge (D-204).** Add one extra user in the last day and a half before a renewal: the confirmation says
   USD 0.70 before tax and why, and the user can be added at once. **Done 2026-12-23** on the live site in test mode: the subscription's next payment was
   moved to 24 hours ahead in Paddle (`next_billed_at`, `do_not_bill`), one extra user cost USD 0.70 plus 0.08 tax and was
   added at once, and the date was moved back.
-- **Cancel, undo, and cancel in Paddle's own portal.** Billing follows each one.
-- **A declined renewal**, to the end: grace, then read-only, then a new card brings the company back.
+- **Cancel, undo, and cancel in Paddle's own portal.** Billing follows each one. **Done 2026-12-23**: cancelled in the portal,
+  undone in the app, in Arabic. An ended subscription still offered the undo; fixed in D-208.
+- **A declined renewal**, to the end: grace, then read-only, then a new card brings the company back. **Started 2026-12-23:**
+  declined, grace and the red notice seen. Read-only is due 2026-12-28 14:26 UTC; do not change that card before then.
+- **The failed-renewal emails (D-208).** Ours arrives within about 6 hours of the failure. Paddle's comes after its first
+  retry ("Your ... subscription payment failed"). Do not count on seeing Paddle's in test mode: its guide says it is sent
+  there, but the owner found no Payment Recovery settings in our test account (2026-12-23), and none had come.
 - **A full and a part refund** in Paddle: both appear in the console and on Billing, and access does not change.
+  **Done 2026-12-23** on Billing: USD 20 of a monthly payment, and a whole yearly one.
 - **The daily check.** After the next 00 UTC run, no `paddle mismatch` line in the API log.
 
 ### M14 prerequisites (`docs/M14-CLOSEOUT.md` "Owed to you")

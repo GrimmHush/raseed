@@ -555,8 +555,18 @@ describe('payments through Paddle (M31, D-201)', () => {
       await send(updated()).expect(200);
       expect(await subscription()).toMatchObject({ status: 'ACTIVE', cancelsAt: null });
       later(1_000);
+      expect((await as(http().get('/billing/summary')).expect(200)).body.paddle.ended).toBe(false);
       await send(updated({ status: 'canceled', canceled_at: ctx.clock.now().toISOString() })).expect(200);
       expect(await subscription()).toMatchObject({ status: 'ACTIVE', cancelsAt: month(1) });
+      // D-208: it is over at Paddle, so there is nothing to undo, and the page is told so.
+      expect((await as(http().get('/billing/summary')).expect(200)).body.paddle).toMatchObject({ subscription: null, ended: true });
+      const refused = await as(http().post('/billing/cancel/undo')).send({}).expect(409);
+      expect(refused.body).toMatchObject({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { reason: 'SUBSCRIPTION_ENDED' } });
+      expect((await subscription()).cancelsAt).toEqual(month(1));
+      // A period no Paddle payment bought (paid by hand, here dated before Paddle's cancel as in grace): its cancel can be undone.
+      await ctx.owner.subscription.updateMany({ where: { companyId }, data: { periodStartsAt: new Date(T0.getTime() + 1) } });
+      await as(http().post('/billing/cancel/undo')).send({}).expect(200);
+      expect((await subscription()).cancelsAt).toBeNull();
     });
 
     it('the billing page and a new card: the summary shows the payment, the links come from Paddle', async () => {

@@ -13,6 +13,7 @@ import { EmailRegistry } from '../email/email.registry';
 import type { EmailContent, PriceChangeFacts } from '../email/templates';
 import {
   cancellationEmail,
+  cardFailedEmail,
   cardRenewalEmail,
   graceDayEmail,
   maintenanceEmail,
@@ -143,7 +144,8 @@ export const TERMS_SEND_RETRY_MS = 60 * 60_000;
  * reminders that way; a PRICE_CHANGE or PAYMENT_RECEIVED stays unsent and is retried, so a rise waits for a real
  * notice. A send refused with 429 or a 5xx is retried once after a short pause (FR-M3). If at least one recipient was
  * reached the notice is sent (`recipients` = how many); if every send failed nothing is stamped: a capped reminder is
- * then never retried (at most once), an exempt one is sent again by the sweep after NOTICE_RETRY_MS.
+ * then never retried (at most once), an exempt one is sent again by the sweep after NOTICE_RETRY_MS. One capped reminder
+ * is retried too: the failed-renewal GRACE_DAY of a card subscription, sent once per grace period (D-208).
  */
 @Injectable()
 export class BillingNoticesService {
@@ -438,7 +440,7 @@ export class BillingNoticesService {
           }
           // M31 (D-202): the card is charged, so nothing is asked for. Read at the send: it may have changed since.
           const renewal = await cardRenewal(db);
-          if (renewal === 'ENDS' || (renewal === 'CHARGES' && row.kind === 'RENEWAL_DUE_1')) {
+          if (renewal === 'ENDS' || renewal === 'FAILED' || (renewal === 'CHARGES' && row.kind === 'RENEWAL_DUE_1')) {
             this.unbuildable(row, 'the renewal is Paddle\'s');
             break;
           }
@@ -454,6 +456,16 @@ export class BillingNoticesService {
           const graceEndsAt = effective?.graceEndsAt;
           if (!graceEndsAt) {
             this.unbuildable(row, 'grace already ended');
+            break;
+          }
+          // D-208: a card subscription is told only of a charge that failed, and how to pay that one.
+          const renewal = await cardRenewal(db);
+          if (renewal === 'FAILED') {
+            notices.push({ id: row.id, kind: row.kind, content: (l) => cardFailedEmail(l, { readOnlyOn: day(graceEndsAt) }) });
+            break;
+          }
+          if (renewal) {
+            this.unbuildable(row, 'the renewal is Paddle\'s');
             break;
           }
           notices.push({ id: row.id, kind: row.kind, content: (l) => graceDayEmail(l, { readOnlyOn: day(graceEndsAt) }) });

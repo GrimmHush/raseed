@@ -469,6 +469,28 @@ export function cardRenewalEmail(locale: string, facts: { renewsOn: string }): E
   };
 }
 
+/**
+ * D-208: once per grace period (GRACE_DAY), when Paddle could not charge the card for the renewal. `readOnlyOn`: the
+ * company-zone day grace ends. Paddle may retry on its own, so it says when to ignore this. No amount, as above.
+ */
+export function cardFailedEmail(locale: string, facts: { readOnlyOn: string }): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody('Your card payment for Raseed failed', [
+      "Paddle, which takes payments for Raseed, could not charge your saved card to renew your company's subscription. You can keep working for now.",
+      `If it is still unpaid on ${facts.readOnlyOn}, the account becomes read-only until you pay. Your data is never deleted.`,
+      'To pay, sign in to Raseed, open Billing and choose Update card and pay. Paddle may also try the card again: if the payment has gone through since, you do not need to do anything.',
+    ]);
+  }
+  return {
+    subject: 'لم تنجح دفعة بطاقتك لاشتراك رصيد',
+    ...arBody([
+      ['لم تتمكن Paddle، التي تتولى تحصيل مدفوعات رصيد، من خصم مبلغ تجديد اشتراك شركتك من بطاقتك المحفوظة. يمكنك مواصلة العمل في الوقت الحالي.'],
+      ['إذا بقي المبلغ غير مدفوع في ', { ltr: facts.readOnlyOn }, '، يصبح الحساب للقراءة فقط حتى تدفع. لا تُحذف بياناتك أبدًا.'],
+      ['للدفع، سجّل الدخول إلى رصيد وافتح صفحة الفوترة واختر «تحديث البطاقة والدفع». قد تحاول Paddle الخصم من البطاقة مرة أخرى: إذا نجحت الدفعة منذ ذلك الحين فلا يلزمك فعل أي شيء.'],
+    ]),
+  };
+}
+
 /** O6: daily while the subscription is in grace (GRACE_DAY). `readOnlyOn`: the company-zone day grace ends. No amount in the subject. */
 export function graceDayEmail(locale: string, facts: { readOnlyOn: string }): EmailContent {
   if (langOf(locale) === 'en') {

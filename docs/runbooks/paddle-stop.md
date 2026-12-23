@@ -1,7 +1,9 @@
 # Runbook: stopping Paddle
 
 Owner: the owner. Every Paddle and Railway step below is the owner's. Written 2026-12-23 (M31, plan task 14 "Way back").
-Not rehearsed yet: walk through section 3 once in Paddle's test mode before the first real payment.
+Rehearsed in part in Paddle's test mode on 2026-12-23: archiving a product (section 2), and cancelling at the end of the
+period and at once (section 3, step 2). **Not rehearsed:** ending a refunded company's access by hand, removing
+`PAYMENT_PROVIDER` on the live site, and whether a renewal is still charged on an archived product.
 
 **Unsetting `PAYMENT_PROVIDER` does not stop Paddle.** Paddle holds the subscriptions and the cards, and keeps charging
 on every renewal. With the variable unset, Raseed also:
@@ -22,9 +24,10 @@ So the order is always: stop the charging in Paddle first, the variable last.
 
 ## 2. Stop new checkouts only
 
-There is no switch for this. Archiving the products in Paddle (Catalog, Products) is expected to make Paddle refuse a new
-checkout, but it also makes it refuse an upgrade or an extra user for existing customers, and it has not been tried. Try
-it in test mode first. Leave `PAYMENT_PROVIDER=paddle` in place, so renewals keep being recorded.
+There is no switch for this. Archive the products in Paddle (Catalog, Products). Tried on 2026-12-23 in test mode: Paddle
+then refuses a new checkout, and also an upgrade or an add-on for existing customers on that product
+(`entity_archived`). The app says it could not reach the payment provider and that nothing was charged. Making the
+product active again undoes it. Whether renewals keep being charged was not tested: check the first one. Leave `PAYMENT_PROVIDER=paddle` in place, so renewals keep being recorded.
 
 ## 3. Leave Paddle
 
@@ -36,7 +39,9 @@ it in test mode first. Leave `PAYMENT_PROVIDER=paddle` in place, so renewals kee
    - **A past-due one:** cancel it immediately. Otherwise the next retry may still take the money.
    - **Do not pause instead.** A paused subscription still belongs to Paddle, the app offers no other way to pay beside
      it, and resuming it can charge the card at once.
-   - The customer can undo a scheduled cancel in the app. Tell them first, and check the list again before step 5.
+   - **A refund does not end access**, and neither does cancelling immediately: the company keeps the period it paid for
+     until you end it by hand (step 5).
+   - The customer can undo a scheduled cancel in the app, but not one made immediately (D-208). Tell them first, and check the list again before step 5.
 3. **Check that Raseed agrees.** After the next 00 UTC run, the API log has no `paddle mismatch` line
    (`docs/runbooks/monitoring.md`, `paddle-reconcile`). The company's page in the console shows the cancel date.
 4. **Settle what is open.** Refund what must be refunded, in Paddle, and wait until each refund shows in the console

@@ -11,7 +11,7 @@ import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
 import { EmailSendError, type EmailMessage } from '../src/email/email-provider';
 import { FakeEmailProvider } from '../src/email/fake.provider';
-import { cardRenewalEmail, graceDayEmail, maintenanceEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
+import { cardFailedEmail, cardRenewalEmail, graceDayEmail, maintenanceEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { systemTenantContext } from '../src/tenancy/tenant-context';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -339,9 +339,9 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
   });
 
   describe('M31 (D-202): a company whose card Paddle charges', () => {
-    const paddle = (companyId: string, cancelsAt: Date | null = null) =>
+    const paddle = (companyId: string, cancelsAt: Date | null = null, status = 'active') =>
       ctx.owner.providerSubscription.create({
-        data: { companyId, provider: 'paddle', subscriptionId: `sub_${companyId}`, customerId: 'ctm_1', status: 'active', items: [], cancelsAt, lastEventAt: T0 },
+        data: { companyId, provider: 'paddle', subscriptionId: `sub_${companyId}`, customerId: 'ctm_1', status, items: [], cancelsAt, lastEventAt: T0 },
       });
 
     it('is told once, at 7 days, that the card will be charged; never the day before, in grace, or about a KES price', async () => {
@@ -354,6 +354,49 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       await sweep();
       expect(sent()).toEqual([{ to: 'week@paddle.test', subject: cardRenewalEmail('en', { renewsOn: dayInZone(week, 'Africa/Nairobi') }).subject }]);
       expect(fake.sent[0]!.text).toContain('will charge your saved card');
+    });
+
+    it('D-208: a failed charge is mailed once per grace period, in each manager\'s language; a lost send is retried', async () => {
+      const id = await company('failed', { status: 'ACTIVE', periodEndsAt: at(-HOUR_MS) }, [
+        { locale: 'en', email: 'en@failed.test' },
+        { locale: 'ar', email: 'ar@failed.test' },
+      ]);
+      await paddle(id, null, 'past_due');
+      const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+      await sweep();
+      failing.mockRestore();
+      expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'GRACE_DAY', sentAt: null })]);
+      ctx.clock.set(at(2 * HOUR_MS));
+      await sweep();
+      const readOnlyOn = dayInZone(at(-HOUR_MS + 5 * DAY_MS), 'Africa/Nairobi');
+      expect(sent()).toHaveLength(2);
+      expect(sent()).toEqual(
+        expect.arrayContaining([
+          { to: 'en@failed.test', subject: cardFailedEmail('en', { readOnlyOn }).subject },
+          { to: 'ar@failed.test', subject: cardFailedEmail('ar', { readOnlyOn }).subject },
+        ]),
+      );
+      expect(fake.sent.every((m) => m.text.includes(readOnlyOn))).toBe(true);
+      // Not again on the next days of the same grace period.
+      ctx.clock.set(at(DAY_MS));
+      await sweep();
+      ctx.clock.set(at(2 * DAY_MS));
+      await sweep();
+      expect(sent()).toHaveLength(2);
+      expect(await notices(id)).toHaveLength(1);
+    });
+
+    it('D-208: a lost failed-card email is not sent once the card was charged after all', async () => {
+      const id = await company('paid', { status: 'ACTIVE', periodEndsAt: at(-HOUR_MS) }, [{ locale: 'en', email: 'm@paid.test' }]);
+      await paddle(id, null, 'past_due');
+      const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+      await sweep();
+      failing.mockRestore();
+      await ctx.owner.providerSubscription.updateMany({ where: { companyId: id }, data: { status: 'active' } });
+      await ctx.owner.subscription.updateMany({ where: { companyId: id }, data: { status: 'ACTIVE', periodEndsAt: at(30 * DAY_MS), graceEndsAt: null } });
+      ctx.clock.set(at(2 * HOUR_MS));
+      await sweep();
+      expect(sent()).toEqual([]);
     });
   });
 

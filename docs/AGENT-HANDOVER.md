@@ -9,7 +9,8 @@ from it.
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
-> - **`release-2026-12-23.3` = master `8adb55cf`** is what runs: Paystack removed (D-205) and M28 (D-206), no migration.
+> - **`release-2026-12-23.4` = master `c07d9963`** is what runs: the payment address's front page (D-207), no migration.
+>   `release-2026-12-23.3` (`8adb55cf`) came before it: Paystack removed (D-205) and M28 (D-206), no migration.
 >   `release-2026-12-23.2` (`0dba8da6`) came before it, and followed `release-2026-12-22.3` (`0c530367`: records,
 >   Paystack's refusal cause, D-200), `release-2026-12-22.4` (`ec156375`: `/privacy` and `/refunds`) and
 >   `release-2026-12-23` (`2cbc52ca`: PR #68, M31, two migrations). PR #69 (D-204) is the difference between those two.
@@ -20,14 +21,15 @@ from it.
 > - **A sixth Railway service, `pay`**, serves the checkout page at `pay.raseedstock.com` (`docs/DEPLOY-RAILWAY.md` §4).
 > - **There are no customers yet** (the owner, 2026-12-23): no step needs to protect existing ones.
 > - **Terms version 2026-12-23 is published** (selling through Paddle), effective 2027-01-23. Version 2026-12-22 came before it.
-> - **Paddle refused `pay.raseedstock.com`** on 2026-12-23 because its front page was a 404; it now has one (D-207). Submit the
->   address again once that is released.
+> - **Paddle refused `pay.raseedstock.com`** on 2026-12-23 because its front page was a 404; it has had one since
+>   `release-2026-12-23.4` (D-207), and Paddle has approved it and `raseedstock.com`.
 > - **Paystack is removed** (D-205). The KES invoices, payments and refunds it made stay readable; a bank payment is still
 >   entered by hand in the console.
 > - **M28 is released** (D-206): busy states, `Money`/`Quantity`, the release guard, the large-table check, the
 >   `screens` workflow. A new migration on a large table needs a `-- Large table: <reason>` line (`docs/OPERATIONS.md` §4).
 > - **To stop Paddle**, never start with the variable: `docs/runbooks/paddle-stop.md`.
-> - **Owed:** the rest of the "M31 checks" in `docs/runbooks/release-qa.md` (the smallest charge is done); the USD 155 setup
+> - **Owed:** the rest of the "M31 checks" in `docs/runbooks/release-qa.md` (each says what is done; the declined
+>   renewal ends on 2026-12-28); the USD 155 setup
 >   fee, which waits for Paddle's answer on its tax category.
 >
 > **Update 2026-12-22 (two releases; supersedes the notes below where they differ):**

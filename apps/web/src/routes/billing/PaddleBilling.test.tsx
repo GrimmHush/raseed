@@ -109,6 +109,22 @@ describe('the card', () => {
     expect(screen.queryByTestId('billing-next-payment')).not.toBeInTheDocument();
   });
 
+  it('a subscription Paddle has ended: the end date and when to subscribe again, and no Undo', async () => {
+    openPaddleBilling(ACTIVE, { ...NO_CARD, ended: true }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z' } });
+    expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30');
+    expect(screen.getByText(/Your paid time ends on/)).toHaveTextContent('You can subscribe here once it has ended');
+    expect(screen.queryByRole('button', { name: 'Undo cancellation' })).not.toBeInTheDocument();
+  });
+
+  it('an undo refused SUBSCRIPTION_ENDED (it ended after the page loaded) reads its own copy', async () => {
+    openPaddleBilling(ACTIVE, WITH_CARD, {
+      over: { cancelsAt: '2026-12-30T00:00:00.000Z' },
+      handlers: { '/billing/cancel/undo': reply(409, { code: 'BILLING_ACTION_UNAVAILABLE', details: { reason: 'SUBSCRIPTION_ENDED' } }) },
+    });
+    await userEvent.setup().click(await button('Undo cancellation'));
+    expect(await screen.findByText(enBilling.unavailable.SUBSCRIPTION_ENDED)).toBeInTheDocument();
+  });
+
   it('a scheduled cancel offers nothing to buy or lower, and says why', async () => {
     openPaddleBilling(ACTIVE, { subscription: card({ nextBilledAt: null }), payments: [] }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z', extraProjects: 2 } });
     expect(await screen.findByText(enBilling.change.cancelling)).toBeInTheDocument();

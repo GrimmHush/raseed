@@ -16,7 +16,7 @@ import type { TenantDb } from '../tenancy/tenant.extension';
 import { BillingService } from './billing.service';
 import { checkoutItems, holds, purchaseTotal, type PaddlePurchase } from './paddle-purchase';
 import { payPageUrl } from './paddle-urls';
-import { chargingSubscriptions } from './paddle-view';
+import { cardSubscriptionEnded, chargingSubscriptions } from './paddle-view';
 import type { PaySession } from './payments.service';
 import { PlanPricesService } from './plan-prices.service';
 import { PADDLE, type PaddleItem } from './providers/paddle-events';
@@ -439,12 +439,18 @@ export class PaddleSubscriptionService {
     if (last?.actorId === null) await db.subscription.updateMany({ where: { id: sub.id }, data: { cancelsAt: null, cancelledAt: null } });
   }
 
-  /** The newest subscription only: a second one, cancelled with it, must stay cancelled. */
+  /**
+   * The newest subscription only: a second one, cancelled with it, must stay cancelled. Paddle cannot bring back a
+   * subscription that has ended, so that undo is refused (`SUBSCRIPTION_ENDED`): it would promise a renewal nobody makes.
+   */
   async undoCancel(session: PaySession): Promise<Awaited<ReturnType<BillingService['summary']>>> {
     const first = await this.inSession(session, async (db) => {
       const live = await this.live(db);
-      if (!live) return { done: await this.billing.undoCancel() };
-      await this.billing.assertCanUndoCancel();
+      const sub = await this.billing.assertCanUndoCancel();
+      if (!live) {
+        if (await cardSubscriptionEnded(db, sub.periodStartsAt)) throw unavailable(sub.status, 'SUBSCRIPTION_ENDED');
+        return { done: await this.billing.undoCancel() };
+      }
       return { subscriptionId: live.subscriptionId };
     });
     if ('done' in first) return first.done as Awaited<ReturnType<BillingService['summary']>>;
