@@ -2,47 +2,89 @@
 // Run: node apps/web/scripts/make-icons.mjs
 import sharp from 'sharp';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const OUT = fileURLToPath(new URL('../public/icons/', import.meta.url));
 const BRAND = '#0f766e';
-// "Raseed" in Arabic, written as escapes so no editor or shell can corrupt it.
-const WORDMARK = 'رصيد';
+const WHITE = '#ffffff';
+const MIST = '#99f6e4'; // brand-200
+const INK = '#042f2e'; // brand-950
 
-// `scale` is the glyph size as a fraction of the canvas. Maskable icons may be
-// cropped to a circle by the OS, so the glyph must sit inside the central safe
-// zone (~60% of the canvas); the plain icons can use more of the space.
-function svg(size, scale) {
-  const fontSize = Math.round(size * scale);
+// D-214: the logo is the two words one above the other, set to the same width: "Raseed" semibold, "Stock" light. The
+// letters are outlines of IBM Plex Sans (OFL), taken once at weights 600 and 300, so no machine's fonts change them.
+// Each entry is a path (y down, baseline at 0, 1000 units to the em) and its bounds [left, top, right, bottom].
+const WORDS = JSON.parse(readFileSync(new URL('./wordmark.json', import.meta.url), 'utf8'));
+
+function place({ d, bounds }, x, baseline, scale, fill) {
+  return `<path fill="${fill}" transform="translate(${(x - bounds[0] * scale).toFixed(2)} ${baseline.toFixed(2)}) scale(${scale.toFixed(5)})" d="${d}"/>`;
+}
+
+const inkWidth = ({ bounds }) => bounds[2] - bounds[0];
+
+/** The two words as a block `width` wide with its top left corner at x, y. Returns the markup and the block's height. */
+function lockup(x, y, width, top, bottom) {
+  const s1 = width / inkWidth(WORDS.raseed);
+  const s2 = width / inkWidth(WORDS.stock);
+  const h1 = -WORDS.raseed.bounds[1] * s1;
+  const h2 = -WORDS.stock.bounds[1] * s2;
+  const gap = width * 0.105;
+  return {
+    height: h1 + gap + h2,
+    markup: place(WORDS.raseed, x, y + h1, s1, top) + place(WORDS.stock, x, y + h1 + gap + h2, s2, bottom),
+  };
+}
+
+// `share` is the wordmark's width as a fraction of the canvas. Maskable icons may be cropped to a circle by the OS, so
+// theirs sits inside the central safe zone; the plain icons can use more of the space.
+function svg(size, share) {
+  const width = size * share;
+  const { height } = lockup(0, 0, width, WHITE, MIST);
+  const { markup } = lockup((size - width) / 2, (size - height) / 2, width, WHITE, MIST);
   return Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <rect width="${size}" height="${size}" fill="${BRAND}"/>
-  <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central"
-        font-family="'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif"
-        font-weight="700" font-size="${fontSize}" fill="#ffffff"
-        direction="rtl" unicode-bidi="embed">${WORDMARK}</text>
-</svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" fill="${BRAND}"/>${markup}</svg>`,
   );
 }
 
+/** A browser tab draws the icon 16 px wide, where two words are a smudge: the first letter alone, on a rounded tile. */
+function tabSvg(size) {
+  const [left, top, right] = WORDS.tab.bounds;
+  const scale = (size * 0.62) / -top;
+  const x = (size - (right - left) * scale) / 2;
+  return Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${size * 0.22}" fill="${BRAND}"/>${place(WORDS.tab, x, (size - top * scale) / 2, scale, WHITE)}</svg>`,
+  );
+}
+
+/** The wordmark alone, for the app and the website: on the dark frame, and on a light page. */
+function logoFile(top, bottom) {
+  const { height, markup } = lockup(0, 0, 120, top, bottom);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 ${height.toFixed(2)}">${markup}</svg>\n`;
+}
+
 const targets = [
-  { file: 'icon-192.png', size: 192, scale: 0.42 },
-  { file: 'icon-512.png', size: 512, scale: 0.42 },
-  { file: 'apple-touch-icon.png', size: 180, scale: 0.42 },
-  { file: 'icon-512-maskable.png', size: 512, scale: 0.26 },
+  { file: 'icon-192.png', size: 192, share: 0.74 },
+  { file: 'icon-512.png', size: 512, share: 0.74 },
+  { file: 'apple-touch-icon.png', size: 180, share: 0.74 },
+  { file: 'icon-512-maskable.png', size: 512, share: 0.58 },
 ];
 
 await mkdir(OUT, { recursive: true });
-for (const { file, size, scale } of targets) {
-  await sharp(svg(size, scale)).png().toFile(OUT + file);
+for (const { file, size, share } of targets) {
+  await sharp(svg(size, share)).png().toFile(OUT + file);
   console.log('wrote', file);
 }
+
+await sharp(tabSvg(96)).png().toFile(`${OUT}icon-tab.png`);
+await writeFile(`${OUT}logo-on-dark.svg`, logoFile(WHITE, MIST));
+await writeFile(`${OUT}logo-on-light.svg`, logoFile(INK, BRAND));
+console.log('wrote icon-tab.png, logo-on-dark.svg, logo-on-light.svg');
 
 // favicon.ico (M21 Task 8): browsers ask for /favicon.ico whatever the <link rel="icon"> says. A real ICO file holding
 // 16, 32 and 48 px PNG images (PNG-in-ICO, read by every browser in the floor). Caddy serves it as a plain file and
 // the service worker neither precaches it nor answers it with the shell (vite.config.ts).
 const FAVICON_SIZES = [16, 32, 48];
-const images = await Promise.all(FAVICON_SIZES.map((size) => sharp(svg(size, 0.42)).png().toBuffer()));
+const images = await Promise.all(FAVICON_SIZES.map((size) => sharp(tabSvg(size)).png().toBuffer()));
 const header = Buffer.alloc(6 + 16 * images.length);
 header.writeUInt16LE(0, 0); // reserved
 header.writeUInt16LE(1, 2); // type 1: icon
