@@ -382,12 +382,17 @@ test.describe('the platform console by keyboard', () => {
         await focusMain(page);
         problems.push(...(await tabThrough(page, 'main', `platform ${name} ${lang}`)));
       };
-      const open = (name: string) => page.getByRole('link', { name, exact: true }).click();
-      await open(platform.nav.metrics);
+      // The new page's heading, not only a quiet network: the network is quiet already while the old page still shows,
+      // and the walk would then list the old page's controls and tab through the new one's.
+      const open = async (name: string, title: string) => {
+        await page.getByRole('link', { name, exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+      };
+      await open(platform.nav.metrics, platform.metrics.title);
       await walk('metrics');
-      await open(platform.nav.audit);
+      await open(platform.nav.audit, platform.audit.title);
       await walk('audit');
-      await open(platform.nav.companies);
+      await open(platform.nav.companies, platform.companies.title);
       const table = page.getByRole('region', { name: fill(COPY[lang].common.tableRegion, { name: platform.companies.title }) });
       // The table holds every company of the test database, so only its first link is tried, and that company walked.
       const first = table.getByRole('link').first();
@@ -396,6 +401,7 @@ test.describe('the platform console by keyboard', () => {
       await tabTo(page, first, `platform companies ${lang}`);
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/platform\/companies\/[0-9a-f-]+$/);
+      await expect(page.locator('main').getByRole('link', { name: platform.nav.back, exact: true })).toBeVisible();
       await walk('company');
     }
     expect(problems).toEqual([]);
