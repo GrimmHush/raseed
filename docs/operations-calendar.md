@@ -83,6 +83,7 @@ event is the look at the inbox and at Sentry.
 | id | cadence | first | what | runbook | log |
 |---|---|---|---|---|---|
 | security-txt-2027 | once | 2027-11-01 | Renew `security.txt` before it expires on 2027-12-11 | `docs/runbooks/ops-review.md` | the commit; `docs/operations-log.md` |
+| paddle-api-key | once | 2027-03-08 | Replace the Paddle API key before it expires (the test key: 2027-03-23). At go-live, change this date to two weeks before the live key expires | `docs/runbooks/credential-rotation.md` | the commit; `docs/operations-log.md` |
 
 The restore drill's next date, 2027-03-11, is the first occurrence of the `restore-drill` row. After each `security.txt`
 renewal, move the `security-txt-*` row to the new `Expires` date less about 40 days (`apps/web/security-txt.test.ts`

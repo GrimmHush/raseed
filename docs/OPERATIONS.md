@@ -313,7 +313,9 @@ To release:
    and take the section 2 dump just before the push.
 4. Write the release notes from the commit subjects: `pnpm release:notes <previous release tag>`
    (`docs/runbooks/release-qa.md` item 16). Read them and keep them with the release record.
-   Move the branch forward. It must be a fast-forward, never a force push:
+   Move the branch forward, but **not within 15 minutes of 00:30, 06:30, 12:30 or 18:30 UTC** (03:30, 09:30, 15:30, 21:30
+   Nairobi): a deploy that replaces the `backup` service at that minute skips its run, the backup and the billing jobs with
+   it (it happened on 2026-12-23). It must be a fast-forward, never a force push:
    `git fetch origin && git push origin origin/master:release`. Then tag it `release-YYYY-MM-DD`
    (`docs/runbooks/release-qa.md` item 16 has the commands). The first time, tag the live M13 release before this
    push (`release-qa.md` §A, "M18 checks").

@@ -9,15 +9,14 @@ from it.
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
-> - **`release-2026-12-23.4` = master `c07d9963`** is what runs: the payment address's front page (D-207), no migration.
->   `release-2026-12-23.3` (`8adb55cf`) came before it: Paystack removed (D-205) and M28 (D-206), no migration.
+> - **`release-2026-12-23.5` = master `83a25082`** is what runs: the failed-renewal email and the undo fix (D-208), no
+>   migration. `release-2026-12-23.4` (`c07d9963`) before it: the payment address's front page (D-207). `release-2026-12-23.3` (`8adb55cf`) came before it: Paystack removed (D-205) and M28 (D-206), no migration.
 >   `release-2026-12-23.2` (`0dba8da6`) came before it, and followed `release-2026-12-22.3` (`0c530367`: records,
 >   Paystack's refusal cause, D-200), `release-2026-12-22.4` (`ec156375`: `/privacy` and `/refunds`) and
 >   `release-2026-12-23` (`2cbc52ca`: PR #68, M31, two migrations). PR #69 (D-204) is the difference between those two.
 > - **Payments go through Paddle** (`PAYMENT_PROVIDER=paddle`, `PADDLE_ENV=sandbox`; D-201 to D-204): no real money moves.
->   Going live is the owner's, not before early January 2027 (the owner, 2026-12-23): plan task 14 in
->   `docs/superpowers/plans/2026-12-22-m31-paddle.md`. Clear the test subscriptions, their payment rows and the access they
->   gave before the live keys.
+>   Going live is the owner's, not before early January 2027 (the owner, 2026-12-23): `docs/runbooks/paddle-go-live.md`,
+>   which also ends the test subscriptions and the access they gave first (D-209).
 > - **A sixth Railway service, `pay`**, serves the checkout page at `pay.raseedstock.com` (`docs/DEPLOY-RAILWAY.md` §4).
 > - **There are no customers yet** (the owner, 2026-12-23): no step needs to protect existing ones.
 > - **Terms version 2026-12-23 is published** (selling through Paddle), effective 2027-01-23. Version 2026-12-22 came before it.

@@ -89,7 +89,8 @@ recovery code or a reset. Store it like the age key. Rotate on suspicion of expo
 
 The two are separate secrets. `PADDLE_CLIENT_TOKEN` is public (the checkout page sends it to the browser).
 
-1. **API key.** In Paddle, Developer tools, Authentication: create a new key with the same permissions, set
+1. **API key.** It has an expiry date, shown beside it (`docs/operations-calendar.md` `paddle-api-key`); expired, it stops
+   checkouts, changes and cancels. In Paddle, Developer tools, Authentication: create a new key with the same permissions, set
    `PADDLE_API_KEY` on `api`, deploy, open a checkout from the Billing page, then revoke the old key. Until the deploy
    both keys work, so nothing is missed.
 2. **Webhook secret.** It belongs to the notification destination (Developer tools, Notifications). Set the new value as
