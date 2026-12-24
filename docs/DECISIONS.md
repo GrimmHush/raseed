@@ -11,6 +11,30 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-213 — M30: a guide with pictures for each role, and the Arabic manual brought up to date
+
+**Date:** 2026-12-24
+**Status:** Decided (agent rulings, `docs/superpowers/plans/2026-12-24-m30-role-guides-and-manual.md`; costs in
+`docs/M30-CLOSEOUT.md`).
+
+**In plain words.** The storekeeper, the accountant, the stores manager and management each have a short help page made
+mostly of pictures, in English and Arabic. The Arabic PDF manual matches the app again.
+
+**Decision, guides.** Four help articles per language (`guide-*`), listed after Roles, with no new link in the shell.
+The agent wrote the text; the partner reads it before the release that carries it. The storekeeper's pictures are of a
+phone, the others' of a computer. A script takes them (`e2e/capture-role-guides.ts`) from a made-up company; they are
+committed under `apps/web/public/guide/roles/` and never precached, so offline a reader gets the text and each picture's
+description. `Markdown` gains one form for this: a picture on a line of its own, with its size, only from `/guide/`.
+
+**Decision, manual.** It stays in `out/manual/`, outside the repository, and Arabic only. Its billing chapter describes
+Paddle only: card, US dollars, automatic renewal.
+
+**Found on the way.** On the Sync page in Arabic, a refused entry showed its item's name turned around when the name mixes
+Arabic and Latin letters, and its quantity with the unit first. The item now follows the page's direction, and the
+quantity its own unit's.
+
+---
+
 ## D-212 — After an emailed password link, a browser signed in as someone else is told so
 
 **Date:** 2026-12-24

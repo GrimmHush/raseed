@@ -27,8 +27,8 @@ Arabic PDF manual, last rebuilt on 10 December, is brought in step with the app.
 
 ## Tasks
 
-- [ ] `Markdown` pictures, with tests; a test that every picture named exists at the size given.
-- [ ] The capture script and its pictures, both languages, looked at one by one.
-- [ ] The eight articles; links from Roles; What's new.
-- [ ] The manual: re-shoot, correct the text, labels 0 missing, render, look at every page.
-- [ ] Close-out: D-213, the two checklist lines, `docs/M30-CLOSEOUT.md`, the handover.
+- [x] `Markdown` pictures, with tests; a test that every picture named exists at the size given.
+- [x] The capture script and its pictures, both languages, looked at one by one.
+- [x] The eight articles; links from Roles; What's new.
+- [x] The manual: re-shoot, correct the text, labels 0 missing, render, look at every page.
+- [x] Close-out: D-213, the two checklist lines, `docs/M30-CLOSEOUT.md`, the handover.

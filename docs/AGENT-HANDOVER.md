@@ -8,6 +8,13 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
+> **Update 2026-12-24 (after `release-2026-12-24`; none of this is released):**
+> - **Merged:** PR #78 (D-211: a transfer's answers no longer carry the sending project's cost) and PR #79 (D-212: after an
+>   emailed password link, the page says who the browser is still logged in as).
+> - **M30, on branch `m30-role-guides-and-manual`** (D-213, `docs/M30-CLOSEOUT.md`): the four role guides, the Arabic manual,
+>   and a fix to how the Sync page shows Arabic item names. No migration, no API change. The partner reads the
+>   guides and the manual before the release that carries them.
+>
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
 > - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no
 >   migration. `release-2026-12-23.5` (`83a25082`) before it: the failed-renewal email and the undo fix (D-208). `release-2026-12-23.4` (`c07d9963`) before it: the payment address's front page (D-207). `release-2026-12-23.3` (`8adb55cf`) came before it: Paystack removed (D-205) and M28 (D-206), no migration.

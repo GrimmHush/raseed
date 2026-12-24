@@ -94,7 +94,8 @@ Turkey (23:8, 23:10), Egypt's and Turkey's data laws before the first customer t
 | 20:85, 20:100, 20:103 | In Railway: read the service metrics and the month's bill; record them against the tenant count in `docs/SLO.md`'s review log. |
 | 23:56 | Set `VITE_STATUS_URL` on the Railway `web` service, redeploy. The WhatsApp number (+254 795 029 950) is built in since M27 (D-198); `VITE_SUPPORT_WHATSAPP` is needed only to change it. |
 | 21:43, 21:49, 21:51 | Support hours and reply time decided 2026-12-22 (Monday to Friday, 08:00 to 17:00 Nairobi time, a reply within one business day; in the Help dialog since M27, D-198). Still yours: the support inbox. |
-| 21:30, 21:32, 21:37, 21:34 | The partner's role guides, videos, sales summary and the manual refresh. |
+| 21:33, 21:37 | The partner reads the four role guides (Help centre) and the refreshed Arabic manual (`out/manual/`), both written in M30 (D-213). |
+| 21:35, 21:40 | The partner's videos and sales summary. |
 | 20 (maintenance window, M26) | Done 2026-12-22 (D-198): the quiet window is any time between 19:00 and 07:00 Nairobi time, written into `docs/runbooks/maintenance-window.md` section 2 and `docs/runbooks/release-qa.md` section A item 3. |
 | 21 (help centre, M26) | Done 2026-12-22 (D-198): the native Arabic read of the M26 help articles, tips, maintenance banner and welcome email passed. The M27 Arabic (the invite, maintenance and payment-failed emails, the invite dialog, the support hours, the help entries) was approved the same day. |
 | 23:29, 23:34, 23:44, 23:62 | Turkish site (only with a Turkish customer), testimonials after the pilot, search research and the launch plan. |
