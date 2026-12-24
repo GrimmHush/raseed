@@ -165,14 +165,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               data-testid="topbar-search"
-              aria-label={t('search.open')}
-              title={t('search.open')}
+              aria-label={t('search.label')}
+              title={t('search.label')}
               aria-haspopup="dialog"
               onClick={() => setSearchOpen(true)}
               className="ms-auto flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-full text-ink-muted transition duration-150 hover:bg-surface lg:ms-0 lg:min-w-96 lg:justify-start lg:bg-slate-100 lg:px-4 lg:hover:bg-slate-200"
             >
               <Search aria-hidden className="h-5 w-5" />
-              {/* The button's name is its aria-label; from lg up it also looks like the field it opens. */}
+              {/* From lg up it looks like the field it opens; its name is the same words, so what is seen is what is said. */}
               <span aria-hidden="true" className="hidden text-md lg:inline">{t('search.label')}</span>
             </button>
           )}

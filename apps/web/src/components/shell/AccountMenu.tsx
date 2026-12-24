@@ -59,13 +59,14 @@ export function AccountMenu() {
         ref={button}
         type="button"
         data-testid="account-menu"
-        aria-label={t('common:nav.account')}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((now) => !now)}
         className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-1 text-ink transition duration-150 hover:bg-surface"
       >
-        <span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-800">{initialsOf(name)}</span>
+        {/* The initials stay in the name ("Account AN"): the visible text of a control is part of its name (WCAG 2.5.3). */}
+        <span className="sr-only">{t('common:nav.account')} </span>
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-800">{initialsOf(name)}</span>
         <ChevronDown aria-hidden className={`hidden h-4 w-4 transition-transform duration-150 sm:block ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (

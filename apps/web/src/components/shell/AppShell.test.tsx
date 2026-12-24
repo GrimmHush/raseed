@@ -174,7 +174,7 @@ describe('AppShell', () => {
 
   it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the account menu (M8 Task 10, M32)', async (role) => {
     renderShell(role);
-    await userEvent.click(screen.getByRole('button', { name: 'Account' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Account/ }));
     const link = screen.getByRole('link', { name: 'Password and sign-in' });
     expect(link).toHaveAttribute('href', '/account/password');
   });
@@ -230,7 +230,7 @@ describe('AppShell', () => {
   // M23-b: global search, for the company-wide roles (the server decides as well).
   it.each(['STORES_MANAGER', 'MANAGEMENT'])('a stores manager and management get the search button (%s)', (role) => {
     renderShell(role);
-    const button = screen.getByRole('button', { name: 'Search' });
+    const button = screen.getByRole('button', { name: 'Search items, transfers and documents' });
     expect(button).toBe(screen.getByTestId('topbar-search'));
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     expect(within(screen.getByRole('banner')).getByTestId('topbar-search')).toBe(button);
@@ -239,7 +239,7 @@ describe('AppShell', () => {
   it.each(['STOREKEEPER', 'ACCOUNTANT'])('a storekeeper and an accountant do not (%s)', (role) => {
     renderShell(role);
     expect(screen.queryByTestId('topbar-search')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search items, transfers and documents' })).toBeNull();
   });
 
   it('the button opens the search dialog and focus returns to it on close', async () => {

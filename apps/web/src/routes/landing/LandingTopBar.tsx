@@ -26,7 +26,8 @@ export function LandingTopBar() {
         <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <LanguageToggle onSwitched={(next) => { void navigate({ pathname: landingPath(next), hash }); }} />
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
-          <Link to="/signup" className={TRIAL_LINK}>{t('landing:nav.trial')}</Link>
+          {/* Not on a phone: the bar would take two rows in Arabic, and the same button is the first thing under it. */}
+          <Link to="/signup" className={`${TRIAL_LINK} max-sm:hidden`}>{t('landing:nav.trial')}</Link>
         </div>
       </div>
     </header>

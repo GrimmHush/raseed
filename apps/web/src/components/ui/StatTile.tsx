@@ -38,7 +38,7 @@ export function StatTile({ label, value, unit, to, tone = 'default', note, noteT
   );
   if (!to) return <div className={base}>{body}</div>;
   return (
-    <Link to={to} className={`${base} transition duration-150 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600`}>
+    <Link to={to} className={`${base} transition duration-150 hover:bg-brand-50 -outline-offset-2`}>
       {body}
     </Link>
   );

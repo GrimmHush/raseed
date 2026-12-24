@@ -17,7 +17,7 @@ describe('AccountMenu', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const button = () => screen.getByRole('button', { name: 'Account' });
+  const button = () => screen.getByRole('button', { name: /^Account/ });
 
   it('opens on who is signed in, their language, password and log out', async () => {
     expect(button()).toHaveAttribute('aria-expanded', 'false');
