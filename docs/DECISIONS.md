@@ -24,7 +24,8 @@ showed it. The server no longer sends it.
 the `TRANSFER_DISPATCHED` audit row still records it.
 
 **Kept.** `shortValue` and `discrepancyValue`, which the screen shows once a transfer is received. By then the receiver sees
-the same cost on their own item card.
+the same cost on their own item card, except for a line received at zero: it never reaches their card, and its short value
+still tells them the cost. That is accepted, because the value of a shortfall is what the screen is for.
 
 **Consequences.** An installed app is not affected: no version reads the field or checks the answer's shape. A snapshot
 already on a device keeps the old field until its next refresh.
