@@ -7,7 +7,7 @@ import { searchFold } from '@raseed/shared';
  * under the page's h1, the title).
  */
 export const HELP_SLUGS = [
-  'getting-started', 'roles', 'movements', 'transfers', 'valuation', 'imports', 'offline', 'billing', 'faq', 'whats-new',
+  'getting-started', 'roles', 'guide-storekeeper', 'guide-accountant', 'guide-stores-manager', 'guide-management', 'movements', 'transfers', 'valuation', 'imports', 'offline', 'billing', 'faq', 'whats-new',
 ] as const;
 export type HelpSlug = (typeof HELP_SLUGS)[number];
 

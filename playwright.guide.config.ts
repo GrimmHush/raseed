@@ -1,13 +1,14 @@
 import { defineConfig } from '@playwright/test';
 import base from './playwright.config.ts';
 
-// `pnpm guide:screenshots`: captures the import guide's screenshots (e2e/capture-guide-screenshots.ts)
+// `pnpm guide:screenshots`: captures the import guide's screenshots (e2e/capture-guide-screenshots.ts) and the role
+// guides' (e2e/capture-role-guides.ts; add the file's name to run one alone)
 // with the browser suite's servers, environment checks and test-database guard, all inherited from
 // playwright.config.ts. A config of its own rather than a project in that one, so a plain
 // `playwright test` never rewrites the committed PNGs.
 export default defineConfig({
   ...base,
-  testMatch: 'capture-guide-screenshots.ts',
+  testMatch: ['capture-guide-screenshots.ts', 'capture-role-guides.ts'],
   reporter: 'list',
   // One project per language, named by its locale: the script reads the name. One fixed frame for every
   // image (the guide shows them at this aspect ratio), and the browser's own UI language set to match,

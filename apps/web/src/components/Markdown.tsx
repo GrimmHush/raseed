@@ -14,6 +14,10 @@ import { Fragment, type ReactNode } from 'react';
  * D-199: one version body holds the Terms, the Privacy Policy and the DPA, so a heading may end in an anchor,
  * `# Part B: Privacy Policy {#privacy}`, which becomes the heading's `id` (lower-case letters, digits and hyphens only),
  * and a link may point at one, `[Privacy Policy](#privacy)`.
+ *
+ * M30 (D-213): the role guides show pictures of the app. A picture is a line of its own, with a description and its
+ * size on the page, `![The receipt form](/guide/roles/en/storekeeper-receipt.png "360x640")`, and only from `/guide/`;
+ * anything else stays as its literal text. The size holds the picture's place while it loads.
  */
 
 type Block =
@@ -21,6 +25,7 @@ type Block =
   | { kind: 'paragraph'; text: string }
   | { kind: 'quote'; text: string }
   | { kind: 'rule' }
+  | { kind: 'image'; alt: string; src: string; width: number; height: number }
   | { kind: 'list'; ordered: boolean; start: number; items: ListItem[] }
   | { kind: 'table'; header: string[]; rows: string[][] };
 
@@ -35,6 +40,7 @@ const HEADING_ANCHOR = /\s*\{#([a-z][a-z0-9-]{0,40})\}$/;
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
+const IMAGE = /^\s{0,3}!\[([^\]]+)\]\((\/guide\/[a-z0-9/-]+\.png) "(\d{2,4})x(\d{2,4})"\)\s*$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
@@ -48,7 +54,7 @@ const isBlank = (line: string) => line.trim() === '';
 function startsBlock(line: string, next: string | undefined): boolean {
   const item = LIST_ITEM.exec(line);
   const listStart = item !== null && (!/\d/.test(item[2]!) || parseInt(item[2]!, 10) === 1);
-  return HEADING.test(line) || RULE.test(line) || listStart || QUOTE.test(line) || (TABLE_ROW.test(line) && next !== undefined && TABLE_SEPARATOR.test(next));
+  return HEADING.test(line) || RULE.test(line) || IMAGE.test(line) || listStart || QUOTE.test(line) || (TABLE_ROW.test(line) && next !== undefined && TABLE_SEPARATOR.test(next));
 }
 
 function cells(row: string): string[] {
@@ -113,6 +119,12 @@ export function parseMarkdown(source: string): Block[] {
     }
     if (RULE.test(line)) {
       blocks.push({ kind: 'rule' });
+      i += 1;
+      continue;
+    }
+    const image = IMAGE.exec(line);
+    if (image) {
+      blocks.push({ kind: 'image', alt: image[1]!, src: image[2]!, width: Number(image[3]), height: Number(image[4]) });
       i += 1;
       continue;
     }
@@ -250,6 +262,18 @@ function renderBlock(block: Block, key: number): ReactNode {
       return <blockquote key={key} className="mt-3 border-s-4 border-slate-200 ps-3 text-ink-muted">{inline(block.text)}</blockquote>;
     case 'rule':
       return <hr key={key} className="my-6 border-slate-200" />;
+    case 'image':
+      return (
+        <img
+          key={key}
+          src={block.src}
+          alt={block.alt}
+          width={block.width}
+          height={block.height}
+          loading="lazy"
+          className="mt-4 h-auto max-w-full rounded-card border border-slate-200"
+        />
+      );
     case 'list': {
       const Tag = block.ordered ? 'ol' : 'ul';
       return (

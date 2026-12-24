@@ -50,6 +50,30 @@ describe('Markdown (M17c Task 3)', () => {
     expect(screen.getByText(/\[bad\]\(javascript:alert\(1\)\)/)).toBeInTheDocument();
   });
 
+  it('shows a picture on a line of its own, from /guide/ only, at the size given (M30)', () => {
+    const { container } = render(
+      <Markdown source={'Before.\n![The receipt form](/guide/roles/en/receipt.png "360x640")\nAfter.'} />,
+    );
+    const img = screen.getByRole('img', { name: 'The receipt form' });
+    expect(img).toHaveAttribute('src', '/guide/roles/en/receipt.png');
+    expect(img).toHaveAttribute('width', '360');
+    expect(img).toHaveAttribute('height', '640');
+    expect([...container.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Before.', 'After.']);
+  });
+
+  it.each([
+    ['another site', '![x](https://evil.example/a.png "10x10")'],
+    ['a protocol-relative address', '![x](//evil.example/guide/a.png "10x10")'],
+    ['a path outside /guide/', '![x](/api/files/a.png "10x10")'],
+    ['a path that climbs out', '![x](/guide/../api/a.png "10x10")'],
+    ['no size', '![x](/guide/a.png)'],
+    ['no description', '![](/guide/a.png "10x10")'],
+    ['a picture inside a sentence', 'See ![x](/guide/a.png "10x10") here.'],
+  ])('never loads a picture given by %s', (_name, source) => {
+    const { container } = render(<Markdown source={source} />);
+    expect(container.querySelector('img')).toBeNull();
+  });
+
   it('never renders HTML from the source: tags and entities are text', () => {
     const { container } = render(<Markdown source={'<script>alert(1)</script>\n\n<img src=x onerror=alert(1)> &amp; **<b>x</b>**'} />);
     expect(container.querySelector('script')).toBeNull();

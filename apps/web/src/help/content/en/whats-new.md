@@ -4,6 +4,8 @@ The newest changes come first.
 
 # December 2026
 
+- **A guide for each role.** Short pages with pictures for the [storekeeper](/help/guide-storekeeper), the [accountant](/help/guide-accountant), the [stores manager](/help/guide-stores-manager) and [management](/help/guide-management).
+- **Setting a password in someone else's browser.** If the browser is still logged in as another person after you set a password from an emailed link, Raseed now says so and offers to log out first.
 - **Pay by card, with automatic renewal.** Subscribe on the [Billing](/settings/billing) screen, buy more or change your plan there, and cancel at any time. Prices are in US dollars.
 - **An invite email.** When management adds a user with an email, Raseed emails them a link to set their own password.
 - **Emails before maintenance and after a failed payment.** Everyone with an email hears of a planned maintenance window before it starts, and management hears when a payment did not go through.

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { matchRoutes } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { appRoutes } from '../App';
@@ -47,7 +49,7 @@ describe('help articles (M26 Task 2)', () => {
     expect(filterArticles(sample, 'zebra')).toEqual([]);
   });
 
-  it("en and ar each hold exactly the ten HELP_SLUGS, each file starts with '# ', and Arabic bodies hold no Arabic-Indic digits", () => {
+  it("en and ar each hold exactly the HELP_SLUGS, each file starts with '# ', and Arabic bodies hold no Arabic-Indic digits", () => {
     for (const dir of ['/en/', '/ar/']) {
       expect(files.filter((f) => f.path.includes(dir)).map((f) => f.slug).sort(), dir).toEqual([...HELP_SLUGS].sort());
     }
@@ -64,6 +66,27 @@ describe('help articles (M26 Task 2)', () => {
         else expect(matchRoutes(appRoutes, href)?.at(-1)?.route.path, `${f.path} ${href}`).not.toBe('*');
       }
     }
+  });
+
+  it('every picture exists in its own language, at the shape its article gives, and both languages show the same ones (M30)', () => {
+    const shown: Record<string, string[]> = { en: [], ar: [] };
+    for (const f of files) {
+      const lang = f.path.includes('/ar/') ? 'ar' : 'en';
+      const lines = f.text.split('\n').filter((l) => l.includes('](') && l.trimStart().startsWith('!'));
+      for (const line of lines) {
+        const m = /^!\[[^\]]{20,}\]\((\/guide\/roles\/(en|ar)\/([a-z-]+)\.png) "(\d+)x(\d+)"\)$/.exec(line.trim());
+        expect(m, `${f.path}: ${line}`).not.toBeNull();
+        expect(m![2], line).toBe(lang);
+        const file = join(process.cwd(), 'public', m![1]!); // vitest runs in apps/web
+        expect(existsSync(file), m![1]).toBe(true);
+        // A PNG's width and height are the two big-endian numbers at byte 16 of the file.
+        const png = readFileSync(file);
+        expect(png.readUInt32BE(16) * Number(m![5]), m![1]).toBe(png.readUInt32BE(20) * Number(m![4]));
+        shown[lang]!.push(`${f.slug}/${m![3]}`);
+      }
+    }
+    expect(shown.en).toHaveLength(14);
+    expect([...shown.ar!].sort()).toEqual([...shown.en!].sort());
   });
 
   it("no article body has a '##' heading before its first '#' heading, and none has '###'", () => {

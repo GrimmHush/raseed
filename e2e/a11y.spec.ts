@@ -703,6 +703,17 @@ for (const lang of ['en', 'ar'] as const) {
       });
     });
 
+    test('a role guide with its pictures, signed in (M30)', async () => {
+      await page.goto('/help/guide-storekeeper');
+      await expect(page.getByRole('link', { name: common.nav.backHome, exact: true })).toBeVisible();
+      await visit(page, `help-guide-${lang}`, {
+        url: /\/help\/guide-storekeeper$/,
+        h1: helpArticleTitle(lang, 'guide-storekeeper'),
+        loaded: page.getByRole('link', { name: common.help.allArticles, exact: true }),
+        gradient: false,
+      });
+    });
+
     // M26 Task 9: the planned-maintenance notice. The API variable is not set in CI, so /me is answered with the real
     // answer plus a window an hour ahead (a stated channel change); dismissing it hides it for good (localStorage, keyed
     // by startsAt), which a reload with the same answer proves.

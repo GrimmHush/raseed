@@ -1,0 +1,31 @@
+# Stores manager: your guide
+
+You look after the items, the plans and the movements of every project, and you decide when a storekeeper asks for a change.
+
+# 1. Keep the list of items
+
+![The Items screen: each item with its code, name, unit and quantity on hand, one of them marked Low](/guide/roles/en/stores-manager-items.png "1280x800")
+
+Open [Items](/items). Choose **Add item** for a new one, and give it a minimum quantity so that Raseed warns you before it runs out. **Card** shows everything that came in and went out.
+
+To bring in a whole list, use the [Import](/imports) screen; its [guide](/imports/guide) shows each step.
+
+# 2. Decide the requests
+
+![The Edit requests screen with one request: a storekeeper asks to void an issue, with Approve and Reject](/guide/roles/en/stores-manager-requests.png "1280x800")
+
+Open [Edit requests](/edit-requests). Read what was recorded and the reason, then choose **Approve** or **Reject**. An approved change is made at once. An issue beyond the plan comes here too, where the project asks for approval.
+
+# 3. Watch the plan
+
+![The Plan screen: 245 bags of cement were used of 200 planned, so the line is red and marked Over plan](/guide/roles/en/stores-manager-plan.png "1280x800")
+
+Open [Plan](/plan) and choose the project. Add a line for each item with the quantity you expect to use. A red line means more was used than planned.
+
+# 4. What only you can record
+
+On [Record movement](/movements/new) you also have **Adjustment**, for a difference found in a stock count, and **Opening balance**, for what was in the store on the first day. You may also record a date older than the company's limit, which a storekeeper cannot.
+
+# Read more
+
+[Recording movements](/help/movements), [Importing from Excel](/help/imports) and [Transfers](/help/transfers).
