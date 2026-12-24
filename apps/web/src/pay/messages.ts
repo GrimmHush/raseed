@@ -3,7 +3,7 @@ export const MESSAGES = {
   en: {
     title: 'Pay for Raseed Stock',
     loading: 'Opening the secure payment window…',
-    open: 'Complete your payment in the window. Paddle takes the payment for Raseed.',
+    open: 'Complete your payment in the window. Paddle takes the payment for Raseed Stock.',
     closed: 'You closed the payment window. If you did not finish, nothing was charged.',
     failed: 'The payment window could not open. Check your connection, turn off any ad blocker for this page, then try again.',
     missing: 'There is no payment to show here. Start from the billing page.',

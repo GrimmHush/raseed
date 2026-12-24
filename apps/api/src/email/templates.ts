@@ -120,13 +120,13 @@ export function verifyEmailEmail(locale: string, link: string, changedBy?: { com
     return {
       subject: 'Verify your email for Raseed Stock',
       text: [
-        `Welcome to Raseed. Open this link to verify your email address and keep your ${TRIAL_DAYS}-day free trial:`,
+        `Welcome to Raseed Stock. Open this link to verify your email address and keep your ${TRIAL_DAYS}-day free trial:`,
         link,
         `The link works for ${hours} hours, and only once.`,
         'If you did not create a Raseed Stock account, ignore this email.',
       ].join('\n\n'),
       html: html('en', [
-        `Welcome to Raseed. Verify your email address to keep your ${TRIAL_DAYS}-day free trial.`,
+        `Welcome to Raseed Stock. Verify your email address to keep your ${TRIAL_DAYS}-day free trial.`,
         `<a href="${href}">Verify my email</a>`,
         `Or copy this link into your browser:<br>${href}`,
         `The link works for ${hours} hours, and only once.`,
@@ -677,7 +677,7 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
   if (lang === 'en') {
     return enBody(`Payment received for ${facts.invoiceNumber}`, [
       `We received your company's payment of ${kes('en', facts.amountKes)} for invoice ${facts.invoiceNumber}, paid on ${facts.paidAt}. Thank you.`,
-      'The invoice and its receipt are on the Billing page in Raseed.',
+      'The invoice and its receipt are on the Billing page in Raseed Stock.',
       'Prices exclude VAT. Raseed Stock is not registered for VAT.',
     ]);
   }
