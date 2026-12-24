@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { Suspense, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { ERROR_CODES, loginSchema, mfaRequiredDetailsSchema } from '@raseed/shared';
@@ -13,9 +13,12 @@ import { Input } from '../components/ui/Input';
 import { useFormErrors } from '../components/ui/formValidation';
 import { PasswordInput } from '../components/ui/PasswordInput';
 import { isolateValues } from '../components/isolateName';
+import { lazyRoute } from '../lazyRoute';
 import { useTypedForm } from '../pwa/dirtyForm';
 import { Splash } from './HomeGate';
-import { LoginMfaStep } from './LoginMfaStep';
+
+// Its own chunk: only an account with two-step sign-in needs it, and only after the password (the JS budget, D-215). Not a route: see CHUNK_RELOAD_KEY.
+const LoginMfaStep = lazyRoute(() => import('./LoginMfaStep'), 'LoginMfaStep', { clearsFlag: false });
 
 // deviceId belongs to the provider, not the form: the user never types it.
 const loginFormSchema = loginSchema.omit({ deviceId: true });
@@ -87,14 +90,16 @@ export function Login() {
 
   if (mfaToken) {
     return (
-      <LoginMfaStep
-        mfaToken={mfaToken}
-        onRestart={(message) => {
-          // An expired or spent challenge: back to the password, saying why (MFA_TOKEN_INVALID), or a plain "Back".
-          setMfaToken(null);
-          setFormError(message);
-        }}
-      />
+      <Suspense fallback={<Splash />}>
+        <LoginMfaStep
+          mfaToken={mfaToken}
+          onRestart={(message) => {
+            // An expired or spent challenge: back to the password, saying why (MFA_TOKEN_INVALID), or a plain "Back".
+            setMfaToken(null);
+            setFormError(message);
+          }}
+        />
+      </Suspense>
     );
   }
 

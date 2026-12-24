@@ -29,8 +29,11 @@ function dist(files) {
   return dir;
 }
 
-function run(dir) {
-  const result = spawnSync(process.execPath, [SCRIPT, dir], { encoding: 'utf8' });
+/** A build with everything production has: no reserve is held back. */
+const PRODUCTION = { VITE_SENTRY_DSN: 'https://k@o1.ingest.de.sentry.io/1', SENTRY_AUTH_TOKEN: 'made-up' };
+
+function run(dir, env = PRODUCTION) {
+  const result = spawnSync(process.execPath, [SCRIPT, dir], { encoding: 'utf8', env: { ...process.env, VITE_SENTRY_DSN: '', SENTRY_AUTH_TOKEN: '', ...env } });
   return { status: result.status, out: result.stdout + result.stderr };
 }
 
@@ -39,6 +42,14 @@ describe('check-bundle-size', () => {
     const { status, out } = run(dist({ 'index-A1.js': chunk('console.log(1);', 220) }));
     assert.equal(status, 1);
     assert.match(out, /initial JS is 220\.\d\d KB gzip, over the 210\.00 KB budget/);
+  });
+
+  it('keeps room for the error tracking a plain build does not have (D-215)', () => {
+    const dir = dist({ 'index-A1.js': chunk('console.log(1);', 209) });
+    assert.equal(run(dir).status, 0);
+    const plain = run(dir, {});
+    assert.equal(plain.status, 1);
+    assert.match(plain.out, /initial JS is 209\.\d\d KB gzip, over the 208\.25 KB budget/);
   });
 
   it('passes a 205 KB entry (the budget is 210 KB since M25, D-196)', () => {
