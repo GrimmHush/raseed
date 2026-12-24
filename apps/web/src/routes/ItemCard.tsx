@@ -311,7 +311,8 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
               <span className="ms-2 text-xl font-normal tracking-normal"><bdi>{item.unit}</bdi></span>
             </p>
           </div>
-          <div className="grid grid-cols-2 content-center gap-x-6 gap-y-5 p-5 sm:p-7">
+          {/* Two figures a row, one on a 320px phone: a label and its help button need 7.5rem side by side. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] sm:grid-cols-2 content-center gap-x-6 gap-y-5 p-5 sm:p-7">
             <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t(`common:currency.${currency}`)} />
             <Figure
               label={t('card.avgCost')}
