@@ -282,7 +282,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
     <div className="space-y-6">
       {/* The head of a paper bin card: who the item is, how it is counted, and where its balance stands. */}
       <Card className="space-y-4">
-        <div>
+        <div className="flex flex-col items-start">
           <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
           <bdi className="block text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal">{displayName(item, locale)}</bdi>
           {otherName && <bdi className="block text-md text-ink-muted">{otherName}</bdi>}

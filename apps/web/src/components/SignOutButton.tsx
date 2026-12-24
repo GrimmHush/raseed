@@ -12,7 +12,7 @@ import { Dialog } from './ui/Dialog';
  *
  * The page after an emailed password link uses it too (D-212), with its own label and a next step; it then signs out without a notice.
  */
-export function SignOutButton({ label, onSignedOut }: { label?: string; onSignedOut?: () => void }) {
+export function SignOutButton({ label, onSignedOut, className }: { label?: string; onSignedOut?: () => void; className?: string }) {
   const { t } = useTranslation(['common', 'offline']);
   const { session, logout } = useAuth();
   const [queued, setQueued] = useState(0);
@@ -47,7 +47,7 @@ export function SignOutButton({ label, onSignedOut }: { label?: string; onSigned
 
   return (
     <>
-      <Button variant="ghost" loading={busy} onClick={() => void onClick()}>{label ?? t('common:nav.logout')}</Button>
+      <Button variant="ghost" className={className} loading={busy} onClick={() => void onClick()}>{label ?? t('common:nav.logout')}</Button>
       {queued > 0 && (
         <SignOutWarning
           count={queued}

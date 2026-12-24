@@ -4,6 +4,11 @@ The newest changes come first.
 
 # December 2026
 
+- **A new name and a new look.** Raseed is now Raseed Stock, with a new logo. Screens are calmer, with larger headings and one clear action each. Your data, your links and your password are the same.
+- **Your account in one place.** Press your initials at the top of any screen to change the language, change your password or log out.
+- **Forms that help.** A field tells you what to enter as soon as you leave it, and the message goes when you put it right. A short note confirms each save.
+- **Quicker quantities.** When you record a movement, press plus or minus beside the quantity, and see what will be left in the store.
+- **Show your password.** Press **Show** beside a password to check what you typed.
 - **A guide for each role.** Short pages with pictures for the [storekeeper](/help/guide-storekeeper), the [accountant](/help/guide-accountant), the [stores manager](/help/guide-stores-manager) and [management](/help/guide-management).
 - **Setting a password in someone else's browser.** If the browser is still logged in as another person after you set a password from an emailed link, Raseed Stock now says so and offers to log out first.
 - **Pay by card, with automatic renewal.** Subscribe on the [Billing](/settings/billing) screen, buy more or change your plan there, and cancel at any time. Prices are in US dollars.

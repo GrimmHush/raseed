@@ -119,7 +119,7 @@ function ArchiveProject({ project, onArchived }: { project: Project; onArchived:
           </div>
         </div>
       ) : (
-        <Button variant="ghost" aria-label={t('projects.archiveLabel', name)} onClick={() => setConfirming(true)}>
+        <Button variant="ghost" className="-ms-5" aria-label={t('projects.archiveLabel', name)} onClick={() => setConfirming(true)}>
           {t('projects.archive')}
         </Button>
       )}

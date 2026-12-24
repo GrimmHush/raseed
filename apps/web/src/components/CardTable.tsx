@@ -261,7 +261,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const columns = 8 + (projectName ? 1 : 0) + (tagged ? 1 : 0) + (actions ? 1 : 0);
 
   return (
-    <TableWrap label={t('card.ledger')} sticky className="rounded-card border border-slate-200 bg-white shadow-card">
+    <TableWrap label={t('card.ledger')} sticky className="rounded-card bg-white shadow-card">
       {/* Explicit roles: display:block on table parts drops their semantics in Safari (as on the item list, M21). */}
       <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
         <caption className="sr-only">{t('card.ledger')}</caption>

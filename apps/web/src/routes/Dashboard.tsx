@@ -131,7 +131,7 @@ export function Dashboard() {
 
   return (
     <AppShell>
-      <Page width="reading">
+      <Page width="data">
         <PageHeader title={t('common:dashboard.title')} subtitle={isolateName(t, 'common:dashboard.welcome', session.user.name)} />
 
         {loadError && <Alert tone="error">{loadError}</Alert>}

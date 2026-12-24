@@ -11,6 +11,30 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-214 — The product is Raseed Stock: a new logo, a new look, and forms that help
+
+**Date:** 2026-12-24
+**Status:** Decided (owner: the name, the Paddle and Apple references, the colours kept, "Raseed" over "Stock" on the
+icon, the forms; the rest are agent rulings, `docs/superpowers/plans/2026-12-24-m32-raseed-stock-redesign.md`). Replaces
+the brand rule R2 of D-179 (the product was "Raseed" in running copy).
+
+**In plain words.** Everything a person reads now says Raseed Stock (رصيد ستوك in Arabic). The app and the website look
+calmer, and a form says what to enter, where, and as soon as it can be known.
+
+**Decision, name and logo.** Internal names (`raseed_app`, `RaseedDb`, headers, the database) stay. The logo is outlined
+letters (`apps/web/scripts/wordmark.json`), one drawing for both languages; a browser tab shows the letter R alone.
+
+**Decision, look.** A brand-950 frame with a light rounded page, no gradient, pill buttons, borderless white panels.
+Language, password and log out are in the account menu. Motion moves or scales and never fades text, so contrast holds on
+every frame; `prefers-reduced-motion` turns it off.
+
+**Decision, forms.** `useFormErrors` is the one behaviour: checked on leaving an edited field, re-checked at each change
+while it shows an error, the first problem focused on submit. It listens to React's change event: re-rendering on a
+select's earlier `input` event puts a controlled select back to its old value. `forIssues` turns each zod issue into what
+to do; `VALIDATION_FAILED` is no longer shown under a field.
+
+---
+
 ## D-213 — M30: a guide with pictures for each role, and the Arabic manual brought up to date
 
 **Date:** 2026-12-24

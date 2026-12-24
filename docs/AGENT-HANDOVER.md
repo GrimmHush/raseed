@@ -11,9 +11,10 @@ from it.
 > **Update 2026-12-24 (after `release-2026-12-24`; none of this is released):**
 > - **Merged:** PR #78 (D-211: a transfer's answers no longer carry the sending project's cost) and PR #79 (D-212: after an
 >   emailed password link, the page says who the browser is still logged in as).
-> - **M30, on branch `m30-role-guides-and-manual`** (D-213, `docs/M30-CLOSEOUT.md`): the four role guides, the Arabic manual,
->   and a fix to how the Sync page shows Arabic item names. No migration, no API change. The partner reads the
->   guides and the manual before the release that carries them.
+> - **Merged:** PR #80, M30 (D-213, `docs/M30-CLOSEOUT.md`): the four role guides, the Arabic manual, and a fix to how the
+>   Sync page shows Arabic item names. No migration, no API change. The owner approved the guides and the manual.
+> - **M32, on branch `m32-raseed-stock-and-redesign`** (D-214, `docs/M32-CLOSEOUT.md`): the product is Raseed Stock, with a new
+>   logo and look, and forms that say what to enter. No migration, no API change.
 >
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
 > - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no

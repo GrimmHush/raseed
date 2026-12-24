@@ -25,7 +25,7 @@ export function StatTile({ label, value, unit, to, tone = 'default', note, noteT
   const body = (
     <>
       <span className="block text-sm text-ink-muted">{label}</span>
-      <span className={`mt-2 block text-3xl font-semibold tracking-tight tabular-nums rtl:tracking-normal ${tone === 'danger' ? 'text-danger-700' : 'text-ink'}`}>
+      <span className={`mt-2 flex flex-wrap items-baseline text-2xl font-semibold xl:text-3xl tracking-tight tabular-nums rtl:tracking-normal ${tone === 'danger' ? 'text-danger-700' : 'text-ink'}`}>
         {value}
         {unit && <bdi data-testid="stat-unit" className="ms-1.5 text-md font-normal tracking-normal text-ink-muted">{unit}</bdi>}
       </span>

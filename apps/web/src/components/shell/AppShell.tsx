@@ -37,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [supportOpen, setSupportOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const role = useAuth().session?.user.role;
+  const companyWide = role !== undefined && COMPANY_WIDE_ROLES.includes(role as RoleValue);
   const menuRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // From TenantApp's HomeProjectProvider: read once per session, so the chip is there on the first paint of every route.
@@ -157,23 +158,23 @@ export function AppShell({ children }: { children: ReactNode }) {
               <bdi>{projectName}</bdi>
             </p>
           )}
-          <div className="ms-auto flex flex-wrap items-center gap-2">
-            {/* M23-b: global search, for the company-wide roles; the server decides too. */}
-            {role && COMPANY_WIDE_ROLES.includes(role as RoleValue) && (
-              <button
-                type="button"
-                data-testid="topbar-search"
-                aria-label={t('search.open')}
-                title={t('search.open')}
-                aria-haspopup="dialog"
-                onClick={() => setSearchOpen(true)}
-                className="flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-full text-ink-muted transition duration-150 hover:bg-surface lg:min-w-72 lg:justify-start lg:bg-slate-100 lg:px-4 lg:hover:bg-slate-200"
-              >
-                <Search aria-hidden className="h-5 w-5" />
-                {/* The button's name is its aria-label; from lg up it also looks like the field it opens. */}
-                <span aria-hidden="true" className="hidden text-md lg:inline">{t('search.label')}</span>
-              </button>
-            )}
+          {/* M23-b: global search, for the company-wide roles; the server decides too. */}
+          {companyWide && (
+            <button
+              type="button"
+              data-testid="topbar-search"
+              aria-label={t('search.open')}
+              title={t('search.open')}
+              aria-haspopup="dialog"
+              onClick={() => setSearchOpen(true)}
+              className="ms-auto flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-full text-ink-muted transition duration-150 hover:bg-surface lg:ms-0 lg:min-w-96 lg:justify-start lg:bg-slate-100 lg:px-4 lg:hover:bg-slate-200"
+            >
+              <Search aria-hidden className="h-5 w-5" />
+              {/* The button's name is its aria-label; from lg up it also looks like the field it opens. */}
+              <span aria-hidden="true" className="hidden text-md lg:inline">{t('search.label')}</span>
+            </button>
+          )}
+          <div className={`flex flex-wrap items-center gap-2 lg:ms-auto ${companyWide ? '' : 'ms-auto'}`}>
             <SyncIndicator />
             <AccountMenu />
           </div>

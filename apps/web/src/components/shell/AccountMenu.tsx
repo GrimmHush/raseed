@@ -86,7 +86,7 @@ export function AccountMenu() {
             <KeyRound aria-hidden className="h-5 w-5 shrink-0 text-ink-muted" />
             {t('auth:changePassword.menu')}
           </Link>
-          <SignOutButton />
+          <SignOutButton className="min-h-12 w-full !rounded-control !px-3 text-start" />
         </div>
       )}
     </div>
