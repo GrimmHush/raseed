@@ -19,6 +19,22 @@ soon as it can be known.
 | A message for each problem, 28 clearer errors | `auth/formErrors.ts`, `locales/*/errors.json` | `formErrors.test.tsx`, `docs/ERROR-CODES.md` |
 | Show password, the length ring, save notes, plus and minus, "left after this" | `components/ui`, `components/movement-fields/QtyInput.tsx` | `PasswordRule.test.tsx`, `movementBody.test.ts` |
 
+## What the review and the pictures found
+
+An independent review (11 findings) and a look at every screen's CI picture, in both languages. Fixed, each with its test
+where a test can see it:
+
+- The focus outline was white on the light page: a class on the frame matched the rule for dark areas. The keyboard walks
+  in CI caught it too. The frame has its own class now (`.app-frame`).
+- A refusal from the server went away at the next keystroke, though nothing was put right. It stays until the next submit.
+- Four checks said only "check this value" (a future date, too many decimals, too many entries, zero). Each has its words.
+- Plus and minus turned unreadable text into a number. They are off until the text is a number.
+- On a phone the top bar took two rows. It takes one: "Online" is only the green dot there; "Offline" stays in words.
+- In Arabic, item codes sat on the wrong side of their cell, and a unit touched its number.
+- Link buttons, back links and card borders had two styles each. They have one (`buttonLinkClass`, `BACK_LINK`).
+
+Left on purpose: the account button's name for a screen reader is "Account", not the initials it shows.
+
 ## Rulings, and what each costs if wrong
 
 1. **One logo for both languages,** in Latin letters. If wrong: an Arabic drawing and its icons, about an hour.
