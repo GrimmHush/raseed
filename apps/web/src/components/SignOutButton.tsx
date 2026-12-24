@@ -9,7 +9,7 @@ import { Button } from './ui/Button';
  * first: they stay on this phone, unsent, until that user signs in again. Sign-out clears the snapshot
  * and the reference cache but never the outbox.
  *
- * The page after an emailed password link uses it too (D-212), with its own label and a next step.
+ * The page after an emailed password link uses it too (D-212), with its own label and a next step; it then signs out without a notice.
  */
 export function SignOutButton({ label, onSignedOut }: { label?: string; onSignedOut?: () => void }) {
   const { t } = useTranslation(['common', 'offline']);
@@ -19,7 +19,7 @@ export function SignOutButton({ label, onSignedOut }: { label?: string; onSigned
   const [busy, setBusy] = useState(false);
 
   async function signOut() {
-    await logout();
+    await logout({ quiet: onSignedOut !== undefined });
     onSignedOut?.();
   }
 

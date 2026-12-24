@@ -30,6 +30,12 @@ async function fill(newPw: string, confirm: string) {
   await userEvent.click(screen.getByRole('button', { name: 'Set new password' }));
 }
 
+const OWNER = {
+  accessToken: 'tok1',
+  user: { id: 'u', name: 'Olivia Owner', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
+  company: { id: 'c', name: 'X', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+};
+
 describe('ResetPassword', () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -68,12 +74,7 @@ describe('ResetPassword', () => {
   });
 
   it("an invite opened in the owner's browser says who is signed in, signs them out and lands on the login form (D-212)", async () => {
-    const owner = {
-      accessToken: 'tok1',
-      user: { id: 'u', name: 'Olivia Owner', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
-      company: { id: 'c', name: 'X', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
-    };
-    const api = stubApi({ '/auth/refresh': reply(200, owner), '/auth/reset-password': reply(204), '/auth/logout': reply(204) });
+    const api = stubApi({ '/auth/refresh': reply(200, OWNER), '/auth/reset-password': reply(204), '/auth/logout': reply(204) });
     renderPage(`/reset-password?token=${TOKEN}&invite=1`);
     await fill('a brand new password', 'a brand new password');
 
@@ -86,6 +87,21 @@ describe('ResetPassword', () => {
     expect(await screen.findByLabelText('Password')).toBeInTheDocument();
     expect(callsTo(api, '/auth/logout')).toHaveLength(1);
     expect(screen.queryByText('home')).not.toBeInTheDocument();
+  });
+
+  it('a link for the signed-in user themselves (their session is already dead) does not blame another device (D-212)', async () => {
+    const api = stubApi({
+      '/auth/refresh': reply(200, OWNER),
+      '/auth/reset-password': reply(204),
+      '/auth/logout': reply(401, { code: 'SESSION_REPLACED' }),
+    });
+    renderPage();
+    await fill('a brand new password', 'a brand new password');
+    await userEvent.click(await screen.findByRole('button', { name: 'Log out and continue' }));
+
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+    expect(screen.queryByText(/opened on another device/)).not.toBeInTheDocument();
   });
 
   it('does not call the API when the two passwords differ', async () => {
