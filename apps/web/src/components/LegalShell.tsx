@@ -19,7 +19,7 @@ export function LegalShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link to="/" className="flex items-center gap-2 text-lg font-bold text-ink">
             <BrandMark />
-            <span>{t('common:app.name')}</span>
+            <span className="sr-only">{t('common:app.name')}</span>
           </Link>
           <div className="ms-auto">
             <LanguageToggle />

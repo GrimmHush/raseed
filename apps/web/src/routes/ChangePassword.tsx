@@ -14,11 +14,12 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
-import { Input } from '../components/ui/Input';
+import { useFormErrors } from '../components/ui/formValidation';
+import { PasswordInput } from '../components/ui/PasswordInput';
+import { PasswordRule } from '../components/ui/PasswordRule';
+import { useToast } from '../components/ui/LiveAnnouncer';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
-
-type FieldName = 'currentPassword' | 'newPassword' | 'confirmPassword';
 
 /**
  * M8 Task 10: the signed-in user's own password change, at /account/password.
@@ -67,41 +68,43 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
   const { acceptSession } = useAuth();
   const api = useApi();
   const navigate = useNavigate();
+  const toast = useToast();
   const { forError, forIssues } = useErrorText();
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
+  const [length, setLength] = useState(0);
+  const parseForm = (element: HTMLFormElement) => {
+    const data = new FormData(element);
+    const newPassword = String(data.get('newPassword') ?? '');
+    const parsed = changePasswordSchema.safeParse({ currentPassword: String(data.get('currentPassword') ?? ''), newPassword });
+    const found: Record<string, string> = parsed.success ? {} : forIssues(parsed.error.issues);
+    // The schema's "must differ" refinement carries no error code: it gets its own sentence.
+    if (parsed.error?.issues.some((issue) => issue.path[0] === 'newPassword' && issue.code === 'custom')) {
+      found['newPassword'] = t('auth:changePassword.sameAsCurrent');
+    }
+    if (newPassword !== String(data.get('confirmPassword') ?? '')) found['confirmPassword'] = t('auth:changePassword.mismatch');
+    return { parsed, found };
+  };
+  const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors((element) => parseForm(element).found);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
-    const data = new FormData(event.currentTarget);
-    const currentPassword = String(data.get('currentPassword') ?? '');
-    const newPassword = String(data.get('newPassword') ?? '');
-    const confirmPassword = String(data.get('confirmPassword') ?? '');
-
-    const parsed = changePasswordSchema.safeParse({ currentPassword, newPassword });
-    const errors: Partial<Record<FieldName, string>> = {};
-    if (!parsed.success) {
-      Object.assign(errors, forIssues(parsed.error.issues));
-      // The schema's "must differ" refinement carries no error code: it gets its own sentence.
-      if (parsed.error.issues.some((issue) => issue.path[0] === 'newPassword' && issue.code === 'custom')) {
-        errors.newPassword = t('auth:changePassword.sameAsCurrent');
-      }
-    }
-    if (newPassword !== confirmPassword) errors.confirmPassword = t('auth:changePassword.mismatch');
-    setFieldErrors(errors);
-    if (!parsed.success || Object.keys(errors).length > 0) return;
+    const element = event.currentTarget;
+    const { parsed, found } = parseForm(element);
+    if (!parsed.success || Object.keys(found).length > 0) { refuse(found, element); return; }
+    clear();
 
     setBusy(true);
     try {
       const next = await api.changePassword(parsed.data);
       acceptSession(next);
+      toast(t('auth:changePassword.done'));
       void navigate('/', { replace: true });
     } catch (error) {
       // A 401 that is the form's answer, not an expired session (authedFetch refreshes UNAUTHENTICATED only).
       if (error instanceof ApiError && error.code === ERROR_CODES.WRONG_CURRENT_PASSWORD) {
-        setFieldErrors({ currentPassword: forError(error) });
+        refuse({ currentPassword: forError(error) }, element);
       } else {
         setFormError(forError(error));
       }
@@ -110,22 +113,22 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
   }
 
   return (
-    <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+    <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-4">
       {offline && <Alert tone="warning">{t('auth:changePassword.offline')}</Alert>}
       {formError && <Alert>{formError}</Alert>}
       <Field
         id="currentPassword"
         label={forced ? t('auth:changePassword.currentForced') : t('auth:changePassword.current')}
-        error={fieldErrors.currentPassword}
+        error={fieldErrors['currentPassword']}
         required
       >
-        <Input name="currentPassword" type="password" autoComplete="current-password" />
+        <PasswordInput name="currentPassword" autoComplete="current-password" />
       </Field>
-      <Field id="newPassword" label={t('auth:changePassword.new')} hint={t('auth:changePassword.newHint')} error={fieldErrors.newPassword} required>
-        <Input name="newPassword" type="password" autoComplete="new-password" />
+      <Field id="newPassword" label={t('auth:changePassword.new')} hint={<PasswordRule length={length}>{t('auth:changePassword.newHint')}</PasswordRule>} error={fieldErrors['newPassword']} required>
+        <PasswordInput name="newPassword" autoComplete="new-password" onChange={(e) => setLength(e.target.value.length)} />
       </Field>
-      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors.confirmPassword} required>
-        <Input name="confirmPassword" type="password" autoComplete="new-password" />
+      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors['confirmPassword']} required>
+        <PasswordInput name="confirmPassword" autoComplete="new-password" />
       </Field>
       {/* Not disabled offline: the submit goes through authedFetch, which reconnects first. The sync engine
           (held back while flagged) is not there to do it, and the browser's online event may never come. */}

@@ -12,7 +12,9 @@ import { SignOutButton } from '../components/SignOutButton';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
-import { Input } from '../components/ui/Input';
+import { useFormErrors } from '../components/ui/formValidation';
+import { PasswordInput } from '../components/ui/PasswordInput';
+import { PasswordRule } from '../components/ui/PasswordRule';
 import { useDirtyForm } from '../pwa/dirtyForm';
 
 type Stage = 'form' | 'done' | 'invalid';
@@ -35,7 +37,16 @@ export function ResetPassword() {
   const [invite] = useState(() => params.get('invite') === '1');
   const title = invite ? t('auth:resetPassword.inviteTitle') : t('auth:resetPassword.title');
   const [stage, setStage] = useState<Stage>(token ? 'form' : 'invalid');
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [length, setLength] = useState(0);
+  const parseForm = (element: HTMLFormElement) => {
+    const data = new FormData(element);
+    const newPassword = String(data.get('newPassword') ?? '');
+    const parsed = resetPasswordSchema.safeParse({ token, newPassword });
+    const found: Record<string, string> = parsed.success ? {} : forIssues(parsed.error.issues);
+    if (newPassword !== String(data.get('confirmPassword') ?? '')) found['confirmPassword'] = t('auth:resetPassword.mismatch');
+    return { parsed, found };
+  };
+  const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors((element) => parseForm(element).found);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // M21 Task 8: the token lives in this state only (the URL drops it), so a reload would kill the emailed link:
@@ -49,21 +60,11 @@ export function ResetPassword() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
-    const data = new FormData(event.currentTarget);
-    const newPassword = String(data.get('newPassword') ?? '');
-    const confirmPassword = String(data.get('confirmPassword') ?? '');
-
-    const parsed = resetPasswordSchema.safeParse({ token, newPassword });
-    const errors: Record<string, string> = {};
-    if (!parsed.success) {
-      const found = forIssues(parsed.error.issues);
-      if (found['newPassword']) errors['newPassword'] = found['newPassword'];
-      // A malformed token (hand-edited link) is a dead link, not a field the user can fix.
-      if (found['token']) { setStage('invalid'); return; }
-    }
-    if (newPassword !== confirmPassword) errors['confirmPassword'] = t('auth:resetPassword.mismatch');
-    setFieldErrors(errors);
-    if (!parsed.success || Object.keys(errors).length > 0) return;
+    const { parsed, found } = parseForm(event.currentTarget);
+    // A malformed token (hand-edited link) is a dead link, not a field the user can fix.
+    if (found['token']) { setStage('invalid'); return; }
+    if (!parsed.success || Object.keys(found).length > 0) { refuse(found, event.currentTarget); return; }
+    clear();
 
     setBusy(true);
     try {
@@ -115,12 +116,12 @@ export function ResetPassword() {
       alerts={formError ? <Alert>{formError}</Alert> : undefined}
       footer={loginLink}
     >
-      <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
-        <Field id="newPassword" label={t('auth:resetPassword.new')} hint={t('auth:resetPassword.hint')} error={fieldErrors['newPassword']} required>
-          <Input name="newPassword" type="password" autoComplete="new-password" />
+      <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-4">
+        <Field id="newPassword" label={t('auth:resetPassword.new')} hint={<PasswordRule length={length}>{t('auth:resetPassword.hint')}</PasswordRule>} error={fieldErrors['newPassword']} required>
+          <PasswordInput name="newPassword" autoComplete="new-password" onChange={(e) => setLength(e.target.value.length)} />
         </Field>
         <Field id="confirmPassword" label={t('auth:resetPassword.confirm')} error={fieldErrors['confirmPassword']} required>
-          <Input name="confirmPassword" type="password" autoComplete="new-password" />
+          <PasswordInput name="confirmPassword" autoComplete="new-password" />
         </Field>
         <Button type="submit" loading={busy} className="w-full">{t('auth:resetPassword.submit')}</Button>
       </form>

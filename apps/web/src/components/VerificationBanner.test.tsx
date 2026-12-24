@@ -93,7 +93,7 @@ describe('VerificationBanner (M11 gap 9)', () => {
     open('available', { '/me/verification-email': reply(429, { code: 'RATE_LIMITED' }) });
     await screen.findByTestId('verification-banner');
     await userEvent.click(screen.getByRole('button', { name: 'Resend email' }));
-    expect(await screen.findByText('Too many attempts. Wait a moment and try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Too many tries in a short time. Wait a minute, then try again.')).toBeInTheDocument();
   });
 
   it('refreshes /me on ALREADY_VERIFIED and disappears once it says null', async () => {
@@ -151,7 +151,7 @@ describe('VerificationBanner (M11 gap 9)', () => {
     open('available', { '/me/verification-email': reply(403, { code: 'FORBIDDEN' }) });
     await screen.findByTestId('verification-banner');
     await userEvent.click(screen.getByRole('button', { name: 'Resend email' }));
-    expect(await screen.findByText('You do not have permission to do that.')).toBeInTheDocument();
+    expect(await screen.findByText('Your role doesn\'t allow this. Ask your manager if you need it.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend email' })).toBeEnabled();
   });
 

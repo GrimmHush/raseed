@@ -290,7 +290,7 @@ export function AuditLog() {
                       </tr>
                       {expanded && (
                         <tr role="row" className="block sm:table-row">
-                          <td role="cell" colSpan={5} className="block bg-slate-50 px-4 py-3 sm:table-cell sm:px-3">
+                          <td role="cell" colSpan={5} className="block bg-surface px-4 py-3 sm:table-cell sm:px-3">
                             <Origin row={row} />
                             <div className="grid gap-3 sm:grid-cols-2">
                               {(['before', 'after'] as const).map((side) => (

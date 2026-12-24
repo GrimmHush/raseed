@@ -58,7 +58,7 @@ export function BottomNav({ hidden }: { hidden: boolean }) {
               // The bar is 3.5rem tall (--bottom-nav): a 20px icon and two tight lines of text-xs fit in it, so a label
               // that wraps ("Record movement" at 320px) does not make the bar taller than the space kept for it.
               className={({ isActive }) =>
-                `relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-0.5 text-center text-xs leading-tight ${
+                `relative flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 py-0.5 text-center text-xs leading-tight transition duration-150 active:scale-95 ${
                   isActive ? 'font-semibold text-brand-700' : 'text-ink-muted'
                 }`}
             >

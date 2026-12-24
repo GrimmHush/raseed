@@ -110,9 +110,9 @@ export function TransferDetail() {
             <RetryButton className="min-h-11" onRetry={() => load()} />
           </div>
         )}
-        {notice && <p role="status" className="rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">{notice}</p>}
+        {notice && <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">{notice}</p>}
         {queued && (
-          <div role="status" className="space-y-1 rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+          <div role="status" className="space-y-1 animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
             <p>{t('offline:queued.saved')}</p>
             {queuedBackdate && <p className="font-semibold text-warning-700">{t('offline:queued.backdate')}</p>}
           </div>
@@ -414,10 +414,10 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
       ref={ref}
       aria-labelledby="cancel-transfer-title"
       onClose={onClose}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
+      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-raised backdrop:bg-slate-900/40"
     >
       <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4 p-5">
-        <h2 id="cancel-transfer-title" className="text-lg font-bold text-ink">{t('transfers:cancel.title')}</h2>
+        <h2 id="cancel-transfer-title" className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('transfers:cancel.title')}</h2>
         <p className="text-sm text-ink-muted">{t('transfers:cancel.body')}</p>
         {failure && <Alert>{failure}</Alert>}
         <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined} required>

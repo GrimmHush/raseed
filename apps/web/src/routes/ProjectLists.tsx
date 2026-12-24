@@ -14,9 +14,11 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useFormErrors } from '../components/ui/formValidation';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { useToast } from '../components/ui/LiveAnnouncer';
 
 const KINDS = [ProjectListKind.BLOCK, ProjectListKind.FLOOR, ProjectListKind.ELEMENT] as const;
 
@@ -88,7 +90,12 @@ function KindSection({ projectId, kind, lists, onChanged }: {
   const api = useApi();
   const { forError, forIssues } = useErrorText();
   const [value, setValue] = useState('');
-  const [valueError, setValueError] = useState<string | undefined>();
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
+  const { errors, refuse, clear, formProps } = useFormErrors(() => {
+    const parsed = createProjectListEntrySchema.safeParse({ kind, value });
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // M22 Task 6 (D-190): the entry the manager asked to remove, until confirmed or cancelled; `removingBusy` while it runs.
@@ -101,14 +108,15 @@ function KindSection({ projectId, kind, lists, onChanged }: {
     setError(null);
     const parsed = createProjectListEntrySchema.safeParse({ kind, value });
     if (!parsed.success) {
-      setValueError(forIssues(parsed.error.issues).value);
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setValueError(undefined);
+    clear();
     setSaving(true);
     try {
       await api.addProjectListEntry(projectId, parsed.data);
       setValue('');
+      toast(tc('toast.added'));
       await onChanged();
     } catch (failure) {
       setError(forError(failure));
@@ -154,10 +162,10 @@ function KindSection({ projectId, kind, lists, onChanged }: {
           ))}
         </ul>
       )}
-      <form onSubmit={(event) => void onAdd(event)} noValidate className="flex items-start gap-2">
+      <form onSubmit={(event) => void onAdd(event)} {...formProps} noValidate className="flex items-start gap-2">
         <div className="flex-1">
-          <Field id={`new-${kind}`} label={t('lists.newValue')} error={valueError} required>
-            <Input className="min-h-11" value={value} onChange={(event) => setValue(event.target.value)} />
+          <Field id={`new-${kind}`} label={t('lists.newValue')} error={errors['value']} required>
+            <Input name="value" className="min-h-11" value={value} onChange={(event) => setValue(event.target.value)} />
           </Field>
         </div>
         <Button type="submit" writes loading={saving} className="mt-7 min-h-11">{t('lists.add')}</Button>

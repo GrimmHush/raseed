@@ -176,6 +176,7 @@ for (const lang of ['en', 'ar'] as const) {
       });
 
       await test.step('the stores manager signs in with that password, on a phone-sized screen', async () => {
+        await page.getByTestId('account-menu').click();
         await page.getByRole('button', { name: common.nav.logout }).click();
         await page.setViewportSize(PHONE);
         await page.getByLabel(auth.login.identifier, { exact: true }).fill(managerEmail);

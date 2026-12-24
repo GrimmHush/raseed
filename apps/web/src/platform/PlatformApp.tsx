@@ -12,6 +12,7 @@ import { Metrics } from './Metrics';
 import { PlatformAudit } from './PlatformAudit';
 import { PlatformLogin } from './PlatformLogin';
 import { signOutPlatform, usePlatformAdmin } from './platformClient';
+import { BrandMark } from '../components/shell/BrandMark';
 
 /** The language toggle without the tenant one's /me/locale call: the platform realm has no tenant session. */
 export function PlatformLanguageToggle() {
@@ -31,7 +32,7 @@ export function PlatformLanguageToggle() {
       aria-busy={busy || undefined}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-busy:opacity-60"
+      className="inline-flex min-h-11 items-center rounded-full px-4 py-1.5 text-sm font-semibold text-ink hover:bg-slate-100 aria-busy:opacity-60"
     >
       {t(`language.${next}`)}
     </button>
@@ -46,8 +47,8 @@ function Shell({ children }: { children: ReactNode }) {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
           <div className="flex min-w-0 items-baseline gap-2">
-            <span className="text-lg font-bold text-brand-700">{t('common:app.name')}</span>
-            <span className="text-sm text-slate-500">{t('platform:nav.title')}</span>
+            <span><BrandMark /><span className="sr-only">{t('common:app.name')}</span></span>
+            <span className="text-sm text-ink-subtle">{t('platform:nav.title')}</span>
           </div>
           <nav className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
             <Link to="/platform" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.companies')}</Link>
@@ -55,7 +56,7 @@ function Shell({ children }: { children: ReactNode }) {
             <Link to="/platform/metrics" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.metrics')}</Link>
           </nav>
           <div className="flex items-center gap-2">
-            {admin && <span className="truncate text-sm text-slate-500"><bdi>{admin.name}</bdi></span>}
+            {admin && <span className="truncate text-sm text-ink-subtle"><bdi>{admin.name}</bdi></span>}
             <PlatformLanguageToggle />
             <Button variant="ghost" onClick={signOutPlatform}>{t('platform:nav.signOut')}</Button>
           </div>

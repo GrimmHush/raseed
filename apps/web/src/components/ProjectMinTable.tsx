@@ -8,6 +8,7 @@ import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { westernDigits } from './westernDigits';
+import { FieldError } from './ui/FieldError';
 
 /** `version` (O8, D-128): the override's version as last loaded or saved, sent back with the row's save. */
 interface RowState { text: string; saving: boolean; saved: boolean; error: string | null; stale: boolean; version: number | undefined }
@@ -81,7 +82,7 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
   return (
     <section aria-labelledby="item-project-mins" className="space-y-3">
       <div>
-        <h2 id="item-project-mins" className="text-lg font-bold text-slate-900">{t('form.projectMins.title')}</h2>
+        <h2 id="item-project-mins" className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('form.projectMins.title')}</h2>
         <p className="text-xs text-ink-muted">{t('form.projectMins.hint')}</p>
       </div>
       {loadError && (
@@ -94,7 +95,7 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
           const inputId = `item-min-${row.projectId}`;
           return (
             <li key={row.projectId} className="space-y-1">
-              <label htmlFor={inputId} className="block text-sm font-semibold text-slate-700">{row.projectName}</label>
+              <label htmlFor={inputId} className="block text-sm font-semibold text-ink">{row.projectName}</label>
               <div className="flex items-start gap-2">
                 <Input
                   id={inputId}
@@ -109,7 +110,7 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
                   {t('form.projectMins.saveShort')}
                 </Button>
               </div>
-              {s.error && <p role="alert" className="text-sm font-medium text-danger-700">{s.error}</p>}
+              {s.error && <FieldError role="alert">{s.error}</FieldError>}
               {s.stale && <StaleWriteAlert onReload={() => void reloadRow(row.projectId)} />}
               {s.saved && <p role="status" className="text-sm text-success-700">{t('form.projectMins.saved')}</p>}
             </li>

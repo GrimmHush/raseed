@@ -3,7 +3,7 @@ import { usePageTitle } from '../usePageTitle';
 
 /**
  * The one h1 of a screen, with an optional subtitle and the screen's primary actions (which wrap below on a phone).
- * It also names the tab: `docTitle`, or the title when it is plain text, or just "Raseed" (usePageTitle).
+ * It also names the tab: `docTitle`, or the title when it is plain text, or just "Raseed Stock" (usePageTitle).
  */
 export function PageHeader({ title, subtitle, actions, docTitle }: {
   title: ReactNode;
@@ -14,10 +14,10 @@ export function PageHeader({ title, subtitle, actions, docTitle }: {
 }) {
   usePageTitle(docTitle ?? (typeof title === 'string' ? title : undefined));
   return (
-    <header className="flex flex-wrap items-start justify-between gap-3">
+    <header className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-bold text-ink">{title}</h1>
-        {subtitle && <p className="mt-1 text-md text-ink-muted">{subtitle}</p>}
+        <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl rtl:tracking-normal">{title}</h1>
+        {subtitle && <p className="mt-1.5 text-base text-ink-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>

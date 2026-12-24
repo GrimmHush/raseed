@@ -6,10 +6,13 @@ import { useErrorText } from '../auth/formErrors';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
+import { useFormErrors } from '../components/ui/formValidation';
 import { Input } from '../components/ui/Input';
+import { PasswordInput } from '../components/ui/PasswordInput';
 import { PlatformLanguageToggle } from './PlatformApp';
 import { PlatformMfa, type MfaStep } from './PlatformMfa';
 import { platformEnrollStart, platformLogin, usePlatformAdmin } from './platformClient';
+import { BrandMark } from '../components/shell/BrandMark';
 
 export function PlatformLogin() {
   const { t } = useTranslation(['platform', 'common']);
@@ -19,7 +22,14 @@ export function PlatformLogin() {
   const [step, setStep] = useState<MfaStep | null>(null);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const parseForm = (element: HTMLFormElement) => {
+    const form = new FormData(element);
+    return platformLoginSchema.safeParse({ email: form.get('email'), password: form.get('password') });
+  };
+  const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors((element) => {
+    const parsed = parseForm(element);
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [formError, setFormError] = useState<string | null>(null);
 
   // A verified code (or saved recovery codes) publishes the session, and that alone opens the console.
@@ -33,13 +43,12 @@ export function PlatformLogin() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
-    const form = new FormData(event.currentTarget);
-    const parsed = platformLoginSchema.safeParse({ email: form.get('email'), password: form.get('password') });
+    const parsed = parseForm(event.currentTarget);
     if (!parsed.success) {
-      setFieldErrors(forIssues(parsed.error.issues));
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setFieldErrors({});
+    clear();
     setEmail(parsed.data.email);
     setBusy(true);
     try {
@@ -58,7 +67,7 @@ export function PlatformLogin() {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 p-6">
       <div className="flex items-center justify-between">
-        <span className="text-lg font-bold text-brand-700">{t('common:app.name')}</span>
+        <span><BrandMark /><span className="sr-only">{t('common:app.name')}</span></span>
         <PlatformLanguageToggle />
       </div>
       {step ? (
@@ -66,16 +75,16 @@ export function PlatformLogin() {
       ) : (
         <>
           <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-slate-900">{t('platform:login.title')}</h1>
-            <p className="text-sm text-slate-600">{t('platform:login.subtitle')}</p>
+            <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('platform:login.title')}</h1>
+            <p className="text-sm text-ink-muted">{t('platform:login.subtitle')}</p>
           </div>
           {formError && <Alert>{formError}</Alert>}
-          <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+          <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-4">
             <Field id="email" label={t('platform:login.email')} error={fieldErrors['email']} required>
               <Input name="email" type="email" autoComplete="username" autoCapitalize="none" defaultValue={email} ltr />
             </Field>
             <Field id="password" label={t('platform:login.password')} error={fieldErrors['password']} required>
-              <Input name="password" type="password" autoComplete="current-password" />
+              <PasswordInput name="password" autoComplete="current-password" />
             </Field>
             <Button type="submit" loading={busy} className="w-full">{t('platform:login.submit')}</Button>
           </form>

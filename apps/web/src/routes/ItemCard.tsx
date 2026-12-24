@@ -284,25 +284,34 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       <Card className="space-y-4">
         <div>
           <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
-          <bdi className="block text-lg font-semibold text-ink">{displayName(item, locale)}</bdi>
+          <bdi className="block text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal">{displayName(item, locale)}</bdi>
           {otherName && <bdi className="block text-md text-ink-muted">{otherName}</bdi>}
         </div>
         <dl className="flex flex-wrap gap-x-8 gap-y-2 text-md">
           <div>
-            <dt className="text-xs font-semibold text-ink-muted">{t('card.unit')}</dt>
+            <dt className="text-sm text-ink-muted">{t('card.unit')}</dt>
             <dd className="text-ink"><bdi>{item.unit}</bdi></dd>
           </div>
           <div>
-            <dt className="text-xs font-semibold text-ink-muted">{t('card.minQty')}</dt>
+            <dt className="text-sm text-ink-muted">{t('card.minQty')}</dt>
             <dd className="text-ink" data-testid="card-min-qty">
               {item.minQty === null ? DASH : (<><span className="tabular-nums">{formatQty(item.minQty, locale)}</span> <bdi>{item.unit}</bdi></>)}
             </dd>
           </div>
         </dl>
         <CustomFieldList entity={CustomFieldEntity.ITEM} values={item.customFields} />
-        {data && (
-          <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 border-t border-slate-200 pt-4 sm:grid-cols-3">
-            <Figure label={t('card.qtyOnHand')} testId="balance-qty" value={formatQty(data.balance.qty, locale)} unit={item.unit} />
+      </Card>
+
+      {data && (
+        <section aria-label={t('card.balance')} className="grid overflow-hidden rounded-card bg-white shadow-card lg:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)]">
+          <div className="bg-brand-700 p-5 text-white sm:p-7">
+            <p className="text-sm text-brand-100">{t('card.qtyOnHand')}</p>
+            <p className="mt-1 text-5xl font-semibold tracking-tight rtl:tracking-normal">
+              <span data-testid="balance-qty" className="tabular-nums">{formatQty(data.balance.qty, locale)}</span>
+              <bdi className="ms-2 text-xl font-normal tracking-normal">{item.unit}</bdi>
+            </p>
+          </div>
+          <div className="grid grid-cols-2 content-center gap-x-6 gap-y-5 p-5 sm:p-7">
             <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t(`common:currency.${currency}`)} />
             <Figure
               label={t('card.avgCost')}
@@ -316,9 +325,9 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
                 <Figure label={t('card.openingValue')} testId="opening-value" value={formatMoney(data.openingBalance.value, locale)} />
               </>
             )}
-          </section>
-        )}
-      </Card>
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setFilter('projectId', event.target.value)}>
@@ -336,10 +345,10 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
         <div className="space-y-2">
           {/* The card's own filters, so the PDF and the workbook are the window on screen (D-033, C28). */}
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" className="min-h-11" loading={pdf.busy} disabled={!canWrite} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+            <Button variant="secondary" className="min-h-11" loading={pdf.busy} disabled={!canWrite} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
               {t('card.pdf')}
             </Button>
-            <Button variant="ghost" className="min-h-11" loading={xlsx.busy} disabled={!canWrite} onClick={() => void xlsx.run(() => api.downloadItemCardXlsx(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+            <Button variant="secondary" className="min-h-11" loading={xlsx.busy} disabled={!canWrite} onClick={() => void xlsx.run(() => api.downloadItemCardXlsx(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
               {t('card.excel')}
             </Button>
           </div>
@@ -359,7 +368,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       {/* Outside the loaded card: the re-read it announces clears `data` first, and a notice that
           blinks out while the server answers reads as nothing having happened. */}
       {priceNotice && (
-        <p role="status" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+        <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
           {priceNotice}
         </p>
       )}
@@ -369,7 +378,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       {data && (
         <>
           {data.pricePendingCount > 0 && (
-            <div className="space-y-1 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
+            <div className="space-y-1 animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
               <p role="status">
                 {t('card.provisional', { count: data.pricePendingCount, n: formatInt(data.pricePendingCount, locale) })}
               </p>
@@ -426,12 +435,12 @@ function Figure({ label, value, testId, unit, tip }: { label: string; value: str
     <div>
       {/* Top-aligned and wrapping: a closed tip is as tall as the label (see `HelpTip` `tight`); an open one wraps below it. */}
       <div className="flex flex-wrap items-start gap-x-1">
-        <p className="text-xs font-semibold text-ink-muted">{label}</p>
+        <p className="text-sm text-ink-muted">{label}</p>
         {tip}
       </div>
-      <p className="text-xl font-bold text-ink">
+      <p className="mt-1 text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal">
         <span data-testid={testId} className="tabular-nums">{value}</span>
-        {unit && <bdi className="ms-1 text-sm font-semibold text-ink-muted">{unit}</bdi>}
+        {unit && <bdi className="ms-1.5 text-md font-normal tracking-normal text-ink-muted">{unit}</bdi>}
       </p>
     </div>
   );

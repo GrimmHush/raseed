@@ -157,7 +157,7 @@ export function Transfers() {
         <PageHeader
           title={offline ? t('offline:transfers.title') : t('transfers:title')}
           actions={canDispatch && !offline && (
-            <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+            <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
               {t('transfers:newTransfer')}
             </Link>
           )}
@@ -218,7 +218,7 @@ export function Transfers() {
                 title={t('transfers:list.empty')}
                 body={t(canDispatch ? 'transfers:list.emptyNext' : 'transfers:list.emptyView')}
                 action={canDispatch && (
-                  <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                  <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
                     {t('transfers:newTransfer')}
                   </Link>
                 )}

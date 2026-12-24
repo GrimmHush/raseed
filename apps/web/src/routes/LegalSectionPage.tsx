@@ -44,7 +44,7 @@ function LegalSectionPage({ section }: { section: LegalSectionName }) {
 
   return (
     <LegalShell>
-      <h1 className="text-2xl font-bold">{title}</h1>
+      <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal">{title}</h1>
       {shown.state === 'loading' && <p role="status" className="mt-4 text-ink-muted">{t('common:state.loading')}</p>}
       {shown.state === 'none' && <p className="mt-4">{t('legal:terms.none')}</p>}
       {shown.state === 'error' && (

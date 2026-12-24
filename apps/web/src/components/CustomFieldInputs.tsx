@@ -163,8 +163,8 @@ export function CustomFieldList({ entity, values }: { entity: CustomFieldEntityV
     <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
       {shown.map((d) => (
         <div key={d.id} className="flex gap-2">
-          <dt className="font-semibold text-slate-700">{fieldLabel(d, locale)}:</dt>
-          <dd className="min-w-0 text-slate-900"><bdi>{String(values![d.key])}</bdi></dd>
+          <dt className="font-semibold text-ink">{fieldLabel(d, locale)}:</dt>
+          <dd className="min-w-0 text-ink"><bdi>{String(values![d.key])}</bdi></dd>
         </div>
       ))}
     </dl>

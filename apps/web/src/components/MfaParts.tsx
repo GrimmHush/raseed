@@ -43,7 +43,9 @@ export function useCodeForm(onRestart?: (message: string | null) => void) {
     }
   }
 
-  return { value, setValue, fieldError, setFieldError, formError, setFormError, busy, submit };
+  /** Typing takes the message away: it was about the code just replaced. */
+  const edit = (next: string) => { setValue(next); setFieldError(undefined); };
+  return { value, setValue: edit, fieldError, setFieldError, formError, setFormError, busy, submit };
 }
 
 type WiredInput = { value: string; onChange: (v: string) => void } & Omit<ComponentProps<typeof Input>, 'value' | 'onChange'>;
@@ -127,7 +129,7 @@ export function SetupKey({ secret, label }: { secret: string; label: string }) {
         <code
           dir="ltr" // logical-css-ignore: a base32 key is direction-fixed content
           data-testid="mfa-setup-key"
-          className="select-all break-all font-mono text-base text-slate-900">{groupsOfFour(secret)}</code>
+          className="select-all break-all font-mono text-base text-ink">{groupsOfFour(secret)}</code>
       </dd>
     </dl>
   );
@@ -162,16 +164,16 @@ export function RecoveryCodes({ codes, onSaved, text, heading: Heading = 'h1' }:
   return (
     <>
       <div className="space-y-1">
-        <Heading id={headingId} className={Heading === 'h1' ? 'text-2xl font-bold text-slate-900' : 'text-lg font-semibold text-ink'}>
+        <Heading id={headingId} className={Heading === 'h1' ? 'text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink' : 'text-lg font-semibold text-ink'}>
           {text.title}
         </Heading>
-        <p className="text-sm text-slate-600">{text.subtitle}</p>
+        <p className="text-sm text-ink-muted">{text.subtitle}</p>
       </div>
       <ol
         aria-labelledby={headingId}
         dir="ltr" // logical-css-ignore: recovery codes are direction-fixed content
         data-testid="mfa-recovery-codes"
-        className="grid grid-cols-2 gap-2 rounded-card border border-slate-200 bg-white p-4 font-mono text-base text-slate-900">
+        className="grid grid-cols-2 gap-2 rounded-card border border-slate-200 bg-white p-4 font-mono text-base text-ink">
         {codes.map((code) => <li key={code}>{code}</li>)}
       </ol>
       <div className="flex flex-wrap gap-2">
@@ -198,8 +200,8 @@ export function RecoveryCodeSpent({ remaining, onContinue, text }: { remaining: 
   return (
     <>
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-slate-900">{text.title}</h1>
-        <p className="text-sm text-slate-600">{text.remaining}</p>
+        <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{text.title}</h1>
+        <p className="text-sm text-ink-muted">{text.remaining}</p>
       </div>
       {remaining <= FEW_RECOVERY_CODES && <Alert tone="warning">{text.low}</Alert>}
       {/* eslint-disable-next-line jsx-a11y/no-autofocus -- the screen's only action, shown in place of the sign-in form */}

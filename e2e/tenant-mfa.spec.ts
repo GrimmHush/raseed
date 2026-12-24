@@ -115,6 +115,7 @@ async function signInWithCode(page: Page, who: Credentials, secret: Buffer, step
 }
 
 async function signOut(page: Page): Promise<void> {
+  await page.getByTestId('account-menu').click();
   await page.getByRole('button', { name: arCommon.nav.logout }).click();
   await expect(page.getByRole('heading', { level: 1, name: arAuth.login.title })).toBeVisible();
 }

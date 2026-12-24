@@ -62,7 +62,7 @@ describe('VoidDialog', () => {
     const { onVoided } = open({ '/movements/m1/void': reply(409, { code: 'MOVEMENT_ALREADY_VOIDED' }) });
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Entered twice' } });
     fireEvent.click(screen.getByRole('button', { name: 'Void movement' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('This movement has already been voided.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This movement is already voided. Reload the page to see it.');
     expect(onVoided).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toHaveAttribute('open');
   });

@@ -19,67 +19,67 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 
 | Code | Status | English | Arabic | Handled in |
 | --- | --- | --- | --- | --- |
-| `VALIDATION_FAILED` | 400, 415, 422 | Please check the highlighted fields. | يرجى التحقق من الحقول المحددة. | `auth/formErrors.ts`, `components/CategoryPanel.tsx`, `routes/CompanySettings.tsx`, `routes/CustomFieldsSettings.tsx`, `routes/ItemForm.tsx`, `routes/TransferDetail.tsx` |
-| `NOT_FOUND` | 404 | That record was not found. | لم يتم العثور على السجل. | `routes/Terms.tsx` |
+| `VALIDATION_FAILED` | 400, 415, 422 | Some details need another look. Check the fields and try again. | بعض البيانات تحتاج إلى مراجعة. تحقق من الحقول وحاول مرة أخرى. | `components/CategoryPanel.tsx`, `routes/CompanySettings.tsx`, `routes/CustomFieldsSettings.tsx`, `routes/ItemForm.tsx`, `routes/TransferDetail.tsx` |
+| `NOT_FOUND` | 404 | This record can't be found. It may have been removed, or the link is wrong. | تعذّر العثور على هذا السجل. ربما أُزيل أو أن الرابط غير صحيح. | `routes/Terms.tsx` |
 | `UNAUTHENTICATED` | 401 | Please log in to continue. | يرجى تسجيل الدخول للمتابعة. | `auth/AuthProvider.tsx`, `offline/OfflineProvider.tsx`, `offline/sync.ts`, `platform/platformClient.ts`, `routes/MovementEntry.tsx` |
-| `FORBIDDEN` | 403 | You do not have permission to do that. | ليست لديك صلاحية للقيام بذلك. | (text only) |
+| `FORBIDDEN` | 403 | Your role doesn't allow this. Ask your manager if you need it. | دورك لا يسمح بذلك. اسأل مديرك إن كنت تحتاج إليه. | (text only) |
 | `INTERNAL` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | `api/client.ts`, `auth/formErrors.ts`, `offline/sync.ts`, `routes/SyncIssues.tsx` |
-| `RATE_LIMITED` | 429 | Too many attempts. Wait a moment and try again. | محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى. | `components/VerificationBanner.tsx` |
-| `EMAIL_TAKEN` | 409 | That email is already registered. | هذا البريد الإلكتروني مسجل بالفعل. | (text only) |
-| `PHONE_TAKEN` | 409 | That phone number is already registered. | رقم الهاتف هذا مسجل بالفعل. | (text only) |
-| `INVALID_CREDENTIALS` | 401 | Incorrect login details. | بيانات الدخول غير صحيحة. | (text only) |
+| `RATE_LIMITED` | 429 | Too many tries in a short time. Wait a minute, then try again. | محاولات كثيرة في وقت قصير. انتظر دقيقة ثم حاول مرة أخرى. | `components/VerificationBanner.tsx` |
+| `EMAIL_TAKEN` | 409 | This email already has an account. Use another one, or log in with it. | لهذا البريد الإلكتروني حساب بالفعل. استخدم بريدًا آخر أو سجّل الدخول به. | (text only) |
+| `PHONE_TAKEN` | 409 | This phone number already has an account. Use another number. | لرقم الهاتف هذا حساب بالفعل. استخدم رقمًا آخر. | (text only) |
+| `INVALID_CREDENTIALS` | 401 | The email, phone number or password isn't right. Check them and try again. | البريد الإلكتروني أو رقم الهاتف أو كلمة المرور غير صحيح. تحقق منها وحاول مرة أخرى. | (text only) |
 | `ACCOUNT_INACTIVE` | 401 | This account has been deactivated. Contact your manager. | تم إيقاف هذا الحساب. تواصل مع مديرك. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
 | `SESSION_REPLACED` | 401 | This account was opened on another device. Sign in again to use it here. | تم فتح هذا الحساب على جهاز آخر. سجّل الدخول مرة أخرى لاستخدامه هنا. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
 | `CONTACT_REQUIRED` | (not a response code) | Enter an email address or a phone number. | أدخل بريداً إلكترونياً أو رقم هاتف. | (text only) |
 | `EMAIL_REQUIRED` | (not a response code) | Enter an email address. | أدخل بريداً إلكترونياً. | (text only) |
 | `PASSWORD_CHANGE_REQUIRED` | 403 | Change your temporary password first. | غيّر كلمة المرور المؤقتة أولاً. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
-| `WRONG_CURRENT_PASSWORD` | 401 | The current password is wrong. | كلمة المرور الحالية غير صحيحة. | `components/MfaSettings.tsx`, `routes/ChangePassword.tsx` |
+| `WRONG_CURRENT_PASSWORD` | 401 | That isn't your current password. Try again. | هذه ليست كلمة مرورك الحالية. حاول مرة أخرى. | `components/MfaSettings.tsx`, `routes/ChangePassword.tsx` |
 | `CANNOT_RESET_OWN_PASSWORD` | 409 | You cannot reset your own password. Change it from your account instead. | لا يمكنك إعادة تعيين كلمة مرورك. غيّرها من حسابك. | (text only) |
 | `RESET_LINK_INVALID` | 400 | This link has expired or was already used. Ask for a new one. | انتهت صلاحية هذا الرابط أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/ResetPassword.tsx` |
 | `PLAN_PROJECT_LIMIT` | 409 | Your plan does not allow more projects. Upgrade to add another. | خطتك لا تسمح بمزيد من المشاريع. قم بالترقية لإضافة مشروع آخر. | `routes/Projects.tsx` |
 | `SEAT_LIMIT` | 409 | All seats for this project are in use. Add an extra seat or deactivate a user. | جميع المقاعد لهذا المشروع مستخدمة. أضف مقعداً إضافياً أو أوقف مستخدماً. | `components/AddUserForm.tsx`, `routes/Users.tsx` |
 | `SUBSCRIPTION_READ_ONLY` | 403 | Your subscription has expired. You can view data but not change it. Management can renew it under Billing. | انتهى اشتراكك. يمكنك عرض البيانات دون تعديلها. يمكن للإدارة تجديده من صفحة الفوترة. | `api/client.ts`, `offline/sync.ts` |
 | `TENANT_CONTEXT_MISSING` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | (text only) |
-| `ITEM_CODE_TAKEN` | 409 | That item code is already in use. | هذا الرمز مستخدم بالفعل لصنف آخر. | `routes/ItemForm.tsx` |
+| `ITEM_CODE_TAKEN` | 409 | Another item already uses this code. Choose a different one. | هذا الرمز مستخدم لصنف آخر. اختر رمزًا مختلفًا. | `routes/ItemForm.tsx` |
 | `ITEM_CODE_IMMUTABLE` | 409 | An item code cannot change once the item has movements. | لا يمكن تغيير رمز الصنف بعد تسجيل أول حركة. | `routes/ItemForm.tsx` |
 | `ITEM_INACTIVE` | 409 | That item is deactivated. Reactivate it to record an inbound movement. | هذا الصنف غير مُفعَّل. فعِّله أولاً لتسجيل حركة إدخال. | (text only) |
-| `INSUFFICIENT_STOCK` | 409 | Not enough stock available. | الكمية المتاحة غير كافية. | `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
+| `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
 | `PROJECT_ARCHIVED` | 409 | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | (text only) |
 | `BACKDATE_NOT_ALLOWED` | 403 | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `routes/SyncIssues.tsx` |
-| `PRICE_NOT_ALLOWED` | 403 | You cannot enter prices on this project. | لا تملك صلاحية إدخال الأسعار في هذا المشروع. | `routes/MovementEntry.tsx` |
-| `PRICE_NOT_PENDING` | 409 | This receipt is not waiting for a price. | هذا الاستلام لا ينتظر إدخال سعر. | `components/PriceEntry.tsx` |
-| `PROJECT_NAME_TAKEN` | 409 | A project with that name already exists. | يوجد مشروع بهذا الاسم بالفعل. | (text only) |
-| `CATEGORY_NAME_TAKEN` | 409 | A category with that name already exists. | يوجد تصنيف بهذا الاسم بالفعل. | (text only) |
+| `PRICE_NOT_ALLOWED` | 403 | You can't enter prices on this project. Ask your stores manager. | لا يمكنك إدخال الأسعار في هذا المشروع. اسأل مدير المخازن. | `routes/MovementEntry.tsx` |
+| `PRICE_NOT_PENDING` | 409 | This receipt already has its price. Reload the page to see it. | لهذا الاستلام سعر بالفعل. أعد تحميل الصفحة لرؤيته. | `components/PriceEntry.tsx` |
+| `PROJECT_NAME_TAKEN` | 409 | Another project already has this name. Choose a different one. | يوجد مشروع آخر بهذا الاسم. اختر اسمًا مختلفًا. | (text only) |
+| `CATEGORY_NAME_TAKEN` | 409 | Another category already has this name. Choose a different one. | يوجد تصنيف آخر بهذا الاسم. اختر اسمًا مختلفًا. | (text only) |
 | `HOME_PROJECT_REQUIRED` | 422 | Choose the project this user will work on. | اختر المشروع الذي سيعمل عليه هذا المستخدم. | (text only) |
-| `MOVEMENT_ALREADY_VOIDED` | 409 | This movement has already been voided. | تم إلغاء هذه الحركة بالفعل. | (text only) |
+| `MOVEMENT_ALREADY_VOIDED` | 409 | This movement is already voided. Reload the page to see it. | هذه الحركة ملغاة بالفعل. أعد تحميل الصفحة لرؤيتها. | (text only) |
 | `MOVEMENT_NOT_VOIDABLE` | 409 | This kind of movement cannot be voided or corrected. | لا يمكن إلغاء هذا النوع من الحركات أو تصحيحه. | (text only) |
 | `MOVEMENT_HAS_DEPENDENTS` | 409 | Other records depend on this movement, so it cannot be changed. | توجد سجلات أخرى تعتمد على هذه الحركة، لذا لا يمكن تغييرها. | (text only) |
 | `EDIT_WINDOW_CLOSED` | 403 | The 24-hour edit window has closed. Submit an edit request instead. | انتهت مهلة التعديل البالغة 24 ساعة. قدّم طلب تعديل بدلاً من ذلك. | (text only) |
-| `RETURN_SOURCE_INVALID` | 409 | The selected issue does not match this item and project. | حركة الصرف المختارة لا تطابق هذا الصنف والمشروع. | (text only) |
-| `RETURN_EXCEEDS_ISSUED` | 409 | The returned quantity is more than was issued. | الكمية المرتجعة أكبر من الكمية المصروفة. | (text only) |
-| `EDIT_REQUEST_PENDING` | 409 | This movement already has a pending edit request. | لهذه الحركة طلب تعديل قيد المراجعة بالفعل. | (text only) |
-| `EDIT_REQUEST_NOT_PENDING` | 409 | This edit request has already been decided. | تم البت في طلب التعديل هذا بالفعل. | (text only) |
+| `RETURN_SOURCE_INVALID` | 409 | The issue you chose is for another item or project. Choose a matching one. | حركة الصرف المختارة تخص صنفًا أو مشروعًا آخر. اختر حركة مطابقة. | (text only) |
+| `RETURN_EXCEEDS_ISSUED` | 409 | This is more than was issued. Enter the issued quantity or less. | هذه الكمية أكبر من الكمية المصروفة. أدخل الكمية المصروفة أو أقل. | (text only) |
+| `EDIT_REQUEST_PENDING` | 409 | This movement already has an edit request waiting for an answer. | لهذه الحركة طلب تعديل ينتظر الرد بالفعل. | (text only) |
+| `EDIT_REQUEST_NOT_PENDING` | 409 | This edit request was already decided. Reload the page to see the answer. | تم البت في طلب التعديل هذا بالفعل. أعد تحميل الصفحة لرؤية الرد. | (text only) |
 | `TRANSFER_SAME_PROJECT` | (not a response code) | Choose two different projects for a transfer. | اختر مشروعين مختلفين للتحويل. | (text only) |
-| `TRANSFER_NOT_IN_TRANSIT` | 409 | This transfer is no longer in transit. | لم يعد هذا التحويل قيد الشحن. | `routes/TransferDetail.tsx` |
-| `TRANSFER_LINES_MISMATCH` | 409 | The received lines do not match the dispatched lines. | البنود المستلمة لا تطابق البنود المرسلة. | (text only) |
+| `TRANSFER_NOT_IN_TRANSIT` | 409 | This transfer is no longer in transit. Reload the page to see where it stands. | لم يعد هذا التحويل قيد الشحن. أعد تحميل الصفحة لرؤية حالته. | `routes/TransferDetail.tsx` |
+| `TRANSFER_LINES_MISMATCH` | 409 | The received items don't match the ones sent. Reload the page and enter them again. | الأصناف المستلمة لا تطابق المرسلة. أعد تحميل الصفحة وأدخلها مرة أخرى. | (text only) |
 | `PROJECT_HAS_TRANSFERS_IN_TRANSIT` | 409 | This project has transfers in transit. Receive or cancel them first. | لدى هذا المشروع تحويلات قيد الشحن. استلمها أو ألغها أولاً. | (text only) |
 | `CURRENCY_LOCKED` | 409 | The currency cannot be changed once the company has movements. | لا يمكن تغيير العملة بعد تسجيل أول حركة. | `routes/CompanySettings.tsx` |
-| `INVALID_TIMEZONE` | 422 | That timezone is not recognised. | المنطقة الزمنية غير معروفة. | `routes/CompanySettings.tsx` |
-| `PROJECT_LIST_VALUE_TAKEN` | 409 | That value is already in the list. | هذه القيمة موجودة بالفعل في القائمة. | (text only) |
-| `TAG_NOT_IN_PROJECT_LIST` | 422 | That value is not in this project's list. | هذه القيمة غير موجودة في قائمة المشروع. | `components/movement-fields/IssueFields.tsx`, `routes/MovementEntry.tsx` |
-| `PLAN_LINE_TAKEN` | 409 | This item already has a plan line for that block and element. | لهذا الصنف بند خطة بالفعل لهذا المبنى والعنصر. | (text only) |
+| `INVALID_TIMEZONE` | 422 | This timezone isn't known. Write it like Africa/Nairobi. | هذه المنطقة الزمنية غير معروفة. اكتبها مثل ⁨Africa/Nairobi⁩. | `routes/CompanySettings.tsx` |
+| `PROJECT_LIST_VALUE_TAKEN` | 409 | This value is already in the list. | هذه القيمة موجودة في القائمة بالفعل. | (text only) |
+| `TAG_NOT_IN_PROJECT_LIST` | 422 | This value isn't in the project's list. Choose one from the list. | هذه القيمة ليست في قائمة المشروع. اختر قيمة من القائمة. | `components/movement-fields/IssueFields.tsx`, `routes/MovementEntry.tsx` |
+| `PLAN_LINE_TAKEN` | 409 | This item already has a plan line for this block and element. Edit that line instead. | لهذا الصنف بند خطة بالفعل لهذا المبنى والعنصر. عدّل ذلك البند. | (text only) |
 | `PLAN_APPROVAL_REQUIRED` | 409 | This issue exceeds the plan and needs manager approval. | هذا الصرف يتجاوز الخطة ويحتاج إلى موافقة المدير. | `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
 | `ASSET_INSUFFICIENT_QTY` | 409 | Not enough unassigned units of this asset. | لا توجد وحدات غير مخصصة كافية من هذا الأصل. | `components/AssetDialogs.tsx` |
-| `ASSET_ASSIGNMENT_RETURNED` | 409 | This assignment has already been returned. | تمت إعادة هذا التخصيص بالفعل. | (text only) |
+| `ASSET_ASSIGNMENT_RETURNED` | 409 | These units were already returned. Reload the page to see it. | أُعيدت هذه الوحدات بالفعل. أعد تحميل الصفحة لرؤية ذلك. | (text only) |
 | `ASSET_QTY_BELOW_ASSIGNED` | 409 | The total cannot be lower than the units currently assigned. | لا يمكن أن يقل الإجمالي عن الوحدات المخصصة حالياً. | (text only) |
 | `ASSET_INACTIVE` | 409 | This asset is deactivated. Reactivate it before assigning it. | هذا الأصل معطّل. أعد تفعيله قبل تخصيصه. | (text only) |
 | `REPORT_TOO_LARGE` | 422 | This report is too large to produce. Narrow the filters (project or dates) and try again. | هذا التقرير كبير جداً. ضيّق المرشحات (المشروع أو التواريخ) وحاول مرة أخرى. | `components/useDownload.ts` |
 | `EXPORT_FAILED` | 503 | The export could not be produced. Try again. | تعذّر إنشاء الملف. حاول مرة أخرى. | (text only) |
-| `CUSTOM_FIELD_KEY_TAKEN` | 409 | A custom field with this key already exists. | يوجد حقل مخصص بهذا المفتاح بالفعل. | `routes/CustomFieldsSettings.tsx` |
+| `CUSTOM_FIELD_KEY_TAKEN` | 409 | Another custom field already uses this key. Choose a different one. | هذا المفتاح مستخدم لحقل مخصص آخر. اختر مفتاحًا مختلفًا. | `routes/CustomFieldsSettings.tsx` |
 | `CUSTOM_FIELD_LIMIT` | 409 | You have reached the limit of 50 custom fields. | وصلت إلى الحد الأقصى وهو 50 حقلاً مخصصاً. | (text only) |
 | `CUSTOM_FIELD_INVALID` | 422 | Some custom field values are not valid. Check them and try again. | بعض قيم الحقول المخصصة غير صالحة. راجعها وحاول مرة أخرى. | `auth/formErrors.ts`, `routes/ItemForm.tsx`, `routes/MovementEntry.tsx` |
 | `FILE_TOO_LARGE` | 413 | This file is larger than 5 MB. Split it and upload the parts. | حجم الملف أكبر من 5 ميغابايت. قسّمه وارفع الأجزاء. | (text only) |
-| `IMPORT_FILE_INVALID` | 422 | This is not a readable Excel (.xlsx) file. | هذا ليس ملف إكسل (.xlsx) صالحًا للقراءة. | (text only) |
+| `IMPORT_FILE_INVALID` | 422 | This file can't be read as Excel. Save it as .xlsx and upload it again. | تعذّرت قراءة هذا الملف كملف إكسل. احفظه بصيغة ⁨.xlsx⁩ وارفعه مرة أخرى. | (text only) |
 | `IMPORT_TEMPLATE_MISMATCH` | 422 | The file does not match the template: a required column is missing or a column appears twice. | الملف لا يطابق القالب: عمود مطلوب مفقود أو عمود مكرر. | `routes/Imports.tsx` |
 | `IMPORT_TOO_LARGE` | 422 | This file has more than 5,000 rows. Split it and upload the parts. | يحتوي الملف على أكثر من 5000 صف. قسّمه وارفع الأجزاء. | `routes/Imports.tsx` |
 | `IMPORT_NO_ROWS` | 422 | This file has no rows to import. Fill the rows below the example row and upload it again. | لا يحتوي الملف على صفوف للاستيراد. املأ الصفوف أسفل صف المثال ثم ارفعه مرة أخرى. | (text only) |
@@ -142,3 +142,4 @@ Keys in errors.json that are not API codes: the web app raises these itself, or 
 | `NETWORK` | No connection. Check your network and try again. | لا يوجد اتصال. تحقق من الشبكة وحاول مرة أخرى. |
 | `reference` | Reference: {{id}} | المرجع: ⁨{{id}}⁩ |
 | `chunkLoad` | This page could not be loaded. Check your connection, then reload. | تعذّر تحميل هذه الصفحة. تحقق من الاتصال ثم أعد التحميل. |
+| `issue` | (none: shows INTERNAL's text) | (none: shows INTERNAL's text) |

@@ -145,6 +145,7 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
 }
 
 async function signOut(page: Page): Promise<void> {
+  await page.getByTestId('account-menu').click();
   await page.getByRole('button', { name: arCommon.nav.logout }).click();
   await expect(page.getByLabel(arAuth.login.identifier, { exact: true })).toBeVisible();
 }

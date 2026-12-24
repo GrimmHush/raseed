@@ -103,6 +103,7 @@ test('logging in on a second device signs the first one out with a translated me
     // Signup binds the session to a server-generated device id and stores none in
     // the browser, so sign out and in again: that is when the web app generates
     // and stores this device's own id (apps/web/src/auth/deviceId.ts).
+    await firstPage.getByTestId('account-menu').click();
     await firstPage.getByRole('button', { name: arCommon.nav.logout }).click();
     // Signing out lands on the landing page; wait for it, or the next goto races the sign-out request.
     await expect(firstPage.getByRole('heading', { level: 1, name: arLanding.hero.title })).toBeVisible();

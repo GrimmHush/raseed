@@ -59,7 +59,6 @@
     "notes": "Notes (optional)",
     "confirm": "Assign",
     "needsTarget": "Choose a project or enter a person.",
-    "invalid": "Check this value.",
     "insufficient_one": "Not enough unassigned units of this asset. Only {{available}} unassigned unit is available.",
     "insufficient_other": "Not enough unassigned units of this asset. Only {{available}} unassigned units are available."
   },
@@ -69,8 +68,7 @@
     "condition": "Condition",
     "returnedAt": "Date returned",
     "notes": "Notes (optional)",
-    "confirm": "Record return",
-    "invalid": "Check this value."
+    "confirm": "Record return"
   },
   "form": {
     "newTitle": "New asset",

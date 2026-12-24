@@ -177,7 +177,7 @@ describe('Login', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'wrong password here');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect login details.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The email, phone number or password isn\'t right. Check them and try again.');
   });
 
   it('shows the Arabic text for the same code, not the generic error', async () => {
@@ -190,7 +190,7 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('بيانات الدخول غير صحيحة.');
+    expect(alert).toHaveTextContent('البريد الإلكتروني أو رقم الهاتف أو كلمة المرور غير صحيح.');
     expect(alert).not.toHaveTextContent('حدث خطأ ما');
   });
 
@@ -205,7 +205,10 @@ describe('Login', () => {
 
     await waitFor(() => expect(screen.getByLabelText('Email or phone')).toHaveAttribute('aria-invalid', 'true'));
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getAllByText('Please check the highlighted fields.')).toHaveLength(2);
+    expect(screen.getByText('Enter your email or phone number.')).toBeInTheDocument();
+    expect(screen.getByText('Enter your password.')).toBeInTheDocument();
+    // The first field with a problem takes the focus.
+    expect(screen.getByLabelText('Email or phone')).toHaveFocus();
     expect(callsTo(api, '/auth/login')).toHaveLength(0);
   });
 

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { FieldError } from './FieldError';
 import { cloneElement, type ReactElement, type ReactNode } from 'react';
 
 interface ControlProps {
@@ -38,13 +39,13 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, req
     <div className="space-y-1.5">
       {required ? (
         <div className="flex items-baseline gap-1.5">
-          <label htmlFor={id} className="block text-sm font-semibold text-ink-muted">
+          <label htmlFor={id} className="block text-sm font-semibold text-ink">
             {label}
           </label>
           <span id={`${id}-required`} aria-hidden="true" className="text-xs text-ink-subtle">{t('form.required')}</span>
         </div>
       ) : (
-        <label htmlFor={id} className="block text-sm font-semibold text-ink-muted">
+        <label htmlFor={id} className="block text-sm font-semibold text-ink">
           {label}
         </label>
       )}
@@ -57,10 +58,10 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, req
         'aria-required': required ? 'true' : undefined,
       })}
       {hint && (
-        <p id={`${id}-hint`} className="text-xs text-ink-subtle">{hint}</p>
+        <p id={`${id}-hint`} className="text-sm text-ink-subtle">{hint}</p>
       )}
       {error && (
-        <p id={`${id}-error`} className="text-xs font-medium text-danger-700">{error}</p>
+        <FieldError id={`${id}-error`}>{error}</FieldError>
       )}
     </div>
   );

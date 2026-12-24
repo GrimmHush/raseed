@@ -135,7 +135,7 @@ export function Catalog() {
         <PageHeader
           title={t('catalog:title')}
           actions={canEdit && (
-            <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+            <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
               {t('catalog:add')}
             </WriteLink>
           )}
@@ -167,7 +167,7 @@ export function Catalog() {
                 title={t('catalog:empty')}
                 body={t(canEdit ? 'catalog:emptyNext' : 'catalog:emptyAsk')}
                 action={canEdit && (
-                  <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                  <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
                     {t('catalog:add')}
                   </WriteLink>
                 )}

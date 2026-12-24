@@ -233,7 +233,7 @@ describe('Projects', () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('Project name'), 'K');
     await user.click(screen.getByRole('button', { name: 'Add project' }));
-    expect(await screen.findByText(enErrors.VALIDATION_FAILED)).toBeInTheDocument();
+    expect(await screen.findByText(enErrors.issue.need.name2)).toBeInTheDocument();
     expect(posts(fetchMock)).toHaveLength(0);
   });
 

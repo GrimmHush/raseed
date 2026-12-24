@@ -15,7 +15,7 @@ interface SegmentedControlProps {
   label: string;
   /** Keep the label for assistive technology only, when the page already says what the choice is about. */
   labelHidden?: boolean;
-  /** `choice` is a row of bordered buttons; `toggle` is one pill holding the options, for a two-way switch. */
+  /** `choice` is a track of options that may wrap; `toggle` is one pill holding the options, for a two-way switch. */
   variant?: 'choice' | 'toggle';
 }
 
@@ -72,12 +72,12 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
 
   return (
     <div className={toggle ? 'mt-5' : 'space-y-1.5'}>
-      <p id={labelId} className={labelHidden ? 'sr-only' : 'block text-sm font-semibold text-ink-muted'}>{label}</p>
+      <p id={labelId} className={labelHidden ? 'sr-only' : 'block text-sm font-semibold text-ink'}>{label}</p>
       <div
         ref={group}
         role="radiogroup"
         aria-labelledby={labelId}
-        className={toggle ? 'mx-auto flex w-fit rounded-control border border-slate-200 bg-white p-1' : 'flex flex-wrap gap-2'}
+        className={toggle ? 'mx-auto flex w-fit rounded-full bg-slate-200 p-1' : 'flex flex-wrap gap-1 rounded-2xl bg-slate-200 p-1'}
       >
         {options.map((option, index) => {
           const checked = index === checkedIndex;
@@ -92,10 +92,10 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
               onClick={() => onChange(option.value)}
               onKeyDown={(event) => onKeyDown(event, index)}
               className={toggle
-                ? `min-h-11 rounded-control px-4 py-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
-                  checked ? 'bg-brand-700 text-white' : 'text-ink-muted hover:bg-slate-100'}`
-                : `min-h-11 rounded-control border px-3 py-2 text-sm font-semibold transition ${
-                  checked ? 'border-brand-700 bg-brand-700 text-white' : 'border-slate-300 bg-white text-ink hover:bg-surface'}`}
+                ? `min-h-11 rounded-full px-5 py-1.5 text-sm font-semibold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
+                  checked ? 'bg-brand-700 text-white' : 'text-ink-muted hover:text-ink'}`
+                : `min-h-11 flex-auto rounded-control px-4 py-2 text-md font-semibold transition duration-150 active:scale-[0.97] ${
+                  checked ? 'bg-brand-700 text-white shadow-card' : 'text-ink hover:bg-white/60'}`}
             >
               {option.label}
             </button>

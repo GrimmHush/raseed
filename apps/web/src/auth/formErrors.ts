@@ -3,7 +3,50 @@ import { useTranslation } from 'react-i18next';
 import { ERROR_CODES } from '@raseed/shared';
 import { ApiError } from '../api/client';
 
-interface Issue { path: PropertyKey[]; message: string }
+/** What this module reads of a zod issue (its `code` and, for a limit, the limit and what it counts). */
+interface Issue {
+  path: PropertyKey[];
+  message: string;
+  code?: string;
+  origin?: string;
+  format?: string;
+  minimum?: number | bigint;
+  maximum?: number | bigint;
+}
+
+/** Fields whose emptiness has its own sentence (errors.json, issue.need). */
+const NEEDS = ['companyName', 'name', 'email', 'identifier', 'password', 'currentPassword', 'value', 'recoveryCode', 'reference', 'note'];
+/** What a field holds, by its schema name, for a refusal that says only "not in the right form". */
+const KIND: Partial<Record<string, string>> = {
+  phone: 'phone', email: 'email', code: 'code', country: 'country', recoveryCode: 'invalid',
+  qty: 'whole', totalQty: 'whole', amountKes: 'whole', days: 'whole',
+  plannedQty: 'positive', unitPrice: 'number', unitCost: 'number', minQty: 'number',
+  issuedAt: 'date', returnedAt: 'date', paidAt: 'date', expectedReturn: 'date',
+};
+/** A minimum this short only means "fill it in", so the sentence is the empty field's (which names the two letters where they matter). */
+const FILL_IN_UP_TO = 3;
+
+/** The errors.json key (and its limit) that says what to do about one zod issue. M32 ruling 6: never a bare "check this". */
+function issueKey(field: string, issue: Issue): [string, Record<string, string>?] {
+  const need = NEEDS.includes(field) ? `issue.need.${field}` : 'issue.empty';
+  const kind = KIND[field];
+  switch (issue.code) {
+    case 'invalid_type':
+      return [kind ? `issue.${kind}` : need];
+    case 'invalid_value':
+      return ['issue.choose'];
+    case 'too_small':
+      if (issue.origin === 'string') {
+        if (field === 'name' && issue.minimum === 2) return ['issue.need.name2'];
+        return Number(issue.minimum) <= FILL_IN_UP_TO ? [need] : ['issue.short', { min: String(issue.minimum) }];
+      }
+      return Number(issue.minimum) === 0 && kind === 'whole' ? ['issue.positive'] : ['issue.low', { min: String(issue.minimum) }];
+    case 'too_big':
+      return [issue.origin === 'string' ? 'issue.long' : 'issue.high', { max: String(issue.maximum) }];
+    default:
+      return [`issue.${issue.format === 'email' ? 'email' : (kind ?? 'invalid')}`];
+  }
+}
 
 /** A field a server 422 named: a dotted zod path and the zod issue code. No message text is ever sent. */
 export interface ServerField { path: string; code: string }
@@ -97,7 +140,7 @@ export function useErrorText() {
     [forCode, showsAsInternal, referenceFor],
   );
 
-  /** First issue per field. A schema message that is itself an error code (e.g. CONTACT_REQUIRED) is used. */
+  /** First issue per field, as what to do about it. A schema message that is itself an error code (CONTACT_REQUIRED) is used. */
   const forIssues = useCallback(
     (issues: Issue[]): Record<string, string> => {
       const out: Record<string, string> = {};
@@ -106,7 +149,7 @@ export function useErrorText() {
         if (field in out) continue;
         out[field] = i18n.exists(`errors:${issue.message}`)
           ? t(issue.message)
-          : t(ERROR_CODES.VALIDATION_FAILED);
+          : t(...issueKey(field, issue));
       }
       return out;
     },

@@ -73,7 +73,7 @@ describe('ForgotPassword', () => {
     renderPage();
     await userEvent.type(await screen.findByLabelText('Email'), 'saif@example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many tries in a short time.');
     expect(screen.queryByText(/we sent a link/)).not.toBeInTheDocument();
   });
 });

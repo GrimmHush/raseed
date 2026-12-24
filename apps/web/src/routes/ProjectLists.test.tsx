@@ -77,7 +77,7 @@ describe('ProjectLists', () => {
     const u = userEvent.setup();
     await u.type(await within(await screen.findByRole('region', { name: 'Blocks' })).findByLabelText('New value'), 'BLOCK a');
     await u.click(within(section('Blocks')).getByRole('button', { name: 'Add' }));
-    expect(await screen.findByText('That value is already in the list.')).toBeInTheDocument();
+    expect(await screen.findByText('This value is already in the list.')).toBeInTheDocument();
     expect(bodyOf(posts(mock)[0])).toEqual({ kind: 'BLOCK', value: 'BLOCK a' });
   });
 
@@ -86,7 +86,7 @@ describe('ProjectLists', () => {
     const u = userEvent.setup();
     await u.click(await within(await screen.findByRole('region', { name: 'Blocks' })).findByRole('button', { name: 'Add' }));
     expect(posts(mock)).toHaveLength(0);
-    expect(screen.getByText('Please check the highlighted fields.')).toBeInTheDocument();
+    expect(screen.getByText('Enter a value for the list.')).toBeInTheDocument();
   });
 
   it('removes a value', async () => {

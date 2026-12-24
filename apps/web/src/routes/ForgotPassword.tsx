@@ -9,6 +9,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useFormErrors } from '../components/ui/formValidation';
 import { useTypedForm } from '../pwa/dirtyForm';
 
 /**
@@ -18,7 +19,11 @@ import { useTypedForm } from '../pwa/dirtyForm';
 export function ForgotPassword() {
   const { t } = useTranslation(['auth', 'common']);
   const { forError, forIssues } = useErrorText();
-  const [emailError, setEmailError] = useState<string | undefined>();
+  const parseForm = (element: HTMLFormElement) => forgotPasswordSchema.safeParse({ email: new FormData(element).get('email') });
+  const { errors, refuse, clear, formProps } = useFormErrors((element) => {
+    const parsed = parseForm(element);
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -28,12 +33,12 @@ export function ForgotPassword() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
-    const parsed = forgotPasswordSchema.safeParse({ email: new FormData(event.currentTarget).get('email') });
+    const parsed = parseForm(event.currentTarget);
     if (!parsed.success) {
-      setEmailError(forIssues(parsed.error.issues)['email']);
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setEmailError(undefined);
+    clear();
     setBusy(true);
     try {
       await publicApi.forgotPassword(parsed.data);
@@ -59,8 +64,8 @@ export function ForgotPassword() {
       {sent ? (
         <p role="status" className="text-sm leading-relaxed">{t('auth:forgotPassword.sent')}</p>
       ) : (
-        <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
-          <Field id="email" label={t('auth:forgotPassword.email')} error={emailError} required>
+        <form onSubmit={(e) => void onSubmit(e)} {...formProps} onInput={markTyped} noValidate className="space-y-4">
+          <Field id="email" label={t('auth:forgotPassword.email')} error={errors['email']} required>
             <Input name="email" type="email" autoComplete="email" autoCapitalize="none" ltr />
           </Field>
           <Button type="submit" loading={busy} className="w-full">{t('auth:forgotPassword.submit')}</Button>

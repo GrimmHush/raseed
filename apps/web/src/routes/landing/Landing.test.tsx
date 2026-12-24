@@ -52,13 +52,14 @@ describe('Landing', () => {
     expect(screen.getByText(line)).toBeInTheDocument();
   });
 
-  it('lays the eight feature cards out two across from sm and four across from lg', () => {
+  it('lays the eight features out two across from sm, and from lg two large panels over six quiet ones', () => {
     const { container } = renderLanding();
     const grid = container.querySelector('#features > div')!;
     expect(grid.className).toContain('sm:grid-cols-2');
-    expect(grid.className).toContain('lg:grid-cols-4');
-    expect(grid.className).not.toContain('lg:grid-cols-3');
+    expect(grid.className).toContain('lg:grid-cols-6');
     expect(grid.children).toHaveLength(8);
+    const spans = [...grid.children].map((child) => (child.className.includes('lg:col-span-3') ? 3 : 2));
+    expect(spans).toEqual([3, 3, 2, 2, 2, 2, 2, 2]);
   });
 
   it.each([['en', 'Portland cement'], ['ar', 'أسمنت بورتلاندي']] as const)('previews the item card, hidden from assistive tech, with three ledger rows (%s)', async (lng, name) => {
@@ -72,15 +73,12 @@ describe('Landing', () => {
     expect(preview.querySelectorAll('tbody tr')).toHaveLength(3);
     // Decorative: not reachable by role, and no chart bars left behind.
     expect(screen.queryByRole('table')).toBeNull();
-    expect(hero.querySelector('[class*="bg-brand-700"][class*="rounded-full"]')).toBeNull();
+    expect(preview.querySelector('[class*="bg-brand-700"][class*="rounded-full"]')).toBeNull();
   });
 
-  it('lets the hero columns and preview shrink so a 320 px phone does not scroll sideways (classes only: jsdom has no layout; e2e a11y measures it)', () => {
+  it('lets the preview shrink so a 320 px phone does not scroll sideways (classes only: jsdom has no layout; e2e a11y measures it)', () => {
     const { container } = renderLanding();
     const hero = container.querySelector('section > div')!;
-    expect(hero.className).toContain('grid-cols-[minmax(0,1fr)]');
-    expect(hero.className).toContain('md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]');
-    expect(hero.firstElementChild!.className).toContain('min-w-0');
     const preview = hero.querySelector('[aria-hidden="true"]:has(table)')!.parentElement!;
     expect(preview.className).toContain('min-w-0');
     expect(preview.className).toContain('overflow-hidden');

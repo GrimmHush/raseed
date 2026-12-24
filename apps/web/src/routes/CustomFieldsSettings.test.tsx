@@ -108,7 +108,7 @@ describe('CustomFieldsSettings', () => {
     await u.type(within(dialog).getByLabelText('Key'), 'gate');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Gate');
     await u.click(within(dialog).getByRole('button', { name: 'Save field' }));
-    expect(await within(dialog).findByText('A custom field with this key already exists.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Another custom field already uses this key. Choose a different one.')).toBeInTheDocument();
   });
 
   it('edits a definition with a patch that cannot touch key or type, and can switch it off', async () => {

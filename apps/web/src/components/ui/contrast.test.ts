@@ -69,7 +69,7 @@ const UI = 3;
 /** Every pair, with where it is drawn. The gradient's two stops are brand-700 and navy (backgroundImage). */
 const PAIRS: Pair[] = [
   // ink on the two page backgrounds: cards, dialogs, tables (white) and the page itself (surface).
-  { fg: 'ink', bg: 'white', kind: 'text', where: 'Card, Dialog, PageHeader title, table cells, secondary Button' },
+  { fg: 'ink', bg: 'white', kind: 'text', where: 'Card, Dialog, PageHeader title, table cells' },
   { fg: 'ink', bg: 'surface', kind: 'text', where: 'page body, project chip' },
   { fg: 'ink-muted', bg: 'white', kind: 'text', where: 'Field and SelectField labels, StatTile label, table headers, EmptyState body, BottomNav link' },
   { fg: 'ink-muted', bg: 'surface', kind: 'text', where: 'opening-balance MovementTypeBadge, loading status' },
@@ -98,22 +98,26 @@ const PAIRS: Pair[] = [
   { fg: 'white', bg: 'danger-600', kind: 'text', where: 'danger Button, AlertBanner (danger) on hover' },
   { fg: 'white', bg: 'danger-700', kind: 'text', where: 'SubscriptionBanner (grace, read-only), AlertBanner (danger), danger Button on hover' },
   { fg: 'white', bg: 'slate-500', kind: 'text', where: 'primary and danger Button, disabled (signup submit while the Terms read)' },
-  // The sidebar and drawer: white and white/90 on each gradient stop.
-  { fg: 'white', bg: 'brand-700', kind: 'text', where: 'Sidebar and MobileDrawer, gradient start' },
-  { fg: 'white', bg: 'navy', kind: 'text', where: 'Sidebar and MobileDrawer, gradient end' },
-  { fg: 'white', fgAlpha: 0.9, bg: 'brand-700', kind: 'text', where: 'Sidebar company name (white/90), gradient start' },
-  { fg: 'white', fgAlpha: 0.9, bg: 'navy', kind: 'text', where: 'Sidebar company name (white/90), gradient end' },
+  // The dark frame (brand-950): the sidebar, the drawer, the signed-out panel, the website.
+  { fg: 'white', bg: 'brand-950', kind: 'text', where: 'Sidebar and MobileDrawer current link, toast' },
+  { fg: 'brand-100', fgAlpha: 0.8, bg: 'brand-950', kind: 'text', where: 'Sidebar and MobileDrawer links, company name (brand-100/80)' },
+  { fg: 'brand-300', bg: 'brand-950', kind: 'text', where: 'toast mark, Sidebar pending count (inverted)' },
+  { fg: 'brand-100', bg: 'brand-700', kind: 'text', where: 'item card on-hand panel, website plan' },
+  { fg: 'ink', bg: 'slate-200', kind: 'text', where: 'secondary Button' },
+  { fg: 'ink', bg: 'slate-300', kind: 'text', where: 'secondary Button on hover' },
+  { fg: 'brand-800', bg: 'brand-100', kind: 'text', where: 'AccountMenu initials' },
   // Focus indicators (index.css :focus-visible, and the rings of Input and SelectField) and the invalid border.
   { fg: 'brand-700', bg: 'white', kind: 'ui', where: 'focus outline on cards and dialogs' },
   { fg: 'brand-700', bg: 'surface', kind: 'ui', where: 'focus outline on the page background' },
-  { fg: 'white', bg: 'brand-700', kind: 'ui', where: 'focus outline on the gradient, start' },
-  { fg: 'white', bg: 'navy', kind: 'ui', where: 'focus outline on the gradient, end' },
+  { fg: 'white', bg: 'brand-700', kind: 'ui', where: 'focus outline on a teal panel' },
+  { fg: 'white', bg: 'brand-950', kind: 'ui', where: 'focus outline on the dark frame' },
   { fg: 'white', bg: 'danger-700', kind: 'ui', where: 'focus outline on the danger banners' },
   { fg: 'brand-700', bg: 'warning-50', kind: 'ui', where: 'focus outline in the warning banners (SubscriptionBanner, VerificationBanner, AlertBanner to check)' },
   { fg: 'brand-700', bg: 'brand-50', kind: 'ui', where: 'focus outline in the UpdateBanner' },
   { fg: 'brand-700', bg: 'slate-100', kind: 'ui', where: 'focus outline on the AlertBanner (no alerts)' },
   { fg: 'brand-600', bg: 'white', kind: 'ui', where: 'focus ring of Input, SelectField, StatTile, and Button (over its white ring-offset)' },
   { fg: 'danger-600', bg: 'white', kind: 'ui', where: 'invalid Input border' },
+  { fg: 'success-600', bg: 'white', kind: 'ui', where: 'met-rule tick (NewPasswordField)' },
   // The resting border of every form control, read from the class the controls use (control.ts), not restated.
   { fg: CONTROL_BORDER.replace(/^border-/, ''), bg: 'white', kind: 'ui', where: 'form control border (Input, SelectField, raw textareas and selects)' },
   { fg: CONTROL_BORDER.replace(/^border-/, ''), bg: 'surface', kind: 'ui', where: 'form control border on the page background' },

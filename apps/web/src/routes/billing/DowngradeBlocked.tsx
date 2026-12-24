@@ -15,7 +15,7 @@ export function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; su
   const locale = i18n.language as LocaleValue;
   const nameOf = (projectId: string) => summary.usage.seats.find((s) => s.projectId === projectId)?.name ?? projectId;
   return (
-    <div data-testid="downgrade-blocked" className="space-y-2 rounded-lg border border-warning-700/30 bg-warning-50 p-3 text-sm text-warning-700">
+    <div data-testid="downgrade-blocked" className="space-y-2 rounded-control bg-warning-50 p-3 text-sm text-warning-700">
       <p>{t('errors:PLAN_DOWNGRADE_BLOCKED')}</p>
       {block.activeProjects !== undefined && block.maxProjects != null && (
         <p>{t('billing:downgrade.projectsCount', { count: block.activeProjects, active: formatInt(block.activeProjects, locale), max: formatInt(block.maxProjects, locale) })}</p>

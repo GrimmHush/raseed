@@ -123,7 +123,7 @@ export function SetupChecklist({ setup, role, userId }: { setup: DashboardSetup;
               {s.done ? (
                 <CircleCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-success-700" />
               ) : (
-                <Circle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-slate-500" />
+                <Circle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-ink-subtle" />
               )}
               <div className="min-w-0 space-y-0.5">
                 <p className={`text-sm font-semibold ${s.done ? 'text-ink-muted' : 'text-ink'}`}>

@@ -43,16 +43,16 @@ export function NeedsConnection() {
           <div className="flex flex-wrap gap-3">
             <Button variant="secondary" loading={checking} onClick={() => void tryAgain()}>{t('needsConnection.tryAgain')}</Button>
             {canRecord && (
-              <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-800">
+              <Link to="/movements/new" className="rounded-control bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-800">
                 {t('needsConnection.recordMovement')}
               </Link>
             )}
             {canRecord && (
-              <Link to="/transfers" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+              <Link to="/transfers" className="rounded-control px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
                 {t('needsConnection.incomingTransfers')}
               </Link>
             )}
-            <Link to="/sync" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+            <Link to="/sync" className="rounded-control px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
               {t('needsConnection.sync')}
             </Link>
           </div>

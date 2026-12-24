@@ -95,7 +95,7 @@ describe('CategoryPanel', () => {
     const u = userEvent.setup();
     await u.type(await screen.findByLabelText('Name (English)'), 'Cement');
     await u.click(screen.getByRole('button', { name: 'Add category' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('A category with that name already exists.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Another category already has this name. Choose a different one.');
     expect(screen.getByLabelText('Name (English)')).toHaveValue('Cement');
   });
 
@@ -119,7 +119,7 @@ describe('CategoryPanel', () => {
     const u = userEvent.setup();
     await u.type(await screen.findByLabelText('Name (English)'), 'x');
     await u.click(screen.getByRole('button', { name: 'Add category' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Please check the highlighted fields.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Some details need another look. Check the fields and try again.');
   });
 
   it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('lets %s read the categories but offers no way to add one', async (role) => {

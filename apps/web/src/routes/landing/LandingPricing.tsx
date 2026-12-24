@@ -27,10 +27,10 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
 
   return (
     <section id="pricing" aria-labelledby="pricing-title" className="bg-surface">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <h2 id="pricing-title" className="text-center text-2xl font-bold text-ink">{t('pricing.title')}</h2>
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <h2 id="pricing-title" className="text-center text-3xl font-semibold tracking-tight text-ink sm:text-5xl rtl:tracking-normal">{t('pricing.title')}</h2>
         {plans && annualIsTenMonths(plans) && (
-          <p className="mt-2 text-center text-sm text-ink-muted">{t('pricing.twoMonthsFree')}</p>
+          <p className="mt-4 text-center text-lg text-ink-muted">{t('pricing.twoMonthsFree')}</p>
         )}
         <SegmentedControl
           name="pricing-interval"
@@ -41,28 +41,29 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
           onChange={(value) => setInterval(value as Interval)}
           options={(['monthly', 'annual'] as const).map((value) => ({ value, label: t(`pricing.${value}`) }))}
         />
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
+        <div className="mt-10 grid gap-4 md:grid-cols-3">
           {rows.map(({ id, plan }) => {
             const popular = id === 'PROFESSIONAL';
+            const soft = popular ? 'text-brand-100' : 'text-ink-muted';
             return (
               // A group per plan (display: contents, so the grid is unchanged): the browser spec finds a card by its label.
               <div key={id} role="group" aria-labelledby={`plan-${id}`} className="contents">
-              <Card className={`flex flex-col gap-3 ${popular ? '!border-2 !border-brand-700' : ''}`}>
+              <Card className={`flex flex-col gap-4 ${popular ? '!bg-brand-700' : ''}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <h3 id={`plan-${id}`} className="text-lg font-semibold text-ink">{t(`plans.${id}`)}</h3>
+                  <h3 id={`plan-${id}`} className={`text-xl font-semibold ${popular ? 'text-white' : 'text-ink'}`}>{t(`plans.${id}`)}</h3>
                   {popular && <Badge tone="info">{t('pricing.popular')}</Badge>}
                 </div>
                 {plan && (
                   <p>
-                    <span className="text-2xl font-bold text-ink">
+                    <span className={`text-5xl font-semibold tracking-tight rtl:tracking-normal ${popular ? 'text-white' : 'text-ink'}`}>
                       {t('pricing.price', { amount: formatInt(interval === 'monthly' ? plan.monthlyPriceUsd : plan.annualPriceUsd, locale) })}
                     </span>{' '}
-                    <span className="text-sm text-ink-muted">{t(interval === 'monthly' ? 'pricing.perMonth' : 'pricing.perYear')}</span>
-                    <span className="mt-1 block text-xs text-ink-muted">{t('pricing.localCurrency')}</span>
+                    <span className={`text-md ${soft}`}>{t(interval === 'monthly' ? 'pricing.perMonth' : 'pricing.perYear')}</span>
+                    <span className={`mt-2 block text-sm ${soft}`}>{t('pricing.localCurrency')}</span>
                   </p>
                 )}
                 {plan && (
-                  <ul className="flex-1 space-y-1 text-sm text-ink-muted">
+                  <ul className={`flex-1 space-y-1.5 text-lg ${soft}`}>
                     <li>
                       {plan.maxProjects === null
                         ? t('pricing.unlimitedProjects')
@@ -73,20 +74,20 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
                     <li>{t('pricing.seats', { n: formatInt(plan.seatsPerProject, locale) })}</li>
                   </ul>
                 )}
-                <Link to="/signup" className={`${TRIAL_LINK} text-center`}>{t('nav.trial')}</Link>
+                <Link to="/signup" className={`${TRIAL_LINK} ${popular ? '!bg-white !text-brand-700 hover:!bg-brand-50' : ''}`}>{t('nav.trial')}</Link>
               </Card>
               </div>
             );
           })}
         </div>
         {extra !== null && (
-          <p className="mt-4 text-center text-sm text-ink-muted">{t('pricing.extraSeat', { price: formatInt(extra, locale) })}</p>
+          <p className="mt-8 text-center text-md text-ink-muted">{t('pricing.extraSeat', { price: formatInt(extra, locale) })}</p>
         )}
         {extraProject !== null && (
-          <p className="mt-1 text-center text-sm text-ink-muted">{t('pricing.extraProject', { price: formatInt(extraProject, locale) })}</p>
+          <p className="mt-1.5 text-center text-md text-ink-muted">{t('pricing.extraProject', { price: formatInt(extraProject, locale) })}</p>
         )}
-        <p className="mt-1 text-center text-sm text-ink-muted">{t('pricing.vatNote')}</p>
-        {failed && <p className="mt-4 text-center text-sm text-ink-muted">{t('pricing.unavailable')}</p>}
+        <p className="mt-1.5 text-center text-md text-ink-muted">{t('pricing.vatNote')}</p>
+        {failed && <p className="mt-8 text-center text-md text-ink-muted">{t('pricing.unavailable')}</p>}
       </div>
     </section>
   );

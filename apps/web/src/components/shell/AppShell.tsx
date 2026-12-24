@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { KeyRound, Menu, Search } from 'lucide-react';
+import { Menu, Search } from 'lucide-react';
 import { COMPANY_WIDE_ROLES, type RoleValue } from '@raseed/shared';
 import { useAuth } from '../../auth/AuthProvider';
 import { AlertBanner } from '../AlertBanner';
 import { InstallBanner } from '../InstallBanner';
-import { LanguageToggle } from '../LanguageToggle';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
-import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SupportDialog } from '../SupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
@@ -17,6 +15,7 @@ import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
+import { AccountMenu } from './AccountMenu';
 import { BottomNav } from './BottomNav';
 import { BrandMark } from './BrandMark';
 import { GlobalSearchDialog } from './GlobalSearchDialog';
@@ -118,7 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-dvh bg-surface lg:flex">
+    <div className="min-h-dvh bg-surface lg:flex lg:bg-brand-950 print:bg-white">
       <a
         href="#main"
         onClick={skipToMain}
@@ -128,10 +127,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <Sidebar onSupport={openSupport} />
       {/* bottom-nav-space: below lg the page ends above the bottom bar, so its last line can be scrolled clear of it. */}
-      <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col">
+      <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col bg-surface lg:my-2 lg:me-2 lg:rounded-card">
         {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
             together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
-        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:rounded-t-card lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
           <button
             ref={menuRef}
             type="button"
@@ -144,7 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Menu aria-hidden className="h-6 w-6" />
           </button>
           <Link to="/" className="flex items-center lg:hidden">
-            <BrandMark />
+            <BrandMark className="h-9" />
             <span className="sr-only">{t('app.name')}</span>
           </Link>
           {projectName && (
@@ -152,7 +151,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <p
               data-testid="project-chip"
               title={projectName}
-              className="max-w-40 truncate rounded-full border border-slate-200 bg-surface px-3 py-1 text-sm font-semibold text-ink"
+              className="max-w-40 truncate rounded-full bg-surface px-3 py-1 text-sm font-semibold text-ink"
             >
               <span className="sr-only">{t('nav.project')}: </span>
               <bdi>{projectName}</bdi>
@@ -168,23 +167,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                 title={t('search.open')}
                 aria-haspopup="dialog"
                 onClick={() => setSearchOpen(true)}
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 text-brand-700 hover:bg-brand-50"
+                className="flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-full text-ink-muted transition duration-150 hover:bg-surface lg:min-w-72 lg:justify-start lg:bg-slate-100 lg:px-4 lg:hover:bg-slate-200"
               >
                 <Search aria-hidden className="h-5 w-5" />
+                {/* The button's name is its aria-label; from lg up it also looks like the field it opens. */}
+                <span aria-hidden="true" className="hidden text-md lg:inline">{t('search.label')}</span>
               </button>
             )}
             <SyncIndicator />
-            <LanguageToggle />
-            {/* M8 Task 10: the user's own password. An icon alone at every width (the text is its accessible name and title), so the bar stays short. */}
-            <Link
-              to="/account/password"
-              aria-label={t('auth:changePassword.menu')}
-              title={t('auth:changePassword.menu')}
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 text-brand-700 hover:bg-brand-50"
-            >
-              <KeyRound aria-hidden className="h-5 w-5" />
-            </Link>
-            <SignOutButton />
+            <AccountMenu />
           </div>
         </header>
         {!settled && (

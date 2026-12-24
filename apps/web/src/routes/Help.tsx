@@ -67,7 +67,7 @@ export function Help() {
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
           <Link to="/" className="flex items-center gap-2 text-lg font-bold text-ink">
             <BrandMark />
-            <span>{t('app.name')}</span>
+            <span className="sr-only">{t('app.name')}</span>
           </Link>
           <div className="ms-auto">
             <LanguageToggle />
@@ -85,7 +85,7 @@ export function Help() {
         )}
         {articles !== null && slug === undefined && (
           <>
-            <h1 className="mt-2 text-2xl font-bold">{t('help.title')}</h1>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight rtl:tracking-normal">{t('help.title')}</h1>
             <div className="mt-4">
               <Field id="help-search" label={t('help.search')}>
                 <Input type="text" value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" />
@@ -106,14 +106,14 @@ export function Help() {
         )}
         {articles !== null && slug !== undefined && !article && (
           <>
-            <h1 className="mt-2 text-2xl font-bold">{t('help.title')}</h1>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight rtl:tracking-normal">{t('help.title')}</h1>
             <p className="mt-4">{t('help.notFound')}</p>
             <Link to="/help" className={LINK}>{t('help.allArticles')}</Link>
           </>
         )}
         {article && (
           <article className="mt-2">
-            <h1 className="text-2xl font-bold">{article.title}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal">{article.title}</h1>
             {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the keyboard already activates the anchor; this only turns its click into a router navigation */}
             <div onClick={followInApp}>
               <Markdown source={article.body} className="mt-2" />

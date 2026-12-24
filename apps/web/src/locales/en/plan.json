@@ -1,4 +1,5 @@
 {
+  "itemRequired": "Choose an item.",
   "title": "Plan vs actual",
   "intro": "What each project planned to use, against what has been issued and returned. Figures come from the ledger and update as movements are recorded.",
   "noProjects": "There are no projects yet.",

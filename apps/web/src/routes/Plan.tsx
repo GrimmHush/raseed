@@ -21,6 +21,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Quantity } from '../components/ui/Figures';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
+import { useFormErrors } from '../components/ui/formValidation';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
 import { cellLabel } from '../components/ui/cellLabel';
@@ -33,6 +34,7 @@ import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { useToast } from '../components/ui/LiveAnnouncer';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
 /** The sortable columns and what each compares as; numbers and text sort on the raw value, never the shown string. */
@@ -48,15 +50,22 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [qty, setQty] = useState(row.planned);
-  const [qtyError, setQtyError] = useState<string | undefined>();
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
+  const parseQty = () => updatePlanLineSchema.safeParse({ plannedQty: westernDigits(qty).trim() });
+  const { errors, refuse, clear, formProps } = useFormErrors(() => {
+    const parsed = parseQty();
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function run(action: () => Promise<unknown>): Promise<boolean> {
+  async function run(action: () => Promise<unknown>, said: string): Promise<boolean> {
     setError(null);
     setBusy(true);
     try {
       await action();
+      toast(said);
       await onChanged();
       // The row keeps its key across the reload, so this same instance must leave edit mode itself.
       setEditing(false);
@@ -72,27 +81,27 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const parsed = updatePlanLineSchema.safeParse({ plannedQty: westernDigits(qty).trim() });
+    const parsed = parseQty();
     if (!parsed.success) {
-      setQtyError(forIssues(parsed.error.issues).plannedQty);
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setQtyError(undefined);
+    clear();
     // On success the table reloads with the server's figures and this row leaves edit mode.
-    await run(() => api.updatePlanLine(row.planLineId, parsed.data));
+    await run(() => api.updatePlanLine(row.planLineId, parsed.data), tc('toast.saved'));
   }
 
   if (editing) {
     return (
-      <form onSubmit={(event) => void onSave(event)} noValidate className="flex flex-wrap items-start gap-2">
+      <form onSubmit={(event) => void onSave(event)} {...formProps} noValidate className="flex flex-wrap items-start gap-2">
         {error && <Alert>{error}</Alert>}
         <div className="w-28">
-          <Field id={`planned-${row.planLineId}`} label={t('planned')} error={qtyError}>
-            <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
+          <Field id={`planned-${row.planLineId}`} label={t('planned')} error={errors.plannedQty}>
+            <Input name="plannedQty" ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
           </Field>
         </div>
         <Button type="submit" writes loading={busy} className="mt-7 min-h-11">{t('save')}</Button>
-        <Button variant="ghost" disabled={busy} className="mt-7 min-h-11" onClick={() => { setEditing(false); setQty(row.planned); setQtyError(undefined); setError(null); }}>
+        <Button variant="ghost" disabled={busy} className="mt-7 min-h-11" onClick={() => { setEditing(false); setQty(row.planned); clear(); setError(null); }}>
           {t('cancel')}
         </Button>
       </form>
@@ -106,7 +115,7 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
       {confirming ? (
         <>
           <p className="basis-full text-sm text-ink-muted">{t('deleteQuestion', { qty: formatQtyUnit(row.planned, row.item.unit, locale) })}</p>
-          <Button writes className="min-h-11" loading={busy} onClick={() => void run(() => api.deletePlanLine(row.planLineId))}>{t('confirmDelete')}</Button>
+          <Button writes className="min-h-11" loading={busy} onClick={() => void run(() => api.deletePlanLine(row.planLineId), tc('toast.removed'))}>{t('confirmDelete')}</Button>
           <Button variant="ghost" disabled={busy} className="min-h-11" onClick={() => setConfirming(false)}>{t('cancel')}</Button>
         </>
       ) : (
@@ -124,7 +133,27 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
   const [item, setItem] = useState<ItemSummary | null>(null);
   const [tags, setTags] = useState<Tags>(NO_TAGS);
   const [qty, setQty] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
+  const parseForm = () => {
+    const block = tags.block.trim();
+    const element = tags.element.trim();
+    return createPlanLineSchema.safeParse({
+      projectId,
+      itemId: item?.id ?? '',
+      ...(block ? { block } : {}),
+      ...(element ? { element } : {}),
+      plannedQty: westernDigits(qty).trim(),
+    });
+  };
+  // The item picker is not a plain field: its message is its own, and goes when an item is chosen.
+  const check = () => {
+    const parsed = parseForm();
+    if (parsed.success) return {};
+    const found = forIssues(parsed.error.issues);
+    return found.itemId ? { ...found, itemId: t('itemRequired') } : found;
+  };
+  const { errors, refuse, clear, formProps } = useFormErrors(check);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // The lists read for one project: a different project's lists are never offered for this one.
@@ -145,25 +174,18 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    const block = tags.block.trim();
-    const element = tags.element.trim();
-    const parsed = createPlanLineSchema.safeParse({
-      projectId,
-      itemId: item?.id ?? '',
-      ...(block ? { block } : {}),
-      ...(element ? { element } : {}),
-      plannedQty: westernDigits(qty).trim(),
-    });
+    const parsed = parseForm();
     if (!parsed.success) {
-      setErrors(forIssues(parsed.error.issues));
+      refuse(check(), event.currentTarget);
       return;
     }
-    setErrors({});
+    clear();
     setSaving(true);
     try {
       await api.createPlanLine(parsed.data);
       setItem(null);
       setTags(NO_TAGS);
+      toast(tc('toast.added'));
       setQty('');
       await onAdded();
     } catch (failure) {
@@ -175,9 +197,9 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
 
   return (
     <Card title={t('addTitle')}>
-      <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
+      <form onSubmit={(event) => void onSubmit(event)} {...formProps} noValidate className="space-y-4">
         {error && <Alert>{error}</Alert>}
-        <ItemPicker selected={item} onSelect={setItem} onClear={() => setItem(null)} error={errors.itemId} required />
+        <ItemPicker selected={item} onSelect={setItem} onClear={() => setItem(null)} error={item ? undefined : errors.itemId} required />
         {lists && (
           <IssueFields
             fields={PLAN_TAGS}
@@ -189,7 +211,7 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
         )}
         <p className="text-xs text-ink-muted">{t('tagsHint')}</p>
         <Field id="plan-qty" label={t('planned')} error={errors.plannedQty} required>
-          <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
+          <Input name="plannedQty" ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
         </Field>
         <Button type="submit" writes loading={saving} className="min-h-11">{t('add')}</Button>
       </form>

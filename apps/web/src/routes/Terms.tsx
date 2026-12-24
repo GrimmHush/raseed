@@ -79,7 +79,7 @@ export function Terms() {
 
   return (
     <LegalShell>
-      <h1 className="text-2xl font-bold">{t('legal:terms.title')}</h1>
+      <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal">{t('legal:terms.title')}</h1>
       {shown.state === 'loading' && (
         <p role="status" className="mt-4 text-ink-muted">{t('common:state.loading')}</p>
       )}

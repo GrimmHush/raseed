@@ -8,8 +8,8 @@ import { usePlatformLoad } from './usePlatformLoad';
 /** How many weeks the page asks for (the route's default). */
 export const METRICS_WEEKS = 12;
 
-const th = 'p-2 text-start font-semibold text-slate-600';
-const thNum = 'p-2 text-end font-semibold text-slate-600';
+const th = 'p-2 text-start font-semibold text-ink-muted';
+const thNum = 'p-2 text-end font-semibold text-ink-muted';
 const td = 'p-2 align-top whitespace-nowrap';
 const tdNum = `${td} text-end tabular-nums`;
 
@@ -88,30 +88,30 @@ export function Metrics() {
 
   return (
     <section aria-labelledby="metrics-title" className="space-y-4">
-      <h1 id="metrics-title" className="text-xl font-bold text-slate-900">{t('platform:metrics.title')}</h1>
-      <p className="text-sm text-slate-600">{t('platform:metrics.hint')}</p>
+      <h1 id="metrics-title" className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('platform:metrics.title')}</h1>
+      <p className="text-sm text-ink-muted">{t('platform:metrics.hint')}</p>
       {error && <Alert>{error}</Alert>}
-      {!data && !error && <p className="text-sm text-slate-600">{t('platform:loading')}</p>}
+      {!data && !error && <p className="text-sm text-ink-muted">{t('platform:loading')}</p>}
       {data && lastFull && (
         <>
           <section aria-labelledby="metrics-kpi-title" className="space-y-2">
-            <h2 id="metrics-kpi-title" className="text-base font-semibold text-slate-900">
+            <h2 id="metrics-kpi-title" className="text-base font-semibold text-ink">
               {t('platform:metrics.kpiTitle')} <bdi className="tabular-nums">{lastFull.weekStart}</bdi>
             </h2>
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {kpis.map((kpi) => (
-                <div key={kpi.key} className="rounded-xl border border-slate-200 bg-white p-3">
-                  <dt className="text-xs font-semibold text-slate-600">{t(`platform:metrics.col.${kpi.key}`)}</dt>
-                  <dd className="mt-1 text-lg font-bold tabular-nums text-slate-900"><bdi>{kpi.value(lastFull)}</bdi></dd>
+                <div key={kpi.key} className="rounded-card border border-slate-200 bg-white p-3">
+                  <dt className="text-xs font-semibold text-ink-muted">{t(`platform:metrics.col.${kpi.key}`)}</dt>
+                  <dd className="mt-1 text-lg font-bold tabular-nums text-ink"><bdi>{kpi.value(lastFull)}</bdi></dd>
                 </div>
               ))}
             </dl>
           </section>
 
           <section aria-labelledby="metrics-weeks-title" className="space-y-2">
-            <h2 id="metrics-weeks-title" className="text-base font-semibold text-slate-900">{t('platform:metrics.weeksTitle')}</h2>
-            <p className="text-sm text-slate-600">{t('platform:metrics.weeksHint')}</p>
-            <TableWrap label={t('platform:metrics.weeksTitle')} className="rounded-xl border border-slate-200 bg-white">
+            <h2 id="metrics-weeks-title" className="text-base font-semibold text-ink">{t('platform:metrics.weeksTitle')}</h2>
+            <p className="text-sm text-ink-muted">{t('platform:metrics.weeksHint')}</p>
+            <TableWrap label={t('platform:metrics.weeksTitle')} className="rounded-card border border-slate-200 bg-white">
               <table aria-labelledby="metrics-weeks-title" className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200">
@@ -136,9 +136,9 @@ export function Metrics() {
           </section>
 
           <section aria-labelledby="metrics-sources-title" className="space-y-2">
-            <h2 id="metrics-sources-title" className="text-base font-semibold text-slate-900">{t('platform:metrics.signupSources')}</h2>
-            <p className="text-sm text-slate-600">{t('platform:metrics.signupSourcesHint')}</p>
-            <TableWrap label={t('platform:metrics.signupSources')} className="rounded-xl border border-slate-200 bg-white">
+            <h2 id="metrics-sources-title" className="text-base font-semibold text-ink">{t('platform:metrics.signupSources')}</h2>
+            <p className="text-sm text-ink-muted">{t('platform:metrics.signupSourcesHint')}</p>
+            <TableWrap label={t('platform:metrics.signupSources')} className="rounded-card border border-slate-200 bg-white">
               <table aria-labelledby="metrics-sources-title" className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200">
@@ -159,9 +159,9 @@ export function Metrics() {
           </section>
 
           <section aria-labelledby="metrics-reasons-title" className="space-y-2">
-            <h2 id="metrics-reasons-title" className="text-base font-semibold text-slate-900">{t('platform:metrics.reasonsTitle')}</h2>
-            <p className="text-sm text-slate-600">{t('platform:metrics.reasonsHint')}</p>
-            <TableWrap label={t('platform:metrics.reasonsTitle')} className="rounded-xl border border-slate-200 bg-white">
+            <h2 id="metrics-reasons-title" className="text-base font-semibold text-ink">{t('platform:metrics.reasonsTitle')}</h2>
+            <p className="text-sm text-ink-muted">{t('platform:metrics.reasonsHint')}</p>
+            <TableWrap label={t('platform:metrics.reasonsTitle')} className="rounded-card border border-slate-200 bg-white">
               <table aria-labelledby="metrics-reasons-title" className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200">

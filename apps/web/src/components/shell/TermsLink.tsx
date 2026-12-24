@@ -11,17 +11,17 @@ import { LifeBuoy } from 'lucide-react';
 export function TermsLink({ onNavigate, onSupport }: { onNavigate?: () => void; onSupport: () => void }) {
   const { t } = useTranslation('common');
   return (
-    <div className="mt-auto space-y-0.5 border-t border-white/20 pt-3">
+    <div className="mt-auto space-y-0.5 border-t border-white/10 pt-3">
       <button
         type="button"
         aria-haspopup="dialog"
         onClick={onSupport}
-        className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start text-sm text-white hover:bg-black/10"
+        className="flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start text-md text-brand-100/80 transition duration-150 hover:bg-white/5 hover:text-white"
       >
         <LifeBuoy aria-hidden className="h-5 w-5 shrink-0" />
         {t('support.open')}
       </button>
-      <Link to="/terms" onClick={onNavigate} className="flex min-h-11 items-center rounded-control px-3 text-sm text-white underline hover:bg-black/10">
+      <Link to="/terms" onClick={onNavigate} className="flex min-h-11 items-center rounded-control px-3 text-sm text-brand-100/80 underline hover:text-white">
         {t('nav.terms')}
       </Link>
     </div>

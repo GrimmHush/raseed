@@ -227,3 +227,20 @@ export function exceedsAvailable(qty: string, available: string): boolean {
   if (!/^\d+(\.\d+)?$/.test(qty.trim())) return false;
   return dec(qty.trim()).greaterThan(dec(available));
 }
+
+const PLAIN_NUMBER = /^\d+(\.\d+)?$/;
+
+/** What taking `qty` out of `available` leaves, or null while `qty` is not yet a number above zero that fits. */
+export function stockLeft(available: string, qty: string): string | null {
+  const text = qty.trim();
+  if (!PLAIN_NUMBER.test(text) || dec(text).isZero()) return null;
+  const left = dec(available).minus(dec(text));
+  return left.isNegative() ? null : left.toString();
+}
+
+/** One more or one less than a typed quantity, never below zero; something that is not a number starts from zero. */
+export function stepQty(qty: string, by: 1 | -1): string {
+  const text = qty.trim();
+  const next = dec(PLAIN_NUMBER.test(text) ? text : 0).plus(by);
+  return next.isNegative() ? '0' : next.toString();
+}

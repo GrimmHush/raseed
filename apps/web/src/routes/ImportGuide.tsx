@@ -40,7 +40,7 @@ export function ImportGuide() {
           title={t('title')}
           subtitle={t('intro')}
           actions={canImport && (
-            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
               {t('openCentre')}
             </Link>
           )}
@@ -52,7 +52,7 @@ export function ImportGuide() {
             return (
               <li key={n} className={SECTION}>
                 <p className="text-sm font-semibold text-brand-700">{t('step', { n: formatInt(n, locale) })}</p>
-                <h2 className="mt-1 text-lg font-bold text-ink">{title}</h2>
+                <h2 className="mt-1 text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">{title}</h2>
                 <p className="mt-2 text-ink-muted">{t(`steps.${n}.body`)}</p>
                 {n === 3 && (
                   <ul className="mt-2 list-disc space-y-1 ps-6 text-sm text-ink-muted">

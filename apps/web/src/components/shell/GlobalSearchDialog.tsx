@@ -211,11 +211,11 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
           onKeyDown={onKeyDown}
         />
       </Field>
-      {!online && <p className="text-sm text-slate-600">{t('search.offline')}</p>}
+      {!online && <p className="text-sm text-ink-muted">{t('search.offline')}</p>}
       {online && failure && <Alert>{failure}</Alert>}
       {online && !failure && searchable && loading && !shown && <LoadingStatus rows={2} />}
       {online && shown && options.length === 0 && (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-muted">
           {isolateValues(t, 'search.none', { term: <bdi>{answeredTerm}</bdi> })}
         </p>
       )}
@@ -224,7 +224,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
         role="listbox"
         hidden={!listOpen}
         aria-label={t('search.results')}
-        className="search-results divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 bg-white"
+        className="search-results divide-y divide-slate-200 overflow-y-auto rounded-card border border-slate-200 bg-white"
       >
         {listOpen && GROUP_ORDER.map((group) => {
           const rows = options.filter((option) => option.group === group);
@@ -248,7 +248,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
                     // The focus stays in the box: a tap picks without blurring it first.
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => choose(option)}
-                    className={`min-h-11 cursor-pointer px-3 py-2 text-start hover:bg-slate-50 ${
+                    className={`min-h-11 cursor-pointer px-3 py-2 text-start hover:bg-surface ${
                       position === active ? 'bg-brand-50 outline outline-2 -outline-offset-2 outline-brand-600' : ''}`}
                   >
                     <OptionBody option={option} locale={locale} />
@@ -267,15 +267,15 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
 function OptionBody({ option, locale }: { option: Option; locale: LocaleValue }) {
   const { t } = useTranslation('common');
   const line = 'flex flex-wrap items-center gap-x-2 gap-y-1';
-  const mono = 'break-all font-mono text-sm font-semibold text-slate-900';
-  const day = (value: string): ReactNode => <bdi className="text-xs text-slate-600">{value}</bdi>;
+  const mono = 'break-all font-mono text-sm font-semibold text-ink';
+  const day = (value: string): ReactNode => <bdi className="text-xs text-ink-muted">{value}</bdi>;
 
   if (option.group === 'items') {
     const { row } = option;
     return (
       <div className={line}>
         <bdi className={mono}>{row.code}</bdi>
-        <bdi className="min-w-0 break-words text-slate-700">{displayName(row, locale)}</bdi>
+        <bdi className="min-w-0 break-words text-ink">{displayName(row, locale)}</bdi>
         {!row.active && <Badge tone="neutral">{t('search.inactive')}</Badge>}
       </div>
     );
@@ -289,7 +289,7 @@ function OptionBody({ option, locale }: { option: Option; locale: LocaleValue })
           <TransferStatusBadge status={row.status} />
           {day(row.day)}
         </div>
-        <p className="break-words text-sm text-slate-700">
+        <p className="break-words text-sm text-ink">
           {isolateValues(t, 'search.route', { from: <bdi>{row.fromProjectName}</bdi>, to: <bdi>{row.toProjectName}</bdi> })}
         </p>
       </div>
@@ -309,9 +309,9 @@ function OptionBody({ option, locale }: { option: Option; locale: LocaleValue })
       </div>
       <div className={line}>
         <bdi className={mono}>{row.itemCode}</bdi>
-        <bdi className="min-w-0 break-words text-slate-700">{displayName({ nameEn: row.itemNameEn, nameAr: row.itemNameAr }, locale)}</bdi>
+        <bdi className="min-w-0 break-words text-ink">{displayName({ nameEn: row.itemNameEn, nameAr: row.itemNameAr }, locale)}</bdi>
       </div>
-      <p className="break-words text-sm text-slate-700"><bdi>{row.projectName}</bdi></p>
+      <p className="break-words text-sm text-ink"><bdi>{row.projectName}</bdi></p>
     </div>
   );
 }

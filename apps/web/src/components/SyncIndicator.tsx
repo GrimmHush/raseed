@@ -38,11 +38,11 @@ export function SyncIndicator() {
   return (
     <Link
       to="/sync"
-      className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm text-slate-600 hover:bg-slate-100"
+      className="flex min-h-11 items-center gap-2 rounded-full px-3 text-sm text-ink-muted transition duration-150 hover:bg-surface"
     >
       <span className="sr-only">{t('indicator.label')}</span>
       <span className="flex items-center gap-1.5">
-        <span aria-hidden className={`size-2 rounded-full ${online ? 'bg-success-600' : 'bg-slate-400'}`} />
+        <span aria-hidden className={`size-2 rounded-full transition-colors duration-150 ${online ? 'bg-success-600' : 'bg-slate-400'}`} />
         <span data-testid="sync-status">{online ? t('indicator.online') : t('indicator.offline')}</span>
       </span>
       {pending > 0 && <span data-testid="sync-pending">{t('indicator.waiting', { count: pending })}</span>}

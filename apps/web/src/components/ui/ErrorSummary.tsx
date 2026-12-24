@@ -29,9 +29,9 @@ export function ErrorSummary({ id, errors, focusKey }: ErrorSummaryProps) {
       id={id}
       tabIndex={-1}
       aria-labelledby={`${id}-title`}
-      className="rounded-card border border-danger-600 bg-danger-50 p-4"
+      className="animate-settle rounded-control bg-danger-50 p-4"
     >
-      <h2 id={`${id}-title`} className="text-sm font-semibold text-danger-700">
+      <h2 id={`${id}-title`} className="text-md font-semibold text-danger-700">
         {t('form.errorSummary', { count: errors.length })}
       </h2>
       <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">

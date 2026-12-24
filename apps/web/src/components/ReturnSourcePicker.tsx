@@ -71,7 +71,7 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
         {value !== '' && !chosen && <option value={value}>{t('entry.source.notListed')}</option>}
       </SelectField>
       {chosen && (
-        <p className="text-sm font-semibold text-slate-700">
+        <p className="text-sm font-semibold text-ink">
           {t('entry.source.returnable', { qty: formatQtyUnit(chosen.returnableQty, unit, locale) })}
         </p>
       )}

@@ -213,11 +213,11 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
   if (selected) {
     return (
       <div ref={selectedRef} className="space-y-1.5">
-        <p className="text-sm font-semibold text-slate-700">{t('picker.selected')}</p>
-        <div className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white px-3 py-2">
+        <p className="text-sm font-semibold text-ink">{t('picker.selected')}</p>
+        <div className="flex min-h-11 items-center justify-between gap-3 rounded-control border border-slate-300 bg-white px-3 py-2">
           <div className="min-w-0">
-            <bdi className="block font-mono text-sm font-semibold text-slate-900">{selected.code}</bdi>
-            <bdi className="block truncate text-slate-700">{displayName(selected, locale)}</bdi>
+            <bdi className="block font-mono text-sm font-semibold text-ink">{selected.code}</bdi>
+            <bdi className="block truncate text-ink">{displayName(selected, locale)}</bdi>
           </div>
           <Button
             variant="ghost"
@@ -253,10 +253,10 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
       </Field>
       {loadError && <Alert>{loadError}</Alert>}
       {searching && page && page.items.length === 0 && (
-        <p className="text-sm text-slate-600">{t('picker.none')}</p>
+        <p className="text-sm text-ink-muted">{t('picker.none')}</p>
       )}
       {open && showingRecent && (
-        <h2 id={recentHeadingId} className="text-sm font-semibold text-slate-700">{t('picker.recent')}</h2>
+        <h2 id={recentHeadingId} className="text-sm font-semibold text-ink">{t('picker.recent')}</h2>
       )}
       <ul
         id={listId}
@@ -264,7 +264,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
         hidden={!open}
         aria-label={showingRecent ? undefined : t('picker.results')}
         aria-labelledby={showingRecent ? recentHeadingId : undefined}
-        className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white"
+        className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white"
       >
         {open && options.map((option, index) => (
           // The keyboard picks from the search box (arrows and Enter move aria-activedescendant: the ARIA
@@ -278,12 +278,12 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
             // The focus stays in the box: a tap picks without blurring it first.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => void choose(option)}
-            className={`flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-start hover:bg-slate-50 ${
+            className={`flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-start hover:bg-surface ${
               index === active ? 'bg-brand-50 outline outline-2 -outline-offset-2 outline-brand-600' : ''}`}
           >
             <span className="min-w-0">
-              <bdi className="block font-mono text-sm font-semibold text-slate-900">{option.item.code}</bdi>
-              <bdi className="block truncate text-slate-700">{displayName(option.item, locale)}</bdi>
+              <bdi className="block font-mono text-sm font-semibold text-ink">{option.item.code}</bdi>
+              <bdi className="block truncate text-ink">{displayName(option.item, locale)}</bdi>
             </span>
             {option.kind === 'result' && !option.item.active && (
               <span className="shrink-0"><Badge tone="neutral">{t('picker.inactive')}</Badge></span>
@@ -291,7 +291,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
           </li>
         ))}
       </ul>
-      {open && !showingRecent && page?.nextCursor && <p className="text-xs text-slate-500">{t('picker.more')}</p>}
+      {open && !showingRecent && page?.nextCursor && <p className="text-xs text-ink-subtle">{t('picker.more')}</p>}
     </div>
   );
 }

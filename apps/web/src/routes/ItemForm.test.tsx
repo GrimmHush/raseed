@@ -131,7 +131,7 @@ describe('ItemForm', () => {
       await fillRequired(u);
       await u.type(screen.getByLabelText('Name (English)'), 'Cement');
       await u.click(screen.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/That item code is already in use\./));
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/Another item already uses this code\. Choose a different one\./));
       // The user stays on the form with what they typed.
       expect(screen.getByLabelText('Name (English)')).toHaveValue('Cement');
       expect(screen.queryByText('Items list')).not.toBeInTheDocument();
@@ -139,7 +139,7 @@ describe('ItemForm', () => {
   });
 
   describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
-    const GENERIC = 'Please check the highlighted fields.';
+    const GENERIC = 'Some details need another look. Check the fields and try again.';
     const CODE_TOO_LONG = 'An item code is at most 50 characters.';
     const NEEDS_CATEGORY = 'Choose a category.';
     const NEEDS_UNIT = 'Enter a unit, such as bag or m³.';
@@ -169,7 +169,7 @@ describe('ItemForm', () => {
       expect(screen.queryByRole('heading', { level: 2, name: /Fix \d+ problem/ })).not.toBeInTheDocument();
     });
 
-    it('a blur toward the Save button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+    it('an error goes at the keystroke that fixes it, and a blur toward the Save button adds none (the click must not be lost to a layout shift)', async () => {
       open('/items/new', {});
       const u = userEvent.setup();
       const code = await screen.findByLabelText('Item code');
@@ -178,11 +178,13 @@ describe('ItemForm', () => {
       expect(code).toBeInvalid();
       await u.clear(code);
       await u.type(code, 'cem-01');
+      expect(code).toBeValid();
+      await u.type(code, 'x'.repeat(51));
       fireEvent.focusOut(code, { relatedTarget: screen.getByRole('button', { name: 'Save' }) });
-      expect(code).toBeInvalid();
-      // Control: the same blur anywhere else clears it.
+      expect(code).toBeValid();
+      // Control: the same blur anywhere else shows it.
       fireEvent.focusOut(code, { relatedTarget: null });
-      await waitFor(() => expect(code).toBeValid());
+      await waitFor(() => expect(code).toBeInvalid());
     });
 
     it('tabbing past an untouched field shows no error', async () => {
@@ -207,7 +209,7 @@ describe('ItemForm', () => {
       await u.selectOptions(screen.getByLabelText('Category'), CAT);
       await u.type(screen.getByLabelText('Name (English)'), 'Cement');
       await u.click(screen.getByRole('button', { name: 'Save' }));
-      const taken = /That item code is already in use\./;
+      const taken = /Another item already uses this code\. Choose a different one\./;
       await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(taken));
 
       // Focus into the code and out again without editing: the server's answer stays.
@@ -596,7 +598,7 @@ describe('ItemForm', () => {
       const u = userEvent.setup();
       await u.clear(screen.getByLabelText('Name (English)'));
       await u.click(screen.getByRole('button', { name: 'Save' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Please check the highlighted fields.');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Some details need another look. Check the fields and try again.');
       expect(screen.queryByText(NAMES_MESSAGE)).not.toBeInTheDocument();
     });
 

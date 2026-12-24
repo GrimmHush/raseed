@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -165,13 +166,11 @@ describe('AppShell', () => {
     expect(within(group).queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
   });
 
-  it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the top bar (M8 Task 10)', (role) => {
+  it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the account menu (M8 Task 10, M32)', async (role) => {
     renderShell(role);
+    await userEvent.click(screen.getByRole('button', { name: 'Account' }));
     const link = screen.getByRole('link', { name: 'Password and sign-in' });
     expect(link).toHaveAttribute('href', '/account/password');
-    // An icon alone at every width: the text is the accessible name and the tooltip, not visible content.
-    expect(link).toHaveAttribute('title', 'Password and sign-in');
-    expect(link).toHaveTextContent('');
   });
 
   // M17c Task 3 fix round 1 (c7): every role can reach the published Terms, outside the role-filtered nav.
