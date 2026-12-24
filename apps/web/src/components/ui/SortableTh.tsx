@@ -50,7 +50,7 @@ export function SortableTh({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className={`flex w-full items-center gap-1 px-3 py-2 uppercase tracking-wide coarse:min-h-11 rtl:normal-case rtl:tracking-normal ${align === 'end' ? 'justify-end text-end' : 'justify-start text-start'}`}
+        className={`flex w-full items-center gap-1 px-3 py-2 coarse:min-h-11 ${align === 'end' ? 'justify-end text-end' : 'justify-start text-start'}`}
       >
         <span>{label}</span>
         <Icon aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${active ? '' : 'opacity-60'}`} />

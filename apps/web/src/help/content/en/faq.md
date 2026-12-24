@@ -42,4 +42,4 @@ The app becomes read-only: you can still look at your records, but changes and d
 
 # Can each person use their own language?
 
-Yes. Choose the language button at the top of the screen. Your choice is saved on your user and follows you to another device.
+Yes. Open the account menu, the circle with your initials at the top of the screen, and choose the language. Your choice is saved on your user and follows you to another device.
