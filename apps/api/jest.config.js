@@ -3,7 +3,8 @@ module.exports = {
   testEnvironment: 'node',
   testRegex: '\\.(test|spec)\\.ts$',
   testPathIgnorePatterns: ['/node_modules/', '/dist/', '\\.e2e-spec\\.ts$'],
-  transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }] },
+  // 151002: ts-jest's isolatedModules advice, printed once per test file. Type errors still fail a test.
+  transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json', diagnostics: { ignoreCodes: [151002] } }] },
   moduleNameMapper: { '^@raseed/shared$': '<rootDir>/../../packages/shared/src/index.ts' },
   clearMocks: true,
   // M16-o: coverage is report-only (no coverageThreshold; nothing fails on a percentage). Collected from the domain
