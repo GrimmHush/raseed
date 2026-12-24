@@ -28,7 +28,7 @@ import { cellLabel } from '../components/ui/cellLabel';
 import { nextSort, sortRows, type SortKind, type SortState } from '../components/ui/sorting';
 import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH,
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_DENSE, TH,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
@@ -386,7 +386,7 @@ export function Plan() {
         {projects && rows && rows.length > 0 && (
           <Card className="!p-0">
             <TableWrap label={t('plan:title')} sticky>
-              <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
+              <table role="table" className={`${TABLE} ${TABLE_DENSE} ${STACK_TABLE}`}>
                 <caption className="sr-only">{t('plan:title')}</caption>
                 <thead role="rowgroup" className={STACK_THEAD_STICKY}>
                   <tr role="row">

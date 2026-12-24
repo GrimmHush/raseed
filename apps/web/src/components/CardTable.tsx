@@ -15,7 +15,7 @@ import { Money } from './ui/Figures';
 import { TableWrap } from './ui/TableWrap';
 import { cellLabel } from './ui/cellLabel';
 import {
-  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TH, TH_END,
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_TD_NUM, STACK_THEAD_STICKY, STACK_TR, TABLE, TABLE_DENSE, TH, TH_END, TH_WRAPS,
 } from './ui/table';
 import { MovementTypeBadge } from './ui/MovementTypeBadge';
 
@@ -244,8 +244,8 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const { t } = useTranslation('movements');
   const [pricing, setPricing] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
-  const th = TH;
-  const thNum = TH_END;
+  const th = `${TH} ${TH_WRAPS}`;
+  const thNum = `${TH_END} ${TH_WRAPS}`;
   const thRun = `${thNum} bg-brand-50`;
 
   const offersPrice = (row: CardRow): boolean =>
@@ -263,7 +263,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   return (
     <TableWrap label={t('card.ledger')} sticky className="rounded-card bg-white shadow-card">
       {/* Explicit roles: display:block on table parts drops their semantics in Safari (as on the item list, M21). */}
-      <table role="table" className={`${TABLE} ${STACK_TABLE}`}>
+      <table role="table" className={`${TABLE} ${TABLE_DENSE} ${STACK_TABLE}`}>
         <caption className="sr-only">{t('card.ledger')}</caption>
         <thead role="rowgroup" className={STACK_THEAD_STICKY}>
           <tr role="row">

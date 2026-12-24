@@ -13,6 +13,10 @@ export const TD_NUM = `${TD} text-end tabular-nums`;
 export const TH_NUM = `${TH} text-end`;
 /** A header that states one direction only (start or end, never both), for a table whose test or style reads the class. */
 export const TH_END = `${TH_BASE} text-end`;
+/** Added to each header of a table with many columns: the headings wrap, so it fits its card even with wide text spacing (WCAG 1.4.12). */
+export const TH_WRAPS = '!whitespace-normal align-bottom';
+/** Added to TABLE for a table of about ten columns: narrower gutters from `sm` up, for the same reason. A sortable header pads its button. */
+export const TABLE_DENSE = 'sm:[&_td]:!px-2 sm:[&_th:not(:has(button))]:!px-2 sm:[&_th>button]:!px-2';
 /** A header that stays at the top of a bounded table box (TableWrap `sticky`). The background hides rows scrolling under it. */
 export const THEAD_STICKY = 'sticky top-0 z-10 bg-surface';
 /** The bounded vertical scroll box of a long table: a plain class in index.css, from `sm` up. */

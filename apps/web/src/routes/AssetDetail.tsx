@@ -14,7 +14,7 @@ import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM, TH_WRAPS } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
@@ -182,16 +182,16 @@ export function AssetDetail() {
                     <caption className="sr-only">{t('assets:history')}</caption>
                     <thead>
                       <tr>
-                        <th scope="col" className={TH}>{t('assets:issued')}</th>
-                        <th scope="col" className={TH_NUM}>{t('assets:qty')}</th>
-                        <th scope="col" className={TH}>{t('assets:to')}</th>
-                        <th scope="col" className={TH}>{t('assets:issuedBy')}</th>
-                        <th scope="col" className={TH}>{t('assets:expectedReturn')}</th>
-                        <th scope="col" className={TH}>{t('assets:returned')}</th>
-                        <th scope="col" className={TH}>{t('assets:condition')}</th>
-                        <th scope="col" className={TH}>{t('assets:issueNotes')}</th>
-                        <th scope="col" className={TH}>{t('assets:returnNotes')}</th>
-                        {canWrite && <th scope="col" className={TH}><span className="sr-only">{t('assets:actions')}</span></th>}
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issued')}</th>
+                        <th scope="col" className={`${TH_NUM} ${TH_WRAPS}`}>{t('assets:qty')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:to')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issuedBy')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:expectedReturn')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returned')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:condition')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issueNotes')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returnNotes')}</th>
+                        {canWrite && <th scope="col" className={`${TH} ${TH_WRAPS}`}><span className="sr-only">{t('assets:actions')}</span></th>}
                       </tr>
                     </thead>
                     <tbody>
