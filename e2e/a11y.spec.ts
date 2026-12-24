@@ -712,6 +712,10 @@ for (const lang of ['en', 'ar'] as const) {
         loaded: page.getByRole('link', { name: common.help.allArticles, exact: true }),
         gradient: false,
       });
+      const pictures = page.locator('main img[src^="/guide/roles/"]');
+      expect(await pictures.count()).toBeGreaterThan(0);
+      await pictures.first().scrollIntoViewIfNeeded();
+      await expect.poll(() => pictures.first().evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     });
 
     // M26 Task 9: the planned-maintenance notice. The API variable is not set in CI, so /me is answered with the real

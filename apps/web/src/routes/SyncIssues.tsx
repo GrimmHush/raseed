@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import {
@@ -10,6 +10,7 @@ import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { isolateName, isolateValues } from '../components/isolateName';
+import { displayName } from '../components/itemName';
 import { formatInstant, formatRelative } from '../components/relativeTime';
 import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
@@ -199,6 +200,8 @@ interface EntryFacts {
   typeLabel: string;
   /** Item code and name, or the "not saved on this phone" fallback. */
   item: string;
+  /** The same items, code and name apart, so each can be isolated on screen; empty for the fallback. */
+  itemParts: { code: string; name: string }[];
   /** Qty with its unit, or null (a transfer receipt has lines). */
   qty: string | null;
   qtyNumber: string | null;
@@ -212,6 +215,8 @@ interface EntryFacts {
   /** Type-specific fields for Copy details: direction, price or cost, expiry, issue tags (fix round 1). */
   extra: [label: string, value: string][];
 }
+
+const itemSeparator = (locale: LocaleValue) => (locale === 'ar' ? '، ' : ', ');
 
 function useEntryFacts() {
   const { t, i18n } = useTranslation(['offline', 'movements', 'common']);
@@ -230,8 +235,9 @@ function useEntryFacts() {
       return {
         typeLabel: t('offline:sync.transferReceipt'),
         item: transfer
-          ? transfer.lines.map((l) => `${l.item.code} ${locale === 'ar' ? l.item.nameAr : l.item.nameEn}`).join(locale === 'ar' ? '، ' : ', ')
+          ? transfer.lines.map((l) => `${l.item.code} ${displayName(l.item, locale)}`).join(itemSeparator(locale))
           : t('offline:sync.transferUnknown'),
+        itemParts: transfer ? transfer.lines.map((l) => ({ code: l.item.code, name: displayName(l.item, locale) })) : [],
         qty: null, qtyNumber: null, unit: null,
         date,
         project: transfer ? t('offline:sync.fromTo', { from: transfer.from.name, to: transfer.to.name }) : t('offline:sync.unknownProject'),
@@ -263,7 +269,8 @@ function useEntryFacts() {
     }
     return {
       typeLabel,
-      item: item ? `${item.code} ${locale === 'ar' ? item.nameAr : item.nameEn}` : t('offline:sync.unknownItem'),
+      item: item ? `${item.code} ${displayName(item, locale)}` : t('offline:sync.unknownItem'),
+      itemParts: item ? [{ code: item.code, name: displayName(item, locale) }] : [],
       qty: qtyNumber ? (unit ? formatQtyUnit(qtyNumber, unit, locale) : formatQty(qtyNumber, locale)) : null,
       qtyNumber, unit,
       date,
@@ -281,9 +288,13 @@ function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'ty
   const route = facts.route
     ? isolateValues(t, 'sync.fromTo', { from: <bdi>{facts.route.from}</bdi>, to: <bdi>{facts.route.to}</bdi> })
     : <bdi>{facts.project}</bdi>;
+  // Code and name are isolated apart: a Latin code first in one <bdi> would turn an Arabic name around.
+  const item = facts.itemParts.length === 0 ? <bdi>{facts.item}</bdi> : facts.itemParts.map(({ code, name }, i) => (
+    <Fragment key={i}>{i > 0 && itemSeparator(i18n.language as LocaleValue)}<bdi>{code}</bdi> <bdi>{name}</bdi></Fragment>
+  ));
   return (
     <div className="space-y-0.5">
-      <p className="font-semibold text-ink">{isolateValues(t, 'sync.facts.heading', { item: <bdi dir={i18n.dir()} /* a code comes first, and would turn an Arabic name around */>{facts.item}</bdi> }, { type: facts.typeLabel })}</p>
+      <p className="font-semibold text-ink">{isolateValues(t, 'sync.facts.heading', { item }, { type: facts.typeLabel })}</p>
       <p className="text-ink-muted">
         {facts.qty && <><span>{isolateValues(t, 'sync.facts.qty', { value: <bdi>{facts.qty}</bdi> })}</span>{' · '}</>}
         {facts.date && <><span>{isolateValues(t, 'sync.facts.date', { value: <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi> })}</span>{' · '}</>}

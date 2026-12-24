@@ -45,6 +45,12 @@ describe('help articles (M26 Task 2)', () => {
     expect(filterArticles([article('roles', 'دور', 'يظهر 2 بند')], '٢').map((a) => a.slug)).toEqual(['roles']);
   });
 
+  it("filterArticles searches a picture's description, not its file or size (M30)", () => {
+    const guide = [article('guide-storekeeper', 'Guide', '![A receipt form](/guide/roles/en/x.png "360x760")')];
+    expect(filterArticles(guide, 'receipt form')).toHaveLength(1);
+    for (const term of ['png', '760', 'roles']) expect(filterArticles(guide, term), term).toEqual([]);
+  });
+
   it('filterArticles: no match returns []', () => {
     expect(filterArticles(sample, 'zebra')).toEqual([]);
   });
@@ -74,7 +80,7 @@ describe('help articles (M26 Task 2)', () => {
       const lang = f.path.includes('/ar/') ? 'ar' : 'en';
       const lines = f.text.split('\n').filter((l) => l.includes('](') && l.trimStart().startsWith('!'));
       for (const line of lines) {
-        const m = /^!\[[^\]]{20,}\]\((\/guide\/roles\/(en|ar)\/([a-z-]+)\.png) "(\d+)x(\d+)"\)$/.exec(line.trim());
+        const m = /^!\[[^\]]{20,}\]\((\/guide\/roles\/(en|ar)\/([a-z-]+)\.png) "(\d{2,4})x(\d{2,4})"\)$/.exec(line.trim());
         expect(m, `${f.path}: ${line}`).not.toBeNull();
         expect(m![2], line).toBe(lang);
         const file = join(process.cwd(), 'public', m![1]!); // vitest runs in apps/web

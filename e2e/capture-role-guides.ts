@@ -110,6 +110,8 @@ async function seed(lang: Lang): Promise<Seeded> {
     const project = async (name: string) =>
       (await json<{ id: string }>(await api.post('/projects', { headers: auth, data: { name } }), 201)).id;
     const tower = await project(copy.tower);
+    // A fourth seat, free during the trial, so the Users picture shows a project with room for one more person.
+    await admin.$executeRawUnsafe(`UPDATE projects SET "extraSeats" = 1 WHERE id = $1::uuid`, tower);
     // The first project becomes the founder's home project, so the old token's claim is stale (as m2-flow).
     auth = await bearer(founder);
     const homes = await project(copy.homes);
@@ -187,6 +189,13 @@ async function openAs(browser: Browser, lang: Lang, who: Credentials, phone: boo
   await page.getByRole('button', { name: login.submit }).click();
   await expect(homeHeading(page, lang)).toBeVisible();
   return page;
+}
+
+/** Fills the two date boxes: Chrome in Arabic writes an empty one's hint back to front. */
+async function lastThirtyDays(page: Page, lang: Lang): Promise<void> {
+  const { range } = COPY[lang].common;
+  await page.getByLabel(range.label, { exact: true }).selectOption({ label: range.last30 });
+  await page.waitForLoadState('networkidle');
 }
 
 async function goto(page: Page, path: string): Promise<void> {
@@ -287,6 +296,7 @@ test.describe.serial('role guide pictures', () => {
     await shoot(page, lang, 'accountant-alerts');
 
     await goto(page, `/items/${seeded.items.cement}/card`);
+    await lastThirtyDays(page, lang);
     await page.getByRole('button', { name: movements.card.price.action, exact: true }).first().click();
     const price = page.getByLabel(new RegExp(`^${movements.card.price.label.split(' (')[0]!}`));
     await price.fill('790');
@@ -344,6 +354,7 @@ test.describe.serial('role guide pictures', () => {
     await shoot(page, lang, 'management-users');
 
     await goto(page, '/settings/audit');
+    await lastThirtyDays(page, lang);
     await shoot(page, lang, 'management-audit');
     await page.context().close();
   });

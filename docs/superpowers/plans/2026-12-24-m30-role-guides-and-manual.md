@@ -16,7 +16,7 @@ Arabic PDF manual, last rebuilt on 10 December, is brought in step with the app.
 1. **The agent writes the text; the partner reads it before the release that carries it.** The checklist waited for the
    partner's text; a draft to correct is quicker for them than a blank page.
 2. **The guides are help articles** (`guide-storekeeper`, `guide-accountant`, `guide-stores-manager`, `guide-management`),
-   listed after Roles. No new screen and no new link in the shell: the initial JS has about 4 KB left.
+   listed after Roles. No new screen and no new link in the shell: the initial JS has about 3 KB left.
 3. **The storekeeper's pictures are of a phone, the others' of a computer**, as each works.
 4. **Pictures are committed files taken by a script** (`e2e/capture-role-guides.ts`, `pnpm guide:screenshots`) from a made-up
    company, so a changed screen is retaken, not redrawn. They sit under `public/guide/`, which the service worker never

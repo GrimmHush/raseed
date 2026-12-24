@@ -10,11 +10,13 @@ The [dashboard](/) shows what your stock is worth, in total and in each project,
 
 # 2. Add your team
 
-![The Users screen for one project: three people, their roles, and 3 of 3 seats used](/guide/roles/en/management-users.png "1280x800")
+![The Users screen for one project: three people, their roles, and 3 of 4 seats used](/guide/roles/en/management-users.png "1280x800")
 
 1. Open [Users](/settings/users) and choose the project.
-2. Under the list, type the person's name and email, choose the role, and press **Add user**.
-3. Raseed emails them a link to choose their own password. With no email, give them the temporary password that is shown once.
+2. Under the list, type the person's name and email (or a phone number, if they have no email), choose the role, and press **Add user**.
+3. Raseed emails them a link to choose their own password. With no email, give them the temporary password that is shown once: they log in with it and their phone number.
+
+Each person takes one seat in the project. When every seat is used, add one from [Billing](/settings/billing), or, during the trial, from [Projects](/settings/projects).
 
 Ask new people to open the link on their own phone or computer. When someone leaves, choose **Deactivate**: their records stay, and their seat is free.
 

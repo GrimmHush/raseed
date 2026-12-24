@@ -14,7 +14,7 @@ If you see a price box and do not know the price, leave it empty. The accountant
 
 # 2. Goods go to the site: record an issue
 
-![The same screen with Issue chosen: it shows the quantity available, and boxes for the block and the floor](/guide/roles/en/storekeeper-issue.png "360x760")
+![The same screen with Issue chosen: it shows the quantity available, and the box for the block](/guide/roles/en/storekeeper-issue.png "360x760")
 
 1. Choose **Issue**, then the item. The screen shows how much is **Available**.
 2. Say where it goes: the block, the floor, the element. This makes the plan and the reports right.

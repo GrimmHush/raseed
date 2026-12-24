@@ -17,7 +17,7 @@ import { Fragment, type ReactNode } from 'react';
  *
  * M30 (D-213): the role guides show pictures of the app. A picture is a line of its own, with a description and its
  * size on the page, `![The receipt form](/guide/roles/en/storekeeper-receipt.png "360x640")`, and only from `/guide/`;
- * anything else stays as its literal text. The size holds the picture's place while it loads.
+ * anything else never loads a picture (at most, its `[text](link)` part is an ordinary link). The size holds the picture's place while it loads.
  */
 
 type Block =

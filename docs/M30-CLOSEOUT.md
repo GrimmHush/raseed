@@ -33,9 +33,21 @@ the pictures I found and fixed a small Arabic fault on the Sync page.
 8. **The Sync page fault was fixed here** rather than left for later: two lines, seen by storekeepers. If wrong: revert one
    commit.
 
+9. **The date boxes in the Arabic pictures keep their Arabic-Indic digits** (٢٤/١٢/٢٠٢٦). Chrome in Arabic draws that box
+   itself, so it is what an Arabic reader sees; every other number stays Western. If wrong: replacing the browser's date
+   box across the app is a piece of work of its own.
+
 ## Questions for the client
 
 None new.
+
+## Review
+
+An independent review found nothing critical or high. Fixed: the management guide now says a person without an email needs a
+phone number, and mentions seats; the Users picture shows a free seat; empty date boxes are filled; the issue picture's
+description names only what it shows; one Arabic label matches the screen; help search ignores picture file names; the
+Sync page sets the item's code and name apart, and falls back to the other language's name. Left: a computer picture is
+small on a phone (pinch to enlarge).
 
 ## Owed
 

@@ -30,8 +30,8 @@ description. `Markdown` gains one form for this: a picture on a line of its own,
 Paddle only: card, US dollars, automatic renewal.
 
 **Found on the way.** On the Sync page in Arabic, a refused entry showed its item's name turned around when the name mixes
-Arabic and Latin letters, and its quantity with the unit first. The item now follows the page's direction, and the
-quantity its own unit's.
+Arabic and Latin letters, and its quantity with the unit first. The code and the name
+are now isolated apart, and the quantity takes its own unit's direction.
 
 ---
 

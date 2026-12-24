@@ -35,11 +35,14 @@ export async function loadArticles(locale: string): Promise<HelpArticle[]> {
   return parseArticles(content.default);
 }
 
+/** A picture's description is searched; its file and size are not. */
+const searchable = (body: string) => body.replace(/^!\[([^\]]+)\]\(\/guide\/[^)]*\)$/gm, '$1');
+
 /** Title matches first, then body-only matches, each group in article order. An empty query returns everything. */
 export function filterArticles(articles: HelpArticle[], query: string): HelpArticle[] {
   const needle = searchFold(query).trim();
   if (needle === '') return articles;
   const inTitle = articles.filter((a) => searchFold(a.title).includes(needle));
-  const inBody = articles.filter((a) => !inTitle.includes(a) && searchFold(a.body).includes(needle));
+  const inBody = articles.filter((a) => !inTitle.includes(a) && searchFold(searchable(a.body)).includes(needle));
   return [...inTitle, ...inBody];
 }
