@@ -1,7 +1,7 @@
 {
   "login": {
     "title": "Platform sign-in",
-    "subtitle": "For Raseed operators only.",
+    "subtitle": "For Raseed Stock operators only.",
     "email": "Email",
     "password": "Password",
     "submit": "Sign in",

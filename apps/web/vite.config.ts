@@ -70,8 +70,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   manifest: {
     // Keeps the identity of any existing install now that start_url is /login (F-2).
     id: '/',
-    name: 'Raseed',
-    short_name: 'Raseed',
+    name: 'Raseed Stock',
+    short_name: 'Raseed Stock',
     description: 'Warehouse and projects inventory',
     lang: 'en',
     dir: 'ltr',

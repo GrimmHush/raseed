@@ -104,7 +104,7 @@ describe('platform MFA sign-in (M10 gap 7)', () => {
       sensitive.add(started.secret);
       expect(started.secret).toMatch(/^[A-Z2-7]{32}$/);
       expect(started.otpauthUri).toBe(
-        `otpauth://totp/Raseed%20Platform:${encodeURIComponent(ADMIN_EMAIL)}?secret=${started.secret}&issuer=Raseed%20Platform&algorithm=SHA1&digits=6&period=30`,
+        `otpauth://totp/Raseed%20Stock%20Platform:${encodeURIComponent(ADMIN_EMAIL)}?secret=${started.secret}&issuer=Raseed%20Stock%20Platform&algorithm=SHA1&digits=6&period=30`,
       );
       let row = await adminRow();
       expect(row).toMatchObject({ totpSecretEnc: null, totpEnabledAt: null, sessionVersion: 0 });

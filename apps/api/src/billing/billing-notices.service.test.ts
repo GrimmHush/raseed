@@ -261,8 +261,8 @@ describe('BillingNoticesService.prepareCancellation (M18-g)', () => {
     expect(send).not.toHaveBeenCalled();
     await notify();
     expect(send.mock.calls.map(([m]) => ({ to: m.to, subject: m.subject, key: m.idempotencyKey }))).toEqual([
-      { to: 'en@example.co.ke', subject: 'Your Raseed subscription is set to end', key: 'cancellation:s-1:2027-03-10T09:00:00.000Z:u-1' },
-      { to: 'ar@example.co.ke', subject: 'اشتراكك في رصيد مُعدّ للانتهاء', key: 'cancellation:s-1:2027-03-10T09:00:00.000Z:u-2' },
+      { to: 'en@example.co.ke', subject: 'Your Raseed Stock subscription is set to end', key: 'cancellation:s-1:2027-03-10T09:00:00.000Z:u-1' },
+      { to: 'ar@example.co.ke', subject: 'اشتراكك في رصيد ستوك مُعدّ للانتهاء', key: 'cancellation:s-1:2027-03-10T09:00:00.000Z:u-2' },
     ]);
     expect(send.mock.calls[0]![0].text).toContain('until 2027-04-01');
   });
@@ -271,7 +271,7 @@ describe('BillingNoticesService.prepareCancellation (M18-g)', () => {
     const send = jest.fn().mockResolvedValue({ id: 'x' });
     const notify = await arrange(send).prepare(null);
     await notify();
-    expect(send.mock.calls.map(([m]) => m.subject)).toEqual(['Your Raseed subscription has been cancelled', 'أُلغي اشتراكك في رصيد']);
+    expect(send.mock.calls.map(([m]) => m.subject)).toEqual(['Your Raseed Stock subscription has been cancelled', 'أُلغي اشتراكك في رصيد ستوك']);
   });
 
   it('a failed send is logged and reported by class only, not retried, and the other manager still gets theirs', async () => {

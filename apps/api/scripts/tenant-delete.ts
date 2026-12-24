@@ -67,7 +67,7 @@ const COMPANY_DELETED: PlatformAuditAction = 'COMPANY_DELETED';
 const BILLING_EXPORTED: PlatformAuditAction = 'BILLING_EXPORT_SERVED';
 
 const COUNSEL =
-  'NO PRODUCTION --execute until counsel answers whether Raseed must keep its own billing records (M16-c; docs/runbooks/tenant-deletion.md).';
+  'NO PRODUCTION --execute until counsel answers whether Raseed Stock must keep its own billing records (M16-c; docs/runbooks/tenant-deletion.md).';
 
 export const USAGE = [
   'usage: tenant:delete list',

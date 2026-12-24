@@ -47,7 +47,7 @@ describe('welcomeEmail', () => {
       '4. أضف الأصناف التي تخزّنها',
       '5. سجّل أول استلام',
     ]);
-    expect(welcomeEmail('en', url).subject).toBe('Welcome to Raseed: your first steps');
+    expect(welcomeEmail('en', url).subject).toBe('Welcome to Raseed Stock: your first steps');
     expect(welcomeEmail('ar', url).subject).not.toMatch(/ثلاث/);
   });
 });
@@ -58,7 +58,7 @@ describe('accountLockedEmail', () => {
 
   it('in English names the attempts, the pause and the way out, and carries no link', () => {
     const mail = accountLockedEmail('en', facts);
-    expect(mail.subject).toBe('Sign-in to your Raseed account is paused');
+    expect(mail.subject).toBe('Sign-in to your Raseed Stock account is paused');
     expect(mail.text).toContain('10 times');
     expect(mail.text).toContain('15 minutes');
     expect(mail.text).toMatch(/reset your password/i);
@@ -98,7 +98,7 @@ describe('accountLockedEmail', () => {
 describe('mfaResetEmail', () => {
   it('in English says it was turned off, every device signed out, and how to turn it back on; no link', () => {
     const mail = mfaResetEmail('en');
-    expect(mail.subject).toBe('Two-step sign-in was turned off for your Raseed account');
+    expect(mail.subject).toBe('Two-step sign-in was turned off for your Raseed Stock account');
     expect(mail.text).toMatch(/signed out/);
     expect(mail.text).toMatch(/Settings/);
     expect(mail.html).toContain('lang="en" dir="ltr"');
@@ -128,7 +128,7 @@ describe('a manager changed the sign-in email', () => {
     }
     expect(verifyEmailEmail('en', link, { companyName: 'Acme Ltd' }).text).toMatch(/A manager of Acme Ltd set this address/);
     // Without the variant the signup wording is unchanged.
-    expect(verifyEmailEmail('en', link).text).toMatch(/Welcome to Raseed/);
+    expect(verifyEmailEmail('en', link).text).toMatch(/Welcome to Raseed Stock/);
   });
 
   it('the notice to the old address names the company, carries no link, and escapes the name', () => {
@@ -355,8 +355,8 @@ describe('billing emails (D-125)', () => {
     expect(en.text).toContain('Prices exclude VAT. Raseed Stock is not registered for VAT.');
     expect(en.html).toContain('Prices exclude VAT. Raseed Stock is not registered for VAT.');
     const ar = paymentReceivedEmail('ar', facts);
-    expect(ar.text).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.');
-    expect(ar.html).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.');
+    expect(ar.text).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد ستوك غير مسجّل في ضريبة القيمة المضافة.');
+    expect(ar.html).toContain('الأسعار لا تشمل ضريبة القيمة المضافة. رصيد ستوك غير مسجّل في ضريبة القيمة المضافة.');
     expect(paymentReceivedEmail('en', { ...facts, invoiceNumber: '<b>x</b>' }).html).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 
@@ -364,14 +364,14 @@ describe('billing emails (D-125)', () => {
     const LINK = 'https://app.raseed.example/terms/2027-03-01';
     const facts = (over: Partial<TermsChangeFacts> = {}): TermsChangeFacts => ({ effectiveOn: '2027-04-01', material: true, summary: 'Section 4 now covers refunds.', link: LINK, ...over });
     const en = termsChangeEmail('en', facts());
-    expect(en.subject).toBe('Raseed is updating its Terms of Service');
+    expect(en.subject).toBe('Raseed Stock is updating its Terms of Service');
     expect(en.text).toBe(
       [
-        "We are updating Raseed's Terms of Service. The updated terms take effect on 2027-04-01.",
+        "We are updating Raseed Stock's Terms of Service. The updated terms take effect on 2027-04-01.",
         "What's changing: Section 4 now covers refunds.",
         `Read the updated terms: ${LINK}`,
         "If you don't agree, you can cancel before 2027-04-01. On a monthly plan your subscription ends at the end of the period you have paid for, with no refund. On an annual plan we refund the whole months you have not used; contact support.",
-        'If you keep using Raseed after that day, you accept the updated terms.',
+        'If you keep using Raseed Stock after that day, you accept the updated terms.',
       ].join('\n\n'),
     );
     expect(en.html).toContain(`<a href="${LINK}">${LINK}</a>`);
@@ -379,17 +379,17 @@ describe('billing emails (D-125)', () => {
     // A minor change: no way out offered, only continued use.
     const minor = termsChangeEmail('en', facts({ material: false, summary: 'Wording.' }));
     expect(minor.text).not.toMatch(/cancel|refund/);
-    expect(minor.text).toContain('If you keep using Raseed after that day, you accept the updated terms.');
+    expect(minor.text).toContain('If you keep using Raseed Stock after that day, you accept the updated terms.');
 
     const ar = termsChangeEmail('ar', facts({ summary: 'يغطي البند 4 الآن المبالغ المستردة.' }));
-    expect(ar.subject).toBe('رصيد يحدّث شروط الخدمة');
+    expect(ar.subject).toBe('رصيد ستوك يحدّث شروط الخدمة');
     expect(ar.text).toBe(
       [
-        'نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة اعتبارًا من 2027-04-01.',
+        'نحدّث شروط الخدمة الخاصة برصيد ستوك. تسري الشروط المحدّثة اعتبارًا من 2027-04-01.',
         'ما الذي يتغير: يغطي البند 4 الآن المبالغ المستردة.',
         `اقرأ الشروط المحدّثة: ${LINK}`,
         'إذا لم توافق، يمكنك إلغاء اشتراكك قبل 2027-04-01. في الخطة الشهرية ينتهي اشتراكك بنهاية الفترة التي دفعت مقابلها، دون استرداد. وفي الخطة السنوية نردّ إليك مقابل الأشهر الكاملة التي لم تستخدمها؛ تواصل مع الدعم.',
-        'استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.',
+        'استمرارك في استخدام رصيد ستوك بعد ذلك اليوم يعني قبولك للشروط المحدّثة.',
       ].join('\n\n'),
     );
     expect(ar.html).toContain('<span dir="ltr">2027-04-01</span>');

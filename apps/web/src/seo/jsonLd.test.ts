@@ -11,7 +11,7 @@ describe('softwareApplicationJsonLd', () => {
   it('gives one USD Offer per plan', () => {
     const ld = softwareApplicationJsonLd([plan('BASIC', 75), plan('PROFESSIONAL', 140), plan('ENTERPRISE', 230)], 'en') as Record<string, unknown>;
     expect(ld).toMatchObject({
-      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Raseed', applicationCategory: 'BusinessApplication',
+      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Raseed Stock', applicationCategory: 'BusinessApplication',
       operatingSystem: 'Web, Android, iOS', inLanguage: 'en', url: 'https://raseedstock.com/',
     });
     expect(ld.offers).toEqual([

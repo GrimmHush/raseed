@@ -7,9 +7,9 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
  */
 
 /** The issuer an authenticator app shows for a platform admin's entry (the default of `otpauthUri`). */
-export const TOTP_ISSUER = 'Raseed Platform';
+export const TOTP_ISSUER = 'Raseed Stock Platform';
 /** The issuer a tenant user's entry shows (D-110): the product name, not the console's. */
-export const TENANT_TOTP_ISSUER = 'Raseed';
+export const TENANT_TOTP_ISSUER = 'Raseed Stock';
 export const TOTP_PERIOD_SECONDS = 30;
 export const TOTP_DIGITS = 6;
 

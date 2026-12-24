@@ -19,20 +19,20 @@ describe('PageHeader', () => {
   it('sets the document title from a string title', () => {
     document.title = 'Before';
     render(<PageHeader title="Items" />);
-    expect(document.title).toBe('Items | Raseed');
+    expect(document.title).toBe('Items | Raseed Stock');
   });
 
-  it('prefers docTitle, and falls back to Raseed for a title that is not a string', () => {
+  it('prefers docTitle, and falls back to Raseed Stock for a title that is not a string', () => {
     const { rerender } = render(<PageHeader title={<bdi>Cement</bdi>} docTitle="Cement" />);
-    expect(document.title).toBe('Cement | Raseed');
+    expect(document.title).toBe('Cement | Raseed Stock');
     rerender(<PageHeader title={<bdi>Cement</bdi>} />);
-    expect(document.title).toBe('Raseed');
+    expect(document.title).toBe('Raseed Stock');
   });
 
   it('names the tab with the Arabic app name in Arabic (R13)', async () => {
     await setLocale('ar');
     document.title = 'Before';
     render(<PageHeader title="الأصناف" />);
-    expect(document.title).toBe('الأصناف | رصيد');
+    expect(document.title).toBe('الأصناف | رصيد ستوك');
   });
 });

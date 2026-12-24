@@ -39,7 +39,7 @@ export function buildDiagnostic(state: DiagnosticState): string {
   const { session } = state;
   const syncError = state.lastSyncError === null ? 'none' : CODE.test(state.lastSyncError) ? state.lastSyncError : 'other';
   return [
-    'Raseed problem report',
+    'Raseed Stock problem report',
     `app: ${state.release || 'unknown'}`,
     `time: ${state.now.toISOString()}`,
     `user: ${session ? session.user.id : 'signed out'}`,

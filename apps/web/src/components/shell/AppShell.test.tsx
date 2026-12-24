@@ -304,18 +304,18 @@ describe('AppShell', () => {
 
   it('does not set document.title', async () => {
     // usePageTitle (PageHeader, AuthScreen) owns the title; the shell's effects run after the page's and would overwrite it.
-    document.title = 'Items | Raseed';
+    document.title = 'Items | Raseed Stock';
     renderShell('MANAGEMENT');
     await act(async () => {});
-    expect(document.title).toBe('Items | Raseed');
+    expect(document.title).toBe('Items | Raseed Stock');
   });
 
-  it('does not set document.title in Arabic either (R13: the page names its tab with «رصيد»)', async () => {
+  it('does not set document.title in Arabic either (R13: the page names its tab with «رصيد ستوك»)', async () => {
     await setLocale('ar');
-    document.title = 'الأصناف | رصيد';
+    document.title = 'الأصناف | رصيد ستوك';
     renderShell('MANAGEMENT');
     await act(async () => {});
-    expect(document.title).toBe('الأصناف | رصيد');
+    expect(document.title).toBe('الأصناف | رصيد ستوك');
   });
 
   it('skip link focuses main', async () => {

@@ -226,7 +226,7 @@ describe('terms notice: POST /jobs/terms-notice (M17c T3, C4)', () => {
     await run();
     expect(sent()).toHaveLength(4);
     const minor = fake.sent.find((m) => m.to === 'en@one.test')!.text;
-    expect(minor).toContain('If you keep using Raseed after that day, you accept the updated terms.');
+    expect(minor).toContain('If you keep using Raseed Stock after that day, you accept the updated terms.');
     expect(minor).not.toContain("If you don't agree");
     expect(minor).toContain(link('2027-03-02'));
     expect((await notices(id)).map((n) => n.key).sort()).toEqual([VERSION, '2027-03-02']);

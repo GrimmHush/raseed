@@ -69,7 +69,7 @@ describe('Login', () => {
     stubApi();
     await setLocale('en');
     renderLogin();
-    expect(await screen.findByRole('link', { name: 'Raseed' })).toHaveAttribute('href', '/');
+    expect(await screen.findByRole('link', { name: 'Raseed Stock' })).toHaveAttribute('href', '/');
   });
 
   it('posts the credentials with a persisted device id to the login endpoint', async () => {
@@ -142,7 +142,7 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
     expect(await screen.findByText('No connection. Check your network and try again.')).toBeInTheDocument();
     expect(screen.getByTestId('login-offline-first-use')).toHaveTextContent(
-      'To work offline, open Raseed online and sign in once on this device. After that it opens without a connection too.',
+      'To work offline, open Raseed Stock online and sign in once on this device. After that it opens without a connection too.',
     );
   });
 

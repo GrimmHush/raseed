@@ -440,8 +440,8 @@ const ar: ReportLabels = {
   invoice: {
     title: 'فاتورة',
     // Arabic for the native read (D-029).
-    issuedBy: 'صادرة عن رصيد، \u2066info@raseedstock.com\u2069',
-    vatNote: 'الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.',
+    issuedBy: 'صادرة عن رصيد ستوك، \u2066info@raseedstock.com\u2069',
+    vatNote: 'الأسعار لا تشمل ضريبة القيمة المضافة. رصيد ستوك غير مسجّل في ضريبة القيمة المضافة.',
     field: 'البيان',
     value: 'القيمة',
     number: 'رقم الفاتورة',

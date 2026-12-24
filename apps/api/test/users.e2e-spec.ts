@@ -529,7 +529,7 @@ describe('/users', () => {
       expect(fake.sent).toHaveLength(1);
       const [mail] = fake.sent;
       expect(mail!.to).toBe('keeper@example.com');
-      expect(mail!.subject).toBe('You have been invited to Raseed by Company founder');
+      expect(mail!.subject).toBe('You have been invited to Raseed Stock by Company founder');
       const token = inviteToken(mail!.text);
       const rows = await ctx.owner.passwordResetToken.findMany({ where: { userId: res.body.user.id } });
       expect(rows).toHaveLength(1);

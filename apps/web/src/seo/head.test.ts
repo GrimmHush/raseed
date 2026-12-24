@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyHead, landingPath, type HeadSpec } from './head';
 
-const SPEC: HeadSpec = { title: 'T', description: 'D', canonicalPath: '/ar', jsonLd: { name: 'Raseed' } };
+const SPEC: HeadSpec = { title: 'T', description: 'D', canonicalPath: '/ar', jsonLd: { name: 'Raseed Stock' } };
 
 function reset() {
   document.head.querySelectorAll('[data-seo-head], link[rel=canonical], link[rel=alternate], script[type="application/ld+json"], meta[name=description]').forEach((e) => e.remove());
@@ -27,7 +27,7 @@ describe('applyHead', () => {
     expect(alts).toEqual([['en', 'https://raseedstock.com/'], ['ar', 'https://raseedstock.com/ar'], ['x-default', 'https://raseedstock.com/']]);
     const ld = document.head.querySelectorAll('script[type="application/ld+json"]');
     expect(ld).toHaveLength(1);
-    expect(JSON.parse(ld[0]!.textContent!)).toEqual({ name: 'Raseed' });
+    expect(JSON.parse(ld[0]!.textContent!)).toEqual({ name: 'Raseed Stock' });
   });
 
   it('puts everything back on restore', () => {

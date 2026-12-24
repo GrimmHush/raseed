@@ -192,7 +192,7 @@
     "CANCEL_SCHEDULED": "Your subscription is set to cancel. Undo the cancellation first, then try again.",
     "CANCEL_NOT_SCHEDULED": "There is no scheduled cancellation to undo. Refresh the billing page.",
     "RENEWAL_PENDING": "Your renewal has not started yet. You can add seats, projects or a plan change once the new period begins.",
-    "REFUND_ENDED_ACCESS": "This cancellation came with a refund that ends your access early, so it cannot be undone. To keep using Raseed, subscribe again by paying for a new period on this page.",
+    "REFUND_ENDED_ACCESS": "This cancellation came with a refund that ends your access early, so it cannot be undone. To keep using Raseed Stock, subscribe again by paying for a new period on this page.",
     "CARD_PAYMENT_DUE": "Your last card payment has not gone through. Update your card first, then try again.",
     "NO_CARD_SUBSCRIPTION": "There is no card subscription on your company. Refresh the billing page.",
     "CHANGE_IN_PROGRESS": "Another change is still being processed. Wait a few minutes, refresh this page, then try again.",

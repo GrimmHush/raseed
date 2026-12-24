@@ -16,7 +16,7 @@ const TOKEN = 'platform-secret-token';
 const MFA_TOKEN = 'mfa-step-token';
 const ADMIN = { id: 'a', email: 'op@raseed.test', name: 'Op' };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-const URI = `otpauth://totp/Raseed%20Platform:op%40raseed.test?secret=${SECRET}&issuer=Raseed%20Platform`;
+const URI = `otpauth://totp/Raseed%20Stock%20Platform:op%40raseed.test?secret=${SECRET}&issuer=Raseed%20Stock%20Platform`;
 const CODES = Array.from({ length: 10 }, (_, i) => `abcd-ef${String(i).padStart(2, '0')}`);
 const session = { accessToken: TOKEN, expiresIn: 3600, admin: ADMIN };
 const console_ = {

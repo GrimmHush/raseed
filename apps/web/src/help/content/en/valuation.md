@@ -1,6 +1,6 @@
 # How stock is valued
 
-Raseed values stock with a weighted average cost. Each item has its own average in each project, and the item card, which you open from [Items](/items), shows it beside the balance.
+Raseed Stock values stock with a weighted average cost. Each item has its own average in each project, and the item card, which you open from [Items](/items), shows it beside the balance.
 
 # Weighted average cost
 
@@ -8,7 +8,7 @@ The average cost is what the stock on hand cost, weighted by quantity. Each pric
 
 An issue leaves at the average cost at that moment, and it does not change the average. A return from site comes back at the cost of the issue it names, and at the current average if it names none. A transfer enters the destination project at the cost it left the sender. When the balance reaches zero, the average is cleared, and the next priced receipt starts a new one.
 
-The value of the stock is its quantity times its average cost. The company's currency is only a label shown beside amounts: Raseed does no conversion.
+The value of the stock is its quantity times its average cost. The company's currency is only a label shown beside amounts: Raseed Stock does no conversion.
 
 # Price pending
 
@@ -18,7 +18,7 @@ To set the price, open the item's card and choose **Enter price** on the receipt
 
 # Recalculation
 
-Movements are ordered by their date, and then by when they were recorded. When something changes in the past, Raseed recalculates that item in that project from that movement forward, and every later movement and balance takes its new figure. This happens when:
+Movements are ordered by their date, and then by when they were recorded. When something changes in the past, Raseed Stock recalculates that item in that project from that movement forward, and every later movement and balance takes its new figure. This happens when:
 
 - a late price is saved on a receipt;
 - a movement is recorded with an earlier date than movements already there;

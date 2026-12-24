@@ -17,7 +17,7 @@ const qr = vi.hoisted(() => ({ toDataURL: vi.fn(async (_text: string, _options?:
 vi.mock('qrcode', () => ({ default: qr, ...qr }));
 
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-const URI = `otpauth://totp/Raseed:saif%40example.co.ke?secret=${SECRET}&issuer=Raseed&algorithm=SHA1&digits=6&period=30`;
+const URI = `otpauth://totp/Raseed%20Stock:saif%40example.co.ke?secret=${SECRET}&issuer=Raseed%20Stock&algorithm=SHA1&digits=6&period=30`;
 const CODES = Array.from({ length: 10 }, (_, i) => `abcde-fgh${String(i).padStart(2, '0')}`);
 const PASSWORD = 'correct horse battery';
 

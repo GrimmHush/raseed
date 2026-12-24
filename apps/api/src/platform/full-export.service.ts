@@ -174,7 +174,7 @@ export class FullExportService {
       out.on('error', reject);
     });
     const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: out, useStyles: true, useSharedStrings: false });
-    wb.creator = 'Raseed';
+    wb.creator = 'Raseed Stock';
 
     const itemFields = await db.fieldDefinition.findMany({
       where: { entity: 'ITEM' },

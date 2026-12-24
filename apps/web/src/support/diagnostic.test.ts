@@ -46,7 +46,7 @@ const FORBIDDEN = [TOKEN, 'decoy-access-token', COOKIE, 'decoy-refresh-cookie', 
 describe('buildDiagnostic (M18 Task 10, audit-21 items 16 and 30, D-167)', () => {
   it('holds the release, time, ids, role, locale and sync state', () => {
     expect(buildDiagnostic(state())).toBe([
-      'Raseed problem report',
+      'Raseed Stock problem report',
       'app: abc1234',
       'time: 2026-12-17T09:30:00.000Z',
       `user: ${USER_ID}`,

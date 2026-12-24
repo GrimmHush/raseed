@@ -142,7 +142,7 @@ describe('Landing', () => {
     const features = container.querySelector('#features')!;
     expect(within(features as HTMLElement).getAllByRole('heading', { level: 2 })).toHaveLength(8);
     expect(container.querySelector('#pricing')).not.toBeNull();
-    expect(document.title).toBe('Raseed: construction stores and inventory, online and offline');
+    expect(document.title).toBe('Raseed Stock: construction stores and inventory, online and offline');
   });
 
   // M19 T3 (D-179). RED without LandingProblems: no section, so no four items.

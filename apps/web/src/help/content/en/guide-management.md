@@ -1,6 +1,6 @@
 # Management: your guide
 
-You see every project, you decide who works in Raseed, and you look after the company's settings and subscription. You do not record movements.
+You see every project, you decide who works in Raseed Stock, and you look after the company's settings and subscription. You do not record movements.
 
 # 1. Start from the dashboard
 
@@ -14,7 +14,7 @@ The [dashboard](/) shows what your stock is worth, in total and in each project,
 
 1. Open [Users](/settings/users) and choose the project.
 2. Under the list, type the person's name and email (or a phone number, if they have no email), choose the role, and press **Add user**.
-3. Raseed emails them a link to choose their own password. With no email, give them the temporary password that is shown once: they log in with it and their phone number.
+3. Raseed Stock emails them a link to choose their own password. With no email, give them the temporary password that is shown once: they log in with it and their phone number.
 
 Each person takes one seat in the project. When every seat is used, add one from [Billing](/settings/billing), or, during the trial, from [Projects](/settings/projects).
 

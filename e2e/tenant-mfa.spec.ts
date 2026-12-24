@@ -147,7 +147,7 @@ test.describe.serial('tenant two-step sign-in (M14, O1)', () => {
     const key = await page.getByTestId('mfa-setup-key').textContent();
     expect(key).toMatch(/^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/);
     const secret = base32Decode(key ?? '');
-    await expect(page.getByTestId('mfa-otpauth-uri')).toHaveText(/^otpauth:\/\/totp\/Raseed:/);
+    await expect(page.getByTestId('mfa-otpauth-uri')).toHaveText(/^otpauth:\/\/totp\/Raseed%20Stock:/);
     await expect(page.getByRole('link', { name: arAuth.mfa.settings.openLink })).toHaveAttribute('href', /^otpauth:\/\/totp\//);
 
     let step = stepAt();

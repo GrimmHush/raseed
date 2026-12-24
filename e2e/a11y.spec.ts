@@ -442,7 +442,7 @@ async function supportModes(page: Page, copy: Copy, screen: string, open: () => 
 
   await channels.getByRole('button', { name: s.report, exact: true }).click();
   const report = page.getByRole('dialog', { name: s.reportTitle });
-  await expect(report.getByTestId('support-diagnostic')).toContainText('Raseed problem report');
+  await expect(report.getByTestId('support-diagnostic')).toContainText('Raseed Stock problem report');
   await expect(title).toBeFocused();
   await settle(page);
   await axe(page, `${screen}-support-report`);
