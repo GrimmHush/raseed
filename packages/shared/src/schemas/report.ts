@@ -79,6 +79,12 @@ export function reportQuerySchemaFor(id: ReportIdValue) {
     .refine(fromNotAfterTo, FROM_AFTER_TO);
 }
 
+/**
+ * M29 (D-210): `GET /reports/STOCK_ON_HAND?only=quantities` answers rows of `{ itemId, qty }` and no columns or totals, for
+ * the item list, which shows nothing else of it. Another report ignores it, as an older API does.
+ */
+export const reportViewSchema = z.object({ only: z.enum(['quantities']).optional() });
+
 /** Without a report id only the shared shape and ordering rule apply. */
 export const reportQuerySchema = reportQueryShape.refine(fromNotAfterTo, FROM_AFTER_TO);
 
@@ -97,6 +103,10 @@ export const dashboardQuerySchema = z
   })
   .refine(fromNotAfterTo, FROM_AFTER_TO);
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
+
+/** M29 (D-210): `GET /alerts?only=counts` answers `counts` with an empty list: the banner on every screen shows no row. */
+export const alertsQuerySchema = z.object({ only: z.enum(['counts']).optional() });
+export type AlertsQuery = z.infer<typeof alertsQuerySchema>;
 
 /** One ranked item on the dashboard. Quantities are Decimal strings. */
 export interface DashboardMover {

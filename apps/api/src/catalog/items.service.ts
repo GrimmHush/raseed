@@ -38,6 +38,9 @@ const ITEM_SELECT = {
   updatedAt: true,
 } satisfies Prisma.ItemSelect;
 
+/** A row of the list (`itemSummarySchema`). */
+const LIST_SELECT = { id: true, code: true, nameEn: true, nameAr: true, unit: true, tracksExpiry: true, active: true } satisfies Prisma.ItemSelect;
+
 type ItemRow = Prisma.ItemGetPayload<{ select: typeof ITEM_SELECT }>;
 
 /** Fields an update may change; createdAt, updatedAt and version are bookkeeping, not catalog data. */
@@ -112,7 +115,7 @@ export class ItemsService {
     }
     const rows = await this.prisma.db.item.findMany({
       where: { AND: and },
-      select: ITEM_SELECT,
+      select: LIST_SELECT,
       orderBy: [{ code: 'asc' }, { id: 'asc' }],
       take: query.limit + 1,
     });

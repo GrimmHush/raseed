@@ -27,7 +27,7 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
   id, type: 'RECEIPT', direction: 'IN', projectId: P1, qty: '100', unitPrice: '700', unitCost: '700', totalValue: '70000',
   pricePending: false, occurredAt: '2026-11-03T09:00:00.000Z', voided: false, inBalance: true, negative: false,
   runningBalance: bal('100', '700', '70000'),
-  actions: { void: false, correct: false, requestEdit: false }, voidReason: null, replacedBy: null, transferId: null, createdById: 'u1',
+  actions: { void: false, correct: false, requestEdit: false }, voidReason: null, transferId: null, createdById: 'u1',
   ...over,
 });
 const card = (rows: unknown[], over: Record<string, unknown> = {}) =>

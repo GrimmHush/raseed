@@ -160,9 +160,10 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(created).toMatchObject({ nameAr: 'مواد', nameEn: null });
 
       const list = await request(server()).get('/catalog/items').set(auth(sm)).expect(200);
-      const byCode = Object.fromEntries((list.body.items as { code: string }[]).map((i) => [i.code, i]));
+      const byCode = Object.fromEntries((list.body.items as { code: string; id: string }[]).map((i) => [i.code, i]));
+      const item = async (code: string) => (await request(server()).get(`/catalog/items/${byCode[code]!.id}`).set(auth(sm)).expect(200)).body as unknown;
       expect(Object.keys(byCode).sort()).toEqual(['CEM-001', 'OLD-001', 'TIL-002']);
-      expect(byCode['CEM-001']).toMatchObject({
+      expect(await item('CEM-001')).toMatchObject({
         nameEn: 'Cement 50kg',
         nameAr: null,
         categoryId: cement.id,
@@ -174,7 +175,7 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
         customFields: { brand: 'Lafarge' },
         active: true,
       });
-      expect(byCode['TIL-002']).toMatchObject({
+      expect(await item('TIL-002')).toMatchObject({
         nameEn: 'Tile',
         nameAr: 'بلاط',
         categoryId: created!.id,

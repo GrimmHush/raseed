@@ -645,8 +645,8 @@ describe('/catalog', () => {
         expect(res.body.version).toBe(1);
         await patch(`/catalog/items/${item.id}`, { code: 'CEM-02' }).expect(200);
         expect(await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).toMatchObject({ unit: 'sack', code: 'CEM-02', version: 2 });
-        // The list carries the version too.
-        expect((await get('/catalog/items').expect(200)).body.items[0]).toMatchObject({ id: item.id, version: 2 });
+        // What the next save starts from: the item itself. The list does not carry it (D-210).
+        expect((await get(`/catalog/items/${item.id}`).expect(200)).body).toMatchObject({ id: item.id, version: 2 });
       });
 
       it('another company\'s item or category is NOT_FOUND, never STALE_WRITE', async () => {

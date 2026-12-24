@@ -59,4 +59,6 @@ export default async function globalSetup(): Promise<void> {
   process.env.E2E_PLATFORM_MFA_ADMIN_EMAIL = createPlatformAdmin('e2e-platform-mfa');
   // M12 Task 12: the a11y spec enrols its own admin to scan the console's screens.
   process.env.E2E_PLATFORM_A11Y_ADMIN_EMAIL = createPlatformAdmin('e2e-platform-a11y');
+  // M29: and the keyboard walk of the same screens (keyboard-routes.spec.ts).
+  process.env.E2E_PLATFORM_KEYBOARD_ADMIN_EMAIL = createPlatformAdmin('e2e-platform-kbd');
 }

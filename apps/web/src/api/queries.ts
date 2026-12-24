@@ -68,6 +68,7 @@ import type {
   ItemCardResponse,
   ItemDetailResponse,
   ItemPageResponse,
+  ItemSummaryResponse,
   ItemResponse,
   ProjectListResponse,
   ProjectResponse,
@@ -183,6 +184,9 @@ export interface Category {
 /** Quantities are decimal strings on the wire, never numbers. `version` (O8, D-128) is the edit version a save sends back. */
 export type Item = ItemResponse;
 
+/** An item as the list and the pickers hold it (M29, D-210): the full `Item` and an item from the offline cache both fit. */
+export type ItemSummary = ItemSummaryResponse;
+
 /**
  * One item as GET /catalog/items/:id returns it (the shared `itemDetailSchema`). `hasMovements` freezes the code
  * (section 7.1). The disabled field is a courtesy; the API's ITEM_CODE_IMMUTABLE refusal is the guarantee.
@@ -239,14 +243,9 @@ export interface EditRequestMovement {
   id: string;
   type: string;
   direction: 'IN' | 'OUT';
-  projectId: string;
-  itemId: string;
   qty: string;
   unitPrice: string | null;
   occurredAt: string;
-  createdAt: string;
-  voided: boolean;
-  docNo: string | null;
   item: { id: string; code: string; nameEn: string | null; nameAr: string | null };
 }
 
@@ -265,7 +264,6 @@ export interface EditRequestView {
   /** The request's own project: the only place an ISSUE request names it. */
   project: { id: string; name: string };
   decidedBy?: { id: string; name: string };
-  decidedAt?: string;
   decisionNote?: string;
   movement: EditRequestMovement | null;
 }
@@ -617,6 +615,8 @@ export function createApi(fetcher: Fetcher) {
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
     getDashboard: (params: DashboardQuery = {}) => fetcher<DashboardResponse>(`/dashboard${qs({ ...params })}`),
     listAlerts: () => fetcher<AlertsResult>('/alerts'),
+    /** The counts alone (M29, D-210): `alerts` is empty. */
+    alertCounts: () => fetcher<AlertsResult>('/alerts?only=counts'),
     /** M15 Task 13 (C12, D-129): one keyset page, newest first; `nextCursor` is null on the last. */
     listAssetPage: (params: PageParams) => fetcher<AssetPage>(`/assets${qs({ ...params })}`),
     getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
@@ -654,6 +654,8 @@ export function createApi(fetcher: Fetcher) {
     cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
     /** JSON `ReportResult` (D-030). Period reports need `from`/`to` company days. */
     getReport: (id: ReportIdValue, params: ReportQuery = {}) => fetcher<ReportResult>(`/reports/${id}${qs({ ...params })}`),
+    /** Each item's quantity on hand, and nothing else (M29, D-210). A role scoped to one project must name it (D-031). */
+    stockQuantities: (projectId?: string) => fetcher<ReportResult>(`/reports/STOCK_ON_HAND${qs({ only: 'quantities', projectId })}`),
     /** The same report as a file; the server names it (Content-Disposition). */
     downloadReport: (id: ReportIdValue, format: 'pdf' | 'xlsx', params: ReportQuery = {}) =>
       fetcher<DownloadedFile>(`/reports/${id}.${format}${qs({ ...params })}`),

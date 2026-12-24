@@ -330,8 +330,9 @@ describe('privacy CLIs (M16 Task 4)', () => {
 
       // What they did still renders, under the placeholder.
       const mgmt = (path: string) => http().get(path).set('Authorization', `Bearer ${a.tokens.management}`);
-      const card = (await mgmt(`/items/${a.ids.item}/card?projectId=${a.ids.projectP2}`).expect(200)).body.rows as { id: string; createdById: string }[];
-      expect(card.find((r) => r.id === a.ids.movement)).toMatchObject({ createdById: target });
+      const card = (await mgmt(`/items/${a.ids.item}/card?projectId=${a.ids.projectP2}`).expect(200)).body.rows as { id: string }[];
+      expect(card.map((r) => r.id)).toContain(a.ids.movement);
+      expect(await ctx.owner.movement.findUniqueOrThrow({ where: { id: a.ids.movement! }, select: { createdById: true } })).toEqual({ createdById: target });
       const users = (await mgmt('/users').expect(200)).body.users as { id: string; name: string; email: string | null; active: boolean }[];
       // M17 (M17-i): the row the CLI wrote is what the API reads as de-identified.
       expect(users.find((u) => u.id === target)).toMatchObject({ name: 'Former user #1', email: null, active: false, deIdentified: true });

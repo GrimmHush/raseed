@@ -27,10 +27,7 @@ const REQUEST_SELECT = {
   reason: true,
   createdAt: true,
   proposed: true,
-  decidedAt: true,
   decisionNote: true,
-  voidMovementId: true,
-  replacementMovementId: true,
   requestedBy: { select: { id: true, name: true } },
   decidedBy: { select: { id: true, name: true } },
   // The request's own project, so the queue names it for every kind -- an ISSUE request has no
@@ -41,14 +38,9 @@ const REQUEST_SELECT = {
       id: true,
       type: true,
       direction: true,
-      projectId: true,
-      itemId: true,
       qty: true,
       unitPrice: true,
       occurredAt: true,
-      createdAt: true,
-      voided: true,
-      docNo: true,
       item: { select: { id: true, code: true, nameEn: true, nameAr: true } },
     },
   },
@@ -57,7 +49,7 @@ const REQUEST_SELECT = {
 type RequestRow = Prisma.EditRequestGetPayload<{ select: typeof REQUEST_SELECT }>;
 
 function toView(row: RequestRow) {
-  const { movement, proposed, decidedBy, decidedAt, decisionNote, ...rest } = row;
+  const { movement, proposed, decidedBy, decisionNote, ...rest } = row;
   return {
     ...rest,
     proposed: proposed ?? null,
@@ -70,7 +62,6 @@ function toView(row: RequestRow) {
         }
       : null,
     ...(decidedBy ? { decidedBy } : {}),
-    ...(decidedAt ? { decidedAt } : {}),
     ...(decisionNote !== null ? { decisionNote } : {}),
   };
 }

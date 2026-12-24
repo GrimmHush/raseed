@@ -11,6 +11,40 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-210 — M29: every screen by keyboard, and answers that carry what the screen shows
+
+**Date:** 2026-12-23
+**Status:** Decided (agent rulings, `docs/superpowers/plans/2026-12-23-m29-keyboard-and-payload.md`). Amends D-045 (the
+snapshot's items) and D-129 (the item page).
+
+**In plain words.** A test now goes through every screen in both languages with the keyboard alone. The server stopped
+sending long lists of things no screen shows.
+
+**Decision, keyboard.** `e2e/keyboard-routes.spec.ts` walks each screen in each language as every role that may open
+it, and opens the main dialogs. A test plants five faults and requires each to be reported. The walk fails on a control Tab never reaches, a stop with no visible focus, a trap, a click handler on something that is not
+a control, a dialog that does not open by Enter, close by Escape or give the focus back.
+
+**Decision, answers.** Every JSON GET route was compared with what its screens read (2026-12-23).
+
+- **Trimmed, because rows repeat:** the item list (seven fields a row; the rest is on the item), item card rows
+  (`createdAt`, `createdById`, `replacedBy`), report rows (`nameEn`, `nameAr`: `name` is already in the reader's language),
+  the offline snapshot's `items[].customFields`, and edit requests (`decidedAt`, `voidMovementId`,
+  `replacementMovementId` and five movement fields).
+- **Two reads that fetched a whole answer for a few numbers** ask for less: `GET /alerts?only=counts` for the banner on
+  every screen, and `GET /reports/STOCK_ON_HAND?only=quantities` for the item list. The server does the same work and the
+  same access checks; only the answer shrinks. An older API ignores the parameter and answers in full, which still works.
+- **Kept:** spare fields in one-row and short answers (removing them risks an installed client for a few bytes), the two
+  answers the web parses strictly, ids that tests use to tell report rows apart, and `docNo` and `supplier` on the item
+  card. Those two are never shown; showing them is worth more than trimming them.
+
+**Found on the way.** The item list asked for every project's stock whatever the role, and D-031 refuses that to a
+storekeeper or an accountant, so both saw "Stock figures are not available". The web now names their project.
+
+**Left open.** A transfer's lines carry `unitCost`, which no screen shows, so the receiving storekeeper is sent the sending
+project's average cost before receiving. They see the same cost on their own item card afterwards.
+
+---
+
 ## D-209 — Going live on Paddle: test subscriptions are ended, not erased, and only cards at first
 
 **Date:** 2026-12-23
@@ -9124,7 +9158,7 @@ guard's shared `assertConstrained`.
   | `company` | `name, timezone, backdateLimitDays, hiddenIssueFields` |
   | `projects` | reachable ACTIVE projects: `id, name, status, storekeeperCanEnterPrices, requireApprovalOverPlan`, by name |
   | `projectLists` | keyed by project id: `{ BLOCK, FLOOR, ELEMENT }`, each exactly as `GET /projects/:id/lists` answers |
-  | `items` | every ACTIVE item: `id, code, nameEn, nameAr, unit, tracksExpiry, customFields`, by code |
+  | `items` | every ACTIVE item: `id, code, nameEn, nameAr, unit, tracksExpiry`, by code (`customFields` until D-210) |
   | `customFields` | active ITEM then MOVEMENT definitions (`CustomFieldsService.listActive`) |
   | `balances` | `{ projectId, itemId, qty }` per `item_balances` row of an ACTIVE item in a reachable project; a missing ledger holds qty 0 |
   | `returnableIssues` | B4, below |

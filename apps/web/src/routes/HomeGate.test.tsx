@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { HomeGate } from './HomeGate';
@@ -44,6 +44,8 @@ const renderGate = () => render(<MemoryRouter><HomeGate /></MemoryRouter>);
 const HERO = "Know what's in every site store, right now.";
 
 describe('HomeGate', () => {
+  // The screen's chunk, loaded before the clock of a findBy starts: on a busy machine its first import alone outlasts it.
+  beforeAll(async () => { await import('./Dashboard'); }, 30_000);
   beforeEach(async () => {
     localStorage.clear();
     await initI18n();

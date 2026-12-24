@@ -55,7 +55,7 @@ export class SyncReferenceService {
     });
     const items = await db.item.findMany({
       where: { active: true },
-      select: { id: true, code: true, nameEn: true, nameAr: true, unit: true, tracksExpiry: true, customFields: true },
+      select: { id: true, code: true, nameEn: true, nameAr: true, unit: true, tracksExpiry: true },
       orderBy: { code: 'asc' },
     });
     const customFields = [
@@ -82,7 +82,7 @@ export class SyncReferenceService {
       company: { ...company, currency: company.currency as CurrencyValue },
       projects,
       projectLists: Object.fromEntries(lists),
-      items: items.map((i) => ({ ...i, customFields: (i.customFields as Record<string, string | null> | null) ?? null })),
+      items,
       customFields,
       balances: balances.map((b) => ({ projectId: b.projectId, itemId: b.itemId, qty: b.qty.toString() })),
       returnableIssues,

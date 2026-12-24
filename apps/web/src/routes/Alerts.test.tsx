@@ -6,6 +6,7 @@ import { AlertType } from '@raseed/shared';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { AlertBanner, resetAlertBannerStore } from '../components/AlertBanner';
 import { initI18n, setLocale } from '../i18n';
+import { alertCountsOf } from '../test/alertFixtures';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE } from '../test/timeZone';
 import { Alerts } from './Alerts';
@@ -24,6 +25,8 @@ const ALERTS = [
   { type: 'EDIT_REQUESTS_PENDING', projectId: null, projectName: null, qty: '3' },
 ];
 const body = (alerts: unknown[]) => reply(200, { alerts, counts: {} });
+/** The banner's own read. */
+const counted = (alerts: { type: string }[]) => reply(200, alertCountsOf(alerts));
 
 describe('alerts', () => {
   beforeEach(async () => {
@@ -35,13 +38,13 @@ describe('alerts', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('banner hidden at zero, red with the urgent count otherwise', async () => {
-    const mock = stubApi({ '/auth/refresh': session, '/alerts': body([]) });
+    const mock = stubApi({ '/auth/refresh': session, '/alerts': counted([]) });
     const { unmount } = render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
-    await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(1));
+    await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(1));
     expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
     unmount();
 
-    stubApi({ '/auth/refresh': session, '/alerts': body(ALERTS) });
+    stubApi({ '/auth/refresh': session, '/alerts': counted(ALERTS) });
     render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
     const banner = await screen.findByTestId('alert-banner');
     // MIN_QTY, TRANSFER_OVERDUE and PLAN_EXCEEDED are urgent; EXPIRY_SOON and the edit requests are not.
@@ -59,13 +62,13 @@ describe('alerts', () => {
       '/alerts': () => {
         n += 1;
         return n === 1
-          ? ({ ok: true, status: 200, headers: new Headers(), json: () => new Promise((r) => resolvers.push(() => r({ alerts: ALERTS, counts: {} }))) } as never)
-          : body([ALERTS[0]]);
+          ? ({ ok: true, status: 200, headers: new Headers(), json: () => new Promise((r) => resolvers.push(() => r(alertCountsOf(ALERTS)))) } as never)
+          : counted([ALERTS[0]!]);
       },
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/x')}>go</button>; }
     render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
-    await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(1));
+    await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(1));
     await userEvent.click(screen.getByText('go'));
     expect(await screen.findByTestId('alert-banner')).toHaveTextContent('1 urgent alert');
     resolvers.forEach((r) => r());
@@ -77,14 +80,14 @@ describe('alerts', () => {
     let fail = false;
     const mock = stubApi({
       '/auth/refresh': session,
-      '/alerts': () => (fail ? reply(500, { code: 'INTERNAL' }) : body([ALERTS[0]!, ALERTS[1]!, ALERTS[2]!])),
+      '/alerts': () => (fail ? reply(500, { code: 'INTERNAL' }) : counted([ALERTS[0]!, ALERTS[1]!, ALERTS[2]!])),
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/x')}>go</button>; }
     render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
     expect(await screen.findByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
     fail = true;
     await userEvent.click(screen.getByText('go'));
-    await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(2));
+    await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
     expect(screen.getByTestId('alert-banner-more')).toHaveTextContent('1 more to check');
@@ -103,7 +106,7 @@ describe('alerts', () => {
     let n = 0;
     stubApi({
       '/auth/refresh': session,
-      '/alerts': () => (++n === 1 ? body(ALERTS) : (new Promise(() => {}) as never)),
+      '/alerts': () => (++n === 1 ? counted(ALERTS) : (new Promise(() => {}) as never)),
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/b')}>go</button>; }
     // Two routes, two header instances: navigating remounts the banner, as every screen's AppShell does.
@@ -134,7 +137,7 @@ describe('alerts', () => {
       '/auth/refresh': session,
       '/auth/logout': reply(204),
       '/auth/login': () => { signedB = true; return userB; },
-      '/alerts': () => (signedB ? reply(500, { code: 'INTERNAL' }) : body(ALERTS)),
+      '/alerts': () => (signedB ? reply(500, { code: 'INTERNAL' }) : counted(ALERTS)),
     });
     function Controls() {
       const { logout, login } = useAuth();

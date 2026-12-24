@@ -109,7 +109,6 @@ const PAGE_SELECT = {
   transferLine: { select: { transferId: true } },
   // The live VOID reversing this row carries the reason it is struck through (section 7.4).
   voidedBy: { where: { voided: false }, select: { reason: true } },
-  replacedBy: { select: { id: true } },
 } satisfies Prisma.MovementSelect;
 
 
@@ -291,7 +290,6 @@ export class ItemCardService {
         totalValue: v ? v.totalValue.toString() : (m.totalValue?.toString() ?? null),
         pricePending: m.pricePending,
         occurredAt: m.occurredAt.toISOString(),
-        createdAt: m.createdAt.toISOString(),
         docNo: m.docNo,
         supplier: m.supplier,
         // A @db.Date column: read back as UTC midnight, so its day is the first 10 characters, with no zone conversion.
@@ -307,9 +305,7 @@ export class ItemCardService {
         // is also false for the VOID row that cancelled it.
         voided,
         voidReason: m.voidedBy[0]?.reason ?? null,
-        replacedBy: m.replacedBy[0]?.id ?? null,
         transferId: m.transferLine?.transferId ?? null,
-        createdById: m.createdById,
         inBalance: v !== undefined,
         // The ledger went below zero at this row: reported for the reader, not refused (section 14).
         negative: negative.has(row.id),

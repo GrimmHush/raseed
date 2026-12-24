@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type FormEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Item } from '../api/queries';
+import type { ItemSummary } from '../api/queries';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import arMovements from '../locales/ar/movements.json';
@@ -13,12 +13,10 @@ import { ItemPicker } from './ItemPicker';
 import { recentItems } from './recentItems';
 import { LiveAnnouncer } from './ui/LiveAnnouncer';
 
-const item = (id: string, code: string, over: Partial<Item> = {}): Item => ({
-  id, code, nameEn: null, nameAr: null, categoryId: 'c', unit: 'bag', minQty: null, tracksExpiry: false,
-  dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, customFields: null,
-  active: true, version: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
+const item = (id: string, code: string, over: Partial<ItemSummary> = {}): ItemSummary => ({
+  id, code, nameEn: null, nameAr: null, unit: 'bag', tracksExpiry: false, active: true, ...over,
 });
-const page = (items: Item[], nextCursor: string | null = null) => reply(200, { items, nextCursor });
+const page = (items: ItemSummary[], nextCursor: string | null = null) => reply(200, { items, nextCursor });
 
 const sessionFor = (locale: 'en' | 'ar' = 'en') => reply(200, {
   accessToken: 't',
@@ -30,7 +28,7 @@ const session = sessionFor();
 const submitted = vi.fn();
 
 function Harness({ projectId: initialProject, inputId }: { projectId?: string; inputId?: string }) {
-  const [picked, setPicked] = useState<Item | null>(null);
+  const [picked, setPicked] = useState<ItemSummary | null>(null);
   const [projectId, setProjectId] = useState(initialProject);
   // Inside a form, as on every screen that uses it: Enter on the list must pick, never submit.
   const onSubmit = (event: FormEvent) => { event.preventDefault(); submitted(); };

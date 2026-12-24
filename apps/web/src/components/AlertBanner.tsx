@@ -5,7 +5,7 @@ import { formatInt, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { clearKnown, markSettled, ownerKey, useKnownAlertCounts, writeKnown } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
-import { countBySeverity } from './alertSeverity';
+import { severityOfCounts } from './alertSeverity';
 import { useAnnounce } from './ui/LiveAnnouncer';
 
 /** For tests: forget the last known counts. */
@@ -51,10 +51,12 @@ export function AlertBanner() {
     let stale = false;
     void (async () => {
       try {
-        const result = await api.listAlerts();
+        const { counts: byType } = await api.alertCounts();
+        // An answer without them is a failed read, never "all clear".
+        if (!byType) throw new Error('alerts: no counts');
         if (stale || mine !== latest.current) return;
         setFailed(false);
-        writeKnown(owner, countBySeverity(Array.isArray(result?.alerts) ? result.alerts : []));
+        writeKnown(owner, severityOfCounts(byType));
       } catch {
         if (stale || mine !== latest.current) return;
         setFailed(true);

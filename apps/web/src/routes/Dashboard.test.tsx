@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
+import { alertCountsOf } from '../test/alertFixtures';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
 import { resetAlertBannerStore } from '../components/AlertBanner';
@@ -67,7 +68,7 @@ describe('Dashboard', () => {
     signIn('MANAGEMENT', 'en');
     fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard'
       ? dashboard
-      : { alerts: [...alertRows('MIN_QTY', 2), ...alertRows('PRICE_PENDING', 5)], counts: {} }));
+      : alertCountsOf([...alertRows('MIN_QTY', 2), ...alertRows('PRICE_PENDING', 5)])));
     const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
     const note = await screen.findByTestId('urgent-alerts');
     expect(note).toHaveTextContent('2 urgent');
@@ -77,7 +78,7 @@ describe('Dashboard', () => {
     resetAlertBannerStore();
 
     // Only follow-ups: the total still shows, but plain, with no urgent note.
-    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: alertRows('PRICE_PENDING', 7), counts: {} }));
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : alertCountsOf(alertRows('PRICE_PENDING', 7))));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByText('1,234,567.50');
     // The nav count shows once the banner's read of the alerts has landed in the store.
@@ -97,7 +98,7 @@ describe('Dashboard', () => {
 
   it('Arabic: the urgent note in its plural form', async () => {
     signIn('MANAGEMENT', 'ar');
-    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: alertRows('EXPIRED', 2), counts: {} }));
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : alertCountsOf(alertRows('EXPIRED', 2))));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(await screen.findByTestId('urgent-alerts')).toHaveTextContent('اثنان عاجلان');
   });

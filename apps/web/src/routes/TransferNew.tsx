@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 're
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { dayInZone, dispatchTransferSchema, formatQtyUnit, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
-import { useApi, type Item, type Project, type TransferProjectRef } from '../api/queries';
+import { useApi, type ItemSummary, type Project, type TransferProjectRef } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -23,7 +23,7 @@ import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 
-interface Line { key: number; item: Item | null; qty: string }
+interface Line { key: number; item: ItemSummary | null; qty: string }
 
 /** Where an error can be shown: a form field, or a line (by key). */
 interface Errors {
@@ -378,7 +378,7 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
   fromId: string;
   error: { item?: true; qty?: true } | undefined;
   canRemove: boolean;
-  onItem: (item: Item | null) => void;
+  onItem: (item: ItemSummary | null) => void;
   onQty: (qty: string) => void;
   onRemove: () => void;
 }) {

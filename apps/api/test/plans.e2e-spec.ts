@@ -402,8 +402,8 @@ describe('plans', () => {
 
       const approved = await post(`/edit-requests/${filed.body.id}/approve`, { note: 'ok' }, sm.token).expect(201);
       expect(approved.body.status).toBe('APPROVED');
-      const issueId = approved.body.replacementMovementId as string;
-      const row = await ctx.owner.movement.findUniqueOrThrow({ where: { id: issueId } });
+      const { replacementMovementId } = await ctx.owner.editRequest.findUniqueOrThrow({ where: { id: filed.body.id } });
+      const row = await ctx.owner.movement.findUniqueOrThrow({ where: { id: replacementMovementId! } });
       expect(row).toMatchObject({ type: 'ISSUE', createdById: sm.id, editRequestId: filed.body.id, block: 'Block A', voided: false });
       expect(row.qty.toFixed(0)).toBe('5');
       expect(await balanceOf()).toBe('975');

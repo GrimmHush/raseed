@@ -8,7 +8,7 @@ import {
   type AdjustmentBody,
   type EntryBody,
   type IssueBody,
-  type Item,
+  type ItemSummary,
   type OpeningBalanceBody,
   type OverPlanLine,
   type Project,
@@ -144,7 +144,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const [hiddenIssueFields, setHiddenIssueFields] = useState<HideableIssueField[]>([]);
   const [readCurrency, setReadCurrency] = useState<CurrencyValue | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [prefillItem, setPrefillItem] = useState<Item | null>(null);
+  const [prefillItem, setPrefillItem] = useState<ItemSummary | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -315,7 +315,7 @@ interface EntryFormProps {
   hiddenIssueFields: readonly HideableIssueField[];
   mode: EntryMode;
   movement: MovementPrefill | undefined;
-  initialItem: Item | null;
+  initialItem: ItemSummary | null;
   /** Edit and retry (create mode): the sync issue a submit replaces, and the prefill from its command. */
   retry?: { issueId: string; prefill: RetryPrefill; priceRefused?: boolean } | null;
 }
@@ -349,7 +349,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
   const [type, setType] = useState<EntryType>(prefill && ENTRY_TYPES.has(prefill.type) ? (prefill.type as EntryType) : MovementType.RECEIPT);
   const [projectId, setProjectId] = useState(prefill?.projectId ?? (projects.length === 1 ? projects[0]!.id : ''));
-  const [item, setItem] = useState<Item | null>(initialItem);
+  const [item, setItem] = useState<ItemSummary | null>(initialItem);
   const [qty, setQty] = useState(prefill?.qty ?? '');
   const timeZone = useCompanyTimeZone();
   const sessionCurrency = useCompanyCurrency();

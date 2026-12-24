@@ -371,8 +371,8 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       // Voided, VOID, replacement and transfer rows all parse strictly with the shared schema (M15 Task 13, D-129).
       const rows = new Map(itemCardResponseSchema.parse((await card(`?projectId=${projectId}`).expect(200)).body).rows.map((r) => [r.id, r]));
 
-      expect(rows.get(wrong.id)).toMatchObject({ voided: true, voidReason: 'Wrong quantity', replacedBy: fixed.id, transferId: null, createdById: smUserId });
-      expect(rows.get(fixed.id)).toMatchObject({ voided: false, voidReason: null, replacedBy: null });
+      expect(rows.get(wrong.id)).toMatchObject({ voided: true, voidReason: 'Wrong quantity', transferId: null });
+      expect(rows.get(fixed.id)).toMatchObject({ voided: false, voidReason: null });
       expect(rows.get(out.id)).toMatchObject({ transferId: transfer.id });
       // A stores manager may void and correct any live entry row, and nothing else.
       expect(rows.get(fixed.id)!.actions).toEqual({ void: true, correct: true, requestEdit: false });

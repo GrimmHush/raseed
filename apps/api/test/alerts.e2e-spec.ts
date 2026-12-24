@@ -90,6 +90,8 @@ describe('alerts', () => {
     expect(body.counts).toEqual(expected);
     const ranks = body.alerts.map((a) => TYPE_ORDER.indexOf(a.type));
     expect(ranks).toEqual([...ranks].sort((x, y) => x - y));
+    // M29 (D-210): the banner's read is the same counts without the list.
+    expect((await get('/alerts?only=counts', t).expect(200)).body).toEqual({ alerts: [], counts: body.counts });
     return body.alerts;
   }
   const ofType = (alerts: Alert[], type: AlertTypeValue) => alerts.filter((a) => a.type === type);

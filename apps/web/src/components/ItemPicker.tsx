@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { LocaleValue } from '@raseed/shared';
-import { useApi, type Item, type ItemPage } from '../api/queries';
+import { useApi, type ItemSummary, type ItemPage } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { itemFromCache, useCacheRead } from '../offline/cache';
@@ -21,8 +21,8 @@ const DEFAULT_INPUT_ID = 'movement-item';
 interface ItemPickerProps {
   /** The search box's id (and its label's target). A form with several pickers gives each its own. */
   inputId?: string;
-  selected: Item | null;
-  onSelect: (item: Item) => void;
+  selected: ItemSummary | null;
+  onSelect: (item: ItemSummary) => void;
   onClear: () => void;
   error?: string;
   /** Marks the search box required (aria-required and a "(required)" text beside the label). */
@@ -32,7 +32,7 @@ interface ItemPickerProps {
 }
 
 /** One row of the list: a search result (a full item) or a recent item (resolved to one when picked). */
-type Option = { kind: 'result'; item: Item } | { kind: 'recent'; item: RecentItem };
+type Option = { kind: 'result'; item: ItemSummary } | { kind: 'recent'; item: RecentItem };
 
 /**
  * Finds one item among hundreds by code, English name or Arabic name at once. Nothing is searched until
@@ -148,7 +148,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
     if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeOptionId]);
 
-  function pick(item: Item) {
+  function pick(item: ItemSummary) {
     pickRun.current += 1;
     focusAfter.current = 'change';
     // The box unmounts with the focus in it, and an unmounted box fires no blur.
@@ -169,7 +169,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
     const run = ++pickRun.current;
     try {
       setLoadError(null);
-      const item = await read<Item>(() => api.getItem(id), (reference) => {
+      const item = await read<ItemSummary>(() => api.getItem(id), (reference) => {
         const cached = reference.data.items.find((i) => i.id === id);
         return cached ? itemFromCache(cached) : null;
       });
