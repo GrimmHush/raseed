@@ -78,7 +78,8 @@ interface AuthValue {
    * recovery code) and then calls `finish`, which takes the session exactly as a password-only login does.
    */
   verifyMfa: (input: MfaVerifyInput) => Promise<MfaVerified>;
-  logout: () => Promise<void>;
+  /** `quiet` leaves no notice on the login page, whatever the server answers (D-212). */
+  logout: (options?: { quiet?: boolean }) => Promise<void>;
   /**
    * apiFetch with the current token. Refreshes once on an expired token and
    * retries; signs out on SESSION_REPLACED and ACCOUNT_INACTIVE. With `expectUserId`, a session that
@@ -554,7 +555,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [reconnect, refreshSession, endSession, flagPasswordChange, acceptAs, checkConnection],
   );
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
       // Through authedFetch so an expired token is refreshed first: the server
       // clears the refresh cookie on logout, and a failed call would leave it
@@ -572,8 +573,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void clearSessionData();
       // M18 T10 review M1 (D-167): the next user's problem report must not quote this user's requests.
       clearRecentRequestIds();
-      // A deliberate logout needs no "please log in" notice; a replaced session still does.
-      setNotice((current) => (current === ERROR_CODES.UNAUTHENTICATED ? null : current));
+      // A deliberate logout needs no "please log in" notice; a replaced session still does, unless the caller
+      // knows why it was replaced: a password link for this same user did it, not another device (D-212).
+      setNotice((current) => (quiet || current === ERROR_CODES.UNAUTHENTICATED ? null : current));
     }
   }, [authedFetch, setOffline, acceptAs]);
 

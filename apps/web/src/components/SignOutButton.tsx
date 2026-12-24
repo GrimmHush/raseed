@@ -8,20 +8,27 @@ import { Button } from './ui/Button';
  * The header's log-out button (D-046). When the signed-in user still has queued entries it warns
  * first: they stay on this phone, unsent, until that user signs in again. Sign-out clears the snapshot
  * and the reference cache but never the outbox.
+ *
+ * The page after an emailed password link uses it too (D-212), with its own label and a next step; it then signs out without a notice.
  */
-export function SignOutButton() {
+export function SignOutButton({ label, onSignedOut }: { label?: string; onSignedOut?: () => void }) {
   const { t } = useTranslation(['common', 'offline']);
   const { session, logout } = useAuth();
   const [queued, setQueued] = useState(0);
   // M22 Task 6: busy while the queue is counted and while the sign-out call runs (the button stays "Log out" to a screen reader).
   const [busy, setBusy] = useState(false);
 
+  async function signOut() {
+    await logout({ quiet: onSignedOut !== undefined });
+    onSignedOut?.();
+  }
+
   async function onClick() {
     setBusy(true);
     try {
       const n = session ? await countOutbox(session.user.id) : 0;
       if (n > 0) setQueued(n);
-      else await logout();
+      else await signOut();
     } finally {
       setBusy(false);
     }
@@ -31,7 +38,7 @@ export function SignOutButton() {
     setQueued(0);
     setBusy(true);
     try {
-      await logout();
+      await signOut();
     } finally {
       setBusy(false);
     }
@@ -39,7 +46,7 @@ export function SignOutButton() {
 
   return (
     <>
-      <Button variant="ghost" loading={busy} onClick={() => void onClick()}>{t('common:nav.logout')}</Button>
+      <Button variant="ghost" loading={busy} onClick={() => void onClick()}>{label ?? t('common:nav.logout')}</Button>
       {queued > 0 && (
         <SignOutWarning
           count={queued}
