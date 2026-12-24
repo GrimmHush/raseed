@@ -11,6 +11,21 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-215 — The bundle check keeps room for what only the production build has
+
+**Date:** 2026-12-24
+**Status:** Decided (agent ruling, after a failed web deploy)
+
+**Context.** `release-2026-12-24.2` put the API and the payment page live, but the web service's build stopped at the
+210 KB check: 210.46 KB. The production build carries the error-tracking start-up code and the ids its upload step writes
+into every chunk, about 1.5 KB that CI's builds do not have, so CI passed at 208.94 KB. The old site kept serving.
+
+**Decision.** The two-step sign-in screen is its own chunk, loaded after the password (production-style: 209.26 KB). The
+check lowers its limit by 1.75 KB in a build without those two (`trackingReserve`), so CI fails before Railway does. The
+budget stays 210 KB.
+
+**Consequences.** The first two-step sign-in on a new device fetches one more small file; the service worker keeps it.
+
 ## D-214 — The product is Raseed Stock: a new logo, a new look, and forms that help
 
 **Date:** 2026-12-24

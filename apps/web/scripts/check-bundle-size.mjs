@@ -12,6 +12,12 @@ import { gzipSync } from 'node:zlib';
 
 // 210 since M25 (D-196): zod 4's JSON-schema code is in every schema; was 200 (D-098)
 export const INITIAL_LIMIT = 210 * 1024;
+/**
+ * What the production build adds to the initial JS and a plain build does not have: the error-tracking start-up code
+ * (VITE_SENTRY_DSN, about 1.05 KB) and the id its upload step writes into every chunk (SENTRY_AUTH_TOKEN, about 0.45).
+ * A build without them must leave that room, or it passes here and in CI and fails on Railway (D-215).
+ */
+export const trackingReserve = (env) => (env.VITE_SENTRY_DSN ? 0 : 1.2 * 1024) + (env.SENTRY_AUTH_TOKEN ? 0 : 0.55 * 1024);
 export const LAZY_LIMIT = 100 * 1024;
 
 const kb = (bytes) => (bytes / 1024).toFixed(2);
@@ -43,7 +49,8 @@ export function staticImports(code) {
   return [...code.matchAll(statement)].map((match) => match[1]);
 }
 
-export function checkBundle(distDir) {
+export function checkBundle(distDir, env = process.env) {
+  const initialLimit = INITIAL_LIMIT - trackingReserve(env);
   const assetsDir = join(distDir, 'assets');
   const chunks = readdirSync(assetsDir).filter((name) => name.endsWith('.js')).map((name) => `assets/${name}`);
   const sizes = new Map(chunks.map((path) => [path, gzipSync(readFileSync(join(distDir, path)), { level: 9 }).length]));
@@ -72,20 +79,20 @@ export function checkBundle(distDir) {
 
   const rows = [...sizes].sort((a, b) => b[1] - a[1]);
   const initialBytes = [...initial].reduce((sum, path) => sum + (sizes.get(path) ?? gzipSync(readFileSync(join(distDir, path)), { level: 9 }).length), 0);
-  if (initialBytes > INITIAL_LIMIT) problems.push(`initial JS is ${kb(initialBytes)} KB gzip, over the ${kb(INITIAL_LIMIT)} KB budget`);
+  if (initialBytes > initialLimit) problems.push(`initial JS is ${kb(initialBytes)} KB gzip, over the ${kb(initialLimit)} KB budget`);
   for (const [path, bytes] of rows) {
     if (!initial.has(path) && bytes > LAZY_LIMIT) problems.push(`lazy chunk ${path} is ${kb(bytes)} KB gzip, over the ${kb(LAZY_LIMIT)} KB limit`);
   }
-  return { rows, initial, initialBytes, problems };
+  return { rows, initial, initialBytes, initialLimit, problems };
 }
 
 function main() {
   const distDir = resolve(process.argv[2] ?? fileURLToPath(new URL('../dist', import.meta.url)));
-  const { rows, initial, initialBytes, problems } = checkBundle(distDir);
+  const { rows, initial, initialBytes, initialLimit, problems } = checkBundle(distDir);
   const width = Math.max(...rows.map(([path]) => path.length), 5);
   console.log(`${'chunk'.padEnd(width)}  ${'gzip KB'.padStart(9)}  kind`);
   for (const [path, bytes] of rows) console.log(`${path.padEnd(width)}  ${kb(bytes).padStart(9)}  ${initial.has(path) ? 'initial' : 'lazy'}`);
-  console.log(`initial JS: ${kb(initialBytes)} KB gzip of ${kb(INITIAL_LIMIT)} KB (${initial.size} file(s)); lazy limit ${kb(LAZY_LIMIT)} KB each`);
+  console.log(`initial JS: ${kb(initialBytes)} KB gzip of ${kb(initialLimit)} KB (${initial.size} file(s)); lazy limit ${kb(LAZY_LIMIT)} KB each`);
   if (problems.length) {
     console.error('check-bundle-size failed:\n- ' + problems.join('\n- '));
     process.exit(1);
