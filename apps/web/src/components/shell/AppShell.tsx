@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { KeyRound, Menu, Search } from 'lucide-react';
+import { Menu, Search } from 'lucide-react';
 import { COMPANY_WIDE_ROLES, type RoleValue } from '@raseed/shared';
 import { useAuth } from '../../auth/AuthProvider';
 import { AlertBanner } from '../AlertBanner';
 import { InstallBanner } from '../InstallBanner';
-import { LanguageToggle } from '../LanguageToggle';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
-import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SupportDialog } from '../SupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
@@ -17,6 +15,7 @@ import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
+import { AccountMenu } from './AccountMenu';
 import { BottomNav } from './BottomNav';
 import { BrandMark } from './BrandMark';
 import { GlobalSearchDialog } from './GlobalSearchDialog';
@@ -38,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [supportOpen, setSupportOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const role = useAuth().session?.user.role;
+  const companyWide = role !== undefined && COMPANY_WIDE_ROLES.includes(role as RoleValue);
   const menuRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // From TenantApp's HomeProjectProvider: read once per session, so the chip is there on the first paint of every route.
@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-dvh bg-surface lg:flex">
+    <div className="app-frame min-h-dvh bg-surface lg:flex">
       <a
         href="#main"
         onClick={skipToMain}
@@ -128,10 +128,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <Sidebar onSupport={openSupport} />
       {/* bottom-nav-space: below lg the page ends above the bottom bar, so its last line can be scrolled clear of it. */}
-      <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col">
-        {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
-            together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
-        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+      <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col bg-surface lg:my-2 lg:me-2 lg:rounded-card">
+        {/* One row on a phone: the project name takes what the other controls leave. It still may wrap, when the sync
+            status is long (offline, entries waiting), so no screen scrolls sideways (m1-flow.spec.ts checks it). */}
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:rounded-t-card lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
           <button
             ref={menuRef}
             type="button"
@@ -144,47 +144,41 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Menu aria-hidden className="h-6 w-6" />
           </button>
           <Link to="/" className="flex items-center lg:hidden">
-            <BrandMark />
+            <BrandMark className="h-9" />
             <span className="sr-only">{t('app.name')}</span>
           </Link>
           {projectName && (
             // Truncated, so a long site name cannot push the bar past a 360px phone; the full name is its title.
-            <p
-              data-testid="project-chip"
-              title={projectName}
-              className="max-w-40 truncate rounded-full border border-slate-200 bg-surface px-3 py-1 text-sm font-semibold text-ink"
-            >
-              <span className="sr-only">{t('nav.project')}: </span>
-              <bdi>{projectName}</bdi>
-            </p>
-          )}
-          <div className="ms-auto flex flex-wrap items-center gap-2">
-            {/* M23-b: global search, for the company-wide roles; the server decides too. */}
-            {role && COMPANY_WIDE_ROLES.includes(role as RoleValue) && (
-              <button
-                type="button"
-                data-testid="topbar-search"
-                aria-label={t('search.open')}
-                title={t('search.open')}
-                aria-haspopup="dialog"
-                onClick={() => setSearchOpen(true)}
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 text-brand-700 hover:bg-brand-50"
+            <div className="flex min-w-20 flex-1 lg:flex-none">
+              <p
+                data-testid="project-chip"
+                title={projectName}
+                className="min-w-0 max-w-40 truncate rounded-full bg-surface px-3 py-1 text-sm font-semibold text-ink"
               >
-                <Search aria-hidden className="h-5 w-5" />
-              </button>
-            )}
-            <SyncIndicator />
-            <LanguageToggle />
-            {/* M8 Task 10: the user's own password. An icon alone at every width (the text is its accessible name and title), so the bar stays short. */}
-            <Link
-              to="/account/password"
-              aria-label={t('auth:changePassword.menu')}
-              title={t('auth:changePassword.menu')}
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-control px-2 text-brand-700 hover:bg-brand-50"
+                <span className="sr-only">{t('nav.project')}: </span>
+                <bdi>{projectName}</bdi>
+              </p>
+            </div>
+          )}
+          {/* M23-b: global search, for the company-wide roles; the server decides too. */}
+          {companyWide && (
+            <button
+              type="button"
+              data-testid="topbar-search"
+              aria-label={t('search.label')}
+              title={t('search.label')}
+              aria-haspopup="dialog"
+              onClick={() => setSearchOpen(true)}
+              className="ms-auto flex min-h-11 min-w-11 items-center justify-center gap-2.5 rounded-full text-ink-muted transition duration-150 hover:bg-surface lg:ms-0 lg:min-w-96 lg:justify-start lg:bg-slate-100 lg:px-4 lg:hover:bg-slate-200"
             >
-              <KeyRound aria-hidden className="h-5 w-5" />
-            </Link>
-            <SignOutButton />
+              <Search aria-hidden className="h-5 w-5" />
+              {/* From lg up it looks like the field it opens; its name is the same words, so what is seen is what is said. */}
+              <span aria-hidden="true" className="hidden text-md lg:inline">{t('search.label')}</span>
+            </button>
+          )}
+          <div className={`flex flex-wrap items-center gap-2 lg:ms-auto ${companyWide ? '' : 'ms-auto'}`}>
+            <SyncIndicator />
+            <AccountMenu />
           </div>
         </header>
         {!settled && (

@@ -459,7 +459,7 @@ describe('MovementEntry', () => {
       setQty('4');
       await submit(u);
       const summaryOf = () => document.getElementById('movement-form-errors')!;
-      await waitFor(() => expect(within(summaryOf()).getByRole('link', { name: "Block: That value is not in this project's list." })).toHaveAttribute('href', '#movement-block'));
+      await waitFor(() => expect(within(summaryOf()).getByRole('link', { name: "Block: This value isn't in the project's list. Choose one from the list." })).toHaveAttribute('href', '#movement-block'));
       // Switching type drops the refusal: its control is gone, so its entry must be.
       await u.click(screen.getByRole('radio', { name: 'Receipt' }));
       expect(document.getElementById('movement-form-errors')).toBeNull();
@@ -495,7 +495,7 @@ describe('MovementEntry', () => {
       await u.tab();
       await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
       const names = () => within(document.getElementById('movement-form-errors')!).getAllByRole('link').map((a) => a.textContent);
-      expect(names()).toEqual(["Block: That value is not in this project's list.", 'Enter a quantity greater than zero.']);
+      expect(names()).toEqual(["Block: This value isn't in the project's list. Choose one from the list.", 'Enter a quantity greater than zero.']);
     });
 
     it('keeps the summary while the request that fails is out, and refocuses it on a resubmit with the same problems', async () => {
@@ -737,7 +737,7 @@ describe('MovementEntry', () => {
     setQty('8');
     expect(screen.queryByText(para(/more than the/))).not.toBeInTheDocument();
     await submit(u);
-    expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
+    expect(await screen.findByText('There isn\'t enough stock for this quantity. Enter a smaller one, or check the item card.')).toBeInTheDocument();
     // A refused issue must not read as a recorded one.
     expect(screen.queryByText('Movement recorded.')).not.toBeInTheDocument();
     // And the stale cache is corrected from the server rather than left to mislead the next attempt.
@@ -1065,7 +1065,7 @@ describe('MovementEntry', () => {
     await pickCement(u);
     setQty('8');
     await submit(u);
-    expect(await screen.findByText('Please check the highlighted fields.')).toBeInTheDocument();
+    expect(await screen.findByText('Some details need another look. Check the fields and try again.')).toBeInTheDocument();
   });
 
   it('offers only active projects, and asks a user with several to choose one', async () => {
@@ -1184,7 +1184,7 @@ describe('MovementEntry', () => {
       setQty('99');
       await u.selectOptions(screen.getByLabelText('Reason'), 'EXCESS');
       await submit(u);
-      expect(await screen.findByText('The returned quantity is more than was issued.')).toBeInTheDocument();
+      expect(await screen.findByText('This is more than was issued. Enter the issued quantity or less.')).toBeInTheDocument();
     });
 
     it('the correct mode prefills custom fields from the corrected movement and sends them in the replacement', async () => {
@@ -1556,8 +1556,8 @@ describe('MovementEntry', () => {
       await pickCement(u);
       setQty('4');
       await submit(u);
-      expect(await screen.findByRole('link', { name: "Block: That value is not in this project's list." })).toHaveAttribute('href', '#movement-block');
-      expect(screen.getAllByText("That value is not in this project's list.")).toHaveLength(1);
+      expect(await screen.findByRole('link', { name: "Block: This value isn't in the project's list. Choose one from the list." })).toHaveAttribute('href', '#movement-block');
+      expect(screen.getAllByText("This value isn't in the project's list. Choose one from the list.")).toHaveLength(1);
       expect(screen.getByLabelText('Block')).toHaveAttribute('aria-describedby');
     });
 
@@ -1572,7 +1572,7 @@ describe('MovementEntry', () => {
         expect(block.tagName).toBe('SELECT');
         expect(block).toHaveValue('Block Q');
         expect(optionsOf(block)).toContain('Block Q');
-        expect(screen.getByText("That value is not in this project's list.")).toBeInTheDocument();
+        expect(screen.getByText("This value isn't in the project's list. Choose one from the list.")).toBeInTheDocument();
         // Free-text kinds keep their prefilled text.
         expect(screen.getByLabelText('Floor')).toHaveValue('3');
         expect(screen.getByLabelText('Apartment')).toHaveValue('7');
@@ -1583,7 +1583,7 @@ describe('MovementEntry', () => {
         open('STOREKEEPER', { ...editable, [LISTS]: slab }, at);
         const element = await screen.findByLabelText('Element');
         expect(element).toHaveValue('Slab');
-        expect(screen.queryByText("That value is not in this project's list.")).not.toBeInTheDocument();
+        expect(screen.queryByText("This value isn't in the project's list. Choose one from the list.")).not.toBeInTheDocument();
       });
     });
   });
@@ -1646,7 +1646,7 @@ describe('MovementEntry', () => {
       await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
     });
 
-    it('a blur toward the submit button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+    it('an error goes at the keystroke that fixes it, and a blur toward the submit button adds none (the click must not be lost to a layout shift)', async () => {
       const u = userEvent.setup();
       open('STOREKEEPER');
       await pickCement(u);
@@ -1655,12 +1655,15 @@ describe('MovementEntry', () => {
       fireEvent.change(qty, { target: { value: '0' } });
       await u.tab();
       await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
+      // M32 ruling 5: no blur needed.
       fireEvent.change(qty, { target: { value: '4' } });
-      fireEvent.focusOut(qty, { relatedTarget: screen.getByRole('button', { name: 'Record movement' }) });
-      expect(qty).toHaveAttribute('aria-invalid', 'true');
-      // Control: the same blur anywhere else clears it (the edit was not consumed by the guarded blur).
-      fireEvent.focusOut(qty, { relatedTarget: null });
       await waitFor(() => expect(qty).not.toHaveAttribute('aria-invalid'));
+      fireEvent.change(qty, { target: { value: '0' } });
+      fireEvent.focusOut(qty, { relatedTarget: screen.getByRole('button', { name: 'Record movement' }) });
+      expect(qty).not.toHaveAttribute('aria-invalid');
+      // Control: the same blur anywhere else shows it (the edit was not consumed by the guarded blur).
+      fireEvent.focusOut(qty, { relatedTarget: null });
+      await waitFor(() => expect(qty).toHaveAttribute('aria-invalid', 'true'));
     });
   });
 });

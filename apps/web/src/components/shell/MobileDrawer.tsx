@@ -41,15 +41,15 @@ export function MobileDrawer({ open, onClose, onSupport }: { open: boolean; onCl
       // The <dialog> fills the viewport box it is laid out in, so a click whose target is the dialog itself
       // landed on its backdrop, not on the panel inside.
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
-      className="m-0 ms-0 me-auto h-dvh max-h-none w-72 max-w-[85vw] overflow-y-auto bg-brand-gradient p-0 text-white shadow-raised backdrop:bg-slate-900/50 lg:hidden"
+      className="drawer m-0 ms-0 me-auto h-dvh max-h-none w-72 max-w-[85vw] overflow-y-auto bg-brand-950 p-0 text-white shadow-raised backdrop:bg-slate-900/50 lg:hidden"
     >
       {open && (
         <div className="flex min-h-full flex-col gap-6 p-4 pt-[calc(1rem+env(safe-area-inset-top))]">
-          <div className="flex items-center gap-3 px-1">
-            <BrandMark />
+          <div className="flex items-start gap-3 ps-3">
             <div className="min-w-0">
-              <p className="text-lg font-bold leading-tight">{t('app.name')}</p>
-              <p className="truncate text-sm text-white/90"><bdi>{session?.company.name}</bdi></p>
+              <BrandMark on="dark" className="h-12" />
+              <span className="sr-only">{t('app.name')}</span>
+              <p className="mt-2 truncate text-sm text-brand-100/80"><bdi>{session?.company.name}</bdi></p>
             </div>
             {/* First in tab order after the brand, so showModal focuses it; at the inline-end of the header. */}
             <button

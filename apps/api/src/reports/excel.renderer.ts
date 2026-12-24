@@ -126,7 +126,7 @@ function writeSheet(
  */
 export async function renderExcel(result: PrintableReport, ctx?: { currency: CurrencyValue }): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Raseed';
+  wb.creator = 'Raseed Stock';
   wb.created = new Date(result.generatedAt);
   const taken = new Set<string>();
   if (result.sections?.length) {

@@ -119,7 +119,7 @@ describe('EditRequests as the stores manager', () => {
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     const row = screen.getByTestId('edit-request');
-    expect(await within(row).findByRole('alert')).toHaveTextContent('This movement has already been voided.');
+    expect(await within(row).findByRole('alert')).toHaveTextContent('This movement is already voided. Reload the page to see it.');
     expect(screen.getAllByTestId('edit-request')).toHaveLength(1);
     expect(within(row).getByRole('button', { name: 'Approve' })).toBeEnabled();
   });

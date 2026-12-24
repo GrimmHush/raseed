@@ -47,7 +47,7 @@ async function bootstrap(): Promise<void> {
   installShutdownHandlers(process, shutdown);
 
   await app.listen(env.PORT);
-  new Logger('bootstrap').log(`Raseed API listening on :${env.PORT} (${env.NODE_ENV})`);
+  new Logger('bootstrap').log(`Raseed Stock API listening on :${env.PORT} (${env.NODE_ENV})`);
 }
 
 void bootstrap();

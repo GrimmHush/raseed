@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CircleCheck } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError, isGatewayError } from '../api/client';
@@ -29,12 +30,14 @@ import { recentItems } from '../components/recentItems';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
 import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
+import { QtyInput } from '../components/movement-fields/QtyInput';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
 import { ReturnSourcePicker } from '../components/ReturnSourcePicker';
 import { westernDigits } from '../components/westernDigits';
 import {
   buildEntry,
   exceedsAvailable,
+  stockLeft,
   earliestAllowedDay,
   isValidReason,
   movementFieldErrors,
@@ -45,14 +48,14 @@ import {
   type MovementPrefill,
 } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
-import { Button, buttonClass } from '../components/ui/Button';
+import { Button, buttonClass, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
-import { blurIntoSubmit, useChangedFields } from '../components/ui/formValidation';
+import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/formValidation';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
@@ -247,7 +250,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         {retrying && retryError && (
           <div className="space-y-2">
             <Alert>{t('offline:retry.missing')}</Alert>
-            <Link to="/sync" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('offline:retry.back')}</Link>
+            <Link to="/sync" className={BACK_LINK}>{t('offline:retry.back')}</Link>
           </div>
         )}
         {loadError && (
@@ -523,6 +526,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   // In a correction the original still counts towards the balance, so the cache would warn wrongly there.
   const overIssue = mode === 'create' && leavesStock && ((available !== null && exceedsAvailable(qty, available)) || blocked !== null);
   const shownAvailable = blocked ?? available;
+  // What an issue within the stock leaves: an early look at the cached balance, as the warning is.
+  const left = mode === 'create' && leavesStock && available !== null && !overIssue ? stockLeft(available, qty) : null;
 
   // After "Record another", the picker; after a save, the confirmation's first action (the submit it replaced is gone).
   useEffect(() => {
@@ -549,6 +554,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     setFormError(null);
     // An edited form is a different issue from the one that was refused.
     setOverPlan(null);
+    recheck(null);
   }
 
   /**
@@ -595,6 +601,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
       if (Object.keys(mapped).length > 0) {
         setErrors(mapped);
+        refusedByServer.current = true;
         failed();
       } else setFormError(forError(failure));
       // The server's refusal stands. The cache that let the attempt look fine is re-read, not trusted again.
@@ -620,6 +627,16 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     };
   }
 
+  // M32 ruling 5: a message shown goes at the edit that puts it right; one that is still true, or new, waits for the submit.
+  const refusedByServer = useRef(false);
+  const recheck = useRecheck<null>(() => {
+    // A server's refusal is not for this check to take away: the client saw nothing wrong with the value.
+    if (Object.keys(errors).length === 0 || refusedByServer.current) return;
+    const built = buildEntry(entryValues(), new Date(), timeZone);
+    const still = built.ok ? {} : built.errors;
+    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([field]) => still[field as EntryField])) as EntryErrors);
+  });
+
   /**
    * Leaving an edited quantity says what a submit would, for the quantity alone. Never moves the focus. Silent when
    * the focus goes to the submit button (blurIntoSubmit): the submit validates it anyway.
@@ -638,6 +655,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    refusedByServer.current = false;
     setErrors({});
     setRefusedTags({});
     setCustomErrors([]);
@@ -936,10 +954,11 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     const amount = (key: string, value: string) => t(key, { qty: formatQtyUnit(value, confirmation.item.unit, locale) });
     return (
       <section aria-labelledby="movement-confirmation-title" className="space-y-4">
-        <h2 id="movement-confirmation-title" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-base font-semibold text-success-700">
+        <h2 id="movement-confirmation-title" className="flex items-center gap-3 text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal">
+          <CircleCheck aria-hidden className="h-8 w-8 shrink-0 animate-pop text-success-600" />
           {t('movements:entry.saved')}
         </h2>
-        <div className="space-y-1.5 text-sm text-ink" data-testid="movement-confirmation">
+        <div className="space-y-1.5 rounded-control bg-surface p-4 text-md text-ink" data-testid="movement-confirmation">
           <p>{t('movements:entry.confirm.type', { type: t(`movements:types.${confirmation.type}`) })}</p>
           <p>{isolateName(t, 'movements:entry.confirm.item', `${confirmation.item.code} ${confirmation.item.name}`)}</p>
           <p>{amount('movements:entry.confirm.qty', confirmation.qty)}</p>
@@ -963,10 +982,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   if (done) {
     return (
       <div className="space-y-3">
-        <p role="status" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+        <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
           {t(mode === 'correct' ? 'movements:entry.mode.correctSaved' : 'movements:entry.mode.requestSaved')}
         </p>
-        {item && <Link to={`/items/${item.id}/card`} className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('movements:entry.mode.back')}</Link>}
+        {item && <Link to={`/items/${item.id}/card`} className={BACK_LINK}>{t('movements:entry.mode.back')}</Link>}
       </div>
     );
   }
@@ -977,13 +996,13 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       <ErrorSummary id="movement-form-errors" errors={summary} focusKey={submitCount} />
       {formError && <Alert>{formError}</Alert>}
       {syncFirst && (
-        <div role="alert" className="space-y-2 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
+        <div role="alert" className="space-y-2 animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
           <p>{t('offline:syncFirst.body')}</p>
           <Button variant="ghost" className="min-h-11" loading={offlineCtx?.syncing} onClick={() => void syncWaiting()}>{t('offline:syncFirst.action')}</Button>
         </div>
       )}
       {queued && (
-        <div role="status" className="space-y-1 rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+        <div role="status" className="space-y-1 animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
           <p>{t('offline:queued.saved')}</p>
           {queued.stale && <p className="font-semibold text-warning-700">{t('offline:queued.staleBalance')}</p>}
           {queued.backdate && <p className="font-semibold text-warning-700">{t('offline:queued.backdate')}</p>}
@@ -1076,10 +1095,13 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             invalid={overIssue}
             describedBy={[item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
           >
-            <Input ltr className="min-h-11" inputMode="decimal" value={qty} onBlur={onQtyBlur} onChange={(event) => { markChanged('qty'); setQty(westernDigits(event.target.value)); edited(); }} />
+            <QtyInput value={qty} onBlur={onQtyBlur} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
           </Field>
+          {left !== null && item && (
+            <p data-testid="movement-left" className="text-md text-ink-muted">{t('movements:entry.left', { qty: formatQtyUnit(left, item.unit, locale) })}</p>
+          )}
           {overPlan && (
-            <section aria-labelledby="over-plan-title" className="space-y-3 rounded-lg border border-warning-600/30 bg-warning-50 p-3 text-sm text-warning-700">
+            <section aria-labelledby="over-plan-title" className="space-y-3 rounded-control bg-warning-50 p-3 text-sm text-warning-700">
               <h2 id="over-plan-title" className="font-semibold">{t('movements:entry.overPlan.title')}</h2>
               <p>{t('movements:entry.overPlan.intro')}</p>
               <ul className="list-disc space-y-1 ps-5" data-testid="over-plan-lines">
@@ -1100,7 +1122,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             </section>
           )}
           {overIssue && item && shownAvailable !== null && (
-            <p id={warningId} role="status" className="rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
+            <p id={warningId} role="status" className="animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
               {t('movements:entry.overIssue', { qty: formatQtyUnit(shownAvailable, item.unit, locale) })}
             </p>
           )}
@@ -1170,7 +1192,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           sits behind either bar. */}
       <div className="entry-submit-bar sticky z-10 -mx-4 space-y-2 bg-white/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
         <ReadOnlyReason />
-        <Button type="submit" writes loading={saving} className="min-h-11 w-full">
+        <Button type="submit" writes loading={saving} className="!min-h-14 w-full !text-lg">
           {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}
         </Button>
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { ERROR_CODES, SIGNUP_SOURCES, signupSchema } from '@raseed/shared';
@@ -10,11 +10,14 @@ import { AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
-import { blurIntoSubmit, blurUpdate, useChangedFields } from '../components/ui/formValidation';
+import { useFormErrors } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PasswordInput } from '../components/ui/PasswordInput';
+import { PasswordRule } from '../components/ui/PasswordRule';
 import { SelectField } from '../components/ui/SelectField';
 import { useTypedForm } from '../pwa/dirtyForm';
+import { FieldError } from '../components/ui/FieldError';
 
 /** The Terms version the checkbox names: one version covers the Terms of Service and the Privacy Policy (M17c). */
 interface ShownVersions {
@@ -28,15 +31,12 @@ interface ShownVersions {
  */
 export const TERMS_READ_WAIT_MS = 5_000;
 
-/** The fields whose blur is checked (their `name`, which is also their id). */
-const BLUR_FIELDS = ['companyName', 'name', 'email', 'password'];
-
 export function Signup() {
   const { t, i18n } = useTranslation(['auth', 'common']);
   const { signup, loading } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
-  const [fieldErrors, setFieldErrors] = useState<Partial<Record<string, string>>>({});
+  const [length, setLength] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
   // M16-g (O2), M17c (T1, C3): the latest published Terms version (`GET /legal/terms/current/meta`). Null while none is
   // published, or while it cannot be read: no checkbox is rendered and nothing is sent (the server then refuses a
@@ -51,8 +51,11 @@ export function Signup() {
   const submittingRef = useRef(false);
   // M21 Task 8: typed input holds a waiting update until the next navigation.
   const markTyped = useTypedForm();
-  // M22 Task 2: blur checks only a field edited since its last check; a failed submit shows the summary and focuses it.
-  const { markChanged, takeChanged, clear: clearChanged } = useChangedFields<string>();
+  // M32 (useFormErrors): a field is checked on leaving it once edited, then at each keystroke while it shows an error; a failed submit shows the summary and focuses it.
+  const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors((element) => {
+    const { parsed } = parseForm(element);
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [summaryShown, setSummaryShown] = useState(false);
   const [submitCount, setSubmitCount] = useState(0);
   useEffect(() => {
@@ -91,7 +94,7 @@ export function Signup() {
 
   /** Field errors from a submit: shown, summarised, and the summary takes focus. */
   function failWith(errors: Record<string, string>) {
-    setFieldErrors(errors);
+    refuse(errors);
     setSummaryShown(true);
     setSubmitCount((n) => n + 1);
   }
@@ -118,21 +121,9 @@ export function Signup() {
     return { parsed, form };
   }
 
-  function onBlur(event: FocusEvent<HTMLFormElement>) {
-    if (blurIntoSubmit(event)) return;
-    const field = (event.target as HTMLElement & { name?: string }).name ?? '';
-    // Only a field edited since its last check: tabbing past an untouched one says nothing, and a server error
-    // (DISPOSABLE_EMAIL) stays until the user changes that field.
-    if (!BLUR_FIELDS.includes(field) || !takeChanged(field)) return;
-    const { parsed } = parseForm(event.currentTarget);
-    const fresh = parsed.success ? {} : forIssues(parsed.error.issues);
-    setFieldErrors((current) => blurUpdate(current, field, fresh));
-  }
-
   async function submit(formElement: HTMLFormElement) {
     setFormError(null);
 
-    clearChanged();
     setSummaryShown(false);
     const { parsed, form } = parseForm(formElement);
 
@@ -144,7 +135,7 @@ export function Signup() {
       return;
     }
 
-    setFieldErrors({});
+    clear();
     try {
       await signup(parsed.data);
       void navigate('/', { replace: true }); // the data router's navigate returns a promise; nothing waits on it
@@ -191,11 +182,8 @@ export function Signup() {
     >
       <form
         onSubmit={(e) => void onSubmit(e)}
-        onInput={(e) => {
-          markTyped();
-          markChanged((e.target as HTMLInputElement).name);
-        }}
-        onBlur={onBlur}
+        onInput={markTyped}
+        {...formProps}
         noValidate
         className="space-y-4"
       >
@@ -209,8 +197,8 @@ export function Signup() {
         <Field id="email" label={t('auth:signup.email')} required error={fieldErrors['email']}>
           <Input name="email" type="email" inputMode="email" autoComplete="email" ltr />
         </Field>
-        <Field id="password" label={t('auth:signup.password')} required hint={t('auth:signup.passwordHint')} error={fieldErrors['password']}>
-          <Input name="password" type="password" autoComplete="new-password" required />
+        <Field id="password" label={t('auth:signup.password')} required hint={<PasswordRule length={length}>{t('auth:signup.passwordHint')}</PasswordRule>} error={fieldErrors['password']}>
+          <PasswordInput name="password" autoComplete="new-password" required onChange={(e) => setLength(e.target.value.length)} />
         </Field>
 
         <SelectField id="signupSource" name="signupSource" label={t('auth:signup.source')} defaultValue="">
@@ -253,7 +241,7 @@ export function Signup() {
               {t('auth:signup.readPrivacy')}
             </a>
             {fieldErrors['acceptTerms'] && (
-              <p id="acceptTerms-error" className="text-xs font-medium text-danger-700">{fieldErrors['acceptTerms']}</p>
+              <FieldError id="acceptTerms-error">{fieldErrors['acceptTerms']}</FieldError>
             )}
           </div>
         )}

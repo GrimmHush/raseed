@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { assignAssetSchema, createAssetSchema, createPlanLineSchema, createProjectSchema, loginSchema, signupSchema } from '@raseed/shared';
 import { ApiError, NETWORK_ERROR } from '../api/client';
 import { initI18n, setLocale } from '../i18n';
 import { itemFieldErrors, useErrorText } from './formErrors';
@@ -68,5 +69,39 @@ describe('itemFieldErrors forIssue', () => {
     );
     expect(out).toEqual({ names: 'NAMES', unit: 'S-too_small' });
     expect(asked).toEqual(['unit:too_small']);
+  });
+});
+
+// M32 (D-214): what a field says comes from the shared schemas' own issues, so a reworded refusal there fails here.
+describe('useErrorText().forIssues says what to do', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+  type Schema = { safeParse: (v: unknown) => { success: boolean; error?: { issues: never[] } } };
+  const say = (schema: unknown, value: unknown, field: string) => {
+    const { forIssues } = renderHook(() => useErrorText()).result.current;
+    const parsed = (schema as Schema).safeParse(value);
+    return parsed.success ? undefined : forIssues(parsed.error!.issues)[field];
+  };
+  const ID = '11111111-1111-4111-8111-111111111111';
+  const plan = (plannedQty: string) => ({ projectId: ID, itemId: ID, plannedQty });
+  const asset = (over: object) => ({ name: 'Mixer', unitPrice: '10', totalQty: 1, serialNumbers: [], ...over });
+  const FUTURE = new Date(Date.now() + 3 * 86_400_000).toISOString();
+
+  it.each([
+    [loginSchema, { identifier: '', password: '' }, 'identifier', 'Enter your email or phone number.'],
+    [loginSchema, { identifier: '', password: '' }, 'password', 'Enter your password.'],
+    [signupSchema, { password: 'short' }, 'password', 'Use at least 12 characters.'],
+    [signupSchema, { email: 'abc' }, 'email', 'Enter a full email address, like name@example.com.'],
+    [createProjectSchema, { name: 'K' }, 'name', 'Enter a name of 2 letters or more.'],
+    [createPlanLineSchema, plan('0'), 'plannedQty', 'Enter a number above zero.'],
+    [createPlanLineSchema, plan('1,000'), 'plannedQty', 'Enter a number with up to 3 decimals, like 25.5.'],
+    [createPlanLineSchema, plan('1.0005'), 'plannedQty', 'Enter a number with up to 3 decimals, like 25.5.'],
+    [assignAssetSchema, { qty: 1, projectId: ID, issuedAt: FUTURE }, 'issuedAt', 'This date is in the future. Choose today or an earlier day.'],
+    [createAssetSchema, asset({ totalQty: Number.NaN }), 'totalQty', 'Enter a whole number, like 25.'],
+    [createAssetSchema, asset({ serialNumbers: Array.from({ length: 201 }, (_, i) => `S${i}`) }), 'serialNumbers', 'List 200 or fewer.'],
+  ])('case %#', (schema, value, field, text) => {
+    expect(say(schema, value, field)).toBe(text);
   });
 });

@@ -140,7 +140,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     await pick(u, 'cem');
     setQty('8');
     await submit(u);
-    expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
+    expect(await screen.findByText('There isn\'t enough stock for this quantity. Enter a smaller one, or check the item card.')).toBeInTheDocument();
     expect(screen.getByText((_c, el) => el?.tagName === 'P' && (el.textContent ?? '').includes(`more than the ${qu('5', 'bag')} available`))).toBeInTheDocument();
     expect(await listMine('u')).toHaveLength(0);
     expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
@@ -156,7 +156,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('1', 'bag')}`)).toBeInTheDocument();
     setQty('2');
     await submit(u);
-    expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
+    expect(await screen.findByText('There isn\'t enough stock for this quantity. Enter a smaller one, or check the item card.')).toBeInTheDocument();
     expect(await listMine('u')).toHaveLength(1);
   });
 
@@ -321,7 +321,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       await submit(u);
       expect(await screen.findByText(QUEUED)).toBeInTheDocument();
       expect(screen.getByText('Balance may be out of date — it will be checked when it syncs.')).toBeInTheDocument();
-      expect(screen.queryByText('Not enough stock available.')).not.toBeInTheDocument();
+      expect(screen.queryByText('There isn\'t enough stock for this quantity. Enter a smaller one, or check the item card.')).not.toBeInTheDocument();
       const [command] = await listMine('u');
       expect(command!.id).toBe(bodyOf(posts(mock, '/movements/issue')[0]).clientCommandId);
     });
@@ -339,7 +339,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       await submit(u);
       expect(await screen.findByText(QUEUED)).toBeInTheDocument();
       expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument();
-      expect(screen.queryByText('Not enough stock available.')).not.toBeInTheDocument();
+      expect(screen.queryByText('There isn\'t enough stock for this quantity. Enter a smaller one, or check the item card.')).not.toBeInTheDocument();
       expect(posts(mock, '/movements/issue')).toHaveLength(1);
       const sent = bodyOf(posts(mock, '/movements/issue')[0]);
       const { clientCommandId, ...body } = sent;

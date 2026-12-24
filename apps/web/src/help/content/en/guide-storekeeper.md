@@ -44,7 +44,7 @@ Open the item from [Items](/items), find the movement on its card, and choose **
 
 Record as usual. The entry is saved on your phone and sent when the signal returns. Do not record it again, and do not log out while entries are waiting.
 
-Before you go to a site with no signal, open Raseed once while you are connected.
+Before you go to a site with no signal, open Raseed Stock once while you are connected.
 
 # Read more
 

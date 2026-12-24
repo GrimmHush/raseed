@@ -16,7 +16,7 @@ const TOKEN = 'platform-secret-token';
 const MFA_TOKEN = 'mfa-step-token';
 const ADMIN = { id: 'a', email: 'op@raseed.test', name: 'Op' };
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-const URI = `otpauth://totp/Raseed%20Platform:op%40raseed.test?secret=${SECRET}&issuer=Raseed%20Platform`;
+const URI = `otpauth://totp/Raseed%20Stock%20Platform:op%40raseed.test?secret=${SECRET}&issuer=Raseed%20Stock%20Platform`;
 const CODES = Array.from({ length: 10 }, (_, i) => `abcd-ef${String(i).padStart(2, '0')}`);
 const session = { accessToken: TOKEN, expiresIn: 3600, admin: ADMIN };
 const console_ = {
@@ -209,7 +209,7 @@ describe('platform sign-in, second factor (M10 gap 7)', () => {
       await signInWithPassword(user);
       await user.type(await screen.findByLabelText('Authentication code'), '123456');
       await user.click(screen.getByRole('button', { name: 'Verify' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Wait a moment and try again.');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Too many tries in a short time. Wait a minute, then try again.');
       expect(screen.getByLabelText('Authentication code')).toBeInTheDocument();
     });
   });

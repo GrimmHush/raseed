@@ -12,11 +12,12 @@ import { earliestAllowedDay, instantFor } from '../components/movementBody';
 import { newId } from '../auth/deviceId';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
+import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
-import { blurIntoSubmit, useChangedFields } from '../components/ui/formValidation';
+import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
+import { FieldError } from '../components/ui/FieldError';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
@@ -109,7 +110,7 @@ export function TransferNew() {
   return (
     <AppShell>
       <Page width="form">
-        <Link to="/transfers" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+        <Link to="/transfers" className={BACK_LINK}>
           {t('transfers:detail.back')}
         </Link>
         <PageHeader title={t('transfers:new.title')} />
@@ -124,6 +125,19 @@ export function TransferNew() {
       </Page>
     </AppShell>
   );
+}
+
+/** The problems shown that a fresh check still finds; nothing is added. */
+function stillWrong(shown: Errors, fresh: Errors): Errors {
+  const next: Errors = { line: {} };
+  for (const key of Object.keys(shown).filter((k) => k !== 'line' && k !== 'lines') as FormField[]) if (shown[key] && fresh[key]) next[key] = true;
+  if (shown.lines && fresh.lines) next.lines = fresh.lines;
+  for (const [key, line] of Object.entries(shown.line)) {
+    const now = fresh.line[Number(key)];
+    const kept = { ...(line?.item && now?.item ? { item: true as const } : {}), ...(line?.qty && now?.qty ? { qty: true as const } : {}) };
+    if (Object.keys(kept).length > 0) next.line[Number(key)] = kept;
+  }
+  return next;
 }
 
 /** A destinations read the page started for this source, used once by the form (the same shape as ItemCard's prefetch). */
@@ -198,7 +212,16 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
   // One id per submit (D-126, C11): a retry of the same form reuses it, so a dispatch whose answer was lost is not made twice;
   // any edit makes it a different transfer and drops the id.
   const commandId = useRef<string | null>(null);
-  const touch = () => { commandId.current = null; setFormError(null); };
+  // M32 ruling 5: a message shown goes at the edit that puts it right; one that is still true, or new, waits for the submit.
+  const refusedByServer = useRef(false);
+  const recheck = useRecheck<null>(() => {
+    // A server's refusal is not for this check to take away: the client saw nothing wrong with the value.
+    if (!hasErrors(errors) || refusedByServer.current) return;
+    const parsed = parseForm();
+    const fresh = parsed.success ? { line: {} } as Errors : toErrors(parsed.error.issues.map((i) => ({ path: i.path.join('.') })), lines);
+    setErrors((current) => stillWrong(current, fresh));
+  });
+  const touch = () => { commandId.current = null; setFormError(null); recheck(null); };
   const patch = (key: number, change: Partial<Line>) => { setLines((all) => all.map((l) => (l.key === key ? { ...l, ...change } : l))); touch(); };
 
   /** The one parse both submit and blur run, so a blur says what submit would. A line without an item parses as a blank id. */
@@ -240,6 +263,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
     setFormError(null);
     setSummaryShown(false);
     clearChanged();
+    refusedByServer.current = false;
 
     const parsed = parseForm();
     if (!parsed.success) {
@@ -263,6 +287,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
       void navigate(`/transfers/${created.id}`);
     } catch (failure) {
       const mapped = toErrors(serverFields(failure), lines);
+      refusedByServer.current = hasErrors(mapped);
       if (hasErrors(mapped)) failWith(mapped);
       else setFormError(forError(failure));
       setSaving(false);
@@ -345,7 +370,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
 
       <fieldset className="space-y-4">
         <legend className="text-sm font-semibold text-ink">{t('transfers:new.lines')}</legend>
-        {errors.lines && <p role="alert" className="text-xs font-medium text-danger-700">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</p>}
+        {errors.lines && <FieldError role="alert">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</FieldError>}
         {lines.map((line, index) => (
           <LineRow
             key={line.key}

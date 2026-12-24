@@ -31,7 +31,7 @@ describe('i18n per-language loading', () => {
       spy.mockRestore();
     }
     expect(seen).toEqual([true]);
-    expect(i18next.t('app.name', { ns: 'common' })).toBe('رصيد');
+    expect(i18next.t('app.name', { ns: 'common' })).toBe('رصيد ستوك');
   });
 });
 

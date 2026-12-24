@@ -45,6 +45,7 @@ test('a signed-up user survives a reload and can switch to English', async ({ pa
 
   // The toggle saves the choice on the server (PATCH /me/locale); wait for it, so the checks below read a saved choice.
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/me/locale') && r.request().method() === 'PATCH');
+  await page.getByTestId('account-menu').click();
   await page.getByRole('button', { name: arCommon.language.en }).click();
   expect((await saved).ok()).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
@@ -103,6 +104,7 @@ test('logging in on a second device signs the first one out with a translated me
     // Signup binds the session to a server-generated device id and stores none in
     // the browser, so sign out and in again: that is when the web app generates
     // and stores this device's own id (apps/web/src/auth/deviceId.ts).
+    await firstPage.getByTestId('account-menu').click();
     await firstPage.getByRole('button', { name: arCommon.nav.logout }).click();
     // Signing out lands on the landing page; wait for it, or the next goto races the sign-out request.
     await expect(firstPage.getByRole('heading', { level: 1, name: arLanding.hero.title })).toBeVisible();

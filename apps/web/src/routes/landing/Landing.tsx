@@ -61,10 +61,10 @@ export function Landing() {
         <LandingFeatures />
         <LandingPricing plans={plans} failed={failed} />
         <LandingContact />
-        <section className="bg-brand-gradient text-white">
-          <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 py-12 text-center sm:px-6">
-            <h2 className="text-2xl font-bold">{t('landing:final.title')}</h2>
-            <Link to="/signup" className={`${TRIAL_LINK} !bg-white !text-brand-700 hover:!bg-brand-50`}>{t('landing:final.cta')}</Link>
+        <section className="bg-brand-950 text-white">
+          <div className="mx-auto flex max-w-6xl flex-col items-center gap-8 px-4 py-24 text-center sm:px-6">
+            <h2 className="max-w-3xl text-balance text-3xl font-semibold tracking-tight sm:text-5xl rtl:leading-snug rtl:tracking-normal">{t('landing:final.title')}</h2>
+            <Link to="/signup" className={`${TRIAL_LINK} !min-h-14 !bg-white !px-7 !text-lg !text-brand-700 hover:!bg-brand-50`}>{t('landing:final.cta')}</Link>
           </div>
         </section>
       </main>

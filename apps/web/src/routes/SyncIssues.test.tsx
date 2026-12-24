@@ -196,7 +196,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
     await seedReference();
     await seedIssue({ details: { something: 'else' } });
     await openOffline();
-    expect(within(await issueCard()).getByText('Not enough stock available.')).toBeInTheDocument();
+    expect(within(await issueCard()).getByText('There isn\'t enough stock for this quantity. Enter a smaller one, or check the item card.')).toBeInTheDocument();
   });
 
   it('Discard asks for confirmation in the page; Cancel keeps the issue, Discard removes it', async () => {

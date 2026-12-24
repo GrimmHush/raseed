@@ -70,7 +70,7 @@ describe('VerificationBanner (M11 gap 9)', () => {
   it("'phone-only' says the real trial end and how to upgrade, with no resend", async () => {
     open('phone-only');
     const banner = await screen.findByTestId('verification-banner');
-    expect(banner).toHaveTextContent('Your trial ends on 2026-12-14. To keep using Raseed after it ends, choose a plan on the billing page.');
+    expect(banner).toHaveTextContent('Your trial ends on 2026-12-14. To keep using Raseed Stock after it ends, choose a plan on the billing page.');
     expect(banner.textContent).not.toMatch(/3 days/);
     expect(screen.getByRole('link', { name: 'Go to billing' })).toHaveAttribute('href', '/settings/billing');
     expect(screen.queryByRole('button', { name: /Resend/ })).toBeNull();
@@ -93,7 +93,7 @@ describe('VerificationBanner (M11 gap 9)', () => {
     open('available', { '/me/verification-email': reply(429, { code: 'RATE_LIMITED' }) });
     await screen.findByTestId('verification-banner');
     await userEvent.click(screen.getByRole('button', { name: 'Resend email' }));
-    expect(await screen.findByText('Too many attempts. Wait a moment and try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Too many tries in a short time. Wait a minute, then try again.')).toBeInTheDocument();
   });
 
   it('refreshes /me on ALREADY_VERIFIED and disappears once it says null', async () => {
@@ -120,7 +120,7 @@ describe('VerificationBanner (M11 gap 9)', () => {
   it("'phone-only' while READ_ONLY says the trial has ended, and has no date-less or past-date line", async () => {
     open('phone-only', {}, 'MANAGEMENT', LAPSED);
     const banner = await screen.findByTestId('verification-banner');
-    expect(banner).toHaveTextContent('Your trial has ended. To keep using Raseed, choose a plan on the billing page.');
+    expect(banner).toHaveTextContent('Your trial has ended. To keep using Raseed Stock, choose a plan on the billing page.');
     expect(banner.textContent).not.toMatch(/2026-12-08/);
     expect(screen.getByRole('link', { name: 'Go to billing' })).toBeInTheDocument();
   });
@@ -128,7 +128,7 @@ describe('VerificationBanner (M11 gap 9)', () => {
   it("'phone-only' without a known end says how to upgrade without a date", async () => {
     open('phone-only', {}, 'MANAGEMENT', { ...TRIAL, trialEndsAt: null });
     const banner = await screen.findByTestId('verification-banner');
-    expect(banner).toHaveTextContent('To keep using Raseed after your trial ends, choose a plan on the billing page.');
+    expect(banner).toHaveTextContent('To keep using Raseed Stock after your trial ends, choose a plan on the billing page.');
   });
 
   it('renders a date-less line when the trial end is unknown', async () => {
@@ -151,7 +151,7 @@ describe('VerificationBanner (M11 gap 9)', () => {
     open('available', { '/me/verification-email': reply(403, { code: 'FORBIDDEN' }) });
     await screen.findByTestId('verification-banner');
     await userEvent.click(screen.getByRole('button', { name: 'Resend email' }));
-    expect(await screen.findByText('You do not have permission to do that.')).toBeInTheDocument();
+    expect(await screen.findByText('Your role doesn\'t allow this. Ask your manager if you need it.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend email' })).toBeEnabled();
   });
 

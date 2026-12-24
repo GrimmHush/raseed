@@ -11,7 +11,7 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
+import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
@@ -242,7 +242,7 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   }
 
   return (
-    <li className="space-y-3 rounded-card border border-slate-200 bg-white p-4 shadow-card" data-testid="edit-request">
+    <li className="space-y-3 rounded-card bg-white p-5 shadow-card" data-testid="edit-request">
       <p className="text-xs text-ink-subtle">
         {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {dayInZone(request.createdAt, timeZone)}
       </p>
@@ -290,7 +290,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
   }
 
   return (
-    <li className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card" data-testid="edit-request">
+    <li className="space-y-2 rounded-card bg-white p-5 shadow-card" data-testid="edit-request">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>
           {t(`movements:editRequests.status.${request.status}`)}
@@ -375,7 +375,7 @@ export function EditRequests() {
     <AppShell>
       <Page width="reading">
         {/* Reached from an alert or the menu: back is home, each role's own (D-100). */}
-        <Link to="/" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+        <Link to="/" className={BACK_LINK}>
           {t('common:nav.backHome')}
         </Link>
         <PageHeader title={t('movements:editRequests.title')} subtitle={t(isManager ? 'movements:editRequests.managerHint' : 'movements:editRequests.ownHint')} />

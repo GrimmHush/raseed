@@ -22,7 +22,7 @@ import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { CONTROL_BORDER } from '../components/ui/control';
+import { CONTROL } from '../components/ui/control';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
@@ -30,6 +30,8 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { FieldError } from '../components/ui/FieldError';
+import { useToast } from '../components/ui/LiveAnnouncer';
 
 const ENTITIES = [CustomFieldEntity.ITEM, CustomFieldEntity.MOVEMENT] as const;
 const TYPES = [CustomFieldType.TEXT, CustomFieldType.NUMBER, CustomFieldType.DATE, CustomFieldType.SELECT] as const;
@@ -92,11 +94,11 @@ export function CustomFieldsSettings() {
               {lists[entity].length === 0 ? (
                 <EmptyState title={t('settings:customFields.empty')} />
               ) : (
-                <ul aria-label={heading} className="-mx-4 -mb-4 divide-y divide-slate-200 border-t border-slate-200">
+                <ul aria-label={heading} className="-mx-5 -mb-5 divide-y divide-slate-200 border-t border-slate-200 sm:-mx-7 sm:-mb-7">
                   {lists[entity].map((def) => (
-                    <li key={def.id} className="flex min-h-14 items-center justify-between gap-3 p-4">
+                    <li key={def.id} className="flex min-h-14 items-center justify-between gap-3 px-5 py-4 sm:px-7">
                       <div className="min-w-0">
-                        <bdi className="block truncate font-semibold text-ink">{fieldLabel(def, locale)}</bdi>
+                        <span className="block truncate font-semibold text-ink"><bdi>{fieldLabel(def, locale)}</bdi></span>
                         <p className="text-sm text-ink-muted">
                           <bdi className="font-mono">{def.key}</bdi> · {t(`settings:customFields.types.${def.type}`)}
                           {def.required && ` · ${t('settings:customFields.required')}`}
@@ -153,6 +155,8 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
   const { forError, forCode } = useErrorText();
   const ref = useRef<HTMLDialogElement>(null);
   const [key, setKey] = useState(def?.key ?? '');
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
   const [labelEn, setLabelEn] = useState(def?.labelEn ?? '');
   const [labelAr, setLabelAr] = useState(def?.labelAr ?? '');
   const [type, setType] = useState<CustomFieldTypeValue>(def?.type ?? CustomFieldType.TEXT);
@@ -214,6 +218,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
     setSaving(true);
     try {
       await request();
+      toast(tc('toast.saved'));
       onSaved();
     } catch (error) {
       if (error instanceof ApiError && error.code === ERROR_CODES.CUSTOM_FIELD_KEY_TAKEN) setErrors({ key: forError(error) });
@@ -227,10 +232,10 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
       ref={ref}
       aria-labelledby="cf-dialog-title"
       onClose={onClose}
-      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
+      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-2rem))] animate-rise rounded-card p-0 text-start shadow-raised backdrop:bg-slate-900/40"
     >
-      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4 p-5">
-        <h2 id="cf-dialog-title" className="text-lg font-bold text-ink">
+      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-5 p-6 sm:p-7">
+        <h2 id="cf-dialog-title" className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">
           {t(def ? 'settings:customFields.form.editTitle' : 'settings:customFields.form.createTitle')}
         </h2>
         {formError && <Alert>{formError}</Alert>}
@@ -260,7 +265,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
           <div className="space-y-1.5">
             <div className="flex items-baseline gap-1.5">
               <label htmlFor="cf-options" className="block text-sm font-semibold text-ink">{t('settings:customFields.form.options')}</label>
-              <span aria-hidden="true" className="text-xs text-ink-subtle">{t('common:form.required')}</span>
+              <span aria-hidden="true" className="text-sm text-ink-subtle">{t('common:form.required')}</span>
             </div>
             <textarea
               id="cf-options"
@@ -272,10 +277,10 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
               aria-invalid={Boolean(errors.options) || undefined}
               aria-describedby={errors.options ? 'cf-options-hint cf-options-error' : 'cf-options-hint'}
               onChange={(event) => setOptions(event.target.value)}
-              className={`w-full rounded-lg border ${CONTROL_BORDER} px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-600`}
+              className={`min-h-12 w-full ${CONTROL}`}
             />
-            <p id="cf-options-hint" className="text-xs text-ink-subtle">{t('settings:customFields.form.optionsHint')}</p>
-            {errors.options && <p id="cf-options-error" role="alert" className="text-xs font-medium text-danger-700">{errors.options}</p>}
+            <p id="cf-options-hint" className="text-sm text-ink-subtle">{t('settings:customFields.form.optionsHint')}</p>
+            {errors.options && <FieldError id="cf-options-error" role="alert">{errors.options}</FieldError>}
           </div>
         )}
         <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
@@ -291,7 +296,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
               <input type="checkbox" checked={active} aria-describedby="cf-active-hint" onChange={(event) => setActive(event.target.checked)} className="size-5" />
               {t('settings:customFields.form.active')}
             </label>
-            <p id="cf-active-hint" className="text-xs text-ink-subtle">{t('settings:customFields.form.activeHint')}</p>
+            <p id="cf-active-hint" className="text-sm text-ink-subtle">{t('settings:customFields.form.activeHint')}</p>
           </div>
         )}
         <div className="flex flex-wrap justify-end gap-2">

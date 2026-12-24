@@ -4,10 +4,15 @@ The newest changes come first.
 
 # December 2026
 
+- **A new name and a new look.** Raseed is now Raseed Stock, with a new logo. Screens are calmer, with larger headings and one clear action each. Your data, your links and your password are the same.
+- **Your account in one place.** Press your initials at the top of any screen to change the language, change your password or log out.
+- **Forms that help.** A field tells you what to enter as soon as you leave it, and the message goes when you put it right. A short note confirms each save.
+- **Quicker quantities.** When you record a movement, press plus or minus beside the quantity, and see what will be left in the store.
+- **Show your password.** Press **Show** beside a password to check what you typed.
 - **A guide for each role.** Short pages with pictures for the [storekeeper](/help/guide-storekeeper), the [accountant](/help/guide-accountant), the [stores manager](/help/guide-stores-manager) and [management](/help/guide-management).
-- **Setting a password in someone else's browser.** If the browser is still logged in as another person after you set a password from an emailed link, Raseed now says so and offers to log out first.
+- **Setting a password in someone else's browser.** If the browser is still logged in as another person after you set a password from an emailed link, Raseed Stock now says so and offers to log out first.
 - **Pay by card, with automatic renewal.** Subscribe on the [Billing](/settings/billing) screen, buy more or change your plan there, and cancel at any time. Prices are in US dollars.
-- **An invite email.** When management adds a user with an email, Raseed emails them a link to set their own password.
+- **An invite email.** When management adds a user with an email, Raseed Stock emails them a link to set their own password.
 - **Emails before maintenance and after a failed payment.** Everyone with an email hears of a planned maintenance window before it starts, and management hears when a payment did not go through.
 - **WhatsApp support.** **Help & support** shows our WhatsApp number, +254 795 029 950, and our hours: Monday to Friday, 08:00 to 17:00, Nairobi time. We reply within one business day.
 - **Search in the top bar.** Stores managers and management can search items, transfers and movements from any screen. Type at least 2 characters. Search needs a connection.

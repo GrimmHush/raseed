@@ -19,10 +19,10 @@ import { TableWrap } from '../components/ui/TableWrap';
 import { platformFetch } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
 
-const th = 'p-2 text-start font-semibold text-slate-600';
+const th = 'p-2 text-start font-semibold text-ink-muted';
 const td = 'p-2 align-top';
 /** Money aligns to the end, header and cell, so the column's figures line up in both directions. */
-const thMoney = 'p-2 text-end font-semibold text-slate-600';
+const thMoney = 'p-2 text-end font-semibold text-ink-muted';
 const tdMoney = `${td} text-end tabular-nums`;
 
 function exportState(row: PlatformCompanyRow): 'used' | 'requested' | 'none' {
@@ -45,11 +45,11 @@ export function Companies() {
   return (
     <>
       <section aria-labelledby="companies-title" className="space-y-3">
-        <h1 id="companies-title" className="text-xl font-bold text-slate-900">{t('platform:companies.title')}</h1>
+        <h1 id="companies-title" className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('platform:companies.title')}</h1>
         {companies.error && <Alert>{companies.error}</Alert>}
-        {companies.items && companies.items.length === 0 && <p className="text-sm text-slate-600">{t('platform:companies.empty')}</p>}
+        {companies.items && companies.items.length === 0 && <p className="text-sm text-ink-muted">{t('platform:companies.empty')}</p>}
         {companies.items && companies.items.length > 0 && (
-          <TableWrap label={t('platform:companies.title')} className="rounded-xl border border-slate-200 bg-white">
+          <TableWrap label={t('platform:companies.title')} className="rounded-card border border-slate-200 bg-white">
             <table aria-labelledby="companies-title" className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">
@@ -74,14 +74,14 @@ export function Companies() {
                         {c.status ? t(`platform:status.${c.status}`) : t('platform:status.none')}
                         {/* O1 (M17-q): a scheduled cancel, still ACTIVE until its date. */}
                         {c.status === 'ACTIVE' && c.cancelsAt && (
-                          <span data-testid="cancels-on" className="block text-xs text-slate-500">
+                          <span data-testid="cancels-on" className="block text-xs text-ink-subtle">
                             {isolateValues(t, 'platform:companies.cancelsOn', { date: <bdi className="tabular-nums">{day(c.cancelsAt)}</bdi> })}
                           </span>
                         )}
                       </td>
                       <td className={td}>
                         {c.planId ?? t('platform:none')}
-                        {c.interval && <span className="text-slate-500"> · {t(`platform:interval.${c.interval}`)}</span>}
+                        {c.interval && <span className="text-ink-subtle"> · {t(`platform:interval.${c.interval}`)}</span>}
                       </td>
                       <td className={`${td} tabular-nums`}>{ends ? day(ends) : t('platform:none')}</td>
                       <td className={`${td} tabular-nums`}>{c.daysLeft === null ? t('platform:none') : t('platform:companies.daysLeft', { count: c.daysLeft })}</td>
@@ -102,12 +102,12 @@ export function Companies() {
       </section>
 
       <section aria-labelledby="events-title" className="space-y-3">
-        <h2 id="events-title" className="text-lg font-bold text-slate-900">{t('platform:events.title')}</h2>
-        <p className="text-sm text-slate-600">{t('platform:events.hint')}</p>
+        <h2 id="events-title" className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('platform:events.title')}</h2>
+        <p className="text-sm text-ink-muted">{t('platform:events.hint')}</p>
         {events.error && <Alert>{events.error}</Alert>}
-        {events.data && events.data.events.length === 0 && <p className="text-sm text-slate-600">{t('platform:events.empty')}</p>}
+        {events.data && events.data.events.length === 0 && <p className="text-sm text-ink-muted">{t('platform:events.empty')}</p>}
         {events.data && events.data.events.length > 0 && (
-          <TableWrap label={t('platform:events.title')} className="rounded-xl border border-slate-200 bg-white">
+          <TableWrap label={t('platform:events.title')} className="rounded-card border border-slate-200 bg-white">
             <table aria-labelledby="events-title" className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">

@@ -130,7 +130,7 @@ describe('PlatformApp', () => {
       await userEvent.type(screen.getByLabelText('Email'), 'op@raseed.test');
       await userEvent.type(screen.getByLabelText('Password'), 'wrong');
       await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect login details.');
+      expect(await screen.findByRole('alert')).toHaveTextContent('The email, phone number or password isn\'t right. Check them and try again.');
       expect(getPlatformToken()).toBeNull();
     });
 
@@ -343,7 +343,7 @@ describe('PlatformApp', () => {
       await screen.findByRole('heading', { name: 'Record a payment' });
       const section = screen.getByRole('region', { name: 'Record a payment' });
       await userEvent.click(within(section).getByRole('button', { name: 'Record payment' }));
-      expect(await within(section).findByText('Please check the highlighted fields.')).toBeInTheDocument();
+      expect(await within(section).findByText('Enter the payment reference.')).toBeInTheDocument();
       expect(callsTo(api, `/payments`)).toHaveLength(0);
     });
 

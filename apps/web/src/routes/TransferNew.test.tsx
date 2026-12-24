@@ -243,7 +243,7 @@ describe('TransferNew required marks, blur validation and the error summary (M22
     expect(screen.queryByRole('heading', { name: /Fix \d+ problem/ })).not.toBeInTheDocument();
   });
 
-  it('a blur toward the submit button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+  it('an error goes at the keystroke that fixes it, and a blur toward the submit button adds none (the click must not be lost to a layout shift)', async () => {
     const u = userEvent.setup();
     open('STOREKEEPER');
     const date = await screen.findByLabelText('Date');
@@ -253,11 +253,13 @@ describe('TransferNew required marks, blur validation and the error summary (M22
     await u.tab();
     await waitFor(() => expect(date).toHaveAttribute('aria-invalid', 'true'));
     fireEvent.change(date, { target: { value: today } });
-    fireEvent.focusOut(date, { relatedTarget: screen.getByRole('button', SUBMIT) });
-    expect(date).toHaveAttribute('aria-invalid', 'true');
-    // Control: the same blur anywhere else clears it.
-    fireEvent.focusOut(date, { relatedTarget: null });
     await waitFor(() => expect(date).not.toHaveAttribute('aria-invalid'));
+    fireEvent.change(date, { target: { value: '2099-01-01' } });
+    fireEvent.focusOut(date, { relatedTarget: screen.getByRole('button', SUBMIT) });
+    expect(date).not.toHaveAttribute('aria-invalid');
+    // Control: the same blur anywhere else shows it.
+    fireEvent.focusOut(date, { relatedTarget: null });
+    await waitFor(() => expect(date).toHaveAttribute('aria-invalid', 'true'));
   });
 
   it('a failed submit shows a summary linking fields and line quantities', async () => {

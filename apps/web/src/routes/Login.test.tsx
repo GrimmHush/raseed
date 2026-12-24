@@ -69,7 +69,7 @@ describe('Login', () => {
     stubApi();
     await setLocale('en');
     renderLogin();
-    expect(await screen.findByRole('link', { name: 'Raseed' })).toHaveAttribute('href', '/');
+    expect(await screen.findByRole('link', { name: 'Raseed Stock' })).toHaveAttribute('href', '/');
   });
 
   it('posts the credentials with a persisted device id to the login endpoint', async () => {
@@ -142,7 +142,7 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
     expect(await screen.findByText('No connection. Check your network and try again.')).toBeInTheDocument();
     expect(screen.getByTestId('login-offline-first-use')).toHaveTextContent(
-      'To work offline, open Raseed online and sign in once on this device. After that it opens without a connection too.',
+      'To work offline, open Raseed Stock online and sign in once on this device. After that it opens without a connection too.',
     );
   });
 
@@ -177,7 +177,7 @@ describe('Login', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'wrong password here');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect login details.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The email, phone number or password isn\'t right. Check them and try again.');
   });
 
   it('shows the Arabic text for the same code, not the generic error', async () => {
@@ -190,7 +190,7 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('بيانات الدخول غير صحيحة.');
+    expect(alert).toHaveTextContent('البريد الإلكتروني أو رقم الهاتف أو كلمة المرور غير صحيح.');
     expect(alert).not.toHaveTextContent('حدث خطأ ما');
   });
 
@@ -205,7 +205,10 @@ describe('Login', () => {
 
     await waitFor(() => expect(screen.getByLabelText('Email or phone')).toHaveAttribute('aria-invalid', 'true'));
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
-    expect(screen.getAllByText('Please check the highlighted fields.')).toHaveLength(2);
+    expect(screen.getByText('Enter your email or phone number.')).toBeInTheDocument();
+    expect(screen.getByText('Enter your password.')).toBeInTheDocument();
+    // The first field with a problem takes the focus.
+    expect(screen.getByLabelText('Email or phone')).toHaveFocus();
     expect(callsTo(api, '/auth/login')).toHaveLength(0);
   });
 

@@ -35,7 +35,7 @@ describe('MaintenanceBanner (M26)', () => {
   it("before the start it names the day and both times in the company's zone", () => {
     show(WINDOW);
     expect(screen.getByTestId('maintenance-banner')).toHaveTextContent(
-      'Planned maintenance on Jan 10, 2027, 9:00 PM to 11:00 PM. Raseed may be unavailable then; entries saved offline will sync afterwards.',
+      'Planned maintenance on Jan 10, 2027, 9:00 PM to 11:00 PM. Raseed Stock may be unavailable then; entries saved offline will sync afterwards.',
     );
   });
 

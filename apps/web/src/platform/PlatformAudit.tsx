@@ -8,7 +8,7 @@ import { TableWrap } from '../components/ui/TableWrap';
 import { Button } from '../components/ui/Button';
 import { platformFetch } from './platformClient';
 
-const th = 'p-2 text-start font-semibold text-slate-600';
+const th = 'p-2 text-start font-semibold text-ink-muted';
 const td = 'p-2 align-top';
 
 /**
@@ -66,13 +66,13 @@ export function PlatformAudit() {
 
   return (
     <section aria-labelledby="audit-title" className="space-y-3">
-      <h1 id="audit-title" className="text-xl font-bold text-slate-900">{t('platform:audit.title')}</h1>
-      <p className="text-sm text-slate-600">{t('platform:audit.hint')}</p>
+      <h1 id="audit-title" className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('platform:audit.title')}</h1>
+      <p className="text-sm text-ink-muted">{t('platform:audit.hint')}</p>
       {error && <Alert>{error}</Alert>}
-      {!items && !error && <p className="text-sm text-slate-600">{t('platform:loading')}</p>}
-      {items && items.length === 0 && <p className="text-sm text-slate-600">{t('platform:audit.empty')}</p>}
+      {!items && !error && <p className="text-sm text-ink-muted">{t('platform:loading')}</p>}
+      {items && items.length === 0 && <p className="text-sm text-ink-muted">{t('platform:audit.empty')}</p>}
       {items && items.length > 0 && (
-        <TableWrap label={t('platform:audit.title')} className="rounded-xl border border-slate-200 bg-white">
+        <TableWrap label={t('platform:audit.title')} className="rounded-card border border-slate-200 bg-white">
           <table aria-labelledby="audit-title" className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200">
@@ -87,14 +87,14 @@ export function PlatformAudit() {
               {items.map((row) => (
                 <tr key={row.id} className="border-b border-slate-100 last:border-0">
                   <td className={`${td} whitespace-nowrap tabular-nums`}><bdi>{localTime(row.at)}</bdi></td>
-                  <td className={td}>{row.admin ? <bdi>{row.admin.name}</bdi> : <span className="text-slate-500">{t('platform:audit.unknownAdmin')}</span>}</td>
+                  <td className={td}>{row.admin ? <bdi>{row.admin.name}</bdi> : <span className="text-ink-subtle">{t('platform:audit.unknownAdmin')}</span>}</td>
                   <td className={td}>{t(`platform:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
                   <td className={td}>
                     {row.companyId === null && t('platform:none')}
                     {row.companyId !== null && row.companyName !== null && (
                       <Link to={`/platform/companies/${row.companyId}`} className="font-semibold text-brand-700 underline"><bdi>{row.companyName}</bdi></Link>
                     )}
-                    {row.companyId !== null && row.companyName === null && <bdi className="text-slate-500">{row.companyId}</bdi>}
+                    {row.companyId !== null && row.companyName === null && <bdi className="text-ink-subtle">{row.companyId}</bdi>}
                   </td>
                   <td className={`${td} tabular-nums`} dir="ltr">{row.ip ?? t('platform:none')}</td>{/* logical-css-ignore: IP addresses are direction-fixed */}
                 </tr>

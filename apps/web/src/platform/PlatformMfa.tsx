@@ -87,8 +87,8 @@ function VerifyStep({ mfaToken, onRestart }: { mfaToken: string; onRestart: Plat
   return (
     <>
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-slate-900">{t('mfa.verify.title')}</h1>
-        <p className="text-sm text-slate-600">{t(useRecovery ? 'mfa.verify.recoverySubtitle' : 'mfa.verify.subtitle')}</p>
+        <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('mfa.verify.title')}</h1>
+        <p className="text-sm text-ink-muted">{t(useRecovery ? 'mfa.verify.recoverySubtitle' : 'mfa.verify.subtitle')}</p>
       </div>
       {form.formError && <Alert>{form.formError}</Alert>}
       <form onSubmit={onSubmit} noValidate className="space-y-4">
@@ -155,8 +155,8 @@ function EnrollStep({ mfaToken, otpauthUri, secret, onRestart }: EnrollStepProps
   return (
     <>
       <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-slate-900">{t('mfa.enroll.title')}</h1>
-        <p className="text-sm text-slate-600">{t('mfa.enroll.subtitle')}</p>
+        <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('mfa.enroll.title')}</h1>
+        <p className="text-sm text-ink-muted">{t('mfa.enroll.subtitle')}</p>
       </div>
       <div className="flex flex-col items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
         <QrImage src={qr} alt={t('mfa.enroll.qrAlt')} />

@@ -139,13 +139,13 @@ describe('PriceEntry', () => {
   it('settles a PRICE_NOT_PENDING race upward with its reason, so the caller re-reads the card', async () => {
     const { settled } = open({ [PRICE]: reply(409, { code: 'PRICE_NOT_PENDING' }) });
     await type('800');
-    expect(settled).toHaveBeenCalledWith('This receipt is not waiting for a price.');
+    expect(settled).toHaveBeenCalledWith('This receipt already has its price. Reload the page to see it.');
   });
 
   it('shows a PRICE_NOT_ALLOWED refusal in the form and settles nothing', async () => {
     const { settled } = open({ [PRICE]: reply(403, { code: 'PRICE_NOT_ALLOWED' }) });
     await type('800');
-    expect(await screen.findByRole('alert')).toHaveTextContent('You cannot enter prices on this project.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can\'t enter prices on this project. Ask your stores manager.');
     expect(settled).not.toHaveBeenCalled();
     // The form is still there with the typed price, so the refusal does not cost the user their work.
     expect(screen.getByLabelText('Unit price (KES)')).toHaveValue('800');

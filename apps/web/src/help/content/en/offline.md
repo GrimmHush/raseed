@@ -1,6 +1,6 @@
 # Working without a connection
 
-Raseed is built for sites with a weak or missing signal. You can keep recording, and what you record is sent when the connection comes back.
+Raseed Stock is built for sites with a weak or missing signal. You can keep recording, and what you record is sent when the connection comes back.
 
 # What works offline
 

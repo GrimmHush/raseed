@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProjectStatus, type LocaleValue, type RoleValue, Role, updateUserSchema } from '@raseed/shared';
 import type { Project, User } from '../api/queries';
@@ -8,8 +8,10 @@ import { formatInstant } from './relativeTime';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Field } from './ui/Field';
+import { useFormErrors } from './ui/formValidation';
 import { Input } from './ui/Input';
 import { SelectField } from './ui/SelectField';
+import { useToast } from './ui/LiveAnnouncer';
 
 const ROLES = Object.values(Role) as RoleValue[];
 
@@ -47,34 +49,46 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
   const { t } = useTranslation(['settings', 'common']);
   const { forIssues } = useErrorText();
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-
-  function close() {
-    setDraft(null);
-    setFieldErrors({});
-  }
-
-  async function save() {
-    if (!draft) return;
-    // A blank contact field is not sent: a correction replaces a contact, it never removes one (the API refuses null).
-    const email = draft.email.trim();
-    const phone = draft.phone.trim();
-    const parsed = updateUserSchema.safeParse({
-      ...(draft.role !== user.role ? { role: draft.role } : {}),
-      ...(draft.homeProjectId !== user.homeProjectId ? { homeProjectId: draft.homeProjectId } : {}),
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
+  // A blank contact field is not sent: a correction replaces a contact, it never removes one (the API refuses null).
+  const parseDraft = (from: Draft) => {
+    const email = from.email.trim();
+    const phone = from.phone.trim();
+    return updateUserSchema.safeParse({
+      ...(from.role !== user.role ? { role: from.role } : {}),
+      ...(from.homeProjectId !== user.homeProjectId ? { homeProjectId: from.homeProjectId } : {}),
       ...(email && email !== user.email ? { email } : {}),
       ...(phone && phone !== user.phone ? { phone } : {}),
     });
+  };
+  const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors(() => {
+    const parsed = draft ? parseDraft(draft) : null;
+    return !parsed || parsed.success ? {} : forIssues(parsed.error.issues);
+  });
+
+  function close() {
+    setDraft(null);
+    clear();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft) return;
+    const parsed = parseDraft(draft);
     if (!parsed.success) {
-      setFieldErrors(forIssues(parsed.error.issues));
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setFieldErrors({});
+    clear();
     // Normalised by the schema (a re-cased email, a spaced phone): what equals the stored value is no change.
     const changes: UserChanges = { ...parsed.data };
     if (changes.email === user.email) delete changes.email;
     if (changes.phone === user.phone) delete changes.phone;
-    if (Object.keys(changes).length === 0 || (await onUpdate(user, changes))) close();
+    if (Object.keys(changes).length === 0 || (await onUpdate(user, changes))) {
+      if (Object.keys(changes).length > 0) toast(tc('toast.saved'));
+      close();
+    }
   }
 
   async function act(run: (u: User) => Promise<boolean>) {
@@ -90,7 +104,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
   const deIdentified = user.deIdentified === true;
 
   return (
-    <li className="space-y-3 p-4">
+    <li className="space-y-3 px-5 py-4 sm:px-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -170,7 +184,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
       </div>
 
       {draft && (
-        <div className="max-w-md space-y-3">
+        <form onSubmit={(event) => void save(event)} {...formProps} noValidate className="max-w-md space-y-3">
           <SelectField
             id={`role-${user.id}`}
             label={t('settings:users.editRole', { name: user.name })}
@@ -206,14 +220,14 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             </>
           )}
           <div className="flex gap-2">
-            <Button writes className="min-h-11" loading={busy} onClick={() => void save()}>
+            <Button type="submit" writes className="min-h-11" loading={busy}>
               {t('common:actions.save')}
             </Button>
             <Button variant="ghost" className="min-h-11" onClick={close}>
               {t('common:actions.cancel')}
             </Button>
           </div>
-        </div>
+        </form>
       )}
     </li>
   );

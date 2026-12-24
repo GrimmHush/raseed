@@ -33,11 +33,11 @@ describe('the manifest link follows the UI language (M22 Task 14)', () => {
   });
 
   it('swaps the iOS title', () => {
-    addHead('<meta name="apple-mobile-web-app-title" content="Raseed">');
+    addHead('<meta name="apple-mobile-web-app-title" content="Raseed Stock">');
     const meta = document.head.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]')!;
     applyDocumentDirection('ar');
-    expect(meta.content).toBe('رصيد');
+    expect(meta.content).toBe('رصيد ستوك');
     applyDocumentDirection('en');
-    expect(meta.content).toBe('Raseed');
+    expect(meta.content).toBe('Raseed Stock');
   });
 });

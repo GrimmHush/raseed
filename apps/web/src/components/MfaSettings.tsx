@@ -17,7 +17,7 @@ import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { Field } from './ui/Field';
-import { Input } from './ui/Input';
+import { PasswordInput } from './ui/PasswordInput';
 
 type Phase =
   | { kind: 'idle' }
@@ -208,14 +208,16 @@ function usePasswordAndCode(onStale: (message: string) => void) {
     });
   }
 
-  return { form, password, setPassword, passwordError, run };
+  // A message goes as soon as its field is edited; the code and the password are only judged by the server.
+  const editPassword = (value: string) => { setPassword(value); setPasswordError(undefined); };
+  return { form, password, setPassword: editPassword, passwordError, run };
 }
 
 function PasswordField({ value, onChange, error, id }: { value: string; onChange: (v: string) => void; error?: string; id: string }) {
   const { t } = useTranslation('auth');
   return (
     <Field id={id} label={t('mfa.settings.currentPassword')} error={error} required>
-      <Input name="currentPassword" type="password" autoComplete="current-password" value={value} onChange={(e) => onChange(e.target.value)} />
+      <PasswordInput name="currentPassword" autoComplete="current-password" value={value} onChange={(e) => onChange(e.target.value)} />
     </Field>
   );
 }
@@ -261,7 +263,7 @@ function SetupForm({ start, onCancel, onEnrolled, onStale }: {
             <code
               dir="ltr" // logical-css-ignore: an otpauth URI is direction-fixed content
               data-testid="mfa-otpauth-uri"
-              className="block select-all break-all font-mono text-xs text-slate-900">{start.otpauthUri}</code>
+              className="block select-all break-all font-mono text-xs text-ink">{start.otpauthUri}</code>
           </dd>
         </dl>
         <a href={start.otpauthUri} className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline">

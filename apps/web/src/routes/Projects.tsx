@@ -17,9 +17,11 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useFormErrors } from '../components/ui/formValidation';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
+import { useToast } from '../components/ui/LiveAnnouncer';
 
 type ProjectToggle = 'requireApprovalOverPlan' | 'storekeeperCanEnterPrices';
 const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeeperCanEnterPrices'];
@@ -117,7 +119,7 @@ function ArchiveProject({ project, onArchived }: { project: Project; onArchived:
           </div>
         </div>
       ) : (
-        <Button variant="ghost" aria-label={t('projects.archiveLabel', name)} onClick={() => setConfirming(true)}>
+        <Button variant="ghost" className="-ms-5" aria-label={t('projects.archiveLabel', name)} onClick={() => setConfirming(true)}>
           {t('projects.archive')}
         </Button>
       )}
@@ -136,7 +138,12 @@ export function Projects() {
   const [data, setData] = useState<ProjectList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState('');
-  const [nameError, setNameError] = useState<string | undefined>();
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
+  const { errors, refuse, clear, formProps } = useFormErrors(() => {
+    const parsed = createProjectSchema.safeParse({ name });
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [createError, setCreateError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -183,14 +190,15 @@ export function Projects() {
     setCreateError(null);
     const parsed = createProjectSchema.safeParse({ name });
     if (!parsed.success) {
-      setNameError(forIssues(parsed.error.issues).name);
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setNameError(undefined);
+    clear();
     setSaving(true);
     try {
       await api.createProject(parsed.data);
       setName('');
+      toast(tc('toast.added'));
       await load();
     } catch (error) {
       setCreateError(forError(error));
@@ -228,9 +236,9 @@ export function Projects() {
             {data.projects.length === 0 ? (
               <EmptyState title={t('settings:projects.empty')} />
             ) : (
-              <ul aria-label={t('settings:projects.listLabel')} className="-mx-4 -mb-4 divide-y divide-slate-200 border-t border-slate-200">
+              <ul aria-label={t('settings:projects.listLabel')} className="-mx-5 -mb-5 divide-y divide-slate-200 border-t border-slate-200 sm:-mx-7 sm:-mb-7">
                 {data.projects.map((project) => (
-                  <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-7">
                     <bdi className="font-semibold text-ink">{project.name}</bdi>
                     {canManageLists && (
                       <Link
@@ -258,7 +266,7 @@ export function Projects() {
 
         {canAdd && data && (
           <Card>
-            <form onSubmit={(event) => void onSubmit(event)} noValidate className="max-w-md space-y-3">
+            <form onSubmit={(event) => void onSubmit(event)} {...formProps} noValidate className="max-w-md space-y-3">
               {createError && <Alert>{createError}</Alert>}
               <Field
                 id="project-name"
@@ -270,7 +278,7 @@ export function Projects() {
                     {subscription?.planId !== PlanId.ENTERPRISE && <> {t('settings:projects.limitUpgrade')}</>}
                   </>
                 ) : undefined}
-                error={nameError}
+                error={errors['name']}
                 required
               >
                 <Input

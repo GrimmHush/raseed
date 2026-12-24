@@ -42,7 +42,7 @@ export function LanguageToggle({ onSwitched }: { onSwitched?: (next: LocaleValue
       aria-busy={busy || undefined}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 aria-busy:opacity-60"
+      className="inline-flex min-h-11 items-center rounded-full px-4 py-1.5 text-sm font-semibold text-ink transition duration-150 hover:bg-slate-200 aria-busy:opacity-60"
     >
       {t(`language.${next}`)}
     </button>

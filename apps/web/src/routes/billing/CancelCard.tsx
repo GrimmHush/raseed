@@ -4,7 +4,7 @@ import { CANCEL_NOTE_MAX, CANCEL_REASONS, SubscriptionStatus, exportAllowed, typ
 import { isolateValues } from '../../components/isolateName';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { CONTROL_BORDER } from '../../components/ui/control';
+import { CONTROL } from '../../components/ui/control';
 import { Field } from '../../components/ui/Field';
 import { Input } from '../../components/ui/Input';
 
@@ -82,7 +82,7 @@ function CancelForm({ sub, companyName, day, busy, onCancel }: {
         </label>
       </fieldset>
       <div className="space-y-1.5">
-        <label htmlFor="cancel-note" className="block text-sm font-semibold text-ink-muted">{t('billing:cancel.noteLabel')}</label>
+        <label htmlFor="cancel-note" className="block text-sm font-semibold text-ink">{t('billing:cancel.noteLabel')}</label>
         <textarea
           id="cancel-note"
           dir="auto"
@@ -91,7 +91,7 @@ function CancelForm({ sub, companyName, day, busy, onCancel }: {
           value={cancelNote}
           onChange={(e) => setCancelNote(e.target.value)}
           aria-describedby="cancel-note-hint"
-          className={`w-full rounded-control border ${CONTROL_BORDER} bg-white p-2 text-sm`}
+          className={`min-h-12 w-full ${CONTROL}`}
         />
         <p id="cancel-note-hint" className="text-xs text-ink-subtle">{t('billing:cancel.noteHint', { max: CANCEL_NOTE_MAX })}</p>
       </div>

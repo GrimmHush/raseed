@@ -479,13 +479,13 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
     };
     const me = async (token: string) => (await bearer(http().get('/me'), token).expect(200)).body;
 
-    it('enrol/start answers the secret and the otpauth URI (issuer Raseed, the email), stores it encrypted as pending, and turns nothing on', async () => {
+    it('enrol/start answers the secret and the otpauth URI (issuer Raseed Stock, the email), stores it encrypted as pending, and turns nothing on', async () => {
       const token = await session();
       const { secret, body } = await startEnrolment(token);
       expect(Object.keys(body).sort()).toEqual(['otpauthUri', 'secret']);
       expect(body.secret).toMatch(/^[A-Z2-7]{32}$/);
       expect(body.otpauthUri).toBe(
-        `otpauth://totp/Raseed:${encodeURIComponent(founder.email)}?secret=${body.secret}&issuer=Raseed&algorithm=SHA1&digits=6&period=30`,
+        `otpauth://totp/Raseed%20Stock:${encodeURIComponent(founder.email)}?secret=${body.secret}&issuer=Raseed%20Stock&algorithm=SHA1&digits=6&period=30`,
       );
       const row = await mfaRow();
       expect(row).toMatchObject({ companyId: founder.companyId, totpSecretEnc: null, totpEnabledAt: null });

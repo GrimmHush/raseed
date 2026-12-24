@@ -20,7 +20,7 @@ The date is today unless you change it. It cannot be in the future. A date befor
 
 # Not enough stock
 
-When an issue is larger than the quantity available, the screen warns you, but you can still try. The server decides: it refuses any movement that would take an item below zero in that project, with the message "Not enough stock available." This includes a back-dated issue that would leave a later movement short. If a project has a plan and requires approval for issues beyond it, a storekeeper's issue that goes over the plan is sent to a stores manager for approval instead.
+When an issue is larger than the quantity available, the screen warns you, but you can still try. The server decides: it refuses any movement that would take an item below zero in that project, with the message "There isn't enough stock for this quantity. Enter a smaller one, or check the item card." This includes a back-dated issue that would leave a later movement short. If a project has a plan and requires approval for issues beyond it, a storekeeper's issue that goes over the plan is sent to a stores manager for approval instead.
 
 # Fixing a mistake
 

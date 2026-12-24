@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dayInZone } from '@raseed/shared';
-import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, movementFieldErrors, nearBackdateLimit, type EntryValues } from './movementBody';
+import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, movementFieldErrors, nearBackdateLimit, type EntryValues, stepQty, stockLeft } from './movementBody';
 
 /** The company zone for the arithmetic cases below. */
 const TZ = 'UTC';
@@ -182,5 +182,22 @@ describe('nearBackdateLimit (B6)', () => {
     // 22:30 UTC on the 5th is already the 6th in Nairobi: inside the window there.
     expect(nearBackdateLimit('2026-11-05T22:30:00.000Z', NOW, 7, 'Africa/Nairobi')).toBe(false);
     expect(nearBackdateLimit('2026-11-05T22:30:00.000Z', NOW, 7, 'UTC')).toBe(true);
+  });
+});
+
+describe('stockLeft and stepQty', () => {
+  it('says what an issue leaves, and nothing for a quantity that is not one yet or does not fit', () => {
+    expect(stockLeft('63', '45')).toBe('18');
+    expect(stockLeft('0.3', '0.1')).toBe('0.2');
+    expect(stockLeft('5', '5')).toBe('0');
+    for (const qty of ['', '0', 'abc', '-1', '64']) expect(stockLeft('63', qty)).toBeNull();
+  });
+
+  it('steps by one, keeps decimals exact and never goes below zero', () => {
+    expect(stepQty('', 1)).toBe('1');
+    expect(stepQty('2.1', 1)).toBe('3.1');
+    expect(stepQty('0.5', -1)).toBe('0');
+    // Never replaces something typed that it cannot read.
+    expect(stepQty('1,5', 1)).toBeNull();
   });
 });

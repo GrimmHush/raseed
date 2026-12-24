@@ -34,12 +34,13 @@ import { TableWrap } from '../components/ui/TableWrap';
 import { PaddleSection } from './PaddleSection';
 import { platformPost, platformPut } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
+import { useFormErrors } from '../components/ui/formValidation';
 
-const box = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4';
-const th = 'p-2 text-start font-semibold text-slate-600';
+const box = 'space-y-3 rounded-card border border-slate-200 bg-white p-4';
+const th = 'p-2 text-start font-semibold text-ink-muted';
 const td = 'p-2 align-top';
 /** Money aligns to the end, header and cell, so the column's figures line up in both directions. */
-const thMoney = 'p-2 text-end font-semibold text-slate-600';
+const thMoney = 'p-2 text-end font-semibold text-ink-muted';
 const tdMoney = `${td} text-end tabular-nums`;
 const MANUAL_METHODS = ['BANK_TRANSFER', 'OTHER'] as const;
 
@@ -59,8 +60,8 @@ function toInstant(local: string): string {
 function Section({ id, title, hint, children }: { id: string; title: string; hint?: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className={box}>
-      <h2 id={id} className="text-lg font-bold text-slate-900">{title}</h2>
-      {hint && <p className="text-sm text-slate-600">{hint}</p>}
+      <h2 id={id} className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">{title}</h2>
+      {hint && <p className="text-sm text-ink-muted">{hint}</p>}
       {children}
     </section>
   );
@@ -91,7 +92,6 @@ function RecordPayment({ companyId, invoices, onDone }: { companyId: string; inv
   const open = invoices.filter((i) => i.status === InvoiceStatus.OPEN);
   const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,6 +99,23 @@ function RecordPayment({ companyId, invoices, onDone }: { companyId: string; inv
   const selected = open.find((i) => i.id === invoiceId) ?? open[0];
   // Until the operator types, the amount is the selected invoice's.
   const amountText = amount === '' && selected ? String(selected.amountKes) : amount;
+
+  const parseForm = (element: HTMLFormElement) => {
+    const form = new FormData(element);
+    const note = String(form.get('note') ?? '').trim();
+    return platformManualPaymentSchema.safeParse({
+      invoiceId: selected?.id,
+      amountKes: Number(westernDigits(amountText.trim()) || Number.NaN),
+      method: form.get('method'),
+      reference: form.get('reference'),
+      paidAt: toInstant(String(form.get('paidAt') ?? '')),
+      ...(note ? { note } : {}),
+    });
+  };
+  const { errors, refuse, clear, formProps } = useFormErrors((element) => {
+    const parsed = parseForm(element);
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
 
   function pick(id: string) {
     setInvoiceId(id);
@@ -110,21 +127,12 @@ function RecordPayment({ companyId, invoices, onDone }: { companyId: string; inv
     event.preventDefault();
     setFormError(null);
     setDone(null);
-    const form = new FormData(event.currentTarget);
-    const note = String(form.get('note') ?? '').trim();
-    const parsed = platformManualPaymentSchema.safeParse({
-      invoiceId: selected?.id,
-      amountKes: Number(westernDigits(amountText.trim()) || Number.NaN),
-      method: form.get('method'),
-      reference: form.get('reference'),
-      paidAt: toInstant(String(form.get('paidAt') ?? '')),
-      ...(note ? { note } : {}),
-    });
+    const parsed = parseForm(event.currentTarget);
     if (!parsed.success) {
-      setErrors(forIssues(parsed.error.issues));
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setErrors({});
+    clear();
     setBusy(true);
     try {
       const result = await platformPost<PlatformPaymentResult>(`/platform/companies/${companyId}/payments`, parsed.data);
@@ -142,9 +150,9 @@ function RecordPayment({ companyId, invoices, onDone }: { companyId: string; inv
   return (
     <Section id="record-title" title={t('platform:detail.record.title')} hint={t('platform:detail.record.hint')}>
       {open.length === 0 ? (
-        <p className="text-sm text-slate-600">{t('platform:detail.record.noOpen')}</p>
+        <p className="text-sm text-ink-muted">{t('platform:detail.record.noOpen')}</p>
       ) : (
-        <form key={formKey} onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-3">
+        <form key={formKey} onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-3">
           <SelectField id="pay-invoice" label={t('platform:detail.record.invoice')} value={selected?.id ?? ''} onChange={(e) => pick(e.target.value)}>
             {open.map((i) => (
               <option key={i.id} value={i.id}>{i.displayNumber} · {t('platform:kes', { amount: formatInt(i.amountKes, locale) })}</option>
@@ -152,6 +160,7 @@ function RecordPayment({ companyId, invoices, onDone }: { companyId: string; inv
           </SelectField>
           <Field id="pay-amount" label={t('platform:detail.record.amount')} error={errors['amountKes']} required>
             <Input
+              name="amountKes"
               inputMode="numeric"
               ltr
               value={amountText}
@@ -166,7 +175,7 @@ function RecordPayment({ companyId, invoices, onDone }: { companyId: string; inv
           <Button type="submit" loading={busy}>{t('platform:detail.record.submit')}</Button>
         </form>
       )}
-      {done && <p role="status" className="text-sm font-medium text-emerald-700">{done}</p>}
+      {done && <p role="status" className="text-sm font-medium text-success-700">{done}</p>}
     </Section>
   );
 }
@@ -177,7 +186,20 @@ function SetupFee({ companyId, onDone }: { companyId: string; onDone: () => void
   const { forError, forIssues } = useErrorText();
   const [withMigration, setWithMigration] = useState(false);
   const [amount, setAmount] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const parseForm = (element: HTMLFormElement) => {
+    const form = new FormData(element);
+    return platformSetupFeeSchema.safeParse({
+      withMigration,
+      amountKes: Number(westernDigits(amount.trim()) || Number.NaN),
+      reference: form.get('reference'),
+      paidAt: toInstant(String(form.get('paidAt') ?? '')),
+      method: form.get('method'),
+    });
+  };
+  const { errors, refuse, clear, formProps } = useFormErrors((element) => {
+    const parsed = parseForm(element);
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -192,19 +214,12 @@ function SetupFee({ companyId, onDone }: { companyId: string; onDone: () => void
     event.preventDefault();
     setFormError(null);
     setDone(false);
-    const form = new FormData(event.currentTarget);
-    const parsed = platformSetupFeeSchema.safeParse({
-      withMigration,
-      amountKes: Number(westernDigits(amount.trim()) || Number.NaN),
-      reference: form.get('reference'),
-      paidAt: toInstant(String(form.get('paidAt') ?? '')),
-      method: form.get('method'),
-    });
+    const parsed = parseForm(event.currentTarget);
     if (!parsed.success) {
-      setErrors(forIssues(parsed.error.issues));
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setErrors({});
+    clear();
     setBusy(true);
     try {
       await platformPost(`/platform/companies/${companyId}/setup-fee`, parsed.data);
@@ -231,19 +246,19 @@ function SetupFee({ companyId, onDone }: { companyId: string; onDone: () => void
           {t('platform:detail.setupFee.suggestWith', { amount: money(SETUP_FEE_SUGGESTIONS_KES.withMigration) })}
         </Button>
       </div>
-      <form key={formKey} onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-3">
-        <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700">
+      <form key={formKey} onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-3">
+        <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-ink">
           <input type="checkbox" checked={withMigration} onChange={(e) => setWithMigration(e.target.checked)} />
           {t('platform:detail.setupFee.withMigration')}
         </label>
         <Field id="fee-amount" label={t('platform:detail.setupFee.amount')} error={errors['amountKes']} required>
-          <Input inputMode="numeric" ltr value={amount} onChange={(e) => setAmount(westernDigits(e.target.value))} />
+          <Input name="amountKes" inputMode="numeric" ltr value={amount} onChange={(e) => setAmount(westernDigits(e.target.value))} />
         </Field>
         <ManualPaymentFields errors={errors} prefix="fee" />
         {formError && <Alert>{formError}</Alert>}
         <Button type="submit" loading={busy}>{t('platform:detail.setupFee.submit')}</Button>
       </form>
-      {done && <p role="status" className="text-sm font-medium text-emerald-700">{t('platform:detail.setupFee.done')}</p>}
+      {done && <p role="status" className="text-sm font-medium text-success-700">{t('platform:detail.setupFee.done')}</p>}
     </Section>
   );
 }
@@ -294,14 +309,14 @@ function ExportBox({ company, onDone }: { company: PlatformCompanyRow; onDone: (
   return (
     <Section id="export-title" title={t('platform:detail.exportBox.title')}>
       {company.exportRequestedAt && (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-muted">
           {t('platform:detail.exportBox.requestedAt', { day: dayInZone(company.exportRequestedAt, DEFAULT_TIMEZONE) })}
         </p>
       )}
-      {!company.exportRequestedAt && <p className="text-sm text-slate-600">{t('platform:detail.exportBox.notRequested')}</p>}
-      {company.exportUsed && <p className="text-sm text-slate-600">{t('platform:detail.exportBox.used')}</p>}
+      {!company.exportRequestedAt && <p className="text-sm text-ink-muted">{t('platform:detail.exportBox.notRequested')}</p>}
+      {company.exportUsed && <p className="text-sm text-ink-muted">{t('platform:detail.exportBox.used')}</p>}
       {error && <Alert>{error}</Alert>}
-      {message && <p role="status" className="text-sm font-medium text-emerald-700">{message}</p>}
+      {message && <p role="status" className="text-sm font-medium text-success-700">{message}</p>}
       <div className="flex flex-wrap gap-2">
         {canExport && <Button loading={busy} onClick={() => void fulfil()}>{t('platform:detail.exportBox.fulfil')}</Button>}
         {canReset && <Button variant="ghost" className="border border-brand-700" disabled={busy} onClick={() => setConfirming(true)}>{t('platform:detail.exportBox.reset')}</Button>}
@@ -354,7 +369,7 @@ function CountryBox({ company, onDone }: { company: PlatformCompanyRow; onDone: 
 
   return (
     <Section id="country-title" title={t('platform:detail.country.title')} hint={t('platform:detail.country.hint')}>
-      <p className="text-sm text-slate-700">
+      <p className="text-sm text-ink">
         {company.country ? t('platform:detail.country.current', { country: company.country }) : t('platform:detail.country.unset')}
       </p>
       <form
@@ -428,15 +443,15 @@ function UnappliedCell({ payment, onDone }: { payment: PlatformPayment; onDone: 
     return (
       <>
         <span className="block">{reason}</span>
-        <span className="block text-slate-600 tabular-nums">{t('platform:detail.resolvedOn', { day: dayInZone(payment.resolvedAt, DEFAULT_TIMEZONE) })}</span>
-        {payment.resolvedNote && <bdi className="block text-slate-600">{payment.resolvedNote}</bdi>}
+        <span className="block text-ink-muted tabular-nums">{t('platform:detail.resolvedOn', { day: dayInZone(payment.resolvedAt, DEFAULT_TIMEZONE) })}</span>
+        {payment.resolvedNote && <span className="block text-ink-muted"><bdi>{payment.resolvedNote}</bdi></span>}
       </>
     );
   }
   return (
     <>
       <span className="block">{reason}</span>
-      {done && <span role="status" className="block text-emerald-700">{t('platform:detail.resolve.done')}</span>}
+      {done && <span role="status" className="block text-success-700">{t('platform:detail.resolve.done')}</span>}
       <Button variant="ghost" className="mt-1 border border-brand-700" onClick={() => setOpen(true)}>{t('platform:detail.resolve.button')}</Button>
       {open && (
         <Dialog
@@ -475,11 +490,11 @@ export function CompanyDetail() {
     <>
       <Link to="/platform" className="text-sm font-semibold text-brand-700 underline">{t('platform:nav.back')}</Link>
       {error && <Alert>{error}</Alert>}
-      {!data && !error && <p className="text-sm text-slate-600">{t('platform:loading')}</p>}
+      {!data && !error && <p className="text-sm text-ink-muted">{t('platform:loading')}</p>}
       {data && (
         <>
           <section aria-labelledby="company-title" className={box}>
-            <h1 id="company-title" className="text-xl font-bold text-slate-900"><bdi>{data.company.name}</bdi></h1>
+            <h1 id="company-title" className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink"><bdi>{data.company.name}</bdi></h1>
             <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
               <div><dt className="inline font-semibold">{t('platform:companies.col.status')}: </dt><dd className="inline">{data.company.status ? t(`platform:status.${data.company.status}`) : t('platform:status.none')}</dd></div>
               <div><dt className="inline font-semibold">{t('platform:companies.col.plan')}: </dt><dd className="inline">{data.company.planId ?? t('platform:none')}{data.company.interval ? ` · ${t(`platform:interval.${data.company.interval}`)}` : ''}</dd></div>
@@ -492,7 +507,7 @@ export function CompanyDetail() {
               {data.company.status === 'CANCELLED' && data.company.cancelledAt && <div data-testid="cancelled-at"><dt className="inline font-semibold">{t('platform:detail.cancelledAt')}: </dt><dd className="inline tabular-nums">{day(data.company.cancelledAt)}</dd></div>}
               <div><dt className="inline font-semibold">{t('platform:companies.col.open')}: </dt><dd className="inline tabular-nums">{kes(data.company.openInvoiceTotalKes)}</dd></div>
             </dl>
-            <ul className="list-disc ps-5 text-sm text-slate-700">
+            <ul className="list-disc ps-5 text-sm text-ink">
               <li>{t('platform:detail.projects', { active: formatInt(data.counts.activeProjects, locale), total: formatInt(data.counts.projects, locale) })}</li>
               <li>{t('platform:detail.users', { active: formatInt(data.counts.activeUsers, locale), total: formatInt(data.counts.users, locale) })}</li>
               <li>{t('platform:detail.seats', { count: data.counts.seatCapacity })}</li>
@@ -505,7 +520,7 @@ export function CompanyDetail() {
           <CountryBox company={data.company} onDone={reload} />
 
           <Section id="invoices-title" title={t('platform:detail.invoices')}>
-            {data.invoices.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noInvoices')}</p> : (
+            {data.invoices.length === 0 ? <p className="text-sm text-ink-muted">{t('platform:detail.noInvoices')}</p> : (
               <TableWrap label={t('platform:detail.invoices')}>
                 <table aria-labelledby="invoices-title" className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
@@ -532,7 +547,7 @@ export function CompanyDetail() {
           </Section>
 
           <Section id="payments-title" title={t('platform:detail.payments')}>
-            {data.payments.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noPayments')}</p> : (
+            {data.payments.length === 0 ? <p className="text-sm text-ink-muted">{t('platform:detail.noPayments')}</p> : (
               <TableWrap label={t('platform:detail.payments')}>
                 <table aria-labelledby="payments-title" className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
@@ -563,7 +578,7 @@ export function CompanyDetail() {
           <PaddleSection paddle={data.paddle} />
 
           <Section id="events-title-detail" title={t('platform:detail.events')}>
-            {data.paymentEvents.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noEvents')}</p> : (
+            {data.paymentEvents.length === 0 ? <p className="text-sm text-ink-muted">{t('platform:detail.noEvents')}</p> : (
               <ul className="space-y-1 text-sm">
                 {data.paymentEvents.map((e) => (
                   <li key={`${e.provider}:${e.eventId}`} className="tabular-nums">

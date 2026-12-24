@@ -333,7 +333,7 @@ describe('Plan', () => {
     await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
     await u.type(screen.getByLabelText('Planned'), '25');
     await u.click(screen.getByRole('button', { name: 'Add line' }));
-    expect(await screen.findByText('This item already has a plan line for that block and element.')).toBeInTheDocument();
+    expect(await screen.findByText('This item already has a plan line for this block and element. Edit that line instead.')).toBeInTheDocument();
     const posts = () => callsTo(mock, '/plans').filter(([, init]) => init?.method === 'POST');
     expect(bodyOf(posts()[0])).toEqual({ projectId: P1, itemId: I1, plannedQty: '25' });
     await u.click(screen.getByRole('button', { name: 'Add line' }));

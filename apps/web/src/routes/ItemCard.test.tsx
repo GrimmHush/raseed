@@ -415,7 +415,7 @@ describe('ItemCard', () => {
 
     it('surfaces the API refusal, since hiding the consolidated view is a courtesy and not the guarantee', async () => {
       open('STORES_MANAGER', { [CARD]: reply(403, { code: 'FORBIDDEN' }) });
-      expect(await screen.findByText('You do not have permission to do that.')).toBeInTheDocument();
+      expect(await screen.findByText('Your role doesn\'t allow this. Ask your manager if you need it.')).toBeInTheDocument();
       expect(screen.queryByTestId('balance-qty')).not.toBeInTheDocument();
     });
   });
@@ -602,7 +602,7 @@ describe('ItemCard', () => {
     it('surfaces a PRICE_NOT_ALLOWED refusal of a price the screen did offer, and does not re-read', async () => {
       const mock = open('MANAGEMENT', { [CARD]: pendingCard(), [PRICE]: reply(403, { code: 'PRICE_NOT_ALLOWED' }) });
       await save('800');
-      expect(await screen.findByText('You cannot enter prices on this project.')).toBeInTheDocument();
+      expect(await screen.findByText('You can\'t enter prices on this project. Ask your stores manager.')).toBeInTheDocument();
       expect(callsTo(mock, CARD)).toHaveLength(1);
       expect(screen.queryByText(SAVED)).not.toBeInTheDocument();
     });
@@ -614,7 +614,7 @@ describe('ItemCard', () => {
         [PRICE]: reply(409, { code: 'PRICE_NOT_PENDING' }),
       });
       await save('800');
-      expect(await screen.findByText('This receipt is not waiting for a price.')).toBeInTheDocument();
+      expect(await screen.findByText('This receipt already has its price. Reload the page to see it.')).toBeInTheDocument();
       await waitFor(() => expect(callsTo(mock, CARD)).toHaveLength(2));
       expect(screen.queryByRole('button', { name: 'Enter price' })).not.toBeInTheDocument();
     });

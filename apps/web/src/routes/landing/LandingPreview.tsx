@@ -1,7 +1,8 @@
+import { ArrowLeftRight, Bell, FileBarChart, LayoutDashboard, Package, Truck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatInt, formatQty, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
+import { BrandMark } from '../../components/shell/BrandMark';
 import { Badge } from '../../components/ui/Badge';
-import { Card } from '../../components/ui/Card';
 import { Money } from '../../components/ui/Figures';
 import { MovementTypeBadge } from '../../components/ui/MovementTypeBadge';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../../components/ui/table';
@@ -12,6 +13,8 @@ const ROWS: { type: MovementTypeValue; qty: number; balance: number }[] = [
   { type: 'ISSUE', qty: 300, balance: 1200 },
   { type: 'RETURN_FROM_SITE', qty: 40, balance: 1240 },
 ];
+/** The product's own sidebar, as icons. */
+const RAIL = [LayoutDashboard, Package, ArrowLeftRight, Truck, Bell, FileBarChart];
 const SAMPLE_CODE = 'CEM-001';
 const ON_HAND = 1240;
 const UNIT_PRICE = 3.1;
@@ -24,25 +27,31 @@ export function LandingPreview() {
   const { t, i18n } = useTranslation('landing');
   const locale = i18n.language as LocaleValue;
   return (
-    <Card className="min-w-0 overflow-hidden rounded-b-none text-ink shadow-raised">
-      <div aria-hidden="true">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="neutral">{SAMPLE_CODE}</Badge>
-          <span className="text-base font-semibold text-ink">{t('preview.itemName')}</span>
+    <div className="mt-14 w-full min-w-0 max-w-5xl overflow-hidden rounded-t-card bg-brand-950 pe-2 ps-2 pt-2 text-start shadow-raised sm:ps-0 md:mt-20">
+      <div aria-hidden="true" className="flex">
+        <div className="hidden w-20 shrink-0 flex-col items-center gap-7 py-7 text-brand-100/80 sm:flex">
+          <BrandMark on="dark" className="h-9" />
+          {RAIL.map((Icon, index) => <Icon key={index} className={`h-5 w-5 ${index === 1 ? 'text-white' : ''}`} />)}
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-2">
-          <div className="rounded-control bg-surface p-2.5">
-            <dt className="text-xs text-ink-subtle">{t('preview.onHand')}</dt>
-            <dd className="mt-1 whitespace-nowrap text-base font-bold text-ink">
-              {formatInt(ON_HAND, locale)} {t('preview.unit')}
-            </dd>
+        <div className="min-w-0 flex-1 rounded-t-control bg-surface p-4 sm:p-7">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xl font-semibold text-ink sm:text-2xl">{t('preview.itemName')}</span>
+            <Badge tone="neutral">{SAMPLE_CODE}</Badge>
           </div>
-          <div className="rounded-control bg-surface p-2.5">
-            <dt className="text-xs text-ink-subtle">{t('preview.value')}</dt>
-            <dd className="mt-1 whitespace-nowrap text-base font-bold text-ink"><Money value={ON_HAND * UNIT_PRICE} /></dd>
-          </div>
-        </dl>
-        <table className={`${TABLE} mt-3`}>
+          <dl className="mt-5 grid overflow-hidden rounded-card bg-white sm:grid-cols-2">
+            <div className="bg-brand-700 p-5 text-white">
+              <dt className="text-sm text-brand-100">{t('preview.onHand')}</dt>
+              <dd className="mt-1 whitespace-nowrap text-4xl font-semibold tracking-tight rtl:tracking-normal">
+                {formatInt(ON_HAND, locale)} <span className="text-lg font-normal tracking-normal">{t('preview.unit')}</span>
+              </dd>
+            </div>
+            <div className="p-5">
+              <dt className="text-sm text-ink-muted">{t('preview.value')}</dt>
+              <dd className="mt-1 whitespace-nowrap text-4xl font-semibold tracking-tight text-ink rtl:tracking-normal"><Money value={ON_HAND * UNIT_PRICE} /></dd>
+            </div>
+          </dl>
+          <div className="mt-4 rounded-t-card bg-white px-2 pt-2 sm:px-5">
+        <table className={`${TABLE}`}>
           <thead>
             <tr>
               <th scope="col" className={TH}>{t('preview.colType')}</th>
@@ -60,7 +69,9 @@ export function LandingPreview() {
             ))}
           </tbody>
         </table>
+          </div>
+        </div>
       </div>
-    </Card>
+    </div>
   );
 }

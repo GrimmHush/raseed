@@ -11,6 +11,7 @@ import { Button } from './ui/Button';
 import { Field } from './ui/Field';
 import { Input } from './ui/Input';
 import { RetryButton } from './ui/RetryButton';
+import { FieldError } from './ui/FieldError';
 
 /**
  * The categories an item can be filed under, on the catalog screen: every role reads the list, only a
@@ -83,7 +84,7 @@ export function CategoryPanel() {
 
   return (
     <section aria-labelledby="categories-title" className="space-y-3">
-      <h2 id="categories-title" className="text-lg font-semibold text-slate-900">{t('catalog:categories.title')}</h2>
+      <h2 id="categories-title" className="text-lg font-semibold text-ink">{t('catalog:categories.title')}</h2>
 
       {loadError && (
         <div className="space-y-2">
@@ -93,11 +94,11 @@ export function CategoryPanel() {
       )}
 
       {categories && (categories.length === 0 ? (
-        <p className="text-slate-600">{t('catalog:categories.empty')}</p>
+        <p className="text-ink-muted">{t('catalog:categories.empty')}</p>
       ) : (
         <ul aria-label={t('catalog:categories.listLabel')} className="flex flex-wrap gap-2">
           {categories.map((category) => (
-            <li key={category.id} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-slate-700">
+            <li key={category.id} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-ink">
               <bdi>{displayName(category, locale)}</bdi>
             </li>
           ))}
@@ -119,7 +120,7 @@ export function CategoryPanel() {
           >
             <Input value={nameAr} onChange={(event) => setNameAr(event.target.value)} />
           </Field>
-          {namesError && <p id="category-names-error" role="alert" className="text-sm font-medium text-danger-700">{namesError}</p>}
+          {namesError && <FieldError id="category-names-error" role="alert">{namesError}</FieldError>}
           <ReadOnlyReason />
           <Button type="submit" writes loading={saving}>{t('catalog:categories.add')}</Button>
         </form>

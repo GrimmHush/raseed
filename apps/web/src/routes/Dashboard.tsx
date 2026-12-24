@@ -17,7 +17,7 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { PageHeader } from '../components/ui/PageHeader';
-import { StatTile } from '../components/ui/StatTile';
+import { StatStrip, StatTile } from '../components/ui/StatTile';
 import { Page } from '../components/ui/Page';
 
 /**
@@ -30,6 +30,12 @@ const valuationLink = (projectId?: string) =>
 /** The movers report, over the window the cards show (M23 T9), so the report opens on the same days. */
 const moversLink = (from?: string, to?: string) =>
   `/reports?report=${ReportId.MOVERS}${from && to ? `&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : ''}`;
+
+/** A project's share of the largest one's value, in whole percent: a drawing, so a plain number is exact enough. */
+export function shareOf(value: string, all: readonly { value: string }[]): number {
+  const largest = Math.max(...all.map((p) => Number(p.value)), 0);
+  return largest > 0 ? Math.max(0, Math.round((Number(value) / largest) * 100)) : 0;
+}
 
 export function Dashboard() {
   const { t, i18n } = useTranslation(['common']);
@@ -125,12 +131,12 @@ export function Dashboard() {
 
   return (
     <AppShell>
-      <Page width="reading">
+      <Page width="data">
         <PageHeader title={t('common:dashboard.title')} subtitle={isolateName(t, 'common:dashboard.welcome', session.user.name)} />
 
         {loadError && <Alert tone="error">{loadError}</Alert>}
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatStrip>
           {tiles.map((tile) => (
             <StatTile
               key={tile.key}
@@ -144,7 +150,7 @@ export function Dashboard() {
               noteTestId={tile.noteTestId}
             />
           ))}
-        </div>
+        </StatStrip>
 
         {/* M18 Task 9 (D-173): below the figures while setup is unfinished; it hides itself when done or dismissed. */}
         {companyWide && data?.setup && <SetupChecklist setup={data.setup} role={session.user.role as RoleValue} userId={session.user.id} />}
@@ -152,14 +158,20 @@ export function Dashboard() {
         {data && data.valueByProject.length > 0 ? (
           <>
             <Card title={t('common:dashboard.valueByProject')}>
-              <ul className="divide-y divide-slate-100 text-sm">
+              <ul className="space-y-2 text-md">
                 {data.valueByProject.map((p) => (
                   <li key={p.projectId}>
-                    <Link to={valuationLink(p.projectId)} className="flex min-h-11 items-center justify-between gap-3 py-1.5 hover:bg-surface hover:underline">
-                      <bdi>{p.name}</bdi>
+                    <Link to={valuationLink(p.projectId)} className="-mx-3 block rounded-control px-3 py-2.5 transition duration-150 hover:bg-surface">
+                      <span className="flex items-baseline justify-between gap-3">
+                      <bdi className="font-semibold">{p.name}</bdi>
                       <span className="tabular-nums">
                         {money(p.value)}
-                        <bdi data-testid="stat-unit" className="ms-1 text-sm font-semibold text-ink-muted">{currencyLabel}</bdi>
+                        <bdi data-testid="stat-unit" className="ms-1 text-sm text-ink-muted">{currencyLabel}</bdi>
+                      </span>
+                      </span>
+                      {/* The share of the whole, for the eye; the figure beside the name says it. */}
+                      <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-brand-50">
+                        <span className="block h-full rounded-full bg-brand-700" style={{ width: `${shareOf(p.value, data.valueByProject)}%` }} />
                       </span>
                     </Link>
                   </li>
@@ -175,7 +187,7 @@ export function Dashboard() {
             <div className="grid gap-4 lg:grid-cols-2">
               {(['topMovers', 'bottomMovers'] as const).map((k) => (
                 <Card key={k} title={t(`common:dashboard.${k}`)}>
-                  <p className="mb-3 text-xs text-ink-muted">
+                  <p className="mb-4 text-sm text-ink-muted">
                     {data.moversFrom && data.moversTo
                       ? isolateValues(t, 'common:dashboard.moversRange', { from: <bdi>{data.moversFrom}</bdi>, to: <bdi>{data.moversTo}</bdi> })
                       : t('common:dashboard.moversCaption', { count: DASHBOARD_MOVER_DAYS, days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}
@@ -187,7 +199,7 @@ export function Dashboard() {
                     headers={{ item: t('common:dashboard.chartItem'), value: t('common:dashboard.chartIssued') }}
                     emptyText={t('common:dashboard.noMovers')}
                   />
-                  <Link to={moversLink(data.moversFrom, data.moversTo)} className="mt-3 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">
+                  <Link to={moversLink(data.moversFrom, data.moversTo)} className="mt-3 flex min-h-11 w-fit items-center text-md font-semibold text-brand-700 hover:text-brand-800 hover:underline">
                     {t('common:dashboard.moversReport')}
                   </Link>
                 </Card>

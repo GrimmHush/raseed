@@ -153,7 +153,7 @@ export async function writeIssuesWorkbook(job: IssuesJob, template: ImportTempla
   const rtl = locale === 'ar';
   const view = rtl ? { rightToLeft: true } : {};
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Raseed';
+  wb.creator = 'Raseed Stock';
   if (job.date1904) wb.properties.date1904 = true;
   const ws = wb.addWorksheet(DATA_SHEET, { views: [{ state: 'frozen', ySplit: 1, ...view }] });
 

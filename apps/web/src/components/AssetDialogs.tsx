@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type FormHTMLAttributes, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ASSET_TOTAL_QTY_MAX,
@@ -24,11 +24,14 @@ import { westernDigits } from './westernDigits';
 import { Alert } from './ui/Alert';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
-import { CONTROL_BORDER } from './ui/control';
+import { CONTROL } from './ui/control';
 import { Dialog } from './ui/Dialog';
 import { Field } from './ui/Field';
+import { useFormErrors } from './ui/formValidation';
 import { Input } from './ui/Input';
+import { useToast } from './ui/LiveAnnouncer';
 import { SelectField } from './ui/SelectField';
+import { FieldError } from './ui/FieldError';
 
 /** Marks a deactivated asset: it still lists, reads and takes returns, but cannot be assigned. */
 export function InactiveBadge() {
@@ -37,18 +40,20 @@ export function InactiveBadge() {
 }
 
 /** The shell both asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. */
-export function Modal({ title, onClose, onSubmit, children, confirm, saving }: {
+export function Modal({ title, onClose, onSubmit, children, confirm, saving, check }: {
   title: string;
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   children: ReactNode;
   confirm: string;
   saving: boolean;
+  /** The form's blur and keystroke checks (useFormErrors' formProps). */
+  check: Pick<FormHTMLAttributes<HTMLFormElement>, 'onChange' | 'onBlur'>;
 }) {
   const { t } = useTranslation('common');
   return (
     <Dialog open onClose={onClose} title={title}>
-      <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <form onSubmit={onSubmit} {...check} noValidate className="space-y-4">
         {children}
         <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
@@ -71,6 +76,8 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
   const { t, i18n } = useTranslation('assets');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
   const timeZone = useCompanyTimeZone();
   const { forError, forIssues } = useErrorText();
   const today = dayInZone(new Date(), timeZone);
@@ -80,13 +87,10 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
   const [issued, setIssued] = useState(today);
   const [expected, setExpected] = useState('');
   const [notes, setNotes] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFailure(null);
+  const parseForm = () => {
     const text = westernDigits(qty).trim();
     const parsed = assignAssetSchema.safeParse({
       qty: /^\d+$/.test(text) ? Number(text) : Number.NaN,
@@ -96,23 +100,32 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
       ...(expected ? { expectedReturn: expected } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     });
+    const found: Record<string, string> = parsed.success ? {} : forIssues(parsed.error.issues);
+    // The "project or person" refine is raised on projectId; it belongs to both controls.
+    if (parsed.error?.issues.some((i) => i.path[0] === 'projectId' && i.code === 'custom')) found.projectId = t('assign.needsTarget');
+    return { parsed, found };
+  };
+  const { errors, refuse, clear, formProps } = useFormErrors(() => parseForm().found);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFailure(null);
+    const { parsed, found } = parseForm();
     if (!parsed.success) {
-      const found = forIssues(parsed.error.issues);
-      // The "project or person" refine is raised on projectId; it belongs to both controls.
-      if (parsed.error.issues.some((i) => i.path[0] === 'projectId' && i.code === 'custom')) found.projectId = t('assign.needsTarget');
-      setErrors(found);
+      refuse(found, event.currentTarget);
       return;
     }
-    setErrors({});
+    clear();
     setSaving(true);
     try {
       await api.assignAsset(assetId, parsed.data);
+      toast(tc('toast.saved'));
       onDone();
     } catch (error) {
       // A server 422 naming the project or the person marks those fields, as the client-side refine does.
       const named = serverFields(error).map((f) => f.path.split('.')[0]);
       if (named.includes('projectId') || named.includes('personName')) {
-        setErrors({ projectId: t('assign.needsTarget') });
+        refuse({ projectId: t('assign.needsTarget') });
         setSaving(false);
         return;
       }
@@ -128,37 +141,26 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
 
   const active = projects.filter((p) => p.status === ProjectStatus.ACTIVE);
   return (
-    <Modal title={t('assign.title', { name: assetName })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving}>
+    <Modal title={t('assign.title', { name: assetName })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving} check={formProps}>
       {failure && <Alert>{failure}</Alert>}
-      <Field id="assign-qty" label={t('assign.qty')} required error={errors.qty ? t('assign.invalid') : undefined}>
-        <Input ltr className="min-h-11" inputMode="numeric" value={qty} onChange={(e) => setQty(westernDigits(e.target.value))} />
+      <Field id="assign-qty" label={t('assign.qty')} required error={errors.qty}>
+        <Input name="qty" ltr className="min-h-11" inputMode="numeric" value={qty} onChange={(e) => setQty(westernDigits(e.target.value))} />
       </Field>
-      <div className="space-y-1.5">
-        <SelectField
-          id="assign-project"
-          label={t('assign.project')}
-          className="min-h-11"
-          value={projectId}
-          onChange={(e) => setProjectId(e.target.value)}
-          aria-invalid={errors.projectId ? true : undefined}
-          aria-describedby={errors.projectId ? 'assign-project-error' : undefined}
-        >
-          <option value="">{t('assign.noProject')}</option>
-          {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </SelectField>
-        {errors.projectId && <p id="assign-project-error" className="text-sm text-danger-700">{errors.projectId}</p>}
-      </div>
+      <SelectField id="assign-project" name="projectId" label={t('assign.project')} error={errors.projectId} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+        <option value="">{t('assign.noProject')}</option>
+        {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </SelectField>
       <Field id="assign-person" label={t('assign.person')} error={errors.personName ?? errors.projectId}>
-        <Input className="min-h-11" value={person} onChange={(e) => setPerson(e.target.value)} />
+        <Input name="personName" className="min-h-11" value={person} onChange={(e) => setPerson(e.target.value)} />
       </Field>
-      <Field id="assign-issued" label={t('assign.issuedAt')} required error={errors.issuedAt ? t('assign.invalid') : undefined}>
-        <Input ltr type="date" className="min-h-11" value={issued} max={today} onChange={(e) => setIssued(e.target.value)} />
+      <Field id="assign-issued" label={t('assign.issuedAt')} required error={errors.issuedAt}>
+        <Input name="issuedAt" ltr type="date" className="min-h-11" value={issued} max={today} onChange={(e) => setIssued(e.target.value)} />
       </Field>
-      <Field id="assign-expected" label={t('assign.expectedReturn')} error={errors.expectedReturn ? t('assign.invalid') : undefined}>
-        <Input ltr type="date" className="min-h-11" value={expected} onChange={(e) => setExpected(e.target.value)} />
+      <Field id="assign-expected" label={t('assign.expectedReturn')} error={errors.expectedReturn}>
+        <Input name="expectedReturn" ltr type="date" className="min-h-11" value={expected} onChange={(e) => setExpected(e.target.value)} />
       </Field>
-      <Field id="assign-notes" label={t('assign.notes')} error={errors.notes ? t('assign.invalid') : undefined}>
-        <Input className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <Field id="assign-notes" label={t('assign.notes')} error={errors.notes}>
+        <Input name="notes" className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
     </Modal>
   );
@@ -174,32 +176,40 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
   const { t, i18n } = useTranslation('assets');
   const locale = i18n.language as LocaleValue;
   const api = useApi();
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
   const timeZone = useCompanyTimeZone();
   const { forError, forIssues } = useErrorText();
   const today = dayInZone(new Date(), timeZone);
   const [condition, setCondition] = useState<AssetConditionValue>(AssetCondition.GOOD);
   const [returned, setReturned] = useState(today);
   const [notes, setNotes] = useState('');
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const parseForm = () => returnAssetSchema.safeParse({
+    condition,
+    returnedAt: instantFor(returned, new Date(), timeZone),
+    ...(notes.trim() ? { notes: notes.trim() } : {}),
+  });
+  const { errors, refuse, clear, formProps } = useFormErrors(() => {
+    const parsed = parseForm();
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFailure(null);
-    const parsed = returnAssetSchema.safeParse({
-      condition,
-      returnedAt: instantFor(returned, new Date(), timeZone),
-      ...(notes.trim() ? { notes: notes.trim() } : {}),
-    });
+    const parsed = parseForm();
     if (!parsed.success) {
-      setErrors(forIssues(parsed.error.issues));
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setErrors({});
+    clear();
     setSaving(true);
     try {
       await api.returnAssignment(assignmentId, parsed.data);
+      toast(tc('toast.saved'));
       onDone();
     } catch (error) {
       setFailure(forError(error));
@@ -208,22 +218,22 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
   }
 
   return (
-    <Modal title={t('return.title', { qty: formatInt(qty, locale) })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving}>
+    <Modal title={t('return.title', { qty: formatInt(qty, locale) })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving} check={formProps}>
       {failure && <Alert>{failure}</Alert>}
       <SelectField id="return-condition" label={t('return.condition')} className="min-h-11" value={condition} onChange={(e) => setCondition(e.target.value as AssetConditionValue)}>
         {Object.values(AssetCondition).map((c) => <option key={c} value={c}>{t(`conditions.${c}`)}</option>)}
       </SelectField>
-      <Field id="return-date" label={t('return.returnedAt')} required error={errors.returnedAt ? t('return.invalid') : undefined}>
-        <Input ltr type="date" className="min-h-11" value={returned} max={today} onChange={(e) => setReturned(e.target.value)} />
+      <Field id="return-date" label={t('return.returnedAt')} required error={errors.returnedAt}>
+        <Input name="returnedAt" ltr type="date" className="min-h-11" value={returned} max={today} onChange={(e) => setReturned(e.target.value)} />
       </Field>
-      <Field id="return-notes" label={t('return.notes')} error={errors.notes ? t('return.invalid') : undefined}>
-        <Input className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      <Field id="return-notes" label={t('return.notes')} error={errors.notes}>
+        <Input name="notes" className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
     </Modal>
   );
 }
 
-const TEXTAREA = `w-full rounded-lg border ${CONTROL_BORDER} bg-white px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-600`;
+const TEXTAREA = `min-h-12 w-full ${CONTROL}`;
 
 /**
  * Creates an asset, or edits one when `asset` is given (D-028). The shared schemas decide what is valid;
@@ -238,6 +248,8 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
 }) {
   const { t, i18n } = useTranslation('assets');
   const api = useApi();
+  const toast = useToast();
+  const { t: tc } = useTranslation('common');
   const { forError, forIssues } = useErrorText();
   const [name, setName] = useState(asset?.name ?? '');
   const [category, setCategory] = useState(asset?.category ?? '');
@@ -245,13 +257,10 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   const [totalQty, setTotalQty] = useState(asset ? String(asset.totalQty) : '');
   const [notes, setNotes] = useState(details?.notes ?? '');
   const [serials, setSerials] = useState((details?.serialNumbers ?? []).join('\n'));
-  const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFailure(null);
+  const parseForm = () => {
     const qtyText = westernDigits(totalQty).trim();
     const body = {
       name: name.trim(),
@@ -263,20 +272,29 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
       serialNumbers: serials.split('\n').map((x) => x.trim()).filter(Boolean),
     };
     const parsed = (asset ? updateAssetSchema : createAssetSchema).safeParse(body);
+    const found: Record<string, string> = parsed.success ? {} : forIssues(parsed.error.issues);
+    // Over the cap: the maximum with its thousands separators.
+    if (parsed.error?.issues.some((i) => i.path[0] === 'totalQty' && i.code === 'too_big')) {
+      found.totalQty = t('form.totalQtyMax', { max: formatInt(ASSET_TOTAL_QTY_MAX, i18n.language as LocaleValue) });
+    }
+    return { body, parsed, found };
+  };
+  const { errors, refuse, clear, formProps } = useFormErrors(() => parseForm().found);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFailure(null);
+    const { body, parsed, found } = parseForm();
     if (!parsed.success) {
-      const found = forIssues(parsed.error.issues);
-      // Over the cap: say the maximum, not the generic refusal.
-      if (parsed.error.issues.some((i) => i.path[0] === 'totalQty' && i.code === 'too_big')) {
-        found.totalQty = t('form.totalQtyMax', { max: formatInt(ASSET_TOTAL_QTY_MAX, i18n.language as LocaleValue) });
-      }
-      setErrors(found);
+      refuse(found, event.currentTarget);
       return;
     }
-    setErrors({});
+    clear();
     setSaving(true);
     try {
       if (asset) await api.updateAsset(asset.id, parsed.data);
       else await api.createAsset(createAssetSchema.parse(body));
+      toast(tc('toast.saved'));
       onDone();
     } catch (error) {
       setFailure(forError(error));
@@ -285,28 +303,28 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   }
 
   return (
-    <Modal title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving}>
+    <Modal title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving} check={formProps}>
       {failure && <Alert>{failure}</Alert>}
       <Field id="asset-name" label={t('form.name')} required error={errors.name}>
-        <Input className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input name="name" className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field id="asset-category" label={t('form.category')} error={errors.category}>
-        <Input className="min-h-11" value={category} onChange={(e) => setCategory(e.target.value)} />
+        <Input name="category" className="min-h-11" value={category} onChange={(e) => setCategory(e.target.value)} />
       </Field>
       <Field id="asset-price" label={t('form.unitPrice')} required error={errors.unitPrice}>
-        <Input ltr className="min-h-11" inputMode="decimal" value={unitPrice} onChange={(e) => setUnitPrice(westernDigits(e.target.value))} />
+        <Input name="unitPrice" ltr className="min-h-11" inputMode="decimal" value={unitPrice} onChange={(e) => setUnitPrice(westernDigits(e.target.value))} />
       </Field>
       <Field id="asset-total" label={t('form.totalQty')} required error={errors.totalQty}>
-        <Input ltr className="min-h-11" inputMode="numeric" value={totalQty} onChange={(e) => setTotalQty(westernDigits(e.target.value))} />
+        <Input name="totalQty" ltr className="min-h-11" inputMode="numeric" value={totalQty} onChange={(e) => setTotalQty(westernDigits(e.target.value))} />
       </Field>
       <Field id="asset-notes" label={t('form.notes')} error={errors.notes}>
-        <Input className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <Input name="notes" className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
       <div className="space-y-1.5">
-        <label htmlFor="asset-serials" className="block text-sm font-semibold text-slate-700">{t('form.serials')}</label>
-        <textarea id="asset-serials" dir="ltr" /* logical-css-ignore: serial numbers are direction-fixed content */ rows={4} className={TEXTAREA} value={serials} onChange={(e) => setSerials(e.target.value)} aria-describedby="asset-serials-hint" />
-        <p id="asset-serials-hint" className="text-xs text-slate-500">{t('form.serialsHint')}</p>
-        {errors.serialNumbers && <p className="text-sm text-danger-700">{errors.serialNumbers}</p>}
+        <label htmlFor="asset-serials" className="block text-sm font-semibold text-ink">{t('form.serials')}</label>
+        <textarea id="asset-serials" name="serialNumbers" dir="ltr" /* logical-css-ignore: serial numbers are direction-fixed content */ rows={4} className={TEXTAREA} value={serials} onChange={(e) => setSerials(e.target.value)} aria-invalid={errors.serialNumbers ? true : undefined} aria-describedby={errors.serialNumbers ? 'asset-serials-hint asset-serials-error' : 'asset-serials-hint'} />
+        <p id="asset-serials-hint" className="text-sm text-ink-subtle">{t('form.serialsHint')}</p>
+        {errors.serialNumbers && <FieldError id="asset-serials-error">{errors.serialNumbers}</FieldError>}
       </div>
     </Modal>
   );

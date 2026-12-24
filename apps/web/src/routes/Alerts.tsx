@@ -151,7 +151,7 @@ export function Alerts() {
             <section key={severity} data-testid="alert-tier" data-severity={severity} aria-labelledby={`alert-tier-${severity}`} className="space-y-3">
               <h2 id={`alert-tier-${severity}`} className="text-lg font-semibold text-ink">{t(`alerts:tiers.${severity}`)}</h2>
               {tierGroups.map(([type, rows]) => (
-                <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card">
+                <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card bg-white p-5 shadow-card">
                   <h3 id={`alert-h-${type}`} className={`text-base font-semibold ${tone.heading}`}>
                     {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
                     <span className="ms-2 text-sm tabular-nums">({formatInt(rows.length, locale)})</span>

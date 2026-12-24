@@ -278,7 +278,7 @@ describe('GlobalSearchDialog', () => {
     renderDialog();
     const u = user();
     await typeAndWait(u, 'cem');
-    expect(screen.getByRole('alert')).toHaveTextContent('You do not have permission to do that.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Your role doesn\'t allow this. Ask your manager if you need it.');
     expect(screen.queryByRole('option')).toBeNull();
     await typeAndWait(u, 'ceme');
     expect(searches()).toEqual(['/search?q=cem', '/search?q=ceme']);

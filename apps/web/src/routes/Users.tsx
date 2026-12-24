@@ -254,12 +254,12 @@ export function Users() {
           {actionError && <div ref={actionErrorRef} tabIndex={-1}><Alert>{actionError}</Alert></div>}
           {canManage && <ReadOnlyReason />}
           {mfaResetName && (
-            <p ref={mfaResetDoneRef} tabIndex={-1} role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+            <p ref={mfaResetDoneRef} tabIndex={-1} role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
               {isolateName(t, 'settings:users.mfaReset.done', mfaResetName)}
             </p>
           )}
           {reauthName && (
-            <p role="status" className="rounded-lg border border-warning-700/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
+            <p role="status" className="animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
               {isolateName(t, 'settings:users.reauthNotice', reauthName)}
             </p>
           )}
@@ -302,7 +302,7 @@ export function Users() {
               {data.users.length === 0 ? (
                 <EmptyState title={t('settings:users.empty')} />
               ) : (
-                <ul aria-label={t('settings:users.listLabel')} className="-mx-4 -mb-4 divide-y divide-slate-200 border-t border-slate-200">
+                <ul aria-label={t('settings:users.listLabel')} className="-mx-5 -mb-5 divide-y divide-slate-200 border-t border-slate-200 sm:-mx-7 sm:-mb-7">
                   {data.users.map((u) => (
                     <UserRow
                       key={u.id}

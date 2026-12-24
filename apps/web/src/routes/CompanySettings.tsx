@@ -13,6 +13,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
+import { useFormErrors } from '../components/ui/formValidation';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
@@ -21,7 +22,6 @@ import { RetryButton } from '../components/ui/RetryButton';
 
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
-type Errors = Partial<Record<'timezone' | NumberField, string>>;
 
 interface Values { timezone: string; currency: CurrencyValue; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
 
@@ -39,10 +39,10 @@ export function CompanySettings() {
   const { t } = useTranslation(['settings', 'common', 'movements']);
   const api = useApi();
   const { session, updateSessionCompany } = useAuth();
-  const { forError, forCode } = useErrorText();
+  const { forError, forCode, forIssues } = useErrorText();
   const [values, setValues] = useState<Values | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [errors, setErrors] = useState<Errors>({});
+  const { errors, refuse, clear, formProps } = useFormErrors(() => (values ? parseValues(values).found : {}));
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -57,13 +57,13 @@ export function CompanySettings() {
       setValues(toValues(company));
       setVersion(company.version);
       setStale(false);
-      setErrors({});
+      clear();
       setFormError(null);
       setLoadError(null);
     } catch (error) {
       setLoadError(forError(error));
     }
-  }, [api, forError]);
+  }, [api, forError, clear]);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
 
   if (!session) return null;
@@ -77,33 +77,34 @@ export function CompanySettings() {
     setSaved(false);
   };
 
+  /** The one parse the submit, the blur and the keystroke checks share. */
+  function parseValues(from: Values) {
+    const input: Record<string, unknown> = { timezone: from.timezone.trim(), currency: from.currency, hiddenIssueFields: from.hiddenIssueFields, version };
+    const found: Record<string, string> = {};
+    for (const key of NUMBER_FIELDS) {
+      const raw = westernDigits(from[key]).trim();
+      if (/^\d+$/.test(raw)) input[key] = Number(raw);
+      else found[key] = t('settings:company.invalidNumber');
+    }
+    const parsed = updateCompanySchema.safeParse(input);
+    const issues = parsed.success ? {} : forIssues(parsed.error.issues);
+    if (issues.timezone) found.timezone = forCode(ERROR_CODES.INVALID_TIMEZONE);
+    for (const key of NUMBER_FIELDS) if (issues[key]) found[key] ??= issues[key];
+    return { parsed, found };
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!values) return;
-    setErrors({});
+    clear();
     setFormError(null);
     setStale(false);
     setSaved(false);
 
-    const digits = (v: string) => westernDigits(v).trim();
-    const input: Record<string, unknown> = { timezone: values.timezone.trim(), currency: values.currency, hiddenIssueFields: values.hiddenIssueFields, version };
-    const next: Errors = {};
-    for (const key of NUMBER_FIELDS) {
-      const raw = digits(values[key]);
-      if (/^\d+$/.test(raw)) input[key] = Number(raw);
-      else next[key] = t('settings:company.invalidNumber');
-    }
-    const parsed = updateCompanySchema.safeParse(input);
-    if (!parsed.success) {
-      for (const issue of parsed.error.issues) {
-        const field = String(issue.path[0]);
-        if (field === 'timezone') next.timezone = forCode(ERROR_CODES.INVALID_TIMEZONE);
-        else if ((NUMBER_FIELDS as readonly string[]).includes(field)) next[field as NumberField] ??= t('settings:company.invalidNumber');
-      }
-    }
-    if (!parsed.success || Object.keys(next).length > 0) {
-      setErrors(next);
-      if (Object.keys(next).length === 0) setFormError(forCode(ERROR_CODES.VALIDATION_FAILED));
+    const { parsed, found } = parseValues(values);
+    if (!parsed.success || Object.keys(found).length > 0) {
+      refuse(found, event.currentTarget);
+      if (Object.keys(found).length === 0) setFormError(forCode(ERROR_CODES.VALIDATION_FAILED));
       return;
     }
 
@@ -117,7 +118,7 @@ export function CompanySettings() {
       setSaved(true);
     } catch (error) {
       if (isStaleWrite(error)) setStale(true);
-      else if (error instanceof ApiError && error.code === ERROR_CODES.INVALID_TIMEZONE) setErrors({ timezone: forError(error) });
+      else if (error instanceof ApiError && error.code === ERROR_CODES.INVALID_TIMEZONE) refuse({ timezone: forError(error) });
       else {
         // CURRENCY_LOCKED: the company already has movements. The select goes back to what is saved.
         if (error instanceof ApiError && error.code === ERROR_CODES.CURRENCY_LOCKED) {
@@ -144,12 +145,12 @@ export function CompanySettings() {
         )}
         {values && (
           <Card>
-            <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
+            <form onSubmit={(event) => void onSubmit(event)} {...formProps} noValidate className="space-y-4">
               {formError && <Alert>{formError}</Alert>}
               {stale && <StaleWriteAlert onReload={() => { setSaved(false); void load(); }} />}
-              {saved && <p role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('settings:company.saved')}</p>}
+              {saved && <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">{t('settings:company.saved')}</p>}
               <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone} required>
-                <Input ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
+                <Input name="timezone" ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
               </Field>
               <SelectField
                 id="company-currency"
@@ -162,12 +163,12 @@ export function CompanySettings() {
               </SelectField>
               {NUMBER_FIELDS.map((key) => (
                 <Field key={key} id={`company-${key}`} label={numberLabel(key)} error={errors[key]} required>
-                  <Input ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
+                  <Input name={key} ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
                 </Field>
               ))}
               <fieldset className="space-y-1">
                 <legend className="text-sm font-semibold text-ink">{t('settings:company.hiddenFields')}</legend>
-                <p className="text-xs text-ink-subtle">{t('settings:company.hiddenFieldsHint')}</p>
+                <p className="text-sm text-ink-subtle">{t('settings:company.hiddenFieldsHint')}</p>
                 {HIDEABLE_ISSUE_FIELDS.map((field) => (
                   <label key={field} className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
                     <input

@@ -19,7 +19,7 @@ export function RenewCard({ openRenewal, kes, interval, busy, onInterval, onPay,
     <Card title={t('billing:renew.title')} className="space-y-3">
       <p className="text-sm text-ink-muted">{t('billing:renew.body')}</p>
       {openRenewal && (
-        <div className="space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3">
+        <div className="space-y-2 rounded-control border border-brand-200 bg-brand-50 p-3">
           <p className="text-sm text-ink">
             {t('billing:renew.openInvoice', { number: openRenewal.displayNumber, amount: kes(openRenewal.amountKes) })}
           </p>

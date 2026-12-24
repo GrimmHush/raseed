@@ -110,7 +110,7 @@ describe('ChangePassword', () => {
     await u.type(screen.getByLabelText('تأكيد كلمة المرور الجديدة'), NEW);
     await u.click(screen.getByRole('button', { name: 'تغيير كلمة المرور' }));
 
-    expect(await screen.findByText('كلمة المرور الحالية غير صحيحة.')).toBeInTheDocument();
+    expect(await screen.findByText('هذه ليست كلمة مرورك الحالية. حاول مرة أخرى.')).toBeInTheDocument();
     // Only the boot refresh: the 401 is not an expired token.
     expect(callsTo(fetch, '/auth/refresh')).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'تغيير كلمة المرور المؤقتة', level: 1 })).toBeInTheDocument();

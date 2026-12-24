@@ -17,14 +17,16 @@ import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
-import { blurIntoSubmit, blurUpdate, useChangedFields } from '../components/ui/formValidation';
+import { blurIntoSubmit, blurUpdate, useChangedFields, useRecheck } from '../components/ui/formValidation';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useToast } from '../components/ui/LiveAnnouncer';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { FieldError } from '../components/ui/FieldError';
 
 interface Values {
   code: string;
@@ -167,6 +169,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const { t, i18n } = useTranslation(['catalog', 'common']);
   const api = useApi();
   const navigate = useNavigate();
+  const toast = useToast();
   const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
 
@@ -190,8 +193,16 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const dirty = (Object.keys(initial) as (keyof Values)[]).some((key) => values[key] !== initial[key]) || !sameCustomValues(customValues, initialCustom);
   const { allowLeave, guard } = useUnsavedChanges(dirty);
 
+  // M32 ruling 5: while a field shows an error, each keystroke is checked, so the message goes when the value is right.
+  const recheck = useRecheck<ShownField>((field) => {
+    if (errors[field] || ((field === 'nameEn' || field === 'nameAr') && errors.names)) judge(field);
+  });
+
   const set = <K extends keyof Values>(key: K, value: Values[K]) => {
-    if (key in FIELD_OF_ID_BY_KEY) markChanged(FIELD_OF_ID_BY_KEY[key]!);
+    if (key in FIELD_OF_ID_BY_KEY) {
+      markChanged(FIELD_OF_ID_BY_KEY[key]!);
+      recheck(FIELD_OF_ID_BY_KEY[key]!);
+    }
     setValues((v) => ({ ...v, [key]: value }));
   };
   const errorText = {
@@ -241,19 +252,24 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     return parsed.success ? [] : parsed.error.issues.map((i) => ({ path: String(i.path[0] ?? ''), code: i.code }));
   }
 
+  /** What a fresh check says about one field, put in the errors shown. */
+  function judge(field: ShownField) {
+    const fresh = itemFieldErrors(issueFields(parseForm()), errorText);
+    setErrors((current) => {
+      const next = blurUpdate(current, field, fresh);
+      // The pair message is raised only on submit; an edit may only take it down, once this name is filled.
+      if ((field === 'nameEn' || field === 'nameAr') && values[field].trim() !== '') delete next.names;
+      return next;
+    });
+  }
+
   function onBlur(event: FocusEvent<HTMLFormElement>) {
     if (blurIntoSubmit(event)) return;
     const field = FIELD_OF_ID[(event.target as HTMLElement).id];
     // Only a field edited since its last check: tabbing past an untouched one says nothing, and a server error
     // (ITEM_CODE_TAKEN) stays until the user changes that field.
     if (!field || !takeChanged(field)) return;
-    const fresh = itemFieldErrors(issueFields(parseForm()), errorText);
-    setErrors((current) => {
-      const next = blurUpdate(current, field, fresh);
-      // The pair message is raised only on submit; a blur may only take it down, once this name is filled.
-      if ((field === 'nameEn' || field === 'nameAr') && values[field].trim() !== '') delete next.names;
-      return next;
-    });
+    judge(field);
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -274,6 +290,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       if (itemId) await api.updateItem(itemId, parsed.data as Parameters<typeof api.updateItem>[1]);
       else await api.createItem(parsed.data as Parameters<typeof api.createItem>[0]);
       allowLeave();
+      toast(t('common:toast.itemSaved'));
       void navigate('/items');
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
@@ -283,7 +300,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         if (code === ERROR_CODES.ITEM_CODE_IMMUTABLE) {
           setCodeLocked(true);
           // Show the code the item really has, not the one it was just refused for.
-          set('code', initial.code);
+          setValues((v) => ({ ...v, code: initial.code }));
         }
         failWith({ code: forError(error) });
       } else if (customFieldIssues(error).length > 0) {
@@ -351,7 +368,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         >
           <Input value={values.nameAr} onChange={(event) => set('nameAr', event.target.value)} />
         </Field>
-        {errors.names && <p id="item-names-error" role="alert" className="text-sm font-medium text-danger-700">{errors.names}</p>}
+        {errors.names && <FieldError id="item-names-error" role="alert">{errors.names}</FieldError>}
       </div>
 
       <SelectField

@@ -119,7 +119,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
         {groups.map((group) => (
           <li key={group.key}>
             {group.heading && (
-              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/90 rtl:normal-case rtl:tracking-normal">{group.heading}</p>
+              <p className="mb-1 px-3 text-sm text-brand-100/80">{group.heading}</p>
             )}
             <ul className="space-y-0.5">
               {group.entries.map((entry) => (
@@ -128,11 +128,10 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     to={entry.to}
                     end={entry.to === '/'}
                     onClick={onNavigate}
-                    // Darker tints, not lighter ones, on the brand gradient (M11 Task 6, checklist 02): white text on a
-                    // white/20 tint over the gradient's teal stop is 3.73:1, on black/20 it is 7.62:1 (hover 6.44:1).
+                    // On brand-950 (M32): a light tint marks the current link; white on it stays far above 4.5:1.
                     className={({ isActive }) =>
-                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-md text-white hover:bg-black/10 ${
-                        isActive ? 'bg-black/20 font-semibold' : ''
+                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-md transition duration-150 ${
+                        isActive ? 'bg-white/10 font-semibold text-white' : 'text-brand-100/80 hover:bg-white/5 hover:text-white'
                       }`}
                   >
                     <entry.icon aria-hidden className="h-5 w-5 shrink-0" />
@@ -144,7 +143,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                       <span
                         data-testid="pending-badge"
                         aria-label={t('nav.pendingCount', { count: pending, n: formatInt(pending, locale) })}
-                        className="ms-1.5 rounded-full bg-white px-1.5 text-xs font-bold text-brand-700 tabular-nums"
+                        className="ms-1.5 rounded-full bg-brand-300 px-2 py-0.5 text-xs font-semibold text-brand-950 tabular-nums"
                       >
                         {formatInt(pending, locale)}
                       </span>

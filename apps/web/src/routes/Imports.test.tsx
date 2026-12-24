@@ -161,7 +161,7 @@ describe('Imports', () => {
 
   it.each([
     [413, 'FILE_TOO_LARGE', 'This file is larger than 5 MB. Split it and upload the parts.'],
-    [422, 'IMPORT_FILE_INVALID', 'This is not a readable Excel (.xlsx) file.'],
+    [422, 'IMPORT_FILE_INVALID', 'This file can\'t be read as Excel. Save it as .xlsx and upload it again.'],
   ])('a %s %s shows as a form error', async (status, code, text) => {
     const user = userEvent.setup();
     open(reply(status, { code }));

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthProvider';
 import { countOutbox } from '../offline/session';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 
 /**
  * The header's log-out button (D-046). When the signed-in user still has queued entries it warns
@@ -11,7 +12,7 @@ import { Button } from './ui/Button';
  *
  * The page after an emailed password link uses it too (D-212), with its own label and a next step; it then signs out without a notice.
  */
-export function SignOutButton({ label, onSignedOut }: { label?: string; onSignedOut?: () => void }) {
+export function SignOutButton({ label, onSignedOut, className }: { label?: string; onSignedOut?: () => void; className?: string }) {
   const { t } = useTranslation(['common', 'offline']);
   const { session, logout } = useAuth();
   const [queued, setQueued] = useState(0);
@@ -46,7 +47,7 @@ export function SignOutButton({ label, onSignedOut }: { label?: string; onSigned
 
   return (
     <>
-      <Button variant="ghost" loading={busy} onClick={() => void onClick()}>{label ?? t('common:nav.logout')}</Button>
+      <Button variant="ghost" className={className} loading={busy} onClick={() => void onClick()}>{label ?? t('common:nav.logout')}</Button>
       {queued > 0 && (
         <SignOutWarning
           count={queued}
@@ -60,28 +61,19 @@ export function SignOutButton({ label, onSignedOut }: { label?: string; onSigned
 
 function SignOutWarning({ count, onCancel, onConfirm }: { count: number; onCancel: () => void; onConfirm: () => void }) {
   const { t } = useTranslation(['offline', 'common']);
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
-
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="sign-out-title"
+    <Dialog
+      open
       onClose={onCancel}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
+      title={t('offline:signOut.title')}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onCancel}>{t('common:actions.cancel')}</Button>
+          <Button onClick={onConfirm}>{t('offline:signOut.confirm')}</Button>
+        </>
+      }
     >
-      <div className="space-y-4 p-5">
-        <h2 id="sign-out-title" className="text-lg font-bold text-slate-900">{t('offline:signOut.title')}</h2>
-        <p className="text-sm text-slate-600">{t('offline:signOut.body', { count })}</p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('common:actions.cancel')}</Button>
-          <Button className="min-h-11" onClick={onConfirm}>{t('offline:signOut.confirm')}</Button>
-        </div>
-      </div>
-    </dialog>
+      <p className="text-md text-ink-muted">{t('offline:signOut.body', { count })}</p>
+    </Dialog>
   );
 }

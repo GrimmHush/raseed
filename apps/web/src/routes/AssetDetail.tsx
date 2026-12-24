@@ -10,11 +10,11 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AssetFormDialog, AssignDialog, InactiveBadge, ReturnDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
-import { Button } from '../components/ui/Button';
+import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM, TH_WRAPS } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
@@ -106,7 +106,7 @@ export function AssetDetail() {
   return (
     <AppShell>
       <Page width="data">
-        <Link className="text-sm font-semibold text-brand-700 underline" to="/assets">{t('assets:back')}</Link>
+        <Link className={BACK_LINK} to="/assets">{t('assets:back')}</Link>
         {/* Nothing to name (a wrong address, another project's record): the page still needs its one h1. */}
         {loadError && !asset && <PageHeader title={t('assets:title')} />}
         {loadError && (
@@ -170,7 +170,7 @@ export function AssetDetail() {
             {asset.serialNumbers.length > 0 && (
               <p className="text-sm text-ink-muted">
                 <span className="font-semibold">{t('assets:serials')}: </span>
-                {asset.serialNumbers.map((s) => <bdi key={s} className="me-2 font-mono">{s}</bdi>)}
+                {asset.serialNumbers.map((s) => <span key={s} className="me-2 font-mono"><bdi>{s}</bdi></span>)}
               </p>
             )}
 
@@ -182,16 +182,16 @@ export function AssetDetail() {
                     <caption className="sr-only">{t('assets:history')}</caption>
                     <thead>
                       <tr>
-                        <th scope="col" className={TH}>{t('assets:issued')}</th>
-                        <th scope="col" className={TH_NUM}>{t('assets:qty')}</th>
-                        <th scope="col" className={TH}>{t('assets:to')}</th>
-                        <th scope="col" className={TH}>{t('assets:issuedBy')}</th>
-                        <th scope="col" className={TH}>{t('assets:expectedReturn')}</th>
-                        <th scope="col" className={TH}>{t('assets:returned')}</th>
-                        <th scope="col" className={TH}>{t('assets:condition')}</th>
-                        <th scope="col" className={TH}>{t('assets:issueNotes')}</th>
-                        <th scope="col" className={TH}>{t('assets:returnNotes')}</th>
-                        {canWrite && <th scope="col" className={TH}><span className="sr-only">{t('assets:actions')}</span></th>}
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issued')}</th>
+                        <th scope="col" className={`${TH_NUM} ${TH_WRAPS}`}>{t('assets:qty')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:to')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issuedBy')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:expectedReturn')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returned')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:condition')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:issueNotes')}</th>
+                        <th scope="col" className={`${TH} ${TH_WRAPS}`}>{t('assets:returnNotes')}</th>
+                        {canWrite && <th scope="col" className={`${TH} ${TH_WRAPS}`}><span className="sr-only">{t('assets:actions')}</span></th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -200,7 +200,7 @@ export function AssetDetail() {
                           <td className={`${TD} align-top`}>{day(a.issuedAt)}</td>
                           <td className={TD_NUM}>{formatInt(a.qty, locale)}</td>
                           <td className={`${TD} align-top`}>
-                            {[a.projectName, a.personName].filter(Boolean).map((name) => <bdi key={name} className="me-2">{name}</bdi>)}
+                            {[a.projectName, a.personName].filter(Boolean).map((name) => <span key={name} className="me-2"><bdi>{name}</bdi></span>)}
                           </td>
                           <td className={`${TD} align-top`}><bdi>{a.issuedByName}</bdi></td>
                           <td className={`${TD} align-top`}>{a.expectedReturn ?? ''}</td>

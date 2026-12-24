@@ -7,7 +7,7 @@ export function softwareApplicationJsonLd(plans: BillingPlan[], locale: LocaleVa
   return {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
-    name: 'Raseed',
+    name: 'Raseed Stock',
     applicationCategory: 'BusinessApplication',
     operatingSystem: 'Web, Android, iOS',
     inLanguage: locale,

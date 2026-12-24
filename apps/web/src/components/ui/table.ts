@@ -3,16 +3,20 @@ export const TABLE_WRAP = 'relative overflow-x-auto';
 /** text-ink lives here, not on TD, so a cell's own text colour (danger, muted) wins when it inherits. */
 export const TABLE = 'w-full text-start text-md text-ink';
 /** The header look without padding, for a header whose button carries the padding (SortableTh). */
-export const TH_BASE_NO_PAD = 'whitespace-nowrap border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-ink-muted rtl:normal-case rtl:tracking-normal';
-const TH_BASE = `${TH_BASE_NO_PAD} px-3 py-2`;
+export const TH_BASE_NO_PAD = 'whitespace-nowrap border-b border-slate-200 text-sm font-normal text-ink-muted';
+const TH_BASE = `${TH_BASE_NO_PAD} px-3 py-3`;
 export const TH = `${TH_BASE} text-start`;
-export const TD = 'border-b border-slate-100 px-3 py-2';
+export const TD = 'border-b border-slate-100 px-3 py-3';
 /** Numbers align to the end and use tabular figures. */
 export const TD_NUM = `${TD} text-end tabular-nums`;
 /** The header over a TD_NUM column. */
 export const TH_NUM = `${TH} text-end`;
 /** A header that states one direction only (start or end, never both), for a table whose test or style reads the class. */
 export const TH_END = `${TH_BASE} text-end`;
+/** Added to each header of a table with many columns: the headings wrap, so it fits its card even with wide text spacing (WCAG 1.4.12). */
+export const TH_WRAPS = '!whitespace-normal align-bottom';
+/** Added to TABLE for a table of about ten columns: narrower gutters from `sm` up, for the same reason. A sortable header pads its button. */
+export const TABLE_DENSE = 'sm:[&_td]:!px-2 sm:[&_th:not(:has(button))]:!px-2 sm:[&_th>button]:!px-2';
 /** A header that stays at the top of a bounded table box (TableWrap `sticky`). The background hides rows scrolling under it. */
 export const THEAD_STICKY = 'sticky top-0 z-10 bg-surface';
 /** The bounded vertical scroll box of a long table: a plain class in index.css, from `sm` up. */
@@ -36,7 +40,7 @@ export const STACK_THEAD_STICKY = `${STACK_THEAD} sm:sticky sm:top-0 sm:z-10 sm:
 export const STACK_TBODY = 'block divide-y divide-slate-200 sm:table-row-group sm:divide-y-0';
 export const STACK_TR = 'flex flex-wrap items-baseline gap-x-4 gap-y-1 p-4 sm:table-row sm:p-0';
 /** A cell: padded and ruled from sm up; below sm the row is a padded stack and the cell adds nothing. */
-export const STACK_TD = 'sm:border-b sm:border-slate-100 sm:px-3 sm:py-2';
+export const STACK_TD = 'sm:border-b sm:border-slate-100 sm:px-3 sm:py-3';
 export const STACK_TD_NUM = `${STACK_TD} tabular-nums sm:text-end`;
 /** A cell that takes its own line in the card. */
 export const STACK_FULL = 'basis-full sm:basis-auto';

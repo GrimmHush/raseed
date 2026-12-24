@@ -99,7 +99,7 @@ describe('CompanySettings', () => {
     await u.clear(zone);
     await u.type(zone, 'Mars/Base');
     await u.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('That timezone is not recognised.')).toBeInTheDocument();
+    expect(await screen.findByText('This timezone isn\'t known. Write it like Africa/Nairobi.')).toBeInTheDocument();
     expect(screen.getByTestId('zone')).toHaveTextContent('Africa/Nairobi');
     // The shared schema refuses it before it is sent, or the server does: never saved either way.
     expect(patches(mock).length).toBeLessThanOrEqual(1);
@@ -115,7 +115,7 @@ describe('CompanySettings', () => {
     await u.clear(zone);
     await u.type(zone, 'Asia/Dubai');
     await u.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('That timezone is not recognised.')).toBeInTheDocument();
+    expect(await screen.findByText('This timezone isn\'t known. Write it like Africa/Nairobi.')).toBeInTheDocument();
     expect(screen.getByTestId('zone')).toHaveTextContent('Africa/Nairobi');
   });
 
@@ -126,7 +126,7 @@ describe('CompanySettings', () => {
     await u.clear(alert);
     await u.type(alert, '0');
     await u.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Enter a whole number within the allowed range.')).toBeInTheDocument();
+    expect(await screen.findByText('Enter 1 or more.')).toBeInTheDocument();
     expect(patches(mock)).toHaveLength(0);
   });
 });

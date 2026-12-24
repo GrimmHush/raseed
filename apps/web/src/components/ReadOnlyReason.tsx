@@ -10,7 +10,7 @@ export function ReadOnlyReason({ kind = 'change', className = '' }: { kind?: 'ch
   const { t } = useTranslation('billing');
   if (useCanWrite()) return null;
   return (
-    <p data-testid="read-only-reason" className={`text-sm text-slate-600 ${className}`}>
+    <p data-testid="read-only-reason" className={`text-sm text-ink-muted ${className}`}>
       {t(kind === 'download' ? 'readOnly.download' : 'readOnly.reason')}
     </p>
   );

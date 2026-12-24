@@ -24,7 +24,7 @@ export function Page({ width, children, className, busy }: {
     <main
       id="main"
       aria-busy={busy || undefined}
-      className={`mx-auto w-full ${WIDTH[width]} space-y-6 p-4 sm:p-6${className ? ` ${className}` : ''}`}
+      className={`mx-auto w-full ${WIDTH[width]} space-y-6 p-4 sm:p-6 lg:p-8${className ? ` ${className}` : ''}`}
     >
       {children}
     </main>

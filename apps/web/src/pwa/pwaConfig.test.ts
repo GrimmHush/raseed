@@ -130,8 +130,8 @@ describe('the Arabic manifest (M22 Task 14)', () => {
 
   it('the Arabic manifest matches the English one except language fields', () => {
     expect(withoutLanguage(arabic)).toEqual(withoutLanguage(pwaOptions.manifest as Manifest));
-    expect(arabic.short_name).toBe('رصيد');
-    expect(arabic.name).toBe('رصيد');
+    expect(arabic.short_name).toBe('رصيد ستوك');
+    expect(arabic.name).toBe('رصيد ستوك');
     expect(arabic.lang).toBe('ar');
     expect(arabic.dir).toBe('rtl');
     expect(arabic.id).toBe('/');

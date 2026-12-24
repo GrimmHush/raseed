@@ -102,7 +102,7 @@ export async function writeTemplate(
   const w = WORDS[opts.locale];
   const view = rtl ? { rightToLeft: true } : {};
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Raseed';
+  wb.creator = 'Raseed Stock';
 
   const ws = wb.addWorksheet(DATA_SHEET, { views: [{ state: 'frozen', ySplit: 1, ...view }] });
   const headers = [...template.columns.map((c) => bilingualHeader(c)), ...opts.customDefs.map((d) => bilingualCustomHeader(d))];

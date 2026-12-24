@@ -112,7 +112,7 @@ describe('Signup', () => {
     await fillValid('correct horse battery', 'taken@example.com');
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('That email is already registered.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This email already has an account. Use another one, or log in with it.');
   });
 
   it('M10 gap 10: shows the breached-password text', async () => {
@@ -162,11 +162,11 @@ describe('Signup', () => {
     // Same zod schema as the API, so an obviously bad password costs no round trip.
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true'));
     expect(callsTo(api, '/auth/signup')).toHaveLength(0);
-    expect(screen.getAllByText('Please check the highlighted fields.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Use at least 12 characters.').length).toBeGreaterThan(0);
     // The rule must not vanish at the moment the user has broken it.
     expect(screen.getByText('At least 12 characters')).toBeInTheDocument();
     expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
-      'At least 12 characters Please check the highlighted fields.',
+      'At least 12 characters Use at least 12 characters.',
     );
   });
 
@@ -211,14 +211,14 @@ describe('Signup', () => {
       expect(email).not.toHaveAttribute('aria-invalid');
       await u.tab();
       expect(email).toHaveAttribute('aria-invalid', 'true');
-      const blurText = screen.getByText(/./, { selector: '#email-error' }).textContent;
-      expect(blurText).toBeTruthy();
+      const blurText = document.getElementById('email-error')!.textContent;
+      expect(blurText).toBe('Enter a full email address, like name@example.com.');
       // The same text the submit gives (control).
       await u.click(screen.getByRole('button', { name: 'Create account' }));
       expect(document.getElementById('email-error')!.textContent).toBe(blurText);
     });
 
-    it('a blur toward the submit button leaves the error as it is (the click must not be lost to a layout shift)', async () => {
+    it('an error goes at the keystroke that fixes it, and a blur toward the submit button adds none (the click must not be lost to a layout shift)', async () => {
       stubApi();
       await setLocale('en');
       renderSignup();
@@ -229,11 +229,13 @@ describe('Signup', () => {
       expect(email).toHaveAttribute('aria-invalid', 'true');
       await u.clear(email);
       await u.type(email, 'amina@example.com');
+      expect(email).not.toHaveAttribute('aria-invalid');
+      await u.type(email, '@');
       fireEvent.focusOut(email, { relatedTarget: screen.getByRole('button', { name: 'Create account' }) });
-      expect(email).toHaveAttribute('aria-invalid', 'true');
-      // Control: the same blur anywhere else clears it.
+      expect(email).not.toHaveAttribute('aria-invalid');
+      // Control: the same blur anywhere else shows it.
       fireEvent.focusOut(email, { relatedTarget: null });
-      await waitFor(() => expect(email).not.toHaveAttribute('aria-invalid'));
+      await waitFor(() => expect(email).toHaveAttribute('aria-invalid', 'true'));
     });
 
     it('tabbing past an untouched field shows no error', async () => {

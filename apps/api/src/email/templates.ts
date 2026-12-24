@@ -31,16 +31,16 @@ export function passwordResetEmail(locale: string, link: string): EmailContent {
   const href = escapeHtml(link);
   if (lang === 'en') {
     return {
-      subject: 'Reset your Raseed password',
+      subject: 'Reset your Raseed Stock password',
       text: [
-        'Someone asked to reset the password of your Raseed account.',
+        'Someone asked to reset the password of your Raseed Stock account.',
         'Open this link to choose a new password:',
         link,
         `The link works for ${RESET_LINK_MINUTES} minutes, and only once.`,
         'If you did not ask for this, ignore this email: your password stays the same.',
       ].join('\n\n'),
       html: html('en', [
-        'Someone asked to reset the password of your Raseed account.',
+        'Someone asked to reset the password of your Raseed Stock account.',
         `<a href="${href}">Choose a new password</a>`,
         `Or copy this link into your browser:<br>${href}`,
         `The link works for ${RESET_LINK_MINUTES} minutes, and only once.`,
@@ -49,16 +49,16 @@ export function passwordResetEmail(locale: string, link: string): EmailContent {
     };
   }
   return {
-    subject: 'إعادة تعيين كلمة المرور في رصيد',
+    subject: 'إعادة تعيين كلمة المرور في رصيد ستوك',
     text: [
-      'طلب أحدهم إعادة تعيين كلمة المرور لحسابك في رصيد.',
+      'طلب أحدهم إعادة تعيين كلمة المرور لحسابك في رصيد ستوك.',
       'افتح هذا الرابط لاختيار كلمة مرور جديدة:',
       link,
       `يعمل الرابط لمدة ${RESET_LINK_MINUTES} دقيقة، ولمرة واحدة فقط.`,
       'إذا لم تطلب ذلك فتجاهل هذه الرسالة، ولن تتغير كلمة المرور.',
     ].join('\n\n'),
     html: html('ar', [
-      'طلب أحدهم إعادة تعيين كلمة المرور لحسابك في رصيد.',
+      'طلب أحدهم إعادة تعيين كلمة المرور لحسابك في رصيد ستوك.',
       `<a href="${href}">اختر كلمة مرور جديدة</a>`,
       `أو انسخ هذا الرابط في المتصفح:<br><span dir="ltr">${href}</span>`,
       `يعمل الرابط لمدة ${RESET_LINK_MINUTES} دقيقة، ولمرة واحدة فقط.`,
@@ -72,16 +72,16 @@ export function passwordChangedEmail(locale: string): EmailContent {
   const lang = langOf(locale);
   if (lang === 'en') {
     const lines = [
-      'The password of your Raseed account was just changed, and every device was signed out.',
+      'The password of your Raseed Stock account was just changed, and every device was signed out.',
       "If this wasn't you, contact your company's administrator right away.",
     ];
-    return { subject: 'Your Raseed password was changed', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
+    return { subject: 'Your Raseed Stock password was changed', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
   }
   const lines = [
-    'تم تغيير كلمة المرور لحسابك في رصيد للتو، وسُجّل خروجك من جميع الأجهزة.',
+    'تم تغيير كلمة المرور لحسابك في رصيد ستوك للتو، وسُجّل خروجك من جميع الأجهزة.',
     'إذا لم تكن أنت من فعل ذلك، فتواصل مع مسؤول شركتك فورًا.',
   ];
-  return { subject: 'تم تغيير كلمة المرور في رصيد', text: lines.join('\n\n'), html: html('ar', lines.map(escapeHtml)) };
+  return { subject: 'تم تغيير كلمة المرور في رصيد ستوك', text: lines.join('\n\n'), html: html('ar', lines.map(escapeHtml)) };
 }
 
 /**
@@ -92,18 +92,18 @@ export function mfaResetEmail(locale: string): EmailContent {
   const lang = langOf(locale);
   if (lang === 'en') {
     const lines = [
-      'Two-step sign-in was just turned off for your Raseed account, and every device was signed out.',
+      'Two-step sign-in was just turned off for your Raseed Stock account, and every device was signed out.',
       'You can sign in with your password alone now. To protect your account again, turn two-step sign-in back on in Settings.',
       "If you did not ask for this, contact your company's administrator right away.",
     ];
-    return { subject: 'Two-step sign-in was turned off for your Raseed account', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
+    return { subject: 'Two-step sign-in was turned off for your Raseed Stock account', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
   }
   const lines = [
-    'تم للتو إيقاف التحقق بخطوتين لحسابك في رصيد، وسُجّل خروجك من جميع الأجهزة.',
+    'تم للتو إيقاف التحقق بخطوتين لحسابك في رصيد ستوك، وسُجّل خروجك من جميع الأجهزة.',
     'يمكنك الآن تسجيل الدخول بكلمة المرور وحدها. لحماية حسابك مجددًا، فعّل التحقق بخطوتين من الإعدادات.',
     'إذا لم تطلب ذلك، فتواصل مع مسؤول شركتك فورًا.',
   ];
-  return { subject: 'تم إيقاف التحقق بخطوتين لحسابك في رصيد', text: lines.join('\n\n'), html: html('ar', lines.map(escapeHtml)) };
+  return { subject: 'تم إيقاف التحقق بخطوتين لحسابك في رصيد ستوك', text: lines.join('\n\n'), html: html('ar', lines.map(escapeHtml)) };
 }
 
 /**
@@ -118,36 +118,36 @@ export function verifyEmailEmail(locale: string, link: string, changedBy?: { com
   const hours = EMAIL_VERIFICATION_LINK_HOURS;
   if (lang === 'en') {
     return {
-      subject: 'Verify your email for Raseed',
+      subject: 'Verify your email for Raseed Stock',
       text: [
-        `Welcome to Raseed. Open this link to verify your email address and keep your ${TRIAL_DAYS}-day free trial:`,
+        `Welcome to Raseed Stock. Open this link to verify your email address and keep your ${TRIAL_DAYS}-day free trial:`,
         link,
         `The link works for ${hours} hours, and only once.`,
-        'If you did not create a Raseed account, ignore this email.',
+        'If you did not create a Raseed Stock account, ignore this email.',
       ].join('\n\n'),
       html: html('en', [
-        `Welcome to Raseed. Verify your email address to keep your ${TRIAL_DAYS}-day free trial.`,
+        `Welcome to Raseed Stock. Verify your email address to keep your ${TRIAL_DAYS}-day free trial.`,
         `<a href="${href}">Verify my email</a>`,
         `Or copy this link into your browser:<br>${href}`,
         `The link works for ${hours} hours, and only once.`,
-        'If you did not create a Raseed account, ignore this email.',
+        'If you did not create a Raseed Stock account, ignore this email.',
       ]),
     };
   }
   return {
-    subject: 'تحقق من بريدك الإلكتروني في رصيد',
+    subject: 'تحقق من بريدك الإلكتروني في رصيد ستوك',
     text: [
-      `مرحبًا بك في رصيد. افتح هذا الرابط للتحقق من بريدك الإلكتروني والاحتفاظ بفترة التجربة المجانية لمدة ${TRIAL_DAYS} أيام:`,
+      `مرحبًا بك في رصيد ستوك. افتح هذا الرابط للتحقق من بريدك الإلكتروني والاحتفاظ بفترة التجربة المجانية لمدة ${TRIAL_DAYS} أيام:`,
       link,
       `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
-      'إذا لم تنشئ حسابًا في رصيد فتجاهل هذه الرسالة.',
+      'إذا لم تنشئ حسابًا في رصيد ستوك فتجاهل هذه الرسالة.',
     ].join('\n\n'),
     html: html('ar', [
-      `مرحبًا بك في رصيد. تحقق من بريدك الإلكتروني للاحتفاظ بفترة التجربة المجانية لمدة ${TRIAL_DAYS} أيام.`,
+      `مرحبًا بك في رصيد ستوك. تحقق من بريدك الإلكتروني للاحتفاظ بفترة التجربة المجانية لمدة ${TRIAL_DAYS} أيام.`,
       `<a href="${href}">تحقق من بريدي الإلكتروني</a>`,
       `أو انسخ هذا الرابط في المتصفح:<br><span dir="ltr">${href}</span>`,
       `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
-      'إذا لم تنشئ حسابًا في رصيد فتجاهل هذه الرسالة.',
+      'إذا لم تنشئ حسابًا في رصيد ستوك فتجاهل هذه الرسالة.',
     ]),
   };
 }
@@ -163,36 +163,36 @@ function verifyChangedEmail(lang: Lang, link: string, companyName: string): Emai
   const hours = EMAIL_VERIFICATION_LINK_HOURS;
   if (lang === 'en') {
     return {
-      subject: 'Verify your new email for Raseed',
+      subject: 'Verify your new email for Raseed Stock',
       text: [
-        `A manager of ${companyName} set this address as the sign-in email of your Raseed account. Open this link to verify it:`,
+        `A manager of ${companyName} set this address as the sign-in email of your Raseed Stock account. Open this link to verify it:`,
         link,
         `The link works for ${hours} hours, and only once.`,
-        'If you do not have a Raseed account, ignore this email.',
+        'If you do not have a Raseed Stock account, ignore this email.',
       ].join('\n\n'),
       html: html('en', [
-        `A manager of ${company} set this address as the sign-in email of your Raseed account.`,
+        `A manager of ${company} set this address as the sign-in email of your Raseed Stock account.`,
         `<a href="${href}">Verify my email</a>`,
         `Or copy this link into your browser:<br>${href}`,
         `The link works for ${hours} hours, and only once.`,
-        'If you do not have a Raseed account, ignore this email.',
+        'If you do not have a Raseed Stock account, ignore this email.',
       ]),
     };
   }
   return {
-    subject: 'تحقق من بريدك الإلكتروني الجديد في رصيد',
+    subject: 'تحقق من بريدك الإلكتروني الجديد في رصيد ستوك',
     text: [
-      `عيّن أحد مديري ${companyName} هذا العنوان بريدًا لتسجيل الدخول إلى حسابك في رصيد. افتح هذا الرابط للتحقق منه:`,
+      `عيّن أحد مديري ${companyName} هذا العنوان بريدًا لتسجيل الدخول إلى حسابك في رصيد ستوك. افتح هذا الرابط للتحقق منه:`,
       link,
       `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
-      'إذا لم يكن لديك حساب في رصيد فتجاهل هذه الرسالة.',
+      'إذا لم يكن لديك حساب في رصيد ستوك فتجاهل هذه الرسالة.',
     ].join('\n\n'),
     html: html('ar', [
-      `عيّن أحد مديري ${company} هذا العنوان بريدًا لتسجيل الدخول إلى حسابك في رصيد.`,
+      `عيّن أحد مديري ${company} هذا العنوان بريدًا لتسجيل الدخول إلى حسابك في رصيد ستوك.`,
       `<a href="${href}">تحقق من بريدي الإلكتروني</a>`,
       `أو انسخ هذا الرابط في المتصفح:<br><span dir="ltr">${href}</span>`,
       `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
-      'إذا لم يكن لديك حساب في رصيد فتجاهل هذه الرسالة.',
+      'إذا لم يكن لديك حساب في رصيد ستوك فتجاهل هذه الرسالة.',
     ]),
   };
 }
@@ -206,19 +206,19 @@ export function emailChangedNoticeEmail(locale: string, companyName: string): Em
   const company = `<bdi>${escapeHtml(companyName)}</bdi>`;
   if (lang === 'en') {
     const lead = 'Your sign-in email was changed by a manager of';
-    const rest = 'Emails about your Raseed account now go to the new address.';
+    const rest = 'Emails about your Raseed Stock account now go to the new address.';
     const tail = "If you did not expect this, contact your company's administrator right away.";
     return {
-      subject: 'The sign-in email of your Raseed account was changed',
+      subject: 'The sign-in email of your Raseed Stock account was changed',
       text: [`${lead} ${companyName}. ${rest}`, tail].join('\n\n'),
       html: html('en', [`${escapeHtml(lead)} ${company}. ${escapeHtml(rest)}`, escapeHtml(tail)]),
     };
   }
   const lead = 'غيّر أحد مديري';
-  const mid = 'بريد تسجيل الدخول لحسابك في رصيد. تصل رسائل حسابك الآن إلى العنوان الجديد.';
+  const mid = 'بريد تسجيل الدخول لحسابك في رصيد ستوك. تصل رسائل حسابك الآن إلى العنوان الجديد.';
   const tail = 'إذا لم تكن تتوقع ذلك، فتواصل مع مسؤول شركتك فورًا.';
   return {
-    subject: 'تم تغيير بريد تسجيل الدخول لحسابك في رصيد',
+    subject: 'تم تغيير بريد تسجيل الدخول لحسابك في رصيد ستوك',
     text: [`${lead} ${companyName} ${mid}`, tail].join('\n\n'),
     html: html('ar', [`${escapeHtml(lead)} ${company} ${escapeHtml(mid)}`, escapeHtml(tail)]),
   };
@@ -241,7 +241,7 @@ export function welcomeEmail(locale: string, helpUrl: string): EmailContent {
     const thanks = 'Thank you for verifying your email address. Here is how to get started:';
     const support = 'Questions? Open Help & support in the app.';
     return {
-      subject: 'Welcome to Raseed: your first steps',
+      subject: 'Welcome to Raseed Stock: your first steps',
       text: [thanks, steps.join('\n'), `The getting-started guide: ${helpUrl}`, support].join('\n\n'),
       html: html('en', [thanks, steps.join('<br>\n'), `<a href="${href}">The getting-started guide</a>`, support]),
     };
@@ -256,7 +256,7 @@ export function welcomeEmail(locale: string, helpUrl: string): EmailContent {
   const thanks = 'شكرًا لتحققك من بريدك الإلكتروني. هذه خطواتك الأولى:';
   const support = 'لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.';
   return {
-    subject: 'مرحبًا بك في رصيد: خطواتك الأولى',
+    subject: 'مرحبًا بك في رصيد ستوك: خطواتك الأولى',
     text: [thanks, steps.join('\n'), `دليل البدء: ${helpUrl}`, support].join('\n\n'),
     html: html('ar', [thanks, steps.join('<br>\n'), `<a href="${href}">دليل البدء</a>`, support]),
   };
@@ -276,14 +276,14 @@ export function inviteEmail(locale: string, facts: { link: string; companyName: 
   const href = escapeHtml(link);
   const name = escapeHtml(companyName);
   if (langOf(locale) === 'en') {
-    const intro = `${companyName} has added you to Raseed, its stock and inventory system.`;
+    const intro = `${companyName} has added you to Raseed Stock, its stock and inventory system.`;
     const lapse = `The link works for ${INVITE_LINK_HOURS} hours, and only once. After that, choose "Forgot password?" on the sign-in page, or ask your manager.`;
     const notYou = 'If you were not expecting this, ignore this email.';
     return {
-      subject: `You have been invited to Raseed by ${companyName}`,
+      subject: `You have been invited to Raseed Stock by ${companyName}`,
       text: [intro, 'Open this link to set your password and sign in:', link, lapse, notYou].join('\n\n'),
       html: html('en', [
-        `${name} has added you to Raseed, its stock and inventory system.`,
+        `${name} has added you to Raseed Stock, its stock and inventory system.`,
         `<a href="${href}">Set your password</a>`,
         `Or copy this link into your browser:<br>${href}`,
         escapeHtml(lapse),
@@ -294,16 +294,16 @@ export function inviteEmail(locale: string, facts: { link: string; companyName: 
   const lapse = `يعمل الرابط لمدة ${INVITE_LINK_HOURS} ساعة، ولمرة واحدة فقط. بعد ذلك اختر «نسيت كلمة المرور؟» في صفحة تسجيل الدخول، أو اطلب ذلك من مديرك.`;
   const notYou = 'إذا لم تكن تنتظر هذه الرسالة فتجاهلها.';
   return {
-    subject: `دعتك ${companyName} إلى رصيد`,
+    subject: `دعتك ${companyName} إلى رصيد ستوك`,
     text: [
-      `أضافتك ${companyName} إلى رصيد، نظام المخزون الذي تستخدمه.`,
+      `أضافتك ${companyName} إلى رصيد ستوك، نظام المخزون الذي تستخدمه.`,
       'افتح هذا الرابط لتعيين كلمة المرور وتسجيل الدخول:',
       link,
       lapse,
       notYou,
     ].join('\n\n'),
     html: html('ar', [
-      `أضافتك <bdi>${name}</bdi> إلى رصيد، نظام المخزون الذي تستخدمه.`,
+      `أضافتك <bdi>${name}</bdi> إلى رصيد ستوك، نظام المخزون الذي تستخدمه.`,
       `<a href="${href}">عيّن كلمة المرور</a>`,
       `أو انسخ هذا الرابط في المتصفح:<br><span dir="ltr">${href}</span>`,
       escapeHtml(lapse),
@@ -334,23 +334,23 @@ export function accountLockedEmail(locale: string, facts: AccountLockedFacts): E
   const { attempts, minutes, ip } = facts;
   if (lang === 'en') {
     const lines = [
-      `Someone entered a wrong password for your Raseed account ${attempts} times. To protect it, signing in is paused for ${minutes} minutes.`,
+      `Someone entered a wrong password for your Raseed Stock account ${attempts} times. To protect it, signing in is paused for ${minutes} minutes.`,
       ...(ip ? [`The last attempt came from the IP address ${ip}.`] : []),
       'If this was you, wait and try again, or choose "Forgot password?" on the sign-in page.',
       "If this wasn't you, reset your password from \"Forgot password?\" on the sign-in page, and tell your company's administrator.",
     ];
-    return { subject: 'Sign-in to your Raseed account is paused', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
+    return { subject: 'Sign-in to your Raseed Stock account is paused', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
   }
   const tries = arCount(attempts, 'مرة واحدة', 'مرتين', 'مرات', 'مرة');
   const pause = arCount(minutes, 'دقيقة واحدة', 'دقيقتين', 'دقائق', 'دقيقة');
-  const head = `أدخل أحدهم كلمة مرور خاطئة لحسابك في رصيد ${tries}. لحماية الحساب، أوقفنا تسجيل الدخول لمدة ${pause}.`;
+  const head = `أدخل أحدهم كلمة مرور خاطئة لحسابك في رصيد ستوك ${tries}. لحماية الحساب، أوقفنا تسجيل الدخول لمدة ${pause}.`;
   const tail = [
     'إذا كنت أنت، فانتظر ثم حاول مرة أخرى، أو اختر «نسيت كلمة المرور؟» في صفحة تسجيل الدخول.',
     'إذا لم تكن أنت، فأعد تعيين كلمة المرور من «نسيت كلمة المرور؟» في صفحة تسجيل الدخول، وأبلغ مسؤول شركتك.',
   ];
   const ipLead = 'جاءت المحاولة الأخيرة من عنوان IP:';
   return {
-    subject: 'تم إيقاف تسجيل الدخول إلى حسابك في رصيد مؤقتًا',
+    subject: 'تم إيقاف تسجيل الدخول إلى حسابك في رصيد ستوك مؤقتًا',
     text: [head, ...(ip ? [`${ipLead} ${ip}`] : []), ...tail].join('\n\n'),
     html: html('ar', [
       escapeHtml(head),
@@ -408,22 +408,22 @@ function arBody(lines: ArPart[][]): { text: string; html: string } {
 
 const enBody = (subject: string, lines: string[]): EmailContent => ({ subject, text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) });
 
-const EN_WHERE_TO_PAY = 'To pay, sign in to Raseed and open Billing.';
-const AR_WHERE_TO_PAY = 'للدفع، سجّل الدخول إلى رصيد وافتح صفحة الفوترة.';
+const EN_WHERE_TO_PAY = 'To pay, sign in to Raseed Stock and open Billing.';
+const AR_WHERE_TO_PAY = 'للدفع، سجّل الدخول إلى رصيد ستوك وافتح صفحة الفوترة.';
 
 /** O6: the trial ends in 2 days or less (TRIAL_ENDING). `endsOn` is the company-zone day the trial ends. */
 export function trialEndingEmail(locale: string, facts: { endsOn: string }): EmailContent {
   if (langOf(locale) === 'en') {
-    return enBody('Your Raseed free trial ends soon', [
-      `Your company's free trial of Raseed ends on ${facts.endsOn}.`,
+    return enBody('Your Raseed Stock free trial ends soon', [
+      `Your company's free trial of Raseed Stock ends on ${facts.endsOn}.`,
       'Choose a plan and pay before then to keep adding and changing records. After the trial your data stays, but the account becomes read-only until you pay.',
       EN_WHERE_TO_PAY,
     ]);
   }
   return {
-    subject: 'تنتهي فترة التجربة المجانية في رصيد قريبًا',
+    subject: 'تنتهي فترة التجربة المجانية في رصيد ستوك قريبًا',
     ...arBody([
-      ['تنتهي فترة التجربة المجانية لشركتك في رصيد في ', { ltr: facts.endsOn }, '.'],
+      ['تنتهي فترة التجربة المجانية لشركتك في رصيد ستوك في ', { ltr: facts.endsOn }, '.'],
       ['اختر خطة وادفع قبل ذلك لتواصل إضافة السجلات وتعديلها. بعد انتهاء التجربة تبقى بياناتك محفوظة، لكن الحساب يصبح للقراءة فقط حتى تدفع.'],
       [AR_WHERE_TO_PAY],
     ]),
@@ -433,16 +433,16 @@ export function trialEndingEmail(locale: string, facts: { endsOn: string }): Ema
 /** O6: the paid period ends in 7 days (RENEWAL_DUE_7) or in 1 day (RENEWAL_DUE_1). `endsOn`: the company-zone day. */
 export function renewalDueEmail(locale: string, days: 7 | 1, facts: { endsOn: string }): EmailContent {
   if (langOf(locale) === 'en') {
-    return enBody(days === 7 ? 'Your Raseed subscription renews in 7 days' : 'Your Raseed subscription renews tomorrow', [
-      `Your company's Raseed subscription is paid until ${facts.endsOn}.`,
+    return enBody(days === 7 ? 'Your Raseed Stock subscription renews in 7 days' : 'Your Raseed Stock subscription renews tomorrow', [
+      `Your company's Raseed Stock subscription is paid until ${facts.endsOn}.`,
       `Renew it before then to keep working without a break. If it is not renewed, you have ${GRACE_DAYS} days of grace, then the account becomes read-only until you pay.`,
       EN_WHERE_TO_PAY,
     ]);
   }
   return {
-    subject: days === 7 ? 'يتجدد اشتراكك في رصيد بعد 7 أيام' : 'يتجدد اشتراكك في رصيد غدًا',
+    subject: days === 7 ? 'يتجدد اشتراكك في رصيد ستوك بعد 7 أيام' : 'يتجدد اشتراكك في رصيد ستوك غدًا',
     ...arBody([
-      ['اشتراك شركتك في رصيد مدفوع حتى ', { ltr: facts.endsOn }, '.'],
+      ['اشتراك شركتك في رصيد ستوك مدفوع حتى ', { ltr: facts.endsOn }, '.'],
       [`جدّد الاشتراك قبل ذلك لتواصل العمل دون انقطاع. إذا لم يُجدَّد فلديك مهلة ${arCount(GRACE_DAYS, 'يوم واحد', 'يومين', 'أيام', 'يومًا')}، ثم يصبح الحساب للقراءة فقط حتى تدفع.`],
       [AR_WHERE_TO_PAY],
     ]),
@@ -455,15 +455,15 @@ export function renewalDueEmail(locale: string, days: 7 | 1, facts: { endsOn: st
  */
 export function cardRenewalEmail(locale: string, facts: { renewsOn: string }): EmailContent {
   if (langOf(locale) === 'en') {
-    return enBody('Your Raseed subscription renews in 7 days', [
-      `Your company's Raseed subscription renews by itself on ${facts.renewsOn}. Paddle, which takes payments for Raseed, will charge your saved card and email you the receipt.`,
+    return enBody('Your Raseed Stock subscription renews in 7 days', [
+      `Your company's Raseed Stock subscription renews by itself on ${facts.renewsOn}. Paddle, which takes payments for Raseed Stock, will charge your saved card and email you the receipt.`,
       'You do not need to do anything. To change your card or stop the renewal, use the link in your last receipt from Paddle, before that day.',
     ]);
   }
   return {
-    subject: 'يتجدد اشتراكك في رصيد بعد 7 أيام',
+    subject: 'يتجدد اشتراكك في رصيد ستوك بعد 7 أيام',
     ...arBody([
-      ['يتجدد اشتراك شركتك في رصيد تلقائيًا في ', { ltr: facts.renewsOn }, '. ستخصم Paddle، التي تتولى تحصيل مدفوعات رصيد، المبلغ من بطاقتك المحفوظة وترسل إليك الإيصال بالبريد الإلكتروني.'],
+      ['يتجدد اشتراك شركتك في رصيد ستوك تلقائيًا في ', { ltr: facts.renewsOn }, '. ستخصم Paddle، التي تتولى تحصيل مدفوعات رصيد ستوك، المبلغ من بطاقتك المحفوظة وترسل إليك الإيصال بالبريد الإلكتروني.'],
       ['لا يلزمك فعل أي شيء. لتغيير البطاقة أو إيقاف التجديد، استخدم الرابط الموجود في آخر إيصال من Paddle قبل ذلك اليوم.'],
     ]),
   };
@@ -475,18 +475,18 @@ export function cardRenewalEmail(locale: string, facts: { renewsOn: string }): E
  */
 export function cardFailedEmail(locale: string, facts: { readOnlyOn: string }): EmailContent {
   if (langOf(locale) === 'en') {
-    return enBody('Your card payment for Raseed failed', [
-      "Paddle, which takes payments for Raseed, could not charge your saved card to renew your company's subscription. You can keep working for now.",
+    return enBody('Your card payment for Raseed Stock failed', [
+      "Paddle, which takes payments for Raseed Stock, could not charge your saved card to renew your company's subscription. You can keep working for now.",
       `If it is still unpaid on ${facts.readOnlyOn}, the account becomes read-only until you pay. Your data is never deleted.`,
-      'To pay, sign in to Raseed, open Billing and choose Update card and pay. Paddle may also try the card again: if the payment has gone through since, you do not need to do anything.',
+      'To pay, sign in to Raseed Stock, open Billing and choose Update card and pay. Paddle may also try the card again: if the payment has gone through since, you do not need to do anything.',
     ]);
   }
   return {
-    subject: 'لم تنجح دفعة بطاقتك لاشتراك رصيد',
+    subject: 'لم تنجح دفعة بطاقتك لاشتراك رصيد ستوك',
     ...arBody([
-      ['لم تتمكن Paddle، التي تتولى تحصيل مدفوعات رصيد، من خصم مبلغ تجديد اشتراك شركتك من بطاقتك المحفوظة. يمكنك مواصلة العمل في الوقت الحالي.'],
+      ['لم تتمكن Paddle، التي تتولى تحصيل مدفوعات رصيد ستوك، من خصم مبلغ تجديد اشتراك شركتك من بطاقتك المحفوظة. يمكنك مواصلة العمل في الوقت الحالي.'],
       ['إذا بقي المبلغ غير مدفوع في ', { ltr: facts.readOnlyOn }, '، يصبح الحساب للقراءة فقط حتى تدفع. لا تُحذف بياناتك أبدًا.'],
-      ['للدفع، سجّل الدخول إلى رصيد وافتح صفحة الفوترة واختر «تحديث البطاقة والدفع». قد تحاول Paddle الخصم من البطاقة مرة أخرى: إذا نجحت الدفعة منذ ذلك الحين فلا يلزمك فعل أي شيء.'],
+      ['للدفع، سجّل الدخول إلى رصيد ستوك وافتح صفحة الفوترة واختر «تحديث البطاقة والدفع». قد تحاول Paddle الخصم من البطاقة مرة أخرى: إذا نجحت الدفعة منذ ذلك الحين فلا يلزمك فعل أي شيء.'],
     ]),
   };
 }
@@ -494,16 +494,16 @@ export function cardFailedEmail(locale: string, facts: { readOnlyOn: string }): 
 /** O6: daily while the subscription is in grace (GRACE_DAY). `readOnlyOn`: the company-zone day grace ends. No amount in the subject. */
 export function graceDayEmail(locale: string, facts: { readOnlyOn: string }): EmailContent {
   if (langOf(locale) === 'en') {
-    return enBody('Your Raseed subscription has not been renewed', [
-      "Your company's Raseed subscription has ended and has not been renewed. You can keep working during the grace period.",
+    return enBody('Your Raseed Stock subscription has not been renewed', [
+      "Your company's Raseed Stock subscription has ended and has not been renewed. You can keep working during the grace period.",
       `On ${facts.readOnlyOn} the account becomes read-only until you pay. Your data is never deleted.`,
       EN_WHERE_TO_PAY,
     ]);
   }
   return {
-    subject: 'لم يُجدَّد اشتراكك في رصيد',
+    subject: 'لم يُجدَّد اشتراكك في رصيد ستوك',
     ...arBody([
-      ['انتهى اشتراك شركتك في رصيد ولم يُجدَّد بعد. يمكنك مواصلة العمل خلال فترة المهلة.'],
+      ['انتهى اشتراك شركتك في رصيد ستوك ولم يُجدَّد بعد. يمكنك مواصلة العمل خلال فترة المهلة.'],
       ['في ', { ltr: facts.readOnlyOn }, ' يصبح الحساب للقراءة فقط حتى تدفع. لا تُحذف بياناتك أبدًا.'],
       [AR_WHERE_TO_PAY],
     ]),
@@ -513,16 +513,16 @@ export function graceDayEmail(locale: string, facts: { readOnlyOn: string }): Em
 /** O6: once, when the account goes read-only (READ_ONLY). No amount in the subject. */
 export function readOnlyEmail(locale: string): EmailContent {
   if (langOf(locale) === 'en') {
-    return enBody('Your Raseed account is now read-only', [
-      "Your company's Raseed account is now read-only: everyone can still sign in, view and print, but nothing can be added or changed.",
+    return enBody('Your Raseed Stock account is now read-only', [
+      "Your company's Raseed Stock account is now read-only: everyone can still sign in, view and print, but nothing can be added or changed.",
       'Your data is kept and never deleted. Paying makes the account fully usable again at once.',
       EN_WHERE_TO_PAY,
     ]);
   }
   return {
-    subject: 'أصبح حسابك في رصيد للقراءة فقط',
+    subject: 'أصبح حسابك في رصيد ستوك للقراءة فقط',
     ...arBody([
-      ['أصبح حساب شركتك في رصيد للقراءة فقط: يمكن للجميع تسجيل الدخول والاطلاع والطباعة، لكن لا يمكن إضافة أي شيء أو تعديله.'],
+      ['أصبح حساب شركتك في رصيد ستوك للقراءة فقط: يمكن للجميع تسجيل الدخول والاطلاع والطباعة، لكن لا يمكن إضافة أي شيء أو تعديله.'],
       ['بياناتك محفوظة ولا تُحذف أبدًا. بمجرد الدفع يعود الحساب إلى العمل الكامل فورًا.'],
       [AR_WHERE_TO_PAY],
     ]),
@@ -539,26 +539,26 @@ export function cancellationEmail(locale: string, facts: { endsOn: string | null
   if (langOf(locale) === 'en') {
     const support = 'Questions? Open Help & support in the app.';
     if (endsOn !== null) {
-      return enBody('Your Raseed subscription is set to end', [
-        `Your company's Raseed subscription has been cancelled. It stays fully usable until ${endsOn}; on that day the account becomes read-only.`,
+      return enBody('Your Raseed Stock subscription is set to end', [
+        `Your company's Raseed Stock subscription has been cancelled. It stays fully usable until ${endsOn}; on that day the account becomes read-only.`,
         'Your data is kept and never deleted. Once the subscription ends, everyone can still sign in, view and print, but nothing can be added or changed.',
         `Changed your mind? Before ${endsOn}, sign in, open Billing and choose Undo cancellation. After that, you can subscribe again from Billing at any time.`,
         support,
       ]);
     }
-    return enBody('Your Raseed subscription has been cancelled', [
-      "Your company's Raseed subscription was cancelled today, and the account is now read-only.",
+    return enBody('Your Raseed Stock subscription has been cancelled', [
+      "Your company's Raseed Stock subscription was cancelled today, and the account is now read-only.",
       'Your data is kept and never deleted. Everyone can still sign in, view and print, but nothing can be added or changed.',
-      'To use Raseed fully again, sign in, open Billing and choose a plan; the account is usable again as soon as you pay.',
+      'To use Raseed Stock fully again, sign in, open Billing and choose a plan; the account is usable again as soon as you pay.',
       support,
     ]);
   }
   const support: ArPart[] = ['لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.'];
   if (endsOn !== null) {
     return {
-      subject: 'اشتراكك في رصيد مُعدّ للانتهاء',
+      subject: 'اشتراكك في رصيد ستوك مُعدّ للانتهاء',
       ...arBody([
-        ['أُلغي اشتراك شركتك في رصيد. يبقى الحساب قابلًا للاستخدام الكامل حتى ', { ltr: endsOn }, '، وفي ذلك اليوم يصبح للقراءة فقط.'],
+        ['أُلغي اشتراك شركتك في رصيد ستوك. يبقى الحساب قابلًا للاستخدام الكامل حتى ', { ltr: endsOn }, '، وفي ذلك اليوم يصبح للقراءة فقط.'],
         ['بياناتك محفوظة ولا تُحذف أبدًا. بعد انتهاء الاشتراك يمكن للجميع تسجيل الدخول والاطلاع والطباعة، لكن لا يمكن إضافة أي شيء أو تعديله.'],
         ['غيّرت رأيك؟ قبل ', { ltr: endsOn }, '، سجّل الدخول وافتح صفحة الفوترة واختر «التراجع عن الإلغاء». وبعد ذلك يمكنك الاشتراك من جديد من صفحة الفوترة في أي وقت.'],
         support,
@@ -566,11 +566,11 @@ export function cancellationEmail(locale: string, facts: { endsOn: string | null
     };
   }
   return {
-    subject: 'أُلغي اشتراكك في رصيد',
+    subject: 'أُلغي اشتراكك في رصيد ستوك',
     ...arBody([
-      ['أُلغي اشتراك شركتك في رصيد اليوم، وأصبح الحساب للقراءة فقط.'],
+      ['أُلغي اشتراك شركتك في رصيد ستوك اليوم، وأصبح الحساب للقراءة فقط.'],
       ['بياناتك محفوظة ولا تُحذف أبدًا. يمكن للجميع تسجيل الدخول والاطلاع والطباعة، لكن لا يمكن إضافة أي شيء أو تعديله.'],
-      ['لتعود إلى استخدام رصيد بالكامل، سجّل الدخول وافتح صفحة الفوترة واختر خطة؛ يعود الحساب إلى العمل بمجرد الدفع.'],
+      ['لتعود إلى استخدام رصيد ستوك بالكامل، سجّل الدخول وافتح صفحة الفوترة واختر خطة؛ يعود الحساب إلى العمل بمجرد الدفع.'],
       support,
     ]),
   };
@@ -619,8 +619,8 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
     const per = (isAnnual: boolean) => (isAnnual ? 'year' : 'month');
     const billing = (isAnnual: boolean) => (isAnnual ? 'annual' : 'monthly');
     const from = (c: KesChange) => `from ${kes('en', c.old)} to ${kes('en', c.new)}`;
-    return enBody('A change to your Raseed price', [
-      `Raseed's prices for the ${plan} plan your company is on are changing:`,
+    return enBody('A change to your Raseed Stock price', [
+      `Raseed Stock's prices for the ${plan} plan your company is on are changing:`,
       changed(own)
         ? `Your plan (${billing(annual)} billing): ${from(own)} a ${per(annual)}.`
         : `Your plan (${billing(annual)} billing) stays at ${kes('en', own.old)} a ${per(annual)}.`,
@@ -637,9 +637,9 @@ export function priceChangeEmail(locale: string, facts: PriceChangeFacts): Email
   const billing = (isAnnual: boolean) => (isAnnual ? 'الفوترة السنوية' : 'الفوترة الشهرية');
   const from = (c: KesChange): ArPart[] => ['من ', { ltr: kes('ar', c.old) }, ' إلى ', { ltr: kes('ar', c.new) }];
   return {
-    subject: 'تغيير في سعر اشتراكك في رصيد',
+    subject: 'تغيير في سعر اشتراكك في رصيد ستوك',
     ...arBody([
-      ['تتغير أسعار خطة «', plan, '» التي تشترك فيها شركتك في رصيد:'],
+      ['تتغير أسعار خطة «', plan, '» التي تشترك فيها شركتك في رصيد ستوك:'],
       changed(own)
         ? [`سعر خطتك (${billing(annual)}): `, ...from(own), ` ${per(annual)}.`]
         : [`يبقى سعر خطتك (${billing(annual)}) `, { ltr: kes('ar', own.old) }, ` ${per(annual)}.`],
@@ -677,7 +677,7 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
   if (lang === 'en') {
     return enBody(`Payment received for ${facts.invoiceNumber}`, [
       `We received your company's payment of ${kes('en', facts.amountKes)} for invoice ${facts.invoiceNumber}, paid on ${facts.paidAt}. Thank you.`,
-      'The invoice and its receipt are on the Billing page in Raseed.',
+      'The invoice and its receipt are on the Billing page in Raseed Stock.',
       'Prices exclude VAT. Raseed Stock is not registered for VAT.',
     ]);
   }
@@ -685,8 +685,8 @@ export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts
     subject: `تم استلام الدفعة للفاتورة ${facts.invoiceNumber}`,
     ...arBody([
       ['استلمنا دفعة شركتك بمبلغ ', { ltr: kes('ar', facts.amountKes) }, ' للفاتورة ', { ltr: facts.invoiceNumber }, '، المدفوعة في ', { ltr: facts.paidAt }, '. شكرًا لك.'],
-      ['الفاتورة وإيصالها في صفحة الفوترة في رصيد.'],
-      ['الأسعار لا تشمل ضريبة القيمة المضافة. رصيد غير مسجّل في ضريبة القيمة المضافة.'],
+      ['الفاتورة وإيصالها في صفحة الفوترة في رصيد ستوك.'],
+      ['الأسعار لا تشمل ضريبة القيمة المضافة. رصيد ستوك غير مسجّل في ضريبة القيمة المضافة.'],
     ]),
   };
 }
@@ -713,9 +713,9 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
   const link = { href: facts.link };
   if (langOf(locale) === 'en') {
     return {
-      subject: 'Raseed is updating its Terms of Service',
+      subject: 'Raseed Stock is updating its Terms of Service',
       ...partsBody('en', [
-        [`We are updating Raseed's Terms of Service. The updated terms take effect on ${facts.effectiveOn}.`],
+        [`We are updating Raseed Stock's Terms of Service. The updated terms take effect on ${facts.effectiveOn}.`],
         [`What's changing: ${facts.summary}`],
         ['Read the updated terms: ', link],
         ...(facts.material
@@ -725,14 +725,14 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
               ],
             ]
           : []),
-        ['If you keep using Raseed after that day, you accept the updated terms.'],
+        ['If you keep using Raseed Stock after that day, you accept the updated terms.'],
       ]),
     };
   }
   return {
-    subject: 'رصيد يحدّث شروط الخدمة',
+    subject: 'رصيد ستوك يحدّث شروط الخدمة',
     ...partsBody('ar', [
-      ['نحدّث شروط الخدمة الخاصة برصيد. تسري الشروط المحدّثة اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
+      ['نحدّث شروط الخدمة الخاصة برصيد ستوك. تسري الشروط المحدّثة اعتبارًا من ', { ltr: facts.effectiveOn }, '.'],
       ['ما الذي يتغير: ', facts.summary],
       ['اقرأ الشروط المحدّثة: ', link],
       ...(facts.material
@@ -744,7 +744,7 @@ export function termsChangeEmail(locale: string, facts: TermsChangeFacts): Email
             ],
           ]
         : []),
-      ['استمرارك في استخدام رصيد بعد ذلك اليوم يعني قبولك للشروط المحدّثة.'],
+      ['استمرارك في استخدام رصيد ستوك بعد ذلك اليوم يعني قبولك للشروط المحدّثة.'],
     ]),
   };
 }
@@ -768,17 +768,17 @@ export interface MaintenanceFacts {
  */
 export function maintenanceEmail(locale: string, facts: MaintenanceFacts): EmailContent {
   if (langOf(locale) === 'en') {
-    return enBody('Planned maintenance on Raseed', [
-      `Raseed will be down for planned maintenance from ${facts.startsAt} to ${facts.endsAt} (${facts.zone} time).`,
-      'During that time Raseed may not open or save. Changes made on a phone without a connection are kept on it and sent once Raseed is back.',
+    return enBody('Planned maintenance on Raseed Stock', [
+      `Raseed Stock will be down for planned maintenance from ${facts.startsAt} to ${facts.endsAt} (${facts.zone} time).`,
+      'During that time Raseed Stock may not open or save. Changes made on a phone without a connection are kept on it and sent once Raseed Stock is back.',
       'You do not need to do anything. Questions? Open Help & support in the app.',
     ]);
   }
   return {
-    subject: 'صيانة مخطط لها في رصيد',
+    subject: 'صيانة مخطط لها في رصيد ستوك',
     ...arBody([
-      ['سيتوقف رصيد للصيانة المخطط لها من ', { ltr: facts.startsAt }, ' إلى ', { ltr: facts.endsAt }, ' (بتوقيت ', { ltr: facts.zone }, ').'],
-      ['قد لا يفتح رصيد أو يحفظ خلال هذه الفترة. التغييرات المسجّلة على الهاتف دون اتصال تبقى محفوظة عليه وتُرسل عند عودة رصيد.'],
+      ['سيتوقف رصيد ستوك للصيانة المخطط لها من ', { ltr: facts.startsAt }, ' إلى ', { ltr: facts.endsAt }, ' (بتوقيت ', { ltr: facts.zone }, ').'],
+      ['قد لا يفتح رصيد ستوك أو يحفظ خلال هذه الفترة. التغييرات المسجّلة على الهاتف دون اتصال تبقى محفوظة عليه وتُرسل عند عودة رصيد ستوك.'],
       ['لا يلزمك فعل أي شيء. لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.'],
     ]),
   };
@@ -800,7 +800,7 @@ export function paymentFailedEmail(locale: string, facts: PaymentFailedFacts): E
   if (langOf(locale) === 'en') {
     return enBody(`Payment not completed for ${facts.invoiceNumber}`, [
       `A payment of ${kes('en', facts.amountKes)} for invoice ${facts.invoiceNumber}, started on ${facts.attemptedOn}, did not go through. No payment was recorded, and the invoice is still open.`,
-      'To try again, sign in to Raseed, open Billing and pay the invoice, by M-Pesa or by card. If the money left your account, contact support with the invoice number.',
+      'To try again, sign in to Raseed Stock, open Billing and pay the invoice, by M-Pesa or by card. If the money left your account, contact support with the invoice number.',
       'Questions? Open Help & support in the app.',
     ]);
   }
@@ -808,7 +808,7 @@ export function paymentFailedEmail(locale: string, facts: PaymentFailedFacts): E
     subject: `لم تكتمل الدفعة للفاتورة ${facts.invoiceNumber}`,
     ...arBody([
       ['لم تكتمل دفعة بمبلغ ', { ltr: kes('ar', facts.amountKes) }, ' للفاتورة ', { ltr: facts.invoiceNumber }, '، بدأت في ', { ltr: facts.attemptedOn }, '. لم تُسجَّل أي دفعة، وما زالت الفاتورة مفتوحة.'],
-      ['لتحاول مرة أخرى، سجّل الدخول إلى رصيد وافتح صفحة الفوترة وادفع الفاتورة عبر M-Pesa أو بالبطاقة. إذا خُصم المبلغ من حسابك فتواصل مع الدعم واذكر رقم الفاتورة.'],
+      ['لتحاول مرة أخرى، سجّل الدخول إلى رصيد ستوك وافتح صفحة الفوترة وادفع الفاتورة عبر M-Pesa أو بالبطاقة. إذا خُصم المبلغ من حسابك فتواصل مع الدعم واذكر رقم الفاتورة.'],
       ['لديك سؤال؟ افتح «المساعدة والدعم» في التطبيق.'],
     ]),
   };

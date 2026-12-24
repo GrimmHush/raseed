@@ -31,20 +31,21 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
       <div className="absolute end-4 top-4 z-10">
         <LanguageToggle />
       </div>
-      <aside className="flex flex-col gap-10 px-6 pb-2 pt-5 lg:justify-center lg:bg-brand-gradient lg:p-12 lg:text-white">
+      <aside className="flex flex-col gap-10 px-6 pb-2 pt-5 lg:justify-center lg:m-2 lg:rounded-card lg:bg-brand-950 lg:p-14 lg:text-white">
         <Link
           to="/"
           className="flex items-center gap-2 self-start text-lg font-bold text-brand-700 lg:text-2xl lg:text-white"
         >
-          <BrandMark />
-          <span>{t('common:app.name')}</span>
+          <BrandMark className="h-12 lg:hidden" />
+          <BrandMark on="dark" className="hidden h-20 lg:block" />
+          <span className="sr-only">{t('common:app.name')}</span>
         </Link>
         <div className="hidden space-y-6 lg:block">
-          <p className="max-w-sm text-3xl font-bold leading-normal">{t('common:app.tagline')}</p>
+          <p className="max-w-md text-5xl font-semibold leading-tight tracking-tight rtl:leading-snug rtl:tracking-normal">{t('common:app.tagline')}</p>
           <ul className="space-y-3">
             {FEATURE_KEYS.map((key) => (
-              <li key={key} className="flex items-center gap-3 text-base text-white/90">
-                <Check aria-hidden className="h-5 w-5 shrink-0" />
+              <li key={key} className="flex items-center gap-3 text-base text-brand-100/80">
+                <Check aria-hidden className="h-5 w-5 shrink-0 text-brand-300" />
                 {t(`landing:features.${key}.title`)}
               </li>
             ))}
@@ -53,10 +54,10 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
       </aside>
 
       <main className="flex flex-col px-4 py-6 lg:justify-center lg:px-12">
-        <div className="mx-auto w-full max-w-md space-y-6 rounded-card bg-white p-6 shadow-card lg:p-8">
+        <div className="mx-auto w-full max-w-md space-y-7 rounded-card bg-white p-6 shadow-card lg:bg-transparent lg:p-0 lg:shadow-none">
           <div className="space-y-1">
-            <h1 className="text-2xl font-bold text-ink">{title}</h1>
-            {subtitle && <p className="text-sm text-ink-muted">{subtitle}</p>}
+            <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-4xl rtl:tracking-normal">{title}</h1>
+            {subtitle && <p className="text-base text-ink-muted">{subtitle}</p>}
           </div>
 
           {alerts}

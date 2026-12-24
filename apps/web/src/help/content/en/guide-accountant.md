@@ -16,7 +16,7 @@ Open [Alerts](/alerts). Each receipt without a price is listed under **Price pen
 2. Type the price of one unit from the supplier's invoice, not the total.
 3. Press **Save price**.
 
-Raseed then works out every later movement of that item again. Until then the value is marked **Provisional**.
+Raseed Stock then works out every later movement of that item again. Until then the value is marked **Provisional**.
 
 # 3. Read the value of the stock
 

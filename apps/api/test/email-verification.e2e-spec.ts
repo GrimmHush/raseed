@@ -503,7 +503,7 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       expect(fake.sent).toHaveLength(2);
       const [mail] = welcomes();
       expect(mail!.to).toBe(founderEmail);
-      expect(mail!.subject).toBe('Welcome to Raseed: your first steps');
+      expect(mail!.subject).toBe('Welcome to Raseed Stock: your first steps');
       expect(mail!.text).toMatch(/\/help\/getting-started/);
 
       await resetDb(ctx);

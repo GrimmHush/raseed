@@ -316,7 +316,7 @@ for (const lang of ['en', 'ar'] as const) {
         await settled(page);
         problems.push(...(await tabThrough(page, 'body', `${role} shell`)));
         problems.push(...(await dialogByKeyboard(page, common.support.open, `${role} shell`, 'body')));
-        if (role === 'MANAGEMENT' || role === 'STORES_MANAGER') problems.push(...(await dialogByKeyboard(page, common.search.open, `${role} shell`, 'body')));
+        if (role === 'MANAGEMENT' || role === 'STORES_MANAGER') problems.push(...(await dialogByKeyboard(page, common.search.label, `${role} shell`, 'body')));
 
         for (const route of SCREEN_ROUTES.filter((r) => r.roles.includes(role))) {
           const where = `${role} ${route.name}`;

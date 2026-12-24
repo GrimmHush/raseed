@@ -167,8 +167,8 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       expect.arrayContaining([
         { to: 'ar@rf5.test', subject: trialEndingEmail('ar', { endsOn }).subject },
         { to: 'en@rf5.test', subject: trialEndingEmail('en', { endsOn }).subject },
-        { to: 'ar@rf5.test', subject: 'تغيير في سعر اشتراكك في رصيد' },
-        { to: 'en@rf5.test', subject: 'A change to your Raseed price' },
+        { to: 'ar@rf5.test', subject: 'تغيير في سعر اشتراكك في رصيد ستوك' },
+        { to: 'en@rf5.test', subject: 'A change to your Raseed Stock price' },
       ]),
     );
     const enNotice = fake.sent.find((m) => m.to === 'en@rf5.test' && m.subject.includes('price'))!;
@@ -286,7 +286,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
         await sweep();
         const [mail, ...more] = fake.sent;
         expect(more).toEqual([]);
-        expect(mail).toMatchObject({ to: 'm@sched.test', subject: 'A change to your Raseed price' });
+        expect(mail).toMatchObject({ to: 'm@sched.test', subject: 'A change to your Raseed Stock price' });
         expect(mail!.text).toContain(RENEW_LINE);
         expect(mail!.text).not.toContain('expected to be');
         expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', planPriceId: rise.id, sentAt: T0, recipients: 1 })]);
@@ -435,7 +435,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       return send(msg);
     });
     await Promise.all([sweep(), sweep()]);
-    expect(sent().map((m) => m.subject).sort()).toEqual(['A change to your Raseed price', 'Your Raseed subscription renews tomorrow']);
+    expect(sent().map((m) => m.subject).sort()).toEqual(['A change to your Raseed Stock price', 'Your Raseed Stock subscription renews tomorrow']);
     expect((await notices(id)).map((n) => [n.kind, n.recipients])).toEqual(
       expect.arrayContaining([
         ['RENEWAL_DUE_1', 1],
@@ -448,7 +448,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     // The period ends at 18:00 Nairobi: renewal due at 11:00, grace from 18:00, both on 2027-03-01.
     const id = await company('cap', { status: 'ACTIVE', periodEndsAt: at(7 * HOUR_MS) }, [{ locale: 'en', email: 'm@cap.test' }]);
     await sweep();
-    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription renews tomorrow']);
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed Stock subscription renews tomorrow']);
     ctx.clock.set(at(8 * HOUR_MS));
     await sweep();
     expect(sent()).toHaveLength(1);
@@ -457,7 +457,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     // The next day: grace's email.
     ctx.clock.set(at(DAY_MS));
     await sweep();
-    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription renews tomorrow', 'Your Raseed subscription has not been renewed']);
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed Stock subscription renews tomorrow', 'Your Raseed Stock subscription has not been renewed']);
 
     // Grace ends at 18:00 Nairobi on 2027-03-06 (period end + 5 days). That morning's grace email takes the day's cap, so
     // the read-only email goes the next day (inside its 3-day window), once.
@@ -466,12 +466,12 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     await sweep();
     ctx.clock.set(at(5 * DAY_MS + 8 * HOUR_MS));
     await sweep();
-    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription has not been renewed']);
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed Stock subscription has not been renewed']);
     ctx.clock.set(at(6 * DAY_MS));
     await sweep();
     ctx.clock.set(at(7 * DAY_MS));
     await sweep();
-    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription has not been renewed', 'Your Raseed account is now read-only']);
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed Stock subscription has not been renewed', 'Your Raseed Stock account is now read-only']);
   });
 
   it('M17c (P2, C2): the price notice gives the price date and the expected renewal, projected from periodEndsAt by the interval', async () => {
@@ -497,7 +497,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     const id = await company('beside', { status: 'GRACE', periodEndsAt: at(-HOUR_MS) }, [{ locale: 'ar', email: 'm@beside.test' }]);
     const rise = await addPrice(at(40 * DAY_MS), 12_000);
     await sweep();
-    expect(sent().map((m) => m.subject).sort()).toEqual([graceDayEmail('ar', { readOnlyOn: '' }).subject, 'تغيير في سعر اشتراكك في رصيد'].sort());
+    expect(sent().map((m) => m.subject).sort()).toEqual([graceDayEmail('ar', { readOnlyOn: '' }).subject, 'تغيير في سعر اشتراكك في رصيد ستوك'].sort());
     expect((await notices(id)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ planPriceId: rise.id, capDay: null, recipients: 1 });
   });
 
@@ -520,7 +520,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     expect(sent()).toEqual([]);
     ctx.clock.set(at(HOUR_MS));
     await sweep();
-    expect(sent().map((m) => m.subject)).toEqual(['A change to your Raseed price']);
+    expect(sent().map((m) => m.subject)).toEqual(['A change to your Raseed Stock price']);
     expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', sentAt: at(HOUR_MS), recipients: 1 })]);
     // The rise slid: not at its own date, only 30 days after the retry sent it.
     expect(await priceAt(id, RISE_FROM)).toBe(10_000);
@@ -577,7 +577,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     none.mockRestore();
     ctx.clock.set(at(2 * HOUR_MS));
     await sweep();
-    expect(sent()).toEqual([{ to: 'm@noprov.test', subject: 'A change to your Raseed price' }]);
+    expect(sent()).toEqual([{ to: 'm@noprov.test', subject: 'A change to your Raseed Stock price' }]);
     expect((await notices(id)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ sentAt: at(2 * HOUR_MS), recipients: 1 });
     // P-g once a provider exists: no MANAGEMENT email counts as sent with 0 recipients.
     expect((await notices(nobody)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ sentAt: at(2 * HOUR_MS), recipients: 0 });
@@ -876,7 +876,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       ctx.clock.set(new Date(periodEndsAt.getTime() - 12 * HOUR_MS));
       await sweep();
       expect(sent().filter((m) => m.to === 'founder@receipt.test').map((m) => m.subject).sort()).toEqual(
-        [`Payment received for INV-${String(inv.number).padStart(6, '0')}`, 'Your Raseed subscription renews tomorrow'].sort(),
+        [`Payment received for INV-${String(inv.number).padStart(6, '0')}`, 'Your Raseed Stock subscription renews tomorrow'].sort(),
       );
     });
 
@@ -973,7 +973,7 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       expect(sent()).toEqual([]);
       announce(START, END);
       await sweep();
-      expect(sent()).toEqual([{ to: 'boss@late.test', subject: 'Planned maintenance on Raseed' }]);
+      expect(sent()).toEqual([{ to: 'boss@late.test', subject: 'Planned maintenance on Raseed Stock' }]);
     });
   });
 

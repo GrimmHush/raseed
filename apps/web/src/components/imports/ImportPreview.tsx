@@ -259,7 +259,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
       {error && <Alert>{error}</Alert>}
 
       {committed && job.summary && (
-        <div role="status" className="space-y-1 rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+        <div role="status" className="space-y-1 animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
           <p className="font-semibold">{t('preview.committed')}</p>
           <ul className="space-y-0.5">
             {SUMMARY_KEYS.filter((k) => typeof job.summary?.[k] === 'number').map((k) => (

@@ -15,8 +15,8 @@ export function LandingFooter() {
   const { hash } = useLocation();
   const { statusUrl } = supportConfig();
   return (
-    <footer className="border-t border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-sm text-ink-muted sm:px-6">
+    <footer className="bg-white">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-8 text-md text-ink-muted sm:px-6">
         <span>{t('landing:footer.rights', { year: new Date().getFullYear(), name: t('common:app.name') })}</span>
         <span>
           {t('landing:footer.contact')}{' '}

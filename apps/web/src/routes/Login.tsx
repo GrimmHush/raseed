@@ -10,6 +10,8 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useFormErrors } from '../components/ui/formValidation';
+import { PasswordInput } from '../components/ui/PasswordInput';
 import { isolateValues } from '../components/isolateName';
 import { useTypedForm } from '../pwa/dirtyForm';
 import { Splash } from './HomeGate';
@@ -27,7 +29,14 @@ export function Login() {
   const { login, loading, notice, session, restoring } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const parseForm = (element: HTMLFormElement) => {
+    const form = new FormData(element);
+    return loginFormSchema.safeParse({ identifier: form.get('identifier'), password: form.get('password') });
+  };
+  const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors((element) => {
+    const parsed = parseForm(element);
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [formError, setFormError] = useState<string | null>(null);
   // Audit 07: a sign-in that could not reach the server. Had this device signed in online before, the boot
   // would have opened offline mode from its snapshot instead of this page: say what it takes.
@@ -45,19 +54,16 @@ export function Login() {
     setFormError(null);
     setUnreachable(false);
 
-    const form = new FormData(event.currentTarget);
-    setIdentifier(String(form.get('identifier') ?? ''));
-    const parsed = loginFormSchema.safeParse({
-      identifier: form.get('identifier'),
-      password: form.get('password'),
-    });
+    const element = event.currentTarget;
+    setIdentifier(String(new FormData(element).get('identifier') ?? ''));
+    const parsed = parseForm(element);
 
     if (!parsed.success) {
-      setFieldErrors(forIssues(parsed.error.issues));
+      refuse(forIssues(parsed.error.issues), element);
       return;
     }
 
-    setFieldErrors({});
+    clear();
     try {
       await login(parsed.data);
       void navigate('/', { replace: true }); // the data router's navigate returns a promise; nothing waits on it
@@ -110,13 +116,13 @@ export function Login() {
         </>
       }
     >
-      <form onSubmit={(e) => void onSubmit(e)} onInput={markTyped} noValidate className="space-y-4">
+      <form onSubmit={(e) => void onSubmit(e)} {...formProps} onInput={markTyped} noValidate className="space-y-4">
         {/* Email or a phone number (normalised to E.164 by the shared schema, M14-c): both read LTR. */}
         <Field id="identifier" label={t('auth:login.identifier')} hint={isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']} required>
           <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr />
         </Field>
         <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']} required>
-          <Input name="password" type="password" autoComplete="current-password" />
+          <PasswordInput name="password" autoComplete="current-password" />
         </Field>
 
         <p className="text-sm">

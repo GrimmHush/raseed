@@ -12,6 +12,7 @@ import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Field } from './ui/Field';
 import { Input } from './ui/Input';
+import { useFormErrors } from './ui/formValidation';
 import { SelectField } from './ui/SelectField';
 
 const ROLES = Object.values(Role) as RoleValue[];
@@ -43,7 +44,17 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<RoleValue>(Role.STOREKEEPER);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const parseForm = () => createUserSchema.safeParse({
+    name,
+    email: email.trim() || undefined,
+    phone: phone.trim() || undefined,
+    role,
+    homeProjectId: projectId,
+  });
+  const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors(() => {
+    const parsed = parseForm();
+    return parsed.success ? {} : forIssues(parsed.error.issues);
+  });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -52,18 +63,12 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
     setError(null);
     // Taken now: once the request is in flight the submit button is disabled and no longer holds focus.
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const parsed = createUserSchema.safeParse({
-      name,
-      email: email.trim() || undefined,
-      phone: phone.trim() || undefined,
-      role,
-      homeProjectId: projectId,
-    });
+    const parsed = parseForm();
     if (!parsed.success) {
-      setFieldErrors(forIssues(parsed.error.issues));
+      refuse(forIssues(parsed.error.issues), event.currentTarget);
       return;
     }
-    setFieldErrors({});
+    clear();
     setSaving(true);
     try {
       const created = await api.createUser(parsed.data);
@@ -81,7 +86,7 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
   }
 
   return (
-    <form onSubmit={(event) => void onSubmit(event)} noValidate className="max-w-md space-y-3">
+    <form onSubmit={(event) => void onSubmit(event)} {...formProps} noValidate className="max-w-md space-y-3">
       {error && <Alert>{error}</Alert>}
       <p className="text-sm text-ink-muted">{isolateName(t, 'users.joins', projectName)}</p>
       {/* A standing fact, not an event: a plain note, so it is not announced as an alert on every load. */}

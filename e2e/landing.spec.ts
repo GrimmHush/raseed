@@ -55,6 +55,7 @@ test.describe('landing page', () => {
     await page.getByRole('button', { name: enAuth.signup.submit }).click();
     await expect(page.getByRole('heading', { name: enCommon.dashboard.title })).toBeVisible();
 
+    await page.getByTestId('account-menu').click();
     await page.getByRole('button', { name: enCommon.nav.logout }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { level: 1, name: enLanding.hero.title })).toBeVisible();

@@ -121,7 +121,7 @@ describe('TransferDetail', () => {
     open({ '/transfers/t1': get(view()), '/transfers/t1/receive': reply(409, { code: 'TRANSFER_NOT_IN_TRANSIT' }) });
     await screen.findByLabelText(/Received quantity for/);
     await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
-    expect(await screen.findByText('This transfer is no longer in transit.')).toBeInTheDocument();
+    expect(await screen.findByText('This transfer is no longer in transit. Reload the page to see where it stands.')).toBeInTheDocument();
   });
 
   it('cancels with a reason from a dialog that survives StrictMode', async () => {

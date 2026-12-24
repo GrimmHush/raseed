@@ -1,4 +1,4 @@
-# Raseed
+# Raseed Stock
 
 Multi-tenant warehouse and projects inventory system for construction companies
 and factories. Arabic/English, offline-capable PWA, subscription-billed.

@@ -82,9 +82,9 @@ describe('base32Encode and otpauthUri', () => {
     const uri = new URL(otpauthUri('MZXW6YTB', 'ops+a@example.com'));
     expect(uri.protocol).toBe('otpauth:');
     expect(uri.host).toBe('totp');
-    expect(decodeURIComponent(uri.pathname)).toBe('/Raseed Platform:ops+a@example.com');
+    expect(decodeURIComponent(uri.pathname)).toBe('/Raseed Stock Platform:ops+a@example.com');
     expect(uri.searchParams.get('secret')).toBe('MZXW6YTB');
-    expect(uri.searchParams.get('issuer')).toBe('Raseed Platform');
+    expect(uri.searchParams.get('issuer')).toBe('Raseed Stock Platform');
     expect(uri.searchParams.get('algorithm')).toBe('SHA1');
     expect(uri.searchParams.get('digits')).toBe('6');
     expect(uri.searchParams.get('period')).toBe('30');
@@ -92,7 +92,7 @@ describe('base32Encode and otpauthUri', () => {
 
   it('names the tenant issuer when given one (D-110)', () => {
     const uri = new URL(otpauthUri('MZXW6YTB', 'keeper@example.com', TENANT_TOTP_ISSUER));
-    expect(decodeURIComponent(uri.pathname)).toBe('/Raseed:keeper@example.com');
-    expect(uri.searchParams.get('issuer')).toBe('Raseed');
+    expect(decodeURIComponent(uri.pathname)).toBe('/Raseed Stock:keeper@example.com');
+    expect(uri.searchParams.get('issuer')).toBe('Raseed Stock');
   });
 });

@@ -70,10 +70,10 @@ export function Dialog({ open, onClose, title, children, footer, describedBy }: 
           if (dialog && dialog.isConnected && openRef.current && !dialog.open) dialog.showModal();
         });
       }}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-raised backdrop:bg-slate-900/40"
+      className="m-auto w-[min(28rem,calc(100%-2rem))] animate-rise rounded-card p-0 text-start shadow-raised backdrop:bg-slate-900/40"
     >
-      <div className="space-y-4 p-5">
-        <h2 id={titleId} className="text-lg font-bold text-ink">{title}</h2>
+      <div className="space-y-5 p-6 sm:p-7">
+        <h2 id={titleId} className="text-xl font-semibold tracking-tight text-ink rtl:tracking-normal">{title}</h2>
         {children}
         {footer && <div className="flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -165,13 +166,17 @@ describe('AppShell', () => {
     expect(within(group).queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
   });
 
-  it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the top bar (M8 Task 10)', (role) => {
+  it('keeps the light page out of every dark surface, where the focus outline is white and would vanish on it (M32)', () => {
+    renderShell('MANAGEMENT');
+    expect(screen.getByRole('banner').closest('[class*="bg-brand-950"]')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Main navigation' }).closest('.bg-brand-950')).not.toBeNull();
+  });
+
+  it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the account menu (M8 Task 10, M32)', async (role) => {
     renderShell(role);
+    await userEvent.click(screen.getByRole('button', { name: /^Account/ }));
     const link = screen.getByRole('link', { name: 'Password and sign-in' });
     expect(link).toHaveAttribute('href', '/account/password');
-    // An icon alone at every width: the text is the accessible name and the tooltip, not visible content.
-    expect(link).toHaveAttribute('title', 'Password and sign-in');
-    expect(link).toHaveTextContent('');
   });
 
   // M17c Task 3 fix round 1 (c7): every role can reach the published Terms, outside the role-filtered nav.
@@ -225,7 +230,7 @@ describe('AppShell', () => {
   // M23-b: global search, for the company-wide roles (the server decides as well).
   it.each(['STORES_MANAGER', 'MANAGEMENT'])('a stores manager and management get the search button (%s)', (role) => {
     renderShell(role);
-    const button = screen.getByRole('button', { name: 'Search' });
+    const button = screen.getByRole('button', { name: 'Search items, transfers and documents' });
     expect(button).toBe(screen.getByTestId('topbar-search'));
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     expect(within(screen.getByRole('banner')).getByTestId('topbar-search')).toBe(button);
@@ -234,7 +239,7 @@ describe('AppShell', () => {
   it.each(['STOREKEEPER', 'ACCOUNTANT'])('a storekeeper and an accountant do not (%s)', (role) => {
     renderShell(role);
     expect(screen.queryByTestId('topbar-search')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search items, transfers and documents' })).toBeNull();
   });
 
   it('the button opens the search dialog and focus returns to it on close', async () => {
@@ -304,18 +309,18 @@ describe('AppShell', () => {
 
   it('does not set document.title', async () => {
     // usePageTitle (PageHeader, AuthScreen) owns the title; the shell's effects run after the page's and would overwrite it.
-    document.title = 'Items | Raseed';
+    document.title = 'Items | Raseed Stock';
     renderShell('MANAGEMENT');
     await act(async () => {});
-    expect(document.title).toBe('Items | Raseed');
+    expect(document.title).toBe('Items | Raseed Stock');
   });
 
-  it('does not set document.title in Arabic either (R13: the page names its tab with «رصيد»)', async () => {
+  it('does not set document.title in Arabic either (R13: the page names its tab with «رصيد ستوك»)', async () => {
     await setLocale('ar');
-    document.title = 'الأصناف | رصيد';
+    document.title = 'الأصناف | رصيد ستوك';
     renderShell('MANAGEMENT');
     await act(async () => {});
-    expect(document.title).toBe('الأصناف | رصيد');
+    expect(document.title).toBe('الأصناف | رصيد ستوك');
   });
 
   it('skip link focuses main', async () => {

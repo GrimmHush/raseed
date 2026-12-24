@@ -11,6 +11,9 @@
     "VOID": "Void"
   },
   "entry": {
+    "left": "{{qty}} left after this",
+    "less": "One less",
+    "more": "One more",
     "title": "Record movement",
     "type": "Movement type",
     "project": "Project",

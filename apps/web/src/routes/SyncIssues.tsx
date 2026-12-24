@@ -17,7 +17,7 @@ import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { CONTROL_BORDER } from '../components/ui/control';
+import { CONTROL } from '../components/ui/control';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
@@ -110,7 +110,7 @@ export function SyncIssues() {
         <PageHeader title={t('sync.title')} />
 
         {notice === 'requeued' && (
-          <p role="status" className="rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('sync.requeued')}</p>
+          <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">{t('sync.requeued')}</p>
         )}
         {persisted === false && <p className="text-sm text-warning-700" data-testid="storage-notice">{t('sync.notPersisted')}</p>}
         {storageRatio !== null && storageRatio > QUOTA_WARN_RATIO && (
@@ -473,7 +473,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
       {copied === 'done' && <p role="status" className="text-success-700">{t('offline:sync.copied')}</p>}
       {copied === 'manual' && (
         <div className="space-y-1.5">
-          <label htmlFor={`copy-${issue.id}`} className="block text-sm font-semibold text-ink-muted">{t('offline:sync.copyManual')}</label>
+          <label htmlFor={`copy-${issue.id}`} className="block text-sm font-semibold text-ink">{t('offline:sync.copyManual')}</label>
           <textarea
             id={`copy-${issue.id}`}
             readOnly
@@ -481,7 +481,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
             rows={7}
             value={summary}
             onFocus={(event) => event.currentTarget.select()}
-            className={`w-full rounded-control border ${CONTROL_BORDER} bg-white p-2 text-sm`}
+            className={`min-h-12 w-full ${CONTROL}`}
           />
         </div>
       )}
