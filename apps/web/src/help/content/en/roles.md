@@ -2,6 +2,8 @@
 
 Every person has one role, and the role decides which screens they see and which buttons they get. Management gives a role to each person on the [Users](/settings/users) screen.
 
+Each role has a short guide with pictures: [storekeeper](/help/guide-storekeeper), [accountant](/help/guide-accountant), [stores manager](/help/guide-stores-manager) and [management](/help/guide-management).
+
 # The four roles
 
 **Storekeeper.** Works in their home project only. Records receipts, issues and returns on [Record movement](/movements/new), dispatches transfers from their project and receives transfers sent to it. Can void or correct a movement they recorded themselves, for 24 hours after it was first entered; after that the row offers **Request change** instead. A storekeeper can enter a price only where the project's "Storekeepers may enter prices" setting is on.
