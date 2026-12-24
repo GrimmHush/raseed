@@ -9,8 +9,8 @@ from it.
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
-> - **`release-2026-12-23.5` = master `83a25082`** is what runs: the failed-renewal email and the undo fix (D-208), no
->   migration. `release-2026-12-23.4` (`c07d9963`) before it: the payment address's front page (D-207). `release-2026-12-23.3` (`8adb55cf`) came before it: Paystack removed (D-205) and M28 (D-206), no migration.
+> - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no
+>   migration. `release-2026-12-23.5` (`83a25082`) before it: the failed-renewal email and the undo fix (D-208). `release-2026-12-23.4` (`c07d9963`) before it: the payment address's front page (D-207). `release-2026-12-23.3` (`8adb55cf`) came before it: Paystack removed (D-205) and M28 (D-206), no migration.
 >   `release-2026-12-23.2` (`0dba8da6`) came before it, and followed `release-2026-12-22.3` (`0c530367`: records,
 >   Paystack's refusal cause, D-200), `release-2026-12-22.4` (`ec156375`: `/privacy` and `/refunds`) and
 >   `release-2026-12-23` (`2cbc52ca`: PR #68, M31, two migrations). PR #69 (D-204) is the difference between those two.
@@ -26,7 +26,7 @@ from it.
 >   entered by hand in the console.
 > - **M28 is released** (D-206): busy states, `Money`/`Quantity`, the release guard, the large-table check, the
 >   `screens` workflow. A new migration on a large table needs a `-- Large table: <reason>` line (`docs/OPERATIONS.md` §4).
-> - **M29 is built, not released** (D-210): the keyboard walk of every screen, smaller list answers, and stock figures on the
+> - **M29 is released** (D-210): the keyboard walk of every screen, smaller list answers, and stock figures on the
 >   Items page for storekeepers and accountants, who were refused them. A list answer carries what its screen shows: a new
 >   column needs its field added to the server's select and the shared schema.
 > - **To stop Paddle**, never start with the variable: `docs/runbooks/paddle-stop.md`.

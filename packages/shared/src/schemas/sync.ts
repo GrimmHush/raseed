@@ -118,7 +118,6 @@ export const syncTransferViewSchema = z
             .strict(),
           sentQty: qty,
           receivedQty: qty.nullable(),
-          unitCost: z.string().nullable(),
           shortQty: qty.nullable(),
           shortValue: z.string().nullable(),
         })

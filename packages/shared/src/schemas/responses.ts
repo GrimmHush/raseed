@@ -215,7 +215,6 @@ export const transferLineViewSchema = z
     item: z.object({ id: uuid, code: z.string(), nameEn: z.string().nullable(), nameAr: z.string().nullable(), unit: z.string() }).strict(),
     sentQty: decimal,
     receivedQty: decimal.nullable(),
-    unitCost: decimal.nullable(),
     shortQty: decimal.nullable(),
     shortValue: decimal.nullable(),
   })

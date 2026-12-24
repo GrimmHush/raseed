@@ -86,6 +86,8 @@ describe('transfers', () => {
       qty: string;
       inTransitQty: string;
     };
+  /** The cost stored on a transfer line: no answer carries it (D-211). */
+  const lineCost = async (id: string) => (await ctx.owner.transferLine.findUniqueOrThrow({ where: { id } })).unitCost?.toString() ?? null;
   const transferIns = (transferId: string) =>
     ctx.owner.movement.findMany({ where: { type: 'TRANSFER_IN', transferLine: { transferId } } });
 
@@ -141,8 +143,19 @@ describe('transfers', () => {
       });
       const line1 = sent.body.lines.find((l: { item: { id: string } }) => l.item.id === itemId);
       const line2 = sent.body.lines.find((l: { item: { id: string } }) => l.item.id === item2Id);
-      expect(line1).toMatchObject({ sentQty: '30', receivedQty: null, unitCost: '800', shortQty: null, shortValue: null });
-      expect(line2).toMatchObject({ sentQty: '20', unitCost: '10', item: { code: 'SND-01', unit: 'm3' } });
+      expect(line1).toMatchObject({ sentQty: '30', receivedQty: null, shortQty: null, shortValue: null });
+      expect(line2).toMatchObject({ sentQty: '20', item: { code: 'SND-01', unit: 'm3' } });
+      // D-211: the sending project's cost is in no answer; the line and the audit row keep it.
+      for (const line of sent.body.lines) expect(line).not.toHaveProperty('unitCost');
+      expect(await lineCost(line1.id)).toBe('800');
+      expect(await lineCost(line2.id)).toBe('10');
+      const dispatched = await ctx.owner.auditLog.findFirstOrThrow({ where: { action: 'TRANSFER_DISPATCHED', entityId: sent.body.id } });
+      expect((dispatched.after as { lines: { lineId: string; unitCost: string }[] }).lines).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ lineId: line1.id, unitCost: '800' }),
+          expect.objectContaining({ lineId: line2.id, unitCost: '10' }),
+        ]),
+      );
 
       expect(await qtyOf(projectA)).toBe('70');
       expect(await qtyOf(projectA, item2Id)).toBe('30');
@@ -464,7 +477,7 @@ describe('transfers', () => {
       const pendingReceipt = (await receipt({ qty: '100', unitPrice: undefined, occurredAt: ago(9 * HOUR) }).expect(201)).body;
       // 100 @ 800 + 100 pending (enters at zero): the provisional average is 400.
       const sent = (await dispatch({ lines: [{ itemId, qty: '40' }] }).expect(201)).body;
-      expect(sent.lines[0].unitCost).toBe('400');
+      expect(await lineCost(sent.lines[0].id)).toBe('400');
       await receive(sent.id, allOf(sent)).expect(201);
       const issue = (
         await post('/movements/issue', { projectId: projectB, itemId, qty: '10', occurredAt: ago(3 * HOUR) }, skB.token).expect(201)
@@ -494,10 +507,11 @@ describe('transfers', () => {
       await receipt({ qty: '100', unitPrice: undefined, occurredAt: ago(10 * HOUR) }).expect(201);
       const pendingReceipt = (await ctx.owner.movement.findFirstOrThrow({ where: { type: 'RECEIPT' } })).id;
       const sent = (await dispatch().expect(201)).body;
-      expect(sent.lines[0].unitCost).toBe('0');
+      expect(await lineCost(sent.lines[0].id)).toBe('0');
       await patch(`/movements/${pendingReceipt}/price`, { unitPrice: '700' }, sm.token).expect(200);
-      const detail = (await get(`/transfers/${sent.id}`, skA.token).expect(200)).body;
-      expect(detail.lines[0].unitCost).toBe('700');
+      expect(await lineCost(sent.lines[0].id)).toBe('700');
+      const out = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'TRANSFER_OUT', transferLineId: sent.lines[0].id } });
+      expect(out.unitCost!.toString()).toBe('700');
     });
   });
 

@@ -11,6 +11,26 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-211 — A transfer's answers no longer carry the sending project's cost
+
+**Date:** 2026-12-24
+**Status:** Decided (agent ruling). Closes the point D-210 left open.
+
+**In plain words.** The storekeeper who receives a transfer was sent the other project's average cost, although no screen
+showed it. The server no longer sends it.
+
+**Decision.** `lines[].unitCost` is gone from the transfer detail, from what dispatch, receive and cancel answer, and from
+`incomingTransfers` in the offline snapshot. The line still stores the cost, the receipt is still valued at it (D-018), and
+the `TRANSFER_DISPATCHED` audit row still records it.
+
+**Kept.** `shortValue` and `discrepancyValue`, which the screen shows once a transfer is received. By then the receiver sees
+the same cost on their own item card.
+
+**Consequences.** An installed app is not affected: no version reads the field or checks the answer's shape. A snapshot
+already on a device keeps the old field until its next refresh.
+
+---
+
 ## D-210 — M29: every screen by keyboard, and answers that carry what the screen shows
 
 **Date:** 2026-12-23

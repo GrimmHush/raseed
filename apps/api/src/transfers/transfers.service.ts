@@ -199,9 +199,11 @@ export class TransfersService {
 
     // The recompute above already carried each new TRANSFER_OUT's cost onto its line (D-018);
     // written again here from the stored row, so the line's cost never depends on that detail.
+    const costByLine = new Map<string, string | null>();
     for (const o of outs) {
       const { unitCost } = await this.prisma.db.movement.findUniqueOrThrow({ where: { id: o.movementId }, select: { unitCost: true } });
       await this.prisma.db.transferLine.updateMany({ where: { id: o.lineId }, data: { unitCost: str(unitCost) } });
+      costByLine.set(o.lineId, str(unitCost));
     }
 
     const view = await this.view(transfer.id);
@@ -214,7 +216,7 @@ export class TransfersService {
         toProjectId,
         occurredAt: input.occurredAt.toISOString(),
         docNo: input.docNo ?? null,
-        lines: view.lines.map((l) => ({ lineId: l.id, itemId: l.item.id, sentQty: l.sentQty, unitCost: l.unitCost })),
+        lines: view.lines.map((l) => ({ lineId: l.id, itemId: l.item.id, sentQty: l.sentQty, unitCost: costByLine.get(l.id) ?? null })),
       },
     });
     return view;
@@ -476,6 +478,7 @@ export class TransfersService {
       // The same rules the write paths enforce: role, scope on the side that acts, and status.
       canReceive: inTransit && role !== null && RECEIVERS.includes(role) && this.reaches(t.toProject.id),
       canCancel: inTransit && role !== null && CANCELLERS.includes(role) && this.reaches(t.fromProject.id),
+      // No unit cost: no screen shows it, and it is the sending project's average, which the receiver may not read before receiving (D-211).
       lines: t.lines.map((l) => {
         const short = shortfall(l);
         return {
@@ -483,7 +486,6 @@ export class TransfersService {
           item: l.item,
           sentQty: l.sentQty.toString(),
           receivedQty: str(l.receivedQty),
-          unitCost: str(l.unitCost),
           shortQty: short ? short.qty.toString() : null,
           shortValue: short ? short.value.toString() : null,
         };

@@ -25,7 +25,7 @@ export const incoming = {
   createdAt: '2026-11-10T09:00:00.000Z', hasDiscrepancy: false, discrepancyValue: '0', canReceive: true, canCancel: true,
   lines: [{
     id: L1, item: { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' },
-    sentQty: '10', receivedQty: null, unitCost: '20', shortQty: null, shortValue: null,
+    sentQty: '10', receivedQty: null, shortQty: null, shortValue: null,
   }],
 };
 
