@@ -1,10 +1,11 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { Login } from './Login';
 import { ResetPassword } from './ResetPassword';
 
 const TOKEN = 'tok_0123456789abcdefghijklmnop';
@@ -12,7 +13,13 @@ const TOKEN = 'tok_0123456789abcdefghijklmnop';
 function renderPage(url = `/reset-password?token=${TOKEN}`) {
   return render(
     <MemoryRouter initialEntries={[url]}>
-      <AuthProvider><ResetPassword /></AuthProvider>
+      <AuthProvider>
+        <Routes>
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<p>home</p>} />
+        </Routes>
+      </AuthProvider>
     </MemoryRouter>,
   );
 }
@@ -58,6 +65,27 @@ describe('ResetPassword', () => {
     expect(await screen.findByText('Your password was changed. Log in with the new one.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
     expect(bodyOf(callsTo(api, '/auth/reset-password')[0])).toEqual({ token: TOKEN, newPassword: 'a brand new password' });
+  });
+
+  it("an invite opened in the owner's browser says who is signed in, signs them out and lands on the login form (D-212)", async () => {
+    const owner = {
+      accessToken: 'tok1',
+      user: { id: 'u', name: 'Olivia Owner', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
+      company: { id: 'c', name: 'X', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+    };
+    const api = stubApi({ '/auth/refresh': reply(200, owner), '/auth/reset-password': reply(204), '/auth/logout': reply(204) });
+    renderPage(`/reset-password?token=${TOKEN}&invite=1`);
+    await fill('a brand new password', 'a brand new password');
+
+    expect(await screen.findByText(/still logged in as/)).toHaveTextContent('Olivia Owner');
+    // "Log in" would send this browser home, into the owner's account.
+    expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
+    expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Log out and continue' }));
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+    expect(screen.queryByText('home')).not.toBeInTheDocument();
   });
 
   it('does not call the API when the two passwords differ', async () => {

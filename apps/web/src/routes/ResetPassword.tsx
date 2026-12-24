@@ -4,8 +4,11 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ERROR_CODES, resetPasswordSchema } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { publicApi } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AuthScreen } from '../components/AuthScreen';
+import { isolateName } from '../components/isolateName';
+import { SignOutButton } from '../components/SignOutButton';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -18,12 +21,15 @@ type Stage = 'form' | 'done' | 'invalid';
  * M8 Task 12: sets a new password from the emailed link (/reset-password?token=...). The token is read once
  * into state and the URL is replaced at once, so it does not stay in the address bar or the history entry.
  * A dead or missing link, and a 400 RESET_LINK_INVALID, end in the same screen: ask for a new one.
+ * D-212: the link sets one user's password while the browser may be signed in as another (a manager who opens a new
+ * user's invite). /login sends a signed-in browser home, so the last screen then offers signing out, not "Log in".
  * M27 (D-198, plan ruling 7): an invite is the same link with `&invite=1`; the page then reads "Set your password".
  */
 export function ResetPassword() {
   const { t } = useTranslation(['auth', 'common']);
   const { forError, forIssues } = useErrorText();
   const navigate = useNavigate();
+  const { session, restoring } = useAuth();
   const [params] = useSearchParams();
   const [token] = useState(() => params.get('token') ?? '');
   const [invite] = useState(() => params.get('invite') === '1');
@@ -76,8 +82,17 @@ export function ResetPassword() {
   );
 
   if (stage === 'done') {
+    const signOut = (
+      <SignOutButton label={t('auth:resetPassword.signOut')} onSignedOut={() => void navigate('/login', { replace: true })} />
+    );
+    // While the session restores, neither way on is known to be right yet.
+    const next = session ? signOut : loginLink;
     return (
-      <AuthScreen title={title} footer={loginLink}>
+      <AuthScreen
+        title={title}
+        alerts={session && <Alert tone="warning">{isolateName(t, 'auth:resetPassword.otherSession', session.user.name)}</Alert>}
+        footer={restoring ? null : next}
+      >
         <p role="status" className="text-sm leading-relaxed">{t(invite ? 'auth:resetPassword.inviteDone' : 'auth:resetPassword.done')}</p>
       </AuthScreen>
     );

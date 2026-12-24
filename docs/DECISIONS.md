@@ -11,6 +11,21 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-212 — After an emailed password link, a browser signed in as someone else is told so
+
+**Date:** 2026-12-24
+**Status:** Decided (reported by the owner on the live site). Amends D-198 and the reset page of M8.
+
+**In plain words.** The owner opened a new storekeeper's invite in their own browser, set the password, pressed "Log in" and
+landed in the owner's account. Now the page says who is still logged in and offers "Log out and continue", which goes to the
+login form.
+
+**Decision.** The link needs no session and changes none, so a signed-in browser stays signed in. `/login` sends a signed-in
+browser home, so the last screen shows the sign-out button in place of the link whenever there is a session. It does not
+sign out by itself: that account may have unsent entries, and the button already warns about them.
+
+---
+
 ## D-211 — A transfer's answers no longer carry the sending project's cost
 
 **Date:** 2026-12-24
