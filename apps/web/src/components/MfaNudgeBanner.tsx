@@ -48,7 +48,7 @@ export function MfaNudgeBanner() {
       <span className="flex flex-wrap items-center gap-2">
         <Link
           to={`${MFA_SETTINGS_PATH}#${MFA_SETTINGS_ANCHOR}`}
-          className="flex min-h-11 items-center rounded-md bg-brand-700 px-3 font-medium text-white"
+          className="flex min-h-11 items-center rounded-full bg-brand-700 px-4 font-semibold transition duration-150 hover:bg-brand-800 active:scale-[0.97] text-white"
         >
           {t('mfa.nudge.action')}
         </Link>

@@ -12,7 +12,7 @@ import { earliestAllowedDay, instantFor } from '../components/movementBody';
 import { newId } from '../auth/deviceId';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
+import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { blurIntoSubmit, useChangedFields, useRecheck } from '../components/ui/formValidation';
@@ -110,7 +110,7 @@ export function TransferNew() {
   return (
     <AppShell>
       <Page width="form">
-        <Link to="/transfers" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+        <Link to="/transfers" className={BACK_LINK}>
           {t('transfers:detail.back')}
         </Link>
         <PageHeader title={t('transfers:new.title')} />
@@ -213,8 +213,10 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
   // any edit makes it a different transfer and drops the id.
   const commandId = useRef<string | null>(null);
   // M32 ruling 5: a message shown goes at the edit that puts it right; one that is still true, or new, waits for the submit.
+  const refusedByServer = useRef(false);
   const recheck = useRecheck<null>(() => {
-    if (!hasErrors(errors)) return;
+    // A server's refusal is not for this check to take away: the client saw nothing wrong with the value.
+    if (!hasErrors(errors) || refusedByServer.current) return;
     const parsed = parseForm();
     const fresh = parsed.success ? { line: {} } as Errors : toErrors(parsed.error.issues.map((i) => ({ path: i.path.join('.') })), lines);
     setErrors((current) => stillWrong(current, fresh));
@@ -261,6 +263,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
     setFormError(null);
     setSummaryShown(false);
     clearChanged();
+    refusedByServer.current = false;
 
     const parsed = parseForm();
     if (!parsed.success) {
@@ -284,6 +287,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
       void navigate(`/transfers/${created.id}`);
     } catch (failure) {
       const mapped = toErrors(serverFields(failure), lines);
+      refusedByServer.current = hasErrors(mapped);
       if (hasErrors(mapped)) failWith(mapped);
       else setFormError(forError(failure));
       setSaving(false);

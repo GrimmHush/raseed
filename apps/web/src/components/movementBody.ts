@@ -238,9 +238,10 @@ export function stockLeft(available: string, qty: string): string | null {
   return left.isNegative() ? null : left.toString();
 }
 
-/** One more or one less than a typed quantity, never below zero; something that is not a number starts from zero. */
-export function stepQty(qty: string, by: 1 | -1): string {
-  const text = qty.trim();
-  const next = dec(PLAIN_NUMBER.test(text) ? text : 0).plus(by);
+/** One more or one less than a typed quantity, never below zero (blank counts as zero); null for text that is not a number. */
+export function stepQty(qty: string, by: 1 | -1): string | null {
+  const text = qty.trim() || '0';
+  if (!PLAIN_NUMBER.test(text)) return null;
+  const next = dec(text).plus(by);
   return next.isNegative() ? '0' : next.toString();
 }

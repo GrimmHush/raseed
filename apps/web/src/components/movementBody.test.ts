@@ -197,6 +197,7 @@ describe('stockLeft and stepQty', () => {
     expect(stepQty('', 1)).toBe('1');
     expect(stepQty('2.1', 1)).toBe('3.1');
     expect(stepQty('0.5', -1)).toBe('0');
-    expect(stepQty('abc', 1)).toBe('1');
+    // Never replaces something typed that it cannot read.
+    expect(stepQty('1,5', 1)).toBeNull();
   });
 });

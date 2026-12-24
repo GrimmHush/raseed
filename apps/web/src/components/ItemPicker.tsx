@@ -216,8 +216,8 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
         <p className="text-sm font-semibold text-ink">{t('picker.selected')}</p>
         <div className="flex min-h-11 items-center justify-between gap-3 rounded-control border border-slate-300 bg-white px-3 py-2">
           <div className="min-w-0">
-            <bdi className="block font-mono text-sm font-semibold text-ink">{selected.code}</bdi>
-            <bdi className="block truncate text-ink">{displayName(selected, locale)}</bdi>
+            <span className="block font-mono text-sm font-semibold text-ink"><bdi>{selected.code}</bdi></span>
+            <span className="block truncate text-ink"><bdi>{displayName(selected, locale)}</bdi></span>
           </div>
           <Button
             variant="ghost"
@@ -282,8 +282,8 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
               index === active ? 'bg-brand-50 outline outline-2 -outline-offset-2 outline-brand-600' : ''}`}
           >
             <span className="min-w-0">
-              <bdi className="block font-mono text-sm font-semibold text-ink">{option.item.code}</bdi>
-              <bdi className="block truncate text-ink">{displayName(option.item, locale)}</bdi>
+              <span className="block font-mono text-sm font-semibold text-ink"><bdi>{option.item.code}</bdi></span>
+              <span className="block truncate text-ink"><bdi>{displayName(option.item, locale)}</bdi></span>
             </span>
             {option.kind === 'result' && !option.item.active && (
               <span className="shrink-0"><Badge tone="neutral">{t('picker.inactive')}</Badge></span>

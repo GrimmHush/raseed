@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-dvh bg-surface lg:flex lg:bg-brand-950 print:bg-white">
+    <div className="app-frame min-h-dvh bg-surface lg:flex">
       <a
         href="#main"
         onClick={skipToMain}
@@ -129,8 +129,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Sidebar onSupport={openSupport} />
       {/* bottom-nav-space: below lg the page ends above the bottom bar, so its last line can be scrolled clear of it. */}
       <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col bg-surface lg:my-2 lg:me-2 lg:rounded-card">
-        {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
-            together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
+        {/* One row on a phone: the project name takes what the other controls leave. It still may wrap, when the sync
+            status is long (offline, entries waiting), so no screen scrolls sideways (m1-flow.spec.ts checks it). */}
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:rounded-t-card lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
           <button
             ref={menuRef}
@@ -149,14 +149,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
           {projectName && (
             // Truncated, so a long site name cannot push the bar past a 360px phone; the full name is its title.
-            <p
-              data-testid="project-chip"
-              title={projectName}
-              className="max-w-40 truncate rounded-full bg-surface px-3 py-1 text-sm font-semibold text-ink"
-            >
-              <span className="sr-only">{t('nav.project')}: </span>
-              <bdi>{projectName}</bdi>
-            </p>
+            <div className="flex min-w-20 flex-1 lg:flex-none">
+              <p
+                data-testid="project-chip"
+                title={projectName}
+                className="min-w-0 max-w-40 truncate rounded-full bg-surface px-3 py-1 text-sm font-semibold text-ink"
+              >
+                <span className="sr-only">{t('nav.project')}: </span>
+                <bdi>{projectName}</bdi>
+              </p>
+            </div>
           )}
           {/* M23-b: global search, for the company-wide roles; the server decides too. */}
           {companyWide && (

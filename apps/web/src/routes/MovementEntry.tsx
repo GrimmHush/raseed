@@ -48,7 +48,7 @@ import {
   type MovementPrefill,
 } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
-import { Button, buttonClass } from '../components/ui/Button';
+import { Button, buttonClass, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -250,7 +250,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         {retrying && retryError && (
           <div className="space-y-2">
             <Alert>{t('offline:retry.missing')}</Alert>
-            <Link to="/sync" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('offline:retry.back')}</Link>
+            <Link to="/sync" className={BACK_LINK}>{t('offline:retry.back')}</Link>
           </div>
         )}
         {loadError && (
@@ -601,6 +601,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
       if (Object.keys(mapped).length > 0) {
         setErrors(mapped);
+        refusedByServer.current = true;
         failed();
       } else setFormError(forError(failure));
       // The server's refusal stands. The cache that let the attempt look fine is re-read, not trusted again.
@@ -627,8 +628,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   }
 
   // M32 ruling 5: a message shown goes at the edit that puts it right; one that is still true, or new, waits for the submit.
+  const refusedByServer = useRef(false);
   const recheck = useRecheck<null>(() => {
-    if (Object.keys(errors).length === 0) return;
+    // A server's refusal is not for this check to take away: the client saw nothing wrong with the value.
+    if (Object.keys(errors).length === 0 || refusedByServer.current) return;
     const built = buildEntry(entryValues(), new Date(), timeZone);
     const still = built.ok ? {} : built.errors;
     setErrors((current) => Object.fromEntries(Object.entries(current).filter(([field]) => still[field as EntryField])) as EntryErrors);
@@ -652,6 +655,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    refusedByServer.current = false;
     setErrors({});
     setRefusedTags({});
     setCustomErrors([]);
@@ -981,7 +985,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">
           {t(mode === 'correct' ? 'movements:entry.mode.correctSaved' : 'movements:entry.mode.requestSaved')}
         </p>
-        {item && <Link to={`/items/${item.id}/card`} className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('movements:entry.mode.back')}</Link>}
+        {item && <Link to={`/items/${item.id}/card`} className={BACK_LINK}>{t('movements:entry.mode.back')}</Link>}
       </div>
     );
   }

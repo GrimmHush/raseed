@@ -38,7 +38,7 @@ export function PaddleSection({ paddle }: { paddle: PlatformCompanyDetail['paddl
               {payments.map((p) => (
                 <tr key={p.id} className="border-b border-slate-100 last:border-0">
                   <td className={`${td} tabular-nums`}>{day(p.paidAt)}</td>
-                  <td className={td}><bdi>{p.origin}</bdi>{p.invoiceNumber && <bdi className="block text-ink-muted">{p.invoiceNumber}</bdi>}</td>
+                  <td className={td}><bdi>{p.origin}</bdi>{p.invoiceNumber && <span className="block text-ink-muted"><bdi>{p.invoiceNumber}</bdi></span>}</td>
                   <td className={`${td} text-end tabular-nums`}><bdi>{amount(p.totalMinor, p.currency)}</bdi></td>
                   <td className={td}>
                     {p.adjustments.length === 0 ? t('none') : p.adjustments.map((a, i) => (

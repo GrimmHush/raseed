@@ -116,6 +116,9 @@
   "TERMS_NOT_ACCEPTED": "Tick the box to accept the Terms of Service and the Privacy Policy. If they were updated while the page was open, reload it first.",
   "USER_DE_IDENTIFIED": "This person's details were erased, so their contact, name and access cannot be restored. To give them access again, add them as a new user.",
   "issue": {
+    "future": "This date is in the future. Choose today or an earlier day.",
+    "places": "Enter a number with up to {{max}} decimals, like 25.5.",
+    "many": "List {{max}} or fewer.",
     "empty": "Fill in this field.",
     "choose": "Choose an option.",
     "date": "Choose a date.",

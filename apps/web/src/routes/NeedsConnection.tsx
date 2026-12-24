@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { Role } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { AppShell } from '../components/shell/AppShell';
-import { Button } from '../components/ui/Button';
+import { Button, buttonLinkClass } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
@@ -43,16 +43,16 @@ export function NeedsConnection() {
           <div className="flex flex-wrap gap-3">
             <Button variant="secondary" loading={checking} onClick={() => void tryAgain()}>{t('needsConnection.tryAgain')}</Button>
             {canRecord && (
-              <Link to="/movements/new" className="rounded-control bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-800">
+              <Link to="/movements/new" className={buttonLinkClass('primary')}>
                 {t('needsConnection.recordMovement')}
               </Link>
             )}
             {canRecord && (
-              <Link to="/transfers" className="rounded-control px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+              <Link to="/transfers" className={buttonLinkClass('ghost')}>
                 {t('needsConnection.incomingTransfers')}
               </Link>
             )}
-            <Link to="/sync" className="rounded-control px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+            <Link to="/sync" className={buttonLinkClass('ghost')}>
               {t('needsConnection.sync')}
             </Link>
           </div>

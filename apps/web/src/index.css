@@ -104,6 +104,13 @@
 dialog::backdrop {
   animation: backdrop-in 200ms ease-out;
 }
+/* The dark frame around the light page (AppShell), from lg up. Not a bg-brand-950 class: the focus rule above would then
+   turn the outline white on the light page inside it too (AppShell.test.tsx pins this). */
+@media screen and (min-width: 1024px) {
+  .app-frame {
+    background-color: theme(colors.brand.950);
+  }
+}
 /* A toast sits above the phone's bottom bar. */
 .toast {
   inset-block-end: calc(var(--bottom-nav, 0px) + 1.25rem);

@@ -239,10 +239,10 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
 
 /**
  * Runs axe, attaches the result, and fails on serious or critical violations, gradient text short of AA, or an unexpected
- * `incomplete`. `gradient: false` for a screen without the brand gradient on show (the platform console, a phone width
- * where the sidebar is folded away): text on any gradient still shown is measured, but none is required.
+ * `incomplete`. Since M32 no screen has a gradient (the frame is one colour, which axe judges itself); text on any that
+ * comes back is still measured.
  */
-async function axe(page: Page, screen: string, { gradient = true, phone = false }: { gradient?: boolean; phone?: boolean } = {}): Promise<void> {
+async function axe(page: Page, screen: string, { phone = false }: { phone?: boolean } = {}): Promise<void> {
   // options() before withTags(): options() replaces the whole option object, withTags() adds runOnly to it.
   const results = await new AxeBuilder({ page })
     .options({ rules: Object.fromEntries(BEST_PRACTICE_RULES.map((id) => [id, { enabled: true }])) })
@@ -274,12 +274,9 @@ async function axe(page: Page, screen: string, { gradient = true, phone = false 
   verdict(`${screen}: axe could not judge these (only text on the brand gradient is expected here)`, unjudged);
   const onGradient = await gradientContrast(page);
   verdict(`${screen}: text on a gradient below WCAG AA`, onGradient.failures);
-  // A screen that shows the brand gradient (sidebar, drawer, landing hero, auth panel) must have had text measured
-  // on it: a layout change that hid it from the check would otherwise pass in silence.
-  if (gradient) expect(onGradient.measured, `${screen}: no text found on the brand gradient`).toBeGreaterThan(0);
 }
 
-interface At { url: RegExp; h1: string | RegExp; loaded: Locator; gradient?: boolean }
+interface At { url: RegExp; h1: string | RegExp; loaded: Locator }
 
 /**
  * Proves the screen is the one named and loaded (URL, h1, a data-bearing element), runs axe on it, attaches the
@@ -290,7 +287,7 @@ async function scan(page: Page, screen: string, at: At): Promise<void> {
   const name = typeof at.h1 === 'string' ? new RegExp(`^${escape(at.h1)}$`) : at.h1;
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   await expect(at.loaded.first()).toBeVisible();
-  await axe(page, screen, { gradient: at.gradient ?? true });
+  await axe(page, screen);
 }
 
 /** What sticks out sideways at the current width: the page's own overflow, and the elements past either edge. */
@@ -314,7 +311,7 @@ async function phone(page: Page, screen: string, extra?: () => Promise<void>): P
   const before = page.viewportSize() ?? DESKTOP;
   await page.setViewportSize(PHONE);
   await settle(page);
-  await axe(page, `${screen}-320`, { gradient: false, phone: true });
+  await axe(page, `${screen}-320`, { phone: true });
   await extra?.();
   verdict(`${screen} at 320 px: the page scrolls sideways`, await sidewaysOverflow(page));
   await page.setViewportSize(before);
@@ -349,7 +346,7 @@ async function clippedText(page: Page): Promise<{ text: string; tag: string; scr
  * button may clip its text, and axe runs on the spaced screen. The sheet is proved to apply (the h1's letter spacing)
  * and removed afterwards.
  */
-async function spaced(page: Page, screen: string, gradient: boolean): Promise<void> {
+async function spaced(page: Page, screen: string): Promise<void> {
   const spacing = await page.evaluate((css) => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
@@ -361,7 +358,7 @@ async function spaced(page: Page, screen: string, gradient: boolean): Promise<vo
   expect(spacing, `${screen}: the text-spacing sheet applies`).toBeCloseTo(0.12, 2);
   await settle(page);
   verdict(`${screen} with WCAG 1.4.12 text spacing: headings or buttons clip their text`, await clippedText(page));
-  await axe(page, `${screen}-spaced`, { gradient });
+  await axe(page, `${screen}-spaced`);
   await page.evaluate(() => {
     const w = window as unknown as { __textSpacing?: CSSStyleSheet };
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== w.__textSpacing);
@@ -373,7 +370,7 @@ async function spaced(page: Page, screen: string, gradient: boolean): Promise<vo
 async function visit(page: Page, screen: string, at: At, extra?: () => Promise<void>): Promise<void> {
   await scan(page, screen, at);
   await phone(page, screen, extra);
-  await spaced(page, screen, at.gradient ?? true);
+  await spaced(page, screen);
 }
 
 /** Opens a dialog, lets it settle, scans it, and closes it with `close` (Escape by default). */
@@ -421,7 +418,7 @@ async function searchDialog(page: Page, copy: Copy, screen: string, { term, item
   await expect(page.getByRole('dialog')).toBeVisible();
   await settle(page);
   verdict(`${screen} at 320 px: the page scrolls sideways with the search open`, await sidewaysOverflow(page));
-  await axe(page, screen, { gradient: false, phone: true });
+  await axe(page, screen, { phone: true });
   await close();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
@@ -586,8 +583,6 @@ for (const lang of ['en', 'ar'] as const) {
         url: /\/platform\/login$/,
         h1: copy.platform.login.title,
         loaded: page.getByLabel(copy.platform.login.email, { exact: true }),
-        // The platform console is plain white, with no brand gradient.
-        gradient: false,
       });
     });
 
@@ -603,7 +598,7 @@ for (const lang of ['en', 'ar'] as const) {
     // gradient on show (the page has its own plain header), so none is required.
     test('help centre index, signed out (M26)', async () => {
       await page.goto('/help');
-      await visit(page, `help-index-${lang}`, { url: /\/help$/, h1: common.help.title, loaded: page.getByRole('list', { name: common.help.articles, exact: true }), gradient: false });
+      await visit(page, `help-index-${lang}`, { url: /\/help$/, h1: common.help.title, loaded: page.getByRole('list', { name: common.help.articles, exact: true }) });
     });
 
     test('help centre search with no match (M26)', async () => {
@@ -614,7 +609,6 @@ for (const lang of ['en', 'ar'] as const) {
         url: /\/help$/,
         h1: common.help.title,
         loaded: page.getByText(fill(common.help.none, { term })),
-        gradient: false,
       });
     });
 
@@ -699,7 +693,6 @@ for (const lang of ['en', 'ar'] as const) {
         url: /\/help\/valuation$/,
         h1: helpArticleTitle(lang, 'valuation'),
         loaded: page.getByRole('link', { name: common.help.allArticles, exact: true }),
-        gradient: false,
       });
     });
 
@@ -710,7 +703,6 @@ for (const lang of ['en', 'ar'] as const) {
         url: /\/help\/guide-storekeeper$/,
         h1: helpArticleTitle(lang, 'guide-storekeeper'),
         loaded: page.getByRole('link', { name: common.help.allArticles, exact: true }),
-        gradient: false,
       });
       const pictures = page.locator('main img[src^="/guide/roles/"]');
       expect(await pictures.count()).toBeGreaterThan(0);
@@ -1029,7 +1021,7 @@ for (const lang of ['en', 'ar'] as const) {
       await axe(page, `install-banner-${lang}`);
       await page.setViewportSize(PHONE);
       await settle(page);
-      await axe(page, `install-banner-phone-${lang}`, { gradient: false, phone: true });
+      await axe(page, `install-banner-phone-${lang}`, { phone: true });
       await page.setViewportSize(DESKTOP);
     });
 
@@ -1213,13 +1205,13 @@ test.describe.serial('accessibility (axe) of the platform console', () => {
       }
       await page.getByRole('link', { name: platform.nav.companies, exact: true }).click();
       const companies = tableRegion(page, COPY[lang], platform.companies.title);
-      await visit(page, `platform-companies-${lang}`, { url: /\/platform$/, h1: platform.companies.title, loaded: companies, gradient: false });
+      await visit(page, `platform-companies-${lang}`, { url: /\/platform$/, h1: platform.companies.title, loaded: companies });
       const first = companies.getByRole('link').first();
       const name = (await first.textContent())!.trim();
       await first.click();
-      await visit(page, `platform-company-${lang}`, { url: /\/platform\/companies\/[0-9a-f-]+$/, h1: name, loaded: page.getByRole('heading', { level: 2 }), gradient: false });
+      await visit(page, `platform-company-${lang}`, { url: /\/platform\/companies\/[0-9a-f-]+$/, h1: name, loaded: page.getByRole('heading', { level: 2 }) });
       await page.getByRole('link', { name: platform.nav.audit, exact: true }).click();
-      await visit(page, `platform-audit-${lang}`, { url: /\/platform\/audit$/, h1: platform.audit.title, loaded: tableRegion(page, COPY[lang]), gradient: false });
+      await visit(page, `platform-audit-${lang}`, { url: /\/platform\/audit$/, h1: platform.audit.title, loaded: tableRegion(page, COPY[lang]) });
       // M18 Task 8 (D-172): the metrics. The week table is always drawn (a week the rollup has not reached shows a dash),
       // so it is the loaded marker even on a database where the rollup job never ran.
       await page.getByRole('link', { name: platform.nav.metrics, exact: true }).click();
@@ -1227,7 +1219,6 @@ test.describe.serial('accessibility (axe) of the platform console', () => {
         url: /\/platform\/metrics$/,
         h1: platform.metrics.title,
         loaded: tableRegion(page, COPY[lang], platform.metrics.weeksTitle),
-        gradient: false,
       });
     }
   });

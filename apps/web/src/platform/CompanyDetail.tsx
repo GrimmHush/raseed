@@ -444,7 +444,7 @@ function UnappliedCell({ payment, onDone }: { payment: PlatformPayment; onDone: 
       <>
         <span className="block">{reason}</span>
         <span className="block text-ink-muted tabular-nums">{t('platform:detail.resolvedOn', { day: dayInZone(payment.resolvedAt, DEFAULT_TIMEZONE) })}</span>
-        {payment.resolvedNote && <bdi className="block text-ink-muted">{payment.resolvedNote}</bdi>}
+        {payment.resolvedNote && <span className="block text-ink-muted"><bdi>{payment.resolvedNote}</bdi></span>}
       </>
     );
   }

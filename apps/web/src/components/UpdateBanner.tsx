@@ -27,7 +27,7 @@ export function UpdateBanner() {
       <span>{required ? t('update.required') : needRefresh ? t('update.available') : t('update.offlineReady')}</span>
       <span className="flex items-center gap-2">
         {(needRefresh || required) && (
-          <button type="button" onClick={reload} className="min-h-11 rounded-md bg-brand-700 px-3 font-medium text-white">
+          <button type="button" onClick={reload} className="min-h-11 rounded-full bg-brand-700 px-4 font-semibold transition duration-150 hover:bg-brand-800 active:scale-[0.97] text-white">
             {t('update.reload')}
           </button>
         )}

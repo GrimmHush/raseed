@@ -16,7 +16,7 @@ import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Badge } from '../components/ui/Badge';
-import { Button } from '../components/ui/Button';
+import { Button, buttonLinkClass } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -135,7 +135,7 @@ export function Catalog() {
         <PageHeader
           title={t('catalog:title')}
           actions={canEdit && (
-            <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+            <WriteLink to="/items/new" className={buttonLinkClass('primary')}>
               {t('catalog:add')}
             </WriteLink>
           )}
@@ -167,7 +167,7 @@ export function Catalog() {
                 title={t('catalog:empty')}
                 body={t(canEdit ? 'catalog:emptyNext' : 'catalog:emptyAsk')}
                 action={canEdit && (
-                  <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                  <WriteLink to="/items/new" className={buttonLinkClass('primary')}>
                     {t('catalog:add')}
                   </WriteLink>
                 )}
@@ -175,7 +175,7 @@ export function Catalog() {
             )}
           </Card>
         ) : (
-          <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
+          <div className={`${TABLE_WRAP} rounded-card bg-white shadow-card`}>
             {/* One table at every width: from sm up it is a grid, below sm each row stacks (code and name, quantity, actions). */}
             <table role="table" aria-label={t('catalog:listLabel')} className={`${TABLE} ${STACK_TABLE}`}>
               <thead role="rowgroup" className={STACK_THEAD}>
@@ -194,10 +194,10 @@ export function Catalog() {
                   return (
                     <tr role="row" key={item.id} className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 p-4 sm:table-row sm:p-0">
                       <td role="cell" className={`${STACK_TD} basis-full sm:basis-auto`}>
-                        <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
+                        <span className="block font-mono text-sm font-semibold text-ink"><bdi>{item.code}</bdi></span>
                       </td>
                       <td role="cell" className={`${STACK_TD} min-w-0 basis-full sm:basis-auto`}>
-                        <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
+                        <span className="block truncate text-ink-muted"><bdi>{displayName(item, locale)}</bdi></span>
                       </td>
                       <td role="cell" className={`${STACK_TD} hidden text-ink-muted sm:table-cell`}><bdi>{item.unit}</bdi></td>
                       <td role="cell" className={`${STACK_TD} ms-auto tabular-nums sm:ms-0 sm:text-end`}>

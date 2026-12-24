@@ -98,7 +98,7 @@ export function CustomFieldsSettings() {
                   {lists[entity].map((def) => (
                     <li key={def.id} className="flex min-h-14 items-center justify-between gap-3 px-5 py-4 sm:px-7">
                       <div className="min-w-0">
-                        <bdi className="block truncate font-semibold text-ink">{fieldLabel(def, locale)}</bdi>
+                        <span className="block truncate font-semibold text-ink"><bdi>{fieldLabel(def, locale)}</bdi></span>
                         <p className="text-sm text-ink-muted">
                           <bdi className="font-mono">{def.key}</bdi> · {t(`settings:customFields.types.${def.type}`)}
                           {def.required && ` · ${t('settings:customFields.required')}`}

@@ -42,9 +42,16 @@ function issueKey(field: string, issue: Issue): [string, Record<string, string>?
       }
       return Number(issue.minimum) === 0 && kind === 'whole' ? ['issue.positive'] : ['issue.low', { min: String(issue.minimum) }];
     case 'too_big':
+      if (issue.origin === 'array') return ['issue.many', { max: String(issue.maximum) }];
       return [issue.origin === 'string' ? 'issue.long' : 'issue.high', { max: String(issue.maximum) }];
-    default:
+    default: {
+      // The shared schemas' own refusals, told apart by their words (formErrors.test pins them to the schemas).
+      if (issue.message === 'Cannot be in the future') return ['issue.future'];
+      if (issue.message === 'Must be greater than zero') return ['issue.positive'];
+      const places = /at most (\d+) places/.exec(issue.message)?.[1];
+      if (places) return ['issue.places', { max: places }];
       return [`issue.${issue.format === 'email' ? 'email' : (kind ?? 'invalid')}`];
+    }
   }
 }
 

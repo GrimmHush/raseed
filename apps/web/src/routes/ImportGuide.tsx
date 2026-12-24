@@ -8,6 +8,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
+import { buttonLinkClass } from '../components/ui/Button';
 
 const STEPS = [1, 2, 3, 4, 5, 6] as const;
 const RULES = ['dates', 'numbers', 'booleans', 'formulas'] as const;
@@ -16,7 +17,7 @@ const ORDER: ImportKindValue[] = [ImportKind.ITEMS, ImportKind.OPENING_BALANCES,
 /** The kinds whose templates carry company custom field columns (D-041, A6). */
 const WITH_CUSTOM = new Set<ImportKindValue>([ImportKind.ITEMS, ImportKind.MOVEMENTS]);
 
-const SECTION = 'rounded-card border border-slate-200 bg-white p-4 shadow-card sm:p-6';
+const SECTION = 'rounded-card bg-white p-4 shadow-card sm:p-6';
 
 /**
  * The in-app import guide (HANDOVER section 10): six steps with screenshots in the reader's language,
@@ -40,7 +41,7 @@ export function ImportGuide() {
           title={t('title')}
           subtitle={t('intro')}
           actions={canImport && (
-            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+            <Link to="/imports" className={buttonLinkClass('primary')}>
               {t('openCentre')}
             </Link>
           )}

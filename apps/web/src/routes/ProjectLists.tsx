@@ -9,7 +9,7 @@ import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
+import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
@@ -56,7 +56,7 @@ export function ProjectLists() {
   return (
     <AppShell>
       <Page width="reading">
-        <Link to="/settings/projects" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">
+        <Link to="/settings/projects" className={BACK_LINK}>
           {t('settings:lists.back')}
         </Link>
         <PageHeader

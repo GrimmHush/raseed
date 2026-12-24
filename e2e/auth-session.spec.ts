@@ -45,6 +45,7 @@ test('a signed-up user survives a reload and can switch to English', async ({ pa
 
   // The toggle saves the choice on the server (PATCH /me/locale); wait for it, so the checks below read a saved choice.
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/me/locale') && r.request().method() === 'PATCH');
+  await page.getByTestId('account-menu').click();
   await page.getByRole('button', { name: arCommon.language.en }).click();
   expect((await saved).ok()).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');

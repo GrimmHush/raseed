@@ -38,6 +38,14 @@ export function buttonClass(variant: keyof typeof VARIANTS = 'secondary', size: 
   return `rounded-full font-semibold transition duration-150 enabled:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 ${SIZES[size]} ${VARIANTS[variant]}`;
 }
 
+/** `buttonClass` for a link: laid out as a flex box, so a block or inline link centres its text in the 44px target. */
+export function buttonLinkClass(variant: keyof typeof VARIANTS = 'secondary', size: keyof typeof SIZES = 'md'): string {
+  return `inline-flex w-fit items-center justify-center whitespace-nowrap active:scale-[0.97] ${buttonClass(variant, size)}`;
+}
+
+/** The link above a screen's title that goes back to its list. */
+export const BACK_LINK = 'flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline';
+
 export function Button({
   variant = 'primary',
   size = 'md',

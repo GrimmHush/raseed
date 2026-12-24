@@ -18,6 +18,7 @@ export const PasswordInput = forwardRef<HTMLInputElement, Omit<InputProps, 'type
       <Input ref={ref} ltr {...props} type={shown ? 'text' : 'password'} autoCapitalize="none" spellCheck={false} className={`pe-20 ${className}`} />
       <button
         type="button"
+        data-same-field
         aria-controls={props.id}
         disabled={props.disabled}
         onClick={() => setShown((now) => !now)}

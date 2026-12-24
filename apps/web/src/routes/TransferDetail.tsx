@@ -14,7 +14,7 @@ import { instantFor, isValidReason, nearBackdateLimit } from '../components/move
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
-import { Button } from '../components/ui/Button';
+import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
@@ -101,7 +101,7 @@ export function TransferDetail() {
   return (
     <AppShell>
       <Page width="reading">
-        <Link to="/transfers" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('transfers:detail.back')}</Link>
+        <Link to="/transfers" className={BACK_LINK}>{t('transfers:detail.back')}</Link>
         {/* Nothing to name (a wrong address, another project's record): the page still needs its one h1. */}
         {loadError && !view && <PageHeader title={t('transfers:title')} />}
         {loadError && (
@@ -214,8 +214,8 @@ function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue
   return (
     <tr className={short ? 'bg-danger-50' : undefined}>
       <td className={TD}>
-        <bdi className="block font-mono text-xs font-semibold text-ink">{line.item.code}</bdi>
-        <bdi className="block text-ink-muted">{displayName(line.item, locale)}</bdi>
+        <span className="block font-mono text-xs font-semibold text-ink"><bdi>{line.item.code}</bdi></span>
+        <span className="block text-ink-muted"><bdi>{displayName(line.item, locale)}</bdi></span>
       </td>
       <td className={TD_NUM}>{qty(line.sentQty)}</td>
       <td className={TD_NUM}>{line.receivedQty === null ? <span className="text-ink-subtle">{t('detail.notYet')}</span> : qty(line.receivedQty)}</td>

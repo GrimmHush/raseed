@@ -21,10 +21,11 @@ export function blurUpdate<F extends string>(
  * error moves the layout (the static submit row on sm+ widths), so the mouseup of that click can land off the button
  * and the click is lost; the submit validates anyway, so the blur says nothing. Safari on macOS does not focus a button
  * on click (relatedTarget is null), so there the blur still runs: a known limit.
+ * The same for a control that belongs to the field itself (a password's Show button, `data-same-field`).
  */
 export function blurIntoSubmit(event: { relatedTarget: EventTarget | null }): boolean {
   const to = event.relatedTarget;
-  return to instanceof Element && to.closest('button[type="submit"], [data-submit]') !== null;
+  return to instanceof Element && to.closest('button[type="submit"], [data-submit], [data-same-field]') !== null;
 }
 
 /**
@@ -45,8 +46,9 @@ export function useChangedFields<F extends string>(): {
 
 type Errors = Record<string, string>;
 
-/** A change of the first field re-checks the second when that one shows an error (a repeated password). */
-const LINKED: Partial<Record<string, string>> = { newPassword: 'confirmPassword' };
+/** A change of the first field re-checks the second when that one shows an error: a repeated password, or a problem of the
+ * pair that is shown on the other one (a project or a person, an email or a phone). */
+const LINKED: Partial<Record<string, string>> = { newPassword: 'confirmPassword', personName: 'projectId', phone: 'email' };
 
 /**
  * M32 ruling 5, for every form: a field says nothing while it is first typed in, is checked on leaving it if it was

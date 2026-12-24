@@ -94,7 +94,7 @@ export function Help() {
             {shown.length === 0 ? (
               <p className="mt-4 text-ink-muted">{t('help.none', { term: query.trim() })}</p>
             ) : (
-              <ul aria-label={t('help.articles')} className="mt-4 divide-y divide-slate-200 rounded-card border border-slate-200 bg-white">
+              <ul aria-label={t('help.articles')} className="mt-4 divide-y divide-slate-100 rounded-card bg-white shadow-card">
                 {shown.map((a) => (
                   <li key={a.slug}>
                     <Link to={`/help/${a.slug}`} className="flex min-h-11 items-center px-4 py-2 font-medium text-brand-700 hover:bg-surface">{a.title}</Link>

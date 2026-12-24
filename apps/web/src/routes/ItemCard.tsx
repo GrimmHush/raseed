@@ -14,7 +14,7 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
-import { Button } from '../components/ui/Button';
+import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -87,7 +87,7 @@ export function ItemCard() {
   return (
     <AppShell>
       <Page width="data" busy={loading}>
-        <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+        <Link to="/items" className={BACK_LINK}>
           {t('movements:card.back')}
         </Link>
         <PageHeader title={t('movements:card.title')} />
@@ -283,9 +283,9 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       {/* The head of a paper bin card: who the item is, how it is counted, and where its balance stands. */}
       <Card className="space-y-4">
         <div className="flex flex-col items-start">
-          <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
-          <bdi className="block text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal">{displayName(item, locale)}</bdi>
-          {otherName && <bdi className="block text-md text-ink-muted">{otherName}</bdi>}
+          <span className="block font-mono text-sm font-semibold text-ink"><bdi>{item.code}</bdi></span>
+          <span className="block text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal"><bdi>{displayName(item, locale)}</bdi></span>
+          {otherName && <span className="block text-md text-ink-muted"><bdi>{otherName}</bdi></span>}
         </div>
         <dl className="flex flex-wrap gap-x-8 gap-y-2 text-md">
           <div>
@@ -308,7 +308,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
             <p className="text-sm text-brand-100">{t('card.qtyOnHand')}</p>
             <p className="mt-1 text-5xl font-semibold tracking-tight rtl:tracking-normal">
               <span data-testid="balance-qty" className="tabular-nums">{formatQty(data.balance.qty, locale)}</span>
-              <bdi className="ms-2 text-xl font-normal tracking-normal">{item.unit}</bdi>
+              <span className="ms-2 text-xl font-normal tracking-normal"><bdi>{item.unit}</bdi></span>
             </p>
           </div>
           <div className="grid grid-cols-2 content-center gap-x-6 gap-y-5 p-5 sm:p-7">
@@ -440,7 +440,7 @@ function Figure({ label, value, testId, unit, tip }: { label: string; value: str
       </div>
       <p className="mt-1 text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal">
         <span data-testid={testId} className="tabular-nums">{value}</span>
-        {unit && <bdi className="ms-1.5 text-md font-normal tracking-normal text-ink-muted">{unit}</bdi>}
+        {unit && <span className="ms-1.5 text-md font-normal tracking-normal text-ink-muted"><bdi>{unit}</bdi></span>}
       </p>
     </div>
   );

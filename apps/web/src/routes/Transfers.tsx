@@ -10,7 +10,7 @@ import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { Alert } from '../components/ui/Alert';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
-import { Button } from '../components/ui/Button';
+import { Button, buttonLinkClass } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { usePersistedFilters } from '../components/usePersistedFilters';
@@ -156,16 +156,15 @@ export function Transfers() {
       <Page width="reading" busy={loading}>
         <PageHeader
           title={offline ? t('offline:transfers.title') : t('transfers:title')}
+          // Beside the title, not on a row of its own; open, the note takes the line under it.
+          aside={<HelpTip label={t('transfers:inTransitHelpLabel')} href="/help/transfers" hrefLabel={t('common:help.learnMore')}>{t('transfers:inTransitHelp')}</HelpTip>}
           actions={canDispatch && !offline && (
-            <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+            <Link to="/transfers/new" className={buttonLinkClass('primary')}>
               {t('transfers:newTransfer')}
             </Link>
           )}
         />
 
-        <div>
-          <HelpTip label={t('transfers:inTransitHelpLabel')} href="/help/transfers" hrefLabel={t('common:help.learnMore')}>{t('transfers:inTransitHelp')}</HelpTip>
-        </div>
         {offline && <p className="text-sm text-ink-muted">{t('offline:transfers.offlineNote')}</p>}
         {tabs.length > 0 && (
           <SegmentedControl
@@ -218,7 +217,7 @@ export function Transfers() {
                 title={t('transfers:list.empty')}
                 body={t(canDispatch ? 'transfers:list.emptyNext' : 'transfers:list.emptyView')}
                 action={canDispatch && (
-                  <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-control bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                  <Link to="/transfers/new" className={buttonLinkClass('primary')}>
                     {t('transfers:newTransfer')}
                   </Link>
                 )}
@@ -227,10 +226,10 @@ export function Transfers() {
           </Card>
         )}
         {rows && rows.length > 0 && (
-          <ul className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-card bg-white shadow-card">
             {rows.map((row) => (
               <li key={row.id}>
-                <Link to={`/transfers/${row.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-3 hover:bg-surface">
+                <Link to={`/transfers/${row.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-4 transition duration-150 hover:bg-surface sm:px-6">
                   <span className="min-w-0 space-y-0.5">
                     <span className="block font-semibold text-ink">
                       {t('transfers:list.route', { from: isolate(row.from.name), to: isolate(row.to.name) })}

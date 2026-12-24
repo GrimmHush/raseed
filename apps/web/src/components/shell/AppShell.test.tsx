@@ -166,6 +166,12 @@ describe('AppShell', () => {
     expect(within(group).queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
   });
 
+  it('keeps the light page out of every dark surface, where the focus outline is white and would vanish on it (M32)', () => {
+    renderShell('MANAGEMENT');
+    expect(screen.getByRole('banner').closest('[class*="bg-brand-950"]')).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Main navigation' }).closest('.bg-brand-950')).not.toBeNull();
+  });
+
   it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the account menu (M8 Task 10, M32)', async (role) => {
     renderShell(role);
     await userEvent.click(screen.getByRole('button', { name: 'Account' }));
