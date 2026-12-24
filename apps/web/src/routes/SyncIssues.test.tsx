@@ -420,6 +420,11 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(within(card).getByText(`الكمية غير كافية: المتاح ${quN('5', 'bag')}، والمطلوب ${quN('8', 'bag')}.`)).toBeInTheDocument();
     expect(card.textContent).toContain('أسمنت');
+    // The item's code and the quantity's figure each stay before their Arabic word, read from the right (M30).
+    const [item, quantity] = card.querySelectorAll('bdi');
+    expect(item).toHaveAttribute('dir', 'rtl');
+    expect(quantity).toHaveTextContent(quN('8', 'bag'));
+    expect(quantity).not.toHaveAttribute('dir');
     expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
   });
 

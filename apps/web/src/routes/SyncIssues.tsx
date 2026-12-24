@@ -276,16 +276,16 @@ function useEntryFacts() {
 }
 
 function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload'>; reference: CachedReference | null }) {
-  const { t } = useTranslation('offline');
+  const { t, i18n } = useTranslation('offline');
   const facts = useEntryFacts()(command, reference);
   const route = facts.route
     ? isolateValues(t, 'sync.fromTo', { from: <bdi>{facts.route.from}</bdi>, to: <bdi>{facts.route.to}</bdi> })
     : <bdi>{facts.project}</bdi>;
   return (
     <div className="space-y-0.5">
-      <p className="font-semibold text-ink">{isolateValues(t, 'sync.facts.heading', { item: <bdi>{facts.item}</bdi> }, { type: facts.typeLabel })}</p>
+      <p className="font-semibold text-ink">{isolateValues(t, 'sync.facts.heading', { item: <bdi dir={i18n.dir()} /* a code comes first, and would turn an Arabic name around */>{facts.item}</bdi> }, { type: facts.typeLabel })}</p>
       <p className="text-ink-muted">
-        {facts.qty && <><span>{isolateValues(t, 'sync.facts.qty', { value: <bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi> })}</span>{' · '}</>}
+        {facts.qty && <><span>{isolateValues(t, 'sync.facts.qty', { value: <bdi>{facts.qty}</bdi> })}</span>{' · '}</>}
         {facts.date && <><span>{isolateValues(t, 'sync.facts.date', { value: <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi> })}</span>{' · '}</>}
         <span>{isolateValues(t, 'sync.facts.project', { value: route })}</span>
       </p>
