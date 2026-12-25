@@ -11,12 +11,11 @@ import { resetUpdateHandshake, startUpdateResponder } from './updateHandshake';
  */
 export interface UpdateState {
   needRefresh: boolean;
-  offlineReady: boolean;
   /** M13-e: the API asked for a newer client. Advisory: the banner says so; nothing is refused. */
   required: boolean;
 }
 
-let state: UpdateState = { needRefresh: false, offlineReady: false, required: false };
+let state: UpdateState = { needRefresh: false, required: false };
 let registration: { update: () => Promise<unknown> } | undefined;
 let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
 const listeners = new Set<() => void>();
@@ -42,7 +41,6 @@ export function registerUpdates(): void {
   startUpdateResponder(hasUpdateBanner);
   updateSW = registerSW({
     onNeedRefresh: () => set({ needRefresh: true }),
-    onOfflineReady: () => set({ offlineReady: true }),
     onRegisteredSW: (_url, r) => {
       registration = r;
     },
@@ -85,7 +83,7 @@ export function hasUpdateBanner(): boolean {
 }
 
 export function dismissUpdate(): void {
-  set({ needRefresh: false, offlineReady: false, required: false });
+  set({ needRefresh: false, required: false });
 }
 
 /** For tests. */
@@ -93,6 +91,6 @@ export function resetUpdateStore(): void {
   resetUpdateHandshake();
   updateSW = null;
   registration = undefined;
-  state = { needRefresh: false, offlineReady: false, required: false };
+  state = { needRefresh: false, required: false };
   listeners.forEach((l) => l());
 }

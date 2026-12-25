@@ -84,6 +84,16 @@ describe('EditRequests as the stores manager', () => {
     expect(cell('qty')).toHaveTextContent('90');
   });
 
+  it('compares the supplier and the delivery note when either side has one (D-217)', async () => {
+    const paper = { movement: { ...movement, supplier: 'Bamburi', docNo: 'DN-42' }, proposed: { qty: '100', unitPrice: '700', occurredAt: movement.occurredAt, supplier: 'Bamburi', docNo: 'DN-24' } };
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1', paper)]) });
+    const row = await screen.findByTestId('edit-request');
+    const cell = (field: string) => row.querySelector(`[data-field="${field}"]`)!;
+    expect(cell('supplier')).toHaveAttribute('data-changed', 'false');
+    expect(cell('docNo')).toHaveAttribute('data-changed', 'true');
+    expect(cell('docNo')).toHaveTextContent('DN-24');
+  });
+
   it('approve calls the endpoint and removes the request from the queue', async () => {
     const mock = open('STORES_MANAGER', {
       '/edit-requests?status=PENDING': queue([request('r1'), request('r2')]),

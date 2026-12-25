@@ -6,7 +6,7 @@ import { entryFor, type ImportedMovement, type MovementsService } from '../../mo
 import { ledgerKey, type LedgerKey, type LedgerRow, type ValuationService } from '../../valuation/valuation.service';
 import { addedNegatives, PREVIEW_CREATED_AT, type PreviewFileRow } from './ledger-preview';
 import { issue, readCell } from './row-schema';
-import type { ParsedRow, PipelineContext } from './types';
+import type { ImportDays, ParsedRow, PipelineContext } from './types';
 
 /**
  * The pieces the two ledger imports, MOVEMENTS and OPENING_BALANCES, share (D-042, D-043): the item
@@ -74,6 +74,13 @@ export interface AcceptedRow {
   day: string;
   occurredAt: Date;
   movement: ImportedMovement;
+}
+
+/** The first and last day of the accepted rows; undefined when there is none. */
+export function daysOf(accepted: readonly AcceptedRow[]): ImportDays | undefined {
+  if (accepted.length === 0) return undefined;
+  const days = accepted.map((a) => a.day).sort();
+  return { firstDay: days[0]!, lastDay: days[days.length - 1]! };
 }
 
 /**

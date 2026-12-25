@@ -43,7 +43,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `ITEM_CODE_TAKEN` | 409 | Another item already uses this code. Choose a different one. | هذا الرمز مستخدم لصنف آخر. اختر رمزًا مختلفًا. | `routes/ItemForm.tsx` |
 | `ITEM_CODE_IMMUTABLE` | 409 | An item code cannot change once the item has movements. | لا يمكن تغيير رمز الصنف بعد تسجيل أول حركة. | `routes/ItemForm.tsx` |
 | `ITEM_INACTIVE` | 409 | That item is deactivated. Reactivate it to record an inbound movement. | هذا الصنف غير مُفعَّل. فعِّله أولاً لتسجيل حركة إدخال. | (text only) |
-| `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
+| `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `components/VoidDialog.tsx`, `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
 | `PROJECT_ARCHIVED` | 409 | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | (text only) |
 | `BACKDATE_NOT_ALLOWED` | 403 | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `routes/SyncIssues.tsx` |
 | `PRICE_NOT_ALLOWED` | 403 | You can't enter prices on this project. Ask your stores manager. | لا يمكنك إدخال الأسعار في هذا المشروع. اسأل مدير المخازن. | `routes/MovementEntry.tsx` |
@@ -56,7 +56,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `MOVEMENT_HAS_DEPENDENTS` | 409 | Other records depend on this movement, so it cannot be changed. | توجد سجلات أخرى تعتمد على هذه الحركة، لذا لا يمكن تغييرها. | (text only) |
 | `EDIT_WINDOW_CLOSED` | 403 | The 24-hour edit window has closed. Submit an edit request instead. | انتهت مهلة التعديل البالغة 24 ساعة. قدّم طلب تعديل بدلاً من ذلك. | (text only) |
 | `RETURN_SOURCE_INVALID` | 409 | The issue you chose is for another item or project. Choose a matching one. | حركة الصرف المختارة تخص صنفًا أو مشروعًا آخر. اختر حركة مطابقة. | (text only) |
-| `RETURN_EXCEEDS_ISSUED` | 409 | This is more than was issued. Enter the issued quantity or less. | هذه الكمية أكبر من الكمية المصروفة. أدخل الكمية المصروفة أو أقل. | (text only) |
+| `RETURN_EXCEEDS_ISSUED` | 409 | This is more than was issued and not yet returned. Enter a smaller quantity, or ask a stores manager to add the stock with an adjustment. | هذه الكمية أكبر مما صُرف ولم يُرجَع بعد. أدخل كمية أقل، أو اطلب من مدير المخازن إضافة المخزون بتسوية. | (text only) |
 | `EDIT_REQUEST_PENDING` | 409 | This movement already has an edit request waiting for an answer. | لهذه الحركة طلب تعديل ينتظر الرد بالفعل. | (text only) |
 | `EDIT_REQUEST_NOT_PENDING` | 409 | This edit request was already decided. Reload the page to see the answer. | تم البت في طلب التعديل هذا بالفعل. أعد تحميل الصفحة لرؤية الرد. | (text only) |
 | `TRANSFER_SAME_PROJECT` | (not a response code) | Choose two different projects for a transfer. | اختر مشروعين مختلفين للتحويل. | (text only) |

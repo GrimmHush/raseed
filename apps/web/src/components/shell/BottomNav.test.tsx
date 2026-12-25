@@ -75,9 +75,9 @@ describe('BottomNav', () => {
     writeKnown('c:u', { urgent: 2, attention: 1, followUp: 3 });
     render(<MemoryRouter><BottomNav hidden={false} /></MemoryRouter>);
     const alerts = within(bar()).getByRole('link', { name: /^Alerts/ });
-    expect(alerts).toHaveAccessibleName('Alerts 6 open alerts, 2 urgent alerts');
+    expect(alerts).toHaveAccessibleName('Alerts 2 urgent alerts, 6 open alerts');
     const badge = within(alerts).getByTestId('bottom-nav-alerts-count');
-    expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('6');
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('2');
     expect(badge.querySelector('[aria-hidden="true"] > span')!.className).toContain('text-danger-700');
   });
 

@@ -273,11 +273,13 @@ describe('sync commands', () => {
       { route: 'opening-balance', type: 'OPENING_BALANCE', manager: true, body: () => ({ qty: '3', unitCost: '5' }), balance: '23' },
       { route: 'receipt', type: 'RECEIPT', manager: false, body: () => ({ qty: '3', unitPrice: '5' }), balance: '23' },
       { route: 'issue', type: 'ISSUE', manager: false, body: () => ({ qty: '3' }), balance: '17' },
-      { route: 'return-from-site', type: 'RETURN_FROM_SITE', manager: false, body: () => ({ qty: '3', returnReason: 'EXCESS' }), balance: '23' },
+      { route: 'return-from-site', type: 'RETURN_FROM_SITE', manager: false, body: () => ({ qty: '3', returnReason: 'EXCESS' }), balance: '18' },
       { route: 'return-to-supplier', type: 'RETURN_TO_SUPPLIER', manager: false, body: () => ({ qty: '3', returnReason: 'DAMAGED' }), balance: '17' },
       { route: 'adjustment', type: 'ADJUSTMENT', manager: true, body: () => ({ qty: '3', direction: 'IN', reason: 'stock count' }), balance: '23' },
     ])('POST /movements/$route replayed with its id answers 200 with the original; recorded as $type, applied once', async ({ route, type, manager, body, balance }) => {
       await post('/movements/receipt', receiptBody(randomUUID(), '20'), c.skA.token).expect(201);
+      // Only what was issued can come back (D-217).
+      if (type === 'RETURN_FROM_SITE') await post('/movements/issue', { projectId: c.projectA, itemId: c.itemId, qty: '5', occurredAt: ago(HOUR) }, c.skA.token).expect(201);
       const x = randomUUID();
       const token = manager ? c.sm.token : c.skA.token;
       const full = { projectId: c.projectA, itemId: c.itemId, occurredAt: ago(HOUR), ...body(), clientCommandId: x };

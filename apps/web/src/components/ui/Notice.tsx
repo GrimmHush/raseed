@@ -1,0 +1,30 @@
+import type { HTMLAttributes, ReactNode } from 'react';
+import { CircleAlert, Info, TriangleAlert } from 'lucide-react';
+
+interface NoticeProps extends HTMLAttributes<HTMLDivElement> {
+  tone?: 'info' | 'warning' | 'danger';
+  children: ReactNode;
+}
+
+const TONES = {
+  info: 'bg-white text-ink',
+  warning: 'bg-warning-50 text-warning-700',
+  danger: 'bg-danger-50 text-danger-700',
+} as const;
+const ICONS = { info: Info, warning: TriangleAlert, danger: CircleAlert } as const;
+
+/**
+ * What the shell has to say above a page (D-217): a card on the page, never a strip of colour across the window. The
+ * tone is a tint and a shape. The children are the words, then what to press; they wrap on a phone.
+ */
+export function Notice({ tone = 'info', children, ...rest }: NoticeProps) {
+  const Icon = ICONS[tone];
+  return (
+    <div className="px-4 pt-4 sm:px-6 lg:px-8">
+      <div {...rest} className={`mx-auto flex w-full max-w-5xl items-center gap-3 rounded-card px-4 py-1.5 text-sm shadow-card ${TONES[tone]}`}>
+        <Icon aria-hidden className={`h-5 w-5 shrink-0 ${tone === 'info' ? 'text-brand-700' : ''}`} />
+        <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">{children}</div>
+      </div>
+    </div>
+  );
+}

@@ -6,8 +6,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useSubscription } from '../auth/useSubscription';
 import { isolateValues } from './isolateName';
 import { useLegalStatus } from './shell/LegalStatus';
-
-const BANNER = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-brand-50 px-4 py-2 text-sm text-brand-700';
+import { Notice } from './ui/Notice';
 
 /**
  * M17c (T3, T5, T7, C6, C7): the terms notices in the shell, for MANAGEMENT only (the status is read once by
@@ -60,27 +59,27 @@ export function TermsNotice() {
   return (
     <>
       {showCancel && status.cancelsAt && (
-        <div data-testid="terms-banner" className={BANNER}>
+        <Notice data-testid="terms-banner">
           <span>{isolateValues(t, 'banner.leaving', { date: day(status.cancelsAt) })}</span>
-          <Link to="/settings/billing" className="inline-flex min-h-11 items-center px-2 font-semibold underline">{t('banner.billing')}</Link>
-        </div>
+          <Link to="/settings/billing" className="inline-flex min-h-11 items-center px-2 font-semibold text-brand-700 underline">{t('banner.billing')}</Link>
+        </Notice>
       )}
       {showChange && status.current && status.effectiveAt && (
-        <div data-testid="terms-change-banner" className={BANNER}>
+        <Notice data-testid="terms-change-banner">
           <span>
             {isolateValues(t, changeKey(status.effectiveAt, status.cancelsAt, now), {
               date: day(status.effectiveAt),
               link: (
-                <Link to={`/terms/${status.current}`} className="inline-flex min-h-11 items-center font-semibold underline">
+                <Link to={`/terms/${status.current}`} className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline">
                   {t('termsBanner.seeChanges')}
                 </Link>
               ),
             })}
           </span>
-          <button type="button" onClick={dismissBanner} className="min-h-11 px-2 underline">
+          <button type="button" onClick={dismissBanner} className="min-h-11 px-2 text-ink-muted">
             {t('termsBanner.dismiss')}
           </button>
-        </div>
+        </Notice>
       )}
     </>
   );

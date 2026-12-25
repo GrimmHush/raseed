@@ -14,10 +14,10 @@ import { ItemsService } from '../../catalog/items.service';
 import { MovementsService, type ImportedMovement } from '../../movements/movements.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ledgerKey, ValuationService, type LedgerKey, type LedgerRow } from '../../valuation/valuation.service';
-import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
+import { codeField, daysOf, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
 import { ImportPipelineRegistry } from './registry';
 import { cellText, issue, readRow, swappedDateIssues, zodIssues } from './row-schema';
-import type { ImportPipeline, ParsedRow, PipelineContext } from './types';
+import type { ImportDays, ImportPipeline, ParsedRow, PipelineContext } from './types';
 
 const COLUMNS = IMPORT_TEMPLATES.OPENING_BALANCES.columns;
 const ITEM_CODE_COLUMN = COLUMNS.find((c) => c.key === 'itemCode')!;
@@ -82,7 +82,7 @@ export class OpeningBalancesImportPipeline implements ImportPipeline, OnModuleIn
     return lockFileLedgers(this.items, this.valuation, projectId, itemCodesOf(rows, ITEM_CODE_COLUMN, ctx));
   }
 
-  async validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: OpeningBalancesPlan }> {
+  async validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: OpeningBalancesPlan; days?: ImportDays }> {
     const projectId = ctx.projectId;
     if (projectId === null) throw new Error('OPENING_BALANCES needs a project');
 
@@ -155,7 +155,7 @@ export class OpeningBalancesImportPipeline implements ImportPipeline, OnModuleIn
 
     const keys = distinctKeys(accepted.map((a) => ({ projectId, itemId: a.movement.entry.input.itemId })));
     issues.push(...negativeIssues(keys, stored, accepted, timezone));
-    return { issues, plan: { keys, rows: accepted.map((a) => a.movement) } };
+    return { issues, days: daysOf(accepted), plan: { keys, rows: accepted.map((a) => a.movement) } };
   }
 
   async commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>> {

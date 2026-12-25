@@ -341,7 +341,6 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
     <Card>
     <form onSubmit={(event) => void onSubmit(event)} onBlur={onBlur} noValidate className="space-y-4">
       <ErrorSummary id="item-form-errors" errors={summary} focusKey={submitCount} />
-      {formError && <Alert>{formError}</Alert>}
       {stale && <StaleWriteAlert onReload={onReload} />}
       <Field
         id="item-code"
@@ -431,6 +430,7 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
         </div>
       )}
 
+      {formError && <Alert>{formError}</Alert>}
       <ReadOnlyReason />
       <div className="flex items-center gap-3">
         <Button type="submit" writes loading={saving}>{t('common:actions.save')}</Button>

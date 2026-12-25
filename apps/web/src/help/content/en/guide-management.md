@@ -6,7 +6,7 @@ You see every project, you decide who works in Raseed Stock, and you look after 
 
 ![The dashboard: total stock value, stock in transit and open alerts, then the value of each project and the most requested items](/guide/roles/en/management-dashboard.png "1280x800")
 
-The [dashboard](/) shows what your stock is worth, in total and in each project, and what needs attention. **Provisional** means that some receipts still wait for a price. Choose **View alerts** in the red bar to see what is wrong and what to do about it.
+The [dashboard](/) shows what your stock is worth, in total and in each project, and what needs attention. **Provisional** means that some receipts still wait for a price. The red number beside **Alerts** in the menu counts what is urgent. Open it to see what is wrong and what to do about it.
 
 # 2. Add your team
 

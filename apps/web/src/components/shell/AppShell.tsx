@@ -4,8 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Menu, Search } from 'lucide-react';
 import { COMPANY_WIDE_ROLES, type RoleValue } from '@raseed/shared';
 import { useAuth } from '../../auth/AuthProvider';
-import { AlertBanner } from '../AlertBanner';
-import { InstallBanner } from '../InstallBanner';
+import { AlertWatch } from '../AlertWatch';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SupportDialog } from '../LazySupportDialog';
@@ -193,12 +192,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div data-testid="shell-content" hidden={!settled} className={settled ? 'contents' : undefined}>
           <UpdateBanner />
           <MaintenanceBanner />
-          <InstallBanner />
           <SubscriptionBanner />
           <VerificationBanner />
           <TermsNotice />
           <MfaNudgeBanner />
-          <AlertBanner />
+          <AlertWatch />
           {/* The part that moves when the screen changes (index.css, `page`): full width, so it is one shape on every screen. */}
           <div className="page-view min-w-0">{children}</div>
         </div>

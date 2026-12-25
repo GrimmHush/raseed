@@ -322,8 +322,6 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
     <>
     <form onSubmit={(event) => void onSubmit(event)} onBlur={onBlur} noValidate className="space-y-5">
       <ErrorSummary id="transfer-form-errors" errors={summary} focusKey={submitCount} />
-      {formError && <Alert>{formError}</Alert>}
-
       {fixedSource ? (
         <div className="space-y-1.5">
           <p className="text-sm font-semibold text-ink">{t('transfers:new.source')}</p>
@@ -389,6 +387,7 @@ function DispatchForm({ projects, backdateLimitDays, prefetched }: { projects: P
         </Button>
       </fieldset>
 
+      {formError && <Alert>{formError}</Alert>}
       <ReadOnlyReason />
       <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:new.submit')}</Button>
     </form>

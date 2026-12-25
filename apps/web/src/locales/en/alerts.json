@@ -4,8 +4,6 @@
   "empty": "No open alerts",
   "banner_urgent_one": "{{n}} urgent alert",
   "banner_urgent_other": "{{n}} urgent alerts",
-  "banner_more_one": "{{n}} more to check",
-  "banner_more_other": "{{n}} more to check",
   "banner_check_one": "{{n}} alert to check",
   "banner_check_other": "{{n}} alerts to check",
   "tiers": {
@@ -14,8 +12,6 @@
     "followUp": "Follow-ups"
   },
   "showAll": "Show all {{n}}",
-  "unknown": "Could not check alerts. Open the alerts page.",
-  "view": "View alerts",
   "types": {
     "MIN_QTY": "Below minimum quantity",
     "EXPIRY_SOON": "Expiring soon",

@@ -46,5 +46,8 @@ export const STACK_TD_NUM = `${STACK_TD} tabular-nums sm:text-end`;
 export const STACK_FULL = 'basis-full sm:basis-auto';
 /** A cell the card leaves out. */
 export const STACK_HIDE = 'hidden sm:table-cell';
-/** The card's label for a cell (its `data-label`, see cellLabel): generated content, gone from `sm` up where the header names the cell. */
-export const STACK_LABEL = 'before:me-1 before:text-xs before:text-ink-muted before:content-[attr(data-label)] sm:before:content-none';
+/**
+ * The card's label for a cell (its `data-label`, see cellLabel): generated content, gone from `sm` up where the header
+ * names the cell. Isolated, or an Arabic label turns the digits after it round (2026-12-25 read as 25-12-2026).
+ */
+export const STACK_LABEL = 'before:[unicode-bidi:isolate] before:me-1 before:text-xs before:text-ink-muted before:content-[attr(data-label)] sm:before:content-none';

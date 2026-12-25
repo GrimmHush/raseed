@@ -59,7 +59,7 @@ for (const lang of ['en', 'ar'] as const) {
   test.describe(`screens in ${lang}`, () => {
     test.use({
       storageState: { cookies: [], origins: [{ origin: 'http://localhost:5173', localStorage: [{ name: 'raseed.locale', value: lang }] }] },
-      // No service worker: its first install raises the "ready to work offline" banner at a moment that varies.
+      // No service worker: its first install precaches the whole app while the pictures are taken.
       serviceWorkers: 'block',
     });
 

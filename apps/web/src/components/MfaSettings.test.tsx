@@ -240,7 +240,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     const scroll = vi.fn();
     Element.prototype.scrollIntoView = scroll;
     stubApi({ '/auth/refresh': sessionAs('MANAGEMENT'), '/me': me(false), '/legal/status': reply(200, null) });
-    // No AlertBanner here, so the alerts read never settles: the shell holds until the cap.
+    // No AlertWatch here, so the alerts read never settles: the shell holds until the cap.
     render(
       <AuthProvider><SubscriptionProvider><ShellSettleProvider>
         <MemoryRouter initialEntries={['/account/password#two-step']}><MfaSettings /></MemoryRouter>

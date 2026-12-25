@@ -75,6 +75,16 @@ describe('buildEntry', () => {
     expect(built.ok && built.body).not.toHaveProperty('unitPrice');
   });
 
+  it('sends the supplier and the delivery note trimmed on a receipt and a return to supplier, and leaves out blanks', () => {
+    const paper = { supplier: ' Bamburi ', docNo: ' DN-42 ' };
+    const sent = { supplier: 'Bamburi', docNo: 'DN-42' };
+    expect(buildEntry({ ...base, ...paper }, NOW, TZ)).toMatchObject({ ok: true, body: sent });
+    expect(buildEntry({ ...base, ...paper, type: 'RETURN_TO_SUPPLIER', returnReason: 'EXCESS' }, NOW, TZ)).toMatchObject({ ok: true, body: sent });
+    const without = expect.not.objectContaining({ supplier: expect.anything() });
+    expect(buildEntry({ ...base, supplier: '  ', docNo: '' }, NOW, TZ)).toMatchObject({ ok: true, body: without });
+    expect(buildEntry({ ...base, ...paper, type: 'ISSUE' }, NOW, TZ)).toMatchObject({ ok: true, body: without });
+  });
+
   it('drops a price that was not on offer, whatever the field still holds', () => {
     const built = buildEntry({ ...base, price: '10', priceOffered: false }, NOW, TZ);
     expect(built.ok && built.body).not.toHaveProperty('unitPrice');

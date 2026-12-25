@@ -125,8 +125,8 @@ describe('useShellSettled (M22 T15)', () => {
     expect(content()).not.toHaveAttribute('hidden');
     expect(content()).toHaveClass('contents');
     expect(screen.queryByRole('status')).toBeNull();
-    // The banner is already in place in the frame the page shows in.
-    expect(screen.getByTestId('alert-banner')).toBeVisible();
+    // The count is already in place in the frame the page shows in.
+    expect(screen.getAllByTestId(/alerts-count$/).length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: 'A' })).toBeVisible();
   });
 
@@ -160,7 +160,7 @@ describe('useShellSettled (M22 T15)', () => {
     expect(content()).toHaveAttribute('hidden');
     await fail('/alerts?only=counts');
     expect(content()).not.toHaveAttribute('hidden');
-    expect(screen.getByTestId('alert-banner-unknown')).toBeVisible();
+    expect(screen.queryAllByTestId(/alerts-count$/)).toHaveLength(0);
   });
 
   it('shows the page after the cap', async () => {

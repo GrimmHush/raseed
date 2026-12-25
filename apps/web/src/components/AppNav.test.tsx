@@ -129,25 +129,32 @@ describe('AppNav', () => {
   describe('alerts count', () => {
     const alertsLink = () => within(screen.getByRole('navigation')).getByRole('link', { name: /^Alerts/ });
 
-    it('shows the total, red when something is urgent, with the count and the urgent part in the link name', () => {
+    it('shows what is urgent, in red, with how many are open in all in the link name', () => {
       const authedFetch = vi.fn();
       signInAs('ACCOUNTANT', authedFetch);
       writeKnown('c:u', { urgent: 2, attention: 0, followUp: 246 });
       render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
       const badge = within(alertsLink()).getByTestId('alerts-count');
-      expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('248');
+      expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent(/^2$/);
       expect(badge.querySelector('[aria-hidden="true"] > span')!.className).toContain('text-danger-700');
-      expect(alertsLink()).toHaveAccessibleName('Alerts 248 open alerts, 2 urgent alerts');
+      expect(alertsLink()).toHaveAccessibleName('Alerts 2 urgent alerts, 248 open alerts');
       expect(authedFetch).not.toHaveBeenCalled();
     });
 
-    it('info tone when nothing is urgent', () => {
+    it('with nothing urgent, what is worth a check, in amber', () => {
       signInAs('STOREKEEPER');
       writeKnown('c:u', { urgent: 0, attention: 1, followUp: 3 });
       render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
       const badge = within(alertsLink()).getByTestId('alerts-count');
-      expect(badge.querySelector('[aria-hidden="true"] > span')!.className).toContain('text-info-700');
-      expect(alertsLink()).toHaveAccessibleName('Alerts 4 open alerts');
+      expect(badge.querySelector('[aria-hidden="true"] > span')!.className).toContain('text-warning-700');
+      expect(alertsLink()).toHaveAccessibleName('Alerts 1 alert to check, 4 open alerts');
+    });
+
+    it('follow-ups alone raise no number (D-217)', () => {
+      signInAs('STOREKEEPER');
+      writeKnown('c:u', { urgent: 0, attention: 0, followUp: 246 });
+      render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+      expect(screen.queryByTestId('alerts-count')).not.toBeInTheDocument();
     });
 
     it('no count when none are open, when nothing is known, or when the counts are another user\'s', () => {
@@ -168,10 +175,10 @@ describe('AppNav', () => {
     it('AlertsCountBadge keeps the accessible text on its own, under the test id it is given', () => {
       render(<MemoryRouter><a href="/alerts">Alerts<AlertsCountBadge counts={{ urgent: 1, attention: 0, followUp: 2 }} testId="probe-count" /></a></MemoryRouter>);
       const link = screen.getByRole('link');
-      expect(link).toHaveAccessibleName('Alerts 3 open alerts, 1 urgent alert');
+      expect(link).toHaveAccessibleName('Alerts 1 urgent alert, 3 open alerts');
       const badge = within(link).getByTestId('probe-count');
       expect(badge).toHaveAttribute('data-urgent', 'true');
-      expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('3');
+      expect(badge.querySelector('[aria-hidden="true"]')).toHaveTextContent('1');
     });
 
     it('AlertsCountBadge renders nothing when none are open', () => {
@@ -185,7 +192,7 @@ describe('AppNav', () => {
       writeKnown('c:u', { urgent: 2, attention: 0, followUp: 0 });
       render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
       const link = within(screen.getByRole('navigation')).getByRole('link', { name: /^التنبيهات/ });
-      expect(link).toHaveAccessibleName('التنبيهات تنبيهان مفتوحان، تنبيهان عاجلان');
+      expect(link).toHaveAccessibleName('التنبيهات تنبيهان عاجلان');
     });
   });
 });

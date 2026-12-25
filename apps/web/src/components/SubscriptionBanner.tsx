@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { DEFAULT_TIMEZONE, Role, SubscriptionStatus, dayInZone } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { useSubscription } from '../auth/useSubscription';
+import { Notice } from './ui/Notice';
 
 /** A trial warns from this many days before it ends. */
 const TRIAL_WARNING_DAYS = 2;
@@ -19,7 +20,7 @@ function wasDismissed(key: string): boolean {
 }
 
 /**
- * D-054, on every signed-in screen above the alert strip:
+ * D-054, on every signed-in screen, above the page:
  *   TRIALING, 2 days or fewer left   amber warning, MANAGEMENT only (D-096: only management can pay, and
  *                                    nothing has changed yet for anyone else)
  *   GRACE                            red, with the days until read-only; dismissible for the current company day
@@ -71,25 +72,19 @@ export function SubscriptionBanner() {
     setDismissedNow(dismissKey);
   }
 
-  const colour = tone === 'danger' ? 'bg-danger-700 text-white' : 'bg-warning-50 text-warning-700';
   return (
-    <div
-      role="status"
-      data-testid="subscription-banner"
-      data-tone={tone}
-      className={`flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2 text-sm font-semibold ${colour}`}
-    >
-      <span>{text}</span>
+    <Notice role="status" data-testid="subscription-banner" data-tone={tone} tone={tone}>
+      <span className="font-semibold">{text}</span>
       <span className="flex items-center gap-3">
         {management ? (
-          <Link to="/settings/billing" className="min-h-11 content-center underline">{t('banner.goToBilling')}</Link>
+          <Link to="/settings/billing" className="min-h-11 content-center font-semibold underline">{t('banner.goToBilling')}</Link>
         ) : (
-          <span className="font-normal">{t('banner.askManager')}</span>
+          <span>{t('banner.askManager')}</span>
         )}
         {dismissKey && (
-          <button type="button" onClick={dismiss} className="min-h-11 px-2 font-normal underline">{t('banner.dismiss')}</button>
+          <button type="button" onClick={dismiss} className="min-h-11 px-2 underline">{t('banner.dismiss')}</button>
         )}
       </span>
-    </div>
+    </Notice>
   );
 }

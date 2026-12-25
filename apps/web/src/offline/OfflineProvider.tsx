@@ -12,7 +12,6 @@ import {
   retryIssue as outboxRetryIssue, type WaitingFor,
 } from './outbox';
 import { isReferenceStale, readReference, refreshReference } from './reference';
-import { markEngaged } from '../pwa/installStore';
 import { createSyncEngine, type RunOutcome, type SyncEngine, type SyncFailure } from './sync';
 
 export interface OfflineValue {
@@ -170,8 +169,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       sendCommands: (batch) => (currentUser.current === userId
         ? api.syncCommands(batch, { expectUserId: userId })
         : Promise.reject(new ApiError(ERROR_CODES.UNAUTHENTICATED, 401))),
-      // The engine calls this only after a run that applied a command: the install prompt's engagement (M13-g).
-      refreshReference: () => { markEngaged(); return refreshCache(false); },
+      refreshReference: () => refreshCache(false),
       // D-049: the sync paused on a read-only subscription; the banner and the screens re-read /me.
       onReadOnly: notifySubscriptionReadOnly,
       // Offline mode with the browser online: ask whether the server is back (M13-h). Not the cache refresh,

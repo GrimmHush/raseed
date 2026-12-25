@@ -36,7 +36,7 @@
   "MOVEMENT_HAS_DEPENDENTS": "Other records depend on this movement, so it cannot be changed.",
   "EDIT_WINDOW_CLOSED": "The 24-hour edit window has closed. Submit an edit request instead.",
   "RETURN_SOURCE_INVALID": "The issue you chose is for another item or project. Choose a matching one.",
-  "RETURN_EXCEEDS_ISSUED": "This is more than was issued. Enter the issued quantity or less.",
+  "RETURN_EXCEEDS_ISSUED": "This is more than was issued and not yet returned. Enter a smaller quantity, or ask a stores manager to add the stock with an adjustment.",
   "EDIT_REQUEST_PENDING": "This movement already has an edit request waiting for an answer.",
   "EDIT_REQUEST_NOT_PENDING": "This edit request was already decided. Reload the page to see the answer.",
   "TRANSFER_SAME_PROJECT": "Choose two different projects for a transfer.",

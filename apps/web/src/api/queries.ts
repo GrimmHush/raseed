@@ -210,7 +210,7 @@ interface MovementBody {
   /** D-044/D-046: the client command id of an online entry, reused if it has to be queued. Never in a queued payload. */
   clientCommandId?: string;
 }
-export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string; customFields?: Record<string, string | null> };
+export type ReceiptBody = MovementBody & { unitPrice?: string; supplier?: string; docNo?: string; expiryDate?: string; customFields?: Record<string, string | null> };
 /** The tags are left out when blank: the server treats "" as a real value (422 against a non-empty list). */
 export type IssueBody = MovementBody & {
   block?: string; floor?: string; apartment?: string; element?: string; supervisor?: string;
@@ -218,7 +218,7 @@ export type IssueBody = MovementBody & {
 };
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
 export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
-export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string };
+export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string; supplier?: string; docNo?: string };
 export type AdjustmentBody = MovementBody & { direction: 'IN' | 'OUT'; reason: string; unitCost?: string };
 /** Any entry body; it is also the `replacement` of a correction or edit request. */
 export type EntryBody = ReceiptBody | IssueBody | OpeningBalanceBody | ReturnFromSiteBody | ReturnToSupplierBody | AdjustmentBody;
@@ -246,6 +246,8 @@ export interface EditRequestMovement {
   qty: string;
   unitPrice: string | null;
   occurredAt: string;
+  supplier?: string | null;
+  docNo?: string | null;
   item: { id: string; code: string; nameEn: string | null; nameAr: string | null };
 }
 

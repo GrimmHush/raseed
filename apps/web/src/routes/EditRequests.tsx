@@ -46,7 +46,7 @@ const same = (a: string | null | undefined, b: string | null | undefined): boole
 };
 
 interface Compared {
-  field: 'qty' | 'unitPrice' | 'date' | 'direction';
+  field: 'qty' | 'unitPrice' | 'date' | 'direction' | 'supplier' | 'docNo';
   before: string;
   after: string;
   changed: boolean;
@@ -77,6 +77,12 @@ function compare(
   if (proposedDir !== null) {
     rows.push({ field: 'direction', before: dirText(movement.direction), after: dirText(proposedDir), changed: proposedDir !== movement.direction });
   }
+  // Who and which paper: only where one side has it.
+  for (const field of ['supplier', 'docNo'] as const) {
+    const before = movement[field] ?? null;
+    const after = str(proposed[field]);
+    if (before !== null || after !== null) rows.push({ field, before: before ?? DASH, after: after ?? DASH, changed: before !== after });
+  }
   return rows;
 }
 
@@ -104,13 +110,13 @@ function Comparison({ request, locale }: { request: EditRequestView; locale: Loc
           {rows.map((r) => (
             <tr key={r.field}>
               <th scope="row" className={`${td} font-medium`}>{t(`editRequests.fields.${r.field}`)}</th>
-              <td className={td}>{r.before}</td>
+              <td className={td}><bdi>{r.before}</bdi></td>
               <td
                 className={`${td} ${r.changed ? 'rounded bg-warning-50 font-semibold text-warning-700' : ''}`}
                 data-field={r.field}
                 data-changed={r.changed ? 'true' : 'false'}
               >
-                {r.after}
+                <bdi>{r.after}</bdi>
               </td>
             </tr>
           ))}
@@ -182,7 +188,7 @@ function ProposedIssueSummary({ request, locale, proposedItem }: { request: Edit
       )}
       <ProjectLine request={request} />
       <p className="text-sm text-ink-muted">
-        {qty === null ? DASH : item ? formatQtyUnit(qty, item.unit, locale) : formatQty(qty, locale)} · {day ?? DASH}
+        {qty === null ? DASH : item ? formatQtyUnit(qty, item.unit, locale) : formatQty(qty, locale)} · <bdi>{day ?? DASH}</bdi>
         {tags.map((tag) => (
           <span key={tag}> · <bdi>{tag}</bdi></span>
         ))}
@@ -204,7 +210,7 @@ function Summary({ request, locale, proposedItem }: { request: EditRequestView; 
       </p>
       <ProjectLine request={request} />
       <p className="text-sm text-ink-muted">
-        {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {dayInZone(movement.occurredAt, timeZone)}
+        {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · <bdi>{dayInZone(movement.occurredAt, timeZone)}</bdi>
       </p>
       <p className="text-sm text-ink-muted">
         {t(request.kind === 'VOID' ? 'editRequests.kindVoid' : 'editRequests.kindCorrect')}
@@ -244,7 +250,7 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   return (
     <li className="space-y-3 rounded-card bg-white p-5 shadow-card" data-testid="edit-request">
       <p className="text-xs text-ink-subtle">
-        {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {dayInZone(request.createdAt, timeZone)}
+        {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · <bdi>{dayInZone(request.createdAt, timeZone)}</bdi>
       </p>
       <Summary request={request} locale={locale} proposedItem={proposedItem} />
       <Comparison request={request} locale={locale} />

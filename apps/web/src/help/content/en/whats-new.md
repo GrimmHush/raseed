@@ -4,6 +4,11 @@ The newest changes come first.
 
 # December 2026
 
+- **Quieter screens.** The coloured bars across the top are gone. A red number beside **Alerts** counts what is urgent, and other notices are small cards. To put Raseed Stock on your device, choose **Install app** in the account menu.
+- **Supplier and delivery note.** A receipt or a return to supplier can carry the supplier and the delivery note number. Both show on the item card.
+- **Returns that add up.** A project can't return more of an item than it issued.
+- **Dates before you import.** The preview says which days the file covers, with the month in words, so a swapped day and month is easy to spot.
+- **Messages where you are looking.** If a movement can't be saved, the reason appears beside the button you pressed.
 - **Screens that move.** When you open another screen, the page glides in and the highlight in the menu slides to where you are. If your device is set to reduce motion, nothing moves.
 - **A clearer dashboard.** Three figures at the top, each with a few words on what it means. The most and least requested items share one card with a switch, and the period sits on that card.
 - **A menu in groups.** The side menu is sorted into Stock, Records and Settings, with Alerts near the top.

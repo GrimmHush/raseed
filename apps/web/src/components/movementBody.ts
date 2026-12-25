@@ -35,6 +35,9 @@ export interface EntryValues {
   /** A receipt of an item that tracks expiry only: a day, YYYY-MM-DD, or blank for none. Ignored when `expiryOffered` is false. */
   expiryDate?: string;
   expiryOffered?: boolean;
+  /** A receipt and a return to supplier only: who, and the number on their delivery note. Left out of the body when blank. */
+  supplier?: string;
+  docNo?: string;
   returnReason?: string;
   returnNote?: string;
   /** An issue only. Each is trimmed and left out of the body when blank: the server treats "" as a real tag value. */
@@ -72,6 +75,9 @@ export interface MovementPrefill {
   occurredAt: string;
   /** The receipt's expiry day, carried so a correction that leaves the field alone keeps it. */
   expiryDate?: string | null;
+  /** Carried so that a correction keeps them. */
+  supplier?: string | null;
+  docNo?: string | null;
   /** An issue's tags, carried so a correction starts from them. */
   block?: string | null;
   floor?: string | null;
@@ -163,6 +169,9 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
   const price = westernDigits(values.price).trim();
   const base = { projectId: values.projectId, itemId: values.itemId, qty: westernDigits(values.qty).trim(), occurredAt: occurredAtFor(values.date, now, timeZone, values.originalOccurredAt) };
   const note = values.returnNote?.trim();
+  const supplier = values.supplier?.trim();
+  const docNo = values.docNo?.trim();
+  const paper = { ...(supplier ? { supplier } : {}), ...(docNo ? { docNo } : {}) };
   let body: EntryBody;
   switch (values.type) {
     case MovementType.OPENING_BALANCE:
@@ -173,6 +182,7 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
       // A hidden field sends the stored price back as it was, which the server does not count as entering one.
       if (values.priceOffered) body = price ? { ...base, unitPrice: price } : base;
       else body = values.keptPrice ? { ...base, unitPrice: values.keptPrice } : base;
+      body = { ...body, ...paper };
       if (values.customFields) body = { ...body, customFields: values.customFields };
       // Optional: blank is "no expiry date", so the field is left out rather than sent empty.
       if (values.expiryOffered && values.expiryDate?.trim()) body = { ...body, expiryDate: values.expiryDate.trim() };
@@ -195,7 +205,7 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
       };
       break;
     case MovementType.RETURN_TO_SUPPLIER:
-      body = { ...base, returnReason: values.returnReason ?? '', ...(note ? { returnNote: note } : {}) };
+      body = { ...base, returnReason: values.returnReason ?? '', ...(note ? { returnNote: note } : {}), ...paper };
       break;
     default: {
       const direction = values.direction ?? 'IN';

@@ -3,8 +3,9 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AlertType } from '@raseed/shared';
+import { useKnownAlertCounts } from '../auth/alertStore';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
-import { AlertBanner, resetAlertBannerStore } from '../components/AlertBanner';
+import { AlertWatch, resetAlertWatchStore } from '../components/AlertWatch';
 import { initI18n, setLocale } from '../i18n';
 import { alertCountsOf } from '../test/alertFixtures';
 import { callsTo, reply, stubApi } from '../test/stubApi';
@@ -25,33 +26,30 @@ const ALERTS = [
   { type: 'EDIT_REQUESTS_PENDING', projectId: null, projectName: null, qty: '3' },
 ];
 const body = (alerts: unknown[]) => reply(200, { alerts, counts: {} });
-/** The banner's own read. */
+/** The watch's own read. */
 const counted = (alerts: { type: string }[]) => reply(200, alertCountsOf(alerts));
+
+/** What the watch read, as the navigation's counts get it. */
+function Counts() {
+  const counts = useKnownAlertCounts(useAuth().session);
+  return counts && <p data-testid="counts">urgent {counts.urgent}, rest {counts.attention + counts.followUp}</p>;
+}
 
 describe('alerts', () => {
   beforeEach(async () => {
     localStorage.clear();
-    resetAlertBannerStore();
+    resetAlertWatchStore();
     await initI18n();
     await setLocale('en');
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('banner hidden at zero, red with the urgent count otherwise', async () => {
-    const mock = stubApi({ '/auth/refresh': session, '/alerts': counted([]) });
-    const { unmount } = render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
-    await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(1));
-    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
-    unmount();
-
+  it('counts what is urgent and what is not, and draws nothing of its own', async () => {
     stubApi({ '/auth/refresh': session, '/alerts': counted(ALERTS) });
-    render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
-    const banner = await screen.findByTestId('alert-banner');
+    render(<AuthProvider><MemoryRouter><AlertWatch /><Counts /></MemoryRouter></AuthProvider>);
     // MIN_QTY, TRANSFER_OVERDUE and PLAN_EXCEEDED are urgent; EXPIRY_SOON and the edit requests are not.
-    expect(banner).toHaveTextContent('3 urgent alerts');
-    expect(within(banner).getByTestId('alert-banner-more')).toHaveTextContent('2 more to check');
-    expect(banner.className).toContain('bg-danger-700');
-    expect(banner).toHaveAttribute('href', '/alerts');
+    expect(await screen.findByTestId('counts')).toHaveTextContent('urgent 3, rest 2');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('refetches on route change and drops a stale answer', async () => {
@@ -67,63 +65,61 @@ describe('alerts', () => {
       },
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/x')}>go</button>; }
-    render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
+    render(<AuthProvider><MemoryRouter><><AlertWatch /><Counts /></><Go /></MemoryRouter></AuthProvider>);
     await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(1));
     await userEvent.click(screen.getByText('go'));
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('1 urgent alert');
+    expect(await screen.findByTestId('counts')).toHaveTextContent('urgent 1');
     resolvers.forEach((r) => r());
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId('alert-banner')).toHaveTextContent('1 urgent alert');
+    expect(screen.getByTestId('counts')).toHaveTextContent('urgent 1');
   });
 
-  it('a failed refetch keeps the last known counts; a first-load failure shows a muted marker', async () => {
+  it('a failed refetch keeps the last known counts', async () => {
     let fail = false;
     const mock = stubApi({
       '/auth/refresh': session,
       '/alerts': () => (fail ? reply(500, { code: 'INTERNAL' }) : counted([ALERTS[0]!, ALERTS[1]!, ALERTS[2]!])),
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/x')}>go</button>; }
-    render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
+    render(<AuthProvider><MemoryRouter><><AlertWatch /><Counts /></><Go /></MemoryRouter></AuthProvider>);
+    expect(await screen.findByTestId('counts')).toHaveTextContent('urgent 2');
     fail = true;
     await userEvent.click(screen.getByText('go'));
     await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(2));
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId('alert-banner')).toHaveTextContent('2 urgent alerts');
-    expect(screen.getByTestId('alert-banner-more')).toHaveTextContent('1 more to check');
+    expect(screen.getByTestId('counts')).toHaveTextContent('urgent 2, rest 1');
   });
 
-  it('first-load failure shows a muted could-not-check marker', async () => {
-    stubApi({ '/auth/refresh': session, '/alerts': reply(500, { code: 'INTERNAL' }) });
-    render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
-    const marker = await screen.findByTestId('alert-banner-unknown');
-    expect(marker).toHaveAttribute('href', '/alerts');
-    expect(marker.className).not.toContain('red');
-    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
+  it('a failed first read is not "all clear": nothing is known', async () => {
+    const mock = stubApi({ '/auth/refresh': session, '/alerts': reply(500, { code: 'INTERNAL' }) });
+    render(<AuthProvider><MemoryRouter><AlertWatch /><Counts /></MemoryRouter></AuthProvider>);
+    await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId('counts')).not.toBeInTheDocument();
   });
 
-  it('a remounted banner starts from the last known total', async () => {
+  it('a remounted watch starts from the last known total', async () => {
     let n = 0;
     stubApi({
       '/auth/refresh': session,
       '/alerts': () => (++n === 1 ? counted(ALERTS) : (new Promise(() => {}) as never)),
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/b')}>go</button>; }
-    // Two routes, two header instances: navigating remounts the banner, as every screen's AppShell does.
+    // Two routes, two header instances: navigating remounts the watch, as every screen's AppShell does.
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/a']}>
           <Routes>
-            <Route path="/a" element={<><AlertBanner /><Go /></>} />
-            <Route path="/b" element={<AlertBanner />} />
+            <Route path="/a" element={<><><AlertWatch /><Counts /></><Go /></>} />
+            <Route path="/b" element={<><AlertWatch /><Counts /></>} />
           </Routes>
         </MemoryRouter>
       </AuthProvider>,
     );
-    await screen.findByTestId('alert-banner');
+    await screen.findByTestId('counts');
     await userEvent.click(screen.getByText('go'));
     // The second read never settles, so the count shown is the carried-over one.
-    expect(screen.getByTestId('alert-banner')).toHaveTextContent('3 urgent alerts');
+    expect(screen.getByTestId('counts')).toHaveTextContent('urgent 3');
   });
 
   it('one user count is never shown to the next user who signs in', async () => {
@@ -133,7 +129,7 @@ describe('alerts', () => {
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
     });
     let signedB = false;
-    stubApi({
+    const mock = stubApi({
       '/auth/refresh': session,
       '/auth/logout': reply(204),
       '/auth/login': () => { signedB = true; return userB; },
@@ -148,13 +144,14 @@ describe('alerts', () => {
         </>
       );
     }
-    render(<AuthProvider><MemoryRouter><AlertBanner /><Controls /></MemoryRouter></AuthProvider>);
-    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('3 urgent alerts');
+    render(<AuthProvider><MemoryRouter><><AlertWatch /><Counts /></><Controls /></MemoryRouter></AuthProvider>);
+    expect(await screen.findByTestId('counts')).toHaveTextContent('urgent 3');
     await userEvent.click(screen.getByText('out'));
-    await waitFor(() => expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByTestId('counts')).not.toBeInTheDocument());
     await userEvent.click(screen.getByText('in'));
-    expect(await screen.findByTestId('alert-banner-unknown')).toBeInTheDocument();
-    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, '/alerts?only=counts')).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId('counts')).not.toBeInTheDocument();
   });
 
   function openPage(alerts: unknown[]) {
@@ -300,13 +297,12 @@ describe('alerts', () => {
     expect(tiers[2]!.innerHTML).not.toContain('danger');
   });
 
-  it('a company with only prices to enter: no banner, but the follow-ups are listed', async () => {
+  it('a company with only prices to enter: the follow-ups are listed', async () => {
     const pending = Array.from({ length: 3 }, (_, i) => ({ type: 'PRICE_PENDING', ...base, itemId: `i${i}`, itemCode: `P${i}`, movementId: `m${i}` }));
     stubApi({ '/auth/refresh': session, '/alerts': body(pending) });
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/alerts']}>
-          <AlertBanner />
           <Routes><Route path="/alerts" element={<Alerts />} /></Routes>
         </MemoryRouter>
       </AuthProvider>,
@@ -315,7 +311,6 @@ describe('alerts', () => {
     expect(tiers).toHaveLength(1);
     expect(within(tiers[0]!).getByRole('heading', { level: 2 })).toHaveTextContent('Follow-ups');
     expect(within(tiers[0]!).getAllByTestId('alert-row')).toHaveLength(3);
-    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
   });
 
   it('a project shows its first 5 rows and a Show all button that reveals the rest and keeps the focus', async () => {

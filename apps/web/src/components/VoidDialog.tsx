@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ERROR_CODES } from '@raseed/shared';
+import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
 import { isValidReason } from './movementBody';
@@ -47,7 +49,9 @@ export function VoidDialog({ movementId, onClose, onVoided }: {
       await api.voidMovement(movementId, { reason: text });
       onVoided();
     } catch (error) {
-      setFailure(forError(error));
+      // The shared words say to enter a smaller quantity, and there is none here to enter.
+      const used = error instanceof ApiError && error.code === ERROR_CODES.INSUFFICIENT_STOCK;
+      setFailure(used ? t('movements:void.stockUsed') : forError(error));
       setSaving(false);
     }
   }

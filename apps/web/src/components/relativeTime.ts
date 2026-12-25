@@ -27,6 +27,10 @@ export function formatRelative(then: number, now: number, locale: LocaleValue): 
 export function formatDay(ms: number, timeZone: string, locale: LocaleValue): string {
   return new Intl.DateTimeFormat(INTL_LOCALE[locale], { dateStyle: 'medium', timeZone, numberingSystem: 'latn' }).format(ms);
 }
+/** A calendar day with its month in words, in Arabic too, where the medium form is all digits (D-217: a swapped day and month must show). */
+export function formatDayInWords(day: string, locale: LocaleValue): string {
+  return new Intl.DateTimeFormat(INTL_LOCALE[locale], { dateStyle: 'long', timeZone: 'UTC', numberingSystem: 'latn' }).format(Date.parse(day));
+}
 export function formatClock(ms: number, timeZone: string, locale: LocaleValue): string {
   return new Intl.DateTimeFormat(INTL_LOCALE[locale], { timeStyle: 'short', timeZone, numberingSystem: 'latn' }).format(ms);
 }

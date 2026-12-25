@@ -465,14 +465,11 @@ async function signIn(page: Page, copy: Copy, who: Credentials, home: string): P
 }
 
 /**
- * A fresh context installs the service worker on its first document, and the shell's "ready to work offline" status
- * lands above <main> whenever precaching ends. Landing mid-scan, it moves the h1 and axe cannot place the headings
- * (heading-order: "Unable to determine previous heading"). Call this before the first scan of a fresh context's first
- * signed-in page: the status lands first, and the scan then includes it.
+ * A fresh context installs the service worker on its first document. Call this before the first scan of its first
+ * signed-in page, so that no scan runs while it is still precaching.
  */
-async function offlineReadyLanded(page: Page, copy: Copy): Promise<void> {
+async function workerReady(page: Page): Promise<void> {
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await expect(page.getByRole('status').filter({ hasText: copy.common.update.offlineReady })).toBeVisible();
 }
 
 /** "Table: <name>" regions (TableWrap), by the start of their name. */
@@ -961,7 +958,7 @@ for (const lang of ['en', 'ar'] as const) {
       test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
-      await offlineReadyLanded(page, copy);
+      await workerReady(page);
       // The stores manager's dashboard. D-189 item 5: a stores manager sees only the items and first-receipt steps, and
       // the seeded company has both, so there is no checklist; the scan waits on the movers chart instead (management's
       // scan above covers the checklist's markup). The movement entry is then opened by URL, as before.
@@ -1000,28 +997,23 @@ for (const lang of ['en', 'ar'] as const) {
       await page.emulateMedia({ reducedMotion: null });
     });
 
-    test('the install banner after a first save, and the iOS install guide (M13-g)', async () => {
+    test('Install app in the account menu, once the browser offers it (M13-g, D-217)', async () => {
       await page.goto('/movements/new');
       await expect(page.getByRole('heading', { level: 1, name: movements.entry.title })).toBeVisible();
-      // Chromium offers no install prompt in the suite: hand the page the event it would fire. No install button is
-      // wanted here, only the banner's markup and colours to scan.
+      const account = page.getByRole('button', { name: new RegExp(`^${escape(common.nav.account)}`) });
+      const install = page.getByRole('button', { name: common.install.install, exact: true });
+      await account.click();
+      await expect(install).toHaveCount(0);
+      // Chromium offers no install prompt in the suite: hand the page the event it would fire.
       await page.evaluate(() => {
         window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: new Promise(() => {}) }));
       });
-      await expect(page.getByRole('button', { name: common.install.install })).toHaveCount(0); // not before a save
-      await page.getByRole('radiogroup', { name: movements.entry.type, exact: true }).getByRole('radio', { name: movements.types.ISSUE, exact: true }).click();
-      await page.getByLabel(movements.entry.project, { exact: true }).selectOption({ label: seeded.projectA.name });
-      await page.getByRole('combobox', { name: movements.picker.label }).fill(seeded.item.code);
-      await page.getByRole('listbox', { name: movements.picker.results }).getByRole('option', { name: new RegExp(escape(seeded.item.code)) }).first().click();
-      await page.getByLabel(new RegExp(`^${escape(movements.entry.qty)}`)).fill('1');
-      await page.getByRole('button', { name: movements.entry.submit, exact: true }).click();
-      await expect(page.getByRole('button', { name: movements.entry.confirm.recordAnother, exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: common.install.install })).toBeVisible();
+      await expect(install).toBeVisible();
       await settle(page);
-      await axe(page, `install-banner-${lang}`);
+      await axe(page, `account-menu-install-${lang}`);
       await page.setViewportSize(PHONE);
       await settle(page);
-      await axe(page, `install-banner-phone-${lang}`, { phone: true });
+      await axe(page, `account-menu-install-phone-${lang}`, { phone: true });
       await page.setViewportSize(DESKTOP);
     });
 
@@ -1135,7 +1127,7 @@ for (const lang of ['en', 'ar'] as const) {
       page = await newPage(browser);
       // D-100: a storekeeper lands on Record.
       await signIn(page, copy, seeded.storekeeper, movements.entry.title);
-      await offlineReadyLanded(page, copy);
+      await workerReady(page);
       const types = page.getByRole('radiogroup', { name: movements.entry.type, exact: true });
       await visit(page, `keeper-movement-entry-${lang}`, { url: /\/movements\/new$/, h1: movements.entry.title, loaded: types });
       const offered = await eachMovementType(page, copy, `keeper-movement-entry-${lang}`);

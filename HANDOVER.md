@@ -518,7 +518,7 @@ whole-assignment returns, LOST never comes back to available); an asset cannot y
 (the `active` flag hides and blocks nothing). Asset reports did not land with M3b; M4a ships both
 (the asset register and the assignment history) with PDF and Excel (D-038).
 **Red alerts: min qty, expiry, planned qty fully issued, general** ships the red strip at the top
-of every signed-in screen and the alerts page, derived on every read and never stored (D-027):
+of every signed-in screen (since M34, by the owner's word, a red number beside Alerts instead, D-217) and the alerts page, derived on every read and never stored (D-027):
 minimum quantity per project (with per-project overrides), expiry soon and expired, plan fully
 issued and exceeded, transfer not received after N days and received short, price pending, and
 edit requests awaiting the stores manager; the subscription grace and read-only banners of

@@ -34,6 +34,9 @@ export interface PipelineContext {
   lockedItemIds?: ReadonlySet<string>;
 }
 
+/** The first and last company days a file's accepted rows are dated, `YYYY-MM-DD` (a type, so it is assignable to JSON). */
+export type ImportDays = { firstDay: string; lastDay: string };
+
 /**
  * One import kind's rules (D-041). `validate` turns rows into issues and an opaque plan; `commit`
  * writes the plan and returns the counts written (the job's `summary`). Both run inside the
@@ -49,6 +52,7 @@ export interface ImportPipeline {
    * `ctx.lockedItemIds`. Never called at upload: the preview takes no lock.
    */
   lockLedgers?(rows: ParsedRow[], ctx: PipelineContext): Promise<ReadonlySet<string>>;
-  validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: unknown }>;
+  /** `days` for the kinds whose rows are dated: the preview says them, so a day and month read the wrong way round shows. */
+  validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: unknown; days?: ImportDays }>;
   commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>>;
 }

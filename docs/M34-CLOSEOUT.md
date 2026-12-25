@@ -1,0 +1,38 @@
+# M34 close-out: clear messages and trustworthy entries
+
+**In plain words.** The red bar and the other strips across the screens are gone. A project cannot return more than it
+issued. Receipts carry the supplier and the delivery note number. When something cannot be saved, the reason is beside the button.
+
+- **Plan:** `docs/superpowers/plans/2026-12-25-m34-clear-messages.md`. **Decision:** D-217.
+- **Branch:** `feat/m34-clear-messages`. No migration. API: a stricter return check, the days of an import in its `summary`,
+  `supplier` and `docNo` on an edit request's movement.
+
+## Delivered
+
+| Part | Where | Checked by |
+|---|---|---|
+| Alerts number instead of the strip | `AlertWatch.tsx`, `AppNav.tsx`, `BottomNav.tsx` | `AlertWatch.test.tsx`, `AppNav.test.tsx`, `m3a-flow.spec.ts` |
+| Notices as cards | `ui/Notice.tsx` and the six notices | their tests, `contrast.test.ts` |
+| Install in the account menu | `AccountMenu.tsx`, `installStore.ts` | `AccountMenu.test.tsx`, `a11y.spec.ts` |
+| Return limit | `movements.service.ts` `assertReturnable` | `returns-adjustments.e2e-spec.ts`, `sync.e2e-spec.ts` |
+| Refusal beside the button; a refused void says why | `MovementEntry.tsx`, `TransferNew.tsx`, `ItemForm.tsx`, `VoidDialog.tsx` | `MovementEntry.test.tsx`, `VoidDialog.test.tsx` |
+| Supplier and delivery note | `SupplierFields.tsx`, `movementBody.ts`, `CardTable.tsx`, `EditRequests.tsx` | their tests |
+| Days in an import's preview | `ledger-import.ts` `daysOf`, `ImportPreview.tsx` | `imports-ledger.e2e-spec.ts`, `ImportPreview.test.tsx` |
+| Arabic dates; the project on a phone's item card | `ui/table.ts`, `Alerts.tsx`, `EditRequests.tsx`, `CardTable.tsx` | every menu page measured in Chromium, computer and phone |
+
+## Rulings, and what each costs if wrong
+
+1. **The return limit holds for a stores manager too.** Older material comes back as an adjustment. If wrong: one condition in
+   `assertReturnable`.
+2. **Prices still to enter raise no number.** They stay on the alerts page and in the dashboard's total. If wrong: `badgeCount`.
+3. **Nothing asks anyone to install the app.** If wrong: a line in the setup checklist would be the place.
+4. **The supplier is free text,** not a list. If wrong: suggestions from earlier receipts.
+5. **An import may still hold more returns than issues.** It records history. If wrong: a warning in the preview.
+
+## Left for the next steps
+
+Storekeeper (price alerts, edit requests), the billing page, then the rest of the list in the plan's introduction.
+
+## Questions for the client
+
+None new.

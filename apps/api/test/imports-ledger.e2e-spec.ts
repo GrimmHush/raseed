@@ -230,7 +230,8 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
           row({ date: day, type: 'تسوية واردة', itemCode: 'TIL-002', qty: 1, note: 'recount' }),
         ]),
       ).expect(201);
-      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      // The days the file covers, for the preview (D-217).
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [], summary: { firstDay: day, lastDay: day } });
       await commit(res.body.id).expect(200);
 
       const [r1, r2, back, out, adj] = await movements(cem.id);

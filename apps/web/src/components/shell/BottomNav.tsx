@@ -3,8 +3,7 @@ import { NavLink } from 'react-router-dom';
 import { Role, type RoleValue } from '@raseed/shared';
 import { useKnownAlertCounts } from '../../auth/alertStore';
 import { useAuth } from '../../auth/AuthProvider';
-import { totalOf } from '../alertSeverity';
-import { AlertsCountBadge, NAV_ENTRIES, type NavEntry } from '../AppNav';
+import { AlertsCountBadge, badgeCount, NAV_ENTRIES, type NavEntry } from '../AppNav';
 
 /**
  * M23 (D-192 ruling 1): the four links each role reaches for most, in the bar at the foot of a phone's screen. Paths
@@ -66,7 +65,7 @@ export function BottomNav({ hidden }: { hidden: boolean }) {
               <span className="max-w-full break-words">{t(entry.labelKey)}</span>
               {/* After the label, so the link's name reads "Alerts, 4 open alerts" as the sidebar's does; drawn at the
                   icon's top end corner. */}
-              {entry.to === '/alerts' && alertCounts && totalOf(alertCounts) > 0 && (
+              {entry.to === '/alerts' && alertCounts && badgeCount(alertCounts) > 0 && (
                 <span className="absolute top-0.5 start-1/2">
                   <AlertsCountBadge counts={alertCounts} testId="bottom-nav-alerts-count" />
                 </span>
