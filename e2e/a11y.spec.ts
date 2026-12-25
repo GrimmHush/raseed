@@ -244,6 +244,8 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
  * comes back is still measured.
  */
 async function axe(page: Page, screen: string, { phone = false }: { phone?: boolean } = {}): Promise<void> {
+  // From the top: the top bar stays in view (M34), and a label half under it cannot be judged.
+  await page.evaluate(() => { window.scrollTo(0, 0); });
   // options() before withTags(): options() replaces the whole option object, withTags() adds runOnly to it.
   const results = await new AxeBuilder({ page })
     .options({ rules: Object.fromEntries(BEST_PRACTICE_RULES.map((id) => [id, { enabled: true }])) })

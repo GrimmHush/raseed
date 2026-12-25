@@ -75,7 +75,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `ASSET_INACTIVE` | 409 | This asset is deactivated. Reactivate it before assigning it. | هذا الأصل معطّل. أعد تفعيله قبل تخصيصه. | (text only) |
 | `REPORT_TOO_LARGE` | 422 | This report is too large to produce. Narrow the filters (project or dates) and try again. | هذا التقرير كبير جداً. ضيّق المرشحات (المشروع أو التواريخ) وحاول مرة أخرى. | `components/useDownload.ts` |
 | `EXPORT_FAILED` | 503 | The export could not be produced. Try again. | تعذّر إنشاء الملف. حاول مرة أخرى. | (text only) |
-| `CUSTOM_FIELD_KEY_TAKEN` | 409 | Another custom field already uses this key. Choose a different one. | هذا المفتاح مستخدم لحقل مخصص آخر. اختر مفتاحًا مختلفًا. | `routes/CustomFieldsSettings.tsx` |
+| `CUSTOM_FIELD_KEY_TAKEN` | 409 | Another custom field already uses this key. Choose a different one. | هذا المفتاح مستخدم لحقل مخصص آخر. اختر مفتاحًا مختلفًا. | (text only) |
 | `CUSTOM_FIELD_LIMIT` | 409 | You have reached the limit of 50 custom fields. | وصلت إلى الحد الأقصى وهو 50 حقلاً مخصصاً. | (text only) |
 | `CUSTOM_FIELD_INVALID` | 422 | Some custom field values are not valid. Check them and try again. | بعض قيم الحقول المخصصة غير صالحة. راجعها وحاول مرة أخرى. | `auth/formErrors.ts`, `routes/ItemForm.tsx`, `routes/MovementEntry.tsx` |
 | `FILE_TOO_LARGE` | 413 | This file is larger than 5 MB. Split it and upload the parts. | حجم الملف أكبر من 5 ميغابايت. قسّمه وارفع الأجزاء. | (text only) |
