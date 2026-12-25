@@ -64,7 +64,8 @@ export function Tour({ role, onEnd }: { role: string; onEnd: () => void }) {
     ));
   }, [step]);
 
-  useEffect(() => {
+  // Opened before anything is measured: a closed dialog has no size.
+  useLayoutEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
     return () => {
