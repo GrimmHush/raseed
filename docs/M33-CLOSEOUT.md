@@ -29,6 +29,9 @@ and `/` redirects a storekeeper and an accountant at once, so the page stood sti
 in asks for `/` twice, and the second request called off the accountant's redirect. Both have a test. Signing in was then
 timed in Chromium, three times for each of three roles: under 0.2 seconds.
 
+The next run found that axe could not judge the chosen option of a switch: it takes a layer with a negative depth for one on
+top. The thumb and the options have positive depths now. That failure had also kept 98 later browser tests from running.
+
 An old test of the API failed by chance: it looked for "900" in an answer that carries a random request id. It leaves the
 id out now.
 
@@ -40,14 +43,16 @@ id out now.
 4. **Only the tab icon is RS;** the icon on a phone's home screen keeps Raseed over Stock. If wrong: one line in the script.
 5. **The red alert bar stays above the dashboard,** though the figure below repeats it: it is on every screen by the
    specification. If wrong: hide it on that one screen.
-
 6. **No rule about capitals, numbers or symbols in a password.** The rules shown are the server's own: 12 characters, and not in
    a known data leak (D-089). If wrong: one schema in `packages/shared`, and a line in `NewPasswordField`.
 
-## Owed before release
+## Help guides and manual
 
-- The pictures in the help guides and in the Arabic manual still show M32's side panel and dashboard. They are retaken once
-  the owner has approved the look.
+The 40 pictures of the help guides and the 51 of the Arabic manual were retaken on 2026-12-25 and looked at. Two phone pictures
+now start lower down, because in English the submit button covered the quantity that the text describes. The manual
+(`out/manual/`, git-ignored) has new text for the menu groups, the account menu, the dashboard and the password rules.
+
+Its demo company turns read-only in the script's last group (H), for one picture. Seed again before taking any other group after it.
 
 ## Questions for the client
 
