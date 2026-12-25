@@ -544,7 +544,7 @@ describe('payments through Paddle (M31, D-201)', () => {
       const details = { ...(fixture('transaction-completed').data.details as Json), totals: { ...base, ...zero } };
       const cardNow = async () => (await as(http().get('/billing/summary')).expect(200)).body.paddle.card;
       expect(await cardNow()).toBeNull();
-      await send(paid('txn_card', T0, month(1), { origin: 'subscription_payment_method_change', details, payments: [paidBy('authorized', '3184')] })).expect(200);
+      await send(paid('txn_card', T0, month(1), { origin: 'subscription_payment_method_change', billed_at: ctx.clock.now().toISOString(), details, payments: [paidBy('authorized', '3184')] })).expect(200);
       // D-221: the newest transaction has the card now charged.
       expect(await cardNow()).toEqual({ type: 'visa', last4: '3184' });
       expect(await audits('PAYMENT_UNAPPLIED')).toBe(0);
