@@ -54,8 +54,7 @@ describe('CompanySettings', () => {
     const u = userEvent.setup();
     const zone = await screen.findByLabelText('Timezone');
     expect(zone).toHaveValue('Africa/Nairobi');
-    await u.clear(zone);
-    await u.type(zone, 'Asia/Dubai');
+    await u.selectOptions(zone, 'Asia/Dubai');
     await u.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(bodyOf(patches(mock)[0])).toMatchObject({ timezone: 'Asia/Dubai', backdateLimitDays: 7, expiryAlertDays: 30, transferOverdueDays: 7 });
@@ -90,19 +89,41 @@ describe('CompanySettings', () => {
     expect(screen.getByTestId('currency')).toHaveTextContent('KES');
   });
 
-  it('an invalid timezone shows INVALID_TIMEZONE translated and keeps the old zone', async () => {
+  it('management renames the company', async () => {
     const mock = open({
-      '/company': (init) => (init.method === 'PATCH' ? reply(422, { code: 'INVALID_TIMEZONE' }) : reply(200, company())),
+      '/company': (init) => (init.method === 'PATCH' ? reply(200, company({ name: 'Nairobi Builders' })) : reply(200, company())),
     });
     const u = userEvent.setup();
-    const zone = await screen.findByLabelText('Timezone');
-    await u.clear(zone);
-    await u.type(zone, 'Mars/Base');
+    const name = await screen.findByLabelText('Company name');
+    await u.clear(name);
     await u.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('This timezone isn\'t known. Write it like Africa/Nairobi.')).toBeInTheDocument();
-    expect(screen.getByTestId('zone')).toHaveTextContent('Africa/Nairobi');
-    // The shared schema refuses it before it is sent, or the server does: never saved either way.
-    expect(patches(mock).length).toBeLessThanOrEqual(1);
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(patches(mock)).toHaveLength(0);
+    await u.type(name, 'Nairobi Builders');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(bodyOf(patches(mock)[0])).toMatchObject({ name: 'Nairobi Builders' });
+  });
+
+  it('a locked currency is shown as locked, not offered', async () => {
+    open({ '/company': reply(200, company({ currencyLocked: true })) });
+    expect(await screen.findByLabelText('Currency')).toBeDisabled();
+  });
+
+  it('a browser that cannot list zones gets a field to type one in', async () => {
+    const list = Intl.supportedValuesOf;
+    Object.assign(Intl, { supportedValuesOf: undefined });
+    try {
+      open({ '/company': reply(200, company()) });
+      expect(await screen.findByRole('textbox', { name: 'Timezone' })).toHaveValue('Africa/Nairobi');
+    } finally {
+      Object.assign(Intl, { supportedValuesOf: list });
+    }
+  });
+
+  it('a saved zone the browser does not list stays chosen', async () => {
+    open({ '/company': reply(200, company({ timezone: 'Etc/Old_Zone' })) });
+    expect(await screen.findByLabelText('Timezone')).toHaveValue('Etc/Old_Zone');
   });
 
   it('shows the server refusal against the timezone field', async () => {
@@ -112,8 +133,7 @@ describe('CompanySettings', () => {
     });
     const u = userEvent.setup();
     const zone = await screen.findByLabelText('Timezone');
-    await u.clear(zone);
-    await u.type(zone, 'Asia/Dubai');
+    await u.selectOptions(zone, 'Asia/Dubai');
     await u.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('This timezone isn\'t known. Write it like Africa/Nairobi.')).toBeInTheDocument();
     expect(screen.getByTestId('zone')).toHaveTextContent('Africa/Nairobi');
@@ -175,9 +195,8 @@ describe('CompanySettings stale saves (O8, D-128)', () => {
       },
     });
     const u = userEvent.setup();
-    const zone = await screen.findByDisplayValue('Africa/Nairobi');
-    await u.clear(zone);
-    await u.type(zone, 'Asia/Riyadh');
+    const zone = await screen.findByRole('combobox', { name: /Timezone|المنطقة الزمنية/ });
+    await u.selectOptions(zone, 'Asia/Riyadh');
     await u.click(screen.getByRole('button', { name: text.save }));
 
     // The save carried the version the form was loaded at, and the refusal says so with a Reload.
@@ -187,7 +206,7 @@ describe('CompanySettings stale saves (O8, D-128)', () => {
 
     await u.click(screen.getByRole('button', { name: text.reload }));
     // Reload shows what is saved now and the message goes; the next save sends the new version.
-    expect(await screen.findByDisplayValue('Asia/Dubai')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /Timezone|المنطقة الزمنية/ })).toHaveValue('Asia/Dubai'));
     expect(screen.queryByText(text.message)).not.toBeInTheDocument();
     expect(reads).toBe(2);
     await u.click(screen.getByRole('button', { name: text.save }));

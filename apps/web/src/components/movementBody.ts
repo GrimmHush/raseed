@@ -46,7 +46,8 @@ export interface EntryValues {
   customFields?: Record<string, string | null>;
   /** A return from site only; blank means "not from a specific issue". */
   sourceMovementId?: string;
-  direction?: 'IN' | 'OUT';
+  /** An adjustment only; blank until chosen, which is refused. */
+  direction?: '' | 'IN' | 'OUT';
   /** An adjustment's own reason. */
   reason?: string;
   /** The reason for a correction or an edit request. Undefined when the screen is not in one of those modes. */
@@ -208,10 +209,11 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
       body = { ...base, returnReason: values.returnReason ?? '', ...(note ? { returnNote: note } : {}), ...paper };
       break;
     default: {
-      const direction = values.direction ?? 'IN';
+      const direction = values.direction ?? '';
       body = {
         ...base,
-        direction,
+        // Blank is refused by the schema below, as any other missing value.
+        direction: direction as 'IN' | 'OUT',
         reason: values.reason?.trim() ?? '',
         // An OUT leaves at the current average cost; the schema refuses a cost on it, so none is sent.
         ...(direction === 'IN' && values.priceOffered && price ? { unitCost: price } : {}),

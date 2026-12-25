@@ -1,3 +1,5 @@
+/* Stacks as cards below sm: display:block drops table semantics in Safari, so every element states its ARIA role. */
+/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -38,7 +40,10 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { SortableTh, useSortAnnouncer } from '../components/ui/SortableTh';
 import { nextSort, parseSort, sortRows, type SortKind, type SortState } from '../components/ui/sorting';
-import { TABLE, TD, TH, THEAD_STICKY } from '../components/ui/table';
+import { cellLabel } from '../components/ui/cellLabel';
+import {
+  STACK_FULL, STACK_HIDE, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TD, TH, THEAD_STICKY,
+} from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Page } from '../components/ui/Page';
 
@@ -376,15 +381,47 @@ function ReportTable({
   // Paused, not off, while printing: the reader's scroll position comes back afterwards.
   const win = useWindowedRows(rows.length, ROW_HEIGHT, rows.length > WINDOW_THRESHOLD, printing);
   const shown = windowed ? rows.slice(win.start, win.end) : rows;
+  // On a phone each row is a card, so no figure is off to the side (M34). A windowed table keeps its rows, all one height.
+  const cards = !windowed;
+  const cell = (c: ReportColumn, text: string, label: string | null) => {
+    if (!cards) return `${TD} ${align(c)} whitespace-nowrap`;
+    const place = text === '' ? STACK_HIDE : c.key === 'name' ? STACK_FULL : '';
+    return `${STACK_TD} ${isNumeric(c.kind) ? 'tabular-nums sm:text-end' : 'text-start'} ${place}${label === null ? '' : ` ${STACK_LABEL}`}`;
+  };
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
+    <>
+    {/* The cards have no headers to press, so on a phone the order is chosen here. */}
+    {sortable && cards && rows.length > 1 && (
+      <div className="mb-3 sm:hidden print:hidden">
+        <SelectField
+          id="report-sort"
+          label={t('common:table.sortBy')}
+          value={sort ? `${sort.key}:${sort.dir}` : ''}
+          onChange={(event) => {
+            const [key, dir] = event.target.value.split(':');
+            const column = columns.find((c) => c.key === key);
+            if (!column || (dir !== 'asc' && dir !== 'desc')) return;
+            announceSort(column.label, dir);
+            onSort?.({ key: column.key, dir });
+          }}
+        >
+          {sort === null && <option value="">{t('common:table.unsorted')}</option>}
+          {columns.flatMap((c) => (['asc', 'desc'] as const).map((dir) => (
+            <option key={`${c.key}:${dir}`} value={`${c.key}:${dir}`}>
+              {t('common:table.sortOption', { column: c.label, direction: t(dir === 'asc' ? 'common:table.ascending' : 'common:table.descending') })}
+            </option>
+          )))}
+        </SelectField>
+      </div>
+    )}
     <TableWrap label={label} sticky {...win.scroll}>
       {/* Windowed, the table says how many rows it has (header, data, totals) and each row its index (M18, D-176). */}
-      <table className={TABLE} aria-rowcount={windowed ? rows.length + 1 + (hasTotalsRow ? 1 : 0) : undefined}>
+      <table role="table" className={cards ? `${TABLE} ${STACK_TABLE}` : TABLE} aria-rowcount={windowed ? rows.length + 1 + (hasTotalsRow ? 1 : 0) : undefined}>
         <caption className="sr-only">{sortable ? `${label}. ${t('common:table.sortableHint')}` : label}</caption>
-        <thead className={THEAD_STICKY}>
-          <tr aria-rowindex={windowed ? 1 : undefined}>{columns.map((c) => {
+        <thead role="rowgroup" className={cards ? STACK_THEAD_STICKY : THEAD_STICKY}>
+          <tr role="row" aria-rowindex={windowed ? 1 : undefined}>{columns.map((c) => {
             const heading = (
               <>
                 {c.label}
@@ -392,13 +429,13 @@ function ReportTable({
               </>
             );
             return sortable ? (
-              <SortableTh key={c.key} label={heading} sortKey={c.key} sort={sort} onSort={() => sortBy(c)} align={isNumeric(c.kind) ? 'end' : 'start'} className={isNumeric(c.kind) ? 'tabular-nums' : ''} />
+              <SortableTh role="columnheader" key={c.key} label={heading} sortKey={c.key} sort={sort} onSort={() => sortBy(c)} align={isNumeric(c.kind) ? 'end' : 'start'} className={isNumeric(c.kind) ? 'tabular-nums' : ''} />
             ) : (
-              <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{heading}</th>
+              <th role="columnheader" key={c.key} scope="col" className={`${TH} ${align(c)}`}>{heading}</th>
             );
           })}</tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup" className={cards ? STACK_TBODY : undefined}>
           {windowed && win.padTop > 0 && <tr aria-hidden="true" data-testid="window-pad-top" style={{ height: win.padTop }}><td colSpan={columns.length} className="p-0" /></tr>}
           {shown.map((row, offset) => {
             const index = win.start + offset;
@@ -406,17 +443,19 @@ function ReportTable({
             const itemId = row.rowKind !== 'SUBTOTAL' ? row.itemId : null;
             return (
               <tr
+                role="row"
                 key={index}
                 ref={windowed && offset === 0 ? win.measureRef : undefined}
                 data-row-kind={row.rowKind ?? undefined}
                 aria-rowindex={windowed ? index + 2 : undefined}
                 style={windowed ? { height: ROW_HEIGHT } : undefined}
-                className={row.rowKind === 'SUBTOTAL' ? 'bg-surface font-bold' : undefined}
+                className={`${cards ? STACK_TR : ''} ${row.rowKind === 'SUBTOTAL' ? 'bg-surface font-bold' : ''}`}
               >
                 {columns.map((c) => {
                   const text = cellText(c, row, result.locale);
+                  const label = c.key === 'code' || c.key === 'name' ? null : c.label;
                   return (
-                    <td key={c.key} className={`${TD} ${align(c)}${windowed ? ' whitespace-nowrap' : ''}`}>
+                    <td role="cell" key={c.key} className={cell(c, text, label)} {...(cards && label !== null ? cellLabel(label, t) : {})}>
                       {itemId && text !== '' && (c.key === 'code' || c.key === 'name') ? (
                         <Link to={`/items/${itemId}/card`} className="font-semibold underline"><bdi>{text}</bdi></Link>
                       ) : ltr(c) ? (
@@ -432,12 +471,17 @@ function ReportTable({
           })}
           {windowed && win.padBottom > 0 && <tr aria-hidden="true" data-testid="window-pad-bottom" style={{ height: win.padBottom }}><td colSpan={columns.length} className="p-0" /></tr>}
           {rows.length === 0 && (
-            <tr><td colSpan={columns.length} className={`${TD} py-4 text-center text-ink-muted`}>{t('empty')}</td></tr>
+            <tr role="row"><td role="cell" colSpan={columns.length} className={`${TD} py-4 text-center text-ink-muted`}>{t('empty')}</td></tr>
           )}
           {hasTotalsRow && (
-            <tr data-testid="totals-row" aria-rowindex={windowed ? rows.length + 2 : undefined} className="font-bold [&>td]:border-t-2 [&>td]:border-t-slate-400">
+            <tr role="row" data-testid="totals-row" aria-rowindex={windowed ? rows.length + 2 : undefined} className={`font-bold ${cards ? `${STACK_TR} border-t-2 border-t-slate-400 sm:border-t-0 sm:[&>td]:border-t-2 sm:[&>td]:border-t-slate-400` : '[&>td]:border-t-2 [&>td]:border-t-slate-400'}`}>
               {columns.map((c, i) => (
-                <td key={c.key} className={`${TD} ${align(c)}`}>
+                <td
+                  role="cell"
+                  key={c.key}
+                  className={cell(c, i === labelAt ? totalLabel : valueText(c.kind, totals[c.key], locale), i === labelAt ? null : c.label)}
+                  {...(cards && i !== labelAt ? cellLabel(c.label, t) : {})}
+                >
                   {i === labelAt ? totalLabel : <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{valueText(c.kind, totals[c.key], locale)}</bdi>}
                 </td>
               ))}
@@ -446,5 +490,6 @@ function ReportTable({
         </tbody>
       </table>
     </TableWrap>
+    </>
   );
 }

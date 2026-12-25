@@ -334,7 +334,7 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
       await expect(page.getByTestId('assignment-row')).toHaveCount(2);
 
       await page.getByTestId('assignment-row').first().getByRole('button', { name: arAssets.return.open, exact: true }).click();
-      const back = page.getByRole('dialog', { name: interpolate(arAssets.return.title, { qty: '1' }) });
+      const back = page.getByRole('dialog', { name: interpolate(arAssets.return.title_one, { qty: '1' }) });
       await back.getByLabel(arAssets.return.condition, { exact: true }).selectOption({ label: arAssets.conditions.LOST });
       const returned = page.waitForResponse((r) => /\/api\/assets\/assignments\/[^/]+\/return$/.test(r.url()) && r.request().method() === 'POST');
       await back.getByRole('button', { name: arAssets.return.confirm, exact: true }).click();

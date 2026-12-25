@@ -16,6 +16,7 @@ import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button, BACK_LINK } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Dialog } from '../components/ui/Dialog';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
@@ -367,7 +368,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
   );
 }
 
-/** Cancel with a reason, as a native modal <dialog> (the VoidDialog pattern): mounted only while wanted, never closed by an effect cleanup. */
+/** Cancel with a reason; mounted only while wanted. */
 function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
   transferId: string;
   onClose: () => void;
@@ -377,18 +378,10 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
   const { t } = useTranslation(['transfers', 'common']);
   const api = useApi();
   const { forError } = useErrorText();
-  const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    // No close() in a cleanup: StrictMode runs it between its two mounts, and the resulting close event
-    // would report a closing the user never asked for.
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -410,14 +403,8 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
   }
 
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="cancel-transfer-title"
-      onClose={onClose}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-raised backdrop:bg-slate-900/40"
-    >
-      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4 p-5">
-        <h2 id="cancel-transfer-title" className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('transfers:cancel.title')}</h2>
+    <Dialog open onClose={onClose} title={t('transfers:cancel.title')}>
+      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
         <p className="text-sm text-ink-muted">{t('transfers:cancel.body')}</p>
         {failure && <Alert>{failure}</Alert>}
         <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined} required>
@@ -425,10 +412,10 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
         </Field>
         <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('transfers:cancel.keep')}</Button>
+          <Button variant="ghost" className="min-h-11" onClick={onClose}>{t('transfers:cancel.keep')}</Button>
           <Button type="submit" writes loading={saving} className="min-h-11">{t('transfers:cancel.confirm')}</Button>
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }

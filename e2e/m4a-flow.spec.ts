@@ -159,12 +159,10 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
       };
 
       await create('ITEM', async (dialog) => {
-        await dialog.getByLabel(cf.form.key, { exact: true }).fill('brand');
         await dialog.getByLabel(cf.form.labelEn, { exact: true }).fill('Brand');
         await dialog.getByLabel(cf.form.labelAr, { exact: true }).fill(BRAND_LABEL_AR);
       });
       await create('MOVEMENT', async (dialog) => {
-        await dialog.getByLabel(cf.form.key, { exact: true }).fill('gate');
         await dialog.getByLabel(cf.form.labelEn, { exact: true }).fill('Gate');
         await dialog.getByLabel(cf.form.labelAr, { exact: true }).fill(GATE_LABEL_AR);
         await dialog.getByLabel(cf.form.type, { exact: true }).selectOption({ label: cf.types.SELECT });

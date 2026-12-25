@@ -5,14 +5,16 @@
     "timezone": "Timezone",
     "currency": "Currency",
     "currencyHint": "Only changes the label shown beside amounts. No conversion. It can be changed until the first movement is recorded.",
-    "timezoneHint": "An IANA name such as Africa/Nairobi. Every day in the app is counted in this zone.",
+    "timezoneHint": "Every day in the app is counted in this timezone.",
     "backdateLimitDays": "Back-dating limit (days)",
     "expiryAlertDays": "Expiry alert (days before)",
     "transferOverdueDays": "Transfer overdue after (days)",
     "invalidNumber": "Enter a whole number within the allowed range.",
     "saved": "Settings saved.",
     "hiddenFields": "Hidden issue fields",
-    "hiddenFieldsHint": "A ticked field is not asked for when recording an issue."
+    "hiddenFieldsHint": "A ticked field is not asked for when recording an issue.",
+    "name": "Company name",
+    "currencyLocked": "It can't be changed, because movements are already recorded in it."
   },
   "projects": {
     "title": "Projects",
@@ -126,17 +128,18 @@
     "empty": "No audit entries match.",
     "more": "Load more",
     "filter": {
-      "entity": "Entity",
+      "entity": "About",
       "action": "Action",
       "allActions": "All actions",
       "from": "From",
-      "to": "To"
+      "to": "To",
+      "allEntities": "Everything"
     },
     "col": {
       "time": "Time",
       "actor": "Actor",
       "action": "Action",
-      "entity": "Entity",
+      "entity": "About",
       "details": "Details"
     },
     "system": "System",
@@ -232,7 +235,29 @@
     },
     "emptyAll": "Changes to items, movements, users and settings are recorded here as they happen.",
     "emptyFiltered": "Change or clear the filters to see more.",
-    "clearFilters": "Clear filters"
+    "clearFilters": "Clear filters",
+    "entities": {
+      "Item": "Item",
+      "Category": "Category",
+      "Movement": "Movement",
+      "EditRequest": "Edit request",
+      "Transfer": "Transfer",
+      "PlanLine": "Plan line",
+      "Asset": "Asset",
+      "AssetAssignment": "Asset assignment",
+      "ImportJob": "Import",
+      "Project": "Project",
+      "ProjectItemSetting": "Project minimum",
+      "ProjectListEntry": "Project list",
+      "User": "User",
+      "Company": "Company",
+      "FieldDefinition": "Custom field",
+      "Report": "Report",
+      "Subscription": "Subscription",
+      "Invoice": "Invoice",
+      "Payment": "Payment",
+      "ProviderTransaction": "Card payment"
+    }
   },
   "lists": {
     "title": "Lists for {{name}}",
@@ -275,8 +300,6 @@
     "form": {
       "createTitle": "New custom field",
       "editTitle": "Edit custom field",
-      "key": "Key",
-      "keyHint": "Lowercase letters, digits and underscores, starting with a letter. It cannot be changed later.",
       "labelEn": "Label (English)",
       "labelAr": "Label (Arabic)",
       "labelsHint": "At least one label is required.",
@@ -292,7 +315,6 @@
       "saved": "Field saved."
     },
     "errors": {
-      "key": "Use lowercase letters, digits and underscores, starting with a letter.",
       "labels": "Enter a label in at least one language.",
       "options": "Enter at least one option; options must be different.",
       "generic": "Check the highlighted fields."

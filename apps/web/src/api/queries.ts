@@ -343,6 +343,8 @@ export interface ItemCardParams {
   /** Company-zone days, YYYY-MM-DD, inclusive (D-024); the API turns them into instants. */
   from?: string;
   to?: string;
+  /** Newest first when `desc` (D-222). */
+  order?: 'asc' | 'desc';
   cursor?: string;
 }
 
@@ -363,6 +365,8 @@ export interface CompanySettings {
   hiddenIssueFields: HideableIssueField[];
   /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
   version?: number;
+  /** The first movement fixes the currency. Absent from an older server: the save says so instead. */
+  currencyLocked?: boolean;
 }
 
 /** One active project with the item's own minimum there (null: the item's general minimum applies). */
@@ -665,10 +669,10 @@ export function createApi(fetcher: Fetcher) {
     downloadReport: (id: ReportIdValue, format: 'pdf' | 'xlsx', params: ReportQuery = {}) =>
       fetcher<DownloadedFile>(`/reports/${id}.${format}${qs({ ...params })}`),
     /** The item card as a PDF with the card's filters (D-033). No cursor: the PDF is the window. */
-    downloadItemCardPdf: (itemId: string, params: Omit<ItemCardParams, 'cursor'> = {}) =>
+    downloadItemCardPdf: (itemId: string, params: Omit<ItemCardParams, 'cursor' | 'order'> = {}) =>
       fetcher<DownloadedFile>(`/items/${itemId}/card.pdf${qs({ ...params })}`),
     /** C28 (D-131): the same window as an Excel workbook. */
-    downloadItemCardXlsx: (itemId: string, params: Omit<ItemCardParams, 'cursor'> = {}) =>
+    downloadItemCardXlsx: (itemId: string, params: Omit<ItemCardParams, 'cursor' | 'order'> = {}) =>
       fetcher<DownloadedFile>(`/items/${itemId}/card.xlsx${qs({ ...params })}`),
     itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
     /** STORES_MANAGER only (D-039). The template in the caller's language, with the company's custom field columns. */

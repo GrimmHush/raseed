@@ -145,6 +145,8 @@ export const itemCardQuerySchema = z
     projectId: z.string().uuid().optional(),
     from: calendarDay.optional(),
     to: calendarDay.optional(),
+    /** `desc` reads the newest rows first (D-222); a cursor belongs to the order it was given in. */
+    order: z.enum(['asc', 'desc']).default('asc'),
     cursor: z.string().max(200).optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
   })

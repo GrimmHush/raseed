@@ -249,7 +249,10 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   }
 
   function issueFields(parsed: ReturnType<typeof parseForm>) {
-    return parsed.success ? [] : parsed.error.issues.map((i) => ({ path: String(i.path[0] ?? ''), code: i.code }));
+    if (parsed.success) return [];
+    const issues = parsed.error.issues.map((i) => ({ path: String(i.path[0] ?? ''), code: String(i.code) }));
+    // The schema looks at the two names together only once every other field is right; the form says it the first time.
+    return !values.nameEn.trim() && !values.nameAr.trim() ? [...issues, { path: 'nameEn', code: 'custom' }] : issues;
   }
 
   /** What a fresh check says about one field, put in the errors shown. */

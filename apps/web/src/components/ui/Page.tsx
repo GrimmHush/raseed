@@ -11,22 +11,21 @@ const WIDTH: Record<PageWidth, string> = {
 
 /**
  * The one `<main id="main">` of a screen. AppShell's skip link targets the id (and makes it focusable from script),
- * so every screen renders its content inside a Page. `busy` sets aria-busy while the screen loads; `className` adds
- * to the shared width and spacing, it does not replace it.
+ * so every screen renders its content inside a Page. `busy` sets aria-busy while the screen loads. Every width starts at
+ * the same edge, so the heading does not jump sideways from one screen to the next.
  */
-export function Page({ width, children, className, busy }: {
+export function Page({ width, children, busy }: {
   width: PageWidth;
   children: ReactNode;
-  className?: string;
   busy?: boolean;
 }) {
   return (
     <main
       id="main"
       aria-busy={busy || undefined}
-      className={`mx-auto w-full ${WIDTH[width]} space-y-6 p-4 sm:p-6 lg:p-8${className ? ` ${className}` : ''}`}
+      className="mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8"
     >
-      {children}
+      <div className={`w-full space-y-6 ${WIDTH[width]}`}>{children}</div>
     </main>
   );
 }

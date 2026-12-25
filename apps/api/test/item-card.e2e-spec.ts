@@ -765,6 +765,30 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(Number(after.balance.qty) - Number(before.balance.qty)).toBe(1000);
     });
 
+    it('newest first (D-222): the same rows, balances and window figures, read from the other end', async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 17; i++) {
+        const project = i % 3 === 0 ? otherProjectId : projectId;
+        const days = i % 5 === 4 ? 30 - i : 24 - i;
+        ids.push((await (i % 4 === 3 ? issue(days, '2', project) : receipt(days, String(10 + i), String(100 + 7 * i), project))).body.id);
+      }
+      await voidMovement(ids[5]!);
+      const all = async (query: string) => {
+        const forward = await walk(query, 4);
+        const back = await walk(`${query}&order=desc`, 4);
+        expect(back.flatMap((b) => b.rows)).toEqual(forward.flatMap((b) => b.rows).reverse());
+        for (const page of back) {
+          expect({ opening: page.openingBalance, closing: page.balance }).toEqual({ opening: forward[0]!.openingBalance, closing: forward[0]!.balance });
+        }
+        return back;
+      };
+      expect((await all('')).length).toBeGreaterThan(3);
+      await all(`&projectId=${projectId}`);
+      await all(`&from=${dayAgo(18)}&to=${dayAgo(9)}`);
+      // A window with nothing in it.
+      expect(await all(`&from=${dayAgo(300)}&to=${dayAgo(290)}`)).toHaveLength(1);
+    });
+
     it('a window and a cursor resume from checkpoints: opening, page and closing equal the full read', async () => {
       for (let i = 0; i < 20; i++) {
         if (i % 4 === 3) await issue(25 - i, '4');

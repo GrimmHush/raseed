@@ -369,7 +369,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [returnReason, setReturnReason] = useState(prefill?.returnReason ?? '');
   const [returnNote, setReturnNote] = useState(prefill?.returnNote ?? '');
   const [sourceId, setSourceId] = useState(prefill?.sourceMovementId ?? '');
-  const [direction, setDirection] = useState<'IN' | 'OUT'>(prefill?.direction ?? 'IN');
+  const [direction, setDirection] = useState<'' | 'IN' | 'OUT'>(prefill?.direction ?? '');
   const [adjustReason, setAdjustReason] = useState(prefill?.reason ?? '');
   const [changeReason, setChangeReason] = useState('');
   const [kind, setKind] = useState<'CORRECT' | 'VOID'>('CORRECT');
@@ -1155,6 +1155,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
               reason={adjustReason}
               onDirection={(value) => { setDirection(value); if (value === 'OUT') setPrice(''); edited(); }}
               onReason={(value) => { setAdjustReason(value); edited(); }}
+              directionError={errorText('direction')}
               reasonError={errorText('reason')}
             />
           )}

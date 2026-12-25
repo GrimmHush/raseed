@@ -63,6 +63,7 @@ describe('/company', () => {
       expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS,
       transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS,
       hiddenIssueFields: [],
+      currencyLocked: false,
       version: 0,
     });
   });

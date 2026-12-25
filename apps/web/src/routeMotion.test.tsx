@@ -163,7 +163,7 @@ describe('withRouteMotion', () => {
 
   it('finds the chunk of every lazy screen in the route table, inside its guards', () => {
     const without = appRoutes.filter((route) => !preloadOf(route.element)).map((route) => route.path);
-    // Login is in the first download, /ar is reached by its own address, and * is a redirect.
-    expect(without).toEqual(['/login', '/ar', '*']);
+    // Login is in the first download, and /ar is reached by its own address.
+    expect(without).toEqual(['/login', '/ar']);
   });
 });

@@ -244,6 +244,8 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
  * comes back is still measured.
  */
 async function axe(page: Page, screen: string, { phone = false }: { phone?: boolean } = {}): Promise<void> {
+  // From the top: the top bar stays in view (M34), and a label half under it cannot be judged.
+  await page.evaluate(() => { window.scrollTo(0, 0); });
   // options() before withTags(): options() replaces the whole option object, withTags() adds runOnly to it.
   const results = await new AxeBuilder({ page })
     .options({ rules: Object.fromEntries(BEST_PRACTICE_RULES.map((id) => [id, { enabled: true }])) })
@@ -1019,7 +1021,7 @@ for (const lang of ['en', 'ar'] as const) {
     test('item card with a voided row, the Void dialog, and a correction', async () => {
       await page.goto(`/items/${seeded.item.id}/card`);
       const ledger = tableRegion(page, copy);
-      await visit(page, `item-card-${lang}`, { url: /\/items\/[0-9a-f-]+\/card/, h1: movements.card.title, loaded: page.getByText(seeded.voidReason) });
+      await visit(page, `item-card-${lang}`, { url: /\/items\/[0-9a-f-]+\/card/, h1: lang === 'ar' ? seeded.item.nameAr : seeded.item.nameEn, loaded: page.getByText(seeded.voidReason) });
       // M26: the average-cost tip, opened (the closed tip is in the scans above), scanned the three ways, then closed
       // by Escape, which returns focus to its button.
       const tip = page.getByRole('button', { name: movements.card.avgCostHelpLabel, exact: true });
@@ -1027,7 +1029,7 @@ for (const lang of ['en', 'ar'] as const) {
       await expect(tip).toHaveAttribute('aria-expanded', 'true');
       await visit(page, `item-card-helptip-open-${lang}`, {
         url: /\/items\/[0-9a-f-]+\/card/,
-        h1: movements.card.title,
+        h1: lang === 'ar' ? seeded.item.nameAr : seeded.item.nameEn,
         loaded: page.getByRole('note').filter({ hasText: movements.card.avgCostHelp }),
       });
       await page.keyboard.press('Escape');
@@ -1137,7 +1139,7 @@ for (const lang of ['en', 'ar'] as const) {
     test('request an edit, and the storekeeper\'s own requests', async () => {
       await page.goto(`/items/${seeded.item.id}/card`);
       const ledger = tableRegion(page, copy);
-      await expect(page.getByRole('heading', { level: 1, name: movements.card.title })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: lang === 'ar' ? seeded.item.nameAr : seeded.item.nameEn })).toBeVisible();
       const requestable = ledger.getByRole('row').filter({ has: page.getByRole('link', { name: movements.card.rowActions.requestEdit }) });
       await requestable.first().getByRole('link', { name: movements.card.rowActions.requestEdit }).click();
       await visit(page, `movement-request-edit-${lang}`, {

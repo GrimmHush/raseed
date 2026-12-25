@@ -169,6 +169,13 @@ const LedgerRow = memo(function LedgerRow({
                 {t('card.voidReason')}: <bdi>{row.voidReason}</bdi>
               </span>
             )}
+            {(row.returnReason || row.reason || row.returnNote) && (
+              <span className="inline-block text-xs text-ink-muted no-underline">
+                {t('card.voidReason')}: {row.returnReason && t(`entry.returnReasons.${row.returnReason}`)}
+                {row.returnReason && (row.reason || row.returnNote) && ' · '}
+                {(row.reason || row.returnNote) && <bdi>{row.reason ?? row.returnNote}</bdi>}
+              </span>
+            )}
             {(row.supplier || row.docNo) && (
               <span className="inline-block text-xs text-ink-muted no-underline">
                 {row.supplier && <>{t('entry.supplier')}: <bdi>{row.supplier}</bdi></>}
@@ -198,8 +205,8 @@ const LedgerRow = memo(function LedgerRow({
           data-cell={row.direction === 'OUT' ? 'qty' : undefined}
           {...(row.direction === 'OUT' ? cellLabel(t('card.out'), t) : {})}
         >{row.direction === 'OUT' ? qty : ''}</td>
-        <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.unitCost} /></td>
-        <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.totalValue} /></td>
+        <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.pricePending ? null : row.unitCost} /></td>
+        <td role="cell" className={`${tdNum} ${STACK_HIDE}`}><Money value={row.pricePending ? null : row.totalValue} /></td>
         <td role="cell" className={`${tdRun} ${STACK_LABEL}`} {...cellLabel(t('card.runningQty'), t)} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
         <td role="cell" className={`${tdNum} ${STACK_HIDE}`} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
         {actions && (

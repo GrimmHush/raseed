@@ -28,6 +28,7 @@ const sessionFor = (role: string) => reply(200, {
 const session = sessionFor('STORES_MANAGER');
 
 const NAME_422 = reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'nameEn', code: 'custom' }] } });
+const NAMES_MESSAGE_AR = 'يحتاج الصنف إلى اسم بالإنجليزية أو بالعربية. أبقِ أحدهما على الأقل.';
 const NAMES_MESSAGE = 'An item needs a name in English or Arabic. Keep at least one.';
 
 /** Moves between routes without unmounting the ItemForm, as a history jump does. */
@@ -224,7 +225,7 @@ describe('ItemForm', () => {
       expect(screen.getByLabelText('Item code')).toBeValid();
     });
 
-    /** The names rule only speaks once the rest of the form is valid (zod skips the refine until then). */
+    /** Everything but the names, for the tests about the pair alone. */
     async function fillAllButNames(u: ReturnType<typeof userEvent.setup>) {
       await u.type(await screen.findByLabelText('Item code'), 'cem-01');
       await u.type(screen.getByLabelText('Unit'), 'bag');
@@ -293,8 +294,8 @@ describe('ItemForm', () => {
       const u = userEvent.setup();
       await screen.findByLabelText('رمز الصنف');
       await u.click(screen.getByRole('button', { name: STALE_TEXT.ar.save }));
-      // Code, category and unit are missing.
-      const heading = await screen.findByRole('heading', { name: 'أصلح 3 مشكلات قبل الحفظ' });
+      // Code, a name, category and unit are missing.
+      const heading = await screen.findByRole('heading', { name: 'أصلح 4 مشكلات قبل الحفظ' });
       await waitFor(() => expect(heading.parentElement).toHaveFocus());
       expect(screen.getAllByText('(مطلوب)')).toHaveLength(3);
     });
@@ -384,9 +385,9 @@ describe('ItemForm', () => {
       it('the summary lists the specific messages', async () => {
         open('/items/new', {});
         await userEvent.setup().click(await screen.findByRole('button', { name: 'Save' }));
-        const heading = await screen.findByRole('heading', { name: 'Fix 3 problems before saving' });
+        const heading = await screen.findByRole('heading', { name: 'Fix 4 problems before saving' });
         expect(within(heading.parentElement!).getAllByRole('link').map((l) => l.textContent)).toEqual([
-          'Enter an item code.', 'Choose a category.', 'Enter a unit, such as bag or m³.',
+          'Enter an item code.', NAMES_MESSAGE, 'Choose a category.', 'Enter a unit, such as bag or m³.',
         ]);
       });
 
@@ -394,9 +395,9 @@ describe('ItemForm', () => {
         await setLocale('ar');
         open('/items/new', {});
         await userEvent.setup().click(await screen.findByRole('button', { name: STALE_TEXT.ar.save }));
-        const heading = await screen.findByRole('heading', { name: 'أصلح 3 مشكلات قبل الحفظ' });
+        const heading = await screen.findByRole('heading', { name: 'أصلح 4 مشكلات قبل الحفظ' });
         expect(within(heading.parentElement!).getAllByRole('link').map((l) => l.textContent)).toEqual([
-          'أدخل رمز الصنف.', 'اختر فئة.', 'أدخل الوحدة، مثل كيس أو م³.',
+          'أدخل رمز الصنف.', NAMES_MESSAGE_AR, 'اختر فئة.', 'أدخل الوحدة، مثل كيس أو م³.',
         ]);
       });
     });

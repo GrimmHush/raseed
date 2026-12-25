@@ -73,7 +73,7 @@ const itemCardCase: WriterCase = {
     const item = { code: PAYLOADS[0], nameEn: PAYLOADS[1], nameAr: null, unit: PAYLOADS[3] };
     const report = itemCardReport({
       card: {
-        rows: PAYLOADS.map((_, i) => ({
+        rows: PAYLOADS.map((p, i) => ({
           type: 'RECEIPT',
           direction: 'IN',
           projectId: `project-${i}`,
@@ -85,6 +85,11 @@ const itemCardCase: WriterCase = {
           inBalance: true,
           negative: false,
           pricePending: false,
+          voidReason: null,
+          // Typed by a person, and printed in the flags column (D-222).
+          reason: p,
+          returnReason: null,
+          returnNote: null,
           runningBalance: { qty: String(i + 1), avgCost: '1', value: String(i + 1) },
         })),
         openingBalance: zero,
@@ -99,10 +104,12 @@ const itemCardCase: WriterCase = {
     });
     // The header, the rows, a blank row, the closing balance, a blank row, then the item line.
     const itemLine = PAYLOADS.length + 5;
+    const flags = String.fromCharCode(65 + report.columns.findIndex((c) => c.key === 'flags'));
     return {
       buffer: await renderExcel(report),
       sinks: [
         ...PAYLOADS.map((p, i) => ({ sheet: 'Item card', cell: `B${i + 2}`, expected: p })),
+        ...PAYLOADS.map((p, i) => ({ sheet: 'Item card', cell: `${flags}${i + 2}`, expected: p })),
         { sheet: 'Item card', cell: `A${itemLine}`, expected: `${item.code} · ${item.nameEn} (${item.unit})` },
       ],
     };

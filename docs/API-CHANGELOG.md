@@ -38,6 +38,10 @@ Routes are written without the `/api` prefix the web origin adds.
 - `GET /edit-requests`: a row gains `decisionNew`.
 - `GET /billing/summary`: `paddle` gains `card` (`type`, `last4`) or null (D-221).
 - `GET /alerts`: a new `type`, `EDIT_REQUESTS_DECIDED`, for storekeepers. An installed client counts it as one to check.
+- `GET /items/:id/card`: `order` (`asc`, the default, or `desc`); a row gains `reason`, `returnReason` and `returnNote` (D-222).
+- `GET /company`: gains `currencyLocked` (D-222).
+- `GET /reports/STOCK_ON_HAND` and `STOCK_VALUATION`: `avgCost` and `value` are null for stock with no price yet, with a line in
+  `notes` (D-222). Both could already be null in a report row.
 
 ### M29: smaller answers (D-210, not released)
 

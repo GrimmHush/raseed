@@ -32,8 +32,11 @@ export class CompanyService {
     private readonly entitlements: EntitlementsService,
   ) {}
 
-  get() {
-    return this.prisma.db.company.findFirstOrThrow({ select: COMPANY_SELECT });
+  /** `currencyLocked`: the first movement fixes the currency (R7), so the form can say so before a save is refused. */
+  async get() {
+    const company = await this.prisma.db.company.findFirstOrThrow({ select: COMPANY_SELECT });
+    const movement = await this.prisma.db.movement.findFirst({ select: { id: true } });
+    return { ...company, currencyLocked: movement !== null };
   }
 
   /**

@@ -64,7 +64,8 @@
   },
   "return": {
     "open": "Return",
-    "title": "Return {{qty}} units",
+    "title_one": "Return {{qty}} unit",
+    "title_other": "Return {{qty}} units",
     "condition": "Condition",
     "returnedAt": "Date returned",
     "notes": "Notes (optional)",
@@ -83,7 +84,9 @@
     "serialsHint": "One per line.",
     "save": "Save",
     "new": "New asset",
-    "edit": "Edit"
+    "edit": "Edit",
+    "serialsTooMany_one": "{{serials}} serial numbers for {{n}} unit. Remove some, or raise the total.",
+    "serialsTooMany_other": "{{serials}} serial numbers for {{n}} units. Remove some, or raise the total."
   },
   "emptyNext": "Add an asset to keep track of equipment and tools.",
   "emptyAsk": "Your stores manager registers assets here."

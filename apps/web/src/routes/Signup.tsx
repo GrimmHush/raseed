@@ -9,7 +9,6 @@ import { useErrorText } from '../auth/formErrors';
 import { AUTH_LINK, AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
-import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { useFormErrors } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
@@ -49,13 +48,11 @@ export function Signup() {
   const submittingRef = useRef(false);
   // M21 Task 8: typed input holds a waiting update until the next navigation.
   const markTyped = useTypedForm();
-  // M32 (useFormErrors): a field is checked on leaving it once edited, then at each keystroke while it shows an error; a failed submit shows the summary and focuses it.
+  // M32 (useFormErrors): a field is checked on leaving it once edited, then at each keystroke while it shows an error; a failed submit focuses the first field with a problem.
   const { errors: fieldErrors, refuse, clear, formProps } = useFormErrors((element) => {
     const { parsed } = parseForm(element);
     return parsed.success ? {} : forIssues(parsed.error.issues);
   });
-  const [summaryShown, setSummaryShown] = useState(false);
-  const [submitCount, setSubmitCount] = useState(0);
   useEffect(() => {
     let live = true;
     const giveUp = setTimeout(() => {
@@ -90,13 +87,6 @@ export function Signup() {
     }
   }
 
-  /** Field errors from a submit: shown, summarised, and the summary takes focus. */
-  function failWith(errors: Record<string, string>) {
-    refuse(errors);
-    setSummaryShown(true);
-    setSubmitCount((n) => n + 1);
-  }
-
   /** The one parse both submit and blur run, so a blur says what submit would. */
   function parseForm(formElement: HTMLFormElement) {
     const form = new FormData(formElement);
@@ -121,15 +111,13 @@ export function Signup() {
 
   async function submit(formElement: HTMLFormElement) {
     setFormError(null);
-
-    setSummaryShown(false);
     const { parsed, form } = parseForm(formElement);
 
     // An unticked box is refused here as the API would (422 TERMS_NOT_ACCEPTED), beside any other field's problem.
     const termsError: Record<string, string> =
       legalVersions && form.get('acceptTerms') !== 'on' ? { acceptTerms: forCode(ERROR_CODES.TERMS_NOT_ACCEPTED) } : {};
     if (!parsed.success || 'acceptTerms' in termsError) {
-      failWith({ ...(parsed.success ? {} : forIssues(parsed.error.issues)), ...termsError });
+      refuse({ ...(parsed.success ? {} : forIssues(parsed.error.issues)), ...termsError }, formElement);
       return;
     }
 
@@ -140,7 +128,7 @@ export function Signup() {
     } catch (error) {
       // D-095: a throwaway domain is about the email field alone, so its text sits under that field.
       if (error instanceof ApiError && error.code === ERROR_CODES.DISPOSABLE_EMAIL) {
-        failWith({ email: forError(error) });
+        refuse({ email: forError(error) }, formElement);
         return;
       }
       // M16-g: a version published while the form was open, or one the first read missed (it failed, or the 60 s cache
@@ -150,21 +138,13 @@ export function Signup() {
         const fresh = await fetchCurrentTerms({ fresh: true }).catch(() => null);
         if (fresh) {
           setLegalVersions({ terms: fresh.version, privacy: fresh.version });
-          failWith({ acceptTerms: forError(error) });
+          refuse({ acceptTerms: forError(error) }, formElement);
           return;
         }
       }
       setFormError(forError(error));
     }
   }
-
-  // In form order, one entry per shown error; the field ids are the inputs' names.
-  const summary = summaryShown
-    ? ['name', 'companyName', 'email', 'password', 'acceptTerms'].flatMap((id) => {
-        const message = fieldErrors[id];
-        return message ? [{ fieldId: id, message }] : [];
-      })
-    : [];
 
   return (
     <AuthScreen
@@ -185,7 +165,6 @@ export function Signup() {
         noValidate
         className="space-y-5"
       >
-        <ErrorSummary id="signup-errors" errors={summary} focusKey={submitCount} />
         <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
           <Field id="name" label={t('auth:signup.name')} required unmarked error={fieldErrors['name']}>
             <Input name="name" autoComplete="name" required />

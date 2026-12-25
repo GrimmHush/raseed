@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { TermsVersionMeta } from '@raseed/shared';
@@ -162,9 +162,9 @@ describe('Signup', () => {
     // Same zod schema as the API, so an obviously bad password costs no round trip.
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true'));
     expect(callsTo(api, '/auth/signup')).toHaveLength(0);
-    // Said once at the field, by the rule itself (M33); the list at the top of the form names it as well.
+    // Said once at the field, by the rule itself (M33).
     expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(/^At least 12 characters Not found/);
-    expect(screen.getAllByText('Use at least 12 characters.')).toHaveLength(1);
+    expect(screen.queryByText('Use at least 12 characters.')).not.toBeInTheDocument();
   });
 
   it('asks for an email when none is given, using the EMAIL_REQUIRED text', async () => {
@@ -187,7 +187,7 @@ describe('Signup', () => {
     expect(await screen.findByLabelText('البريد الإلكتروني')).toHaveAttribute('dir', 'ltr');
   });
 
-  describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
+  describe('required marks and blur validation (M22 Task 2)', () => {
     it('the four fields are required', async () => {
       stubApi();
       await setLocale('en');
@@ -270,27 +270,17 @@ describe('Signup', () => {
       expect(screen.getByLabelText('Email')).not.toHaveAttribute('aria-invalid');
     });
 
-    it('a failed submit shows the summary and focuses it', async () => {
+    it('a failed submit says each problem once, at its field, and focuses the first', async () => {
       const api = stubApi();
       await setLocale('en');
       renderSignup();
       const u = userEvent.setup();
+      await u.type(screen.getByLabelText('Your name'), 'Saif');
       await u.type(screen.getByLabelText('Company name'), 'Nairobi Contractors');
       await u.click(screen.getByRole('button', { name: 'Create account' }));
-      const heading = await screen.findByRole('heading', { name: 'Fix 3 problems before saving' });
-      await waitFor(() => expect(heading.parentElement).toHaveFocus());
+      await waitFor(() => expect(screen.getByLabelText('Email')).toHaveFocus());
+      expect(screen.getAllByText('Enter an email address.')).toHaveLength(1);
       expect(callsTo(api, '/auth/signup')).toHaveLength(0);
-      await u.click(within(heading.parentElement!).getByRole('link', { name: 'Enter an email address.' }));
-      expect(screen.getByLabelText('Email')).toHaveFocus();
-    });
-
-    it('renders the summary in Arabic', async () => {
-      stubApi();
-      await setLocale('ar');
-      renderSignup();
-      await userEvent.click(screen.getByRole('button', { name: 'إنشاء الحساب' }));
-      const heading = await screen.findByRole('heading', { name: 'أصلح 4 مشكلات قبل الحفظ' });
-      await waitFor(() => expect(heading.parentElement).toHaveFocus());
     });
   });
 

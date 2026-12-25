@@ -329,6 +329,11 @@ html[dir='rtl'][data-navigating]::before {
   max-block-size: 50dvh;
 }
 
+/* The account panel hangs from the top bar, which stays in view (M34): on a short screen it scrolls inside itself. */
+.account-panel {
+  max-block-size: calc(100dvh - 5rem);
+}
+
 /* Final review M1: dvh needs Chrome/Edge 108, Firefox 101 and Samsung Internet 21, above the floor (D-102). Below
    them the dvh declaration is dropped, so each dvh utility the app uses takes the vh value there instead: the full
    screen, without the dynamic toolbar adjustment. pwaConfig.test.ts checks every dvh utility has its line here, and
@@ -346,6 +351,9 @@ html[dir='rtl'][data-navigating]::before {
   .search-results {
     max-block-size: 50vh;
   }
+  .account-panel {
+    max-block-size: calc(100vh - 5rem);
+  }
   @media (min-width: 640px) {
     .table-scroll-y {
       max-block-size: 70vh;
@@ -358,6 +366,16 @@ html[dir='rtl'][data-navigating]::before {
   .table-scroll-y {
     max-block-size: none;
     overflow: visible;
+  }
+}
+
+/* M34: the top bar stays in view, so a focused field or a jump to a heading stops below it, not behind it. */
+html:has(.app-topbar) {
+  scroll-padding-block-start: 4.5rem;
+}
+@media print {
+  .app-topbar {
+    position: static;
   }
 }
 

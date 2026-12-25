@@ -282,12 +282,12 @@ for (const lang of ['en', 'ar'] as const) {
         await expect(page.getByTestId('balance-avg')).toHaveText('820.00');
         await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
 
-        // The ledger itself (section 8.5): three movements, with the running balance of the
-        // last one agreeing with the figures above, and the issue valued at the average.
+        // The ledger itself (section 8.5): three movements, newest first, with the running balance
+        // of the newest agreeing with the figures above, and the issue valued at the average.
         const runningQty = page.getByTestId('running-qty');
         await expect(runningQty).toHaveCount(3);
-        await expect(runningQty.last()).toHaveText('90');
-        await expect(page.getByTestId('running-value').last()).toHaveText('73,800.00');
+        await expect(runningQty.first()).toHaveText('90');
+        await expect(page.getByTestId('running-value').first()).toHaveText('73,800.00');
         const issue = page.getByRole('row').filter({ hasText: movements.types.ISSUE });
         await expect(issue).toHaveCount(1);
         await expect(issue).toContainText('49,200.00');

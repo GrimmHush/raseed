@@ -27,13 +27,15 @@ export function LandingPreview() {
   const { t, i18n } = useTranslation('landing');
   const locale = i18n.language as LocaleValue;
   return (
-    <div className="mt-14 w-full min-w-0 max-w-5xl overflow-hidden rounded-t-card bg-brand-950 pe-2 ps-2 pt-2 text-start shadow-raised sm:ps-0 md:mt-20">
+    <div className="mt-14 w-full min-w-0 max-w-5xl overflow-hidden rounded-t-card border border-b-0 border-slate-200 bg-white text-start shadow-raised md:mt-20">
       <div aria-hidden="true" className="flex">
-        <div className="hidden w-20 shrink-0 flex-col items-center gap-7 py-7 text-brand-100/80 sm:flex">
-          <BrandMark on="dark" className="h-9" />
-          {RAIL.map((Icon, index) => <Icon key={index} className={`h-5 w-5 ${index === 1 ? 'text-white' : ''}`} />)}
+        <div className="hidden w-20 shrink-0 flex-col items-center gap-5 border-e border-slate-200 py-6 text-ink-muted sm:flex">
+          <BrandMark className="h-9" />
+          {RAIL.map((Icon, index) => (
+            <span key={index} className={`rounded-control p-2.5 ${index === 1 ? 'bg-brand-50 text-brand-700' : ''}`}><Icon className="h-5 w-5" /></span>
+          ))}
         </div>
-        <div className="min-w-0 flex-1 rounded-t-control bg-surface p-4 sm:p-7">
+        <div className="min-w-0 flex-1 bg-surface p-4 sm:p-7">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-xl font-semibold text-ink sm:text-2xl">{t('preview.itemName')}</span>
             <Badge tone="neutral">{SAMPLE_CODE}</Badge>

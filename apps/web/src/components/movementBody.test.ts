@@ -171,6 +171,9 @@ describe('movementFieldErrors', () => {
     const out = buildEntry({ ...adj, changeReason: 'Miscounted' }, NOW, TZ);
     expect(out.ok && out.body).not.toHaveProperty('unitCost');
     expect(out.ok && out.changeReason).toBe('Miscounted');
+    for (const direction of ['', undefined] as const) {
+      expect(buildEntry({ ...adj, direction, changeReason: undefined }, NOW, TZ)).toMatchObject({ ok: false, errors: { direction: true } });
+    }
     expect(buildEntry({ ...adj, direction: 'IN', changeReason: undefined }, NOW, TZ)).toMatchObject({ ok: true, body: { unitCost: '5' } });
   });
 });

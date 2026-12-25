@@ -132,6 +132,21 @@ describe('route guards', () => {
     expect(await screen.findByRole('heading', { name: "Know what's in every site store, right now.", level: 1 })).toBeInTheDocument();
   });
 
+  it('says the page was not found at an unknown path when signed in, with a way home (M34)', async () => {
+    stubApi({ '/auth/refresh': reply(200, {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
+      company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+    }) });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/no-such-page']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Page not found', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to the home page' })).toHaveAttribute('href', '/');
+  });
+
   it('still sends a signed-out visitor from a protected route to the login screen', async () => {
     stubApi({ '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }) });
     render(

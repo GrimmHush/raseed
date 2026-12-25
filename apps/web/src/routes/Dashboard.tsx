@@ -122,7 +122,9 @@ export function Dashboard() {
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
   const currencyLabel = t(`common:currency.${currency}`);
 
-  const provisional = data?.provisional ? t('common:dashboard.provisional') : undefined;
+  // A zero has no price to be provisional about.
+  const provisional = (value: string | undefined) =>
+    data?.provisional && value !== undefined && Number(value) !== 0 ? t('common:dashboard.provisional') : undefined;
   const projectCount = data?.valueByProject.length ?? 0;
   // Known and none urgent, so it can be said; while the tiers are unknown the tile says nothing about them.
   const calm = data !== null && alertCounts !== null && urgent === 0;
@@ -154,7 +156,7 @@ export function Dashboard() {
             unit={data ? currencyLabel : undefined}
             to={companyWide ? valuationLink() : undefined}
             hint={projectCount > 0 ? t('common:dashboard.inProjects', { count: projectCount, n: formatInt(projectCount, locale) }) : undefined}
-            note={provisional}
+            note={provisional(data?.totalStockValue)}
             noteTestId="provisional-badge"
           />
           <StatTile
@@ -163,7 +165,7 @@ export function Dashboard() {
             unit={data ? currencyLabel : undefined}
             to={companyWide ? '/transfers?status=IN_TRANSIT' : undefined}
             hint={data ? t('common:dashboard.inTransitHint') : undefined}
-            note={provisional}
+            note={provisional(data?.inTransitValue)}
             noteTestId="provisional-badge"
           />
           {/* Red only for urgent alerts (M21): a backlog of follow-ups is counted here but is not an emergency. */}

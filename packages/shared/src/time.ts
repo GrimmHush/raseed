@@ -53,6 +53,11 @@ function dayFormatter(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
+/** `instant` as the time of day in `tz`, HH:mm on the 24-hour clock, always in Western digits. */
+export function timeInZone(instant: Date | string, tz: string): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(instant));
+}
+
 /** The local calendar day (YYYY-MM-DD, Western digits) of an instant in a zone. */
 export function dayInZone(instant: Date | string, tz: string): string {
   const date = typeof instant === 'string' ? new Date(instant) : instant;

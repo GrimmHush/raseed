@@ -103,15 +103,15 @@ for (const lang of ['en', 'ar'] as const) {
         await enterMovement(page, copy, seeded.item2.code, { type: movements.types.ISSUE, qty: '4', available: '45' });
       });
 
-      await test.step('the card reads 41, in its figures and in the last ledger card', async () => {
+      await test.step('the card reads 41, in its figures and in the newest ledger card', async () => {
         await bottomNav.getByRole('link', { name: common.nav.items, exact: true }).click();
         await page.getByRole('link', { name: interpolate(catalog.cardLabel, { code: seeded.item2.code }), exact: true }).click();
         await expect(page.getByTestId('balance-qty')).toHaveText('41');
         // Below sm the ledger rows are cards and the header row is display:none, so the cell's own label names it.
-        const lastBalance = page.getByTestId('running-qty').last();
-        await expect(lastBalance).toBeVisible();
-        await expect(lastBalance).toHaveAttribute('data-label', interpolate(common.table.cellLabel, { label: movements.card.runningQty }));
-        await expect(lastBalance).toHaveText('41');
+        const newestBalance = page.getByTestId('running-qty').first();
+        await expect(newestBalance).toBeVisible();
+        await expect(newestBalance).toHaveAttribute('data-label', interpolate(common.table.cellLabel, { label: movements.card.runningQty }));
+        await expect(newestBalance).toHaveText('41');
         await expectNoSidewaysScroll(page, 'the item card');
       });
 

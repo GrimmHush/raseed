@@ -6,22 +6,23 @@ import { useAuth } from '../auth/AuthProvider';
 import { useOffline } from '../offline/OfflineProvider';
 import { buildDiagnostic } from '../support/diagnostic';
 import { displayWhatsapp, mailtoLink, supportConfig, whatsappLink } from '../support/supportConfig';
-import { Button } from './ui/Button';
+import { Button, buttonLinkClass } from './ui/Button';
+import { CONTROL } from './ui/control';
 import { Dialog } from './ui/Dialog';
 
 type Mode = 'support' | 'report' | 'suggest';
 
 const LINK = 'font-medium text-brand-700 underline-offset-2 hover:underline';
-/** A link styled as the secondary button, for the `mailto:` actions. */
-const LINK_BUTTON =
-  'inline-flex min-h-11 items-center rounded-control border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-ink hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2';
+/** A mailto: link carries the message, and mail apps cut long ones. */
+const MESSAGE_MAX = 500;
 
 /**
  * Help & support (M18 Task 10, owner answers O3 and Q4, D-167): the support channels, "Report a problem" and "Suggest
  * an improvement". It reads nothing from the network, so it works signed out (the sign-in screens) and offline.
  * WhatsApp is the owner's number unless the build names another (M27, D-198), its link never carries text (D-147), and
  * the support hours follow it. The problem report is a
- * plain-text block the user copies or emails themselves (`buildDiagnostic`); nothing is sent from here.
+ * message with a plain-text block under it (`buildDiagnostic`), which the user copies or emails themselves; nothing is
+ * sent from here.
  */
 export function SupportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t, i18n } = useTranslation('common');
@@ -29,6 +30,7 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
   const offline = useOffline();
   const [mode, setMode] = useState<Mode>('support');
   const [report, setReport] = useState('');
+  const [message, setMessage] = useState('');
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
   const { email, whatsapp, statusUrl } = supportConfig();
 
@@ -58,11 +60,14 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
     setMode('report');
   }
 
+  const said = message.trim();
+  const reportText = said ? `${said}\n\n${report}` : report;
+
   /** As SyncIssues' "Copy details": without a clipboard the block stays on screen to copy by hand. */
   async function copyReport() {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
-      await navigator.clipboard.writeText(report);
+      await navigator.clipboard.writeText(reportText);
       setCopied('done');
     } catch {
       setCopied('manual');
@@ -71,13 +76,29 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
 
   function close() {
     setMode('support');
+    setMessage('');
     onClose();
   }
+
+  const messageField = (label: string) => (
+    <div className="space-y-1.5">
+      <label htmlFor="support-message" className="block font-semibold text-ink">{label}</label>
+      <textarea
+        id="support-message"
+        dir="auto"
+        rows={4}
+        maxLength={MESSAGE_MAX}
+        value={message}
+        onChange={(event) => { setMessage(event.target.value); setCopied(null); }}
+        className={`w-full ${CONTROL}`}
+      />
+    </div>
+  );
 
   const titleText = mode === 'report' ? t('support.reportTitle') : mode === 'suggest' ? t('support.suggestTitle') : t('support.title');
   const title = <span ref={titleRef} tabIndex={-1} data-testid="support-dialog-title">{titleText}</span>;
   const back = mode !== 'support' && (
-    <Button variant="ghost" onClick={() => setMode('support')}>{t('support.back')}</Button>
+    <Button variant="ghost" onClick={() => { setMessage(''); setMode('support'); }}>{t('support.back')}</Button>
   );
 
   return (
@@ -137,25 +158,29 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
       {mode === 'report' && (
         <div className="space-y-3 text-sm">
           <p id="support-dialog-intro" className="text-ink-muted">{t('support.reportIntro')}</p>
-          {/* A figure and its visible caption name the block: a <pre> (role generic) may not carry a name itself. */}
-          <figure className="space-y-1">
-            <figcaption className="font-semibold text-ink">{t('support.diagnosticLabel')}</figcaption>
-            <pre
-              data-testid="support-diagnostic"
-              dir="ltr" // logical-css-ignore: ids and codes are direction-fixed content
-              className="select-all whitespace-pre-wrap break-all rounded-control bg-slate-100 p-3 font-mono text-xs text-ink"
-            >
-              {report}
-            </pre>
-          </figure>
+          {messageField(t('support.reportPrompt'))}
+          <details>
+            <summary className="cursor-pointer py-2 font-medium text-brand-700">{t('support.showDetails')}</summary>
+            {/* A figure and its visible caption name the block: a <pre> (role generic) may not carry a name itself. */}
+            <figure className="space-y-1">
+              <figcaption className="font-semibold text-ink">{t('support.diagnosticLabel')}</figcaption>
+              <pre
+                data-testid="support-diagnostic"
+                dir="ltr" // logical-css-ignore: ids and codes are direction-fixed content
+                className="select-all whitespace-pre-wrap break-all rounded-control bg-slate-100 p-3 font-mono text-xs text-ink"
+              >
+                {report}
+              </pre>
+            </figure>
+          </details>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" onClick={() => void copyReport()}>{t('support.copy')}</Button>
             <a
-              href={mailtoLink(email, t('support.reportSubject'), `${t('support.reportPrompt')}\n\n\n\n${report}`)}
-              className={LINK_BUTTON}
+              href={mailtoLink(email, t('support.reportSubject'), said ? reportText : `${t('support.reportPrompt')}\n\n\n\n${report}`)}
+              className={buttonLinkClass('primary')}
             >
               {t('support.sendEmail')}
             </a>
+            <Button variant="secondary" onClick={() => void copyReport()}>{t('support.copy')}</Button>
           </div>
           <p role="status" className="text-ink-muted">
             {copied === 'done' && t('support.copied')}
@@ -167,7 +192,8 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
       {mode === 'suggest' && (
         <div className="space-y-3 text-sm">
           <p id="support-dialog-intro" className="text-ink-muted">{t('support.suggestIntro')}</p>
-          <a href={mailtoLink(email, t('support.suggestSubject'))} className={LINK_BUTTON}>
+          {messageField(t('support.suggestPrompt'))}
+          <a href={said ? mailtoLink(email, t('support.suggestSubject'), said) : mailtoLink(email, t('support.suggestSubject'))} className={buttonLinkClass('primary')}>
             {t('support.sendEmail')}
           </a>
         </div>
