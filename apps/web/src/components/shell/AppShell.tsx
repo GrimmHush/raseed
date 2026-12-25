@@ -6,12 +6,14 @@ import { COMPANY_WIDE_ROLES, type RoleValue } from '@raseed/shared';
 import { useAuth } from '../../auth/AuthProvider';
 import { AlertWatch } from '../AlertWatch';
 import { DecisionNotice } from '../DecisionNotice';
+import { InstallNotice } from '../InstallNotice';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SupportDialog } from '../LazySupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
 import { MaintenanceBanner } from '../MaintenanceBanner';
 import { UpdateBanner } from '../UpdateBanner';
+import { UrgentNotice } from '../UrgentNotice';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
@@ -197,7 +199,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <VerificationBanner />
           <TermsNotice />
           <MfaNudgeBanner />
+          <UrgentNotice />
           <DecisionNotice />
+          <InstallNotice />
           <AlertWatch />
           {/* The part that moves when the screen changes (index.css, `page`): full width, so it is one shape on every screen. */}
           <div className="page-view min-w-0">{children}</div>

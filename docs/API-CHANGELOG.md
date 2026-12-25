@@ -30,6 +30,12 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M35: which urgent alerts are new (D-223, not released)
+
+`CLIENT_LEVEL` stays 2.
+
+- `GET /alerts`, with or without `only=counts`: gains `urgent`, one short opaque id per urgent alert, the same on every read.
+
 ### M34: answers to edit requests (D-219, not released)
 
 `CLIENT_LEVEL` stays 2: all additive.

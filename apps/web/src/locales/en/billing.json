@@ -245,6 +245,12 @@
     "onFile": "{{brand}} card ending in {{last4}}",
     "onFileUnknown": "Card ending in {{last4}}"
   },
+  "hold": {
+    "prepaidUntil": "After {{date}} you can subscribe here, then change your plan and add seats or projects. To change something sooner, write to us from Help & support.",
+    "prepaid": "When your paid time ends you can subscribe here, then change your plan and add seats or projects. To change something sooner, write to us from Help & support.",
+    "overdue": "Update your card to change your plan or add seats and projects.",
+    "noSubscription": "Subscribe to a plan above to add seats or projects."
+  },
   "change": {
     "upgradeLabel": "Upgrade to {{plan}}",
     "downgradeLabel": "Downgrade to {{plan}}",

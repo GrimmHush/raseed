@@ -1,0 +1,12 @@
+/** Why a company cannot change its plan or buy seats and projects now. */
+export type PurchaseHold = 'cancelling' | 'overdue' | 'prepaid' | 'trial' | 'noSubscription';
+
+export function purchaseHold({ trialing, active, hasCard, cancelling, overdue }: {
+  trialing: boolean; active: boolean; hasCard: boolean; cancelling: boolean; overdue: boolean;
+}): PurchaseHold {
+  if (trialing) return 'trial';
+  if (overdue) return 'overdue';
+  if (active && !hasCard) return 'prepaid';
+  if (cancelling && hasCard) return 'cancelling';
+  return 'noSubscription';
+}

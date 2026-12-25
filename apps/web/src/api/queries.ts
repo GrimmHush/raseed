@@ -399,6 +399,8 @@ export interface AlertRow {
 export interface AlertsResult {
   alerts: AlertRow[];
   counts: Record<string, number>;
+  /** One id per urgent alert (D-223); absent from an older server. */
+  urgent?: string[];
 }
 
 /** One asset as GET /assets lists it. `availableQty` and `value` are null for a STOREKEEPER or ACCOUNTANT (O4, D-107); never computed here. */

@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { AlertType, formatInt, formatMoney, formatQty, type LocaleValue } from '@raseed/shared';
+import { AlertType, formatInt, type LocaleValue } from '@raseed/shared';
 import { useApi, type AlertRow } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { focusMainHeading } from '../components/RouteFocus';
-import { displayName } from '../components/itemName';
+import { targetOf, useAlertWords } from '../components/alertRow';
 import { Alert } from '../components/ui/Alert';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
@@ -18,18 +18,9 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { SEVERITY_ORDER, severityOfRow, type Severity } from '../components/alertSeverity';
-import { isolateValues } from '../components/isolateName';
 import { RetryButton } from '../components/ui/RetryButton';
 
 const KNOWN: readonly string[] = Object.values(AlertType);
-
-/** The link's words for an alert that names no item. */
-const OPEN_LABEL: Partial<Record<string, string>> = {
-  [AlertType.EDIT_REQUESTS_PENDING]: 'alerts:openRequests',
-  [AlertType.EDIT_REQUESTS_DECIDED]: 'alerts:openRequests',
-  [AlertType.TRANSFER_OVERDUE]: 'alerts:openTransfer',
-  [AlertType.TRANSFER_SHORT]: 'alerts:openTransfer',
-};
 
 /** Rows shown per project before "Show all". */
 const FIRST_ROWS = 5;
@@ -40,24 +31,6 @@ const TIER_TONE: Record<Severity, { heading: string; list: string; row: string }
   attention: { heading: 'text-warning-700', list: 'divide-warning-50 border-warning-50 bg-warning-50', row: 'text-warning-700' },
   followUp: { heading: 'text-ink', list: 'divide-slate-200 border-slate-200 bg-white', row: 'text-ink' },
 };
-
-/** Where an alert belongs. Unknown future types fall back to whatever ids the row carries, else nowhere. */
-function targetOf(a: AlertRow): string | null {
-  switch (a.type) {
-    case AlertType.PLAN_REACHED:
-    case AlertType.PLAN_EXCEEDED:
-      // The plan of the alert's own project: the plan page preselects it from the query.
-      return a.projectId ? `/plan?projectId=${encodeURIComponent(a.projectId)}` : '/plan';
-    case AlertType.EDIT_REQUESTS_PENDING:
-    case AlertType.EDIT_REQUESTS_DECIDED:
-      return '/edit-requests';
-    default:
-      if (a.transferId) return `/transfers/${a.transferId}`;
-      // The card of the alert's own project: ItemCard reads its project filter from the query.
-      if (a.itemId) return `/items/${a.itemId}/card${a.projectId ? `?projectId=${encodeURIComponent(a.projectId)}` : ''}`;
-      return null;
-  }
-}
 
 /**
  * One type's rows split by project, in the order the server sent them. A company-wide alert (no project)
@@ -85,6 +58,7 @@ export function Alerts() {
   const { session } = useAuth();
   const api = useApi();
   const { forError } = useErrorText();
+  const { labelOf, factsOf } = useAlertWords();
   const [alerts, setAlerts] = useState<AlertRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Which type+project lists show every row, and which one just did (its first revealed row takes the focus).
@@ -140,22 +114,6 @@ export function Alerts() {
     groups.set(a.type, list);
   }
 
-  const facts = (a: AlertRow): ReactNode[] => {
-    const out: ReactNode[] = [];
-    // The project is the row's sub-heading, so it is not repeated here.
-    if (a.type === AlertType.EDIT_REQUESTS_PENDING || a.type === AlertType.EDIT_REQUESTS_DECIDED) {
-      if (a.qty !== undefined) out.push(t('alerts:facts.count', { value: formatInt(Number(a.qty), locale) }));
-    } else if (a.qty !== undefined) out.push(t('alerts:facts.qty', { value: formatQty(a.qty, locale) }));
-    if (a.threshold !== undefined) {
-      const planRow = a.type === AlertType.PLAN_REACHED || a.type === AlertType.PLAN_EXCEEDED;
-      out.push(t(planRow ? 'alerts:facts.planned' : 'alerts:facts.threshold', { value: formatQty(a.threshold, locale) }));
-    }
-    // A calendar day already in the company zone (D-024): shown as given, never re-zoned. Isolated: after an Arabic word
-    // its parts would read the other way round.
-    if (a.date) out.push(isolateValues(t, 'alerts:facts.date', { value: <bdi>{a.date}</bdi> }));
-    if (a.value !== undefined) out.push(t('alerts:facts.value', { value: formatMoney(a.value, locale) }));
-    return out;
-  };
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
   const loading = alerts === null && loadError === null;
 
@@ -198,8 +156,7 @@ export function Alerts() {
                         <ul className={`divide-y rounded-control border ${tone.list}`}>
                           {shown.map((a, i) => {
                             const to = targetOf(a);
-                            const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
-                            const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t(OPEN_LABEL[a.type] ?? 'alerts:open');
+                            const label = labelOf(a);
                             // The first row the Show all button reveals takes the focus, so the keyboard is not left on nothing.
                             const revealed = i === FIRST_ROWS && focusKey === key;
                             return (
@@ -216,7 +173,7 @@ export function Alerts() {
                                   ) : (
                                     <span className="font-semibold"><bdi>{label}</bdi></span>
                                   )}
-                                  <p className="tabular-nums">{facts(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
+                                  <p className="tabular-nums">{factsOf(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
                                 </div>
                                 {a.type === AlertType.PRICE_PENDING && a.movementId && (pricing === a.movementId ? (
                                   <div className="mt-2">

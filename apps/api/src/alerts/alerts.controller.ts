@@ -12,7 +12,7 @@ export class AlertsController {
   @Get()
   @AnyTenantRole()
   async list(@Query(new ZodValidationPipe(alertsQuerySchema)) { only }: AlertsQuery) {
-    const { alerts, counts } = await this.alerts.list();
-    return { alerts: only === 'counts' ? [] : alerts, counts };
+    const { alerts, counts, urgent } = await this.alerts.list();
+    return { alerts: only === 'counts' ? [] : alerts, counts, urgent };
   }
 }

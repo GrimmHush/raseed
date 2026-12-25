@@ -1,7 +1,9 @@
 /**
- * Installing the app (M13-g, D-217). The browser's `beforeinstallprompt` is captured early (main.tsx) and held; the
- * account menu offers Install while there is something to offer, and never in an installed app. iOS has no such event:
- * there the entry opens a how-to guide instead. Nothing on the page asks for it.
+ * Installing the app (M13-g, D-217, D-224). The browser's `beforeinstallprompt` is captured early (main.tsx) and held;
+ * Help & support offers Install while there is something to offer, and never in an installed app. iOS has no such event:
+ * there it opens a how-to guide instead. A card asks too (InstallNotice), once the app has been of use: after a
+ * saved movement, or on coming back. Dismissed, it is back after 48 hours on a phone or tablet and after a week on a
+ * computer (owner ruling); once the app is installed it never asks again.
  */
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -10,10 +12,27 @@ export interface BeforeInstallPromptEvent extends Event {
 
 export interface InstallState {
   canPrompt: boolean;
-  /** Whether the account menu offers it: a captured prompt, or iOS, and not already installed. */
+  /** Whether Help & support offers it: a captured prompt, or iOS, and not already installed. */
   available: boolean;
 }
 
+const ASK_KEY = 'raseed.installAsk';
+const HOUR_MS = 60 * 60 * 1000;
+const PHONE_SNOOZE_MS = 48 * HOUR_MS;
+const COMPUTER_SNOOZE_MS = 7 * 24 * HOUR_MS;
+/** A later look than this is a return, not the first visit still going on. */
+const RETURN_MS = HOUR_MS;
+
+interface AskRecord {
+  /** When the app was first used signed in on this device. */
+  first: number;
+  /** 0: never. */
+  dismissedAt: number;
+  /** Installed from here, so far as this browser can know. */
+  installed: boolean;
+}
+
+let used = false;
 let deferred: BeforeInstallPromptEvent | null = null;
 let snapshot: InstallState | null = null;
 const listeners = new Set<() => void>();
@@ -32,6 +51,57 @@ function isIos(): boolean {
 function compute(): InstallState {
   const canPrompt = deferred !== null;
   return { canPrompt, available: !isStandalone() && (canPrompt || isIos()) };
+}
+
+function readAsk(): AskRecord | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(ASK_KEY) ?? 'null') as Partial<AskRecord> | null;
+    if (!stored || typeof stored.first !== 'number') return null;
+    return { first: stored.first, dismissedAt: Number(stored.dismissedAt) || 0, installed: stored.installed === true };
+  } catch {
+    return null;
+  }
+}
+
+function writeAsk(record: AskRecord): void {
+  try {
+    localStorage.setItem(ASK_KEY, JSON.stringify(record));
+  } catch {
+    // No storage: this device is never seen to come back, and a dismissal lasts until the next load.
+  }
+}
+
+/** A movement was saved: the app has been of use on this page load. */
+export function markUsed(): void {
+  used = true;
+}
+
+function isPhoneOrTablet(): boolean {
+  return isIos() || /Android/i.test(navigator.userAgent);
+}
+
+/**
+ * Whether the card may ask now. Read as a screen opens, never while it is in use, so the card does not push a form down
+ * under a tap. The first call on a device starts its clock.
+ */
+export function mayAskToInstall(now = Date.now()): boolean {
+  const ask = readAsk();
+  if (!ask) writeAsk({ first: now, dismissedAt: 0, installed: false });
+  if (ask?.installed) return false;
+  if (!used && (!ask || now - ask.first < RETURN_MS)) return false;
+  // A dismissal dated in the future (the clock was set back) is no snooze: it would never end.
+  const age = now - (ask?.dismissedAt ?? 0);
+  if (age >= 0 && age < (isPhoneOrTablet() ? PHONE_SNOOZE_MS : COMPUTER_SNOOZE_MS)) return false;
+  return compute().available;
+}
+
+export function dismissInstallAsk(now = Date.now()): void {
+  writeAsk({ ...(readAsk() ?? { first: now, installed: false }), dismissedAt: now });
+}
+
+/** The app is on this device: the browser said so, or on iOS, where Safari cannot tell, its user did. */
+export function markInstalled(): void {
+  writeAsk({ ...(readAsk() ?? { first: Date.now(), dismissedAt: 0 }), installed: true });
 }
 
 function notify() {
@@ -61,6 +131,8 @@ export async function prompt(): Promise<void> {
   if (!event) return;
   deferred = null;
   notify();
+  // Refusing the browser's own question is a dismissal too: the card must not ask again on the next screen.
+  void event.userChoice.then(({ outcome }) => { if (outcome === 'dismissed') dismissInstallAsk(); }, () => undefined);
   // A refusal is the user's answer, and so is a browser that will not show it.
   await event.prompt().catch(() => undefined);
 }
@@ -72,6 +144,7 @@ export function registerInstallCapture(): void {
     capture(event as BeforeInstallPromptEvent);
   });
   window.addEventListener('appinstalled', () => {
+    markInstalled();
     deferred = null;
     notify();
   });
@@ -79,6 +152,7 @@ export function registerInstallCapture(): void {
 
 /** For tests. */
 export function resetInstallStore(): void {
+  used = false;
   deferred = null;
   snapshot = null;
   notify();

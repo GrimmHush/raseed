@@ -6,6 +6,7 @@ import { annualIsTenMonths } from '../../api/publicPlans';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { useCountTo } from '../../components/ui/useCountTo';
 import { TRIAL_LINK } from './LandingTopBar';
 
 type Interval = 'monthly' | 'annual';
@@ -58,7 +59,7 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
                 {plan && (
                   <p>
                     <span className={`text-5xl font-semibold tracking-tight rtl:tracking-normal ${popular ? 'text-white' : 'text-ink'}`}>
-                      {t('pricing.price', { amount: formatInt(interval === 'monthly' ? plan.monthlyPriceUsd : plan.annualPriceUsd, locale) })}
+                      <Price amount={interval === 'monthly' ? plan.monthlyPriceUsd : plan.annualPriceUsd} />
                     </span>{' '}
                     <span className={`text-md ${soft}`}>{t(interval === 'monthly' ? 'pricing.perMonth' : 'pricing.perYear')}</span>
                     <span className={`mt-2 block text-sm ${soft}`}>{t('pricing.localCurrency')}</span>
@@ -93,4 +94,11 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
       </div>
     </section>
   );
+}
+
+/** Counts to the other price when the billing period is switched. */
+function Price({ amount }: { amount: number }) {
+  const { t, i18n } = useTranslation('landing');
+  const shown = useCountTo(amount);
+  return <>{t('pricing.price', { amount: formatInt(shown, i18n.language as LocaleValue) })}</>;
 }

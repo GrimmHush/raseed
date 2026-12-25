@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { showAppBadge } from '../pwa/appBadge';
 import type { Severity } from '../components/alertSeverity';
 
 /**
@@ -11,6 +12,8 @@ import type { Severity } from '../components/alertSeverity';
 export type AlertCounts = Readonly<Record<Severity, number>> & {
   /** Answers to this user's own edit requests that they have not seen (D-219); counted in `attention` too. */
   readonly decided?: number;
+  /** One id per urgent alert (D-223), to tell a new one from one already dismissed. */
+  readonly urgentIds?: readonly string[];
 };
 
 let owner: string | null = null;
@@ -38,6 +41,7 @@ export function clearKnown(): void {
   owner = null;
   counts = null;
   settledOwner = null;
+  showAppBadge(0);
   emit();
 }
 /** M22 T15: a failed read settles too (the banner then shows its muted marker); an answer settles through writeKnown. */

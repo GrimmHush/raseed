@@ -4,6 +4,9 @@ The newest changes come first.
 
 # December 2026
 
+- **New urgent alerts speak up.** A small card tells you when something new is urgent, until you open it or dismiss it. The dashboard lists the most urgent ones by name.
+- **Billing shows every option.** Changing plan and adding seats or projects are always on the screen. When one can't be used yet, it says why and what to do.
+- **Put Raseed Stock on your device.** A small card offers to install the app. You can also install it from **Help & support**.
 - **Newest first.** The item card starts with the latest movements, carries the item's name, and shows the reason for a return or an adjustment.
 - **Prices in one place.** Enter missing prices on the [Alerts](/alerts) screen. Saving one opens the next. In reports, stock without a price has a blank value, not 0.00.
 - **Reports on a phone.** Each row is a card, so no figure is off to the side. Very long reports stay a table.
@@ -15,7 +18,7 @@ The newest changes come first.
 - **Answers come to you.** When a manager decides on your edit request, a small card says so on every screen until you open it.
 - **Clearer edit requests.** The item card shows **Change requested** while a request waits. Your requests show the old and new values, who decided, and why one was rejected.
 - **Alerts you can act on.** A storekeeper sees receipts without a price only in projects where storekeepers enter prices.
-- **Quieter screens.** The coloured bars across the top are gone. A red number beside **Alerts** counts what is urgent, and other notices are small cards. To put Raseed Stock on your device, choose **Install app** in the account menu.
+- **Quieter screens.** The coloured bars across the top are gone. A red number beside **Alerts** counts what is urgent, and other notices are small cards.
 - **Supplier and delivery note.** A receipt or a return to supplier can carry the supplier and the delivery note number. Both show on the item card.
 - **Returns that add up.** A project can't return more of an item than it issued.
 - **Dates before you import.** The preview says which days the file covers, with the month in words, so a swapped day and month is easy to spot.

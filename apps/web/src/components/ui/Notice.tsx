@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { CircleAlert, Info, TriangleAlert } from 'lucide-react';
 
 interface NoticeProps extends HTMLAttributes<HTMLDivElement> {
-  tone?: 'info' | 'warning' | 'danger';
+  tone?: 'info' | 'warning' | 'danger' | 'urgent';
   children: ReactNode;
 }
 
@@ -10,8 +10,11 @@ const TONES = {
   info: 'bg-white text-ink',
   warning: 'bg-warning-50 text-warning-700',
   danger: 'bg-danger-50 text-danger-700',
+  // Red in its icon alone: it comes often, and a tint that comes often is a ribbon.
+  urgent: 'bg-white text-ink',
 } as const;
-const ICONS = { info: Info, warning: TriangleAlert, danger: CircleAlert } as const;
+const ICON_TONES = { info: 'text-brand-700', warning: '', danger: '', urgent: 'text-danger-600' } as const;
+const ICONS = { info: Info, warning: TriangleAlert, danger: CircleAlert, urgent: CircleAlert } as const;
 
 /**
  * What the shell has to say above a page (D-217): a card on the page, never a strip of colour across the window. The
@@ -22,7 +25,7 @@ export function Notice({ tone = 'info', children, ...rest }: NoticeProps) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
       <div {...rest} className={`flex w-full items-center gap-3 rounded-card px-4 py-1.5 text-sm shadow-card ${TONES[tone]}`}>
-        <Icon aria-hidden className={`h-5 w-5 shrink-0 ${tone === 'info' ? 'text-brand-700' : ''}`} />
+        <Icon aria-hidden className={`h-5 w-5 shrink-0 ${ICON_TONES[tone]}`} />
         <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">{children}</div>
       </div>
     </div>

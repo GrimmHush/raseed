@@ -64,6 +64,7 @@ import { isNetworkFailure, itemFromCache, projectFromCache, useCacheRead } from 
 import { useOffline } from '../offline/OfflineProvider';
 import { useUnsavedChanges } from '../pwa/unsavedChanges';
 import { earlyBalanceCheck, getIssue, IssueGoneError } from '../offline/outbox';
+import { markUsed } from '../pwa/installStore';
 import { movementTags } from './movementTags';
 import { displayName } from '../components/itemName';
 import { Page } from '../components/ui/Page';
@@ -797,6 +798,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       projectId: body.projectId,
       qty: body.qty,
     };
+    markUsed();
     setConfirmation(snapshot);
     focusNext.current = 'confirmation';
     const say = (balance: string | null) => {
@@ -872,6 +874,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       await offlineCtx.enqueue({ id, type: entryType, payload: body, ...(item ? { item: { code: item.code, nameEn: item.nameEn, nameAr: item.nameAr, unit: item.unit } } : {}), ...(replacesIssueId ? { replacesIssueId } : {}) });
       // A stores manager may back-date past the limit (section 7.2), so only the others are warned.
       const backdate = role !== Role.STORES_MANAGER && backdateLimitDays !== null && nearBackdateLimit(body.occurredAt, new Date(), backdateLimitDays, timeZone);
+      markUsed();
       setQueued({ stale, backdate });
       return true;
     } catch (failure) {

@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { AlertType, addDays, dayInZone, zonedDayBounds, type AlertTypeValue, type RoleValue } from '@raseed/shared';
+import { AlertType, URGENT_ALERT_TYPES, addDays, dayInZone, zonedDayBounds, type AlertTypeValue, type RoleValue } from '@raseed/shared';
 import { AlertsClock } from '../src/alerts/alerts.clock';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant } from './helpers/tenants';
@@ -85,13 +85,16 @@ describe('alerts', () => {
 
   /** GET /alerts, with `counts` checked against `alerts` and the documented order on every call. */
   async function alertsOf(t: string): Promise<Alert[]> {
-    const body = (await get('/alerts', t).expect(200)).body as { alerts: Alert[]; counts: Record<string, number> };
+    const body = (await get('/alerts', t).expect(200)).body as { alerts: Alert[]; counts: Record<string, number>; urgent: string[] };
     const expected = Object.fromEntries(TYPE_ORDER.map((type) => [type, body.alerts.filter((a) => a.type === type).length]));
     expect(body.counts).toEqual(expected);
     const ranks = body.alerts.map((a) => TYPE_ORDER.indexOf(a.type));
     expect(ranks).toEqual([...ranks].sort((x, y) => x - y));
     // M29 (D-210): the banner's read is the same counts without the list.
-    expect((await get('/alerts?only=counts', t).expect(200)).body).toEqual({ alerts: [], counts: body.counts });
+    expect((await get('/alerts?only=counts', t).expect(200)).body).toEqual({ alerts: [], counts: body.counts, urgent: body.urgent });
+    // D-223: one id for each urgent alert, all different, and (just above) the same on the next read.
+    expect(body.urgent).toHaveLength(body.alerts.filter((a) => URGENT_ALERT_TYPES.includes(a.type)).length);
+    expect(new Set(body.urgent).size).toBe(body.urgent.length);
     return body.alerts;
   }
   const ofType = (alerts: Alert[], type: AlertTypeValue) => alerts.filter((a) => a.type === type);
