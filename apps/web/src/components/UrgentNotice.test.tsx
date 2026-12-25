@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearKnown, writeKnown } from '../auth/alertStore';
 import * as auth from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { forgetClearedAlerts, markAlertsSeen, unseenAlerts } from '../offline/seenAlerts';
 import { UrgentNotice } from './UrgentNotice';
 
 const know = (...urgentIds: string[]) => act(() => writeKnown('c:u', { urgent: urgentIds.length, attention: 0, followUp: 0, urgentIds }));
@@ -37,6 +38,8 @@ describe('UrgentNotice (D-223)', () => {
     open();
     know('a');
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    // What AlertWatch does with each answer.
+    forgetClearedAlerts('u', []);
     know();
     know('a');
     expect(card()).not.toBeNull();
@@ -58,5 +61,14 @@ describe('UrgentNotice (D-223)', () => {
     open();
     act(() => writeKnown('c:u', { urgent: 3, attention: 0, followUp: 0 }));
     expect(card()).toBeNull();
+  });
+
+  it('a tab that has read less does not bring back what another tab dismissed', () => {
+    markAlertsSeen('u', ['a', 'b']);
+    markAlertsSeen('u', ['a']);
+    open();
+    know('a', 'b');
+    expect(card()).toBeNull();
+    expect(unseenAlerts('u', ['a', 'b', 'c'])).toEqual(['c']);
   });
 });

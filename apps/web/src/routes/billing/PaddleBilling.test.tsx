@@ -113,6 +113,18 @@ describe('the card', () => {
     await waitFor(() => expect(postsTo(mock, '/billing/paddle/card')).toHaveLength(1));
   });
 
+  it('while a payment is failing nothing can be changed, a smaller plan included (D-223)', async () => {
+    openPaddleBilling(ACTIVE, { subscription: card({ status: 'past_due' }), payments: [] });
+    expect(await screen.findByTestId('purchase-hold')).toHaveTextContent(enBilling.hold.overdue);
+    await userEvent.setup().click(await button('Change plan'));
+    for (const name of ['Downgrade to Basic', 'Upgrade to Enterprise', 'Add projects', 'Add seats to Westlands Tower']) expect(await button(name)).toBeDisabled();
+  });
+
+  it('read-only with a card that is not failing: does not point at plans that are not on the page', async () => {
+    openPaddleBilling(pro(READ_ONLY), WITH_CARD);
+    expect(await screen.findByTestId('purchase-hold')).toHaveTextContent(enBilling.hold.inactive);
+  });
+
   it('a scheduled cancel: no next payment, and Undo is offered', async () => {
     openPaddleBilling(ACTIVE, { subscription: card({ cancelsAt: '2026-12-30T00:00:00.000Z' }), payments: [] }, { over: { cancelsAt: '2026-12-30T00:00:00.000Z' } });
     expect(await button('Undo cancellation')).toBeEnabled();

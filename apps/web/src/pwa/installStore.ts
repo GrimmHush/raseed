@@ -77,7 +77,8 @@ export function markUsed(): void {
 }
 
 function isPhoneOrTablet(): boolean {
-  return isIos() || /Android/i.test(navigator.userAgent);
+  // A large Android tablet calls itself a Linux computer; its main pointer is still a finger.
+  return isIos() || /Android/i.test(navigator.userAgent) || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
 }
 
 /**
