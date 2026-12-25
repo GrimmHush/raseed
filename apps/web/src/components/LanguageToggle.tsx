@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Locale, type LocaleValue } from '@raseed/shared';
 import { setLocale } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 
-/** `onSwitched` runs once the new language is in place (not when the chunk failed), before the user record is saved. */
+/**
+ * `onSwitched` runs once the new language is in place (not when the chunk failed), before the user record is saved. Not
+ * for someone who has gone on to another screen meanwhile: the landing moves to its other address there, and that would
+ * bring them back.
+ */
 export function LanguageToggle({ onSwitched, className = '' }: { onSwitched?: (next: LocaleValue) => void; className?: string } = {}) {
   const { t, i18n } = useTranslation('common');
   const { session, authedFetch } = useAuth();
@@ -12,6 +16,12 @@ export function LanguageToggle({ onSwitched, className = '' }: { onSwitched?: (n
 
   // Busy while the language chunk loads. Not `disabled`: the button keeps the keyboard's focus.
   const [busy, setBusy] = useState(false);
+
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
 
   async function onToggle() {
     if (busy) return;
@@ -24,7 +34,9 @@ export function LanguageToggle({ onSwitched, className = '' }: { onSwitched?: (n
     } finally {
       setBusy(false);
     }
-    onSwitched?.(next);
+    // `data-navigating`: another screen has been asked for and its code is on the way (routeMotion.ts).
+    const leaving = !here.current || 'navigating' in document.documentElement.dataset;
+    if (!leaving) onSwitched?.(next);
     if (session) {
       // Persisted on the user so the choice follows them to another device
       // (HANDOVER section 12). Failure is non-fatal: the UI has already switched.

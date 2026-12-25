@@ -65,6 +65,24 @@ describe('LanguageToggle', () => {
     await waitFor(() => expect(callsTo(api, '/me/locale')).toHaveLength(1));
   });
 
+  it.each(['stayed', 'left', 'about to leave'])('tells the page of the switch only if the person stayed on it: %s', async (what) => {
+    for (const ns of Object.keys(i18next.store.data.en ?? {})) i18next.removeResourceBundle('en', ns);
+    const real = localeChunks.load;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(localeChunks, 'load').mockImplementation(async (lng) => { await held; return real(lng); });
+    const onSwitched = vi.fn();
+    const { unmount } = render(<AuthProvider><LanguageToggle onSwitched={onSwitched} /></AuthProvider>);
+    await userEvent.click(screen.getByRole('button'));
+    if (what === 'left') unmount();
+    if (what === 'about to leave') document.documentElement.dataset.navigating = '';
+    release();
+    await waitFor(() => expect(document.documentElement.dir).toBe('ltr'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    delete document.documentElement.dataset.navigating;
+    expect(onSwitched).toHaveBeenCalledTimes(what === 'stayed' ? 1 : 0);
+  });
+
   it('is busy while the language loads, and a second press starts nothing', async () => {
     for (const ns of Object.keys(i18next.store.data.en ?? {})) i18next.removeResourceBundle('en', ns);
     const real = localeChunks.load;
