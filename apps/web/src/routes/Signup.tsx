@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import { fetchCurrentTerms } from '../api/legalTerms';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AuthScreen } from '../components/AuthScreen';
+import { AUTH_LINK, AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
@@ -162,7 +162,7 @@ export function Signup() {
 
   // In form order, one entry per shown error; the field ids are the inputs' names.
   const summary = summaryShown
-    ? ['companyName', 'name', 'email', 'password', 'acceptTerms'].flatMap((id) => {
+    ? ['name', 'companyName', 'email', 'password', 'acceptTerms'].flatMap((id) => {
         const message = fieldErrors[id];
         return message ? [{ fieldId: id, message }] : [];
       })
@@ -176,7 +176,7 @@ export function Signup() {
       footer={
         <>
           {t('auth:signup.haveAccount')}{' '}
-          <Link to="/login" className="font-semibold text-brand-700 underline">{t('auth:signup.login')}</Link>
+          <Link to="/login" className={AUTH_LINK}>{t('auth:signup.login')}</Link>
         </>
       }
     >
@@ -185,19 +185,21 @@ export function Signup() {
         onInput={markTyped}
         {...formProps}
         noValidate
-        className="space-y-4"
+        className="space-y-5"
       >
         <ErrorSummary id="signup-errors" errors={summary} focusKey={submitCount} />
-        <Field id="companyName" label={t('auth:signup.companyName')} required error={fieldErrors['companyName']}>
-          <Input name="companyName" autoComplete="organization" required />
-        </Field>
-        <Field id="name" label={t('auth:signup.name')} required error={fieldErrors['name']}>
-          <Input name="name" autoComplete="name" required />
-        </Field>
-        <Field id="email" label={t('auth:signup.email')} required error={fieldErrors['email']}>
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
+          <Field id="name" label={t('auth:signup.name')} required unmarked error={fieldErrors['name']}>
+            <Input name="name" autoComplete="name" required />
+          </Field>
+          <Field id="companyName" label={t('auth:signup.companyName')} required unmarked error={fieldErrors['companyName']}>
+            <Input name="companyName" autoComplete="organization" required />
+          </Field>
+        </div>
+        <Field id="email" label={t('auth:signup.email')} required unmarked error={fieldErrors['email']}>
           <Input name="email" type="email" inputMode="email" autoComplete="email" ltr />
         </Field>
-        <Field id="password" label={t('auth:signup.password')} required hint={<PasswordRule length={length}>{t('auth:signup.passwordHint')}</PasswordRule>} error={fieldErrors['password']}>
+        <Field id="password" label={t('auth:signup.password')} required unmarked hint={<PasswordRule length={length}>{t('auth:signup.passwordHint')}</PasswordRule>} error={fieldErrors['password']}>
           <PasswordInput name="password" autoComplete="new-password" required onChange={(e) => setLength(e.target.value.length)} />
         </Field>
 
@@ -218,28 +220,30 @@ export function Signup() {
                 required
                 aria-invalid={fieldErrors['acceptTerms'] ? true : undefined}
                 aria-describedby={fieldErrors['acceptTerms'] ? 'acceptTerms-error' : undefined}
-                className="mt-0.5 size-5 shrink-0"
+                className="mt-0.5 size-5 shrink-0 accent-brand-700"
               />
               <span>{t('auth:signup.acceptTerms', { terms: legalVersions.terms, privacy: legalVersions.privacy })}</span>
             </label>
             {/* A new tab, so what was typed here is kept. */}
-            <a
-              href={`/terms/${legalVersions.terms}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ms-8 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
-            >
-              {t('auth:signup.readTerms')}
-            </a>
-            {/* D-199: the Privacy Policy is Part B of the same version's body. */}
-            <a
-              href={`/terms/${legalVersions.privacy}#privacy`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ms-8 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
-            >
-              {t('auth:signup.readPrivacy')}
-            </a>
+            <div className="!mt-0 ms-8 flex flex-wrap gap-x-5">
+              <a
+                href={`/terms/${legalVersions.terms}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex min-h-11 items-center text-sm ${AUTH_LINK}`}
+              >
+                {t('auth:signup.readTerms')}
+              </a>
+              {/* D-199: the Privacy Policy is Part B of the same version's body. */}
+              <a
+                href={`/terms/${legalVersions.privacy}#privacy`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex min-h-11 items-center text-sm ${AUTH_LINK}`}
+              >
+                {t('auth:signup.readPrivacy')}
+              </a>
+            </div>
             {fieldErrors['acceptTerms'] && (
               <FieldError id="acceptTerms-error">{fieldErrors['acceptTerms']}</FieldError>
             )}
@@ -253,6 +257,7 @@ export function Signup() {
         <Button
           type="submit"
           loading={loading || submitting}
+          size="lg"
           disabled={!termsSettled}
           aria-describedby={termsSettled ? undefined : 'terms-loading'}
           className="w-full"

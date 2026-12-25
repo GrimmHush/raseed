@@ -56,6 +56,9 @@ export function RouteFocus() {
     lastPath.current = pathname;
     if (lastType.current !== NavigationType.Replace) userActed.current = true;
     else if (!userActed.current) return;
+    // A new screen starts at its top (M33): without this it opened as far down as the last one was scrolled. The browser's
+    // Back keeps its own place, and an address with a fragment goes to it.
+    if (lastType.current !== NavigationType.Pop && !window.location.hash) document.documentElement.scrollTop = 0;
     if (focusMainHeading()) return;
     const before = document.activeElement;
     const observer = new MutationObserver(() => {

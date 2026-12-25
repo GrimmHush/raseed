@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { AuthScreen } from './AuthScreen';
+import { SupportDialog } from './LazySupportDialog';
 
 describe('AuthScreen', () => {
   beforeEach(async () => {
+    await SupportDialog.preload(); // as an idle browser has done
     await initI18n();
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({

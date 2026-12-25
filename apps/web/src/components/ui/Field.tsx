@@ -24,11 +24,15 @@ interface FieldProps {
    * "(required)" text beside the label, outside it, so the accessible name does not change.
    */
   required?: boolean;
+  /** No "(required)" text: for a short form whose fields are all required, where only an optional one is marked. */
+  unmarked?: boolean;
+  /** A link about this field, at the end of its label's line. After the control in the tab order, so typing comes first. */
+  aside?: ReactNode;
   /** A single control (Input). Field wires id, invalid state and aria-describedby into it. */
   children: ReactElement<ControlProps>;
 }
 
-export function Field({ id, label, hint, error, invalid, describedBy: extra, required, children }: FieldProps) {
+export function Field({ id, label, hint, error, invalid, describedBy: extra, required, unmarked, aside, children }: FieldProps) {
   const { t } = useTranslation('common');
   // The hint stays visible next to an error: a short-password error is exactly
   // when the user needs to be told the rule.
@@ -36,8 +40,8 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, req
     .filter(Boolean)
     .join(' ');
   return (
-    <div className="space-y-1.5">
-      {required ? (
+    <div className="relative space-y-1.5">
+      {required && !unmarked ? (
         <div className="flex items-baseline gap-1.5">
           <label htmlFor={id} className="block text-sm font-semibold text-ink">
             {label}
@@ -57,6 +61,7 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, req
         'aria-describedby': describedBy || undefined,
         'aria-required': required ? 'true' : undefined,
       })}
+      {aside && <div className="absolute -top-5 end-0 !mt-0">{aside}</div>}
       {hint && (
         <p id={`${id}-hint`} className="text-sm text-ink-subtle">{hint}</p>
       )}

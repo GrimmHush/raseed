@@ -3,7 +3,7 @@ import { useCanWrite } from '../../auth/useSubscription';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
   /** D-054: this button changes data, so a read-only subscription disables it (the screen says why with ReadOnlyReason). */
   writes?: boolean;
@@ -30,8 +30,8 @@ const WORKING = {
   danger: 'disabled:!bg-danger-600',
 } as const;
 
-/** md meets the 44px target (WCAG 2.5.5); sm stays compact under a mouse and grows to 44px on a touch screen. */
-const SIZES = { sm: 'min-h-8 coarse:min-h-11 px-3.5 py-1.5 text-sm', md: 'min-h-11 px-5 py-2.5 text-md' } as const;
+/** md meets the 44px target (WCAG 2.5.5); sm stays compact under a mouse and grows to 44px on a touch screen; lg is the one action of a signed-out page. */
+const SIZES = { sm: 'min-h-8 coarse:min-h-11 px-3.5 py-1.5 text-sm', md: 'min-h-11 px-5 py-2.5 text-md', lg: 'min-h-12 px-6 py-3 text-base' } as const;
 
 /** The button's look as classes, for a link that must read as a button (navigation stays a link, not a button). */
 export function buttonClass(variant: keyof typeof VARIANTS = 'secondary', size: keyof typeof SIZES = 'md'): string {

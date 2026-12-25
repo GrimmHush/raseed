@@ -32,15 +32,17 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
         {plans && annualIsTenMonths(plans) && (
           <p className="mt-4 text-center text-lg text-ink-muted">{t('pricing.twoMonthsFree')}</p>
         )}
-        <SegmentedControl
-          name="pricing-interval"
-          variant="toggle"
-          labelHidden
-          label={t('pricing.intervalLabel')}
-          value={interval}
-          onChange={(value) => setInterval(value as Interval)}
-          options={(['monthly', 'annual'] as const).map((value) => ({ value, label: t(`pricing.${value}`) }))}
-        />
+        <div className="mt-5 flex justify-center">
+          <SegmentedControl
+            name="pricing-interval"
+            variant="toggle"
+            labelHidden
+            label={t('pricing.intervalLabel')}
+            value={interval}
+            onChange={(value) => setInterval(value as Interval)}
+            options={(['monthly', 'annual'] as const).map((value) => ({ value, label: t(`pricing.${value}`) }))}
+          />
+        </div>
         <div className="mt-10 grid gap-4 md:grid-cols-3">
           {rows.map(({ id, plan }) => {
             const popular = id === 'PROFESSIONAL';

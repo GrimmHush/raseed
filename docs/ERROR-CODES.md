@@ -141,5 +141,6 @@ Keys in errors.json that are not API codes: the web app raises these itself, or 
 | `USER_CHANGED` | Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again. | سجّل حساب آخر الدخول على هذا الهاتف (في علامة تبويب أخرى)، لذلك لم يُسجَّل هذا. تحقق من الحساب المسجّل ثم أدخله مرة أخرى. |
 | `NETWORK` | No connection. Check your network and try again. | لا يوجد اتصال. تحقق من الشبكة وحاول مرة أخرى. |
 | `reference` | Reference: {{id}} | المرجع: ⁨{{id}}⁩ |
+| `supportLoad` | Help & support could not be loaded. Check your connection and try again. | تعذّر تحميل المساعدة والدعم. تحقق من الاتصال وحاول مرة أخرى. |
 | `chunkLoad` | This page could not be loaded. Check your connection, then reload. | تعذّر تحميل هذه الصفحة. تحقق من الاتصال ثم أعد التحميل. |
 | `issue` | (none: shows INTERNAL's text) | (none: shows INTERNAL's text) |

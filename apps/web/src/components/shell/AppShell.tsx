@@ -8,7 +8,7 @@ import { AlertBanner } from '../AlertBanner';
 import { InstallBanner } from '../InstallBanner';
 import { MfaNudgeBanner } from '../MfaNudgeBanner';
 import { SubscriptionBanner } from '../SubscriptionBanner';
-import { SupportDialog } from '../SupportDialog';
+import { SupportDialog } from '../LazySupportDialog';
 import { SyncIndicator } from '../SyncIndicator';
 import { MaintenanceBanner } from '../MaintenanceBanner';
 import { UpdateBanner } from '../UpdateBanner';
@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="app-frame min-h-dvh bg-surface lg:flex">
+    <div className="min-h-dvh bg-surface lg:flex">
       <a
         href="#main"
         onClick={skipToMain}
@@ -128,10 +128,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       <Sidebar onSupport={openSupport} />
       {/* bottom-nav-space: below lg the page ends above the bottom bar, so its last line can be scrolled clear of it. */}
-      <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col bg-surface lg:my-2 lg:me-2 lg:rounded-card">
+      <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col">
         {/* One row on a phone: the project name takes what the other controls leave. It still may wrap, when the sync
             status is long (offline, entries waiting), so no screen scrolls sideways (m1-flow.spec.ts checks it). */}
-        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:rounded-t-card lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
           <button
             ref={menuRef}
             type="button"
@@ -178,7 +178,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
           <div className={`flex flex-wrap items-center gap-2 lg:ms-auto ${companyWide ? '' : 'ms-auto'}`}>
             <SyncIndicator />
-            <AccountMenu />
+            <AccountMenu onSupport={openSupport} />
           </div>
         </header>
         {!settled && (
@@ -199,7 +199,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <TermsNotice />
           <MfaNudgeBanner />
           <AlertBanner />
-          {children}
+          {/* The part that moves when the screen changes (index.css, `page`): full width, so it is one shape on every screen. */}
+          <div className="page-view min-w-0">{children}</div>
         </div>
       </div>
       {/* M23: after the content column, so the sidebar's links come first in the DOM; recording a movement is here on a

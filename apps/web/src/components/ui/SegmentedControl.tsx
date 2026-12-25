@@ -1,4 +1,5 @@
-import { useId, useRef, type KeyboardEvent } from 'react';
+import { useId, type KeyboardEvent } from 'react';
+import { useSlidingThumb } from './useSlidingThumb';
 
 export interface SegmentedOption {
   value: string;
@@ -23,12 +24,13 @@ interface SegmentedControlProps {
  * One choice among a few, all on screen at once: an ARIA radiogroup of buttons with a roving tabindex (only the
  * checked option is in the tab order). Left and Right follow the visual order, so under dir=rtl Right moves to the
  * previous option; Up and Down move by document order in both directions; Home and End jump to the ends. As with
- * native radios, moving the focus also chooses. The options wrap onto more rows on a narrow screen.
+ * native radios, moving the focus also chooses. A white thumb slides to the choice; its teal edge is what marks it (3:1),
+ * and the words keep their contrast on it and off it, so nothing is unreadable on the way. The options wrap onto more rows on a narrow screen.
  */
 export function SegmentedControl({ name, value, onChange, options, label, labelHidden = false, variant = 'choice' }: SegmentedControlProps) {
   const toggle = variant === 'toggle';
   const labelId = useId();
-  const group = useRef<HTMLDivElement>(null);
+  const { group, style: thumb } = useSlidingThumb<HTMLDivElement>(value);
   const checkedIndex = options.findIndex((o) => o.value === value);
   // With nothing checked, the first option takes the tab stop, or the group could not be reached by keyboard.
   const tabStop = checkedIndex >= 0 ? checkedIndex : 0;
@@ -71,14 +73,21 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
   }
 
   return (
-    <div className={toggle ? 'mt-5' : 'space-y-1.5'}>
+    <div className={toggle ? undefined : 'space-y-1.5'}>
       <p id={labelId} className={labelHidden ? 'sr-only' : 'block text-sm font-semibold text-ink'}>{label}</p>
       <div
         ref={group}
         role="radiogroup"
         aria-labelledby={labelId}
-        className={toggle ? 'mx-auto flex w-fit rounded-full bg-slate-200 p-1' : 'flex flex-wrap gap-1 rounded-2xl bg-slate-200 p-1'}
+        className={`relative isolate ${toggle ? 'flex w-fit rounded-full bg-slate-200 p-0.5' : 'flex flex-wrap gap-1 rounded-2xl bg-slate-200 p-1'}`}
       >
+        {thumb && (
+          <span
+            aria-hidden="true"
+            style={thumb}
+            className={`slide-thumb absolute -z-10 bg-white shadow-card ring-1 ring-brand-700 ${toggle ? 'rounded-full' : 'rounded-control'}`}
+          />
+        )}
         {options.map((option, index) => {
           const checked = index === checkedIndex;
           return (
@@ -91,11 +100,9 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
               tabIndex={index === tabStop ? 0 : -1}
               onClick={() => onChange(option.value)}
               onKeyDown={(event) => onKeyDown(event, index)}
-              className={toggle
-                ? `min-h-11 rounded-full px-5 py-1.5 text-sm font-semibold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${
-                  checked ? 'bg-brand-700 text-white' : 'text-ink-muted hover:text-ink'}`
-                : `min-h-11 flex-auto rounded-control px-4 py-2 text-md font-semibold transition duration-150 active:scale-[0.97] ${
-                  checked ? 'bg-brand-700 text-white shadow-card' : 'text-ink hover:bg-white/60'}`}
+              className={`min-h-11 font-semibold transition duration-150 active:scale-[0.97] ${
+                toggle ? 'rounded-full px-5 py-1.5 text-sm' : 'flex-auto rounded-control px-4 py-2 text-md'} ${
+                checked ? `text-brand-800 ${thumb ? '' : 'bg-white ring-1 ring-brand-700'}` : 'text-ink hover:bg-white/60'}`}
             >
               {option.label}
             </button>

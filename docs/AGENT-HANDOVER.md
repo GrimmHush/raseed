@@ -8,13 +8,12 @@ from it.
 
 ## 1. Where the build stands (updated 2026-12-18: M14 to M20 RELEASED)
 
-> **Update 2026-12-24 (after `release-2026-12-24`; none of this is released):**
-> - **Merged:** PR #78 (D-211: a transfer's answers no longer carry the sending project's cost) and PR #79 (D-212: after an
->   emailed password link, the page says who the browser is still logged in as).
-> - **Merged:** PR #80, M30 (D-213, `docs/M30-CLOSEOUT.md`): the four role guides, the Arabic manual, and a fix to how the
->   Sync page shows Arabic item names. No migration, no API change. The owner approved the guides and the manual.
-> - **M32, on branch `m32-raseed-stock-and-redesign`** (D-214, `docs/M32-CLOSEOUT.md`): the product is Raseed Stock, with a new
->   logo and look, and forms that say what to enter. No migration, no API change.
+> **Update 2026-12-25:**
+> - **`release-2026-12-24.3` = master `104ca2bb`** is what runs: PR #78 (D-211), #79 (D-212), #80 (M30, D-213), #81 (M32, D-214:
+>   the product is Raseed Stock) and #82 (D-215). `release-2026-12-24.2` put only the API and the payment page live: after a
+>   release, read the deploy status of the API, the payment page AND the web.
+> - **M33, on branch `m33-refined-interactions`** (D-216, `docs/M33-CLOSEOUT.md`): moving between screens, and the login, signup,
+>   side panel, account menu and dashboard reworked. No migration, no API change. The guide and manual pictures are owed.
 >
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
 > - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no

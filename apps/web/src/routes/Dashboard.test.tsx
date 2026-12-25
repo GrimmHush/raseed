@@ -54,6 +54,13 @@ describe('Dashboard', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it.each([['STORES_MANAGER', 'Record movement', '/movements/new'], ['MANAGEMENT', 'Reports', '/reports']])('offers %s the next step beside the title: %s', async (role, name, href) => {
+    await setLocale('en');
+    signIn(role, 'en');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(within(await screen.findByRole('main')).getByRole('link', { name })).toHaveAttribute('href', href);
+  });
+
   it('has one page heading', async () => {
     signIn('MANAGEMENT', 'en');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
@@ -114,12 +121,11 @@ describe('Dashboard', () => {
     expect(link(/^Total stock value/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION');
     expect(link(/^In transit/)).toHaveAttribute('href', '/transfers?status=IN_TRANSIT');
     expect(link(/^Open alerts/)).toHaveAttribute('href', '/alerts');
-    expect(link(/^Projects/)).toHaveAttribute('href', '/settings/projects');
+    expect(link(/^Total stock value/)).toHaveTextContent('In 2 projects');
+    expect(link(/^Open the stock value report/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION');
     expect(link(/^Site A/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION&projectId=p1');
     expect(link(/^Site B/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION&projectId=p2');
-    const movers = screen.getAllByRole('link', { name: 'Open the movers report' });
-    expect(movers).toHaveLength(2);
-    for (const m of movers) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
+    expect(link(/^Open the movers report/)).toHaveAttribute('href', '/reports?report=MOVERS');
   });
 
   // M22 Task 11: the company currency label follows the figure (D-190: KES only; the label is a translation).
@@ -134,7 +140,6 @@ describe('Dashboard', () => {
       expect(within(link(name)).getByTestId('stat-unit')).toHaveTextContent('KES');
     }
     expect(within(link(/^Open alerts/)).queryByTestId('stat-unit')).toBeNull();
-    expect(within(link(/^Projects/)).queryByTestId('stat-unit')).toBeNull();
   });
 
   // Decoy: the label follows the company's currency, not a constant (D-190 allows only KES to be charged today).
@@ -185,7 +190,7 @@ describe('Dashboard', () => {
     expect(screen.queryByTestId('setup-checklist')).toBeNull();
   });
 
-  it('puts the setup checklist after the four tiles and before the value by project', async () => {
+  it('puts the setup checklist after the figures and before the value by project', async () => {
     await setLocale('en');
     signIn('MANAGEMENT', 'en');
     const setup = { companySaved: false, projects: 2, users: 3, items: 2, firstReceipt: true, storekeeperMovements: 4 };
@@ -211,7 +216,7 @@ describe('Dashboard', () => {
     signIn('STOREKEEPER');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(await screen.findByText('لا توجد بيانات بعد')).toBeInTheDocument();
-    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(screen.getAllByText('—')).toHaveLength(3);
     expect(fetcher.mock.calls.map((c) => c[0])).not.toContain('/dashboard');
   });
 
@@ -219,7 +224,7 @@ describe('Dashboard', () => {
     signIn('ACCOUNTANT');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(await screen.findByText('لا توجد بيانات بعد')).toBeInTheDocument();
-    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(screen.getAllByText('—')).toHaveLength(3);
     expect(fetcher.mock.calls.map((c) => c[0])).not.toContain('/dashboard');
   });
 
@@ -246,7 +251,7 @@ describe('Dashboard', () => {
       signIn('MANAGEMENT', 'en');
       answerWith(windowed);
       render(at('?from=2026-12-02&to=2026-12-09'));
-      expect(await caption('Issued from 2026-12-01 to 2026-12-10')).toHaveLength(2);
+      expect(await caption('Issued from 2026-12-01 to 2026-12-10')).toHaveLength(1);
       expect(dashboardPaths()).toEqual(['/dashboard?from=2026-12-02&to=2026-12-09']);
     });
 
@@ -326,7 +331,7 @@ describe('Dashboard', () => {
       await setLocale('en');
       signIn('MANAGEMENT', 'en');
       render(at(''));
-      expect(await screen.findAllByText('Issued in the last 30 days')).toHaveLength(2);
+      expect(await screen.findAllByText('Issued in the last 30 days')).toHaveLength(1);
       for (const m of screen.getAllByRole('link', { name: 'Open the movers report' })) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
     });
 
@@ -339,7 +344,23 @@ describe('Dashboard', () => {
       const last7 = presetRange('last7', dayInZone(new Date(), 'Africa/Nairobi'));
       fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last7' } });
       await vi.waitFor(() => expect(dashboardPaths()).toEqual(['/dashboard', `/dashboard?from=${last7.from}&to=${last7.to}`]));
+      // The two dates are out of the way until the reader wants their own (M33).
+      expect(screen.queryByLabelText('From')).toBeNull();
+      fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'custom' } });
       expect(screen.getByLabelText('From')).toHaveValue(last7.from);
+      expect(screen.getByLabelText('To')).toHaveValue(last7.to);
+      expect(dashboardPaths()).toHaveLength(2);
+    });
+
+    it('one card shows the most requested items, or the least at a press', async () => {
+      await setLocale('en');
+      signIn('MANAGEMENT', 'en');
+      render(at(''));
+      expect(await screen.findByRole('table', { name: 'Most requested items' })).toHaveTextContent('Cement');
+      fireEvent.click(screen.getByRole('radio', { name: 'Least' }));
+      expect(screen.getByRole('heading', { name: 'Least requested items (in stock)' })).toBeInTheDocument();
+      expect(screen.getByRole('table')).toHaveTextContent('Nails');
+      expect(screen.queryByText('Cement')).toBeNull();
     });
   });
 
@@ -434,7 +455,7 @@ describe('Dashboard', () => {
     signIn('MANAGEMENT', 'ar');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     const bars = await screen.findAllByTestId('bar');
-    expect(bars).toHaveLength(3);
+    expect(bars).toHaveLength(2);
     const table = screen.getByRole('table', { name: 'الأصناف الأكثر طلباً' });
     const cement = within(table).getByRole('rowheader', { name: 'إسمنت' }).closest('tr')!;
     expect(within(cement).getByRole('cell').textContent).toBe(qu('120', 'bag'));

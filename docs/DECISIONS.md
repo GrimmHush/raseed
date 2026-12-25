@@ -11,6 +11,26 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-216 — Opening a screen is a move, and the screens people meet first are put in order (M33)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner: the list of what to rework, RS as the tab icon; the rest are agent rulings,
+`docs/superpowers/plans/2026-12-25-m33-refined-interactions.md`, costs in `docs/M33-CLOSEOUT.md`). Replaces, from D-214: the
+dark frame, the letter R in the tab, the filled teal segment.
+
+**Context.** After M32 the owner found the site still cheap to use: a press cut to the next screen, the dashboard was
+crowded, and the side panel, the account menu and the signed-out forms had no clear order.
+
+**Decision, motion.** The browser's view transitions, through one wrapper of the router (`withRouteMotion`), so no link
+says it for itself. A view transition freezes the page while it waits, so the target's chunk is fetched first with the old
+screen live. Back, redirects and address filters do not move. The live page's text still never fades (D-214): what fades
+are pictures the browser took. No motion library: it would not fit the JS budget (D-196) and is not needed.
+
+**Decision, screens.** In the plan's rulings 3 to 9.
+
+**Consequences.** A browser without view transitions gets the plain change of screen. `.page-view` is a stacking context.
+Help & support is a chunk of its own, fetched when the browser is idle, which leaves the first download smaller than before.
+
 ## D-215 — The bundle check keeps room for what only the production build has
 
 **Date:** 2026-12-24

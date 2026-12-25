@@ -74,7 +74,8 @@ type LazyRoute<T extends AnyComponent> = LazyExoticComponent<T> & { preload: () 
 
 /**
  * A lazy route component that reloads once on a failed chunk (loadOnce). `preload` fetches the chunk with no
- * reload. The named form checks `exportName` against the module, which may export more than the component.
+ * reload, and a route whose chunk is already here renders at once, without a frame of its fallback (M33): React reads a
+ * thenable that answers synchronously as a loaded component. The named form checks `exportName` against the module, which may export more than the component.
  * `options.clearsFlag` is passed to loadOnce: false for a lazy component that is not a route (see CHUNK_RELOAD_KEY).
  */
 export function lazyRoute<T extends AnyComponent>(load: () => Promise<{ default: T }>): LazyRoute<T>;
@@ -88,5 +89,13 @@ export function lazyRoute(
   exportName?: string,
   options?: { clearsFlag?: boolean },
 ): LazyRoute<AnyComponent> {
-  return Object.assign(lazy(() => loadOnce(load, exportName, options)), { preload: load });
+  let ready: { default: AnyComponent } | undefined;
+  const now = { then: (resolve: (module: { default: AnyComponent }) => void) => resolve(ready!) } as Promise<{ default: AnyComponent }>;
+  const preload = async () => {
+    const module = await load();
+    const component = module[exportName ?? 'default'];
+    if (component) ready = { default: component };
+    return module;
+  };
+  return Object.assign(lazy(() => (ready ? now : loadOnce(load, exportName, options))), { preload });
 }

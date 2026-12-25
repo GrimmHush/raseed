@@ -35,7 +35,7 @@ export function Landing() {
   });
 
   return (
-    <div className="min-h-dvh bg-surface">
+    <div className="anchors-glide min-h-dvh bg-surface">
       <LandingTopBar />
       {notice && !dismissed && (
         <div className="mx-auto max-w-6xl px-4 pt-3 sm:px-6">

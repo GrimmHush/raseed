@@ -1,0 +1,36 @@
+# M33 close-out: refined screens and motion
+
+**In plain words.** Opening a screen is now a short glide instead of a cut. The login and signup pages, the side panel, the
+account menu and the dashboard are simpler and better ordered. The browser tab shows RS.
+
+- **Plan:** `docs/superpowers/plans/2026-12-25-m33-refined-interactions.md`. **Decision:** D-216.
+- **Branch:** `m33-refined-interactions`. No migration, no API change.
+
+## Delivered
+
+| Part | Where | Checked by |
+|---|---|---|
+| Moving between screens | `routeMotion.ts`, `lazyRoute.ts`, `index.css`, `RouteFocus.tsx` | `routeMotion.test.tsx`; watched in Chromium |
+| Login, signup and the other signed-out forms | `AuthScreen.tsx`, `AuthPanel.tsx`, `routes/Login.tsx`, `routes/Signup.tsx` | their tests |
+| Side panel, account menu | `AppNav.tsx`, `components/shell` | `AppNav.test.tsx`, `AccountMenu.test.tsx` |
+| Dashboard | `routes/Dashboard.tsx`, `StatTile.tsx`, `DateRangeFields.tsx` (`compact`) | `Dashboard.test.tsx` |
+| Controls | `control.ts`, `SelectField.tsx`, `SegmentedControl.tsx`, `useSlidingThumb.ts` | `contrast.test.ts` |
+| Tab icon | `scripts/make-icons.mjs` | looked at from 16 to 48 px |
+
+## Rulings, and what each costs if wrong
+
+1. **The side panel is white,** no longer the dark green of M32. If wrong: a few classes.
+2. **The projects figure left the dashboard's top row:** it reads "In 4 projects" under the stock value. If wrong: one tile.
+3. **"How did you hear about us?" stays on signup,** last and optional. Best practice is to ask it later. If wrong: remove one field.
+4. **Only the tab icon is RS;** the icon on a phone's home screen keeps Raseed over Stock. If wrong: one line in the script.
+5. **The red alert bar stays above the dashboard,** though the figure below repeats it: it is on every screen by the
+   specification. If wrong: hide it on that one screen.
+
+## Owed before release
+
+- The pictures in the help guides and in the Arabic manual still show M32's side panel and dashboard. They are retaken once
+  the owner has approved the look.
+
+## Questions for the client
+
+None new.

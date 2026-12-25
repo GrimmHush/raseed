@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { forgotPasswordSchema } from '@raseed/shared';
 import { publicApi } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
-import { AuthScreen } from '../components/AuthScreen';
+import { AUTH_LINK, AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -51,7 +51,7 @@ export function ForgotPassword() {
   }
 
   const back = (
-    <Link to="/login" className="font-semibold text-brand-700 underline">{t('auth:forgotPassword.back')}</Link>
+    <Link to="/login" className={AUTH_LINK}>{t('auth:forgotPassword.back')}</Link>
   );
 
   return (
@@ -64,11 +64,11 @@ export function ForgotPassword() {
       {sent ? (
         <p role="status" className="text-sm leading-relaxed">{t('auth:forgotPassword.sent')}</p>
       ) : (
-        <form onSubmit={(e) => void onSubmit(e)} {...formProps} onInput={markTyped} noValidate className="space-y-4">
-          <Field id="email" label={t('auth:forgotPassword.email')} error={errors['email']} required>
+        <form onSubmit={(e) => void onSubmit(e)} {...formProps} onInput={markTyped} noValidate className="space-y-5">
+          <Field id="email" label={t('auth:forgotPassword.email')} error={errors['email']} required unmarked>
             <Input name="email" type="email" autoComplete="email" autoCapitalize="none" ltr />
           </Field>
-          <Button type="submit" loading={busy} className="w-full">{t('auth:forgotPassword.submit')}</Button>
+          <Button type="submit" loading={busy} size="lg" className="w-full">{t('auth:forgotPassword.submit')}</Button>
         </form>
       )}
     </AuthScreen>

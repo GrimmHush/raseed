@@ -4,6 +4,10 @@ The newest changes come first.
 
 # December 2026
 
+- **Screens that move.** When you open another screen, the page glides in and the highlight in the menu slides to where you are. If your device is set to reduce motion, nothing moves.
+- **A clearer dashboard.** Three figures at the top, each with a few words on what it means. The most and least requested items share one card with a switch, and the period sits on that card.
+- **A menu in groups.** The side menu is sorted into Stock, Records and Settings, with Alerts near the top.
+- **Easier to log in and sign up.** Shorter forms, with one clear button. The account menu also has **Help & support**.
 - **A new name and a new look.** Raseed is now Raseed Stock, with a new logo. Screens are calmer, with larger headings and one clear action each. Your data, your links and your password are the same.
 - **Your account in one place.** Press your initials at the top of any screen to change the language, change your password or log out.
 - **Forms that help.** A field tells you what to enter as soon as you leave it, and the message goes when you put it right. A short note confirms each save.

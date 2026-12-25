@@ -5,7 +5,7 @@ import { setLocale } from '../i18n';
 import { useAuth } from '../auth/AuthProvider';
 
 /** `onSwitched` runs once the new language is in place (not when the chunk failed), before the user record is saved. */
-export function LanguageToggle({ onSwitched }: { onSwitched?: (next: LocaleValue) => void } = {}) {
+export function LanguageToggle({ onSwitched, className = '' }: { onSwitched?: (next: LocaleValue) => void; className?: string } = {}) {
   const { t, i18n } = useTranslation('common');
   const { session, authedFetch } = useAuth();
   const next: LocaleValue = i18n.language === Locale.AR ? Locale.EN : Locale.AR;
@@ -42,7 +42,7 @@ export function LanguageToggle({ onSwitched }: { onSwitched?: (next: LocaleValue
       aria-busy={busy || undefined}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="inline-flex min-h-11 items-center rounded-full px-4 py-1.5 text-sm font-semibold text-ink transition duration-150 hover:bg-slate-200 aria-busy:opacity-60"
+      className={`inline-flex min-h-11 items-center rounded-full px-4 py-1.5 text-sm font-semibold text-ink transition duration-150 hover:bg-slate-200 active:scale-[0.97] aria-busy:opacity-60 ${className}`}
     >
       {t(`language.${next}`)}
     </button>

@@ -28,6 +28,8 @@ export default {
         },
         navy: '#0c4a6e',
         surface: '#f7f8f9',
+        // The resting edge of a form control: 3:1 on white and on the page (WCAG 1.4.11), and no heavier than that.
+        line: '#8590a2',
         ink: { DEFAULT: '#172b4d', muted: '#44546f', subtle: '#626f86' },
         success: { 50: '#f0fdf4', 600: '#16a34a', 700: '#15803d' },
         warning: { 50: '#fffbeb', 600: '#d97706', 700: '#b45309' },
@@ -38,11 +40,15 @@ export default {
       boxShadow: {
         card: '0 1px 2px rgba(9,30,66,.05)',
         raised: '0 12px 40px rgba(9,30,66,.18)',
+        // With the control's own 1px border: a 2px teal edge, then a halo.
+        focus: '0 0 0 1px #0d9488, 0 0 0 5px rgba(13,148,136,.16)',
       },
       // M32 ruling 4: motion moves or scales, never fades text, so words keep their contrast on every frame (an axe scan
       // may land on any of them). `from` only: the resting state is the element's own, so with motion off nothing is lost.
       keyframes: {
         rise: { from: { transform: 'translateY(0.75rem) scale(0.98)' } },
+        // From the corner of the button that opened it (the element sets its own origin).
+        unfold: { from: { transform: 'scale(0.94) translateY(-0.375rem)' } },
         settle: { from: { transform: 'translateY(-0.25rem)' } },
         sheet: { from: { transform: 'translateY(100%)' } },
         pop: { from: { transform: 'scale(0.4)' }, '60%': { transform: 'scale(1.12)' } },
@@ -50,6 +56,7 @@ export default {
       },
       animation: {
         rise: 'rise 200ms cubic-bezier(.2,.8,.2,1)',
+        unfold: 'unfold 180ms cubic-bezier(.2,.8,.2,1)',
         settle: 'settle 150ms ease-out',
         sheet: 'sheet 240ms cubic-bezier(.2,.8,.2,1)',
         pop: 'pop 220ms ease-out',

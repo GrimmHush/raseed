@@ -46,13 +46,20 @@ function svg(size, share) {
   );
 }
 
-/** A browser tab draws the icon 16 px wide, where two words are a smudge: the first letter alone, on a rounded tile. */
+/**
+ * A browser tab draws the icon 16 px wide, where two words are a smudge: their first letters, "RS", on a rounded tile, in
+ * the logo's two colours. Both are semibold: the logo's light S would vanish at that size.
+ */
 function tabSvg(size) {
-  const [left, top, right] = WORDS.tab.bounds;
-  const scale = (size * 0.62) / -top;
-  const x = (size - (right - left) * scale) / 2;
+  const { tabR, tabS } = WORDS;
+  const between = 34; // font units: the letters stay apart at 16 px
+  const units = inkWidth(tabR) + between + inkWidth(tabS);
+  const scale = (size * 0.84) / units;
+  const x = (size - units * scale) / 2;
+  const baseline = (size - tabR.bounds[1] * scale) / 2;
+  const letters = place(tabR, x, baseline, scale, WHITE) + place(tabS, x + (inkWidth(tabR) + between) * scale, baseline, scale, MIST);
   return Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${size * 0.22}" fill="${BRAND}"/>${place(WORDS.tab, x, (size - top * scale) / 2, scale, WHITE)}</svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" rx="${size * 0.22}" fill="${BRAND}"/>${letters}</svg>`,
   );
 }
 

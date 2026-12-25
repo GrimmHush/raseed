@@ -60,40 +60,53 @@ interface DateRangeFieldsProps {
    * so its default still reads as that preset after the company's midnight; without it, the day this mounted.
    */
   today?: string;
+  /**
+   * For a filter in a card's head: the period alone, its label for assistive technology only. The two dates come when
+   * the reader chooses their own, and stay while the period is not one of the presets.
+   */
+  compact?: boolean;
 }
 
 /** A period preset and the two date inputs. The preset is derived from the dates; it keeps no state of its own. */
-export function DateRangeFields({ idPrefix, from, to, onChange, fromLabel, toLabel, allowAll = false, today: todayProp }: DateRangeFieldsProps) {
+export function DateRangeFields({ idPrefix, from, to, onChange, fromLabel, toLabel, allowAll = false, today: todayProp, compact = false }: DateRangeFieldsProps) {
   const { t } = useTranslation('common');
   const timeZone = useCompanyTimeZone();
   // Frozen at mount, not read each render: across the company's midnight a re-render would otherwise move every
   // preset by a day, and the screen's default window would show as "Custom" (final review m2).
   const [mountDay] = useState(() => dayInZone(new Date(), timeZone));
   const today = todayProp ?? mountDay;
-  const preset = presetOf(from, to, today, allowAll);
+  const actual = presetOf(from, to, today, allowAll);
+  const [choosing, setChoosing] = useState(false);
+  const preset = compact && choosing ? 'custom' : actual;
   return (
     <>
       <SelectField
         id={`${idPrefix}-preset`}
         label={t('range.label')}
+        labelHidden={compact}
         className="min-h-11"
         value={preset}
         onChange={(event) => {
           const chosen = event.target.value as RangePreset;
+          setChoosing(chosen === 'custom');
           if (chosen === 'all') onChange({ from: '', to: '' });
           else if (chosen !== 'custom') onChange(presetRange(chosen, today));
         }}
       >
         {RANGED.map((p) => <option key={p} value={p}>{t(`range.${p}`)}</option>)}
         {allowAll && <option value="all">{t('range.all')}</option>}
-        {preset === 'custom' && <option value="custom">{t('range.custom')}</option>}
+        {(compact || preset === 'custom') && <option value="custom">{t('range.custom')}</option>}
       </SelectField>
-      <Field id={`${idPrefix}-from`} label={fromLabel}>
-        <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => onChange({ from: event.target.value, to })} />
-      </Field>
-      <Field id={`${idPrefix}-to`} label={toLabel}>
-        <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => onChange({ from, to: event.target.value })} />
-      </Field>
+      {(!compact || preset === 'custom') && (
+        <>
+          <Field id={`${idPrefix}-from`} label={fromLabel}>
+            <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => onChange({ from: event.target.value, to })} />
+          </Field>
+          <Field id={`${idPrefix}-to`} label={toLabel}>
+            <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => onChange({ from, to: event.target.value })} />
+          </Field>
+        </>
+      )}
     </>
   );
 }

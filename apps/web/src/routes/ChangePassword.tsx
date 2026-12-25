@@ -113,7 +113,7 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
   }
 
   return (
-    <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-4">
+    <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-5">
       {offline && <Alert tone="warning">{t('auth:changePassword.offline')}</Alert>}
       {formError && <Alert>{formError}</Alert>}
       <Field
@@ -121,13 +121,14 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
         label={forced ? t('auth:changePassword.currentForced') : t('auth:changePassword.current')}
         error={fieldErrors['currentPassword']}
         required
+        unmarked
       >
         <PasswordInput name="currentPassword" autoComplete="current-password" />
       </Field>
-      <Field id="newPassword" label={t('auth:changePassword.new')} hint={<PasswordRule length={length}>{t('auth:changePassword.newHint')}</PasswordRule>} error={fieldErrors['newPassword']} required>
+      <Field id="newPassword" label={t('auth:changePassword.new')} hint={<PasswordRule length={length}>{t('auth:changePassword.newHint')}</PasswordRule>} error={fieldErrors['newPassword']} required unmarked>
         <PasswordInput name="newPassword" autoComplete="new-password" onChange={(e) => setLength(e.target.value.length)} />
       </Field>
-      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors['confirmPassword']} required>
+      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors['confirmPassword']} required unmarked>
         <PasswordInput name="confirmPassword" autoComplete="new-password" />
       </Field>
       {/* Not disabled offline: the submit goes through authedFetch, which reconnects first. The sync engine

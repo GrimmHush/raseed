@@ -235,7 +235,7 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
 
     await test.step('management downloads the assets register as PDF and Excel', async () => {
       await signIn(page, seeded.founder);
-      await page.getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
+      await page.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
       await page.getByLabel(arReports.picker, { exact: true }).selectOption({ label: arReports.names.ASSETS });
       const report = page.getByRole('region', { name: arReports.names.ASSETS, exact: true });
       await expect(report).toBeVisible();

@@ -191,14 +191,16 @@ describe('Signup', () => {
   });
 
   describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
-    it('marks the required fields', async () => {
+    it('the four fields are required', async () => {
       stubApi();
       await setLocale('en');
       renderSignup();
       for (const name of ['Company name', 'Your name', 'Email', 'Password']) {
         expect(screen.getByLabelText(name)).toHaveAttribute('aria-required', 'true');
       }
-      expect(screen.getAllByText('(required)')).toHaveLength(4);
+      // Only the optional question is marked (M33).
+      expect(screen.queryByText('(required)')).toBeNull();
+      expect(screen.getByLabelText('How did you hear about us? (optional)')).not.toHaveAttribute('aria-required');
     });
 
     it('validates the email on blur with the submit\'s message', async () => {

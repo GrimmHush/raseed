@@ -7,7 +7,7 @@ import { publicApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
-import { AuthScreen } from '../components/AuthScreen';
+import { AUTH_LINK, AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { useDirtyForm } from '../pwa/dirtyForm';
@@ -72,9 +72,9 @@ export function VerifyEmail() {
 
   const title = t('auth:verifyEmail.title');
   const continueLink = session ? (
-    <Link to="/" className="font-semibold text-brand-700 underline">{t('auth:verifyEmail.continueApp')}</Link>
+    <Link to="/" className={AUTH_LINK}>{t('auth:verifyEmail.continueApp')}</Link>
   ) : (
-    <Link to="/login" className="font-semibold text-brand-700 underline">{t('auth:verifyEmail.continueLogin')}</Link>
+    <Link to="/login" className={AUTH_LINK}>{t('auth:verifyEmail.continueLogin')}</Link>
   );
 
   if (stage === 'checking') {
