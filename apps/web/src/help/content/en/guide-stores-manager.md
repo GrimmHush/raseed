@@ -14,7 +14,7 @@ To bring in a whole list, use the [Import](/imports) screen; its [guide](/import
 
 ![The Edit requests screen with one request: a storekeeper asks to void an issue, with Approve and Reject](/guide/roles/en/stores-manager-requests.png "1280x800")
 
-Open [Edit requests](/edit-requests). Read what was recorded and the reason, then choose **Approve** or **Reject**. An approved change is made at once. An issue beyond the plan comes here too, where the project asks for approval.
+Open [Edit requests](/edit-requests). Read what was recorded and the reason, then choose **Approve** or **Reject**. An approved change is made at once. To reject one, give the reason: the storekeeper reads it. An issue beyond the plan comes here too, where the project asks for approval.
 
 # 3. Watch the plan
 

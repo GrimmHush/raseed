@@ -1,6 +1,6 @@
 import { dec, ERROR_CODES, SyncCommandType } from '@raseed/shared';
 import { newId } from '../auth/deviceId';
-import { db, type OutboxCommand, type SyncIssue } from './db';
+import { db, type OutboxCommand, type OutboxItem, type SyncIssue } from './db';
 import { cachedBalance, isReferenceStale, readReference, type CachedReference } from './reference';
 
 /**
@@ -53,6 +53,7 @@ export interface EnqueueInput {
   userId: string;
   userName: string;
   deviceId: string;
+  item?: OutboxItem;
 }
 
 /**
@@ -82,6 +83,7 @@ export async function enqueueCommand(input: EnqueueInput): Promise<OutboxCommand
       userId: input.userId,
       userName: input.userName,
       deviceId: input.deviceId,
+      ...(input.item ? { item: input.item } : {}),
     };
     await db.outbox.put(row);
     return row;
@@ -214,6 +216,7 @@ export async function enqueueReplacingIssue(issueId: string, input: EnqueueInput
       userId: input.userId,
       userName: input.userName,
       deviceId: input.deviceId,
+      ...(input.item ? { item: input.item } : {}),
     };
     await db.outbox.put(row);
     await db.issues.delete(issueId);

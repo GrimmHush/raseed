@@ -1159,6 +1159,17 @@ describe('MovementEntry', () => {
       expect(await screen.findByText('transfer screen')).toBeInTheDocument();
     });
 
+    it('an inactive item says at once that no stock can come in, and nothing where stock leaves (D-218)', async () => {
+      open('STOREKEEPER', { '/catalog/items?q=ce': reply(200, { items: [{ ...cement, active: false }], nextCursor: null }) });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Receipt' }));
+      await pickCement(u);
+      expect(await screen.findByText(/^This item is inactive, so no stock can come in\./)).toBeInTheDocument();
+      await u.click(screen.getByRole('radio', { name: 'Issue' }));
+      if (!screen.queryByText('Cement')) await pickCement(u);
+      expect(screen.queryByText(/^This item is inactive/)).not.toBeInTheDocument();
+    });
+
     it('RETURN_EXCEEDS_ISSUED renders its translated message', async () => {
       open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': reply(409, { code: 'RETURN_EXCEEDS_ISSUED' }) });
       const u = userEvent.setup();

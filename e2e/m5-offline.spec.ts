@@ -517,17 +517,16 @@ test.describe.serial('M12: lazy route chunks and the network going away', () => 
       let loads = 0;
       page.on('load', () => { loads += 1; });
 
-      await context.setOffline(true);
-      await expectApiUnreachable(page);
-      // Reports is not an offline screen, so nothing preloaded its chunk: the import fails, and lazyRoute
-      // reloads. The reload is a navigation the worker now serves from precache, and the app cold-starts in
-      // offline mode (D-046), where /reports says it needs a connection.
+      // The chunk is gone from the server, as after a deploy that replaced it (offline is no longer the way to get here:
+      // a screen opened without a network never asks for its chunk, D-218). The import fails and lazyRoute reloads. The
+      // reload is a navigation the worker now serves, chunk included, from precache.
+      await page.route('**/assets/Reports-*.js', (route) => route.abort());
       await page.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
       await expect(page).toHaveURL(/\/reports$/);
-      await expect(page.getByRole('heading', { name: arOffline.needsConnection.title, level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: arCommon.nav.reports, level: 1 })).toBeVisible();
       await expect.poll(() => loads).toBe(1);
-      // The reload was lazyRoute's (its flag is set), and it was the only one.
-      expect(await page.evaluate(() => sessionStorage.getItem('raseed.chunkReload'))).toBe('1');
+      // The chunk that loaded cleared lazyRoute's flag, so a later failure may reload again.
+      expect(await page.evaluate(() => sessionStorage.getItem('raseed.chunkReload'))).toBeNull();
       expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
       await page.waitForTimeout(500);
       expect(loads).toBe(1);

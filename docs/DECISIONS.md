@@ -11,6 +11,24 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-218 — A storekeeper is told what they can act on, and what became of a request (M34, step 2)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner: the storekeeper step; the rest are agent rulings, costs in `docs/M34-CLOSEOUT.md`)
+
+**Decision, alerts.** PRICE_PENDING is not raised to a storekeeper in a project where storekeepers may not enter prices. Every
+other role still gets it.
+
+**Decision, edit requests.** The card row carries `changeRequested`, and `requestEdit` is false while a request waits. The
+web asks for a reason (3 characters or more) before a rejection and shows it to the requester with who decided and the old and
+new values. The API still takes a rejection without a note, for phones on an older version.
+
+**Decision, offline.** A screen opened without a network shows "Needs a connection" at once, not only after a reload. One already
+open stays, because it may hold a half-filled form. A queued entry keeps its item's name beside it on the phone (never sent).
+
+**Decision, inactive items.** They can still be picked, because stock may leave one. Where stock would come in, the form says
+so on picking it.
+
 ## D-217 — Messages where they are read, and returns that cannot exceed issues (M34)
 
 **Date:** 2026-12-25

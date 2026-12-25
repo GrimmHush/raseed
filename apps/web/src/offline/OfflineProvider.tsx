@@ -6,7 +6,7 @@ import { ApiError, notifySubscriptionReadOnly } from '../api/client';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { resolveDeviceId } from '../auth/deviceId';
-import type { OutboxCommand } from './db';
+import type { OutboxCommand, OutboxItem } from './db';
 import {
   discardIssue as outboxDiscardIssue, enqueueCommand, enqueueReplacingIssue, hasPending as outboxHasPending, listMine, onOutboxChange, outboxCounts,
   retryIssue as outboxRetryIssue, type WaitingFor,
@@ -39,7 +39,7 @@ export interface OfflineValue {
    * `replacesIssueId` (Edit and retry, B3) the sync issue is deleted in the same transaction; an issue
    * already gone throws `IssueGoneError` and queues nothing.
    */
-  enqueue: (input: { type: string; payload: unknown; id?: string; replacesIssueId?: string }) => Promise<OutboxCommand>;
+  enqueue: (input: { type: string; payload: unknown; id?: string; item?: OutboxItem; replacesIssueId?: string }) => Promise<OutboxCommand>;
   /** B3 Retry: the issue's content queued again under a new id, original `occurredAt`; then syncs. Null when it is gone. */
   retryIssue: (issueId: string) => Promise<OutboxCommand | null>;
   /** Removes one of the user's sync issues (only the user discards, Global Constraints). */
@@ -210,7 +210,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
 
   const syncNow = useCallback(() => engineRef.current?.syncNow() ?? Promise.resolve<RunOutcome>('idle'), []);
 
-  const enqueue = useCallback(async ({ replacesIssueId, ...input }: { type: string; payload: unknown; id?: string; replacesIssueId?: string }) => {
+  const enqueue = useCallback(async ({ replacesIssueId, ...input }: { type: string; payload: unknown; id?: string; item?: OutboxItem; replacesIssueId?: string }) => {
     if (!userId) throw new Error('enqueue needs a signed-in user');
     const row = { ...input, userId, userName, deviceId: await resolveDeviceId() };
     const command = replacesIssueId ? await enqueueReplacingIssue(replacesIssueId, row) : await enqueueCommand(row);

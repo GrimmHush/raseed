@@ -236,6 +236,16 @@ describe('edit requests', () => {
     expect((await requestVoid(rec.id).expect(409)).body.code).toBe(ERROR_CODES.MOVEMENT_ALREADY_VOIDED);
   });
 
+  it('the card says a change was requested and offers no second one until it is decided (D-218)', async () => {
+    const issued = await oldIssue();
+    const onCard = async () => ((await get(`/items/${itemId}/card?projectId=${projectId}`, sk.token).expect(200)).body.rows as { id: string }[]).find((r) => r.id === issued.id);
+    expect(await onCard()).toMatchObject({ changeRequested: false, actions: { requestEdit: true } });
+    const request = (await requestVoid(issued.id).expect(201)).body;
+    expect(await onCard()).toMatchObject({ changeRequested: true, actions: { requestEdit: false } });
+    await reject(request.id).expect(201);
+    expect(await onCard()).toMatchObject({ changeRequested: false, actions: { requestEdit: true } });
+  });
+
   it('an ISSUE that a live return names cannot be requested: MOVEMENT_HAS_DEPENDENTS, no request created', async () => {
     const issued = await oldIssue();
     await post(

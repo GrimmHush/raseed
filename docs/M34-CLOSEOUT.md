@@ -20,6 +20,19 @@ issued. Receipts carry the supplier and the delivery note number. When something
 | Days in an import's preview | `ledger-import.ts` `daysOf`, `ImportPreview.tsx` | `imports-ledger.e2e-spec.ts`, `ImportPreview.test.tsx` |
 | Arabic dates; the project on a phone's item card | `ui/table.ts`, `Alerts.tsx`, `EditRequests.tsx`, `CardTable.tsx` | every menu page measured in Chromium, computer and phone |
 
+## Step 2: the storekeeper (D-218, branch `feat/m34-storekeeper`)
+
+| Part | Where | Checked by |
+|---|---|---|
+| Price alerts only to those who may price | `alerts.service.ts` | `alerts.e2e-spec.ts` |
+| Change requested on the card; no second request | `item-card.service.ts`, `CardTable.tsx` | `edit-requests.e2e-spec.ts`, `CardTable.test.tsx` |
+| Rejection with a reason; the requester sees values, decider and reason | `RejectRequestDialog.tsx`, `EditRequests.tsx` | `EditRequests.test.tsx` |
+| "Needs a connection" on opening a screen offline | `RequireAuth.tsx` | `RequireAuth.test.tsx` |
+| A queued entry keeps its item's name | `offline/db.ts`, `SyncIssues.tsx` | `SyncIssues.test.tsx` |
+| Inactive item said on picking it | `MovementEntry.tsx` | `MovementEntry.test.tsx` |
+
+If the reason should be the server's rule too: one schema in `edit-request.ts`, once no old version is in use.
+
 ## Rulings, and what each costs if wrong
 
 1. **The return limit holds for a stores manager too.** Older material comes back as an adjustment. If wrong: one condition in
@@ -31,7 +44,7 @@ issued. Receipts carry the supplier and the delivery note number. When something
 
 ## Left for the next steps
 
-Storekeeper (price alerts, edit requests), the billing page, then the rest of the list in the plan's introduction.
+The billing page, then the rest of the list in the plan's introduction.
 
 ## Questions for the client
 

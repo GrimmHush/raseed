@@ -16,7 +16,7 @@ const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER
  * Shown in offline mode (D-046) in place of every screen that reads or writes live server data. "Try again"
  * (fix round 1, I1) asks the server at once, through the same single-flight check the app uses on its own.
  */
-export function NeedsConnection() {
+export function NeedsConnection({ onReachable }: { onReachable: () => void }) {
   const { t } = useTranslation('offline');
   const { session, checkConnection } = useAuth();
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
@@ -26,9 +26,10 @@ export function NeedsConnection() {
     setChecking(true);
     setStillOffline(false);
     try {
-      // Reachable: reconnect() clears offline mode and the screen asked for comes back in place of this one.
+      // Reachable: reconnect() clears offline mode, and the screen asked for comes back in place of this one.
       const reachable = await checkConnection();
-      setStillOffline(!reachable);
+      if (reachable) onReachable();
+      else setStillOffline(true);
     } finally {
       setChecking(false);
     }

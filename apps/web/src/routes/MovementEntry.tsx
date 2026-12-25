@@ -341,7 +341,7 @@ function differsFrom<T extends Record<string, unknown>>(base: T, now: T, ignored
 }
 
 function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
-  const { t, i18n } = useTranslation(['movements', 'common', 'offline']);
+  const { t, i18n } = useTranslation(['movements', 'common', 'offline', 'errors']);
   const { session } = useAuth();
   const api = useApi();
   const offlineCtx = useOffline();
@@ -869,7 +869,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         }
         stale = check.status !== 'ok';
       }
-      await offlineCtx.enqueue({ id, type: entryType, payload: body, ...(replacesIssueId ? { replacesIssueId } : {}) });
+      await offlineCtx.enqueue({ id, type: entryType, payload: body, ...(item ? { item: { code: item.code, nameEn: item.nameEn, nameAr: item.nameAr, unit: item.unit } } : {}), ...(replacesIssueId ? { replacesIssueId } : {}) });
       // A stores manager may back-date past the limit (section 7.2), so only the others are warned.
       const backdate = role !== Role.STORES_MANAGER && backdateLimitDays !== null && nearBackdateLimit(body.occurredAt, new Date(), backdateLimitDays, timeZone);
       setQueued({ stale, backdate });
@@ -1075,6 +1075,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           </SelectField>
 
           <ItemPicker required projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+          {/* Said on picking it, not after the whole form (D-218). Stock may still leave, to run it down. */}
+          {item && !item.active && !leavesStock && <Alert tone="warning">{t('errors:ITEM_INACTIVE')}</Alert>}
           {/* Not in a correction: the movement being replaced is still in the balance, so the figure would be short by it. */}
           {mode === 'create' && item && available !== null && (
             <p id={availableId} className="text-sm font-semibold text-ink">

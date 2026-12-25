@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   ERROR_CODES,
+  EditRequestStatus,
   ProjectStatus,
   dec,
   zonedDayBounds,
@@ -270,6 +271,15 @@ export class ItemCardService {
       ).map((p) => p.id),
     );
 
+    const requested = new Set(
+      (
+        await this.prisma.db.editRequest.findMany({
+          where: { movementId: { in: page.map((r) => r.id) }, status: EditRequestStatus.PENDING },
+          select: { movementId: true },
+        })
+      ).map((r) => r.movementId),
+    );
+
     const rows = page.map((row) => {
       const m = detail.get(row.id)!;
       const v = valued.get(row.id);
@@ -277,6 +287,19 @@ export class ItemCardService {
       // A live VOID row reverses its target even if the target's own flag was never set; the engine takes the union of
       // the two, so the card does too. `reversed` is worked out over the whole ledger, so a VOID on a later page counts.
       const voided = row.voided || row.reversed;
+      const actions = actionsFor(
+        {
+          type: m.type,
+          createdById: m.createdById,
+          createdAt: m.createdAt,
+          editWindowFrom: m.editWindowFrom,
+          voided,
+          transferLineId: m.transferLineId,
+          projectArchived: archived.has(m.projectId),
+        },
+        { userId, role },
+        now,
+      );
       return {
         id: m.id,
         type: m.type,
@@ -310,19 +333,9 @@ export class ItemCardService {
         // The ledger went below zero at this row: reported for the reader, not refused (section 14).
         negative: negative.has(row.id),
         runningBalance: balance ? balanceOut(balance) : null,
-        actions: actionsFor(
-          {
-            type: m.type,
-            createdById: m.createdById,
-            createdAt: m.createdAt,
-            editWindowFrom: m.editWindowFrom,
-            voided,
-            transferLineId: m.transferLineId,
-            projectArchived: archived.has(m.projectId),
-          },
-          { userId, role },
-          now,
-        ),
+        // One request at a time (`edit_requests_one_pending`): a second is not offered while the first waits.
+        actions: { ...actions, requestEdit: actions.requestEdit && !requested.has(m.id) },
+        changeRequested: requested.has(m.id),
       };
     });
 

@@ -177,6 +177,7 @@
     "notCounted": "غير محسوبة في الرصيد",
     "negative": "تحت الصفر هنا",
     "pricePending": "السعر معلق",
+    "changeRequested": "طُلب تعديلها",
     "empty": "لا توجد حركات في هذه الفترة.",
     "noProject": "لا يوجد مشروع لعرض هذه البطاقة له. اطلب من المدير إسنادك إلى مشروع.",
     "loadMore": "عرض المزيد",
@@ -225,6 +226,9 @@
       "keep": "إبقاء الطلب"
     },
     "decisionNote": "ملاحظة",
+    "decidedBy": "صاحب القرار",
+    "rejectedBecause": "سبب الرفض",
+    "rejectDialog": { "title": "رفض هذا الطلب", "body": "تبقى الحركة كما هي. وسيرى {{name}} السبب الذي تكتبه.", "confirm": "رفض الطلب" },
     "status": { "PENDING": "معلق", "APPROVED": "تمت الموافقة", "REJECTED": "مرفوض", "CANCELLED": "ملغى" }
   }
 }

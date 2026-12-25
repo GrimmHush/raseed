@@ -771,4 +771,16 @@ describe('Edit and retry leave guard (M22 Task 5)', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('names an item the phone no longer holds, as it read when the entry was made (D-218)', async () => {
+    const gone = '99999999-9999-4999-8999-999999999999';
+    await seedReference();
+    await enqueueCommand({
+      type: 'ISSUE', payload: { projectId: P1, itemId: gone, qty: '2', occurredAt: AT }, userId: 'u', userName: 'Saif', deviceId: 'd',
+      item: { code: 'OLD-9', nameEn: 'Old stock', nameAr: null, unit: 'pcs' },
+    });
+    await openOffline();
+    expect(await screen.findByText('Old stock')).toBeInTheDocument();
+    expect(screen.queryByText('Item not saved on this phone')).not.toBeInTheDocument();
+  });
 });

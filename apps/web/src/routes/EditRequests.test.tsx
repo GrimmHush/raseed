@@ -113,13 +113,21 @@ describe('EditRequests as the stores manager', () => {
     expect(empty).toHaveTextContent('When a storekeeper asks to change a movement, the request appears here for you to approve or reject.');
   });
 
-  it('reject calls its endpoint and removes the request', async () => {
-    open('STORES_MANAGER', {
+  it('reject asks for the reason its sender will read, then removes the request (D-218)', async () => {
+    const mock = open('STORES_MANAGER', {
       '/edit-requests?status=PENDING': queue([request('r1')]),
       '/edit-requests/r1/reject': reply(201, request('r1', { status: 'REJECTED' })),
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Karim will see your reason.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reject request' }));
+    expect(within(dialog).getByText('Give a reason of at least 3 characters.')).toBeInTheDocument();
+    expect(callsTo(mock, '/edit-requests/r1/reject')).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: ' Count it again ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reject request' }));
     expect(await screen.findByText('No requests are waiting.')).toBeInTheDocument();
+    expect(bodyOf(callsTo(mock, '/edit-requests/r1/reject')[0])).toEqual({ note: 'Count it again' });
   });
 
   it('an approval error MOVEMENT_ALREADY_VOIDED renders translated and keeps the row', async () => {
@@ -229,6 +237,16 @@ describe('EditRequests as a storekeeper', () => {
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel request' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument());
     expect(within(screen.getAllByTestId('edit-request')[0]!).getByText('Cancelled')).toBeInTheDocument();
+  });
+
+  it('shows what was asked for, who decided and why it was rejected (D-218)', async () => {
+    open('STOREKEEPER', {
+      '/edit-requests': reply(200, { items: [request('r1', { status: 'REJECTED', decisionNote: 'Count it again', decidedBy: { id: 'm', name: 'Amina' } })], nextCursor: null }),
+    });
+    const row = await screen.findByTestId('edit-request');
+    expect(row.querySelector('[data-field="qty"]')).toHaveTextContent('90');
+    expect(row).toHaveTextContent('Decided by: Amina');
+    expect(row).toHaveTextContent('Why it was rejected: Count it again');
   });
 
   it('asks before cancelling own request', async () => {

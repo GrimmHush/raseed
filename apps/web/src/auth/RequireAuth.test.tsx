@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dashboard } from '../routes/Dashboard';
 import { Login } from '../routes/Login';
 import { initI18n, setLocale } from '../i18n';
 import { reply, stubApi } from '../test/stubApi';
+import * as offline from '../offline/OfflineProvider';
 import { AuthProvider } from './AuthProvider';
 import { RequireAuth } from './RequireAuth';
 
@@ -27,7 +28,7 @@ describe('RequireAuth with a restorable session', () => {
     await initI18n();
     await setLocale('en');
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('renders the dashboard after reload when the refresh cookie is valid', async () => {
     stubApi({
@@ -46,6 +47,38 @@ describe('RequireAuth with a restorable session', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
     const { container } = renderApp();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('a screen opened without a network says it needs one; the one already open stays (D-218)', async () => {
+    stubApi({
+      '/auth/refresh': reply(200, {
+        accessToken: 't',
+        user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: null },
+        company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+      }),
+    });
+    const net = vi.spyOn(offline, 'useOffline').mockReturnValue({ online: true } as never);
+    const tree = () => (
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/form']}>
+          <Routes>
+            <Route path="/form" element={<RequireAuth><p>half-filled form</p><Link to="/items">items</Link></RequireAuth>} />
+            <Route path="/items" element={<RequireAuth><p>item list</p></RequireAuth>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    );
+    const { rerender } = render(tree());
+    await screen.findByText('half-filled form');
+    net.mockReturnValue({ online: false, pending: 0, issues: 0, waitingFor: [] } as never);
+    rerender(tree());
+    expect(screen.getByText('half-filled form')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'items' }));
+    expect(await screen.findByRole('heading', { name: 'Needs a connection' })).toBeInTheDocument();
+    expect(screen.queryByText('item list')).not.toBeInTheDocument();
+    net.mockReturnValue({ online: true, pending: 0, issues: 0, waitingFor: [] } as never);
+    rerender(tree());
+    expect(await screen.findByText('item list')).toBeInTheDocument();
   });
 
   it('redirects to login when the refresh is rejected', async () => {

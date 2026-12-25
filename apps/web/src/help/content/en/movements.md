@@ -28,7 +28,7 @@ Open the item's card, find the row, and use the buttons on it.
 
 - **Void** cancels the movement. It stays on the card, struck through, and its effect on the balance is reversed. A reason of at least 3 characters is required.
 - **Correct** voids the movement and records a replacement with the changed quantity, price or date.
-- **Request change** asks a stores manager to decide. It appears for a storekeeper once 24 hours have passed since the movement was first entered; a correction does not restart those 24 hours.
+- **Request change** asks a stores manager to decide. It appears for a storekeeper once 24 hours have passed since the movement was first entered; a correction does not restart those 24 hours. The row says **Change requested** until the manager decides.
 
 A stores manager can void or correct any movement directly. Management can void any movement but cannot correct one. A storekeeper can void or correct only a movement they recorded, within the 24 hours. Accountants change no quantity. Transfer rows are not changed here: cancel the transfer instead. A project that is archived offers none of these.
 
