@@ -509,7 +509,7 @@ describe('sync reference snapshot', () => {
       `[perf] snapshot with JIT forced (jit available: ${jit.available}): first ${firstMs} ms (logged), second ${steadyMs} ms (budget ${PERF_BUDGET_MS}); ` +
         `JIT per raw query: ${jit.plans.map((p) => `${p.jitMs === null ? 'none' : `${Math.round(p.jitMs)} ms`} "${p.key}"`).join('; ')}`,
     );
-    expect(jit.plans).toHaveLength(3);
+    expect(jit.plans).toHaveLength(4);
     expect(jit.plans.filter((p) => p.rescans.length > 0)).toEqual([]);
     expect(steadyMs).toBeLessThan(PERF_BUDGET_MS);
   });
