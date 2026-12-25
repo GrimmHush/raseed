@@ -1,0 +1,77 @@
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { formatInt, type BillingSummary, type LocaleValue } from '@raseed/shared';
+import { ReadOnlyReason } from '../../components/ReadOnlyReason';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import type { AddOn } from './AddOnDialog';
+
+/** Projects and seats in one place (D-220): what is used, and the buttons that change how many there are. */
+export function UsageCard({ summary, trialing, canBuy, cancelling, busy, onAsk }: {
+  summary: BillingSummary;
+  trialing: boolean;
+  /** A live card subscription that is not set to cancel. */
+  canBuy: boolean;
+  cancelling: boolean;
+  busy: boolean;
+  onAsk: (addOn: AddOn) => void;
+}) {
+  const { t, i18n } = useTranslation('billing');
+  const n = (value: number) => formatInt(value, i18n.language as LocaleValue);
+  const { projects, seats } = summary.usage;
+  const owned = summary.subscription.extraProjects;
+  return (
+    <Card title={t('billing:usage.title')} className="space-y-3">
+      <ReadOnlyReason />
+      {cancelling && <p className="text-sm text-ink">{t('billing:change.cancelling')}</p>}
+      <ul className="divide-y divide-slate-200">
+        <Row
+          testId="billing-projects"
+          name={t('billing:summary.projects')}
+          used={projects.max === null
+            ? t('billing:summary.projectsUnlimited', { used: n(projects.used) })
+            : t('billing:summary.projectsUsage', { used: n(projects.used), max: n(projects.max) })}
+          note={owned > 0 ? t('billing:usage.extra', { n: n(owned) }) : null}
+        >
+          {trialing && <Button variant="secondary" size="sm" disabled={busy} onClick={() => onAsk({ kind: 'set' })}>{t('billing:usage.setProjects')}</Button>}
+          {!trialing && !cancelling && owned > 0 && <Button variant="ghost" size="sm" disabled={busy} onClick={() => onAsk({ kind: 'lower' })}>{t('billing:usage.fewerProjects')}</Button>}
+          {canBuy && <Button writes variant="secondary" size="sm" disabled={busy} onClick={() => onAsk({ kind: 'projects' })}>{t('billing:usage.addProjects')}</Button>}
+        </Row>
+        {seats.map((seat) => (
+          <Row
+            key={seat.projectId}
+            name={<bdi>{seat.name}</bdi>}
+            used={t('billing:summary.seatUsage', { count: seat.total, used: n(seat.used), total: n(seat.total) })}
+            note={seat.extraSeats > 0 ? t('billing:usage.extra', { n: n(seat.extraSeats) }) : null}
+          >
+            {canBuy && (
+              <Button
+                writes
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                aria-label={t('billing:usage.addSeatsLabel', { name: seat.name })}
+                onClick={() => onAsk({ kind: 'seats', projectId: seat.projectId, name: seat.name })}
+              >
+                {t('billing:usage.addSeats')}
+              </Button>
+            )}
+          </Row>
+        ))}
+      </ul>
+      {trialing && <p className="text-sm text-ink-muted">{t('billing:seats.trialNote')}</p>}
+    </Card>
+  );
+}
+
+function Row({ name, used, note, testId, children }: { name: ReactNode; used: string; note: string | null; testId?: string; children?: ReactNode }) {
+  return (
+    <li data-testid={testId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+      <div>
+        <p className="font-semibold text-ink">{name}</p>
+        <p className="text-sm text-ink-muted">{used}{note && <> ({note})</>}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </li>
+  );
+}

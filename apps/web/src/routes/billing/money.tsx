@@ -1,7 +1,10 @@
 import { useCallback, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatInt, type LocaleValue } from '@raseed/shared';
+import { formatInt, type BillingIntervalValue, type LocaleValue } from '@raseed/shared';
+import { isolateValues } from '../../components/isolateName';
 
+/** An add-on is priced per month; an annual plan bills 12 of them at once. */
+export const MONTHS_PER_YEAR = 12;
 /** Currencies with no smaller unit: Paddle sends their amounts whole. */
 const NO_MINOR_UNIT = new Set(['JPY', 'KRW', 'VND', 'CLP']);
 /** Keeps a minus sign on the number's left inside Arabic text. */
@@ -30,4 +33,11 @@ export function useMoney() {
   }, [t, locale]);
 
   return { usd, minor };
+}
+
+/** An add-on's price as a sentence: per month, and on an annual plan the 12 months billed together. */
+export function useAddOnPrice(interval: BillingIntervalValue): (kind: 'seat' | 'project', dollars: number) => ReactNode {
+  const { t } = useTranslation('billing');
+  const { usd } = useMoney();
+  return (kind, dollars) => isolateValues(t, `billing:addOnPrice.${kind}_${interval}`, { price: usd(dollars), year: usd(dollars * MONTHS_PER_YEAR) });
 }

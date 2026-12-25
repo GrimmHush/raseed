@@ -1,16 +1,14 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InvoiceStatus, type Invoice } from '@raseed/shared';
-import { useApi } from '../../api/queries';
 import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../../components/ui/table';
 import { TableWrap } from '../../components/ui/TableWrap';
-import { useDownload } from '../../components/useDownload';
+import { useInvoicePdf } from './useInvoicePdf';
 
-/** Raseed's own invoices. Without `onPay` they can be read but not paid (the card page). */
+/** Raseed's own invoices, on the invoice page; the card page lists them with the payments (PaymentsCard). */
 export function InvoicesCard({ title, invoices, kes, day, hasMore, loadingMore, onLoadMore, onPay }: {
   title: string;
   invoices: readonly Invoice[];
@@ -19,13 +17,10 @@ export function InvoicesCard({ title, invoices, kes, day, hasMore, loadingMore, 
   hasMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
-  onPay?: (invoice: Invoice) => void;
+  onPay: (invoice: Invoice) => void;
 }) {
   const { t } = useTranslation('billing');
-  const api = useApi();
-  const invoicePdf = useDownload({ allowWhenReadOnly: true });
-  // T16 minor: the invoice whose PDF is being fetched, so only its own button shows busy.
-  const [pdfInvoiceId, setPdfInvoiceId] = useState<string | null>(null);
+  const { error, pdfButton } = useInvoicePdf();
   return (
     <Card title={title} className="space-y-3">
       {invoices.length === 0 ? (
@@ -58,24 +53,12 @@ export function InvoicesCard({ title, invoices, kes, day, hasMore, loadingMore, 
                   </td>
                   <td className={TD}>
                     <div className="flex flex-wrap gap-2">
-                      {onPay && inv.status === InvoiceStatus.OPEN && (
+                      {inv.status === InvoiceStatus.OPEN && (
                         <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => onPay(inv)}>
                           {t('billing:invoices.pay')}
                         </Button>
                       )}
-                      {/* C20 (D-131): every invoice as a PDF. P-b: open to a read-only company, so not gated on writing. */}
-                      <Button
-                        variant="ghost"
-                        aria-label={t('billing:invoices.pdfLabel', { number: inv.displayNumber })}
-                        loading={invoicePdf.busy && pdfInvoiceId === inv.id}
-                        disabled={invoicePdf.busy}
-                        onClick={() => {
-                          setPdfInvoiceId(inv.id);
-                          void invoicePdf.run(() => api.downloadInvoicePdf(inv.id));
-                        }}
-                      >
-                        {t('billing:invoices.pdf')}
-                      </Button>
+                      {pdfButton(inv)}
                     </div>
                   </td>
                 </tr>
@@ -84,7 +67,7 @@ export function InvoicesCard({ title, invoices, kes, day, hasMore, loadingMore, 
           </table>
         </TableWrap>
       )}
-      {invoicePdf.error && <Alert>{invoicePdf.error}</Alert>}
+      {error && <Alert>{error}</Alert>}
       {hasMore && (
         <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => onLoadMore()}>{t('billing:invoices.more')}</Button>
       )}

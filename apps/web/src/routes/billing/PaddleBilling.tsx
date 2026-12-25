@@ -1,36 +1,40 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SubscriptionStatus, formatInt, type BillingPlan, type LocaleValue } from '@raseed/shared';
+import { SubscriptionStatus, type BillingPlan } from '@raseed/shared';
 import { useApi } from '../../api/queries';
 import { useSubscription } from '../../auth/useSubscription';
-import { isolateValues } from '../../components/isolateName';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
-import { ExtraProjectsCard, SeatsCard } from './AddOnCards';
-import { CancelCard, ExportCard, scheduledCancel } from './CancelCard';
-import { ConfirmChangeCard } from './ConfirmChangeCard';
+import { RetryButton } from '../../components/ui/RetryButton';
+import { AddOnDialog, type AddOn } from './AddOnDialog';
+import { CancelDialog, CancelLink, ExportCard, offersCancel, scheduledCancel, useCancelDialog } from './CancelSubscription';
+import { ConfirmChangeDialog } from './ConfirmChangeDialog';
+import { DowngradeBlocked } from './DowngradeBlocked';
 import { FocusOnShow } from './FocusOnShow';
-import { InvoicesCard } from './InvoicesCard';
+import { useAddOnPrice } from './money';
 import { DoneNotice, PaidNotice, PaymentFailedNotice } from './PaddleNotices';
 import { PaymentsCard } from './PaymentsCard';
+import { PlanCard } from './PlanCard';
+import { PlanOptions } from './PlanOptions';
 import { SubscribeCard } from './SubscribeCard';
-import { SummaryCard } from './SummaryCard';
+import { UsageCard } from './UsageCard';
 import { useBillingAct } from './useBillingAct';
 import type { BillingPageProps } from './useBillingData';
 import { useCardPurchases } from './useCardPurchases';
 import { usePaidReturn } from './usePaidReturn';
 import { useSubscriptionActions } from './useSubscriptionActions';
-import { UsdPlansCard, useAddOnPrice } from './UsdPlansCard';
-import { RetryButton } from '../../components/ui/RetryButton';
 
-/** Billing by card subscription, in USD (M31, D-203): Paddle sells and charges, this page starts it and shows it. */
-export function PaddleBilling({ plans, summary, data, companyName, day }: BillingPageProps) {
-  const { t, i18n } = useTranslation(['billing', 'common']);
+/**
+ * Billing by card subscription, in USD (M31, D-203): Paddle sells and charges, this page starts it and shows it. In
+ * order (D-220): the subscription, the plans when one is to be chosen, projects and seats, payments. Every change is
+ * asked and confirmed in a dialog.
+ */
+export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
+  const { t } = useTranslation(['billing', 'common']);
   const api = useApi();
   const { refetch } = useSubscription();
   const { load, setSummary, invoices, loadError } = data;
-  const { busy, error, setError, blocked, act } = useBillingAct();
+  const { busy, error, setError, blocked, act, clear } = useBillingAct();
   const { choosePlan, setExtraProjects, cancel, undoCancel, requestExport } = useSubscriptionActions(act, data);
   const refresh = useCallback(async () => {
     await load();
@@ -38,6 +42,9 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
   }, [load, refetch]);
   const { pending, done, preview, askDowngrade, dismiss, confirm } = useCardPurchases(act, { choosePlan, refresh });
   const paidPhase = usePaidReturn(summary, setSummary, refetch);
+  const [choosingPlan, setChoosingPlan] = useState(false);
+  const [addOn, setAddOn] = useState<AddOn | null>(null);
+  const cancelDialog = useCancelDialog(summary.subscription);
 
   const sub = summary.subscription;
   const addOnPrice = useAddOnPrice(sub.interval);
@@ -50,8 +57,12 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
   const awaitingPayment = paidPhase === 'confirming' || paidPhase === 'timeout';
   const overdue = card !== null && (card.status === 'past_due' || sub.status === SubscriptionStatus.GRACE);
   const cancelling = scheduledCancel(sub) !== null || (card?.cancelsAt ?? null) !== null;
+  // Once Paddle has ended the subscription nothing would renew, so there is nothing to undo.
+  const undoable = scheduledCancel(sub) !== null && !summary.paddle?.ended;
   const subscribed = active && card !== null;
   const canBuy = subscribed && !cancelling;
+  // An error belongs in the dialog that asked; the page shows it once none is open.
+  const inDialog = pending !== null || addOn !== null || cancelDialog.open;
 
   // The same tab: a popup would be blocked after the wait for the address, and an installed app has no tabs.
   const goTo = (ask: () => Promise<{ url: string }>) =>
@@ -72,9 +83,29 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
     );
   };
 
+  const askAddOn = (wanted: AddOn | null) => {
+    dismiss();
+    clear();
+    setAddOn(wanted);
+  };
+  const submitAddOn = async (count: number) => {
+    if (!addOn) return;
+    let accepted: boolean;
+    if (addOn.kind === 'seats') accepted = await preview(t('billing:quote.seatsTitle', { count, name: addOn.name }), { kind: 'EXTRA_SEATS', projectId: addOn.projectId, qty: count });
+    else if (addOn.kind === 'projects') accepted = await preview(t('billing:quote.projectsTitle', { count }), { kind: 'EXTRA_PROJECTS', qty: count });
+    else accepted = await setExtraProjects(count);
+    if (accepted) setAddOn(null);
+  };
+  const confirmChange = async () => {
+    await confirm();
+    setChoosingPlan(false);
+  };
+
   return (
     <>
-      {error && <FocusOnShow key={error}><Alert>{error}</Alert></FocusOnShow>}
+      {!inDialog && (blocked || error) && (
+        <FocusOnShow key={error}>{blocked ? <DowngradeBlocked block={blocked} summary={summary} /> : <Alert>{error}</Alert>}</FocusOnShow>
+      )}
       {loadError && (
         <>
           <Alert>{loadError}</Alert>
@@ -84,72 +115,76 @@ export function PaddleBilling({ plans, summary, data, companyName, day }: Billin
       <PaidNotice phase={paidPhase} />
       {done && <DoneNotice done={done} />}
       {overdue && !awaitingPayment && <PaymentFailedNotice busy={busy} onUpdateCard={updateCard} />}
-      {pending && <ConfirmChangeCard pending={pending} day={day} busy={busy} onConfirm={() => void confirm()} onDismiss={dismiss} />}
 
-      <SummaryCard summary={summary} day={day} nextPayment={overdue || cancelling ? null : card?.nextBilledAt}>
-        {card && !overdue && !awaitingPayment && <Button variant="secondary" loading={busy} onClick={updateCard}>{t('billing:card.update')}</Button>}
-      </SummaryCard>
+      <PlanCard
+        summary={summary}
+        plan={current}
+        day={day}
+        nextPayment={overdue || cancelling ? null : (card?.nextBilledAt ?? null)}
+        renews={card !== null}
+        actions={!awaitingPayment && !overdue && (card || undoable) && (
+          <>
+            {canBuy && (
+              <Button variant="secondary" aria-expanded={choosingPlan} onClick={() => setChoosingPlan((shown) => !shown)}>{t('billing:change.plan')}</Button>
+            )}
+            {undoable && <Button loading={busy} onClick={() => { dismiss(); void undoCancel(); }}>{t('billing:cancel.undo')}</Button>}
+            {card && <Button variant="secondary" loading={busy} onClick={updateCard}>{t('billing:card.update')}</Button>}
+          </>
+        )}
+        footer={!cancelling && offersCancel(sub, card !== null) && (
+          <CancelLink onOpen={() => { dismiss(); clear(); cancelDialog.setOpen(true); }} />
+        )}
+      />
 
       {!card && !active && !awaitingPayment && (
         <SubscribeCard
           plans={plans}
           summary={summary}
-          blocked={blocked}
           busy={busy}
           onSubscribe={(planId, interval) => goTo(() => api.paddleCheckout({ planId, interval }))}
           onChoose={(planId) => void choosePlan(planId)}
         />
       )}
-      {!card && active && sub.periodEndsAt && (
-        <Card title={t('billing:subscribe.title')}>
-          <p className="text-sm text-ink">
-            {isolateValues(t, 'billing:subscribe.later', { date: <bdi className="tabular-nums">{day(sub.periodEndsAt)}</bdi> })}
-          </p>
-        </Card>
-      )}
-      {subscribed && (
-        <UsdPlansCard title={t('billing:table.title')} plans={plans} summary={summary} interval={sub.interval} blocked={blocked} action={changeAction}>
-          {cancelling && <p className="text-sm text-ink">{t('billing:change.cancelling')}</p>}
-        </UsdPlansCard>
+      {canBuy && choosingPlan && (
+        <PlanOptions title={t('billing:change.plan')} plans={plans} currentId={sub.planId} interval={sub.interval} action={changeAction} />
       )}
 
-      {(trialing || canBuy) && (
-        <SeatsCard
-          seats={summary.usage.seats}
-          trialing={trialing}
-          price={addOnPrice('seat', current.extraSeatPriceUsd)}
-          busy={busy}
-          onBuy={({ projectId, name }, count) => void preview(t('billing:quote.seatsTitle', { count, name }), { kind: 'EXTRA_SEATS', projectId, qty: count })}
-        />
-      )}
-      {(trialing || canBuy || (sub.extraProjects > 0 && !cancelling)) && (
-        <ExtraProjectsCard
-          owned={sub.extraProjects}
-          trialing={trialing}
-          canBuy={canBuy}
-          price={addOnPrice('project', current.extraProjectPriceUsd)}
-          busy={busy}
-          lowerNote={card ? t('billing:change.lowerNote') : undefined}
-          onBuy={(count) => void preview(t('billing:quote.projectsTitle', { count }), { kind: 'EXTRA_PROJECTS', qty: count })}
-          onSet={(count) => { dismiss(); return setExtraProjects(count); }}
-        />
-      )}
+      <UsageCard summary={summary} trialing={trialing} canBuy={canBuy} cancelling={cancelling} busy={busy} onAsk={askAddOn} />
 
-      <PaymentsCard payments={payments} day={day} busy={busy} onInvoice={(id) => goTo(() => api.paddleInvoice(id))} />
-      {invoices.length > 0 && (
-        <InvoicesCard
-          title={t('billing:payments.earlierInvoices')}
+      {(!trialing || payments.length > 0 || invoices.length > 0) && (
+        <PaymentsCard
+          payments={payments}
           invoices={invoices}
-          kes={(amount) => t('billing:kes', { amount: formatInt(amount, i18n.language as LocaleValue) })}
           day={day}
-          hasMore={data.hasMoreInvoices}
-          loadingMore={data.loadingMore}
-          onLoadMore={() => void data.loadMoreInvoices(setError)}
+          busy={busy}
+          onInvoice={(id) => goTo(() => api.paddleInvoice(id))}
+          more={data.hasMoreInvoices ? { loading: data.loadingMore, load: () => void data.loadMoreInvoices(setError) } : null}
         />
       )}
-
-      <CancelCard sub={sub} companyName={companyName} day={day} busy={busy} ended={summary.paddle?.ended ?? false} onCancel={(why) => { dismiss(); void cancel(why); }} onUndo={() => { dismiss(); void undoCancel(); }} />
       <ExportCard sub={sub} busy={busy} onRequest={() => void requestExport()} />
+
+      {pending ? (
+        <ConfirmChangeDialog pending={pending} day={day} busy={busy} onConfirm={() => void confirmChange()} onDismiss={dismiss} />
+      ) : addOn ? (
+        <AddOnDialog
+          addOn={addOn}
+          owned={sub.extraProjects}
+          price={addOn.kind === 'seats' ? addOnPrice('seat', current.extraSeatPriceUsd) : addOnPrice('project', current.extraProjectPriceUsd)}
+          busy={busy}
+          error={error}
+          onSubmit={(count) => void submitAddOn(count)}
+          onClose={() => askAddOn(null)}
+        />
+      ) : cancelDialog.open && (
+        <CancelDialog
+          sub={sub}
+          day={day}
+          busy={busy}
+          error={error}
+          onCancel={(why) => void cancel(why).then((cancelled) => { if (cancelled) cancelDialog.setOpen(false); })}
+          onClose={() => { clear(); cancelDialog.setOpen(false); }}
+        />
+      )}
     </>
   );
 }

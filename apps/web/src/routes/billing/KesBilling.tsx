@@ -15,11 +15,12 @@ import {
 import { useApi } from '../../api/queries';
 import { useSubscription } from '../../auth/useSubscription';
 import { ReadOnlyReason } from '../../components/ReadOnlyReason';
+import { isolateValues } from '../../components/isolateName';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ExtraProjectsCard, SeatsCard } from './AddOnCards';
-import { CancelCard, ExportCard } from './CancelCard';
+import { CancelDialog, CancelLink, ExportCard, offersCancel, scheduledCancel, useCancelDialog } from './CancelSubscription';
 import { DowngradeBlocked } from './DowngradeBlocked';
 import { InvoicesCard } from './InvoicesCard';
 import { PayPanel } from './PayPanel';
@@ -53,14 +54,16 @@ function invoiceIdFromReference(reference: string | null): string | null {
 }
 
 /** Billing by invoice, in KES: each purchase is quoted, invoiced, then paid by M-Pesa or card (D-050 to D-052). */
-export function KesBilling({ plans, summary, data, companyName, day }: BillingPageProps) {
+export function KesBilling({ plans, summary, data, day }: BillingPageProps) {
   const { t, i18n } = useTranslation(['billing', 'common']);
   const locale = i18n.language as LocaleValue;
   const api = useApi();
   const { refetch: refetchSubscription } = useSubscription();
   const { invoices, load, loadError } = data;
-  const { busy, error, setError, blocked, act } = useBillingAct();
+  const { busy, error, setError, blocked, act, clear } = useBillingAct();
   const { choosePlan, setExtraProjects, cancel, undoCancel, requestExport } = useSubscriptionActions(act, data);
+
+  const cancelDialog = useCancelDialog(summary.subscription);
 
   const [pending, setPending] = useState<PendingQuote | null>(null);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
@@ -166,6 +169,7 @@ export function KesBilling({ plans, summary, data, companyName, day }: BillingPa
 
   const sub = summary.subscription;
   const status = sub.status;
+  const cancelsAt = scheduledCancel(sub);
   const interval = renewInterval ?? sub.interval;
   const current = plans.find((p) => p.id === sub.planId) ?? summary.plan;
   const trialing = status === SubscriptionStatus.TRIALING;
@@ -185,7 +189,7 @@ export function KesBilling({ plans, summary, data, companyName, day }: BillingPa
 
   return (
     <>
-      {error && <Alert>{error}</Alert>}
+      {error && !cancelDialog.open && <Alert>{error}</Alert>}
 
       {payTarget && (
         <PayPanel
@@ -262,7 +266,25 @@ export function KesBilling({ plans, summary, data, companyName, day }: BillingPa
         onPay={openPay}
       />
 
-      <CancelCard sub={sub} companyName={companyName} day={day} busy={busy} onCancel={(why) => void cancel(why)} onUndo={() => void undoCancel()} />
+      {cancelsAt && (
+        <Card title={t('billing:cancel.title')} className="space-y-3">
+          <p data-testid="cancel-scheduled" className="text-sm text-ink">
+            {isolateValues(t, 'billing:cancel.scheduled', { date: <bdi className="tabular-nums">{day(cancelsAt)}</bdi> })}
+          </p>
+          <Button loading={busy} onClick={() => void undoCancel()}>{t('billing:cancel.undo')}</Button>
+        </Card>
+      )}
+      {offersCancel(sub, false) && <CancelLink onOpen={() => { clear(); cancelDialog.setOpen(true); }} />}
+      {cancelDialog.open && (
+        <CancelDialog
+          sub={sub}
+          day={day}
+          busy={busy}
+          error={error}
+          onCancel={(why) => void cancel(why).then((cancelled) => { if (cancelled) cancelDialog.setOpen(false); })}
+          onClose={() => { clear(); cancelDialog.setOpen(false); }}
+        />
+      )}
       <ExportCard sub={sub} busy={busy} onRequest={() => void requestExport()} />
     </>
   );

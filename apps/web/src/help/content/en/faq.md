@@ -34,7 +34,7 @@ On the transfer, choose to receive it and type the quantity that actually arrive
 
 # I cannot add a project or a user.
 
-Your plan has limits. If the message says your plan does not allow more projects, archive a project that has finished, buy an extra project under **Extra projects** in [Billing](/settings/billing), or upgrade. If it says all seats for the project are in use, deactivate a user who no longer works there, or buy an extra seat under **Extra seats** in Billing.
+Your plan has limits. If the message says your plan does not allow more projects, archive a project that has finished, choose **Add projects** in [Billing](/settings/billing), or upgrade. If it says all seats for the project are in use, deactivate a user who no longer works there, or choose **Add seats** in Billing.
 
 # My subscription ended. What can I do?
 

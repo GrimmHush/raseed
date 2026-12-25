@@ -383,71 +383,70 @@ describe('Billing', () => {
   describe('cancellation at the end of the paid period (O1, M17-d, M17-e)', () => {
     const SCHEDULED = { cancelsAt: '2026-12-30T00:00:00.000Z', cancelledAt: '2026-12-02T08:00:00.000Z' };
 
-    it('ACTIVE: the warning names the period end; cancelling needs the company name typed and shows the scheduled state', async () => {
+    /** Opens the dialog from the quiet link and answers it. */
+    const askToCancel = async (u: ReturnType<typeof userEvent.setup>) => {
+      await u.click(await screen.findByRole('button', { name: 'Cancel subscription' }));
+      return within(await screen.findByRole('dialog', { name: 'Cancel subscription' }));
+    };
+
+    it('ACTIVE: the dialog names the period end; cancelling shows the scheduled state', async () => {
       const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
       const u = userEvent.setup();
-      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
-      expect(
-        screen.getByText(/Your plan ends on/).textContent,
+      const dialog = await askToCancel(u);
+      expect(dialog.getByText(/Your plan ends on/).textContent,
       ).toBe('Your plan ends on 2026-12-30. You keep full access until then; after that the app becomes read-only. Unused time is not refunded, except in a dispute or, on an annual plan, if you reject a change to our terms. You can pay again at any time to reactivate.');
-      expect(button).toBeDisabled();
-      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
-      expect(button).toBeEnabled();
-      await u.click(button);
+      await u.click(dialog.getByRole('button', { name: 'Cancel subscription' }));
       await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
       expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
-      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30; full access until then');
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Your subscription ends on 2026-12-30 and does not renew. You keep full access until then.');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Undo cancellation' })).toBeEnabled();
+    });
+
+    it('D-220: Keep subscription closes the dialog and cancels nothing', async () => {
+      const mock = open(PRO_ACTIVE);
+      const u = userEvent.setup();
+      await u.click((await askToCancel(u)).getByRole('button', { name: 'Keep subscription' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(posts(mock, '/billing/cancel')).toHaveLength(0);
     });
 
     it('M18 (O7, D-168): the chosen reason and the trimmed note go with the cancel; the note keeps its no-personal-details hint and 300 cap', async () => {
       const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
       const u = userEvent.setup();
-      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
-      const reasons = within(screen.getByRole('group', { name: 'Why are you cancelling? (optional)' })).getAllByRole('radio');
-      // The six codes, then "Prefer not to say" (no code), which is where the group starts.
-      expect(reasons.map((r) => (r as HTMLInputElement).value)).toEqual([...CANCEL_REASONS, '']);
-      expect(screen.getByRole('radio', { name: 'Prefer not to say' })).toBeChecked();
-      await u.click(screen.getByRole('radio', { name: 'Moving to another tool' }));
-      const note = screen.getByLabelText('Anything else you want to tell us? (optional)');
+      const dialog = await askToCancel(u);
+      const reason = dialog.getByLabelText('Why are you cancelling? (optional)');
+      // "Prefer not to say" (no code), where the list starts, then the six codes.
+      expect(within(reason).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['', ...CANCEL_REASONS]);
+      expect(reason).toHaveValue('');
+      await u.selectOptions(reason, 'Moving to another tool');
+      const note = dialog.getByLabelText('Anything else you want to tell us? (optional)');
       expect(note).toHaveAttribute('maxLength', '300');
       expect(note).toHaveAccessibleDescription(/Please do not include personal details/);
       await u.type(note, '  Our head office chose one tool.  ');
-      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
-      await u.click(button);
+      await u.click(dialog.getByRole('button', { name: 'Cancel subscription' }));
       await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
       expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true, reason: 'SWITCHED_TOOL', note: 'Our head office chose one tool.' });
     });
 
-    it('M18 (T4 review): a reason picked and then "Prefer not to say" sends no reason', async () => {
+    it('M18: a reason taken back and a blank note are not sent (the API refuses an empty one)', async () => {
       const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
       const u = userEvent.setup();
-      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
-      await u.click(screen.getByRole('radio', { name: 'Too expensive' }));
-      await u.click(screen.getByRole('radio', { name: 'Prefer not to say' }));
-      expect(screen.getByRole('radio', { name: 'Too expensive' })).not.toBeChecked();
-      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
-      await u.click(button);
+      const dialog = await askToCancel(u);
+      const reason = dialog.getByLabelText('Why are you cancelling? (optional)');
+      await u.selectOptions(reason, 'Too expensive');
+      await u.selectOptions(reason, 'Prefer not to say');
+      await u.type(dialog.getByLabelText('Anything else you want to tell us? (optional)'), '   ');
+      await u.click(dialog.getByRole('button', { name: 'Cancel subscription' }));
       await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
       expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
     });
 
-    it('M18: a blank note is not sent (the API refuses an empty one)', async () => {
-      const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(PRO_ACTIVE, SCHEDULED)) });
-      const u = userEvent.setup();
-      const button = await screen.findByRole('button', { name: 'Cancel subscription' });
-      await u.type(screen.getByLabelText('Anything else you want to tell us? (optional)'), '   ');
-      await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
-      await u.click(button);
-      await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
-      expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
-    });
-
-    it('scheduled: Undo posts /billing/cancel/undo and the cancel card returns', async () => {
+    it('scheduled: Undo posts /billing/cancel/undo and the cancel link returns', async () => {
       const mock = open(PRO_ACTIVE, { '/billing/cancel/undo': reply(200, summaryOf(PRO_ACTIVE)) }, SCHEDULED);
       const u = userEvent.setup();
-      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('Cancels on 2026-12-30');
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('ends on 2026-12-30');
       // Full access until then: still ACTIVE, no export offer.
       expect(screen.getByTestId('billing-status')).toHaveTextContent('Active');
       expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
@@ -458,13 +457,15 @@ describe('Billing', () => {
       expect(screen.queryByTestId('cancel-scheduled')).not.toBeInTheDocument();
     });
 
-    it('TRIALING: the warning says the cancel takes effect at once (no paid time left)', async () => {
+    it('D-220: a trial offers no cancel; the help article’s link still opens it, and says it takes effect at once', async () => {
       open(PRO_TRIAL);
-      await screen.findByRole('button', { name: 'Cancel subscription' });
-      expect(screen.getByText(/Cancelling takes effect at once/)).toBeInTheDocument();
-      // Final review M7: the immediate cancel says, as the scheduled one does, that paying again reactivates.
-      expect(screen.getByText(/Cancelling takes effect at once.*You can pay again at any time to reactivate\./)).toBeInTheDocument();
-      expect(screen.queryByText(/Your plan ends on/)).not.toBeInTheDocument();
+      await screen.findByTestId('billing-status');
+      expect(screen.queryByRole('button', { name: 'Cancel subscription' })).not.toBeInTheDocument();
+      cleanup();
+      open(PRO_TRIAL, {}, {}, [], 'MANAGEMENT', '/settings/billing?cancel=1');
+      const dialog = within(await screen.findByRole('dialog', { name: 'Cancel subscription' }));
+      expect(dialog.getByText(/Cancelling takes effect at once.*You can pay again at any time to reactivate\./)).toBeInTheDocument();
+      expect(dialog.queryByText(/Your plan ends on/)).not.toBeInTheDocument();
     });
 
     it('a refused undo (CANCEL_NOT_SCHEDULED) reads its own copy', async () => {
@@ -511,7 +512,7 @@ describe('Billing', () => {
     it('Arabic: the scheduled line and the Undo button', async () => {
       await setLocale('ar');
       open(PRO_ACTIVE, {}, SCHEDULED);
-      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('يُلغى الاشتراك في 2026-12-30، ويبقى لك الوصول الكامل حتى ذلك الحين');
+      expect(await screen.findByTestId('cancel-scheduled')).toHaveTextContent('ينتهي اشتراكك في 2026-12-30 ولا يتجدد. يبقى لك الوصول الكامل حتى ذلك الحين.');
       expect(screen.getByRole('button', { name: 'التراجع عن الإلغاء' })).toBeInTheDocument();
     });
   });

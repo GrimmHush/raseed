@@ -1,6 +1,6 @@
 # Your subscription
 
-Management manages the subscription on the [Billing](/settings/billing) screen. Other roles see a banner when something needs attention and are told to ask their manager. Prices are not listed here: the Plans table on the Billing screen always shows the current ones.
+Management manages the subscription on the [Billing](/settings/billing) screen. Other roles see a banner when something needs attention and are told to ask their manager. Prices are not listed here: the Billing screen always shows the current ones.
 
 # The trial
 
@@ -8,10 +8,15 @@ A new company starts with a free trial. It begins with 3 days, and when the owne
 
 # Plans, projects and seats
 
-The Plans table lists **Basic**, **Professional** and **Enterprise**, each with the number of projects it allows, three seats for each project, and a monthly and an annual price. A seat is one user in one project.
+The plans are **Basic**, **Professional** and **Enterprise**. Each has the number of projects it allows, three seats for each project, and a monthly and an annual price. A seat is one user in one project.
 
-- **Extra seats**: buy more seats for a project when its seats are all in use.
-- **Extra projects**: buy projects beyond what the plan allows.
+Under **Projects and seats** the Billing screen shows how many you use:
+
+- **Add seats**: more seats for a project when its seats are all in use.
+- **Add projects**: projects beyond what the plan allows. **Fewer extra projects** lowers the number again.
+
+Choose **Change plan** to move to another plan:
+
 - **Upgrade** moves you to a larger plan, for a prorated amount for the rest of the period. **Downgrade** is possible only when your active projects and seats fit the smaller plan; the screen lists what to archive or free first.
 
 During the trial, extra seats and extra projects are free to set up, and they are added to the price when you subscribe. Once you are paying, an upgrade, an extra seat or an extra project charges your card for the rest of the period. The screen shows the amount first, and nothing is charged until you confirm. Near the end of a period, that amount can be smaller than a card can be charged; you then pay the smallest amount possible, less than one dollar. A smaller plan or fewer extras makes the next payment smaller.
@@ -20,7 +25,7 @@ During the trial, extra seats and extra projects are free to set up, and they ar
 
 Choose **Subscribe** and pay by card. Prices are in US dollars, and tax is added at checkout where it applies. Payments are handled by Paddle, our payment partner: its name is on the receipt and on your card statement.
 
-The subscription **renews automatically**: your card is charged at the start of each month or year until you cancel. The Billing screen shows the date of the next payment and lists your payments, each with its invoice. Use **Update card** to change the card.
+The subscription **renews automatically**: your card is charged at the start of each month or year until you cancel. The top of the Billing screen shows your plan, its price and the date it renews; your payments, each with its invoice, are listed below. Use **Update card** to change the card.
 
 # When payment is late
 
@@ -30,10 +35,11 @@ When a subscription is read-only, or cancelled, you can still look at your recor
 
 # Cancelling
 
-Choose **Cancel subscription** on the Billing screen. You type the company name to confirm, and you may say why. Your card is not charged again.
+Choose **Cancel subscription**, the link under your plan on the Billing screen, then confirm. You may say why. Your card is not charged again.
 
 - If you have paid time left, the cancellation takes effect at the end of the paid period. You keep full access until then, and the screen shows the date. While it is scheduled, you can choose **Undo cancellation**.
-- If the subscription is in its trial, overdue or read-only, the cancellation takes effect at once.
+- If the subscription is overdue or read-only, the cancellation takes effect at once.
+- A trial needs no cancelling: it ends by itself and nothing is charged. To end it now, or to close a read-only company, open [Cancel subscription](/settings/billing?cancel=1).
 
 Unused time is not refunded, except in a dispute. Your data is kept after a cancellation. Pay again at any time to reactivate.
 

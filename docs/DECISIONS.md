@@ -11,6 +11,26 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-220 — One subscription at the top of Billing, and cancelling is a quiet link (M34, step 3)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner: the page is confusing, renewing is automatic unless cancelled, cancelling should not always be offered;
+the rest are agent rulings)
+
+**Decision.** On the card page (D-203):
+- The top card says the plan, one price with its extras, and one sentence on what happens next: when it renews and charges the
+  card, ends, or stops working. Plans show only when subscribing, or after "Change plan".
+- Projects and seats are one card. Every purchase is asked for, priced and confirmed in a dialog.
+- Paddle's payments and Raseed's earlier invoices are one list.
+- Cancelling is a link under the plan that opens a dialog, shown only where there is a subscription (active, overdue, or a card
+  that can still be charged). The company name is no longer typed: a scheduled cancel can be undone, and paying restores the rest.
+- A trial shows no cancel. Terms section 11 lets one be cancelled in the Service, so `/settings/billing?cancel=1` opens the dialog
+  in any state, linked from the Billing help article.
+
+**Consequences.** Renewal was already automatic for a card subscription; time paid without one still ends by itself. The invoice
+page (KES) keeps its layout and gains the same dialog. The card's last digits are not shown: we do not store them, and the privacy
+policy would have to say so.
+
 ## D-219 — The answer to an edit request is announced until it is read (M34, step 2)
 
 **Date:** 2026-12-25

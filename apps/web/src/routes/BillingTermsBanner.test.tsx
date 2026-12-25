@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,9 +60,9 @@ describe('Billing and the terms banner (M17b O2)', () => {
   it('a manager who cancels on Billing sees the scheduled-cancel banner at once (T7)', async () => {
     open(false);
     const u = userEvent.setup();
-    await u.type(await screen.findByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+    await u.click(await screen.findByRole('button', { name: 'Cancel subscription' }));
     expect(screen.queryByTestId('terms-banner')).toBeNull();
-    await u.click(screen.getByRole('button', { name: 'Cancel subscription' }));
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel subscription' }));
     await waitFor(() => expect(screen.getByTestId('terms-banner')).toHaveTextContent('Your subscription ends on 2026-12-30. If you renew, the terms in effect at that time will apply.'));
   });
 
