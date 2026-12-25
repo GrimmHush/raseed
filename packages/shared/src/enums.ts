@@ -188,6 +188,8 @@ export const AlertType = {
   TRANSFER_SHORT: 'TRANSFER_SHORT',
   PRICE_PENDING: 'PRICE_PENDING',
   EDIT_REQUESTS_PENDING: 'EDIT_REQUESTS_PENDING',
+  /** Answers to the reader's own edit requests that they have not seen (D-219). */
+  EDIT_REQUESTS_DECIDED: 'EDIT_REQUESTS_DECIDED',
 } as const;
 export type AlertTypeValue = (typeof AlertType)[keyof typeof AlertType];
 

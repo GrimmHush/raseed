@@ -249,6 +249,18 @@ describe('EditRequests as a storekeeper', () => {
     expect(row).toHaveTextContent('Why it was rejected: Count it again');
   });
 
+  it('marks a new answer, and tells the server once that it was shown (D-219)', async () => {
+    const mock = open('STOREKEEPER', {
+      '/edit-requests': reply(200, { items: [request('r1', { status: 'APPROVED', decisionNew: true }), request('r2', { status: 'APPROVED', decisionNew: false }), request('r3')], nextCursor: null }),
+      '/edit-requests/seen': reply(204),
+    });
+    const rows = await screen.findAllByTestId('edit-request');
+    expect(within(rows[0]!).getByText('New')).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText('New')).not.toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, '/edit-requests/seen')).toHaveLength(1));
+    expect(bodyOf(callsTo(mock, '/edit-requests/seen')[0])).toEqual({ ids: ['r1'] });
+  });
+
   it('asks before cancelling own request', async () => {
     const mock = open('STOREKEEPER', {
       '/edit-requests': reply(200, { items: [request('r1')], nextCursor: null }),

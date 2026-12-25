@@ -228,6 +228,7 @@
     "decisionNote": "ملاحظة",
     "decidedBy": "صاحب القرار",
     "rejectedBecause": "سبب الرفض",
+    "new": "جديد",
     "rejectDialog": { "title": "رفض هذا الطلب", "body": "تبقى الحركة كما هي. وسيرى {{name}} السبب الذي تكتبه.", "confirm": "رفض الطلب" },
     "status": { "PENDING": "معلق", "APPROVED": "تمت الموافقة", "REJECTED": "مرفوض", "CANCELLED": "ملغى" }
   }

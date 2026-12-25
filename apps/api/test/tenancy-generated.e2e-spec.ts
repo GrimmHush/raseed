@@ -330,6 +330,7 @@ export const NO_BODY_IDS = new Set([
   'POST /billing/cancel/undo', // M17-e: empty body
   'POST /legal/banner-seen', // M17c Task 3: no body; the server takes the current version
   'POST /legal/banner-dismiss', // M17c Task 3: no body
+  'POST /edit-requests/seen', // D-219: ids that are not the caller's own are ignored (edit-requests.e2e-spec.ts proves it)
   'POST /billing/export-request',
   'POST /auth/change-password',
   'POST /auth/logout',

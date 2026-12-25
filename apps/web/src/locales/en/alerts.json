@@ -6,6 +6,9 @@
   "banner_urgent_other": "{{n}} urgent alerts",
   "banner_check_one": "{{n}} alert to check",
   "banner_check_other": "{{n}} alerts to check",
+  "decided_one": "A manager answered your edit request.",
+  "decided_other": "A manager answered {{n}} of your edit requests.",
+  "decidedAction": "See the answer",
   "tiers": {
     "urgent": "Urgent",
     "attention": "To check",
@@ -21,7 +24,8 @@
     "TRANSFER_OVERDUE": "Transfer not received",
     "TRANSFER_SHORT": "Transfer received short",
     "PRICE_PENDING": "Price pending",
-    "EDIT_REQUESTS_PENDING": "Edit requests awaiting approval"
+    "EDIT_REQUESTS_PENDING": "Edit requests awaiting approval",
+    "EDIT_REQUESTS_DECIDED": "Answers to your edit requests"
   },
   "unknownType": "Other alert ({{type}})",
   "facts": {
@@ -44,6 +48,7 @@
     "TRANSFER_OVERDUE": "Sent but not yet received. If it has arrived, the receiving project should receive it on the transfer; if not, follow up between the two projects.",
     "TRANSFER_SHORT": "Less arrived than was sent. Check the difference with both projects.",
     "PRICE_PENDING": "Open the item card and enter the price of the receipt.",
-    "EDIT_REQUESTS_PENDING": "Open the requests and approve or reject each one."
+    "EDIT_REQUESTS_PENDING": "Open the requests and approve or reject each one.",
+    "EDIT_REQUESTS_DECIDED": "Open your requests to read them."
   }
 }

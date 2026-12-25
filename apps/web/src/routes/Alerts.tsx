@@ -38,6 +38,7 @@ function targetOf(a: AlertRow): string | null {
       // The plan of the alert's own project: the plan page preselects it from the query.
       return a.projectId ? `/plan?projectId=${encodeURIComponent(a.projectId)}` : '/plan';
     case AlertType.EDIT_REQUESTS_PENDING:
+    case AlertType.EDIT_REQUESTS_DECIDED:
       return '/edit-requests';
     default:
       if (a.transferId) return `/transfers/${a.transferId}`;
@@ -116,7 +117,7 @@ export function Alerts() {
   const facts = (a: AlertRow): ReactNode[] => {
     const out: ReactNode[] = [];
     // The project is the row's sub-heading, so it is not repeated here.
-    if (a.type === AlertType.EDIT_REQUESTS_PENDING) {
+    if (a.type === AlertType.EDIT_REQUESTS_PENDING || a.type === AlertType.EDIT_REQUESTS_DECIDED) {
       if (a.qty !== undefined) out.push(t('alerts:facts.count', { value: formatInt(Number(a.qty), locale) }));
     } else if (a.qty !== undefined) out.push(t('alerts:facts.qty', { value: formatQty(a.qty, locale) }));
     if (a.threshold !== undefined) {

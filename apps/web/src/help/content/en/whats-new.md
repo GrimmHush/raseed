@@ -4,6 +4,7 @@ The newest changes come first.
 
 # December 2026
 
+- **Answers come to you.** When a manager decides on your edit request, a small card says so on every screen until you open it.
 - **Clearer edit requests.** The item card shows **Change requested** while a request waits. Your requests show the old and new values, who decided, and why one was rejected.
 - **Alerts you can act on.** A storekeeper sees receipts without a price only in projects where storekeepers enter prices.
 - **Quieter screens.** The coloured bars across the top are gone. A red number beside **Alerts** counts what is urgent, and other notices are small cards. To put Raseed Stock on your device, choose **Install app** in the account menu.
