@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { formatInt, type LocaleValue } from '@raseed/shared';
 import { useKnownAlertCounts } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
-import { forgetClearedAlerts, markAlertsSeen, unseenAlerts } from '../offline/seenAlerts';
+import { markAlertsSeen, unseenAlerts } from '../offline/seenAlerts';
 import { Notice } from './ui/Notice';
 
 const ALERTS_PATH = '/alerts';
@@ -24,9 +24,7 @@ export function UrgentNotice() {
   const reading = pathname === ALERTS_PATH;
 
   useEffect(() => {
-    if (userId === null || ids === undefined) return;
-    if (reading) markAlertsSeen(userId, ids);
-    else forgetClearedAlerts(userId, ids);
+    if (reading && userId !== null && ids !== undefined) markAlertsSeen(userId, ids);
   }, [ids, reading, userId]);
 
   if (userId === null || ids === undefined || reading || pathname === '/') return null;

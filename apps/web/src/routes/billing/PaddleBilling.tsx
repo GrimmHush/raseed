@@ -62,7 +62,8 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
   // Once Paddle has ended the subscription nothing would renew, so there is nothing to undo.
   const undoable = scheduledCancel(sub) !== null && !summary.paddle?.ended;
   const subscribed = active && card !== null;
-  const canBuy = subscribed && !cancelling;
+  // Not while a payment is failing: Paddle would go on asking for the old amount.
+  const canBuy = subscribed && !cancelling && !overdue;
   // Paying customers always see what they could change; while they cannot, the page says why and what to do (D-223).
   const hold = canBuy ? null : purchaseHold({ trialing, active, hasCard: card !== null, cancelling, overdue });
   const showsPlans = !awaitingPayment && (card !== null || active);

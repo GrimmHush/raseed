@@ -159,7 +159,12 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
             <div className="border-t border-slate-200 pt-4">
               <p className="mb-2 text-ink-muted">{t('install.message')}</p>
               {/* The browser's own dialog where it has one; on an iPhone or iPad, how to do it by hand. */}
-              <Button variant="secondary" onClick={() => (install.canPrompt ? void prompt() : setMode('install'))}>{t('install.install')}</Button>
+              <Button variant="secondary" onClick={() => {
+                if (!install.canPrompt) return setMode('install');
+                // The button goes with the question it asks, so the focus stays in the dialog.
+                titleRef.current?.focus();
+                void prompt();
+              }}>{t('install.install')}</Button>
             </div>
           )}
         </div>

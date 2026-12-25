@@ -6,6 +6,7 @@ import { useApi } from '../api/queries';
 import { clearKnown, markSettled, ownerKey, useKnownAlertCounts, writeKnown } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
 import { EDIT_REQUESTS_CHANGED } from '../routes/editRequestsChanged';
+import { forgetClearedAlerts } from '../offline/seenAlerts';
 import { showAppBadge } from '../pwa/appBadge';
 import { severityOfCounts } from './alertSeverity';
 import { useAnnounce } from './ui/LiveAnnouncer';
@@ -28,6 +29,7 @@ export function AlertWatch(): null {
   const api = useApi();
   const { pathname } = useLocation();
   const owner = ownerKey(session);
+  const userId = session?.user.id ?? null;
   const counts = useKnownAlertCounts(session);
   const urgent = counts?.urgent ?? null;
   // A decision taken, or an answer seen, moves the counts without a navigation.
@@ -63,6 +65,7 @@ export function AlertWatch(): null {
         // An answer without them is a failed read, never "all clear".
         if (!byType) throw new Error('alerts: no counts');
         if (stale || mine !== latest.current) return;
+        if (urgentIds && userId !== null) forgetClearedAlerts(userId, urgentIds);
         writeKnown(owner, { ...severityOfCounts(byType), decided: byType[AlertType.EDIT_REQUESTS_DECIDED] ?? 0, ...(urgentIds ? { urgentIds } : {}) });
       } catch {
         if (stale || mine !== latest.current) return;
@@ -74,7 +77,7 @@ export function AlertWatch(): null {
       // Unmount or the next navigation: whatever is still in flight is stale.
       stale = true;
     };
-  }, [api, owner, pathname, changes]);
+  }, [api, owner, userId, pathname, changes]);
 
   return null;
 }
