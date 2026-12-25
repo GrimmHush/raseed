@@ -142,18 +142,18 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                       }`}
                   >
                     {/* The current entry's highlight, an element of its own so that it can slide to the next one (index.css). A
-                        tint, because its moving picture is drawn over the words. NavLink sets aria-current on the link. */}
+                        tint, because its moving picture is drawn over the words; at rest it lies under them (each is `relative`). NavLink sets aria-current on the link. */}
                     <span aria-hidden="true" className="nav-pill absolute inset-0 hidden rounded-control bg-brand-700/10 group-aria-[current=page]:block" />
-                    <entry.icon aria-hidden className="h-5 w-5 shrink-0" />
-                    <span className="min-w-0 flex-1">{t(entry.labelKey)}</span>
+                    <entry.icon aria-hidden className="relative h-5 w-5 shrink-0" />
+                    <span className="relative min-w-0 flex-1">{t(entry.labelKey)}</span>
                     {entry.to === '/alerts' && alertCounts && openAlerts > 0 && (
-                      <AlertsCountBadge counts={alertCounts} testId="alerts-count" />
+                      <span className="relative flex"><AlertsCountBadge counts={alertCounts} testId="alerts-count" /></span>
                     )}
                     {entry.to === '/edit-requests' && isManager && pending > 0 && (
                       <span
                         data-testid="pending-badge"
                         aria-label={t('nav.pendingCount', { count: pending, n: formatInt(pending, locale) })}
-                        className="ms-1.5 rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-semibold text-brand-800 tabular-nums"
+                        className="relative ms-1.5 rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-semibold text-brand-800 tabular-nums"
                       >
                         {formatInt(pending, locale)}
                       </span>

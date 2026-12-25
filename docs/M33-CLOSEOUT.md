@@ -30,7 +30,9 @@ in asks for `/` twice, and the second request called off the accountant's redire
 timed in Chromium, three times for each of three roles: under 0.2 seconds.
 
 The next run found that axe could not judge the chosen option of a switch: it takes a layer with a negative depth for one on
-top. The thumb and the options have positive depths now. That failure had also kept 98 later browser tests from running.
+top. The thumb and the options have positive depths now. That failure had also kept 98 later browser tests from running. Two
+more of the kind came out behind it: the side panel's highlight was painted over its words, and the help window on the signed-out
+pages came before the dark panel. Both are in their proper order now.
 
 An old test of the API failed by chance: it looked for "900" in an answer that carries a random request id. It leaves the
 id out now.

@@ -12,8 +12,9 @@ from it.
 > - **`release-2026-12-24.3` = master `104ca2bb`** is what runs: PR #78 (D-211), #79 (D-212), #80 (M30, D-213), #81 (M32, D-214:
 >   the product is Raseed Stock) and #82 (D-215). `release-2026-12-24.2` put only the API and the payment page live: after a
 >   release, read the deploy status of the API, the payment page AND the web.
-> - **M33, on branch `m33-refined-interactions`** (D-216, `docs/M33-CLOSEOUT.md`): moving between screens, and the login, signup,
->   side panel, account menu and dashboard reworked. No migration, no API change. The guide and manual pictures are owed.
+> - **M33, PR #83, goes out as `release-2026-12-25`** (check the tag; D-216, `docs/M33-CLOSEOUT.md`): moving between screens, and the login, signup,
+>   side panel, account menu and dashboard reworked. No migration, no API change. The guide and
+>   manual pictures were retaken with it.
 >
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
 > - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no

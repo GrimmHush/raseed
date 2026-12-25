@@ -62,7 +62,6 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
           <LifeBuoy aria-hidden className="h-4 w-4 shrink-0" />
           {t('support.open')}
         </button>
-        {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
       </div>
       {/* Sticky, so a long form (signing up on a short screen) scrolls beside it. */}
       <aside className="sticky top-0 hidden h-dvh min-w-0 p-3 lg:block">
@@ -70,6 +69,8 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
           <Suspense fallback={null}><AuthPanel /></Suspense>
         </div>
       </aside>
+      {/* Last, so that nothing on the page comes after the window that lies over it. */}
+      {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
     </div>
   );
 }
