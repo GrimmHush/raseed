@@ -4,7 +4,8 @@ import { RAISED, themeColors, themeFills, themeVariables } from './palette';
 
 export default {
   // Set on <html> by theme/themeStore.ts, and before the first paint by public/locale-boot.js.
-  darkMode: ['selector', '[data-theme="dark"]'],
+  // On a screen only, like the dark values: paper is light.
+  darkMode: ['variant', '@media screen { &:is([data-theme="dark"] *) }'],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
