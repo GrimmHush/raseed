@@ -38,7 +38,7 @@ function rulesFor(selector: string): { media: string; decls: string[] }[] {
 
 describe('focus outline', () => {
   it('is a 2px teal outline, offset 2px, everywhere by default', () => {
-    expect(rulesFor(':focus-visible')).toContainEqual({ media: '', decls: ['outline:2px solid #0f766e', 'outline-offset:2px'] });
+    expect(rulesFor(':focus-visible')).toContainEqual({ media: '', decls: ['outline:2px solid rgb(var(--c-brand-700) / 1)', 'outline-offset:2px'] });
   });
 
   it.each([
@@ -46,5 +46,11 @@ describe('focus outline', () => {
     ['a teal panel (item card figure, website)', '.bg-brand-700 :focus-visible'],
   ])('is white on %s', (_surface, selector) => {
     expect(rulesFor(selector)).toContainEqual({ media: '', decls: ['outline-color:#fff'] });
+  });
+
+  it('the dark values are for a screen only: paper stays light (D-226)', () => {
+    const dark = rulesFor(':root[data-theme="dark"]');
+    expect(dark).toHaveLength(1);
+    expect(dark[0]!.media).toBe('screen');
   });
 });

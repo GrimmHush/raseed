@@ -7,6 +7,7 @@
   "app": { "name": "Raseed Stock", "tagline": "Warehouse and projects inventory", "loading": "Loading" },
   "update": { "required": "This version is out of date. Reload to update.", "available": "New version available", "reload": "Reload", "confirmDirty": "You have unsaved input on this page. Reload anyway and lose it?", "dismiss": "Dismiss" },
   "install": { "install": "Install app", "message": "Install Raseed Stock to open it like any other app.", "howTo": "How to install", "dismiss": "Not now", "guide": { "title": "Install Raseed Stock", "step1": "Tap Share in the Safari toolbar.", "step2": "Choose Add to Home Screen, then tap Add.", "done": "I've added it", "later": "Later" } },
+  "theme": { "label": "Appearance", "light": "Light", "dark": "Dark", "auto": "Auto" },
   "tour": {
     "progress": "{{n}} of {{total}}", "start": "Show me", "next": "Next", "back": "Back", "done": "Done", "skip": "Skip", "again": "Show me around",
     "welcome": { "title": "Welcome to Raseed Stock", "body": "Here is a quick look at where things are. It takes less than a minute." },

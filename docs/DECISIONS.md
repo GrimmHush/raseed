@@ -11,6 +11,23 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-226 — Dark mode: one palette with two values, and the front page stays light (M35)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner asked for it; the shape is an agent ruling)
+
+**Decision.**
+- The account menu has **Appearance**: Light, Dark or Auto. Auto follows the device. It is kept per browser (`raseed.theme`), like the language.
+- A browser where nobody has signed in is light. The first signed-in screen sets Auto, so a person whose device is dark gets a dark app.
+- The front page is always light, and so is anything printed: the dark values apply to a screen only. PDF and Excel files do not change.
+- Every colour is written once, in `apps/web/palette.ts`, with a light and a dark value, and reaches the classes as a CSS variable. A colour used as
+  a fill (`bg-*`) can have a dark value of its own: a teal word is pale, a teal button stays deep under its white label.
+- A panel is `bg-card`. `white` stays white in both themes and is only for words on a filled button.
+- `public/locale-boot.js` sets the theme before the first paint, so a dark screen does not flash white.
+
+**Consequences.** `contrast.test.ts` judges every pair in both themes. A new colour needs both values, or it keeps its light one. The
+pictures in the help stay light.
+
 ## D-225 — A new user is shown around once (M35)
 
 **Date:** 2026-12-25

@@ -72,7 +72,7 @@ export function PlatformAudit() {
       {!items && !error && <p className="text-sm text-ink-muted">{t('platform:loading')}</p>}
       {items && items.length === 0 && <p className="text-sm text-ink-muted">{t('platform:audit.empty')}</p>}
       {items && items.length > 0 && (
-        <TableWrap label={t('platform:audit.title')} className="rounded-card border border-slate-200 bg-white">
+        <TableWrap label={t('platform:audit.title')} className="rounded-card border border-slate-200 bg-card">
           <table aria-labelledby="audit-title" className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200">

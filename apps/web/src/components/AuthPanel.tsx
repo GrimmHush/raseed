@@ -27,7 +27,7 @@ export function AuthPanel() {
       <p className="max-w-lg text-balance text-4xl font-semibold leading-tight tracking-tight text-white xl:text-5xl xl:leading-tight rtl:leading-snug rtl:tracking-normal">
         {t('common:app.tagline')}
       </p>
-      <div className="w-full max-w-lg animate-rise rounded-card bg-white p-7 shadow-raised">
+      <div className="w-full max-w-lg animate-rise rounded-card bg-card p-7 shadow-raised">
         <p className="text-md font-semibold text-ink">{t('landing:preview.itemName')}</p>
         <p className="mt-4 text-sm text-ink-muted">{t('landing:preview.onHand')}</p>
         <p className="mt-1 text-5xl font-semibold tracking-tight text-ink tabular-nums rtl:tracking-normal">

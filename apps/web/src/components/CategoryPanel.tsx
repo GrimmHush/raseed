@@ -98,7 +98,7 @@ export function CategoryPanel() {
       ) : (
         <ul aria-label={t('catalog:categories.listLabel')} className="flex flex-wrap gap-2">
           {categories.map((category) => (
-            <li key={category.id} className="rounded-full border border-slate-200 bg-white px-3 py-1 text-sm text-ink">
+            <li key={category.id} className="rounded-full border border-slate-200 bg-card px-3 py-1 text-sm text-ink">
               <bdi>{displayName(category, locale)}</bdi>
             </li>
           ))}

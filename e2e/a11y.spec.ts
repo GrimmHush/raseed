@@ -1019,6 +1019,24 @@ for (const lang of ['en', 'ar'] as const) {
       await page.keyboard.press('Escape');
     });
 
+    test('dark: the busiest screens and the account menu (D-226)', async () => {
+      await page.goto('/');
+      await page.getByRole('button', { name: new RegExp(`^${escape(common.nav.account)}`) }).click();
+      await page.getByRole('radio', { name: common.theme.dark, exact: true }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await settle(page);
+      await axe(page, `dark-account-menu-${lang}`);
+      for (const path of ['/', '/items', '/movements/new', `/items/${seeded.item.id}/card`, '/alerts', '/reports', '/settings/users']) {
+        await page.goto(path);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByTestId('table-skeleton')).toHaveCount(0);
+        await settle(page);
+        await axe(page, `dark-${path.replace(seeded.item.id, 'item').replaceAll('/', '-')}-${lang}`);
+      }
+      await page.evaluate(() => localStorage.setItem('raseed.theme', 'light'));
+    });
+
     test('the walkthrough, from Help & support (D-225)', async () => {
       await page.goto('/items');
       await page.getByRole('button', { name: new RegExp(`^${escape(common.nav.account)}`) }).click();

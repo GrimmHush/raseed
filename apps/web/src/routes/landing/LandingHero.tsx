@@ -7,7 +7,7 @@ import { TRIAL_LINK } from './LandingTopBar';
 export function LandingHero() {
   const { t } = useTranslation('landing');
   return (
-    <section className="overflow-hidden bg-white">
+    <section className="overflow-hidden bg-card">
       <div className="mx-auto flex max-w-6xl flex-col items-center px-4 pt-14 text-center sm:px-6 md:pt-24">
         <h1 className="max-w-4xl text-balance text-4xl font-semibold leading-tight tracking-tight text-ink sm:text-6xl sm:leading-tight md:text-7xl md:leading-none rtl:leading-snug rtl:tracking-normal">{t('hero.title')}</h1>
         <p className="mt-6 max-w-2xl text-lg leading-relaxed text-ink-muted sm:text-xl sm:leading-relaxed">{t('hero.body')}</p>

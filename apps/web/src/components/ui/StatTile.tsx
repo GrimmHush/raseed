@@ -24,7 +24,7 @@ export function StatTile({ label, value, unit, to, tone = 'default', hint, note,
   noteTone?: 'warning' | 'danger';
   noteTestId?: string;
 }) {
-  const base = 'block bg-white p-5 sm:p-6';
+  const base = 'block bg-card p-5 sm:p-6';
   const body = (
     <>
       <span className="flex items-center justify-between gap-2 text-sm font-semibold text-ink-muted">

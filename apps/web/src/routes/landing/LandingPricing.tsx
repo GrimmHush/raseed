@@ -77,7 +77,7 @@ export function LandingPricing({ plans, failed }: { plans: BillingPlan[] | null;
                     <li>{t('pricing.seats', { n: formatInt(plan.seatsPerProject, locale) })}</li>
                   </ul>
                 )}
-                <Link to="/signup" className={`${TRIAL_LINK} ${popular ? '!bg-white !text-brand-700 hover:!bg-brand-50' : ''}`}>{t('nav.trial')}</Link>
+                <Link to="/signup" className={`${TRIAL_LINK} ${popular ? '!bg-card !text-brand-700 hover:!bg-brand-50' : ''}`}>{t('nav.trial')}</Link>
               </Card>
               </div>
             );

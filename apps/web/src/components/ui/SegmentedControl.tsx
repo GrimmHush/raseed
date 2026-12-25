@@ -85,7 +85,7 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
           <span
             aria-hidden="true"
             style={thumb}
-            className={`slide-thumb absolute z-0 bg-white shadow-card ring-1 ring-brand-700 ${toggle ? 'rounded-full' : 'rounded-control'}`}
+            className={`slide-thumb absolute z-0 bg-card shadow-card ring-1 ring-brand-700 ${toggle ? 'rounded-full' : 'rounded-control'}`}
           />
         )}
         {options.map((option, index) => {
@@ -102,7 +102,7 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
               onKeyDown={(event) => onKeyDown(event, index)}
               className={`${thumb ? 'slide-option ' : ''}relative z-10 min-h-11 font-semibold transition duration-150 active:scale-[0.97] ${
                 toggle ? 'rounded-full px-5 py-1.5 text-sm' : 'flex-auto rounded-control px-4 py-2 text-md'} ${
-                checked ? `text-brand-800 ${thumb ? '' : 'bg-white ring-1 ring-brand-700'}` : 'text-ink hover:bg-white/60'}`}
+                checked ? `text-brand-800 ${thumb ? '' : 'bg-card ring-1 ring-brand-700'}` : 'text-ink hover:bg-card/60'}`}
             >
               {option.label}
             </button>

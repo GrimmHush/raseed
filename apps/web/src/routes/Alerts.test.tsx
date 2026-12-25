@@ -293,7 +293,7 @@ describe('alerts', () => {
     expect(row(tiers[1]!).className).toContain('text-warning-700');
     expect(row(tiers[1]!).parentElement!.className).toContain('bg-warning-50');
     expect(row(tiers[2]!).className).toContain('text-ink');
-    expect(row(tiers[2]!).parentElement!.className).toContain('bg-white');
+    expect(row(tiers[2]!).parentElement!.className).toContain('bg-card');
     expect(row(tiers[2]!).parentElement!.className).toContain('border-slate-200');
     expect(tiers[2]!.innerHTML).not.toContain('danger');
   });

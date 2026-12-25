@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ChevronDown, KeyRound, Languages, LifeBuoy } from 'lucide-react';
+import { ChevronDown, KeyRound, Languages, LifeBuoy, SunMoon } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { LanguageToggle } from '../LanguageToggle';
 import { SignOutButton } from '../SignOutButton';
+import { ThemeControl } from './ThemeControl';
 
 /** The first letters of the first and last words of a name ("Amina Noor" is AN); works for any script. */
 export function initialsOf(name: string): string {
@@ -83,7 +84,7 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
         <ChevronDown aria-hidden className={`hidden h-4 w-4 transition-transform duration-150 sm:block ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div id={panelId} data-testid="account-panel" className="account-panel absolute end-0 top-full mt-2 overflow-y-auto w-80 max-w-[calc(100vw-1.5rem)] animate-unfold divide-y divide-slate-200 rounded-card bg-white shadow-raised">
+        <div id={panelId} data-testid="account-panel" className="account-panel absolute end-0 top-full mt-2 overflow-y-auto w-80 max-w-[calc(100vw-1.5rem)] animate-unfold divide-y divide-slate-200 rounded-card bg-card shadow-raised">
           <div className="flex items-center gap-3 p-4">
             <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 text-md font-semibold text-brand-800">{initialsOf(name)}</span>
             <div className="min-w-0">
@@ -99,6 +100,14 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
                 {t('common:language.label')}
               </span>
               <LanguageToggle className="bg-slate-100" />
+            </div>
+            <div>
+              <span className={ROW}>
+                <SunMoon aria-hidden className={ICON} />
+                {t('common:theme.label')}
+              </span>
+              {/* Under its own words, in line with them: three choices do not fit beside them. */}
+              <div className="pb-1.5 ps-11"><ThemeControl /></div>
             </div>
             <Link to="/account/password" onClick={() => setOpen(false)} className={`${ROW} ${PRESSED}`}>
               <KeyRound aria-hidden className={ICON} />

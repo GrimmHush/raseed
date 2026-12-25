@@ -203,7 +203,7 @@ export function Dashboard() {
                       </span>
                       {/* The share of the largest, for the eye; the figure beside the name says it. */}
                       <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-slate-100">
-                        <span className="bar-grow block h-full rounded-full bg-brand-700" style={{ width: `${shareOf(p.value, data.valueByProject)}%` }} />
+                        <span className="bar-grow block h-full rounded-full bg-brand-700 dark:bg-brand-600" style={{ width: `${shareOf(p.value, data.valueByProject)}%` }} />
                       </span>
                     </Link>
                   </li>

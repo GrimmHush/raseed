@@ -5,3 +5,7 @@
 try { if (/^\/ar\/?$/i.test(location.pathname) || localStorage.getItem('raseed.locale') === 'ar') {
   document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; /* logical-css-ignore: sets the document direction for Arabic */
 } } catch (e) {}
+// Dark before the first paint too (M35), so a dark screen never flashes white. The key and the rule are themeStore.ts's (pinned by a test).
+try { var theme = localStorage.getItem('raseed.theme'); if (theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+  document.documentElement.dataset.theme = 'dark';
+} } catch (e) {}

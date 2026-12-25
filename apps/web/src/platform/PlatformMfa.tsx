@@ -158,7 +158,7 @@ function EnrollStep({ mfaToken, otpauthUri, secret, onRestart }: EnrollStepProps
         <h1 className="text-3xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('mfa.enroll.title')}</h1>
         <p className="text-sm text-ink-muted">{t('mfa.enroll.subtitle')}</p>
       </div>
-      <div className="flex flex-col items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
+      <div className="flex flex-col items-center gap-3 rounded-card border border-slate-200 bg-card p-4">
         <QrImage src={qr} alt={t('mfa.enroll.qrAlt')} />
         <SetupKey secret={secret} label={t('mfa.enroll.secret')} />
       </div>

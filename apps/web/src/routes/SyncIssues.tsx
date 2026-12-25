@@ -164,7 +164,7 @@ export function SyncIssues() {
             : (
               <ul className="space-y-2">
                 {pending.map((command) => (
-                  <li key={command.id} className="rounded-control border border-slate-200 bg-white p-3 text-sm">
+                  <li key={command.id} className="rounded-control border border-slate-200 bg-card p-3 text-sm">
                     <EntrySummary command={command} reference={reference} />
                     {nearLimit(command, backdateLimit, session?.user.role, session?.company.timezone) && (
                       <p className="mt-1 font-semibold text-warning-700">{t('queued.backdate')}</p>

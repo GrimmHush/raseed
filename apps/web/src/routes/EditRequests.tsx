@@ -252,7 +252,7 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   }
 
   return (
-    <li className="space-y-3 rounded-card bg-white p-5 shadow-card" data-testid="edit-request">
+    <li className="space-y-3 rounded-card bg-card p-5 shadow-card" data-testid="edit-request">
       <p className="text-xs text-ink-subtle">
         {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · <bdi>{dayInZone(request.createdAt, timeZone)}</bdi>
       </p>
@@ -309,7 +309,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
   }
 
   return (
-    <li className="space-y-2 rounded-card bg-white p-5 shadow-card" data-testid="edit-request">
+    <li className="space-y-2 rounded-card bg-card p-5 shadow-card" data-testid="edit-request">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex gap-1">
           <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>

@@ -28,7 +28,7 @@ export function ContactCta() {
 export function LandingContact() {
   const { t } = useTranslation('landing');
   return (
-    <section id="contact" aria-labelledby="contact-title" className="bg-white">
+    <section id="contact" aria-labelledby="contact-title" className="bg-card">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
         <h2 id="contact-title" className="text-center text-3xl font-semibold tracking-tight text-ink sm:text-5xl rtl:tracking-normal">{t('contact.title')}</h2>
         <Card className="mx-auto mt-10 flex max-w-3xl flex-col items-center gap-4 !bg-surface text-center !shadow-none sm:!p-12">

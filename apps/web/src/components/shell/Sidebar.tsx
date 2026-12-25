@@ -9,7 +9,7 @@ export function Sidebar({ onSupport }: { onSupport: () => void }) {
   const { t } = useTranslation('common');
   const { session } = useAuth();
   return (
-    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 overflow-y-auto border-e border-slate-200 bg-white px-3 pb-3 pt-5 lg:flex">
+    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 overflow-y-auto border-e border-slate-200 bg-card px-3 pb-3 pt-5 lg:flex">
       <div className="px-3">
         <BrandMark className="h-11" />
         <span className="sr-only">{t('app.name')}</span>

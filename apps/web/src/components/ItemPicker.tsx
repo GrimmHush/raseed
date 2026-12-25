@@ -214,7 +214,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
     return (
       <div ref={selectedRef} className="space-y-1.5">
         <p className="text-sm font-semibold text-ink">{t('picker.selected')}</p>
-        <div className="flex min-h-11 items-center justify-between gap-3 rounded-control border border-slate-300 bg-white px-3 py-2">
+        <div className="flex min-h-11 items-center justify-between gap-3 rounded-control border border-slate-300 bg-card px-3 py-2">
           <div className="min-w-0">
             <span className="block font-mono text-sm font-semibold text-ink"><bdi>{selected.code}</bdi></span>
             <span className="block truncate text-ink"><bdi>{displayName(selected, locale)}</bdi></span>
@@ -264,7 +264,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, required, proje
         hidden={!open}
         aria-label={showingRecent ? undefined : t('picker.results')}
         aria-labelledby={showingRecent ? recentHeadingId : undefined}
-        className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white"
+        className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-card"
       >
         {open && options.map((option, index) => (
           // The keyboard picks from the search box (arrows and Enter move aria-activedescendant: the ARIA

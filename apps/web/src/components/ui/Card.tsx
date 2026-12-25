@@ -8,7 +8,7 @@ export function Card({ title, actions, children, className = '' }: {
   className?: string;
 }) {
   const headingId = useId();
-  const shell = `rounded-card bg-white p-5 shadow-card sm:p-7 ${className}`;
+  const shell = `rounded-card bg-card p-5 shadow-card sm:p-7 ${className}`;
   if (!title) return <div className={shell}>{children}</div>;
   return (
     <section aria-labelledby={headingId} className={shell}>

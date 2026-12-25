@@ -44,7 +44,7 @@ function Shell({ children }: { children: ReactNode }) {
   const admin = usePlatformAdmin();
   return (
     <div className="min-h-dvh bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
+      <header className="border-b border-slate-200 bg-card">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
           <div className="flex min-w-0 items-baseline gap-2">
             <span><BrandMark /><span className="sr-only">{t('common:app.name')}</span></span>

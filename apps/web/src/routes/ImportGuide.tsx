@@ -17,7 +17,7 @@ const ORDER: ImportKindValue[] = [ImportKind.ITEMS, ImportKind.OPENING_BALANCES,
 /** The kinds whose templates carry company custom field columns (D-041, A6). */
 const WITH_CUSTOM = new Set<ImportKindValue>([ImportKind.ITEMS, ImportKind.MOVEMENTS]);
 
-const SECTION = 'rounded-card bg-white p-4 shadow-card sm:p-6';
+const SECTION = 'rounded-card bg-card p-4 shadow-card sm:p-6';
 
 /**
  * The in-app import guide (HANDOVER section 10): six steps with screenshots in the reader's language,

@@ -7,11 +7,11 @@ interface NoticeProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const TONES = {
-  info: 'bg-white text-ink',
+  info: 'bg-card text-ink',
   warning: 'bg-warning-50 text-warning-700',
   danger: 'bg-danger-50 text-danger-700',
   // Red in its icon alone: it comes often, and a tint that comes often is a ribbon.
-  urgent: 'bg-white text-ink',
+  urgent: 'bg-card text-ink',
 } as const;
 const ICON_TONES = { info: 'text-brand-700', warning: '', danger: '', urgent: 'text-danger-600' } as const;
 const ICONS = { info: Info, warning: TriangleAlert, danger: CircleAlert, urgent: CircleAlert } as const;

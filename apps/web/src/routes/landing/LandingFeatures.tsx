@@ -23,7 +23,7 @@ const FEATURES: { key: string; Icon: LucideIcon; panel?: keyof typeof PANELS }[]
 export function LandingFeatures() {
   const { t } = useTranslation('landing');
   return (
-    <section id="features" className="bg-white">
+    <section id="features" className="bg-card">
       <div className="mx-auto grid max-w-6xl gap-4 px-4 pb-20 sm:grid-cols-2 sm:px-6 lg:grid-cols-6">
         {FEATURES.map(({ key, Icon, panel = 'quiet' }) => {
           const look = PANELS[panel];

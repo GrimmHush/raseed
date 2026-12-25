@@ -31,7 +31,7 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
   usePageTitle(title);
   const [supportOpen, setSupportOpen] = useState(false);
   return (
-    <div className="grid min-h-dvh bg-white lg:grid-cols-2">
+    <div className="grid min-h-dvh bg-card lg:grid-cols-2">
       <div className="flex min-w-0 flex-col px-5 sm:px-8">
         <header className="flex items-center justify-between gap-4 py-4 pt-[calc(1rem+env(safe-area-inset-top))]">
           <Link to="/" className="rounded-control">

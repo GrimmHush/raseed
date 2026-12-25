@@ -11,7 +11,7 @@
     "test:scripts": "node --test scripts/check-bundle-size.test.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint --max-warnings 0 src vite.config.ts security-headers.ts sentry-dsn.ts tailwind.config.ts security-headers.test.ts security-txt.test.ts sentry-dsn.test.ts vitest.config.ts"
+    "lint": "eslint --max-warnings 0 src vite.config.ts security-headers.ts sentry-dsn.ts tailwind.config.ts palette.ts security-headers.test.ts security-txt.test.ts sentry-dsn.test.ts vitest.config.ts"
   },
   "browserslist": ["chrome >= 92", "edge >= 92", "firefox >= 98", "safari >= 15.4", "ios_saf >= 15.4", "samsung >= 16"],
   "dependencies": {

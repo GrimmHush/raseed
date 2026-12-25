@@ -224,7 +224,7 @@ export function GlobalSearchDialog({ open, onClose }: { open: boolean; onClose: 
         role="listbox"
         hidden={!listOpen}
         aria-label={t('search.results')}
-        className="search-results divide-y divide-slate-200 overflow-y-auto rounded-card border border-slate-200 bg-white"
+        className="search-results divide-y divide-slate-200 overflow-y-auto rounded-card border border-slate-200 bg-card"
       >
         {listOpen && GROUP_ORDER.map((group) => {
           const rows = options.filter((option) => option.group === group);

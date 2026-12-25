@@ -14,7 +14,7 @@ export function PaddleSection({ paddle }: { paddle: PlatformCompanyDetail['paddl
   const { subscription, subscriptionId, payments, unapplied } = paddle;
   if (!subscription && payments.length === 0) return null;
   return (
-    <section aria-labelledby="paddle-title" className="space-y-3 rounded-card border border-slate-200 bg-white p-4">
+    <section aria-labelledby="paddle-title" className="space-y-3 rounded-card border border-slate-200 bg-card p-4">
       <h2 id="paddle-title" className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">{t('detail.paddle.title')}</h2>
       <p className="text-sm text-ink-muted">{t('detail.paddle.hint')}</p>
       {subscription ? (

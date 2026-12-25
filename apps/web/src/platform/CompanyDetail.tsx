@@ -36,7 +36,7 @@ import { platformPost, platformPut } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
 import { useFormErrors } from '../components/ui/formValidation';
 
-const box = 'space-y-3 rounded-card border border-slate-200 bg-white p-4';
+const box = 'space-y-3 rounded-card border border-slate-200 bg-card p-4';
 const th = 'p-2 text-start font-semibold text-ink-muted';
 const td = 'p-2 align-top';
 /** Money aligns to the end, header and cell, so the column's figures line up in both directions. */

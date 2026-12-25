@@ -254,7 +254,7 @@ function SetupForm({ start, onCancel, onEnrolled, onStale }: {
         <h3 className="font-semibold text-ink">{t('mfa.settings.setupTitle')}</h3>
         <p className="text-sm text-ink-muted">{t('mfa.settings.setupBody')}</p>
       </div>
-      <div className="flex flex-col items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
+      <div className="flex flex-col items-center gap-3 rounded-card border border-slate-200 bg-card p-4">
         <QrImage src={qr} alt={t('mfa.settings.qrAlt')} />
         <SetupKey secret={start.secret} label={t('mfa.settings.secret')} />
         <dl className="w-full space-y-1">
