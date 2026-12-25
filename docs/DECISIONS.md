@@ -11,6 +11,19 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-221 — Billing says which card is charged (M34, step 3)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner)
+
+**Decision.** From each completed Paddle transaction we keep the card's brand and last four digits (`provider_transactions.cardType`,
+`cardLast4`), and nothing else of it: not the expiry date or the holder's name, which Paddle also sends. Billing shows the card of the
+newest transaction of the live subscription. A changed card is a transaction of 0, so it shows at once.
+
+**Consequences.** The Privacy Policy (2026-12-23) already says we may receive the type, last four digits and expiry date. A payment
+recorded before this has no card, so nothing shows until the next one or a card change. A body we cannot read gives no card and never
+stops a payment. The platform console does not get it.
+
 ## D-220 — One subscription at the top of Billing, and cancelling is a quiet link (M34, step 3)
 
 **Date:** 2026-12-25
@@ -28,8 +41,7 @@ the rest are agent rulings)
   in any state, linked from the Billing help article.
 
 **Consequences.** Renewal was already automatic for a card subscription; time paid without one still ends by itself. The invoice
-page (KES) keeps its layout and gains the same dialog. The card's last digits are not shown: we do not store them, and the privacy
-policy would have to say so.
+page (KES) keeps its layout and gains the same dialog. The card's last digits: D-221.
 
 ## D-219 — The answer to an edit request is announced until it is read (M34, step 2)
 

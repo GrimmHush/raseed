@@ -241,7 +241,9 @@
   "card": {
     "update": "Update card",
     "updateAndPay": "Update card and pay",
-    "failed": "Your last payment failed. Update your card to pay it and keep your subscription."
+    "failed": "Your last payment failed. Update your card to pay it and keep your subscription.",
+    "onFile": "{{brand}} card ending in {{last4}}",
+    "onFileUnknown": "Card ending in {{last4}}"
   },
   "change": {
     "upgradeLabel": "Upgrade to {{plan}}",

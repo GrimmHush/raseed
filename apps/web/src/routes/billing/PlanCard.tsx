@@ -42,7 +42,10 @@ export function PlanCard({ summary, plan, day, nextPayment, renews, actions, foo
         </div>
         {paying && renews && <Price summary={summary} plan={plan} annual={interval === BillingInterval.ANNUAL} />}
       </div>
-      <WhatNext summary={summary} day={day} nextPayment={nextPayment} renews={renews} />
+      <div className="space-y-1">
+        <WhatNext summary={summary} day={day} nextPayment={nextPayment} renews={renews} />
+        {renews && summary.paddle?.card && <CardOnFile card={summary.paddle.card} />}
+      </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       {footer && <div className="border-t border-slate-200 pt-2">{footer}</div>}
     </Card>
@@ -72,6 +75,23 @@ function Price({ summary, plan, annual }: { summary: BillingSummary; plan: Billi
         </ul>
       )}
     </div>
+  );
+}
+
+/** Brand names, the same in every language. */
+const CARD_BRANDS: Partial<Record<string, string>> = {
+  american_express: 'American Express', diners_club: 'Diners Club', discover: 'Discover', jcb: 'JCB', mada: 'mada',
+  maestro: 'Maestro', mastercard: 'Mastercard', union_pay: 'UnionPay', visa: 'Visa',
+};
+
+/** Which card is charged (D-221). */
+function CardOnFile({ card }: { card: { type: string; last4: string } }) {
+  const { t } = useTranslation('billing');
+  const brand = CARD_BRANDS[card.type];
+  return (
+    <p data-testid="billing-card" className="text-sm text-ink-muted">
+      {isolateValues(t, brand ? 'billing:card.onFile' : 'billing:card.onFileUnknown', { brand: <bdi>{brand}</bdi>, last4: <bdi className="tabular-nums">{card.last4}</bdi> })}
+    </p>
   );
 }
 

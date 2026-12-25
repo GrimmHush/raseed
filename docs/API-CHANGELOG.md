@@ -36,6 +36,7 @@ Routes are written without the `/api` prefix the web origin adds.
 
 - `POST /edit-requests/seen` (new, storekeeper, 204): marks the caller's own answered requests as read. Allowed read-only.
 - `GET /edit-requests`: a row gains `decisionNew`.
+- `GET /billing/summary`: `paddle` gains `card` (`type`, `last4`) or null (D-221).
 - `GET /alerts`: a new `type`, `EDIT_REQUESTS_DECIDED`, for storekeepers. An installed client counts it as one to check.
 
 ### M29: smaller answers (D-210, not released)

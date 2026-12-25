@@ -44,6 +44,8 @@ export const paddleBillingSchema = z
       })
       .strict()
       .nullable(),
+    /** The card the subscription is charged to (D-221): Paddle's word for the brand, and the last four digits. Absent on the console. */
+    card: z.object({ type: z.string(), last4: z.string() }).strict().nullable().optional(),
     payments: z.array(paddlePaymentSchema),
     /** The subscription that paid for this period is over at Paddle: its cancel cannot be undone. Absent on the console. */
     ended: z.boolean().optional(),

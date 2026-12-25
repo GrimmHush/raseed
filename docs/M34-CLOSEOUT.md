@@ -41,7 +41,7 @@ One migration (`20261225120000_m34_request_decision_seen`, one nullable column).
 ## Step 3: the billing page (D-220, branch `feat/m34-billing`)
 
 One summary at the top, projects and seats together, one payment list, purchases in dialogs, cancelling as a quiet link. No API
-change.
+change. Then the card's brand and last four digits (D-221, branch `feat/m34-card-digits`; one migration, two nullable columns).
 
 ## Rulings, and what each costs if wrong
 

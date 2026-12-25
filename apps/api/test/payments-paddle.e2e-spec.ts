@@ -72,6 +72,7 @@ describe('payments through Paddle (M31, D-201)', () => {
       items: [item(PRODUCTS.BASIC, 1)],
       ...data,
     });
+  const paidBy = (status: string, last4: string) => ({ status, method_details: { type: 'card', card: { type: 'visa', last4, expiry_month: 1, expiry_year: 2030, cardholder_name: 'A Name' } } });
   const changeIdOf = (body: Json) => (body.items as { price: { custom_data: { raseed_change: string } } }[])[0]!.price.custom_data.raseed_change;
   const month = (n: number) => new Date(Date.UTC(2027, 2 + n, 1, 8));
 
@@ -541,7 +542,11 @@ describe('payments through Paddle (M31, D-201)', () => {
       const zero = { subtotal: '0', tax: '0', total: '0', discount: '0', grand_total: '0' };
       const base = (fixture('transaction-completed').data.details as Json).totals as Json;
       const details = { ...(fixture('transaction-completed').data.details as Json), totals: { ...base, ...zero } };
-      await send(paid('txn_card', T0, month(1), { origin: 'subscription_payment_method_change', details })).expect(200);
+      const cardNow = async () => (await as(http().get('/billing/summary')).expect(200)).body.paddle.card;
+      expect(await cardNow()).toBeNull();
+      await send(paid('txn_card', T0, month(1), { origin: 'subscription_payment_method_change', details, payments: [paidBy('authorized', '3184')] })).expect(200);
+      // D-221: the newest transaction has the card now charged.
+      expect(await cardNow()).toEqual({ type: 'visa', last4: '3184' });
       expect(await audits('PAYMENT_UNAPPLIED')).toBe(0);
       expect((await as(http().get('/billing/summary')).expect(200)).body.paddle.payments).toHaveLength(1);
     });

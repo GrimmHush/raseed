@@ -1232,6 +1232,9 @@ model ProviderTransactionRecord {
   periodStartsAt DateTime? @db.Timestamptz(3)
   periodEndsAt   DateTime? @db.Timestamptz(3)
   paidAt         DateTime? @db.Timestamptz(3)
+  /// D-221: the card it was taken from, to show which one is charged. NULL for another way of paying.
+  cardType       String?   @db.VarChar(20)
+  cardLast4      String?   @db.VarChar(4)
   createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 
   company     Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
