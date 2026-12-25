@@ -4,6 +4,8 @@
 -- that the fixture's ROWS came through, so a backfill that silently touched nothing fails here.
 -- Written against THIS checkout's schema; when a later migration renames what it reads, update it in the same change.
 --
+-- The fixture moved to release-2026-12-25.2 (62 migrations) on 2026-12-25: a second, decided edit request, and the card of
+-- the paid Paddle transaction.
 -- The fixture moved to release-2026-12-23.2 (60 migrations) on 2026-12-23: the three provider_* tables of M31 have rows.
 -- The fixture moved to release-2026-12-22.2 (58 migrations) on 2026-12-22: billing_notices holds 4 rows (a PAYMENT_FAILED
 -- and a MAINTENANCE notice added, the kinds m27_notice_kinds allows), so its count below is 4.
@@ -128,7 +130,8 @@ BEGIN
   IF n <> 1 THEN RAISE EXCEPTION 'upgrade check: the Paddle subscription lost its open change'; END IF;
   SELECT count(*) INTO n FROM "provider_transactions"
   WHERE ("status" = 'OPEN' AND "reference" = 'fixture-paddle-ref-1' AND "totalMinor" IS NULL)
-     OR ("status" = 'COMPLETED' AND "transactionId" = 'txn_fixture_1' AND "netMinor" = 13100 AND "taxMinor" = 2096 AND "totalMinor" = 15196);
+     OR ("status" = 'COMPLETED' AND "transactionId" = 'txn_fixture_1' AND "netMinor" = 13100 AND "taxMinor" = 2096 AND "totalMinor" = 15196
+         AND "cardType" = 'visa' AND "cardLast4" = '4242');
   IF n <> 2 OR (SELECT count(*) FROM "provider_transactions") <> 2 THEN
     RAISE EXCEPTION 'upgrade check: % of the 2 Paddle transactions came through unchanged', n;
   END IF;
@@ -140,12 +143,17 @@ BEGIN
   -- The tables that have been empty in every release since M13 now hold the fixture's rows, and the migrations on top
   -- left them be.
   IF (SELECT count(*) FROM "transfers") <> 1 OR (SELECT count(*) FROM "transfer_lines") <> 1
-     OR (SELECT count(*) FROM "edit_requests") <> 1 OR (SELECT count(*) FROM "project_list_entries") <> 1
+     OR (SELECT count(*) FROM "edit_requests") <> 2 OR (SELECT count(*) FROM "project_list_entries") <> 1
      OR (SELECT count(*) FROM "field_definitions") <> 1 OR (SELECT count(*) FROM "asset_assignments") <> 2
      OR (SELECT count(*) FROM "payment_events") <> 1 OR (SELECT count(*) FROM "platform_admins") <> 1
      OR (SELECT count(*) FROM "password_reset_tokens") <> 1 OR (SELECT count(*) FROM "email_verification_tokens") <> 1
      OR (SELECT count(*) FROM "rate_limit_buckets") <> 1 THEN
-    RAISE EXCEPTION 'upgrade check: a table empty before M25 lost or gained rows (transfers 1, transfer_lines 1, edit_requests 1, project_list_entries 1, field_definitions 1, asset_assignments 2, payment_events 1, platform_admins 1, password_reset_tokens 1, email_verification_tokens 1, rate_limit_buckets 1)';
+    RAISE EXCEPTION 'upgrade check: a table empty before M25 lost or gained rows (transfers 1, transfer_lines 1, edit_requests 2, project_list_entries 1, field_definitions 1, asset_assignments 2, payment_events 1, platform_admins 1, password_reset_tokens 1, email_verification_tokens 1, rate_limit_buckets 1)';
+  END IF;
+
+  -- M34 (D-219): an answer the storekeeper has read stays read, or every old one would be news again.
+  IF (SELECT count(*) FROM "edit_requests" WHERE "status" = 'REJECTED' AND "decisionSeenAt" IS NOT NULL) <> 1 THEN
+    RAISE EXCEPTION 'upgrade check: the decided edit request lost that its answer was seen';
   END IF;
 END $$;
 

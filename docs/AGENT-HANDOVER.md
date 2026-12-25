@@ -15,8 +15,9 @@ from it.
 > - **M33, PR #83, goes out as `release-2026-12-25`** (check the tag; D-216, `docs/M33-CLOSEOUT.md`): moving between screens, and the login, signup,
 >   side panel, account menu and dashboard reworked. No migration, no API change. The guide and
 >   manual pictures were retaken with it.
-> - **M34, step 1 of 4** (D-217, `docs/M34-CLOSEOUT.md`): the alert strip and the other strips are gone, returns are held to
->   what was issued, supplier and delivery note on the form. Not released until a tag says so.
+> - **M34, all four steps** (D-217 to D-222, `docs/M34-CLOSEOUT.md`), PR #85 to #90: live as `release-2026-12-25.2` = master `bdacc82a`.
+> - **M35** (D-223 to D-226, `docs/M35-CLOSEOUT.md`), PR #91 to #94: billing options always shown, urgent alerts, install card,
+>   walkthrough, dark mode. Colours are now in `apps/web/palette.ts`. No migration. Not released until a tag says so.
 >
 > **Update 2026-12-23 (Paddle is live in TEST mode; supersedes the notes below where they differ):**
 > - **`release-2026-12-24` = master `b5560f6d`** is what runs: the Paddle go-live list (D-209) and M29 (D-210), no
