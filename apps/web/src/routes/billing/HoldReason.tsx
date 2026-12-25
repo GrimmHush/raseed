@@ -7,6 +7,7 @@ const COPY: Record<PurchaseHold, string> = {
   overdue: 'billing:hold.overdue',
   prepaid: 'billing:hold.prepaid',
   trial: 'billing:seats.trialNote',
+  inactive: 'billing:hold.inactive',
   noSubscription: 'billing:hold.noSubscription',
 };
 

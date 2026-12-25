@@ -28,10 +28,11 @@ function write(userId: string, ids: readonly string[]): void {
 }
 
 export function markAlertsSeen(userId: string, current: readonly string[]): void {
-  write(userId, current);
+  // Added to what is there: another tab may have dismissed one this tab has not read yet.
+  write(userId, [...new Set([...readSeen(userId), ...current])]);
 }
 
-/** Forgets the seen alerts that have cleared, so one that comes back is new again. */
+/** With each new read of the alerts: forgets the seen ones that have cleared, so one that comes back is new again. */
 export function forgetClearedAlerts(userId: string, current: readonly string[]): void {
   const seen = readSeen(userId);
   const kept = seen.filter((id) => current.includes(id));
