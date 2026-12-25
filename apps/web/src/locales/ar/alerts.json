@@ -14,6 +14,13 @@
   "banner_check_few": "{{n}} تنبيهات للمراجعة",
   "banner_check_many": "{{n}} تنبيها للمراجعة",
   "banner_check_other": "{{n}} تنبيه للمراجعة",
+  "decided_zero": "لا ردود جديدة على طلباتك.",
+  "decided_one": "ردّ المدير على طلب التعديل الذي قدّمته.",
+  "decided_two": "ردّ المدير على طلبين من طلباتك.",
+  "decided_few": "ردّ المدير على {{n}} من طلباتك.",
+  "decided_many": "ردّ المدير على {{n}} من طلباتك.",
+  "decided_other": "ردّ المدير على {{n}} من طلباتك.",
+  "decidedAction": "عرض الرد",
   "tiers": {
     "urgent": "عاجلة",
     "attention": "للمراجعة",
@@ -29,7 +36,8 @@
     "TRANSFER_OVERDUE": "تحويل لم يُستلم",
     "TRANSFER_SHORT": "تحويل استُلم ناقصا",
     "PRICE_PENDING": "سعر معلق",
-    "EDIT_REQUESTS_PENDING": "طلبات تعديل بانتظار الموافقة"
+    "EDIT_REQUESTS_PENDING": "طلبات تعديل بانتظار الموافقة",
+    "EDIT_REQUESTS_DECIDED": "ردود على طلبات التعديل"
   },
   "unknownType": "تنبيه آخر ({{type}})",
   "facts": {
@@ -52,6 +60,7 @@
     "TRANSFER_OVERDUE": "أُرسل التحويل ولم يُستلم بعد. إن كان قد وصل فعلى المشروع المستلم استلامه من صفحة التحويل، وإلا فتابع الأمر بين المشروعين.",
     "TRANSFER_SHORT": "وصل أقل مما أُرسل. راجع الفرق مع المشروعين.",
     "PRICE_PENDING": "افتح بطاقة الصنف وأدخل سعر الاستلام.",
-    "EDIT_REQUESTS_PENDING": "افتح الطلبات ووافق على كل طلب أو ارفضه."
+    "EDIT_REQUESTS_PENDING": "افتح الطلبات ووافق على كل طلب أو ارفضه.",
+    "EDIT_REQUESTS_DECIDED": "افتح طلباتك لقراءتها."
   }
 }

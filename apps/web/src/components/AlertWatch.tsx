@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useReducer, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
-import { formatInt, type LocaleValue } from '@raseed/shared';
+import { AlertType, formatInt, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { clearKnown, markSettled, ownerKey, useKnownAlertCounts, writeKnown } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
+import { EDIT_REQUESTS_CHANGED } from '../routes/editRequestsChanged';
 import { severityOfCounts } from './alertSeverity';
 import { useAnnounce } from './ui/LiveAnnouncer';
 
@@ -28,6 +29,12 @@ export function AlertWatch(): null {
   const owner = ownerKey(session);
   const counts = useKnownAlertCounts(session);
   const urgent = counts?.urgent ?? null;
+  // A decision taken, or an answer seen, moves the counts without a navigation.
+  const [changes, changed] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    window.addEventListener(EDIT_REQUESTS_CHANGED, changed);
+    return () => window.removeEventListener(EDIT_REQUESTS_CHANGED, changed);
+  }, []);
   const latest = useRef(0);
   const announce = useAnnounce();
 
@@ -51,7 +58,7 @@ export function AlertWatch(): null {
         // An answer without them is a failed read, never "all clear".
         if (!byType) throw new Error('alerts: no counts');
         if (stale || mine !== latest.current) return;
-        writeKnown(owner, severityOfCounts(byType));
+        writeKnown(owner, { ...severityOfCounts(byType), decided: byType[AlertType.EDIT_REQUESTS_DECIDED] ?? 0 });
       } catch {
         if (stale || mine !== latest.current) return;
         // M22 T15: the shell's first-load hold ends on a failed read as on an answer.
@@ -62,7 +69,7 @@ export function AlertWatch(): null {
       // Unmount or the next navigation: whatever is still in flight is stale.
       stale = true;
     };
-  }, [api, owner, pathname]);
+  }, [api, owner, pathname, changes]);
 
   return null;
 }

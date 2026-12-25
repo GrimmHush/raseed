@@ -32,6 +32,7 @@ const NOT_WRITE_ALLOWLIST = [
   // M17c Task 3 (T3, C6): the manager's own record of the terms banner (seen, dismissed), not company data.
   'POST /legal/banner-seen',
   'POST /legal/banner-dismiss',
+  'POST /edit-requests/seen', // D-219: the storekeeper's own record of having read an answer
   // M14 (D-110): the user's own two-step sign-in, a personal credential (as change-password).
   'POST /me/mfa/enroll/start',
   'POST /me/mfa/enroll/confirm',

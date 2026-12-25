@@ -1,15 +1,18 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import {
   createEditRequestSchema,
   decideEditRequestSchema,
   editRequestListQuerySchema,
+  editRequestsSeenSchema,
   Role,
   type CreateEditRequestInput,
   type DecideEditRequestInput,
   type EditRequestListQuery,
+  type EditRequestsSeenInput,
 } from '@raseed/shared';
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { EditRequestsService } from './edit-requests.service';
 
@@ -38,6 +41,15 @@ export class EditRequestsController {
   @Roles(Role.STORES_MANAGER)
   pendingCount() {
     return this.requests.pendingCount();
+  }
+
+  /** The storekeeper's screen showed these answers. `@AllowWhenReadOnly()`: a personal UI record (D-049, as `/legal/banner-seen`). */
+  @Post('seen')
+  @HttpCode(204)
+  @Roles(Role.STOREKEEPER)
+  @AllowWhenReadOnly()
+  async seen(@Body(new ZodValidationPipe(editRequestsSeenSchema)) body: EditRequestsSeenInput): Promise<void> {
+    await this.requests.markSeen(body.ids);
   }
 
   @Post(':id/approve')

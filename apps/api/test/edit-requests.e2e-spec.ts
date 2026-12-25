@@ -246,6 +246,30 @@ describe('edit requests', () => {
     expect(await onCard()).toMatchObject({ changeRequested: false, actions: { requestEdit: true } });
   });
 
+  it('an answer is an alert for its requester alone, until their screen has shown it (D-219)', async () => {
+    const decided = async (t: string) => (await get('/alerts?only=counts', t).expect(200)).body.counts.EDIT_REQUESTS_DECIDED as number;
+    const seen = (ids: string[], t = sk.token) => post('/edit-requests/seen', { ids }, t);
+    const request = (await requestVoid((await oldIssue()).id).expect(201)).body;
+    expect(await decided(sk.token)).toBe(0);
+    await seen([request.id]).expect(204); // Not decided yet: nothing to have seen.
+    await reject(request.id).expect(201);
+    expect(await decided(sk.token)).toBe(1);
+    expect(await decided(sm.token)).toBe(0);
+
+    // Nobody else can mark it, in this company or another.
+    await seen([request.id], sm.token).expect(403);
+    const colleague = await ctx.owner.editRequest.update({ where: { id: request.id }, data: { requestedById: sm.id } });
+    await seen([request.id]).expect(204);
+    expect((await ctx.owner.editRequest.findUniqueOrThrow({ where: { id: colleague.id } })).decisionSeenAt).toBeNull();
+    await ctx.owner.editRequest.update({ where: { id: request.id }, data: { requestedById: sk.id } });
+
+    const listed = async () => (await get('/edit-requests', sk.token).expect(200)).body.items[0];
+    expect(await listed()).toMatchObject({ id: request.id, decisionNew: true });
+    await seen([request.id]).expect(204);
+    expect(await decided(sk.token)).toBe(0);
+    expect(await listed()).toMatchObject({ decisionNew: false });
+  });
+
   it('an ISSUE that a live return names cannot be requested: MOVEMENT_HAS_DEPENDENTS, no request created', async () => {
     const issued = await oldIssue();
     await post(

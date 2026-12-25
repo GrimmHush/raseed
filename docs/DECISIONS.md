@@ -11,6 +11,18 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-219 — The answer to an edit request is announced until it is read (M34, step 2)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner: "add notifications"; the form is an agent ruling)
+
+**Decision.** `edit_requests.decisionSeenAt` is null from the decision until the requester's screen has shown it (`POST
+/edit-requests/seen`, their own requests only). Until then they have an EDIT_REQUESTS_DECIDED alert, which counts beside Alerts,
+and a card on every screen. It is read with the alerts, so it adds no request; a new answer shows on the next change of screen.
+
+**Consequences.** Requests decided before this release count as read. No email and no phone push: most storekeepers sign in
+with a phone number, and push would be the first of its kind here.
+
 ## D-218 — A storekeeper is told what they can act on, and what became of a request (M34, step 2)
 
 **Date:** 2026-12-25

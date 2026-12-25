@@ -20,6 +20,7 @@ const SEVERITY: Record<AlertTypeValue, Severity> = {
   [AlertType.PLAN_REACHED]: 'attention',
   [AlertType.PRICE_PENDING]: 'followUp',
   [AlertType.EDIT_REQUESTS_PENDING]: 'followUp',
+  [AlertType.EDIT_REQUESTS_DECIDED]: 'attention',
 };
 
 export function severityOf(type: AlertTypeValue): Severity {

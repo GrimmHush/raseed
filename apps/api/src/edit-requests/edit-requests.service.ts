@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   EditRequestKind,
   EditRequestStatus,
+  type EditRequestStatusValue,
   ERROR_CODES,
   MovementType,
   Role,
@@ -28,6 +29,7 @@ const REQUEST_SELECT = {
   createdAt: true,
   proposed: true,
   decisionNote: true,
+  decisionSeenAt: true,
   requestedBy: { select: { id: true, name: true } },
   decidedBy: { select: { id: true, name: true } },
   // The request's own project, so the queue names it for every kind -- an ISSUE request has no
@@ -50,11 +52,16 @@ const REQUEST_SELECT = {
 
 type RequestRow = Prisma.EditRequestGetPayload<{ select: typeof REQUEST_SELECT }>;
 
+/** The statuses that are an answer to the requester; a cancellation is their own. */
+const DECIDED: EditRequestStatusValue[] = [EditRequestStatus.APPROVED, EditRequestStatus.REJECTED];
+
 function toView(row: RequestRow) {
-  const { movement, proposed, decidedBy, decisionNote, ...rest } = row;
+  const { movement, proposed, decidedBy, decisionNote, decisionSeenAt, ...rest } = row;
   return {
     ...rest,
     proposed: proposed ?? null,
+    /** Decided, and its requester has not seen the answer yet (D-219). */
+    decisionNew: DECIDED.includes(row.status) && decisionSeenAt === null,
     // Null only on an ISSUE request (M3a), whose issue is written on approval.
     movement: movement
       ? {
@@ -233,6 +240,20 @@ export class EditRequestsService {
     return { count: await this.prisma.db.editRequest.count({ where: { status: EditRequestStatus.PENDING } }) };
   }
 
+  /** The caller's own requests with an answer they have not seen (D-219). */
+  async unseenDecisionCount(): Promise<number> {
+    return this.prisma.db.editRequest.count({ where: this.unseen() });
+  }
+
+  /** Marks those of `ids` that are the caller's and decided; any other id changes nothing and is not reported. */
+  async markSeen(ids: string[]): Promise<void> {
+    await this.prisma.db.editRequest.updateMany({ where: { ...this.unseen(), id: { in: ids } }, data: { decisionSeenAt: new Date() } });
+  }
+
+  private unseen(): Prisma.EditRequestWhereInput {
+    return { companyId: currentTenant().companyId, requestedById: requireUserId(), status: { in: DECIDED }, decisionSeenAt: null };
+  }
+
   /**
    *  1. lock the request row (RLS and the explicit companyId make a foreign id NOT_FOUND);
    *  2. re-check PENDING under the lock;
@@ -349,7 +370,7 @@ export class EditRequestsService {
       data: {
         status,
         // A cancellation is the requester withdrawing, not a decision by a decider.
-        ...(status === EditRequestStatus.CANCELLED ? {} : { decidedById: userId, decidedAt: new Date(), decisionNote: note ?? null }),
+        ...(status === EditRequestStatus.CANCELLED ? {} : { decidedById: userId, decidedAt: new Date(), decisionNote: note ?? null, decisionSeenAt: null }),
         voidMovementId: results.voidMovementId ?? null,
         replacementMovementId: results.replacementMovementId ?? null,
       },

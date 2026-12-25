@@ -180,6 +180,10 @@ export class AlertsService {
       const { count } = await this.editRequests.pendingCount();
       if (count > 0) alerts.push({ type: AlertType.EDIT_REQUESTS_PENDING, projectId: null, projectName: null, qty: String(count) });
     }
+    if (role === Role.STOREKEEPER) {
+      const count = await this.editRequests.unseenDecisionCount();
+      if (count > 0) alerts.push({ type: AlertType.EDIT_REQUESTS_DECIDED, projectId: null, projectName: null, qty: String(count) });
+    }
 
     alerts.sort(compare);
     const counts = Object.fromEntries(TYPE_ORDER.map((type) => [type, 0])) as Record<AlertTypeValue, number>;

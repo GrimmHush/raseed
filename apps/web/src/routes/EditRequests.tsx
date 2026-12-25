@@ -221,6 +221,8 @@ function Summary({ request, locale, proposedItem }: { request: EditRequestView; 
   );
 }
 
+const announce = () => window.dispatchEvent(new Event(EDIT_REQUESTS_CHANGED));
+
 /** One request in the manager's queue: the comparison, an optional note, and the two decisions. */
 function QueueItem({ request, locale, onDecided }: { request: EditRequestView; locale: LocaleValue; onDecided: (id: string) => void }) {
   const { t } = useTranslation(['movements', 'common']);
@@ -309,9 +311,12 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
   return (
     <li className="space-y-2 rounded-card bg-white p-5 shadow-card" data-testid="edit-request">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>
-          {t(`movements:editRequests.status.${request.status}`)}
-        </Badge>
+        <span className="flex gap-1">
+          <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>
+            {t(`movements:editRequests.status.${request.status}`)}
+          </Badge>
+          {request.decisionNew && <Badge tone="info">{t('movements:editRequests.new')}</Badge>}
+        </span>
         <span className="text-xs text-ink-subtle">{dayInZone(request.createdAt, timeZone)}</span>
       </div>
       <Summary request={request} locale={locale} proposedItem={proposedItem} />
@@ -393,7 +398,16 @@ export function EditRequests() {
     }
   }
 
-  const announce = () => window.dispatchEvent(new Event(EDIT_REQUESTS_CHANGED));
+  // Shown is seen (D-219): the notice and the alert go. A failure only leaves them for the next visit. The rows on
+  // screen keep their mark until then, so the reader can tell which ones are new.
+  const marked = useRef(new Set<string>());
+  useEffect(() => {
+    if (isManager) return;
+    const fresh = (items ?? []).filter((r) => r.decisionNew && !marked.current.has(r.id)).map((r) => r.id);
+    if (fresh.length === 0) return;
+    fresh.forEach((id) => marked.current.add(id));
+    api.markEditRequestsSeen(fresh).then(announce, () => undefined);
+  }, [api, isManager, items]);
 
   return (
     <AppShell>

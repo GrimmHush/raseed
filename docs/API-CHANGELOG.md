@@ -30,6 +30,14 @@ Routes are written without the `/api` prefix the web origin adds.
 
 ## Client level 2 (current; set in M14)
 
+### M34: answers to edit requests (D-219, not released)
+
+`CLIENT_LEVEL` stays 2: all additive.
+
+- `POST /edit-requests/seen` (new, storekeeper, 204): marks the caller's own answered requests as read. Allowed read-only.
+- `GET /edit-requests`: a row gains `decisionNew`.
+- `GET /alerts`: a new `type`, `EDIT_REQUESTS_DECIDED`, for storekeepers. An installed client counts it as one to check.
+
 ### M29: smaller answers (D-210, not released)
 
 `CLIENT_LEVEL` stays 2. Keys are removed, which this file otherwise treats with care: the web source at the tags

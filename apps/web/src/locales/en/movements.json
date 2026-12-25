@@ -220,6 +220,7 @@
     "decisionNote": "Note",
     "decidedBy": "Decided by",
     "rejectedBecause": "Why it was rejected",
+    "new": "New",
     "rejectDialog": { "title": "Reject this request", "body": "The movement stays as it is. {{name}} will see your reason.", "confirm": "Reject request" },
     "status": { "PENDING": "Pending", "APPROVED": "Approved", "REJECTED": "Rejected", "CANCELLED": "Cancelled" }
   }

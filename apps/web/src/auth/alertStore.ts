@@ -8,7 +8,10 @@ import type { Severity } from '../components/alertSeverity';
  * The counts belong to one user in one company: they are stored with that owner and read back only for the same
  * owner, and AuthProvider clears them whenever the session ends or a different user is adopted.
  */
-export type AlertCounts = Readonly<Record<Severity, number>>;
+export type AlertCounts = Readonly<Record<Severity, number>> & {
+  /** Answers to this user's own edit requests that they have not seen (D-219); counted in `attention` too. */
+  readonly decided?: number;
+};
 
 let owner: string | null = null;
 // Replaced, never mutated: the reference is the useSyncExternalStore snapshot.
@@ -25,7 +28,7 @@ export function ownerKey(session: { user: { id: string }; company: { id: string 
 export function readKnown(forOwner: string | null): AlertCounts | null {
   return forOwner !== null && forOwner === owner ? counts : null;
 }
-export function writeKnown(forOwner: string, next: Record<Severity, number>): void {
+export function writeKnown(forOwner: string, next: AlertCounts): void {
   owner = forOwner;
   counts = { ...next };
   settledOwner = forOwner;

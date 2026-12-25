@@ -267,6 +267,8 @@ export interface EditRequestView {
   project: { id: string; name: string };
   decidedBy?: { id: string; name: string };
   decisionNote?: string;
+  /** Decided, and this requester has not seen the answer. Absent from an older server. */
+  decisionNew?: boolean;
   movement: EditRequestMovement | null;
 }
 
@@ -614,6 +616,7 @@ export function createApi(fetcher: Fetcher) {
     editRequestPendingCount: () => fetcher<{ count: number }>('/edit-requests/pending-count'),
     approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
     rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
+    markEditRequestsSeen: (ids: string[]) => fetcher<void>('/edit-requests/seen', json('POST', { ids })),
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
     getDashboard: (params: DashboardQuery = {}) => fetcher<DashboardResponse>(`/dashboard${qs({ ...params })}`),
     listAlerts: () => fetcher<AlertsResult>('/alerts'),

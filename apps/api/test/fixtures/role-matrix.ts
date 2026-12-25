@@ -126,6 +126,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /edit-requests/:id/cancel': tenant([SK]),
   'POST /edit-requests/:id/reject': tenant([SM]),
   'GET /edit-requests/pending-count': tenant([SM]),
+  'POST /edit-requests/seen': tenant([SK]),
 
   'GET /health': PUBLIC,
   'GET /health/live': PUBLIC,

@@ -33,6 +33,11 @@ issued. Receipts carry the supplier and the delivery note number. When something
 
 If the reason should be the server's rule too: one schema in `edit-request.ts`, once no old version is in use.
 
+## Step 2, addition: answers come to the storekeeper (D-219, branch `feat/m34-request-notices`)
+
+A decided request raises an alert and a card on every screen for its requester, until the request has been shown to them.
+One migration (`20261225120000_m34_request_decision_seen`, one nullable column). In the app only: no email, no push.
+
 ## Rulings, and what each costs if wrong
 
 1. **The return limit holds for a stores manager too.** Older material comes back as an adjustment. If wrong: one condition in

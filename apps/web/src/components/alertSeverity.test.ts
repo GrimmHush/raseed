@@ -14,6 +14,7 @@ describe('alert severity', () => {
       PLAN_REACHED: 'attention',
       PRICE_PENDING: 'followUp',
       EDIT_REQUESTS_PENDING: 'followUp',
+      EDIT_REQUESTS_DECIDED: 'attention',
     };
     const types = Object.values(AlertType);
     expect(Object.keys(expected).sort()).toEqual([...types].sort());

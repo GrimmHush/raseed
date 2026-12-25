@@ -218,6 +218,7 @@ describe('alerts', () => {
       TRANSFER_SHORT: 'Less arrived than was sent. Check the difference with both projects.',
       PRICE_PENDING: 'Open the item card and enter the price of the receipt.',
       EDIT_REQUESTS_PENDING: 'Open the requests and approve or reject each one.',
+      EDIT_REQUESTS_DECIDED: 'Open your requests to read them.',
     };
     const types = Object.values(AlertType);
     expect(Object.keys(TODO).sort()).toEqual([...types].sort());

@@ -30,6 +30,10 @@ export type CreateEditRequestInput = z.infer<typeof createEditRequestSchema>;
 export const decideEditRequestSchema = z.object({ note: z.string().trim().max(1000).optional() });
 export type DecideEditRequestInput = z.infer<typeof decideEditRequestSchema>;
 
+/** The decided requests on the requester's screen (D-219). An id that is not theirs is ignored, never confirmed. */
+export const editRequestsSeenSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
+export type EditRequestsSeenInput = z.infer<typeof editRequestsSeenSchema>;
+
 export const editRequestListQuerySchema = z.object({
   status: z
     .enum(Object.values(EditRequestStatus) as [EditRequestStatusValue, ...EditRequestStatusValue[]])

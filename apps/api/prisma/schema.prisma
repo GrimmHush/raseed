@@ -728,6 +728,8 @@ model EditRequest {
   decidedById           String?           @db.Uuid
   decidedAt             DateTime?
   decisionNote          String?           @db.VarChar(1000)
+  /// When the requester saw the decision (D-219); null while it is news to them, or there is none yet.
+  decisionSeenAt        DateTime?
   /// Set on approval: the VOID row written.
   voidMovementId        String?           @db.Uuid
   /// Set on approval of a CORRECT: the replacement row written; of an ISSUE: the issue written.
