@@ -77,7 +77,7 @@ export function PaddleBilling({ plans, summary, data, day }: BillingPageProps) {
         {t('billing:actions.upgrade')}
       </Button>
     ) : (
-      <Button writes variant="ghost" loading={busy} aria-label={t('billing:change.downgradeLabel', { plan: name })} onClick={() => askDowngrade(plan.id)}>
+      <Button writes variant="ghost" loading={busy} aria-label={t('billing:change.downgradeLabel', { plan: name })} onClick={() => { clear(); askDowngrade(plan.id); }}>
         {t('billing:actions.downgrade')}
       </Button>
     );

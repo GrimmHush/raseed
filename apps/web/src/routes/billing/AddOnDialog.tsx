@@ -19,7 +19,7 @@ function rulesOf(addOn: AddOn, owned: number) {
   switch (addOn.kind) {
     case 'seats': return { label: 'billing:usage.seatsQty', invalid: 'billing:seats.qtyInvalid', submit: 'billing:usage.continue', min: 1, max: EXTRA_SEATS_PURCHASE_MAX, start: 1 };
     case 'projects': return { label: 'billing:extraProjects.qty', invalid: 'billing:extraProjects.qtyInvalid', submit: 'billing:usage.continue', min: 1, max: EXTRA_PROJECTS_PURCHASE_MAX, start: 1 };
-    case 'lower': return { label: 'billing:extraProjects.setLabel', invalid: 'billing:extraProjects.setInvalid', submit: 'billing:extraProjects.save', min: 0, max: owned, start: owned };
+    case 'lower': return { label: 'billing:extraProjects.setLabel', invalid: 'billing:extraProjects.lowerInvalid', submit: 'billing:extraProjects.save', min: 0, max: owned, start: owned };
     case 'set': return { label: 'billing:extraProjects.setLabel', invalid: 'billing:extraProjects.setInvalid', submit: 'billing:extraProjects.save', min: 0, max: EXTRA_PROJECTS_MAX, start: owned };
   }
 }

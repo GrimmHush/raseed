@@ -304,6 +304,7 @@
     "paidUntil": "Paid until {{date}}.",
     "trial": "Your free trial ends on {{date}}. Subscribe to keep working after that.",
     "grace": "The last payment did not go through. The app becomes read-only on {{date}} unless it is paid.",
+    "lapsed": "Your paid time has ended. The app becomes read-only on {{date}} unless you subscribe.",
     "readOnly": "The app is read-only. Your data is safe, and everything works again as soon as you pay.",
     "cancelled": "Your subscription is cancelled and the app is read-only. You can subscribe again at any time."
   },

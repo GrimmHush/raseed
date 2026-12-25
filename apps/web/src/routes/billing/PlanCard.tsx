@@ -90,7 +90,7 @@ function WhatNext({ summary, day, nextPayment, renews }: { summary: BillingSumma
     case SubscriptionStatus.TRIALING:
       return sub.trialEndsAt ? say('state.trial', sub.trialEndsAt, 'billing-period-end') : null;
     case SubscriptionStatus.GRACE:
-      return sub.graceEndsAt ? say('state.grace', sub.graceEndsAt, 'billing-period-end') : null;
+      return sub.graceEndsAt ? say(renews ? 'state.grace' : 'state.lapsed', sub.graceEndsAt, 'billing-period-end') : null;
     case SubscriptionStatus.READ_ONLY:
       return say('state.readOnly', null, 'billing-period-end');
     case SubscriptionStatus.CANCELLED:

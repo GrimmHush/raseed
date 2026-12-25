@@ -183,6 +183,23 @@ describe('the subscription at the top (D-220)', () => {
     expect(screen.queryByText('No payments yet.')).not.toBeInTheDocument();
   });
 
+  it('paid time that ran out with no card says so, not that a payment failed', async () => {
+    openPaddleBilling(pro(GRACE_3), NO_CARD);
+    expect(await screen.findByTestId('billing-period-end')).toHaveTextContent(/^Your paid time has ended\. .* unless you subscribe\.$/);
+    expect(await button('Subscribe to Professional')).toBeEnabled();
+  });
+
+  it('an older error does not come back when a downgrade is dismissed', async () => {
+    openPaddleBilling(ACTIVE, { subscription: card(), payments: [payment()] }, { handlers: { [`/billing/paddle/payments/${PAYMENT}/invoice`]: reply(503, { code: 'PAYMENT_PROVIDER_UNAVAILABLE' }) } });
+    const u = userEvent.setup();
+    await u.click(await button('Open invoice 123-10001'));
+    expect(await screen.findByText(enBilling.failure.paddle)).toBeInTheDocument();
+    await u.click(await button('Change plan'));
+    await u.click(await button('Downgrade to Basic'));
+    await u.click(await button('Cancel'));
+    expect(screen.queryByText(enBilling.failure.paddle)).not.toBeInTheDocument();
+  });
+
   it('a card that can still be charged can be cancelled after the app became read-only', async () => {
     openPaddleBilling(pro(READ_ONLY), { subscription: card({ status: 'past_due' }), payments: [] });
     expect(await button('Cancel subscription')).toBeEnabled();
