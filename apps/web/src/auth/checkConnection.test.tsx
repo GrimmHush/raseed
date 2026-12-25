@@ -414,7 +414,7 @@ describe('NeedsConnection: Try again (fix round 1, I1)', () => {
       '/auth/refresh': () => (serverUp() ? sessionReply('STOREKEEPER') : unreachable()),
       '/health/live': () => (serverUp() ? reply(200, { status: 'ok' }) : unreachable()),
     });
-    render(<AuthProvider><MemoryRouter><Probe /><NeedsConnection /></MemoryRouter></AuthProvider>);
+    render(<AuthProvider><MemoryRouter><Probe /><NeedsConnection onReachable={() => undefined} /></MemoryRouter></AuthProvider>);
     await waitFor(() => expect(mode()).toBe('offline'));
     await screen.findByRole('button', { name: 'Try again' });
     return mock;
