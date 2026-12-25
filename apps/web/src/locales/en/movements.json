@@ -22,7 +22,7 @@
     "qty": "Quantity",
     "date": "Date",
     "price": "Unit price ({{currency}})",
-    "priceHint": "Leave blank if you do not know it yet. The receipt will wait for a price.",
+    "priceHint": "Leave blank if you do not know it yet. The receipt will wait for a price.", "supplier": "Supplier", "docNo": "Delivery note number",
     "cost": "Unit cost ({{currency}})",
     "expiry": "Expiry date",
     "expiryHint": "Optional. Leave blank if this delivery has no expiry date.",
@@ -180,7 +180,7 @@
     "title": "Void this movement",
     "body": "The movement stays on the card, struck through, and its effect on the balance is reversed.",
     "reason": "Reason",
-    "reasonInvalid": "Give a reason of at least 3 characters.",
+    "reasonInvalid": "Give a reason of at least 3 characters.", "stockUsed": "Some of this stock has already been used, so it can't be voided. Void or correct what used it first.",
     "confirm": "Void movement"
   },
   "editRequests": {
@@ -204,7 +204,7 @@
     "original": "Original",
     "comparison": "Original and proposed values",
     "proposed": "Proposed",
-    "fields": { "qty": "Quantity", "unitPrice": "Unit price", "date": "Date", "direction": "Direction" },
+    "fields": { "qty": "Quantity", "unitPrice": "Unit price", "date": "Date", "direction": "Direction", "supplier": "Supplier", "docNo": "Delivery note number" },
     "direction": { "IN": "In", "OUT": "Out" },
     "note": "Note (optional)",
     "approve": "Approve",

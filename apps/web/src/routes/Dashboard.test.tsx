@@ -5,7 +5,7 @@ import { initI18n, setLocale } from '../i18n';
 import { alertCountsOf } from '../test/alertFixtures';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
-import { resetAlertBannerStore } from '../components/AlertBanner';
+import { resetAlertWatchStore } from '../components/AlertWatch';
 import { qu, quN } from '../test/qtyUnit';
 import { dayInZone } from '@raseed/shared';
 import { presetRange } from '../components/ui/DateRangeFields';
@@ -38,7 +38,7 @@ describe('Dashboard', () => {
   };
   beforeEach(async () => {
     localStorage.clear();
-    resetAlertBannerStore();
+    resetAlertWatchStore();
     localStorage.setItem('raseed.locale', 'ar'); // written Arabic-first; the product default is English
     await initI18n();
     fetcher = vi.fn((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: [], counts: {} }));
@@ -82,10 +82,10 @@ describe('Dashboard', () => {
     expect(note.firstElementChild!.className).toContain('text-danger-700');
     expect(within(screen.getByRole('main')).getByText('7').className).toContain('text-danger-700');
     view.unmount();
-    resetAlertBannerStore();
+    resetAlertWatchStore();
 
-    // Only follow-ups: the total still shows, but plain, with no urgent note.
-    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : alertCountsOf(alertRows('PRICE_PENDING', 7))));
+    // Nothing urgent: the total still shows, but plain, with no urgent note.
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : alertCountsOf([...alertRows('EXPIRY_SOON', 1), ...alertRows('PRICE_PENDING', 6)])));
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByText('1,234,567.50');
     // The nav count shows once the banner's read of the alerts has landed in the store.
@@ -151,7 +151,7 @@ describe('Dashboard', () => {
     await screen.findByText('1,234,567.50');
     expect(screen.getAllByTestId('stat-unit').map((u) => u.textContent)).toEqual(['USD', 'USD', 'USD', 'USD']);
     en.unmount();
-    resetAlertBannerStore();
+    resetAlertWatchStore();
     await setLocale('ar');
     signIn('MANAGEMENT', 'ar');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);

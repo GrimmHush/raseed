@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ChevronDown, KeyRound, Languages, LifeBuoy } from 'lucide-react';
+import { ChevronDown, Download, KeyRound, Languages, LifeBuoy } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
+import { prompt, readInstall, subscribeInstall } from '../../pwa/installStore';
+import { IosInstallGuide } from '../IosInstallGuide';
 import { LanguageToggle } from '../LanguageToggle';
 import { SignOutButton } from '../SignOutButton';
 
@@ -28,6 +30,8 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
   const { t } = useTranslation(['common', 'auth', 'settings']);
   const { session } = useAuth();
   const [open, setOpen] = useState(false);
+  const [guide, setGuide] = useState(false);
+  const install = useSyncExternalStore(subscribeInstall, readInstall);
   const panelId = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -50,6 +54,14 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
     button.current?.focus();
     setOpen(false);
     onSupport();
+  }
+
+  /** The browser's own dialog where it has one; on an iPhone or iPad, how to do it by hand. */
+  function openInstall() {
+    button.current?.focus();
+    setOpen(false);
+    if (install.canPrompt) void prompt();
+    else setGuide(true);
   }
 
   if (!session) return null;
@@ -108,12 +120,19 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
               <LifeBuoy aria-hidden className={ICON} />
               {t('common:support.open')}
             </button>
+            {install.available && (
+              <button type="button" onClick={openInstall} className={`${ROW} ${PRESSED}`}>
+                <Download aria-hidden className={ICON} />
+                {t('common:install.install')}
+              </button>
+            )}
           </div>
           <div className="p-2">
             <SignOutButton row />
           </div>
         </div>
       )}
+      {guide && <IosInstallGuide onClose={() => setGuide(false)} />}
     </div>
   );
 }

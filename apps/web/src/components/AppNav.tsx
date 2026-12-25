@@ -58,23 +58,34 @@ const NAV_GROUPS = [
 ] as const;
 
 /**
- * The open-alert count on an Alerts link (the sidebar's, the drawer's and the bottom bar's): the number for the eye, and
- * the words, urgent part included, for the link's accessible name. Renders nothing when none are open.
+ * The number beside Alerts (D-217): what is urgent, or, with nothing urgent, what is worth a check. Follow-ups (a price
+ * still to enter) have their list on the alerts page and raise no number: 246 of them hid the two that mattered.
+ */
+export function badgeCount(counts: AlertCounts): number {
+  return counts.urgent > 0 ? counts.urgent : counts.attention;
+}
+
+/**
+ * `badgeCount` on an Alerts link (the sidebar's, the drawer's and the bottom bar's): the number for the eye, and the
+ * words, how many are open in all included, for the link's accessible name. Renders nothing at zero.
  */
 export function AlertsCountBadge({ counts, testId }: { counts: AlertCounts; testId: string }) {
-  const { t, i18n } = useTranslation('common');
+  const { t, i18n } = useTranslation(['common', 'alerts']);
   const locale = i18n.language as LocaleValue;
+  const shown = badgeCount(counts);
+  if (shown === 0) return null;
   const open = totalOf(counts);
-  if (open <= 0) return null;
   return (
     <span data-testid={testId} data-urgent={counts.urgent > 0 ? 'true' : 'false'} className="ms-1.5">
       <span aria-hidden="true">
-        <Badge tone={counts.urgent > 0 ? 'danger' : 'info'}>{formatInt(open, locale)}</Badge>
+        <Badge tone={counts.urgent > 0 ? 'danger' : 'warning'}>{formatInt(shown, locale)}</Badge>
       </span>
       <span className="sr-only">
-        {t('nav.alertsCount', { count: open, n: formatInt(open, locale) })}
+        {counts.urgent > 0
+          ? t('common:nav.alertsUrgent', { count: shown, n: formatInt(shown, locale) })
+          : t('alerts:banner_check', { count: shown, n: formatInt(shown, locale) })}
         {/* Two phrases that each stand alone, joined only by punctuation: never one sentence from two plurals. */}
-        {counts.urgent > 0 && `${t('nav.listSeparator')}${t('nav.alertsUrgent', { count: counts.urgent, n: formatInt(counts.urgent, locale) })}`}
+        {open > shown && `${t('common:nav.listSeparator')}${t('common:nav.alertsCount', { count: open, n: formatInt(open, locale) })}`}
       </span>
     </span>
   );
@@ -94,7 +105,6 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
   const isManager = role === Role.STORES_MANAGER;
   // The banner's own read fills these (one fetch per navigation); unknown or none open shows no count.
   const alertCounts = useKnownAlertCounts(session);
-  const openAlerts = alertCounts ? totalOf(alertCounts) : 0;
 
   // The count is the manager's to act on, so only the manager asks for it. A failed read leaves the
   // badge off: a nav that errors is worse than one that is a little behind.
@@ -146,7 +156,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     <span aria-hidden="true" className="nav-pill absolute inset-0 hidden rounded-control bg-brand-700/10 group-aria-[current=page]:block" />
                     <entry.icon aria-hidden className="relative h-5 w-5 shrink-0" />
                     <span className="relative min-w-0 flex-1">{t(entry.labelKey)}</span>
-                    {entry.to === '/alerts' && alertCounts && openAlerts > 0 && (
+                    {entry.to === '/alerts' && alertCounts && (
                       <span className="relative flex"><AlertsCountBadge counts={alertCounts} testId="alerts-count" /></span>
                     )}
                     {entry.to === '/edit-requests' && isManager && pending > 0 && (

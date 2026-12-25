@@ -32,6 +32,7 @@ import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields
 import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { QtyInput } from '../components/movement-fields/QtyInput';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
+import { SupplierFields } from '../components/movement-fields/SupplierFields';
 import { ReturnSourcePicker } from '../components/ReturnSourcePicker';
 import { westernDigits } from '../components/westernDigits';
 import {
@@ -99,6 +100,8 @@ export function prefillFromCommand(issueId: string, type: string, payload: unkno
     direction: p.direction === 'OUT' ? 'OUT' : 'IN',
     occurredAt: text(p.occurredAt) ?? new Date().toISOString(),
     expiryDate: text(p.expiryDate) ?? null,
+    supplier: text(p.supplier) ?? null,
+    docNo: text(p.docNo) ?? null,
     block: text(p.block) ?? null,
     floor: text(p.floor) ?? null,
     apartment: text(p.apartment) ?? null,
@@ -360,6 +363,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [date, setDate] = useState(() => dayInZone(prefill ? prefill.occurredAt : new Date(), timeZone));
   const [expiryDate, setExpiryDate] = useState(prefill?.expiryDate ?? '');
   const [price, setPrice] = useState(prefill?.unitPrice ?? prefill?.unitCost ?? '');
+  const [supplier, setSupplier] = useState(prefill?.supplier ?? '');
+  const [docNo, setDocNo] = useState(prefill?.docNo ?? '');
   // What a movement row does not carry (why it was returned, why it was adjusted) is asked for again.
   const [returnReason, setReturnReason] = useState(prefill?.returnReason ?? '');
   const [returnNote, setReturnNote] = useState(prefill?.returnNote ?? '');
@@ -431,7 +436,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   // fix a refused date or project. A new entry leaves out the type, the project and the block, floor and element:
   // they are choices carried from entry to entry and restored from this user's last issue, not typed input.
   const fields = {
-    type, projectId, itemId: item?.id ?? '', qty, date, expiryDate, price, returnReason, returnNote, sourceId, direction,
+    type, projectId, itemId: item?.id ?? '', qty, date, expiryDate, price, supplier, docNo, returnReason, returnNote, sourceId, direction,
     adjustReason, kind, apartment: tags.apartment, supervisor: tags.supervisor, customValues,
     ...(prefill ? { block: tags.block, floor: tags.floor, element: tags.element } : {}),
   };
@@ -460,6 +465,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     (type === MovementType.ADJUSTMENT && direction === 'IN');
   // Only a receipt of an item that tracks expiry asks for one; the field is optional.
   const expiryOffered = type === MovementType.RECEIPT && Boolean(item?.tracksExpiry);
+  const supplierOffered = type === MovementType.RECEIPT || type === MovementType.RETURN_TO_SUPPLIER;
   // A request to void replaces nothing, so it needs no replacement fields.
   const editing = mode !== 'request' || kind === 'CORRECT';
   const leavesStock =
@@ -615,7 +621,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   /** What the form holds, as `buildEntry` takes it: the one source for the submit and for the quantity's blur check. */
   function entryValues() {
     return {
-      type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
+      type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered, supplier, docNo,
       // A new entry never sends a tag the company hides: the form does not show it, so only a restored value could fill it.
       tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
       ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
@@ -760,7 +766,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       remember(built.body.projectId);
       if (built.type === MovementType.ISSUE) rememberTags(built.body as IssueBody);
       // Ready for the next one: the item, quantity and apartment are what change between entries, so they are
-      // cleared (a stale item is how the wrong one gets issued); type, project and date carry over.
+      // cleared (a stale item is how the wrong one gets issued); type, project and date carry over, and so do the
+      // supplier and the delivery note: one delivery is usually several items.
       setItem(null);
       setQty('');
       // The apartment is specific to one entry; block, floor and element stay for the run of issues on that floor.
@@ -935,6 +942,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     if (value === type) return;
     setType(value as EntryType);
     setPrice('');
+    setSupplier('');
+    setDocNo('');
     setSourceId('');
     setErrors({});
     // A refused tag belongs to an issue's fields, which the new type does not show.
@@ -994,7 +1003,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     <>
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
       <ErrorSummary id="movement-form-errors" errors={summary} focusKey={submitCount} />
-      {formError && <Alert>{formError}</Alert>}
       {syncFirst && (
         <div role="alert" className="space-y-2 animate-settle rounded-control bg-warning-50 px-4 py-3 text-md text-warning-700">
           <p>{t('offline:syncFirst.body')}</p>
@@ -1067,7 +1075,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           </SelectField>
 
           <ItemPicker required projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
-          {item && available !== null && (
+          {/* Not in a correction: the movement being replaced is still in the balance, so the figure would be short by it. */}
+          {mode === 'create' && item && available !== null && (
             <p id={availableId} className="text-sm font-semibold text-ink">
               {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
             </p>
@@ -1093,7 +1102,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             required
             error={errorText('qty')}
             invalid={overIssue}
-            describedBy={[item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
+            describedBy={[mode === 'create' && item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
           >
             <QtyInput value={qty} onBlur={onQtyBlur} onValue={(value) => { markChanged('qty'); setQty(value); edited(); }} />
           </Field>
@@ -1159,6 +1168,15 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             </Field>
           )}
 
+          {supplierOffered && (
+            <SupplierFields
+              supplier={supplier}
+              docNo={docNo}
+              onSupplier={(value) => { setSupplier(value); edited(); }}
+              onDocNo={(value) => { setDocNo(value); edited(); }}
+            />
+          )}
+
           {expiryOffered && (
             <Field id="movement-expiry" label={t('movements:entry.expiry')} hint={t('movements:entry.expiryHint')} error={errorText('expiry')}>
               <Input ltr type="date" className="min-h-11" value={expiryDate} onChange={(event) => { setExpiryDate(event.target.value); edited(); }} />
@@ -1191,6 +1209,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           its inset (no utility competes with it) and gives the page scroll padding to match, so a focused field never
           sits behind either bar. */}
       <div className="entry-submit-bar sticky z-10 -mx-4 space-y-2 bg-white/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
+        {/* Beside the button just pressed (D-217): at the top of a long form a refusal was out of sight. */}
+        {formError && <Alert>{formError}</Alert>}
         <ReadOnlyReason />
         <Button type="submit" writes loading={saving} className="!min-h-14 w-full !text-lg">
           {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}

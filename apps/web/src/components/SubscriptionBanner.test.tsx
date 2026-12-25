@@ -102,7 +102,7 @@ describe('SubscriptionBanner (D-054)', () => {
     open(GRACE_3);
     expect(await screen.findByText('Payment overdue: read-only in 3 days')).toBeInTheDocument();
     expect(screen.getByTestId('subscription-banner')).toHaveAttribute('data-tone', 'danger');
-    expect(screen.getByTestId('subscription-banner')).toHaveClass('bg-danger-700', 'text-white');
+    expect(screen.getByTestId('subscription-banner')).toHaveClass('bg-danger-50', 'text-danger-700');
     await u.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('subscription-banner')).not.toBeInTheDocument();
   });

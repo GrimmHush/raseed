@@ -133,6 +133,31 @@ describe('returns and adjustments', () => {
       expect(res.body.details).toMatchObject({ returnableQty: '0' });
     });
 
+    it('a project never gets back more than it issued, with or without a named issue (D-217)', async () => {
+      await receipt({ qty: '100', unitPrice: '800' }).expect(201);
+      const none = await returnSite({ qty: '1' }).expect(409);
+      expect(none.body).toMatchObject({ code: ERROR_CODES.RETURN_EXCEEDS_ISSUED, details: { returnableQty: '0' } });
+
+      const iss = (await issue({ qty: '8' }).expect(201)).body;
+      expect((await returnSite({ qty: '50' }).expect(409)).body.details).toMatchObject({ returnableQty: '8' });
+      await returnSite({ qty: '6' }).expect(201);
+      // The same material cannot come back again against the issue it was not named against.
+      expect((await returnSite({ qty: '3', sourceMovementId: iss.id }).expect(409)).body.details).toMatchObject({ returnableQty: '2' });
+      await returnSite({ qty: '2', sourceMovementId: iss.id }).expect(201);
+      expect((await balanceOf()).qty.toFixed(0)).toBe('100');
+    });
+
+    it('an issue whose material came back without naming it can be neither voided nor cut below it (D-217)', async () => {
+      await receipt({ qty: '100', unitPrice: '800' }).expect(201);
+      const iss = (await issue({ qty: '10' }).expect(201)).body;
+      await returnSite({ qty: '6' }).expect(201);
+      const replacement = (qty: string) => ({ projectId, itemId, qty, occurredAt: iss.occurredAt });
+      expect((await post(`/movements/${iss.id}/void`, { reason: 'entered twice' }).expect(409)).body.code).toBe(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS);
+      expect((await post(`/movements/${iss.id}/correct`, { reason: 'miscounted', replacement: replacement('5') }).expect(409)).body.code).toBe(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS);
+      await post(`/movements/${iss.id}/correct`, { reason: 'miscounted', replacement: replacement('6') }).expect(201);
+      expect((await balanceOf()).qty.toFixed(0)).toBe('100');
+    });
+
     it("a return naming another project's issue, or a receipt, is RETURN_SOURCE_INVALID", async () => {
       const rec = (await receipt({ qty: '100', unitPrice: '800' }).expect(201)).body;
       await post('/movements/receipt', {

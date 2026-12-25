@@ -41,6 +41,8 @@ const REQUEST_SELECT = {
       qty: true,
       unitPrice: true,
       occurredAt: true,
+      supplier: true,
+      docNo: true,
       item: { select: { id: true, code: true, nameEn: true, nameAr: true } },
     },
   },

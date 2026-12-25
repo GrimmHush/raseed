@@ -6,6 +6,7 @@ import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
+import { Notice } from './ui/Notice';
 
 /** How long "Resend email" stays off after a send. The server also limits it to 3 an hour per user. */
 export const RESEND_COOLDOWN_SECONDS = 60;
@@ -92,27 +93,23 @@ export function VerificationBanner() {
   }
 
   return (
-    <div
-      data-testid="verification-banner"
-      data-variant={trialVerification}
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-warning-50 px-4 py-2 text-sm font-semibold text-warning-700"
-    >
+    <Notice tone="warning" data-testid="verification-banner" data-variant={trialVerification}>
       <span>{text}</span>
       <span className="flex flex-wrap items-center gap-3">
         {phoneOnly ? (
-          <Link to="/settings/billing" className="min-h-11 content-center underline">{t('verifyBanner.goToBilling')}</Link>
+          <Link to="/settings/billing" className="min-h-11 content-center font-semibold underline">{t('verifyBanner.goToBilling')}</Link>
         ) : noEmail ? null : (
           <button
             type="button"
             onClick={() => void resend()}
             disabled={busy || cooldown > 0}
-            className="min-h-11 px-2 underline disabled:no-underline disabled:opacity-60"
+            className="min-h-11 px-2 font-semibold underline disabled:no-underline disabled:opacity-60"
           >
             {cooldown > 0 ? t('verifyBanner.resendWait', { seconds: cooldown }) : t('verifyBanner.resend')}
           </button>
         )}
         <span role="status" className="font-normal">{error ?? (sent ? t('verifyBanner.sent') : '')}</span>
       </span>
-    </div>
+    </Notice>
   );
 }

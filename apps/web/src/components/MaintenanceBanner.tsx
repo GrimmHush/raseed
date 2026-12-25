@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_TIMEZONE, dayInZone, type LocaleValue } from '@raseed/shared';
 import { useSubscription } from '../auth/useSubscription';
+import { Notice } from './ui/Notice';
 import { formatClock, formatDay, formatInstant } from './relativeTime';
 
 // The key carries startsAt exactly as /me sent it, so a rescheduled window shows again.
@@ -52,9 +53,9 @@ export function MaintenanceBanner() {
   }
 
   return (
-    <div role="status" data-testid="maintenance-banner" className="flex flex-wrap items-center justify-between gap-3 bg-brand-50 px-4 py-2 text-sm text-brand-700">
+    <Notice role="status" data-testid="maintenance-banner">
       <span>{text}</span>
-      <button type="button" onClick={dismiss} className="min-h-11 px-3">{t('maintenance.dismiss')}</button>
-    </div>
+      <button type="button" onClick={dismiss} className="min-h-11 px-3 font-semibold text-brand-700">{t('maintenance.dismiss')}</button>
+    </Notice>
   );
 }

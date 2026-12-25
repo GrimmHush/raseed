@@ -44,7 +44,6 @@ describe('focus outline', () => {
   it.each([
     ['a dark surface (website)', '.bg-brand-950 :focus-visible'],
     ['a teal panel (item card figure, website)', '.bg-brand-700 :focus-visible'],
-    ['the red grace and read-only subscription banner (bg-danger-700)', '.bg-danger-700 :focus-visible'],
   ])('is white on %s', (_surface, selector) => {
     expect(rulesFor(selector)).toContainEqual({ media: '', decls: ['outline-color:#fff'] });
   });

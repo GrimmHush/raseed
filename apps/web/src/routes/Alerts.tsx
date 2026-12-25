@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { AlertType, formatInt, formatMoney, formatQty, type LocaleValue } from '@raseed/shared';
@@ -15,6 +15,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
 import { SEVERITY_ORDER, severityOfRow, type Severity } from '../components/alertSeverity';
+import { isolateValues } from '../components/isolateName';
 import { RetryButton } from '../components/ui/RetryButton';
 
 const KNOWN: readonly string[] = Object.values(AlertType);
@@ -112,8 +113,8 @@ export function Alerts() {
     groups.set(a.type, list);
   }
 
-  const facts = (a: AlertRow): string[] => {
-    const out: string[] = [];
+  const facts = (a: AlertRow): ReactNode[] => {
+    const out: ReactNode[] = [];
     // The project is the row's sub-heading, so it is not repeated here.
     if (a.type === AlertType.EDIT_REQUESTS_PENDING) {
       if (a.qty !== undefined) out.push(t('alerts:facts.count', { value: formatInt(Number(a.qty), locale) }));
@@ -122,8 +123,9 @@ export function Alerts() {
       const planRow = a.type === AlertType.PLAN_REACHED || a.type === AlertType.PLAN_EXCEEDED;
       out.push(t(planRow ? 'alerts:facts.planned' : 'alerts:facts.threshold', { value: formatQty(a.threshold, locale) }));
     }
-    // A calendar day already in the company zone (D-024): shown as given, never re-zoned.
-    if (a.date) out.push(t('alerts:facts.date', { value: a.date }));
+    // A calendar day already in the company zone (D-024): shown as given, never re-zoned. Isolated: after an Arabic word
+    // its parts would read the other way round.
+    if (a.date) out.push(isolateValues(t, 'alerts:facts.date', { value: <bdi>{a.date}</bdi> }));
     if (a.value !== undefined) out.push(t('alerts:facts.value', { value: formatMoney(a.value, locale) }));
     return out;
   };

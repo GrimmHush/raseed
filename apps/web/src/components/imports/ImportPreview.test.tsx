@@ -64,6 +64,26 @@ describe('ImportPreview', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it.each([
+    [{ firstDay: '2026-12-05', lastDay: '2026-12-24' }, 'Dated from December 5, 2026 to December 24, 2026'],
+    [{ firstDay: '2026-12-05', lastDay: '2026-12-05' }, 'All dated December 5, 2026'],
+  ])('says the days a ledger file covers, the month in words (D-217)', (summary, text) => {
+    open(job({ kind: 'MOVEMENTS', summary }));
+    expect(screen.getByTestId('import-days')).toHaveTextContent(text);
+  });
+
+  it('names the month in Arabic too', async () => {
+    await setLocale('ar');
+    open(job({ kind: 'MOVEMENTS', summary: { firstDay: '2026-12-05', lastDay: '2026-12-05' } }));
+    expect(screen.getByTestId('import-days')).toHaveTextContent('5 ديسمبر 2026');
+  });
+
+  it('says no days for a file without them, or one that cannot be imported', () => {
+    open(job());
+    open(job({ kind: 'MOVEMENTS', status: 'INVALID', summary: { firstDay: '2026-12-05', lastDay: '2026-12-24' }, issues: [{ row: 2, column: 'qty', code: 'REQUIRED', severity: 'ERROR' }] }));
+    expect(screen.queryByTestId('import-days')).not.toBeInTheDocument();
+  });
+
   it('lists errors before warnings, labels columns and the file row, and keeps Confirm disabled', async () => {
     open(job({
       status: 'INVALID',

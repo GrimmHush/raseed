@@ -67,6 +67,23 @@ const bodyCells = () =>
 
 const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
 
+describe('CardTable, who and which paper (D-217)', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  it('shows the supplier and the delivery note under the type', () => {
+    render(<CardTable rows={[row('t1', { supplier: 'Bamburi', docNo: 'DN-42' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    expect(screen.getByRole('table')).toHaveTextContent('Supplier: Bamburi · Delivery note number: DN-42');
+  });
+
+  it('names the project on a phone too', () => {
+    render(<CardTable rows={[row('t1')]} locale="en" timeZone={ZONE} itemId={ITEM} projectName={(id) => NAMES[id]!} />);
+    expect(screen.getByText('Westlands').closest('td')!.dataset['label']).toMatch(/^Project/);
+  });
+});
+
 describe('CardTable scroll region', () => {
   beforeEach(async () => {
     await initI18n();
@@ -482,7 +499,7 @@ describe('CardTable on a phone', () => {
   it('the card leaves cost and value to wider screens', () => {
     render(<CardTable rows={[row('r1')]} locale="en" timeZone={ZONE} itemId={ITEM} projectName={(id) => NAMES[id]!} />);
     const r = screen.getAllByRole('row')[1]!;
-    for (const el of [screen.getByTestId('running-value'), ...within(r).getAllByRole('cell').filter((c) => /700|70,000|Westlands/.test(c.textContent ?? '') && c.getAttribute('data-testid') !== 'running-qty')]) {
+    for (const el of [screen.getByTestId('running-value'), ...within(r).getAllByRole('cell').filter((c) => /700|70,000/.test(c.textContent ?? '') && c.getAttribute('data-testid') !== 'running-qty')]) {
       expect(el.className).toContain('hidden');
       expect(el).not.toHaveAttribute('data-label');
     }

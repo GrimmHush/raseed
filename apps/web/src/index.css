@@ -255,11 +255,9 @@ html[dir='rtl'][data-navigating]::before {
     outline-offset: 2px;
   }
   /* The outline is drawn on the surface around the control. On a dark surface (brand-950: the website)
-     and on the red grace and read-only subscription banner (bg-danger-700, every role sees it) the teal outline
-     would all but vanish (about 1.2:1 on the red): white instead. focusOutline.test.ts checks the compiled rules. */
+     and on a teal panel (brand-700) the teal outline would all but vanish: white instead. focusOutline.test.ts checks the compiled rules. */
   .bg-brand-950 :focus-visible,
-  .bg-brand-700 :focus-visible,
-  .bg-danger-700 :focus-visible {
+  .bg-brand-700 :focus-visible {
     outline-color: theme(colors.white);
   }
 }
@@ -307,6 +305,10 @@ html[dir='rtl'][data-navigating]::before {
   }
   html:has(.entry-form) {
     scroll-padding-block-end: calc(7rem + var(--bottom-nav, env(safe-area-inset-bottom, 0px)));
+  }
+  /* A refusal is said in the submit bar, which is then taller. */
+  html:has(.entry-submit-bar [role='alert']) {
+    scroll-padding-block-end: calc(13rem + var(--bottom-nav, env(safe-area-inset-bottom, 0px)));
   }
 }
 

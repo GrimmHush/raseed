@@ -44,7 +44,7 @@
     "existingMovement": "Existing movement",
     "error": "Error",
     "warning": "Warning",
-    "noIssues": "No issues found. The file is ready to import.",
+    "noIssues": "No issues found. The file is ready to import.", "days": "Dated from {{from}} to {{to}}", "oneDay": "All dated {{day}}", "daysHint": "If this looks wrong, the day and month may be swapped in the file.",
     "hasErrors": "Fix the errors in the file and upload it again. The issue report lists each one beside its row.",
     "downloadIssues": "Download issue report",
     "acceptNegative": "I understand these items will show negative history",

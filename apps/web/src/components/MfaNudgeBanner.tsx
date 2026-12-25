@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Role, SubscriptionStatus } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { useSubscription } from '../auth/useSubscription';
+import { Notice } from './ui/Notice';
 import { dismissMfaNudge, isMfaNudgeDismissed } from '../offline/localUserState';
 
 /** Where two-step sign-in is set up: the account page's "Two-step sign-in" card. */
@@ -40,22 +41,19 @@ export function MfaNudgeBanner() {
   }
 
   return (
-    <div
-      data-testid="mfa-nudge"
-      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-brand-50 px-4 py-2 text-sm text-brand-700"
-    >
+    <Notice data-testid="mfa-nudge">
       <span>{t('mfa.nudge.message')}</span>
       <span className="flex flex-wrap items-center gap-2">
         <Link
           to={`${MFA_SETTINGS_PATH}#${MFA_SETTINGS_ANCHOR}`}
-          className="flex min-h-11 items-center rounded-full bg-brand-700 px-4 font-semibold transition duration-150 hover:bg-brand-800 active:scale-[0.97] text-white"
+          className="flex min-h-11 items-center px-3 font-semibold text-brand-700 underline"
         >
           {t('mfa.nudge.action')}
         </Link>
-        <button type="button" onClick={dismiss} className="min-h-11 px-3 underline">
+        <button type="button" onClick={dismiss} className="min-h-11 px-3 text-ink-muted">
           {t('mfa.nudge.dismiss')}
         </button>
       </span>
-    </div>
+    </Notice>
   );
 }

@@ -26,10 +26,10 @@ import { MovementsService, type EntryInput, type ImportedMovement } from '../../
 import { matchTag, ProjectListsService, type TagLists } from '../../project-lists/project-lists.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ValuationService, type LedgerKey } from '../../valuation/valuation.service';
-import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
+import { codeField, daysOf, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
 import { ImportPipelineRegistry } from './registry';
 import { cellText, issue, readCustomFields, readRow, swappedCustomDateIssues, swappedDateIssues, zodIssues, type CellValue } from './row-schema';
-import type { ImportPipeline, ParsedRow, PipelineContext } from './types';
+import type { ImportDays, ImportPipeline, ParsedRow, PipelineContext } from './types';
 
 const COLUMNS = IMPORT_TEMPLATES.MOVEMENTS.columns;
 const ITEM_CODE_COLUMN = COLUMNS.find((c) => c.key === 'itemCode')!;
@@ -157,7 +157,7 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
     return lockFileLedgers(this.items, this.valuation, projectId, itemCodesOf(rows, ITEM_CODE_COLUMN, ctx));
   }
 
-  async validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: MovementsPlan }> {
+  async validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: MovementsPlan; days?: ImportDays }> {
     const projectId = ctx.projectId;
     if (projectId === null) throw new Error('MOVEMENTS needs a project');
 
@@ -186,6 +186,7 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
     const planned = accepted.map((a) => a.movement);
     return {
       issues,
+      days: daysOf(accepted),
       plan: {
         keys,
         rows: planned,

@@ -8,6 +8,7 @@ import {
   MovementType,
   movementInputByType,
   roundUnitCost,
+  type Decimal,
   type MovementDirectionValue,
   type MovementTypeValue,
 } from '@raseed/shared';
@@ -102,7 +103,9 @@ export class CorrectionsService {
     await this.assertVoidable(target);
     this.assertPermitted(target, 'void');
 
+    const outBefore = await this.outstandingOf(target);
     const voidMovementId = await this.writeVoid(target, reason, ctx);
+    await this.assertReturnsStillCovered(target, outBefore);
     await this.valuation.assertNoNewNegatives({ keys, insertedIds: [voidMovementId], voidedIds: [target.id], replaces: [] });
 
     await this.audit.record({
@@ -162,8 +165,9 @@ export class CorrectionsService {
       await this.movements.assertMayEnterPrices(target.projectId);
     }
 
+    const outBefore = await this.outstandingOf(target);
     const voidMovementId = await this.writeVoid(target, reason, ctx);
-    if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnable(entry.input);
+    if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnable(entry.input, target);
 
     const { direction, specific } = entryFor(entry);
     const created = await this.movements.insertMovement(
@@ -180,6 +184,7 @@ export class CorrectionsService {
       },
       { skipBalanceGuard: true },
     );
+    await this.assertReturnsStillCovered(target, outBefore);
     await this.valuation.assertNoNewNegatives({
       keys,
       insertedIds: [voidMovementId, created.id],
@@ -227,6 +232,23 @@ export class CorrectionsService {
       },
     });
     return { voidMovementId, replacementMovementId: created.id };
+  }
+
+  /** What the target's project still has out of its item, read before an ISSUE is voided or replaced; null for any other type. */
+  private async outstandingOf(target: Pick<VoidTarget, 'projectId' | 'itemId'> & { type: string }): Promise<Decimal | null> {
+    return target.type === MovementType.ISSUE ? this.movements.outstandingQty(target.projectId, target.itemId) : null;
+  }
+
+  /**
+   * D-217 from the other side: taking an issue away, or making it smaller, must not leave more returned than issued,
+   * also where the return names no issue. A ledger that was already over is refused only when this makes it worse.
+   */
+  private async assertReturnsStillCovered(target: Pick<VoidTarget, 'id' | 'projectId' | 'itemId'>, before: Decimal | null): Promise<void> {
+    if (before === null) return;
+    const after = await this.movements.outstandingQty(target.projectId, target.itemId);
+    if (after.isNegative() && after.lessThan(before)) {
+      throw DomainException.conflict(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS, { movementId: target.id });
+    }
   }
 
   /**

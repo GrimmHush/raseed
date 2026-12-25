@@ -89,6 +89,8 @@ const prefillOf = (row: CardRow, itemId: string): MovementPrefill => ({
   direction: row.direction,
   occurredAt: row.occurredAt,
   expiryDate: row.expiryDate ?? null,
+  supplier: row.supplier ?? null,
+  docNo: row.docNo ?? null,
   block: row.block ?? null,
   floor: row.floor ?? null,
   apartment: row.apartment ?? null,
@@ -149,7 +151,7 @@ const LedgerRow = memo(function LedgerRow({
       >
         <td role="cell" className={`${tdDate} ${STACK_LABEL}`} {...cellLabel(t('card.date'), t)}>{dayInZone(row.occurredAt, timeZone)}</td>
         {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
-        {project !== undefined && <td role="cell" className={`${td} ${STACK_HIDE}`}><bdi>{project}</bdi></td>}
+        {project !== undefined && <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.project'), t)}><bdi>{project}</bdi></td>}
         <td role="cell" className={`${td} ${STACK_LABEL}`} {...cellLabel(t('card.type'), t)}>
           <div className="space-y-1">
             <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} voided={row.voided} /></span>
@@ -164,6 +166,13 @@ const LedgerRow = memo(function LedgerRow({
               // Inline-block: the row's line-through stops at it, and the reason is what the strike-through needs.
               <span className="inline-block text-xs text-ink-muted no-underline">
                 {t('card.voidReason')}: <bdi>{row.voidReason}</bdi>
+              </span>
+            )}
+            {(row.supplier || row.docNo) && (
+              <span className="inline-block text-xs text-ink-muted no-underline">
+                {row.supplier && <>{t('entry.supplier')}: <bdi>{row.supplier}</bdi></>}
+                {row.supplier && row.docNo && ' · '}
+                {row.docNo && <>{t('entry.docNo')}: <bdi>{row.docNo}</bdi></>}
               </span>
             )}
             {row.transferId && (

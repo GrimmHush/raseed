@@ -22,6 +22,7 @@ import { useAuth, useCompanyTimeZone } from '../../auth/AuthProvider';
 import { useApi } from '../../api/queries';
 import { useErrorText } from '../../auth/formErrors';
 import { displayName } from '../itemName';
+import { formatDayInWords } from '../relativeTime';
 import { useDownload } from '../useDownload';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
@@ -130,6 +131,16 @@ function detailText(issue: ImportIssue, t: TFunction, { locale, column, timeZone
   }
 }
 
+/** The days the file was read as, months by name, so 5 December read as 12 May is seen before it is saved (D-217). */
+function daysText(job: ImportJobDto, t: TFunction, locale: LocaleValue): string | null {
+  const { firstDay, lastDay } = job.summary ?? {};
+  if (typeof firstDay !== 'string' || typeof lastDay !== 'string') return null;
+  const name = (day: string) => formatDayInWords(day, locale);
+  return firstDay === lastDay
+    ? t('imports:preview.oneDay', { day: name(firstDay) })
+    : t('imports:preview.days', { from: name(firstDay), to: name(lastDay) });
+}
+
 interface ImportPreviewProps {
   /** The job as uploaded or opened from history. The parent keys this component by job id. */
   initial: ImportJobDto;
@@ -170,6 +181,8 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const committed = job.status === ImportStatus.COMMITTED;
   const reversed = job.status === ImportStatus.REVERSED;
   const canConfirm = job.status === ImportStatus.VALIDATED && errors === 0 && (!negatives || accepted) && !busy && !uploadAgain;
+
+  const days = daysText(job, t, locale);
 
   const reload = async () => {
     try {
@@ -253,6 +266,13 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
             </div>
           ))}
         </dl>
+      )}
+
+      {days && errors === 0 && !committed && !reversed && (
+        <div data-testid="import-days" className="rounded-control bg-surface px-4 py-3 text-md text-ink">
+          <p className="font-semibold">{days}</p>
+          <p className="text-sm text-ink-muted">{t('preview.daysHint')}</p>
+        </div>
       )}
 
       {changed && <Alert tone="warning">{t('preview.dataChanged')}</Alert>}

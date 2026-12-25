@@ -11,6 +11,29 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-217 — Messages where they are read, and returns that cannot exceed issues (M34)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner: the red bar and the other strips go; the rest are agent rulings,
+`docs/superpowers/plans/2026-12-25-m34-clear-messages.md`, costs in `docs/M34-CLOSEOUT.md`). Replaces: the red strip of
+`HANDOVER.md` 7.8 and M21's version of it, M13-g's install banner and its "after the first save" rule, the "ready to work
+offline" notice, and the rule that only a return naming an issue is limited by it.
+
+**Context.** A walk through every page found refusals shown out of sight, a return of 50 accepted where 8 were issued, two
+receipt fields the server stored and no screen offered, and Arabic dates with day and year swapped. The owner found the
+strips across every screen tiring.
+
+**Decision, notices.** The Alerts link's number replaces the strip; a rise in urgent alerts is still announced to a screen
+reader. The other notices are cards in the page (`ui/Notice.tsx`). A failed read of the alerts shows no marker any more: the
+last known number stays, and the alerts page says when it cannot load.
+
+**Decision, returns.** `assertReturnable` holds every return from site to live issues less live returns of that item in that
+project, and one that names an issue to that issue as well. A correction and an offline entry pass through the same check. An
+import and its undo do not: they record what happened. An issue cannot be voided or cut below what has come back, whether or
+not a return names it. Where a ledger is already over, a return can be corrected but never upwards.
+
+**Consequences.** An offline return above the limit is refused at sync, like any other. A new kind of notice uses `Notice`.
+
 ## D-216 — Opening a screen is a move, and the screens people meet first are put in order (M33)
 
 **Date:** 2026-12-25

@@ -67,6 +67,13 @@ describe('VoidDialog', () => {
     expect(screen.getByRole('dialog')).toHaveAttribute('open');
   });
 
+  it('says the stock was used when it was, not to enter a smaller quantity (D-217)', async () => {
+    open({ '/movements/m1/void': reply(409, { code: 'INSUFFICIENT_STOCK' }) });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Entered twice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Void movement' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Some of this stock has already been used');
+  });
+
   it('Cancel closes the dialog and tells the parent', () => {
     const { onClose } = open();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

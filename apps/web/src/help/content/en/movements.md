@@ -6,10 +6,10 @@ A movement is one line in an item's record: stock coming in, going out, or being
 
 Choose the **Movement type** at the top of the screen.
 
-- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation).
+- **Receipt**: goods arriving from a supplier. The price is optional; see [valuation](/help/valuation). You can also enter the supplier and the number on the delivery note; both show on the item card.
 - **Issue**: goods leaving the store for use on site. The screen shows the quantity available.
-- **Return from site**: unused goods coming back. You can name the issue they came from.
-- **Return to supplier**: goods sent back to the supplier. Both kinds of return ask for a reason: Excess, Damaged, Not matching specification, or Other, which needs a note.
+- **Return from site**: unused goods coming back. You can name the issue they came from. A project can't return more of an item than it issued. If the material was issued before you used Raseed Stock, a stores manager adds it with an adjustment.
+- **Return to supplier**: goods sent back to the supplier, with the supplier and the delivery note number if you have them. Both kinds of return ask for a reason: Excess, Damaged, Not matching specification, or Other, which needs a note.
 - **Adjustment** and **Opening balance**: stores managers only, in their own group of the list. An adjustment is in or out and needs a reason of at least 3 characters. An opening balance is stock already on hand when a project starts.
 
 Moving stock to another project is not a movement type here: use [Transfers](/help/transfers).

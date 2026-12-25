@@ -18,7 +18,7 @@ import {
   type CreateReceiptInput,
   type CreateReturnFromSiteInput,
   type CreateReturnToSupplierInput,
-  type Decimal,
+  Decimal,
   type MovementDirectionValue,
   type MovementTypeValue,
   type SetReceiptPriceInput,
@@ -268,6 +268,9 @@ export class MovementsService {
   /** Live issues of an item in a project with quantity still returnable, newest first. */
   async returnableIssues(projectId: string, itemId: string) {
     await this.projects.assertCanAccess(projectId);
+    // No single issue can take back more than the project still has out (`assertReturnable`).
+    const outstanding = await this.outstandingQty(projectId, itemId);
+    if (outstanding.lessThanOrEqualTo(0)) return [];
     const LIMIT = 50;
     const PAGE = 100;
     const out: {
@@ -289,7 +292,7 @@ export class MovementsService {
       });
       for (const issue of issues) {
         const returned = await this.returnedQtyAgainst(issue.id);
-        const returnable = dec(issue.qty).minus(returned);
+        const returnable = Decimal.min(outstanding, dec(issue.qty).minus(returned));
         if (returnable.lessThanOrEqualTo(0)) continue;
         out.push({
           id: issue.id,
@@ -311,11 +314,11 @@ export class MovementsService {
    * `returnableIssues` for many projects at once (D-045, Amendment B4): the offline reference
    * snapshot's copy of what the ReturnSourcePicker lists. The same predicate and order as
    * `returnableIssues` (a live ISSUE, its quantity less the live RETURN_FROM_SITE rows naming it,
-   * above zero; newest first by occurredAt, createdAt, id) and the same fields plus the ledger, over
+   * above zero, and never more than the ledger still has out; newest first by occurredAt, createdAt, id) and the same fields plus the ledger, over
    * every item, limited to issues on or after `since` and to `perProject` rows per project. No
    * access check: the caller passes only projects the reader reaches.
    *
-   * Two single-table reads joined here, not one SQL join, on purpose. The first form was a LATERAL
+   * Three single-table reads joined here, not one SQL join, on purpose. The first form was a LATERAL
    * sum per issue, rescanned once per issue; where Postgres JIT-compiled it (an estimated cost over
    * `jit_above_cost`, as CI's fresh statistics gave) each rescan paid for it, 1.6-2.8 s for 2,000
    * issues instead of 10 ms. A scan and a GROUP BY have no rescans and no join for the planner to
@@ -346,6 +349,15 @@ export class MovementsService {
         AND "type" = 'RETURN_FROM_SITE' AND "voided" = false
         AND "sourceMovementId" IS NOT NULL
       GROUP BY "sourceMovementId"`;
+    const outstandingRows = await this.prisma.db.$queryRaw<{ projectId: string; itemId: string; qty: string }[]>`
+      SELECT "projectId"::text AS "projectId", "itemId"::text AS "itemId",
+        SUM(CASE WHEN "type" = 'ISSUE' THEN qty ELSE -qty END)::text AS qty
+      FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid
+        AND "projectId" = ANY(${scope}::uuid[])
+        AND "type" IN ('ISSUE', 'RETURN_FROM_SITE') AND "voided" = false
+      GROUP BY "projectId", "itemId"`;
+    const outstandingOf = new Map(outstandingRows.map((r) => [`${r.projectId}:${r.itemId}`, dec(r.qty)]));
     const returnedBy = new Map(returnedRows.map((r) => [r.id, dec(r.returned)]));
 
     const out = [];
@@ -354,7 +366,7 @@ export class MovementsService {
       const count = taken.get(issue.projectId) ?? 0;
       if (count >= perProject) continue;
       const returned = returnedBy.get(issue.id) ?? dec(0);
-      const returnable = dec(issue.qty).minus(returned);
+      const returnable = Decimal.min(outstandingOf.get(`${issue.projectId}:${issue.itemId}`) ?? 0, dec(issue.qty).minus(returned));
       if (returnable.lessThanOrEqualTo(0)) continue;
       taken.set(issue.projectId, count + 1);
       out.push({
@@ -378,17 +390,35 @@ export class MovementsService {
    * item, that the return does not exceed what remains returnable, and is not dated before it.
    * Public for a correction whose replacement is a return: the same rules apply to it, checked
    * after the original's void flag is flipped, so a corrected return's own quantity reads as freed.
+   *
+   * With or without a source, a project never gets back more of an item than it issued (D-217): both limits hold, so
+   * the same material cannot come back once against its issue and once more against none. `replaced` is the voided
+   * return a correction replaces.
    */
-  async assertReturnable(input: CreateReturnFromSiteInput): Promise<void> {
+  async assertReturnable(input: CreateReturnFromSiteInput, replaced?: { itemId: string; qty: Prisma.Decimal }): Promise<void> {
     const issue = await this.assertReturnSource(input);
-    if (issue === null) return;
-    const returnable = dec(issue.qty).minus(await this.returnedQtyAgainst(issue.id));
+    let returnable = await this.outstandingQty(input.projectId, input.itemId);
+    // A ledger already over (an import, or returns from before the limit) can still be corrected, only never upwards.
+    if (replaced?.itemId === input.itemId) returnable = Decimal.max(returnable, dec(replaced.qty));
+    if (issue !== null) returnable = Decimal.min(returnable, dec(issue.qty).minus(await this.returnedQtyAgainst(issue.id)));
     if (roundQty(input.qty).greaterThan(returnable)) {
       throw DomainException.conflict(ERROR_CODES.RETURN_EXCEEDS_ISSUED, {
-        returnableQty: returnable.toString(),
+        // Imported history can hold more returns than issues; nothing can come back then, never "minus five".
+        returnableQty: Decimal.max(returnable, 0).toString(),
       });
     }
-    if (input.occurredAt < issue.occurredAt) throw fieldInvalid('occurredAt');
+    if (issue !== null && input.occurredAt < issue.occurredAt) throw fieldInvalid('occurredAt');
+  }
+
+  /** What the project's live issues of an item took out, less what its live returns from site brought back. */
+  async outstandingQty(projectId: string, itemId: string): Promise<Decimal> {
+    const sums = await this.prisma.db.movement.groupBy({
+      by: ['type'],
+      where: { companyId: currentTenant().companyId, projectId, itemId, voided: false, type: { in: [MovementType.ISSUE, MovementType.RETURN_FROM_SITE] } },
+      _sum: { qty: true },
+    });
+    const of = (type: MovementTypeValue) => dec(sums.find((s) => s.type === type)?._sum.qty ?? 0);
+    return of(MovementType.ISSUE).minus(of(MovementType.RETURN_FROM_SITE));
   }
 
   /**

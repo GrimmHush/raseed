@@ -8,12 +8,6 @@
   "banner_urgent_few": "{{n}} تنبيهات عاجلة",
   "banner_urgent_many": "{{n}} تنبيها عاجلا",
   "banner_urgent_other": "{{n}} تنبيه عاجل",
-  "banner_more_zero": "لا تنبيهات أخرى للمراجعة",
-  "banner_more_one": "تنبيه آخر للمراجعة",
-  "banner_more_two": "تنبيهان آخران للمراجعة",
-  "banner_more_few": "{{n}} تنبيهات أخرى للمراجعة",
-  "banner_more_many": "{{n}} تنبيها آخر للمراجعة",
-  "banner_more_other": "{{n}} تنبيه آخر للمراجعة",
   "banner_check_zero": "لا تنبيهات للمراجعة",
   "banner_check_one": "تنبيه واحد للمراجعة",
   "banner_check_two": "تنبيهان للمراجعة",
@@ -26,8 +20,6 @@
     "followUp": "للمتابعة"
   },
   "showAll": "عرض الكل ({{n}})",
-  "unknown": "تعذر التحقق من التنبيهات. افتح صفحة التنبيهات.",
-  "view": "عرض التنبيهات",
   "types": {
     "MIN_QTY": "أقل من الحد الأدنى للكمية",
     "EXPIRY_SOON": "ينتهي قريبا",

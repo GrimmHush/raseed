@@ -302,7 +302,7 @@ export class ImportsService {
           createdAt: new Date(),
         };
         const duplicate = await this.alreadyImported(kind, projectId, rowsSha256);
-        const { issues } = await pipeline.validate(read.rows, ctx);
+        const { issues, days } = await pipeline.validate(read.rows, ctx);
         const all = [...read.issues, ...(duplicate ? [duplicate] : []), ...issues];
         const job = await db.importJob.create({
           data: tenantCreate<Prisma.ImportJobUncheckedCreateInput>({
@@ -317,6 +317,8 @@ export class ImportsService {
             rowCount: read.rows.length,
             rows: read.rows as unknown as Prisma.InputJsonValue,
             issues: all as unknown as Prisma.InputJsonValue,
+            // D-217: the days the file was read as, for the preview; a commit replaces them with its counts.
+            ...(days ? { summary: days } : {}),
             createdById: requireUserId(),
             createdAt: ctx.createdAt,
           }),

@@ -1,5 +1,4 @@
 import { CLIENT_LEVEL, ERROR_CODES, MIN_CLIENT_HEADER } from '@raseed/shared';
-import { markEngaged } from '../pwa/installStore';
 import { requireUpdate } from '../pwa/updateStore';
 import { reportError } from '../observability/sentry';
 
@@ -126,19 +125,6 @@ function checkClientLevel(response: Response): void {
   }
 }
 
-/**
- * M13-g (ruling T8-b): any successful write is the engagement the install prompt waits for. Session endpoints are
- * not a save, nor is the sync, which marks it only when it applied something (OfflineProvider), nor the platform realm.
- * Final review M4: nor a preference (switching language) or resending the verification email: neither is work saved.
- * M14 (D-110): nor the user's own two-step sign-in settings (`/me/mfa/...`).
- * M17c Task 3: nor the terms banner's impression or dismissal (`/legal/banner-seen`, `/legal/banner-dismiss`).
- */
-const NOT_A_SAVE = /^\/((auth|sync|platform)(\/|$)|me\/(locale|verification-email|mfa\/[a-z/-]+)$|legal\/banner-(seen|dismiss)$)/;
-function noteSave(path: string, method: string | undefined): void {
-  if (!/^(POST|PUT|PATCH|DELETE)$/i.test(method ?? 'GET') || NOT_A_SAVE.test(path)) return;
-  markEngaged();
-}
-
 /** How many request ids "Report a problem" carries (M18 Task 10, D-167). */
 export const RECENT_REQUEST_IDS = 5;
 /** The API's request id is a UUID (`request-id.middleware.ts` `assignRequestId`); anything else is never kept. */
@@ -192,7 +178,6 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
   checkClientLevel(response);
   noteRequestId(response.headers.get('x-request-id'));
 
-  if (response.ok) noteSave(path, init.method);
 
   if (!response.ok) {
     let body: { code?: string; details?: Record<string, unknown>; requestId?: unknown } = {};
