@@ -28,6 +28,29 @@ describe('parsePaddleEvent (M31, D-201; bodies from the sandbox)', () => {
       totalMinor: 12_180,
       period: { startsAt: new Date('2026-12-22T17:27:31.102Z'), endsAt: new Date('2027-01-22T17:27:31.102Z') },
       paidAt: new Date('2026-12-22T17:27:31.102Z'),
+      card: null,
+    });
+  });
+
+  describe('the card (D-221; statuses as the sandbox sends them)', () => {
+    const pay = (status: string, last4: string) => ({ status, captured_at: null, method_details: { type: 'card', card: { type: 'visa', last4, expiry_month: 1, expiry_year: 2030, cardholder_name: 'A Name' } } });
+    const cardOf = (payments: unknown[]) => parsePaddleEvent(withData(fixture('transaction-completed'), { payments }));
+
+    it('is the one that paid, not the one refused beside it, and only its brand and last four digits', () => {
+      expect(cardOf([pay('error', '0002'), pay('captured', '4242')])).toMatchObject({ card: { type: 'visa', last4: '4242' } });
+      expect((cardOf([pay('captured', '4242')]) as { card: object }).card).toEqual({ type: 'visa', last4: '4242' });
+    });
+
+    it('is the new one when a card is changed, which is only authorized', () => {
+      expect(cardOf([pay('authorized', '3184')])).toMatchObject({ card: { last4: '3184' } });
+    });
+
+    it.each([
+      ['another way of paying', { type: 'paypal', card: null }],
+      ['a shape we do not know', { type: 'card', card: { type: 'visa', last4: '4242424242424242' } }],
+      ['none', undefined],
+    ])('%s: no card, and the payment still counts', (_name, method_details) => {
+      expect(cardOf([{ status: 'captured', captured_at: null, method_details }])).toMatchObject({ kind: 'PAYMENT', totalMinor: 12_180, card: null });
     });
   });
 

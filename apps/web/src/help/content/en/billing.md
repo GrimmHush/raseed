@@ -25,7 +25,7 @@ During the trial, extra seats and extra projects are free to set up, and they ar
 
 Choose **Subscribe** and pay by card. Prices are in US dollars, and tax is added at checkout where it applies. Payments are handled by Paddle, our payment partner: its name is on the receipt and on your card statement.
 
-The subscription **renews automatically**: your card is charged at the start of each month or year until you cancel. The top of the Billing screen shows your plan, its price and the date it renews; your payments, each with its invoice, are listed below. Use **Update card** to change the card.
+The subscription **renews automatically**: your card is charged at the start of each month or year until you cancel. The top of the Billing screen shows your plan, its price, the date it renews and the last four digits of the card; your payments, each with its invoice, are listed below. Use **Update card** to change the card.
 
 # When payment is late
 

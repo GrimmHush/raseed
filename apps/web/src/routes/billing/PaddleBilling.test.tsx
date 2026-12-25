@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../../i18n';
@@ -168,6 +168,14 @@ describe('the subscription at the top (D-220)', () => {
     expect(price).toHaveTextContent('$235 per month, before tax');
     expect([...price.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Professional: $140', 'Extra seats: 1 × $15', 'Extra projects: 2 × $40']);
     expect(screen.getByTestId('billing-next-payment')).toHaveTextContent('Renews automatically on 2026-12-30. Your card is charged then.');
+  });
+
+  it('names the card that is charged, and one whose brand Paddle does not know', async () => {
+    openPaddleBilling(ACTIVE, { ...WITH_CARD, card: { type: 'american_express', last4: '0005' } });
+    expect(await screen.findByTestId('billing-card')).toHaveTextContent('American Express card ending in 0005');
+    cleanup();
+    openPaddleBilling(ACTIVE, { ...WITH_CARD, card: { type: 'unknown', last4: '4242' } });
+    expect(await screen.findByTestId('billing-card')).toHaveTextContent(/^Card ending in 4242$/);
   });
 
   it('a yearly price counts 12 months of an extra', async () => {

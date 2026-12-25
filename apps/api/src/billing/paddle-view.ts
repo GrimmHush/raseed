@@ -7,8 +7,14 @@ export async function paddleBilling(db: TenantDb) {
   const live = await db.providerSubscription.findFirst({
     where: { provider: PADDLE, status: { not: 'canceled' } },
     orderBy: { createdAt: 'desc' },
-    select: { status: true, nextBilledAt: true, cancelsAt: true },
+    select: { subscriptionId: true, status: true, nextBilledAt: true, cancelsAt: true },
   });
+  // The newest transaction has the card now on file; a changed card is a transaction of 0.
+  const latest = live && (await db.providerTransactionRecord.findFirst({
+    where: { provider: PADDLE, status: 'COMPLETED', subscriptionId: live.subscriptionId },
+    orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
+    select: { cardType: true, cardLast4: true },
+  }));
   const payments = await db.providerTransactionRecord.findMany({
     // A changed card is a transaction of 0 at Paddle, and no payment.
     where: { provider: PADDLE, status: 'COMPLETED', totalMinor: { gt: 0 } },
@@ -17,7 +23,8 @@ export async function paddleBilling(db: TenantDb) {
     include: { adjustments: { orderBy: { createdAt: 'asc' }, select: { action: true, status: true, totalMinor: true } } },
   });
   return {
-    subscription: live,
+    subscription: live && { status: live.status, nextBilledAt: live.nextBilledAt, cancelsAt: live.cancelsAt },
+    card: latest?.cardType && latest.cardLast4 ? { type: latest.cardType, last4: latest.cardLast4 } : null,
     // A COMPLETED row holds every one of these (CHECK provider_transactions_completed_shape).
     payments: payments.map((p) => ({
       id: p.id,
@@ -49,18 +56,18 @@ export async function cardSubscriptionEnded(db: TenantDb, periodStartsAt: Date |
   return paid !== null;
 }
 
-/** `paddleBilling` for the platform console, with Paddle's subscription id and why a payment gave no access. */
+/** `paddleBilling` for the platform console, with Paddle's subscription id and why a payment gave no access, and without the card. */
 export async function paddleCompanyView(db: TenantDb) {
-  const billing = await paddleBilling(db);
+  const { subscription, payments } = await paddleBilling(db);
   const live = await db.providerSubscription.findFirst({ where: { provider: PADDLE, status: { not: 'canceled' } }, orderBy: { createdAt: 'desc' }, select: { subscriptionId: true } });
-  const audits = billing.payments.length
+  const audits = payments.length
     ? await db.auditLog.findMany({
-        where: { action: 'PAYMENT_UNAPPLIED', entity: 'ProviderTransaction', entityId: { in: billing.payments.map((p) => p.id) } },
+        where: { action: 'PAYMENT_UNAPPLIED', entity: 'ProviderTransaction', entityId: { in: payments.map((p) => p.id) } },
         select: { entityId: true, after: true },
       })
     : [];
   const unapplied = Object.fromEntries(audits.map((a) => [a.entityId ?? '', String((a.after as { reason?: unknown } | null)?.reason ?? 'UNKNOWN')]));
-  return { ...billing, subscriptionId: live?.subscriptionId ?? null, unapplied };
+  return { subscription, payments, subscriptionId: live?.subscriptionId ?? null, unapplied };
 }
 
 /**

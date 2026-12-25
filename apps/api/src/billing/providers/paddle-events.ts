@@ -19,6 +19,12 @@ export interface PaddlePaymentItem extends PaddleItem {
   interval: string | null;
 }
 
+/** Paddle's word for the brand (`visa`, `american_express`, ...) and the last four digits. */
+export interface PaddleCard {
+  type: string;
+  last4: string;
+}
+
 interface PaddleEventBase {
   eventId: string;
   occurredAt: Date;
@@ -45,6 +51,8 @@ export interface PaddlePaymentEvent extends PaddleEventBase {
   /** What this payment paid for. The ONLY source of a company's paid period: see `PaddleSubscriptionEvent`. */
   period: { startsAt: Date; endsAt: Date } | null;
   paidAt: Date;
+  /** The card it was taken from, or null for another way of paying. All of the card we keep (D-221). */
+  card: PaddleCard | null;
 }
 
 /**
@@ -105,6 +113,21 @@ export const changeTag = z
   .catch(null)
   .transform((v) => v ?? null);
 
+/** Shown to the customer and nothing else, so a shape we do not know reads as none and never stops a payment. */
+const card = z
+  .object({ type: z.string().min(1).max(20), last4: z.string().regex(/^[0-9]{4}$/) })
+  .nullish()
+  .catch(null)
+  .transform((v) => v ?? null);
+const methodDetails = z
+  .object({ card })
+  .transform((d) => d.card)
+  .nullish()
+  .catch(null)
+  .transform((v) => v ?? null);
+/** A new card is `authorized`, for nothing; a payment is `captured`. A failed attempt beside them is `error`. */
+const TAKEN = new Set(['captured', 'authorized']);
+
 const paymentData = z.object({
   id,
   status: z.literal('completed'),
@@ -118,7 +141,7 @@ const paymentData = z.object({
   // A plan change credits the old plan as a line with a negative quantity.
   items: z.array(z.object({ quantity: z.number().int(), price: z.object({ product_id: id, custom_data: changeTag, billing_cycle: z.object({ interval: z.string(), frequency: z.literal(1) }).nullable() }) })),
   details: z.object({ totals: z.object({ tax: minor, total: minor }) }),
-  payments: z.array(z.object({ status: z.string(), captured_at: when.nullish() })),
+  payments: z.array(z.object({ status: z.string(), captured_at: when.nullish(), method_details: methodDetails })),
 });
 
 const subscriptionData = z.object({
@@ -192,6 +215,7 @@ export function parsePaddleEvent(json: unknown): PaddleEvent | null {
       totalMinor: d.details.totals.total,
       period: d.billing_period && { startsAt: d.billing_period.starts_at, endsAt: d.billing_period.ends_at },
       paidAt: captured ?? d.billed_at ?? event.occurred_at,
+      card: d.payments.find((p) => TAKEN.has(p.status))?.method_details ?? null,
     };
   }
   if (event.event_type.startsWith('subscription.')) {

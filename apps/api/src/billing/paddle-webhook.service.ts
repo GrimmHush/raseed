@@ -174,6 +174,8 @@ export class PaddleWebhookService {
       periodStartsAt: event.period?.startsAt ?? null,
       periodEndsAt: event.period?.endsAt ?? null,
       paidAt: event.paidAt,
+      cardType: event.card?.type ?? null,
+      cardLast4: event.card?.last4 ?? null,
     };
     const open = await db.providerTransactionRecord.findFirst({
       where: {
