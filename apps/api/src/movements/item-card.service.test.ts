@@ -233,6 +233,7 @@ function fixture(ledgers: Map<string, Row[]>, every: number, trusted: Map<string
     },
     company: { findFirstOrThrow: jest.fn(async () => ({ timezone: 'UTC' })) },
     project: { findMany: jest.fn(async () => []) },
+    editRequest: { findMany: jest.fn(async () => []) },
   };
   const service = new ItemCardService(
     { db } as unknown as PrismaService,
