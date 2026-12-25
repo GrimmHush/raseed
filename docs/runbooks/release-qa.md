@@ -66,6 +66,9 @@ live, strike its section in the next close-out.
        `MAINTENANCE` notice (`release-fixture-check.sql` counts 4 notices) and its header names the 58 migrations.
      - Done for the 2026-12-23 releases (`release-2026-12-23` and `.2`: M31, Paddle), on 2026-12-23: the release added the
        three `provider_*` tables, so the fixture has rows in all 45 tables and its header names the 60 migrations.
+     - Done for the 2026-12-25 releases (`release-2026-12-25` and `.2`: M32 to M34), on 2026-12-25: M34 added three columns and
+       no table, so the fixture sets them (`edit_requests."decisionSeenAt"` on a decided request, `cardType` and `cardLast4` on
+       the paid Paddle transaction) and its header names the 62 migrations.
 2. A real `bash scripts/staging-smoke.sh` run on a workstation (`docs/DEPLOY-RAILWAY.md` §10; `docs/M14-CLOSEOUT.md`
    "Owed to you" 8).
 3. Pick a quiet time: any time between 19:00 and 07:00 Nairobi time (16:00 to 04:00 UTC; owner answer 2026-12-22,
