@@ -38,7 +38,7 @@ const WRITABLE_COLUMNS = ['pricePending', 'sourceUnitCost', 'totalValue', 'unitC
 const WRITABLE_M2_COLUMNS: Record<string, string[]> = {
   transfers: ['cancelReason', 'cancelledAt', 'cancelledById', 'receivedAt', 'receivedById', 'status', 'updatedAt'],
   transfer_lines: ['receivedQty', 'unitCost'],
-  edit_requests: ['decidedAt', 'decidedById', 'decisionNote', 'replacementMovementId', 'status', 'updatedAt', 'voidMovementId'],
+  edit_requests: ['decidedAt', 'decidedById', 'decisionNote', 'decisionSeenAt', 'replacementMovementId', 'status', 'updatedAt', 'voidMovementId'],
 };
 
 describe('movements ledger is append-only for the application role', () => {
@@ -281,7 +281,7 @@ describe('transfers, transfer lines and edit requests are insert-once documents 
     await expect(
       asApp(
         `UPDATE "edit_requests" SET "status" = 'REJECTED', "decidedById" = $2::uuid, "decidedAt" = now(),
-           "decisionNote" = 'No', "voidMovementId" = NULL, "replacementMovementId" = NULL, "updatedAt" = now()
+           "decisionNote" = 'No', "decisionSeenAt" = NULL, "voidMovementId" = NULL, "replacementMovementId" = NULL, "updatedAt" = now()
          WHERE "id" = $1::uuid`,
         t.editRequestId,
         f.userId,
