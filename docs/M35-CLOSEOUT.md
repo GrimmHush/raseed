@@ -1,10 +1,11 @@
 # M35 close-out: easier to find, easier to start, dark mode
 
 **In plain words.** Billing always shows how to change plan and add seats or projects. New urgent alerts speak up once. The app offers to be
-installed. New users are shown around. There is a dark mode.
+installed. New users are shown around. There is a dark mode. A subscriber can move between monthly and
+annual billing.
 
-- **Plan:** `docs/superpowers/plans/2026-12-25-m35-easier-to-find-and-start.md`. **Decisions:** D-223 to D-226.
-- **No migration.** API: `GET /alerts` gains `urgent`.
+- **Plan:** `docs/superpowers/plans/2026-12-25-m35-easier-to-find-and-start.md`. **Decisions:** D-223 to D-227.
+- **One migration**, expand-only: `provider_subscriptions.nextInterval`. API: see `docs/API-CHANGELOG.md`.
 
 ## Delivered
 
@@ -18,6 +19,7 @@ installed. New users are shown around. There is a dark mode.
 | Prices that count on the front page | `useCountTo.ts`, `LandingPricing.tsx` | `useCountTo.test.ts`, `landing.spec.ts` |
 | Walkthrough by role | `tour/` | `Tour.test.tsx`, `a11y.spec.ts` |
 | Dark mode | `palette.ts`, `theme/themeStore.ts`, `ThemeControl.tsx`, `locale-boot.js` | `contrast.test.ts` (both themes), `themeStore.test.ts`, `focusOutline.test.ts`, `a11y.spec.ts` |
+| Monthly and annual billing for subscribers; the right charge after an unbilled change | `paddle-subscription.service.ts`, `paddle-purchase.ts`, `ChangePlanCard.tsx` | `payments-paddle.e2e-spec.ts`, `intervalChange.test.tsx`; not yet a real switch in Paddle's test mode |
 | Role guide pictures taken in CI; upgrade fixture on the live schema | `screens.yml`, `release-fixture.sql` | the `screens` and `upgrade` jobs |
 
 An independent review of the whole change found nine points. Eight were fixed. The ninth is wanted: the install card is decided as a screen opens,
@@ -31,6 +33,9 @@ so it never pushes a form down in use.
 3. **A dark device gets a dark app** after the first sign-in, without being asked. If wrong: the default in `adoptDeviceTheme`.
 4. **The front page and paper stay light.** If wrong: `holdLight` in `Landing.tsx`.
 5. **On an iPhone the user says "I've added it".** Safari does not tell us, so without it the card is back every 48 hours.
+
+6. **Annual to monthly waits for the end of the paid year,** so nothing is refunded; monthly to annual starts at once. If wrong: `plan()` in
+   `paddle-subscription.service.ts`.
 
 ## Owed to the owner: real devices
 
