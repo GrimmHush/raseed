@@ -354,6 +354,9 @@ describe('reports', () => {
           expect(r.notes).toContain(note);
         }
       }
+      // A transfer takes the missing cost along: the receiving project's stock is as unpriced as the sender's.
+      await ctx.owner.itemBalance.create({ data: { companyId, projectId: projectB, itemId: sand, qty: 2, avgCost: 0, value: 0 } });
+      expect(one((await report('STOCK_ON_HAND', { projectId: projectB }, sm.token)).rows, 'SND-01')).toMatchObject({ qty: '2', avgCost: null, value: null });
     });
   });
 

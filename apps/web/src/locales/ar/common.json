@@ -2,7 +2,7 @@
   "loading": "جارٍ التحميل",
   "skipToContent": "انتقل إلى المحتوى الرئيسي",
   "tableRegion": "جدول: {{name}}",
-  "table": { "cellLabel": "{{label}}:", "sortableHint": "يمكن ترتيب الأعمدة التي في رأسها زر.", "sorted": "مرتب حسب {{column}}، {{direction}}", "ascending": "تصاعديًا", "descending": "تنازليًا" },
+  "table": { "sortBy": "الترتيب حسب", "unsorted": "الترتيب الافتراضي", "sortOption": "{{column}}، {{direction}}", "cellLabel": "{{label}}:", "sortableHint": "يمكن ترتيب الأعمدة التي في رأسها زر.", "sorted": "مرتب حسب {{column}}، {{direction}}", "ascending": "تصاعديًا", "descending": "تنازليًا" },
   "notFound": { "title": "الصفحة غير موجودة", "body": "هذا العنوان لا يطابق أي صفحة. ربما كُتب خطأً أو نُقلت الصفحة.", "home": "الذهاب إلى الصفحة الرئيسية" },
   "app": { "name": "رصيد ستوك", "tagline": "إدارة المخازن والمشاريع", "loading": "جارٍ التحميل" },
   "update": { "required": "هذه النسخة قديمة. أعد التحميل للتحديث.", "available": "نسخة جديدة متاحة", "reload": "إعادة التحميل", "confirmDirty": "لديك إدخال غير محفوظ في هذه الصفحة. هل تريد إعادة التحميل وفقدانه؟", "dismiss": "إغلاق" },

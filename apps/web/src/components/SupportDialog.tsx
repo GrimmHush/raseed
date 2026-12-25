@@ -14,7 +14,7 @@ type Mode = 'support' | 'report' | 'suggest';
 
 const LINK = 'font-medium text-brand-700 underline-offset-2 hover:underline';
 /** A mailto: link carries the message, and mail apps cut long ones. */
-const MESSAGE_MAX = 1000;
+const MESSAGE_MAX = 500;
 
 /**
  * Help & support (M18 Task 10, owner answers O3 and Q4, D-167): the support channels, "Report a problem" and "Suggest

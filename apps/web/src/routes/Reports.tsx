@@ -391,6 +391,31 @@ function ReportTable({
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
+    <>
+    {/* The cards have no headers to press, so on a phone the order is chosen here. */}
+    {sortable && cards && rows.length > 1 && (
+      <div className="mb-3 sm:hidden print:hidden">
+        <SelectField
+          id="report-sort"
+          label={t('common:table.sortBy')}
+          value={sort ? `${sort.key}:${sort.dir}` : ''}
+          onChange={(event) => {
+            const [key, dir] = event.target.value.split(':');
+            const column = columns.find((c) => c.key === key);
+            if (!column || (dir !== 'asc' && dir !== 'desc')) return;
+            announceSort(column.label, dir);
+            onSort?.({ key: column.key, dir });
+          }}
+        >
+          {sort === null && <option value="">{t('common:table.unsorted')}</option>}
+          {columns.flatMap((c) => (['asc', 'desc'] as const).map((dir) => (
+            <option key={`${c.key}:${dir}`} value={`${c.key}:${dir}`}>
+              {t('common:table.sortOption', { column: c.label, direction: t(dir === 'asc' ? 'common:table.ascending' : 'common:table.descending') })}
+            </option>
+          )))}
+        </SelectField>
+      </div>
+    )}
     <TableWrap label={label} sticky {...win.scroll}>
       {/* Windowed, the table says how many rows it has (header, data, totals) and each row its index (M18, D-176). */}
       <table role="table" className={cards ? `${TABLE} ${STACK_TABLE}` : TABLE} aria-rowcount={windowed ? rows.length + 1 + (hasTotalsRow ? 1 : 0) : undefined}>
@@ -465,5 +490,6 @@ function ReportTable({
         </tbody>
       </table>
     </TableWrap>
+    </>
   );
 }

@@ -970,11 +970,12 @@ export class ReportsService {
         ON pis."companyId" = b."companyId" AND pis."projectId" = b."projectId" AND pis."itemId" = b."itemId"
       WHERE b."companyId" = ${companyId}::uuid ${forProject}
         AND (b."qty" <> 0 OR b."value" <> 0)`;
-    // An item in stock whose every receipt still waits for a price has no cost yet: 0.00 would read as worthless.
+    // An item in stock with no cost, while a receipt of it waits for a price, is not worthless. The receipt may be in
+    // another project: a transfer carries the missing cost with it.
     const waiting = new Set(
       (
         await this.prisma.db.movement.findMany({
-          where: { pricePending: true, voided: false, ...(scope ? { projectId: scope } : {}) },
+          where: { pricePending: true, voided: false },
           select: { itemId: true },
           distinct: ['itemId'],
         })

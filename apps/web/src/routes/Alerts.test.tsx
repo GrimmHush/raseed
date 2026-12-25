@@ -345,6 +345,9 @@ describe('alerts', () => {
     // The next one is open, empty, and ready to type in.
     expect(screen.queryByRole('button', { name: 'Enter price of C2' })).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('');
+    // Cancel gives the focus back to its button.
+    await u.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Enter price of C2' })).toHaveFocus());
   });
 
   it('Arabic: the tiers and their groups in Arabic', async () => {

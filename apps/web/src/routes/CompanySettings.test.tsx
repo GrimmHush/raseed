@@ -110,6 +110,17 @@ describe('CompanySettings', () => {
     expect(await screen.findByLabelText('Currency')).toBeDisabled();
   });
 
+  it('a browser that cannot list zones gets a field to type one in', async () => {
+    const list = Intl.supportedValuesOf;
+    Object.assign(Intl, { supportedValuesOf: undefined });
+    try {
+      open({ '/company': reply(200, company()) });
+      expect(await screen.findByRole('textbox', { name: 'Timezone' })).toHaveValue('Africa/Nairobi');
+    } finally {
+      Object.assign(Intl, { supportedValuesOf: list });
+    }
+  });
+
   it('a saved zone the browser does not list stays chosen', async () => {
     open({ '/company': reply(200, company({ timezone: 'Etc/Old_Zone' })) });
     expect(await screen.findByLabelText('Timezone')).toHaveValue('Etc/Old_Zone');

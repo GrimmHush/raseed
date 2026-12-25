@@ -95,7 +95,7 @@ export function AccountMenu({ onSupport }: { onSupport: () => void }) {
         <ChevronDown aria-hidden className={`hidden h-4 w-4 transition-transform duration-150 sm:block ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div id={panelId} data-testid="account-panel" className="account-panel absolute end-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-1.5rem)] animate-unfold divide-y divide-slate-200 rounded-card bg-white shadow-raised">
+        <div id={panelId} data-testid="account-panel" className="account-panel absolute end-0 top-full mt-2 overflow-y-auto w-80 max-w-[calc(100vw-1.5rem)] animate-unfold divide-y divide-slate-200 rounded-card bg-white shadow-raised">
           <div className="flex items-center gap-3 p-4">
             <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 text-md font-semibold text-brand-800">{initialsOf(name)}</span>
             <div className="min-w-0">

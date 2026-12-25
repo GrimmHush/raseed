@@ -25,9 +25,13 @@ type NumberField = (typeof NUMBER_FIELDS)[number];
 
 interface Values { name: string; timezone: string; currency: CurrencyValue; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
 
-/** Every zone the browser knows, and the saved one, which may be an older name for one of them. */
-function timeZones(saved: string): string[] {
-  return [...new Set([saved, ...Intl.supportedValuesOf('timeZone')])].sort();
+/**
+ * Every zone the browser knows, and the saved one, which may be an older name for one of them. Null where the browser
+ * cannot list them (Chrome and Edge before 99, Samsung Internet before 18, both above the floor): the zone is typed there.
+ */
+function timeZones(saved: string): string[] | null {
+  const { supportedValuesOf } = Intl as { supportedValuesOf?: typeof Intl.supportedValuesOf };
+  return supportedValuesOf ? [...new Set([saved, ...supportedValuesOf('timeZone')])].sort() : null;
 }
 
 const toValues = (s: Settings): Values => ({
@@ -87,7 +91,7 @@ export function CompanySettings() {
 
   /** The one parse the submit, the blur and the keystroke checks share. */
   function parseValues(from: Values) {
-    const input: Record<string, unknown> = { name: from.name.trim(), timezone: from.timezone, currency: from.currency, hiddenIssueFields: from.hiddenIssueFields, version };
+    const input: Record<string, unknown> = { name: from.name.trim(), timezone: from.timezone.trim(), currency: from.currency, hiddenIssueFields: from.hiddenIssueFields, version };
     const found: Record<string, string> = {};
     for (const key of NUMBER_FIELDS) {
       const raw = westernDigits(from[key]).trim();
@@ -142,6 +146,7 @@ export function CompanySettings() {
 
   const numberLabel = (key: NumberField) => t(`settings:company.${key}`);
 
+  const zones = values && timeZones(values.timezone);
   return (
     <AppShell>
       <Page width="form">
@@ -161,17 +166,23 @@ export function CompanySettings() {
               <Field id="company-name" label={t('settings:company.name')} error={errors.name} required>
                 <Input name="name" value={values.name} autoComplete="organization" onChange={(event) => set('name', event.target.value)} />
               </Field>
-              <SelectField
-                id="company-timezone"
-                name="timezone"
-                label={t('settings:company.timezone')}
-                hint={t('settings:company.timezoneHint')}
-                error={errors.timezone}
-                value={values.timezone}
-                onChange={(event) => set('timezone', event.target.value)}
-              >
-                {timeZones(values.timezone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll('_', ' ')}</option>)}
-              </SelectField>
+              {zones ? (
+                <SelectField
+                  id="company-timezone"
+                  name="timezone"
+                  label={t('settings:company.timezone')}
+                  hint={t('settings:company.timezoneHint')}
+                  error={errors.timezone}
+                  value={values.timezone}
+                  onChange={(event) => set('timezone', event.target.value)}
+                >
+                  {zones.map((zone) => <option key={zone} value={zone}>{zone.replaceAll('_', ' ')}</option>)}
+                </SelectField>
+              ) : (
+                <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone} required>
+                  <Input name="timezone" ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
+                </Field>
+              )}
               <SelectField
                 id="company-currency"
                 label={t('settings:company.currency')}

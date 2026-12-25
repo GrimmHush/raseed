@@ -6,6 +6,7 @@ import { useApi, type AlertRow } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
+import { focusMainHeading } from '../components/RouteFocus';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { useAnnounce } from '../components/ui/LiveAnnouncer';
@@ -92,6 +93,18 @@ export function Alerts() {
   // The receipt whose price is being typed (D-222). Saving one opens the next in its list, so a page of them is one job.
   const [pricing, setPricing] = useState<string | null>(null);
   const announce = useAnnounce();
+  // The save's answer reads what is open now, not what was open when it was sent.
+  const pricingNow = useRef(pricing);
+  pricingNow.current = pricing;
+  // Where the focus goes once a price form closes and no other opens: an id, or the page's heading if it is gone too.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusId === null) return;
+    const target = document.getElementById(focusId);
+    if (target) target.focus();
+    else focusMainHeading();
+    setFocusId(null);
+  }, [focusId]);
   const latest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -168,7 +181,7 @@ export function Alerts() {
               <h2 id={`alert-tier-${severity}`} className="text-lg font-semibold text-ink">{t(`alerts:tiers.${severity}`)}</h2>
               {tierGroups.map(([type, rows]) => (
                 <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card bg-white p-5 shadow-card">
-                  <h3 id={`alert-h-${type}`} className={`text-base font-semibold ${tone.heading}`}>
+                  <h3 id={`alert-h-${type}`} tabIndex={-1} className={`text-base font-semibold ${tone.heading}`}>
                     {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
                     <span className="ms-2 text-sm tabular-nums">({formatInt(rows.length, locale)})</span>
                   </h3>
@@ -212,14 +225,19 @@ export function Alerts() {
                                       row={{ id: a.movementId }}
                                       onSettled={(notice) => {
                                         announce(notice);
-                                        setPricing(bucket.rows[bucket.rows.indexOf(a) + 1]?.movementId ?? null);
                                         setAlerts((current) => current?.filter((other) => other !== a) ?? null);
+                                        // Another row's form was opened meanwhile: it keeps its text and the focus.
+                                        if (pricingNow.current !== a.movementId) return;
+                                        const next = bucket.rows[bucket.rows.indexOf(a) + 1]?.movementId ?? null;
+                                        setPricing(next);
+                                        if (next === null) setFocusId(`alert-h-${type}`);
                                       }}
-                                      onCancel={() => setPricing(null)}
+                                      onCancel={() => { setPricing(null); setFocusId(`price-${a.movementId}`); }}
                                     />
                                   </div>
                                 ) : (
                                   <Button
+                                    id={`price-${a.movementId}`}
                                     writes
                                     variant="secondary"
                                     size="sm"

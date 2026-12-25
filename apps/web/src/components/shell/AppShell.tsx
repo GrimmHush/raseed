@@ -131,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div ref={contentRef} className="bottom-nav-space flex min-w-0 flex-1 flex-col">
         {/* One row on a phone: the project name takes what the other controls leave. It still may wrap, when the sync
             status is long (offline, entries waiting), so no screen scrolls sideways (m1-flow.spec.ts checks it). */}
-        <header className="app-topbar sticky top-0 z-20 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
+        <header className="app-topbar sticky top-0 z-40 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2 lg:px-8 pt-[calc(0.5rem+env(safe-area-inset-top))]">
           <button
             ref={menuRef}
             type="button"

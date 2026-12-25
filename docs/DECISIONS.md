@@ -21,7 +21,8 @@ Find the change by its symbol, file or commit subject instead.
   engine, so every balance is the one the old order shows. The default stays `asc` for installed clients, and the PDF and
   Excel files stay oldest first, as a ledger is printed. Reasons of returns and adjustments show on the card and in both files.
 - **No price is unknown, not zero.** Stock on hand, the valuation, the item card and its files leave the value blank and say so. Totals
-  do not change. Stock whose average is known from other receipts keeps its value.
+  do not change. Stock that a transfer brought from an unpriced receipt is blank in the reports too; the rows of that
+  transfer on the item card show 0.00 until the price is entered. Stock whose average is known from other receipts keeps its value.
 - **Missing prices are entered on the alerts page,** one after the other.
 - **An adjustment has no default direction.** It must be chosen.
 - **A custom field's key comes from its English label** (`keyFor`), numbered when taken. Nobody types one.
@@ -30,7 +31,7 @@ Find the change by its symbol, file or commit subject instead.
 - **The audit log** shows the time of day and is filtered by a list of what an entry is about.
 - **Every screen starts at the same edge,** the top bar stays in view, and an unknown address says "Page not found" to a signed-in
   user (a visitor still gets the front page).
-- **Reports stack as cards on a phone** up to 200 rows; a longer one is windowed and stays a table.
+- **Reports stack as cards on a phone** up to 200 rows; a longer one is windowed and stays a table. The cards are sorted from a list above them.
 - **"Report a problem"** asks what happened. It still opens the user's own email app (D-167): nothing is sent by the app.
 - **Signup** shows each error once, at its field.
 
