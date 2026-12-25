@@ -17,6 +17,21 @@ account menu and the dashboard are simpler and better ordered. The browser tab s
 | Controls | `control.ts`, `SelectField.tsx`, `SegmentedControl.tsx`, `useSlidingThumb.ts` | `contrast.test.ts` |
 | Tab icon | `scripts/make-icons.mjs` | looked at from 16 to 48 px |
 
+## What the review and CI found
+
+An independent review found seven problems in the first version, all fixed: Back or another press during a slow load, the
+sliding selector after a change of language, where the focus goes after Help & support, the forgot link's place, and a
+support window that could not load.
+
+CI's browser run then found one the review had not: the router's own view transition waits for the very address it went to,
+and `/` redirects a storekeeper and an accountant at once, so the page stood still for about four seconds after signing in.
+`routeMotion.ts` now drives the transition itself. Trying that in a browser showed a second one before it was pushed: signing
+in asks for `/` twice, and the second request called off the accountant's redirect. Both have a test. Signing in was then
+timed in Chromium, three times for each of three roles: under 0.2 seconds.
+
+An old test of the API failed by chance: it looked for "900" in an answer that carries a random request id. It leaves the
+id out now.
+
 ## Rulings, and what each costs if wrong
 
 1. **The side panel is white,** no longer the dark green of M32. If wrong: a few classes.

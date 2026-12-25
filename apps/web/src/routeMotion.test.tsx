@@ -1,5 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router-dom';
+import { createMemoryRouter, Navigate, RouterProvider, type RouteObject } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appRoutes } from './App';
 import { lazyRoute } from './lazyRoute';
@@ -23,14 +23,14 @@ describe('withRouteMotion', () => {
   const table = (): RouteObject[] => [
     { path: '/', element: <h1>Home</h1> },
     { path: '/login', element: <h1>Login</h1> },
+    { path: '/redirects-on', element: <Navigate to="/next" replace /> },
+    { path: '/redirects', element: <Navigate to="/login" replace /> },
     { path: '/next', element: <h1>Next</h1> },
     { path: '/slow', element: slowRoute() },
   ];
   const start = (at: string) => {
     const routes = table(); // a fresh chunk, not loaded yet, for each test
     const router = createMemoryRouter(routes, { initialEntries: [at] }) as Router;
-    // RouterProvider asks the router's own window for the browser's view transitions.
-    Object.defineProperty(router, 'window', { value: window });
     const moving = withRouteMotion(router, routes);
     render(<RouterProvider router={moving} />);
     return moving;
@@ -122,6 +122,27 @@ describe('withRouteMotion', () => {
     const router = start('/login');
     await act(() => router.navigate('/', { replace: true }));
     expect(startViewTransition).toHaveBeenCalledTimes(1);
+  });
+
+  it('a screen that redirects at once does not hold the picture', async () => {
+    const router = start('/next');
+    await act(() => router.navigate('/redirects'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+    // The browser holds the page still until the update settles: it did, though /redirects itself was never drawn.
+    await startViewTransition.mock.results[0]!.value.updateCallbackDone;
+    expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument();
+  });
+
+  it('signing in asks for the app twice, and the second does not call off the redirect the first began', async () => {
+    // As a browser does: the update runs a frame after it was asked for.
+    startViewTransition.mockImplementation((update: () => unknown) => {
+      const done = new Promise((r) => setTimeout(r, 10)).then(() => update()).then(() => undefined);
+      return { finished: done, ready: done, updateCallbackDone: done, skipTransition: () => undefined };
+    });
+    const router = start('/login');
+    await act(() => Promise.all([router.navigate('/redirects-on', { replace: true }), router.navigate('/redirects-on', { replace: true })]));
+    expect(startViewTransition).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('heading', { name: 'Next' })).toBeInTheDocument();
   });
 
   it('a person who asked for less motion gets the plain navigation', async () => {

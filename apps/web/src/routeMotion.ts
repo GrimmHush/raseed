@@ -34,6 +34,8 @@ export function withRouteMotion(router: Router, routes: RouteObject[]): Router {
   const { dataset } = document.documentElement;
   /** The move that waits for its code, and the screen it waits on. */
   let waiting: { from: string } | null = null;
+  /** The move the browser is making now. */
+  let moving: { path: string; done: Promise<void> } | null = null;
   const drop = () => {
     waiting = null;
     delete dataset.navigating;
@@ -44,15 +46,22 @@ export function withRouteMotion(router: Router, routes: RouteObject[]): Router {
   });
 
   async function navigate(to: number | To | null, options: { replace?: boolean } = {}): Promise<void> {
+    if (typeof to === 'number') {
+      drop();
+      return go(to);
+    }
     const from = router.state.location.pathname;
-    const path = typeof to === 'string' ? to.split(/[?#]/)[0] : typeof to === 'number' ? undefined : to?.pathname;
+    const path = typeof to === 'string' ? to.split(/[?#]/)[0] : to?.pathname;
     const elsewhere = path !== undefined && path.startsWith('/') && path !== from;
     if (!elsewhere && options.replace) return go(to, options);
+    // Signing in asks for `/` twice (the form, and the login page once there is a session). Made again after the first had
+    // begun to redirect an accountant to Reports, the second would call that off and leave the page empty.
+    if (options.replace && moving && moving.path === path) return moving.done;
     drop();
     const finishing = options.replace && LEFT_BY_FINISHING.includes(from);
     if (!elsewhere || (options.replace && !finishing) || still()) return go(to, options);
     // Signed in: the form is already gone, so there is no live screen to wait on. The app shows its splash if it must.
-    if (finishing) return go(to, { ...options, viewTransition: true });
+    if (finishing) return move(path, to, options);
 
     const preload = preloadOf(matchRoutes(routes, path)?.at(-1)?.route.element);
     if (preload) {
@@ -64,8 +73,25 @@ export function withRouteMotion(router: Router, routes: RouteObject[]): Router {
       if (waiting !== mine) return undefined;
       drop();
     }
-    return go(to, { ...options, viewTransition: true });
+    return move(path, to, options);
   }
+  /**
+   * Not the router's own `viewTransition` option: that one holds the still picture until the very address it went to has
+   * been drawn, and an address that redirects at once (`/` for a storekeeper or an accountant) never is, so the page froze
+   * until the browser gave up, four seconds later. Here the picture is taken as soon as the router has drawn what it has
+   * (`flushSync`); a redirect after that changes the live page as it arrives.
+   */
+  function move(path: string, to: To | null, options: object): Promise<void> {
+    const transition = document.startViewTransition(() => go(to, { ...options, flushSync: true }));
+    // Rejects when the browser skips the motion (a hidden tab, a newer move): the change of screen itself went through.
+    transition.ready.catch(() => undefined);
+    const mine = { path, done: transition.updateCallbackDone };
+    moving = mine;
+    const over = () => { if (moving === mine) moving = null; };
+    transition.updateCallbackDone.then(over, over);
+    return mine.done;
+  }
+
   router.navigate = navigate as Router['navigate'];
   return router;
 }

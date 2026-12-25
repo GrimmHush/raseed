@@ -100,7 +100,7 @@ export function SegmentedControl({ name, value, onChange, options, label, labelH
               tabIndex={index === tabStop ? 0 : -1}
               onClick={() => onChange(option.value)}
               onKeyDown={(event) => onKeyDown(event, index)}
-              className={`min-h-11 font-semibold transition duration-150 active:scale-[0.97] ${
+              className={`${thumb ? 'slide-option ' : ''}min-h-11 font-semibold transition duration-150 active:scale-[0.97] ${
                 toggle ? 'rounded-full px-5 py-1.5 text-sm' : 'flex-auto rounded-control px-4 py-2 text-md'} ${
                 checked ? `text-brand-800 ${thumb ? '' : 'bg-white ring-1 ring-brand-700'}` : 'text-ink hover:bg-white/60'}`}
             >

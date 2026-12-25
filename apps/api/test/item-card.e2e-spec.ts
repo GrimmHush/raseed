@@ -396,7 +396,8 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
 
       const res = await card(`?projectId=${otherProjectId}`, itemId, skToken).expect(403);
       expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
-      expect(JSON.stringify(res.body)).not.toContain('900');
+      // Without the request id: it is random, and one in some dozens holds the same three digits.
+      expect(JSON.stringify({ ...res.body, requestId: undefined })).not.toContain('900');
     });
 
     it('refuses the consolidated view to a STOREKEEPER and an ACCOUNTANT rather than narrowing it silently', async () => {
