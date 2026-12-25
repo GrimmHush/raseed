@@ -216,6 +216,12 @@ html[dir='rtl'][data-navigating]::before {
     scroll-behavior: smooth;
   }
 }
+/* The walkthrough's frame and card go from one thing to the next. Tour.tsx measures from the window's top left corner. */
+.tour-moves {
+  inset-block-start: 0;
+  left: 0; /* logical-css-ignore: placed by a measured transform in both directions */
+  transition: transform 320ms cubic-bezier(0.3, 0.9, 0.3, 1), width 320ms cubic-bezier(0.3, 0.9, 0.3, 1), height 320ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
 /* A toast sits above the phone's bottom bar. */
 .toast {
   inset-block-end: calc(var(--bottom-nav, 0px) + 1.25rem);

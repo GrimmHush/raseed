@@ -7,6 +7,22 @@
   "app": { "name": "Raseed Stock", "tagline": "Warehouse and projects inventory", "loading": "Loading" },
   "update": { "required": "This version is out of date. Reload to update.", "available": "New version available", "reload": "Reload", "confirmDirty": "You have unsaved input on this page. Reload anyway and lose it?", "dismiss": "Dismiss" },
   "install": { "install": "Install app", "message": "Install Raseed Stock to open it like any other app.", "howTo": "How to install", "dismiss": "Not now", "guide": { "title": "Install Raseed Stock", "step1": "Tap Share in the Safari toolbar.", "step2": "Choose Add to Home Screen, then tap Add.", "done": "I've added it", "later": "Later" } },
+  "tour": {
+    "progress": "{{n}} of {{total}}", "start": "Show me", "next": "Next", "back": "Back", "done": "Done", "skip": "Skip", "again": "Show me around",
+    "welcome": { "title": "Welcome to Raseed Stock", "body": "Here is a quick look at where things are. It takes less than a minute." },
+    "figures": { "title": "Your stock at a glance", "body": "What your stock is worth, what is on the way, and what needs attention. Press a figure to see what is behind it." },
+    "reports": { "title": "Reports", "body": "Stock, value and movements for any period, as PDF or Excel." },
+    "team": { "title": "Projects and people", "body": "Add your projects, then the people who work in them. Both are under Settings in the menu." },
+    "record": { "title": "Record what moves", "body": "Every receipt, issue, return and adjustment starts here." },
+    "catalog": { "title": "Your items", "body": "Add items one by one, or import a list from Excel. Open an item to see all its movements." },
+    "requests": { "title": "Requests from storekeepers", "body": "When a storekeeper asks to change an entry, you approve or reject it under Edit requests in the menu." },
+    "entry": { "title": "Record every movement here", "body": "Choose what is happening, such as a receipt or an issue. Then choose the item and the quantity." },
+    "offline": { "title": "No signal? Keep working", "body": "Your entries are saved on this device and sent when the connection is back. This shows whether you are connected." },
+    "stock": { "title": "What is in stock", "body": "Find an item to see how much is left and all its movements." },
+    "prices": { "title": "Missing prices", "body": "Receipts without a price are listed under Alerts, where you can enter them." },
+    "alerts": { "title": "What needs attention", "body": "Low stock, expired items and late transfers appear under Alerts. A red number means something is urgent." },
+    "account": { "title": "Your account", "body": "Your language, your password and Help & support are here. You can take this tour again from Help & support." }
+  },
   "maintenance": { "planned": "Planned maintenance on {{date}}, {{from}} to {{to}}. Raseed Stock may be unavailable then; entries saved offline will sync afterwards.", "plannedAcross": "Planned maintenance from {{from}} to {{to}}. Raseed Stock may be unavailable then; entries saved offline will sync afterwards.", "underWay": "Maintenance is under way until {{to}}. Entries saved offline will sync afterwards.", "dismiss": "Dismiss" },
   "nav": { "account": "Account", "open": "Open menu", "close": "Close menu", "settingsGroup": "Settings", "stockGroup": "Stock", "recordsGroup": "Records", "transfers": "Transfers", "plan": "Plan", "reports": "Reports", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "bottomLabel": "Quick links", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "imports": "Import", "editRequests": "Edit requests", "pendingCount_one": "{{n}} pending", "pendingCount_other": "{{n}} pending", "alertsCount_one": "{{n}} open alert", "alertsCount_other": "{{n}} open alerts", "alertsUrgent_one": "{{n}} urgent alert", "alertsUrgent_other": "{{n}} urgent alerts", "listSeparator": ", ", "projects": "Projects", "audit": "Audit log", "company": "Company", "customFields": "Custom fields", "billing": "Billing", "project": "Project", "backHome": "Back to home", "terms": "Terms", "logout": "Log out" },
   "help": {

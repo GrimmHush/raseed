@@ -11,6 +11,20 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-225 — A new user is shown around once (M35)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner asked for a walkthrough; its shape is an agent ruling)
+
+**Decision.** The first time a user is signed in on a browser, their home screen opens a short walkthrough: a greeting, then four or
+five steps that each frame a real part of the screen, chosen by role. Skip or Escape ends it for good; "Show me around" in Help &
+support starts it again. It never starts offline or on another screen. The setup checklist stays: the walkthrough says where things are, the
+checklist what to do first.
+
+**Consequences.** "Seen" is kept in the browser (`raseed.tourSeen.<userId>`), so a second device greets the user once more, and people who
+used the app before this release see it once. The browser suites read it as seen (`withoutTour` in `e2e/fixtures.ts`). A changed nav link or
+`data-tour` attribute needs `tour/steps.ts` looked at: a step whose target is missing stands in the middle of the screen.
+
 ## D-224 — Installing the app is offered by a card, again and again (M35)
 
 **Date:** 2026-12-25

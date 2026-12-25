@@ -1019,6 +1019,23 @@ for (const lang of ['en', 'ar'] as const) {
       await page.keyboard.press('Escape');
     });
 
+    test('the walkthrough, from Help & support (D-225)', async () => {
+      await page.goto('/items');
+      await page.getByRole('button', { name: new RegExp(`^${escape(common.nav.account)}`) }).click();
+      await page.getByRole('button', { name: common.support.open, exact: true }).last().click();
+      await page.getByRole('dialog').getByRole('button', { name: common.tour.again, exact: true }).click();
+      const tour = page.getByTestId('tour');
+      await expect(tour.getByRole('heading', { name: common.tour.welcome.title })).toBeFocused();
+      await settle(page);
+      await axe(page, `tour-welcome-${lang}`);
+      await tour.getByRole('button', { name: common.tour.start, exact: true }).click();
+      await settle(page);
+      await axe(page, `tour-step-${lang}`);
+      await page.keyboard.press('Escape');
+      await expect(tour).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+    });
+
     test('item card with a voided row, the Void dialog, and a correction', async () => {
       await page.goto(`/items/${seeded.item.id}/card`);
       const ledger = tableRegion(page, copy);

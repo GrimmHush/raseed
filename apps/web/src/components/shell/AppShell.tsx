@@ -17,6 +17,7 @@ import { UrgentNotice } from '../UrgentNotice';
 import { VerificationBanner } from '../VerificationBanner';
 import { TermsNotice } from '../TermsNotice';
 import { LoadingStatus } from '../ui/LoadingStatus';
+import { TourHost } from '../../tour/TourHost';
 import { AccountMenu } from './AccountMenu';
 import { BottomNav } from './BottomNav';
 import { BrandMark } from './BrandMark';
@@ -213,6 +214,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MobileDrawer open={drawerOpen} onClose={closeDrawer} onSupport={openSupportFromDrawer} />
       {/* After the drawer: its effect closes the drawer first, so the dialog takes the menu button as its opener. */}
       {supportOpen && <SupportDialog open onClose={() => setSupportOpen(false)} />}
+      <TourHost ready={settled} />
       {searchOpen && <GlobalSearchDialog open onClose={() => setSearchOpen(false)} />}
     </div>
   );

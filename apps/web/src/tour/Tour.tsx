@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { formatInt, type LocaleValue } from '@raseed/shared';
+import { focusMainHeading } from '../components/RouteFocus';
+import { Button } from '../components/ui/Button';
+import { stepsFor, targetOnScreen } from './steps';
+
+/** Air between the thing pointed at and its frame, the frame and the card, and the card and the window's edge. */
+const FRAME = 6;
+const GAP = 12;
+const EDGE = 16;
+
+interface Place {
+  spot: { x: number; y: number; width: number; height: number };
+  card: { x: number; y: number };
+}
+
+const between = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+
+/** The card goes below what it is about, or above it where there is no room, and always inside the window. */
+export function placeCard(target: DOMRect | null, card: { width: number; height: number }, view: { width: number; height: number }): Place {
+  if (!target) {
+    const middle = { x: view.width / 2, y: view.height / 2 };
+    return { spot: { ...middle, width: 0, height: 0 }, card: { x: middle.x - card.width / 2, y: middle.y - card.height / 2 } };
+  }
+  const spot = { x: target.left - FRAME, y: target.top - FRAME, width: target.width + 2 * FRAME, height: target.height + 2 * FRAME };
+  const below = spot.y + spot.height + GAP;
+  const y = below + card.height + EDGE <= view.height ? below : spot.y - GAP - card.height;
+  return {
+    spot,
+    card: {
+      x: between(target.left + target.width / 2 - card.width / 2, EDGE, view.width - card.width - EDGE),
+      y: between(y, EDGE, view.height - card.height - EDGE),
+    },
+  };
+}
+
+/**
+ * A short look around on the user's own screen (D-225): a modal dialog over the whole window, a frame round the thing each
+ * step is about, and a card with the words. Escape or Skip ends it. The page behind is inert, so nothing is pressed by
+ * accident.
+ */
+export function Tour({ role, onEnd }: { role: string; onEnd: () => void }) {
+  const { t, i18n } = useTranslation('common');
+  const locale = i18n.language as LocaleValue;
+  const steps = stepsFor(role);
+  const [index, setIndex] = useState(0);
+  const [place, setPlace] = useState<Place | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const bodyId = useId();
+  const step = steps[index]!;
+  const last = index === steps.length - 1;
+
+  const measure = useCallback(() => {
+    if (!card.current) return;
+    const target = targetOnScreen(step.targets);
+    setPlace(placeCard(
+      target?.getBoundingClientRect() ?? null,
+      { width: card.current.offsetWidth, height: card.current.offsetHeight },
+      { width: document.documentElement.clientWidth, height: window.innerHeight },
+    ));
+  }, [step]);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+    return () => {
+      // Unmounted for good (StrictMode's rehearsal leaves it connected): the reader starts at the top of the screen.
+      if (element && !element.isConnected) focusMainHeading();
+    };
+  }, []);
+
+  // Before the paint, so the card is never seen in the wrong place.
+  useLayoutEffect(() => {
+    const target = targetOnScreen(step.targets);
+    if (target?.closest('main')) target.scrollIntoView?.({ block: 'center' });
+    measure();
+  }, [measure, step]);
+  useEffect(() => {
+    title.current?.focus();
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    // The page behind may still be filling in, which moves what is pointed at.
+    const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    watch?.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+      watch?.disconnect();
+    };
+  }, [measure]);
+
+  return (
+    <dialog
+      ref={dialog}
+      data-testid="tour"
+      aria-labelledby={titleId}
+      aria-describedby={bodyId}
+      onCancel={(event) => { event.preventDefault(); onEnd(); }}
+      onClose={onEnd}
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none overflow-hidden bg-transparent p-0 text-start backdrop:bg-transparent"
+    >
+      <div
+        aria-hidden="true"
+        data-testid="tour-spot"
+        className="tour-moves absolute rounded-control shadow-spotlight"
+        style={place ? { width: place.spot.width, height: place.spot.height, transform: `translate(${place.spot.x}px, ${place.spot.y}px)` } : undefined}
+      />
+      <div
+        ref={card}
+        className="tour-moves absolute w-[min(22rem,calc(100%-2rem))] space-y-4 rounded-card bg-white p-5 shadow-raised"
+        style={place ? { transform: `translate(${place.card.x}px, ${place.card.y}px)` } : undefined}
+      >
+        <div className="space-y-1.5">
+          <p className="text-sm text-ink-muted">{t('tour.progress', { n: formatInt(index + 1, locale), total: formatInt(steps.length, locale) })}</p>
+          <h2 ref={title} id={titleId} tabIndex={-1} className="text-lg font-semibold text-ink focus-visible:outline-none">{t(`tour.${step.key}.title`)}</h2>
+          <p id={bodyId} className="text-md text-ink">{t(`tour.${step.key}.body`)}</p>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {last ? <span /> : <button type="button" onClick={onEnd} className="min-h-11 text-md text-ink-muted underline-offset-4 hover:underline">{t('tour.skip')}</button>}
+          <div className="flex gap-2">
+            {index > 0 && <Button variant="secondary" onClick={() => setIndex(index - 1)}>{t('tour.back')}</Button>}
+            <Button onClick={() => (last ? onEnd() : setIndex(index + 1))}>{t(last ? 'tour.done' : index === 0 ? 'tour.start' : 'tour.next')}</Button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+  );
+}

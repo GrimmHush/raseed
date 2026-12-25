@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { recentRequestIds } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useOffline } from '../offline/OfflineProvider';
 import { prompt, readInstall, subscribeInstall } from '../pwa/installStore';
 import { buildDiagnostic } from '../support/diagnostic';
 import { displayWhatsapp, mailtoLink, supportConfig, whatsappLink } from '../support/supportConfig';
+import { roleHome } from '../roleHome';
+import { askForTour } from '../tour/tourStore';
 import { IosInstallSteps } from './IosInstallGuide';
 import { Button, buttonLinkClass } from './ui/Button';
 import { CONTROL } from './ui/control';
@@ -30,6 +32,7 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
   const { t, i18n } = useTranslation('common');
   const { session } = useAuth();
   const offline = useOffline();
+  const navigate = useNavigate();
   const [mode, setMode] = useState<Mode>('support');
   const [report, setReport] = useState('');
   const [message, setMessage] = useState('');
@@ -118,6 +121,11 @@ export function SupportDialog({ open, onClose }: { open: boolean; onClose: () =>
           <ul className="space-y-1">
             <li><Link to="/help" onClick={close} className={LINK}>{t('support.helpCentre')}</Link></li>
             <li><Link to="/help/whats-new" onClick={close} className={LINK}>{t('support.whatsNew')}</Link></li>
+            {session && (
+              <li>
+                <button type="button" onClick={() => { close(); askForTour(); void navigate(roleHome(session.user.role)); }} className={LINK}>{t('tour.again')}</button>
+              </li>
+            )}
           </ul>
           <dl className="space-y-2">
             <div>

@@ -1,3 +1,4 @@
+import { withoutTour } from './fixtures.ts';
 import { expect, request, test, type APIResponse, type Browser, type Locator, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
@@ -181,6 +182,7 @@ async function openAs(browser: Browser, lang: Lang, who: Credentials, phone: boo
     serviceWorkers: phone ? 'allow' : 'block',
     storageState: { cookies: [], origins: [{ origin: ORIGIN, localStorage: [{ name: 'raseed.locale', value: lang }] }] },
   });
+  await withoutTour(context);
   const page = await context.newPage();
   const { login } = COPY[lang].auth;
   await page.goto('/login');

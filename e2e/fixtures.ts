@@ -25,11 +25,25 @@ type Report = { violations: string[]; consoleMessages: string[] };
 const report: Report = { violations: [], consoleMessages: [] };
 const instrumented = new WeakSet<BrowserContext>();
 
+/**
+ * Every user of the suite is new, so the walkthrough (D-225) would open over each spec's first screen. It reads as already
+ * seen; a11y.spec.ts opens it from Help & support.
+ */
+export async function withoutTour(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function getItem(key: string) {
+      return key.startsWith('raseed.tourSeen.') ? '1' : read.call(this, key);
+    };
+  });
+}
+
 async function instrument(context: BrowserContext): Promise<void> {
   if (instrumented.has(context)) return;
   await context.exposeFunction('__reportCspViolation', (summary: string) => {
     report.violations.push(summary);
   });
+  await withoutTour(context);
   await context.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (e) => {
       const w = window as unknown as { __cspViolations?: string[]; __reportCspViolation?: (s: string) => void };

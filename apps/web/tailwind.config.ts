@@ -40,6 +40,8 @@ export default {
       boxShadow: {
         card: '0 1px 2px rgba(9,30,66,.05)',
         raised: '0 12px 40px rgba(9,30,66,.18)',
+        // The rest of the window, dimmed round the thing a walkthrough step is about.
+        spotlight: '0 0 0 200vmax rgba(9,30,66,.55)',
         // With the control's own 1px border: a 2px teal edge, then a halo.
         focus: '0 0 0 1px #0d9488, 0 0 0 5px rgba(13,148,136,.16)',
       },

@@ -1,4 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { withoutTour } from './fixtures.ts';
 import ExcelJS from 'exceljs';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -189,6 +190,7 @@ async function sheetHtml(buffer: Buffer, lang: Lang, fileName: string): Promise<
 
 async function signIn(page: Page, lang: Lang, who: Credentials): Promise<void> {
   const copy = COPY[lang];
+  await withoutTour(page.context());
   await page.goto('/login');
   // The login screen speaks the browser's stored choice (the config pins it per project: English or Arabic), whichever language is next.
   const auth = (await page.locator('html').getAttribute('lang')) === 'en' ? enAuth : arAuth;
