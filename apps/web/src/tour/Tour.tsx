@@ -68,6 +68,9 @@ export function Tour({ role, onEnd }: { role: string; onEnd: () => void }) {
   useLayoutEffect(() => {
     const element = dialog.current;
     if (element && !element.open) element.showModal();
+  }, []);
+  useEffect(() => {
+    const element = dialog.current;
     return () => {
       // Unmounted for good (StrictMode's rehearsal leaves it connected): the reader starts at the top of the screen.
       if (element && !element.isConnected) focusMainHeading();
