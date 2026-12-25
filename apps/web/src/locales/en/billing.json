@@ -234,7 +234,7 @@
     "tryLabel": "Switch the trial to {{plan}}, free",
     "trialKept": "You keep the unused days of your trial.",
     "renews": "The subscription renews automatically, and your card is charged each period, until you cancel.",
-    "seller": "Paddle is the seller and takes the payment. Tax is added at checkout.",
+    "seller": "Paddle is the seller and takes the payment.",
     "addOns": "Your extra seats and extra projects are added to the price at checkout.",
     "later": "Your paid time ends on {{date}} and does not renew by itself. You can subscribe here once it has ended."
   },

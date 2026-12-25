@@ -6,8 +6,6 @@ import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
-import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../../components/ui/table';
-import { TableWrap } from '../../components/ui/TableWrap';
 import { useMoney } from './money';
 import { useInvoicePdf } from './useInvoicePdf';
 
@@ -45,23 +43,10 @@ export function PaymentsCard({ payments, invoices, day, busy, onInvoice, more }:
   }
   return (
     <Card title={title} className="space-y-3">
-      <TableWrap label={title}>
-        <table className={TABLE}>
-          <caption className="sr-only">{title}</caption>
-          <thead>
-            <tr>
-              <th scope="col" className={TH}>{t('billing:invoices.date')}</th>
-              <th scope="col" className={TH}>{t('billing:invoices.description')}</th>
-              <th scope="col" className={TH_NUM}>{t('billing:payments.total')}</th>
-              <th scope="col" className={TH}><span className="sr-only">{t('billing:table.actions')}</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {payments.map((payment) => <PaymentRow key={payment.id} payment={payment} date={day(payment.paidAt)} busy={busy} onInvoice={onInvoice} />)}
-            {invoices.map((invoice) => <InvoiceRow key={invoice.id} invoice={invoice} date={day(invoice.createdAt)} pdf={pdfButton(invoice)} />)}
-          </tbody>
-        </table>
-      </TableWrap>
+      <ul aria-label={title} className="divide-y divide-slate-200">
+        {payments.map((payment) => <PaymentRow key={payment.id} payment={payment} date={day(payment.paidAt)} busy={busy} onInvoice={onInvoice} />)}
+        {invoices.map((invoice) => <InvoiceRow key={invoice.id} invoice={invoice} date={day(invoice.createdAt)} pdf={pdfButton(invoice)} />)}
+      </ul>
       {error && <Alert>{error}</Alert>}
       {more && <Button variant="ghost" loading={more.loading} onClick={more.load}>{t('billing:invoices.more')}</Button>}
     </Card>
@@ -76,30 +61,26 @@ function PaymentRow({ payment, date, busy, onInvoice }: { payment: PaddlePayment
     return key ? [{ key, amount: adjustment.totalMinor }] : [];
   });
   return (
-    <tr>
-      <th scope="row" className={`${TD} text-start font-semibold`}><bdi className="tabular-nums">{date}</bdi></th>
-      <td className={TD}>
-        {t(`billing:payments.purpose.${PURPOSES[payment.origin] ?? 'other'}`)}
-        {states.map(({ key, amount }, i) => (
-          <span key={`${key}-${i}`} className="mt-1 block">
-            <Badge tone={key.startsWith('chargeback') ? 'warning' : 'neutral'}>
-              {isolateValues(t, `billing:payments.${key}`, { amount: minor(Math.abs(amount), payment.currency) })}
-            </Badge>
-          </span>
-        ))}
-      </td>
-      <td className={TD_NUM}>{minor(payment.totalMinor, payment.currency)}</td>
-      <td className={TD}>
-        <Button
-          variant="ghost"
-          loading={busy}
-          aria-label={payment.invoiceNumber ? t('billing:payments.invoiceLabel', { number: payment.invoiceNumber }) : t('billing:payments.invoiceDateLabel', { date })}
-          onClick={() => onInvoice(payment.id)}
-        >
-          {t('billing:payments.invoice')}
-        </Button>
-      </td>
-    </tr>
+    <Row
+      name={t(`billing:payments.purpose.${PURPOSES[payment.origin] ?? 'other'}`)}
+      date={date}
+      amount={minor(payment.totalMinor, payment.currency)}
+      states={states.map(({ key, amount }, i) => (
+        <Badge key={`${key}-${i}`} tone={key.startsWith('chargeback') ? 'warning' : 'neutral'}>
+          {isolateValues(t, `billing:payments.${key}`, { amount: minor(Math.abs(amount), payment.currency) })}
+        </Badge>
+      ))}
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        loading={busy}
+        aria-label={payment.invoiceNumber ? t('billing:payments.invoiceLabel', { number: payment.invoiceNumber }) : t('billing:payments.invoiceDateLabel', { date })}
+        onClick={() => onInvoice(payment.id)}
+      >
+        {t('billing:payments.invoice')}
+      </Button>
+    </Row>
   );
 }
 
@@ -107,14 +88,29 @@ function PaymentRow({ payment, date, busy, onInvoice }: { payment: PaddlePayment
 function InvoiceRow({ invoice, date, pdf }: { invoice: Invoice; date: string; pdf: ReactNode }) {
   const { t, i18n } = useTranslation('billing');
   return (
-    <tr>
-      <th scope="row" className={`${TD} text-start font-semibold`}><bdi className="tabular-nums">{date}</bdi></th>
-      <td className={TD}>
-        <bdi>{invoice.description}</bdi>
-        {invoice.status !== InvoiceStatus.PAID && <span className="mt-1 block"><Badge tone="neutral">{t(`billing:invoices.status_${invoice.status}`)}</Badge></span>}
-      </td>
-      <td className={TD_NUM}>{t('billing:kes', { amount: formatInt(invoice.amountKes, i18n.language as LocaleValue) })}</td>
-      <td className={TD}>{pdf}</td>
-    </tr>
+    <Row
+      name={<bdi>{invoice.description}</bdi>}
+      date={date}
+      amount={t('billing:kes', { amount: formatInt(invoice.amountKes, i18n.language as LocaleValue) })}
+      states={invoice.status !== InvoiceStatus.PAID && <Badge tone="neutral">{t(`billing:invoices.status_${invoice.status}`)}</Badge>}
+    >
+      {pdf}
+    </Row>
+  );
+}
+
+function Row({ name, date, amount, states, children }: { name: ReactNode; date: string; amount: ReactNode; states: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex items-center justify-between gap-3 py-3">
+      <div className="space-y-1">
+        <p className="font-semibold text-ink">{name}</p>
+        <p className="text-sm text-ink-muted"><bdi className="tabular-nums">{date}</bdi></p>
+        {states}
+      </div>
+      <div className="flex items-center gap-1">
+        <span data-testid="payment-amount" className="whitespace-nowrap text-ink">{amount}</span>
+        {children}
+      </div>
+    </li>
   );
 }

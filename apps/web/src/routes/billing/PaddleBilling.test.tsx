@@ -197,7 +197,9 @@ describe('the subscription at the top (D-220)', () => {
 
 describe('payments', () => {
   const open = (payments: ReturnType<typeof payment>[], more = {}) => openPaddleBilling(ACTIVE, { subscription: card(), payments }, more);
-  const rows = async () => within(await screen.findByRole('table', { name: 'Payments' })).getAllByRole('row').slice(1);
+  const rows = async () => within(await screen.findByRole('list', { name: 'Payments' })).getAllByRole('listitem');
+  /** What it was for with any badges, and the amount; the date between them is the same in all. */
+  const said = (row: HTMLElement) => [row.firstElementChild!.textContent!.replace(/\d{4}-\d{2}-\d{2}/, ''), within(row).getByTestId('payment-amount').textContent];
 
   it('lists what each was for, the total and its refund or dispute', async () => {
     const adjusted = (action: string, status: string, totalMinor = 1005) => [{ action, status, totalMinor }];
@@ -209,7 +211,7 @@ describe('payments', () => {
       payment({ id: 'f', origin: 'subscription_charge' }),
       payment({ id: 'e', adjustments: adjusted('chargeback_warning', 'pending_approval') }),
     ]);
-    const cells = (await rows()).map((row) => within(row).getAllByRole('cell').slice(0, 2).map((c) => c.textContent));
+    const cells = (await rows()).map(said);
     expect(cells).toEqual([
       ['Subscription', '$162.40'],
       ['RenewalRefunded: $10.05', '$162.40'],
@@ -236,7 +238,7 @@ describe('payments', () => {
     const invoice = { id: 'i', number: 7, displayNumber: 'INV-000007', kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 12000, effect: {}, description: 'Professional', createdAt: '2026-11-01T08:00:00.000Z', paidAt: null, voidedAt: null };
     open([], { invoices: [invoice] });
     const row = (await rows())[0]!;
-    expect(within(row).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['ProfessionalOpen', 'KES 12,000']);
+    expect(said(row)).toEqual(['ProfessionalOpen', 'KES 12,000']);
     expect(screen.getByRole('button', { name: 'Download INV-000007 as PDF' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Pay INV-000007' })).not.toBeInTheDocument();
   });
@@ -249,8 +251,8 @@ describe('payments', () => {
   it('Arabic: Western digits, the currency word isolated with its number', async () => {
     await setLocale('ar');
     open([payment()]);
-    const table = await screen.findByRole('table', { name: arBilling.payments.title });
-    const amount = within(table).getByText('162.40 دولارًا');
+    const list = await screen.findByRole('list', { name: arBilling.payments.title });
+    const amount = within(list).getByText('162.40 دولارًا');
     expect(amount.tagName).toBe('BDI');
     expect(document.body.textContent).not.toMatch(/[\u0660-\u0669]|شلن/);
   });
