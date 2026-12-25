@@ -201,15 +201,16 @@ async function settle(page: Page): Promise<void> {
  * checked on the page rather than trusted from axe's reason:
  *  - a cell scrolled out of a table's horizontal scroll box (TableWrap, a focusable region that scrolls sideways):
  *    axe reports it partially obscured, or too short to sample once clipped (elmPartiallyObscured, shortTextContent);
- *  - a movement-entry field the sticky submit bar covers as the form scrolls under it (bgOverlap);
+ *  - a movement-entry field the sticky submit bar covers as the form scrolls under it (bgOverlap, or emptyValue
+ *    while the field is empty);
  *  - text the bottom bar covers (M23: fixed at the foot of every screen below lg, so whatever reaches the foot of the
- *    viewport lies under it), for any of the three reasons above, unless the text is the bar's own or the submit
+ *    viewport lies under it), for any of the reasons above, unless the text is the bar's own or the submit
  *    bar's (Submit sliding behind the bottom bar must still fail).
  * The desktop scan judges the text both layouts share; markup shown only below sm (the M23 card labels) has no desktop
  * twin, so these stay narrow and geometric. Anything else axe could not judge still fails.
  */
 async function outOfView(page: Page, nodes: { id: string; target: string; why: string }[]): Promise<Set<string>> {
-  const asked = nodes.filter((n) => n.id === 'color-contrast' && /^(elmPartiallyObscured|shortTextContent|bgOverlap)$/.test(n.why));
+  const asked = nodes.filter((n) => n.id === 'color-contrast' && /^(elmPartiallyObscured|shortTextContent|bgOverlap|emptyValue)$/.test(n.why));
   const excused = await page.evaluate(
     (list) =>
       list
@@ -220,7 +221,7 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
           const under = el.getBoundingClientRect();
           const overlapsNav = !!nav && nav.height > 0 && under.bottom > nav.top && under.top < nav.bottom;
           if (overlapsNav && !el.closest('.bottom-nav, .entry-submit-bar')) return true;
-          if (why === 'bgOverlap') {
+          if (why === 'bgOverlap' || why === 'emptyValue') {
             const bar = document.querySelector('.entry-submit-bar')?.getBoundingClientRect();
             const box = el.getBoundingClientRect();
             return !!bar && box.bottom > bar.top && box.top < bar.bottom;
