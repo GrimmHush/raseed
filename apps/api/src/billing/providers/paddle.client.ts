@@ -28,7 +28,13 @@ const subscriptionData = z.object({
   status: z.string(),
   next_billed_at: when.nullable(),
   scheduled_change: z.object({ action: z.string() }).nullable(),
-  items: z.array(z.object({ quantity: z.number().int(), price: z.object({ product_id: z.string() }) })),
+  items: z.array(
+    z.object({
+      quantity: z.number().int(),
+      previously_billed_at: z.string().nullish(),
+      price: z.object({ product_id: z.string(), billing_cycle: z.object({ interval: z.string() }).nullable() }),
+    }),
+  ),
 });
 const subscription = z.object({ data: subscriptionData });
 const preview = z.object({
@@ -62,6 +68,8 @@ export interface PaddleSubscriptionState {
   nextBilledAt: Date | null;
   cancelScheduled: boolean;
   items: PaddleItem[];
+  /** False when an item was set without billing it: Paddle then credits nothing for the time already paid (D-227). */
+  credits: boolean;
 }
 
 function state(data: z.infer<typeof subscriptionData>): PaddleSubscriptionState {
@@ -70,7 +78,8 @@ function state(data: z.infer<typeof subscriptionData>): PaddleSubscriptionState 
     status: data.status,
     nextBilledAt: data.next_billed_at,
     cancelScheduled: data.scheduled_change?.action === 'cancel',
-    items: data.items.map((i) => ({ productId: i.price.product_id, quantity: i.quantity })),
+    items: data.items.map((i) => ({ productId: i.price.product_id, quantity: i.quantity, interval: i.price.billing_cycle?.interval ?? null })),
+    credits: data.items.every((i) => i.previously_billed_at !== null),
   };
 }
 
@@ -88,8 +97,14 @@ function wireItems(items: readonly PaddleCheckoutItem[]) {
   }));
 }
 
-/** The smallest payment, once, beside the subscription. `changeId` comes back on the payment and its event. */
-function minimumCharge(productId: string, changeId: string) {
+/** One payment beside the subscription, before tax. `changeId` comes back on it and its event. */
+export interface PaddleOneOffCharge {
+  productId: string;
+  changeId: string;
+  amountMinor: number;
+}
+
+function oneOffCharge({ productId, changeId, amountMinor }: PaddleOneOffCharge) {
   return {
     effective_from: 'immediately',
     on_payment_failure: 'prevent_change',
@@ -98,11 +113,11 @@ function minimumCharge(productId: string, changeId: string) {
         quantity: 1,
         price: {
           product_id: productId,
-          description: 'MINIMUM_CHARGE',
-          name: 'Rest of this period',
+          description: 'CHANGE_CHARGE',
+          name: 'Change to your subscription',
           tax_mode: 'external',
           custom_data: { raseed_change: changeId },
-          unit_price: { amount: String(MINIMUM_CHARGE_MINOR), currency_code: 'USD' },
+          unit_price: { amount: String(amountMinor), currency_code: 'USD' },
           quantity: { minimum: 1, maximum: 1 },
         },
       },
@@ -115,7 +130,7 @@ const subscriptionPath = (id: string) => `/subscriptions/${encodeURIComponent(id
 const CHARGE_NOW = { proration_billing_mode: 'prorated_immediately', on_payment_failure: 'prevent_change' };
 const NO_CHARGE = { proration_billing_mode: 'do_not_bill' };
 /** Paddle's smallest card payment is 70 US cents, tax included; before tax this is never under it (D-204). */
-const MINIMUM_CHARGE_MINOR = 70;
+export const MINIMUM_CHARGE_MINOR = 70;
 const BELOW_MINIMUM_CODE = 'subscription_update_transaction_balance_less_than_charge_limit';
 const refusal = z.object({ error: z.object({ code: z.string().max(100) }) });
 
@@ -161,26 +176,26 @@ export class PaddleClient {
     return (await this.request('PATCH', `${subscriptionPath(id)}/preview`, preview, id, { items: wireItems(items), ...(charge ? CHARGE_NOW : NO_CHARGE) })).data;
   }
 
-  /** What `chargeMinimum` would take. Changes nothing. */
-  async previewMinimum(id: string, productId: string): Promise<z.infer<typeof preview>['data']> {
-    return (await this.request('POST', `${subscriptionPath(id)}/charge/preview`, preview, id, minimumCharge(productId, 'preview'))).data;
+  /** What `chargeOnce` would take. Changes nothing. */
+  async previewCharge(id: string, charge: Omit<PaddleOneOffCharge, 'changeId'>): Promise<z.infer<typeof preview>['data']> {
+    return (await this.request('POST', `${subscriptionPath(id)}/charge/preview`, preview, id, oneOffCharge({ ...charge, changeId: 'preview' }))).data;
   }
 
-  /** Takes the smallest payment now, or nothing. The subscription's items and dates stay as they are. */
-  async chargeMinimum(id: string, productId: string, changeId: string): Promise<void> {
-    await this.request('POST', `${subscriptionPath(id)}/charge`, subscription, id, minimumCharge(productId, changeId));
+  /** Takes this amount now, or nothing. The subscription's items and dates stay as they are. */
+  async chargeOnce(id: string, charge: PaddleOneOffCharge): Promise<void> {
+    await this.request('POST', `${subscriptionPath(id)}/charge`, subscription, id, oneOffCharge(charge));
   }
 
-  /** Whether the minimum charge made for this change was paid. */
-  async minimumPaid(id: string, changeId: string): Promise<boolean> {
+  /** Whether the one-off charge made for this change was paid. */
+  async chargePaid(id: string, changeId: string): Promise<boolean> {
     const query = { subscription_id: id, origin: 'subscription_charge', status: 'paid,completed' };
     const charges = await this.pages('/transactions', query, changeCharges, id);
     return charges.some((t) => t.items.some((i) => i.price.custom_data === changeId));
   }
 
-  /** Replaces the items. `charge`: the card pays the difference now, or nothing changes; `BelowMinimumChargeError` when that is too little to charge. Otherwise only later payments differ. */
-  async setItems(id: string, items: readonly PaddleCheckoutItem[], charge: boolean): Promise<void> {
-    await this.request('PATCH', subscriptionPath(id), subscription, id, { items: wireItems(items), ...(charge ? CHARGE_NOW : NO_CHARGE) });
+  /** Replaces the items. `charge`: the card pays the difference now, or nothing changes; `BelowMinimumChargeError` when that is too little to charge. Otherwise only later payments differ. Items on another interval start a period now. Answers when the card is charged next. */
+  async setItems(id: string, items: readonly PaddleCheckoutItem[], charge: boolean): Promise<Date | null> {
+    return state((await this.request('PATCH', subscriptionPath(id), subscription, id, { items: wireItems(items), ...(charge ? CHARGE_NOW : NO_CHARGE) })).data).nextBilledAt;
   }
 
   async cancel(id: string, when: 'next_billing_period' | 'immediately'): Promise<void> {
@@ -223,7 +238,7 @@ export class PaddleClient {
     }
   }
 
-  /** Moves the next charge without charging now: how unused trial days are kept. */
+  /** Moves the next charge without charging now: how unused trial days, or a paid year, are kept. */
   async moveNextBilling(id: string, at: Date): Promise<void> {
     await this.request('PATCH', subscriptionPath(id), subscription, id, {
       next_billed_at: at.toISOString(),

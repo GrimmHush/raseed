@@ -31,13 +31,13 @@ import { SubscriptionService, type CurrentSubscription } from './subscription.se
 
 /** Paddle's transaction for a new card: nothing is charged and nothing is bought. */
 const CARD_CHANGE_ORIGIN = 'subscription_payment_method_change';
-/** Our own minimum charge for a change (D-204); it carries the change's id. */
-const MINIMUM_CHARGE_ORIGIN = 'subscription_charge';
+/** Our own one-off charge for a change (D-204, D-227); it carries the change's id. */
+const CHANGE_CHARGE_ORIGIN = 'subscription_charge';
 /** The transactions that pay for a period: our checkout and Paddle's renewals. */
 const PERIOD_ORIGINS: ReadonlySet<string> = new Set(['api', 'subscription_recurring']);
 
-function isMinimumCharge(event: PaddlePaymentEvent): event is PaddlePaymentEvent & { subscriptionId: string; changeId: string } {
-  return event.origin === MINIMUM_CHARGE_ORIGIN && event.subscriptionId !== null && event.changeId !== null;
+function isChangeCharge(event: PaddlePaymentEvent): event is PaddlePaymentEvent & { subscriptionId: string; changeId: string } {
+  return event.origin === CHANGE_CHARGE_ORIGIN && event.subscriptionId !== null && event.changeId !== null;
 }
 
 /**
@@ -104,7 +104,7 @@ export class PaddleWebhookService {
         const outcome = await inCompany((db) => this.applyPayment(db, event));
         // After the commit, and on a replay too: a call that failed is made again by Paddle's next delivery.
         await this.keepTrialDays(event, inCompany);
-        if (isMinimumCharge(event)) await this.card.finishPaid(companyId, event.subscriptionId, event.changeId, requestId);
+        if (isChangeCharge(event)) await this.card.finishPaid(companyId, event.subscriptionId, event.changeId, requestId);
         return outcome;
       }
       case 'SUBSCRIPTION':
@@ -128,8 +128,8 @@ export class PaddleWebhookService {
     const id = await this.recordPayment(db, event);
     if (event.origin === CARD_CHANGE_ORIGIN && event.totalMinor === 0) return 'APPLIED';
     // A plan change or add-on: `subscription.updated` applies it, not its payment, which moves no period.
-    // A minimum charge is the same: `finishPaid` applies its change.
-    if ((event.origin === 'subscription_update' || isMinimumCharge(event)) && (await this.startedHere(db, event.subscriptionId))) return 'APPLIED';
+    // A one-off charge is the same: `finishPaid` applies its change.
+    if ((event.origin === 'subscription_update' || isChangeCharge(event)) && (await this.startedHere(db, event.subscriptionId))) return 'APPLIED';
 
     if (event.origin === 'subscription_recurring' && !(await this.startedHere(db, event.subscriptionId))) {
       return this.unapplied(id, event, 'NOT_OUR_CHECKOUT');
@@ -144,8 +144,10 @@ export class PaddleWebhookService {
       return this.unapplied(id, event, 'PERIOD_ALREADY_PAID');
     }
     // A paid change still open here is applied before the renewal sets what was paid for, so it is not counted twice.
-    if (event.subscriptionId) await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items);
+    if (event.subscriptionId) await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items, null);
     await this.renew(db, sub, purchase, { start: event.period.startsAt, end: paidUntil }, id);
+    // The renewal was on the interval it was waiting for (D-227).
+    if (event.subscriptionId) await db.providerSubscription.updateMany({ where: { provider: PADDLE, subscriptionId: event.subscriptionId }, data: { nextInterval: null } });
     await this.reportSeatMismatch(db, purchase, event);
     return 'APPLIED';
   }
@@ -293,7 +295,7 @@ export class PaddleWebhookService {
     const live = await db.providerSubscription.count({ where: { provider: PADDLE, status: { not: 'canceled' } } });
     if (live > 1) this.alert(`paddle: a company has ${live} live subscriptions: subscription=${event.subscriptionId}`);
     if (written !== 1) return 'DUPLICATE';
-    await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items);
+    await this.card.applyPendingIfHeld(db, event.subscriptionId, event.items, event.nextBilledAt);
     await this.followCancel(db, event, before?.cancelsAt ?? null);
     return 'APPLIED';
   }

@@ -11,6 +11,32 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-227 — A subscriber can move between monthly and annual billing (M35)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner asked for it; when it starts and what it costs are agent rulings). Amends D-203 and D-204.
+
+**Context.** The billing period could be chosen only at the first subscription. Paddle's previews in its test mode showed three things. A change of
+interval starts a new period at once, whatever the proration mode, and ignores a renewal date sent with it. The date can be moved
+afterwards, a year ahead too. And items last set with `do_not_bill` (`previously_billed_at: null`) earn **no credit** in a later proration: after a
+smaller plan, or after a smallest charge, one more user was charged as if the whole plan were bought again for the rest of the month.
+
+**Decision.**
+- **Monthly to annual starts now**, alone or with any plan. The card pays the year less the unused part of the month, and a year begins today.
+- **Annual to monthly starts when the paid year ends**, on the same plan. Nothing is charged or refunded, and it can be taken back until then
+  (`provider_subscriptions.nextInterval`). A purchase meanwhile costs its share of the paid year.
+- **We count the amount ourselves** (`changeCharge`) and take it as a one-off charge, then set the items without billing, in three cases: the
+  period changes, one is waiting to change, or Paddle holds items it has not billed. Otherwise Paddle prorates, as before. This also ends the overcharge above.
+- **Two calls, finished later if one is lost.** For monthly, the items are set and then the renewal date is put back. The change stays written down until both are
+  done: the next change or the daily check finishes it, and Paddle's event alone does not count as done while the date is wrong.
+- **A cancel waits for an unfinished change** (`CHANGE_IN_PROGRESS`, two minutes at most), so a year just paid for is never cut to its first month.
+- The amount for a new year can be confirmed for an hour, then it is asked again (`PREVIEW_OUTDATED`).
+- The daily check compares the interval too, not only the products and numbers.
+
+**Consequences.** Paddle's own invoice for such a change is one line, "Change to your subscription". Changing both plan and period from annual
+to monthly takes two steps, and the screen says so. A company that
+subscribed monthly with trial days left and moves to annual before they end starts its year at once, without those days.
+
 ## D-226 — Dark mode: one palette with two values, and the front page stays light (M35)
 
 **Date:** 2026-12-25

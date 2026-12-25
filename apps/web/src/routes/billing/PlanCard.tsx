@@ -103,7 +103,7 @@ function WhatNext({ summary, day, nextPayment, renews }: { summary: BillingSumma
   const cancelsAt = summary.paddle?.ended ? null : (scheduledCancel(sub) ?? summary.paddle?.subscription?.cancelsAt ?? null);
   const say = (key: string, date: string | null, testId: string) => (
     <p data-testid={testId} className="text-ink">
-      {date ? isolateValues(t, `billing:${key}`, { date: <bdi className="tabular-nums">{day(date)}</bdi> }) : t(`billing:${key}`)}
+      {date ? isolateValues(t, `billing:${key}`, { date: <bdi className="whitespace-nowrap tabular-nums">{day(date)}</bdi> }) : t(`billing:${key}`)}
     </p>
   );
   switch (sub.status) {
@@ -118,7 +118,7 @@ function WhatNext({ summary, day, nextPayment, renews }: { summary: BillingSumma
     default:
       if (cancelsAt) return say('cancel.scheduled', cancelsAt, 'cancel-scheduled');
       if (!renews && sub.periodEndsAt) return say('subscribe.later', sub.periodEndsAt, 'billing-period-end');
-      if (nextPayment) return say('state.renews', nextPayment, 'billing-next-payment');
+      if (nextPayment) return say(summary.paddle?.subscription?.nextInterval === BillingInterval.MONTHLY ? 'state.renewsMonthly' : 'state.renews', nextPayment, 'billing-next-payment');
       return sub.periodEndsAt ? say('state.paidUntil', sub.periodEndsAt, 'billing-period-end') : null;
   }
 }

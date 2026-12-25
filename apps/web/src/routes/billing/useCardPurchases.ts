@@ -9,7 +9,7 @@ export type PendingChange =
   | { kind: 'downgrade'; planId: BillingPlan['id'] };
 
 /** What was just done: a purchase with its charge, or a smaller plan. */
-export type DoneChange = { kind: 'purchase'; preview: PaddlePreview } | { kind: 'downgrade' };
+export type DoneChange = { kind: 'purchase'; change: PaddleChangeInput; preview: PaddlePreview } | { kind: 'downgrade' };
 
 /** Preview, confirm, charge: nothing is bought before the user has seen today's charge. */
 export function useCardPurchases(act: Act, { choosePlan, refresh }: {
@@ -41,7 +41,7 @@ export function useCardPurchases(act: Act, { choosePlan, refresh }: {
     // Closed on a failure too: after an unknown result, a button left here would invite a second charge.
     setPending(null);
     if (!succeeded) return;
-    setDone(pending.kind === 'purchase' ? { kind: 'purchase', preview: pending.preview } : { kind: 'downgrade' });
+    setDone(pending.kind === 'purchase' ? { kind: 'purchase', change: pending.change, preview: pending.preview } : { kind: 'downgrade' });
     // Outside `act`: a failed read must not look like a failed payment.
     if (pending.kind === 'purchase') await refresh();
   };

@@ -69,7 +69,8 @@ const previewed = {
   nextBilledAt: z.string().datetime().nullish(),
 };
 export const paddleChangeSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('PLAN'), planId, ...previewed }).strict(),
+  // `interval` (D-227): left out, the billing period stays as it is. From yearly to monthly starts at the renewal, on the same plan only.
+  z.object({ kind: z.literal('PLAN'), planId, interval: z.nativeEnum(BillingInterval).optional(), ...previewed }).strict(),
   z.object({ kind: z.literal('EXTRA_SEATS'), projectId: z.string().uuid(), qty: z.number().int().min(1).max(EXTRA_SEATS_PURCHASE_MAX), ...previewed }).strict(),
   z.object({ kind: z.literal('EXTRA_PROJECTS'), qty: z.number().int().min(1).max(EXTRA_PROJECTS_PURCHASE_MAX), ...previewed }).strict(),
 ]);

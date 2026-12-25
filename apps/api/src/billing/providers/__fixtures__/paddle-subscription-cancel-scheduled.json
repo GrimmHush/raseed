@@ -24,14 +24,22 @@
         "quantity": 1,
         "price": {
           "id": "pri_01maf6dbxxqbjq5gjpm26ndmfk",
-          "product_id": "pro_01maf6day876fxzgdgg4mpbxdt"
+          "product_id": "pro_01maf6day876fxzgdgg4mpbxdt",
+          "billing_cycle": {
+            "interval": "month",
+            "frequency": 1
+          }
         }
       },
       {
         "quantity": 1,
         "price": {
           "id": "pri_01maf6d82vxy8fmf3tz5cp29nk",
-          "product_id": "pro_01maf6d7txg6xfrxp2dkva02xw"
+          "product_id": "pro_01maf6d7txg6xfrxp2dkva02xw",
+          "billing_cycle": {
+            "interval": "month",
+            "frequency": 1
+          }
         }
       }
     ],

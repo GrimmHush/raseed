@@ -2,7 +2,7 @@ import request from 'supertest';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DAY_MS, ERROR_CODES } from '@raseed/shared';
+import { DAY_MS, ERROR_CODES, addInterval } from '@raseed/shared';
 import { CHECKOUTS_PER_HOUR } from '../src/billing/paddle-checkout.service';
 import { PaddleClient } from '../src/billing/providers/paddle.client';
 import { resetEnvCache } from '../src/config/env';
@@ -38,7 +38,7 @@ describe('payments through Paddle (M31, D-201)', () => {
   let calls: { method: string; url: string; body: Json }[];
   let nextBilledAt: string;
   /** What Paddle holds: the fake keeps the subscription's items and cancel, as the real one does. */
-  let held: { items: { quantity: number; price: { product_id: string } }[]; cancel: boolean; status: string };
+  let held: { items: { quantity: number; previously_billed_at?: null; price: { product_id: string; billing_cycle: { interval: string } } }[]; cancel: boolean; status: string };
   /** The change ids whose minimum charge Paddle took. */
   let minimumCharges: string[];
   let answer: ((method: string, url: string) => Response | null) | null;
@@ -60,7 +60,7 @@ describe('payments through Paddle (M31, D-201)', () => {
     return { ...base, event_id: `evt_${++eventNumber}`, occurred_at: ctx.clock.now().toISOString(), ...over, data: { ...base.data, ...data } };
   };
   const reference = () => ((calls[0]!.body.custom_data as Json).raseed_reference as string);
-  const item = (productId: string, quantity: number) => ({ quantity, price: { product_id: productId, billing_cycle: { interval: 'month', frequency: 1 } } });
+  const item = (productId: string, quantity: number, interval = 'month') => ({ quantity, price: { product_id: productId, billing_cycle: { interval, frequency: 1 } } });
   const paid = (id: string, from: Date, to: Date, data: Json = {}) =>
     event('transaction-completed', {
       id,
@@ -114,7 +114,14 @@ describe('payments through Paddle (M31, D-201)', () => {
         const rows = minimumCharges.map((id) => ({ id: `txn_${id}`, items: [{ price: { custom_data: { raseed_change: id } } }] }));
         return new Response(JSON.stringify({ data: rows, meta: { pagination: { has_more: false } } }));
       }
-      if (method === 'PATCH' && body.items && !url.endsWith('/preview')) held = { ...held, items: body.items as typeof held.items };
+      if (method === 'PATCH' && body.items && !url.endsWith('/preview')) {
+        const items = body.items as typeof held.items;
+        const interval = items[0]!.price.billing_cycle.interval;
+        // As Paddle: another interval starts a period now.
+        if (interval !== held.items[0]!.price.billing_cycle.interval) nextBilledAt = addInterval(ctx.clock.now(), interval === 'year' ? 'ANNUAL' : 'MONTHLY').toISOString();
+        held = { ...held, items };
+      }
+      if (body.next_billed_at) nextBilledAt = body.next_billed_at as string;
       if (url.endsWith('/cancel')) held = body.effective_from === 'immediately' ? { ...held, status: 'canceled' } : { ...held, cancel: true };
       if (body.scheduled_change === null) held = { ...held, cancel: false };
       const data = url.endsWith('/transactions')
@@ -523,6 +530,7 @@ describe('payments through Paddle (M31, D-201)', () => {
       jest.spyOn(ctx.app.get(PaddleClient), 'setItems').mockImplementationOnce(async () => {
         // The webhook applied and cleared the first change, and a second request wrote its own down.
         await ctx.owner.providerSubscription.updateMany({ where: { companyId }, data: { pendingAt: ctx.clock.now(), pendingChange: newer } });
+        return null;
       });
       await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
       expect((await subscription()).extraProjects).toBe(0);
@@ -536,6 +544,137 @@ describe('payments through Paddle (M31, D-201)', () => {
       await send(paid('txn_renew', month(1), month(2), { origin: 'subscription_recurring', items: [item(PRODUCTS.BASIC, 1), item(PRODUCTS.EXTRA_PROJECT, 1)] })).expect(200);
       expect(await subscription()).toMatchObject({ extraProjects: 1, periodEndsAt: month(2) });
       expect((await stored()).pendingChange).toBeNull();
+    });
+
+    describe('monthly and yearly billing (D-227)', () => {
+      const HALF = new Date((T0.getTime() + month(1).getTime()) / 2);
+      const charged = () => calls.filter((c) => c.url.endsWith('/charge')).map((c) => Number((c.body.items as { price: { unit_price: { amount: string } } }[])[0]!.price.unit_price.amount));
+      const card = async () => (await as(http().get('/billing/summary')).expect(200)).body.paddle.subscription;
+      /** A company that paid for a year at T0. */
+      const paidYear = async () => {
+        nextBilledAt = month(12).toISOString();
+        held = { ...held, items: [item(PRODUCTS.BASIC, 1, 'year')] };
+        await ctx.owner.subscription.updateMany({ where: { companyId }, data: { interval: 'ANNUAL', periodEndsAt: month(12) } });
+        await ctx.owner.providerSubscription.updateMany({ where: { companyId }, data: { nextBilledAt } });
+      };
+
+      it('to yearly: pays the year less the unused month, and the year starts now', async () => {
+        ctx.clock.set(HALF);
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'ANNUAL' }).expect(200);
+        expect(charged()).toEqual([140_000 - 3_750]);
+        const ends = addInterval(HALF, 'ANNUAL');
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', interval: 'ANNUAL', periodStartsAt: HALF, periodEndsAt: ends });
+        expect(await stored()).toMatchObject({ pendingChange: null, nextBilledAt: ends, nextInterval: null });
+        // Paddle's event applies nothing twice; its renewal a year later moves the period on.
+        await send(updated()).expect(200);
+        expect(await audits('SUBSCRIPTION_PLAN_CHANGED')).toBe(1);
+        ctx.clock.set(ends);
+        await send(paid('txn_y2', ends, addInterval(ends, 'ANNUAL'), { origin: 'subscription_recurring', items: [item(PRODUCTS.PROFESSIONAL, 1, 'year')] })).expect(200);
+        expect(await subscription()).toMatchObject({ interval: 'ANNUAL', periodEndsAt: addInterval(ends, 'ANNUAL') });
+      });
+
+      it('to yearly on a smaller plan is one change too; a declined card changes nothing', async () => {
+        await change({ kind: 'PLAN', planId: 'PROFESSIONAL' }).expect(200);
+        answer = (_method, url) => (url.endsWith('/charge') ? new Response(JSON.stringify({ error: { code: 'subscription_payment_declined' } }), { status: 400 }) : null);
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(422);
+        expect(await subscription()).toMatchObject({ planId: 'PROFESSIONAL', interval: 'MONTHLY', periodEndsAt: month(1) });
+        expect((await stored()).pendingChange).toBeNull();
+        answer = null;
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(200);
+        expect(await subscription()).toMatchObject({ planId: 'BASIC', interval: 'ANNUAL' });
+      });
+
+      it('to yearly, paid but its items never set: finished later, on the year it paid for', async () => {
+        answer = (method) => (method === 'PATCH' ? down() : null);
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(503);
+        expect((await subscription()).interval).toBe('MONTHLY');
+        answer = null;
+        later(121_000);
+        await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+        expect(await subscription()).toMatchObject({ interval: 'ANNUAL', extraProjects: 1 });
+      });
+
+      it('to monthly: nothing is charged, the paid year stands, and the renewal is monthly', async () => {
+        await paidYear();
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY' }).expect(200);
+        expect(charged()).toEqual([]);
+        expect(nextBilledAt).toBe(month(12).toISOString());
+        expect(await subscription()).toMatchObject({ interval: 'ANNUAL', periodEndsAt: month(12) });
+        expect(await card()).toMatchObject({ nextInterval: 'MONTHLY', nextBilledAt: month(12).toISOString() });
+        // Meanwhile a purchase costs its share of the year, and Paddle keeps the monthly items.
+        await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+        expect(charged()[0]).toBeGreaterThan(47_900);
+        expect(held.items.every((i) => i.price.billing_cycle.interval === 'month')).toBe(true);
+        expect((await change({ kind: 'PLAN', planId: 'PROFESSIONAL', interval: 'ANNUAL' }).expect(409)).body.details.reason).toBe('INTERVAL_AT_RENEWAL');
+        ctx.clock.set(month(12));
+        await send(paid('txn_m', month(12), month(13), { origin: 'subscription_recurring', items: held.items })).expect(200);
+        expect(await subscription()).toMatchObject({ interval: 'MONTHLY', extraProjects: 1, periodEndsAt: month(13) });
+        expect((await stored()).nextInterval).toBeNull();
+      });
+
+      it('to monthly can be taken back before the renewal', async () => {
+        await paidYear();
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY' }).expect(200);
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(200);
+        expect(charged()).toEqual([]);
+        expect(held.items[0]!.price.billing_cycle.interval).toBe('year');
+        expect(await card()).toMatchObject({ nextInterval: null, nextBilledAt: month(12).toISOString() });
+      });
+
+      it('to monthly with the renewal date not yet put back: the event does not finish it, the next change does', async () => {
+        await paidYear();
+        answer = (method) => (method === 'PATCH' && calls.at(-1)!.body.next_billed_at ? down() : null);
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY' }).expect(503);
+        later(1_000);
+        await send(updated()).expect(200);
+        expect((await stored()).nextInterval).toBeNull();
+        expect(nextBilledAt).not.toBe(month(12).toISOString());
+        answer = null;
+        later(121_000);
+        await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+        expect(nextBilledAt).toBe(month(12).toISOString());
+        expect(await stored()).toMatchObject({ nextInterval: 'MONTHLY', pendingChange: null });
+      });
+
+      it('a cancel while a paid switch to yearly is unfinished waits for it, then ends at the end of that year', async () => {
+        answer = (method) => (method === 'PATCH' ? down() : null);
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(503);
+        answer = null;
+        expect((await as(http().post('/billing/cancel')).send({ confirm: true }).expect(409)).body.details.reason).toBe('CHANGE_IN_PROGRESS');
+        expect((await subscription()).cancelsAt).toBeNull();
+        later(121_000);
+        await as(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        const { interval, periodEndsAt, cancelsAt } = await subscription();
+        expect(interval).toBe('ANNUAL');
+        expect(periodEndsAt!.getTime()).toBeGreaterThan(month(11).getTime());
+        expect(cancelsAt).toEqual(periodEndsAt);
+      });
+
+      it('a late event with the passing renewal date does not move the paid year', async () => {
+        await paidYear();
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'MONTHLY' }).expect(200);
+        later(1_000);
+        await send(updated({ next_billed_at: month(1).toISOString() })).expect(200);
+        await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL' }).expect(200);
+        expect(nextBilledAt).toBe(month(12).toISOString());
+      });
+
+      it('an amount shown for a new year is asked again after an hour', async () => {
+        const shown = addInterval(ctx.clock.now(), 'ANNUAL').toISOString();
+        later(3_600_001);
+        const refused = await change({ kind: 'PLAN', planId: 'BASIC', interval: 'ANNUAL', nextBilledAt: shown }).expect(409);
+        expect(refused.body.details.reason).toBe('PREVIEW_OUTDATED');
+        expect(charged()).toEqual([]);
+      });
+
+      it('items set without billing earn no credit at Paddle: buying more then costs the difference only', async () => {
+        held = { ...held, items: held.items.map((i) => ({ ...i, previously_billed_at: null })) };
+        ctx.clock.set(HALF);
+        await change({ kind: 'EXTRA_PROJECTS', qty: 1 }).expect(200);
+        expect(charged()).toEqual([2_000]);
+        expect(patches().at(-1)!.body.proration_billing_mode).toBe('do_not_bill');
+        expect((await subscription()).extraProjects).toBe(1);
+      });
     });
 
     it('a changed card is no payment: nothing unapplied, nothing listed', async () => {

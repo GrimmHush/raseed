@@ -65,8 +65,8 @@ describe('parsePaddleEvent (M31, D-201; bodies from the sandbox)', () => {
   it('items are read by product, so a fixed-quantity price of its own still counts as extra users', () => {
     expect(parsePaddleEvent(fixture('subscription-past-due'))).toMatchObject({
       items: [
-        { productId: 'pro_01maf6d7txg6xfrxp2dkva02xw', quantity: 1 },
-        { productId: 'pro_01maf6day876fxzgdgg4mpbxdt', quantity: 2 },
+        { productId: 'pro_01maf6d7txg6xfrxp2dkva02xw', quantity: 1, interval: 'month' },
+        { productId: 'pro_01maf6day876fxzgdgg4mpbxdt', quantity: 2, interval: 'month' },
       ],
     });
   });

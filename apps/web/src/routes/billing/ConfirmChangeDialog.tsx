@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PaddlePreview } from '@raseed/shared';
+import { BillingInterval, type PaddleChangeInput, type PaddlePreview } from '@raseed/shared';
 import { isolateValues } from '../../components/isolateName';
 import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
@@ -17,6 +17,7 @@ export function ConfirmChangeDialog({ pending, day, busy, onConfirm, onDismiss }
 }) {
   const { t } = useTranslation('billing');
   const purchase = pending.kind === 'purchase';
+  const free = purchase && pending.preview.atRenewal;
   return (
     <Dialog
       open
@@ -26,24 +27,48 @@ export function ConfirmChangeDialog({ pending, day, busy, onConfirm, onDismiss }
       footer={(
         <>
           <Button variant="ghost" disabled={busy} onClick={onDismiss}>{t('billing:quote.dismiss')}</Button>
-          <Button writes loading={busy} onClick={onConfirm}>{t(purchase ? 'billing:change.confirm' : 'billing:change.confirmDowngrade')}</Button>
+          <Button writes loading={busy} onClick={onConfirm}>{t(free ? 'billing:change.confirmFree' : purchase ? 'billing:change.confirm' : 'billing:change.confirmDowngrade')}</Button>
         </>
       )}
     >
       {purchase
-        ? <div className="space-y-3"><Charge preview={pending.preview} day={day} /></div>
+        ? <div className="space-y-3">{free ? <AtRenewal pending={pending} day={day} /> : <Charge preview={pending.preview} newYear={isNewYear(pending.change)} day={day} />}</div>
         : <p className="text-sm text-ink">{t('billing:change.downgradeBody')}</p>}
     </Dialog>
   );
 }
 
-function Charge({ preview, day }: { preview: PaddlePreview; day: (iso: string) => string }) {
+/** Moving to annual billing starts a year now; anything else is paid for the rest of the period. */
+function isNewYear(change: PaddleChangeInput): boolean {
+  return change.kind === 'PLAN' && change.interval === BillingInterval.ANNUAL;
+}
+
+/** Nothing is charged today: what is paid, and from when (D-227). */
+function AtRenewal({ pending: { change, preview }, day }: { pending: Extract<PendingChange, { kind: 'purchase' }>; day: (iso: string) => string }) {
+  const { t } = useTranslation('billing');
+  const { minor } = useMoney();
+  return (
+    <>
+      <p className="text-sm text-ink">{t('billing:change.nothingNow')}</p>
+      {preview.nextTotalMinor !== null && preview.nextBilledAt && (
+        <p data-testid="charge-next" className="text-sm text-ink">
+          {isolateValues(t, `billing:change.from_${isNewYear(change) ? 'ANNUAL' : 'MONTHLY'}`, {
+            amount: minor(preview.nextTotalMinor, preview.currency),
+            date: <bdi className="whitespace-nowrap tabular-nums">{day(preview.nextBilledAt)}</bdi>,
+          })}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Charge({ preview, newYear, day }: { preview: PaddlePreview; newYear: boolean; day: (iso: string) => string }) {
   const { t } = useTranslation('billing');
   const { minor } = useMoney();
   const amount = (value: number) => minor(value, preview.currency);
   return (
     <>
-      <p className="text-sm text-ink">{t('billing:change.chargedNow')}</p>
+      <p className="text-sm text-ink">{t(newYear ? 'billing:change.chargedYear' : 'billing:change.chargedNow')}</p>
       <dl data-testid="charge-today" className="space-y-1 text-sm text-ink">
         <Line label={t('billing:change.net')}>{amount(preview.netMinor)}</Line>
         <Line label={t('billing:change.tax')}>{amount(preview.taxMinor)}</Line>
@@ -54,7 +79,7 @@ function Charge({ preview, day }: { preview: PaddlePreview; day: (iso: string) =
         <p data-testid="charge-next" className="text-sm text-ink">
           {isolateValues(t, 'billing:change.next', {
             amount: amount(preview.nextTotalMinor),
-            date: <bdi className="tabular-nums">{day(preview.nextBilledAt)}</bdi>,
+            date: <bdi className="whitespace-nowrap tabular-nums">{day(preview.nextBilledAt)}</bdi>,
           })}
         </p>
       )}

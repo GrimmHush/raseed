@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BillingInterval } from '../enums';
 
 /** Amounts are in the currency's smallest unit (cents). */
 export const paddlePreviewSchema = z
@@ -12,6 +13,8 @@ export const paddlePreviewSchema = z
     /** The next regular payment, tax included; null when none is due. */
     nextTotalMinor: z.number().int().nullable(),
     nextBilledAt: z.string().datetime().nullable(),
+    /** Nothing is charged today: the change starts at `nextBilledAt` (D-227). */
+    atRenewal: z.boolean().optional(),
   })
   .strict();
 export type PaddlePreview = z.infer<typeof paddlePreviewSchema>;
@@ -41,6 +44,8 @@ export const paddleBillingSchema = z
         status: z.enum(['active', 'past_due', 'paused', 'trialing']),
         nextBilledAt: z.string().datetime().nullable(),
         cancelsAt: z.string().datetime().nullable(),
+        /** The billing period it renews on, when that is another than today's (D-227). */
+        nextInterval: z.nativeEnum(BillingInterval).nullable().optional(),
       })
       .strict()
       .nullable(),

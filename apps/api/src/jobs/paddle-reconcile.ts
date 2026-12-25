@@ -130,7 +130,7 @@ export class PaddleReconcileJob implements JobRunner {
     });
     const payments = await this.paymentFindings(paid, new Set(rows.map((r) => r.subscriptionId)), now);
     const sub = await this.subscriptions.current();
-    const held = sub ? await this.card.held(db, sub) : null;
+    const held = sub ? await this.card.atPaddle(db, sub) : null;
     const open = rows.some((r) => r.pendingAt !== null);
     const findings = [
       ...payments,

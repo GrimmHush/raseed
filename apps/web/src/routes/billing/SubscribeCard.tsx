@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BillingInterval, SubscriptionStatus, type BillingIntervalValue, type BillingPlan, type BillingSummary } from '@raseed/shared';
+import { SubscriptionStatus, type BillingIntervalValue, type BillingPlan, type BillingSummary } from '@raseed/shared';
 import { Button } from '../../components/ui/Button';
-import { SegmentedControl } from '../../components/ui/SegmentedControl';
+import { IntervalToggle } from './IntervalToggle';
 import { PlanOptions } from './PlanOptions';
 
 /** For a company with no card subscription and no paid time left: pick a plan and go to Paddle's checkout. */
@@ -57,15 +57,7 @@ export function SubscribeCard({ plans, summary, busy, onSubscribe, onChoose }: {
         </ul>
       )}
     >
-      <SegmentedControl
-        name="subscribe-interval"
-        variant="toggle"
-        label={t('billing:renew.interval')}
-        labelHidden
-        value={interval}
-        onChange={(value) => setInterval(value as BillingIntervalValue)}
-        options={Object.values(BillingInterval).map((value) => ({ value, label: t(`billing:interval.${value}`) }))}
-      />
+      <IntervalToggle name="subscribe-interval" value={interval} onChange={setInterval} />
     </PlanOptions>
   );
 }
