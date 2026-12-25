@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { keyFor } from './CustomFieldsSettings';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 
 const sessionAs = (role: string) =>
@@ -72,7 +73,6 @@ describe('CustomFieldsSettings', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
     const dialog = await screen.findByRole('dialog');
-    await u.type(within(dialog).getByLabelText('Key'), 'colour');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Colour');
     await u.selectOptions(within(dialog).getByLabelText('Type'), 'SELECT');
     await u.type(within(dialog).getByLabelText('Options'), 'Red{Enter}Blue');
@@ -83,12 +83,23 @@ describe('CustomFieldsSettings', () => {
     expect(bodyOf(post)).toEqual({ entity: 'ITEM', key: 'colour', labelEn: 'Colour', type: 'SELECT', required: true, options: ['Red', 'Blue'] });
   });
 
+  it.each([
+    ['Delivery Note No.', [], 'delivery_note_no'],
+    ['Gate', ['gate'], 'gate_2'],
+    ['Gate', ['gate', 'gate_2'], 'gate_3'],
+    ['2nd gate', [], 'nd_gate'],
+    ['', [], 'field'],
+    ['بوابة', ['field'], 'field_2'],
+    ['x'.repeat(80), [], 'x'.repeat(30)],
+  ])('makes the key from the label %s with %j taken (D-222)', (label, taken, key) => {
+    expect(keyFor(label, taken)).toBe(key);
+  });
+
   it('links the options error to the options field', async () => {
     const mock = open('MANAGEMENT', {});
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
     const dialog = await screen.findByRole('dialog');
-    await u.type(within(dialog).getByLabelText('Key'), 'colour');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Colour');
     await u.selectOptions(within(dialog).getByLabelText('Type'), 'SELECT');
     await u.click(within(dialog).getByRole('button', { name: 'Save field' }));
@@ -98,14 +109,13 @@ describe('CustomFieldsSettings', () => {
     expect(callsTo(mock, '/custom-fields').filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   });
 
-  it('shows a taken key against the key field', async () => {
+  it('says so when the server refuses the field', async () => {
     open('MANAGEMENT', {
       '/custom-fields': () => reply(409, { code: 'CUSTOM_FIELD_KEY_TAKEN' }),
     });
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
     const dialog = await screen.findByRole('dialog');
-    await u.type(within(dialog).getByLabelText('Key'), 'gate');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Gate');
     await u.click(within(dialog).getByRole('button', { name: 'Save field' }));
     expect(await within(dialog).findByText('Another custom field already uses this key. Choose a different one.')).toBeInTheDocument();
@@ -118,7 +128,6 @@ describe('CustomFieldsSettings', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('button', { name: 'Edit Gate' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText('Key')).toBeDisabled();
     expect(within(dialog).getByLabelText('Type')).toBeDisabled();
     await u.click(within(dialog).getByLabelText('Active'));
     await u.click(within(dialog).getByRole('button', { name: 'Save field' }));

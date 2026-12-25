@@ -1140,6 +1140,13 @@ describe('MovementEntry', () => {
       await u.click(await screen.findByRole('radio', { name: 'Adjustment' }));
       await pickCement(u);
       setQty('3');
+      // Nothing is assumed: which way it goes must be chosen (D-222).
+      const direction = screen.getByLabelText('Direction');
+      expect(direction).toHaveValue('');
+      await submit(u);
+      expect((await screen.findAllByText('Choose a direction.')).length).toBeGreaterThan(0);
+      expect(posts(mock, '/movements/adjustment')).toHaveLength(0);
+      await u.selectOptions(direction, 'IN');
       expect(screen.getByLabelText('Unit cost (KES)')).toBeInTheDocument();
       await u.selectOptions(screen.getByLabelText('Direction'), 'OUT');
       expect(screen.queryByLabelText('Unit cost (KES)')).not.toBeInTheDocument();

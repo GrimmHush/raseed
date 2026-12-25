@@ -4,6 +4,13 @@ The newest changes come first.
 
 # December 2026
 
+- **Newest first.** The item card starts with the latest movements, carries the item's name, and shows the reason for a return or an adjustment.
+- **Prices in one place.** Enter missing prices on the [Alerts](/alerts) screen. Saving one opens the next. In reports, stock without a price has a blank value, not 0.00.
+- **Reports on a phone.** Each row is a card, so no figure is off to the side. Very long reports stay a table.
+- **The top bar stays.** Search and your account are always within reach.
+- **Easier settings.** Management can change the company's name and choose the timezone from a list. A custom field needs only a label.
+- **A readable audit log.** Every entry shows its time, and you choose what it is about from a list.
+- **Report a problem in your own words.** Write what happened, and we add the technical details.
 - **A simpler Billing screen.** Your plan, its price and when it renews are at the top, projects and seats are together, and all payments are in one list.
 - **Answers come to you.** When a manager decides on your edit request, a small card says so on every screen until you open it.
 - **Clearer edit requests.** The item card shows **Change requested** while a request waits. Your requests show the old and new values, who decided, and why one was rejected.

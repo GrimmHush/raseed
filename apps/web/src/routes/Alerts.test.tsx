@@ -216,7 +216,7 @@ describe('alerts', () => {
       TRANSFER_OVERDUE:
         'Sent but not yet received. If it has arrived, the receiving project should receive it on the transfer; if not, follow up between the two projects.',
       TRANSFER_SHORT: 'Less arrived than was sent. Check the difference with both projects.',
-      PRICE_PENDING: 'Open the item card and enter the price of the receipt.',
+      PRICE_PENDING: 'Enter each price here. Saving one opens the next.',
       EDIT_REQUESTS_PENDING: 'Open the requests and approve or reject each one.',
       EDIT_REQUESTS_DECIDED: 'Open your requests to read them.',
     };
@@ -322,14 +322,29 @@ describe('alerts', () => {
     expect(within(projects[0]!).getAllByTestId('alert-row')).toHaveLength(5);
     // Five or fewer: nothing hidden, no button.
     expect(within(projects[1]!).getAllByTestId('alert-row')).toHaveLength(5);
-    expect(within(projects[1]!).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(projects[1]!).queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
     await userEvent.click(within(projects[0]!).getByRole('button', { name: 'Show all 7' }));
     const rows = within(projects[0]!).getAllByTestId('alert-row');
     expect(rows).toHaveLength(7);
     expect(rows[5]).toHaveFocus();
-    expect(within(projects[0]!).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(projects[0]!).queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
     // Per project: the other project is untouched.
     expect(within(projects[1]!).getAllByTestId('alert-row')).toHaveLength(5);
+  });
+
+  it('a missing price is entered in the list, and saving one opens the next (D-222)', async () => {
+    const pending = (n: number) => ({ type: 'PRICE_PENDING', ...base, itemId: `i${n}`, itemCode: `C${n}`, movementId: `m${n}` });
+    const mock = stubApi({ '/auth/refresh': session, '/alerts': body([pending(1), pending(2)]), '/movements/m1/price': reply(200, {}) });
+    render(<AuthProvider><MemoryRouter initialEntries={['/alerts']}><Routes><Route path="/alerts" element={<Alerts />} /></Routes></MemoryRouter></AuthProvider>);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Enter price of C1' }));
+    await u.type(screen.getByRole('textbox'), '700');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(screen.getAllByTestId('alert-row')).toHaveLength(1));
+    expect(callsTo(mock, '/movements/m1/price')).toHaveLength(1);
+    // The next one is open, empty, and ready to type in.
+    expect(screen.queryByRole('button', { name: 'Enter price of C2' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('');
   });
 
   it('Arabic: the tiers and their groups in Arabic', async () => {

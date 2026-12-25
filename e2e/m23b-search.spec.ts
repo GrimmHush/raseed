@@ -101,7 +101,7 @@ test('the stores manager searches from the top bar and opens what it finds; a st
     await box.press('Enter');
     await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/items/${item.id}/card$`));
-    await expect(page.getByRole('heading', { level: 1, name: movements.card.title })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: item.nameEn })).toBeVisible();
     await expect(page.getByText(item.code, { exact: true }).first()).toBeVisible();
 
     // 2. A receipt by the start of its document number, typed in the other case (the match ignores case): the
@@ -119,7 +119,7 @@ test('the stores manager searches from the top bar and opens what it finds; a st
     expect(landed.searchParams.get('projectId'), 'the card opens on the receipt\'s project').toBe(projectA.id);
     expect(landed.searchParams.get('from'), 'the window starts on the receipt\'s day').toBe(receiptDay);
     expect(landed.searchParams.get('to'), 'the window ends on the receipt\'s day').toBe(receiptDay);
-    await expect(page.getByRole('heading', { level: 1, name: movements.card.title })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: item2.nameEn })).toBeVisible();
     await expect(page.getByText(item2.code, { exact: true }).first()).toBeVisible();
 
     // 3. The two-step Escape. With results showing, the first closes the list and keeps the dialog; the second closes

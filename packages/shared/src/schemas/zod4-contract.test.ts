@@ -353,7 +353,7 @@ describe('defaults: parse {} and the query strings', () => {
   it.each([
     ['auditListQuerySchema', auditListQuerySchema, { limit: 50 }],
     ['itemQuerySchema', itemQuerySchema, { limit: 50 }],
-    ['itemCardQuerySchema', itemCardQuerySchema, { limit: 50 }],
+    ['itemCardQuerySchema', itemCardQuerySchema, { limit: 50, order: 'asc' }],
     ['editRequestListQuerySchema', editRequestListQuerySchema, { limit: 50 }],
     ['transferListQuerySchema', transferListQuerySchema, { limit: 50 }],
     ['platformAuditQuerySchema', platformAuditQuerySchema, { limit: 50 }],

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ERROR_CODES, setReceiptPriceSchema } from '@raseed/shared';
 import { ApiError } from '../api/client';
@@ -30,7 +30,7 @@ export function PriceEntry({
   onSettled,
   onCancel,
 }: {
-  row: CardRow;
+  row: Pick<CardRow, 'id'>;
   /** Called once the server has answered and the card must be re-read, with the text to show for it. */
   onSettled: (notice: string) => void;
   onCancel: () => void;
@@ -44,6 +44,10 @@ export function PriceEntry({
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const id = `price-${row.id}`;
+
+  // Opened on a row at the bottom of a scrolling table, the buttons would be cut off.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => { formRef.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,7 +79,7 @@ export function PriceEntry({
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} noValidate className="max-w-xs space-y-3">
+    <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate className="max-w-xs space-y-3">
       {failure && <Alert>{failure}</Alert>}
       <Field id={id} label={t('movements:card.price.label', { currency: t(`common:currency.${currency}`) })} error={invalid ? t('movements:card.price.invalid') : undefined} required>
         {/* Opened by an explicit click, so taking focus is what the user asked for. A phone keypad for

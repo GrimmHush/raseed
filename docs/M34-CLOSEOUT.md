@@ -43,6 +43,23 @@ One migration (`20261225120000_m34_request_decision_seen`, one nullable column).
 One summary at the top, projects and seats together, one payment list, purchases in dialogs, cancelling as a quiet link. No API
 change. Then the card's brand and last four digits (D-221, branch `feat/m34-card-digits`; one migration, two nullable columns).
 
+## Step 4: the rest of the list (D-222, branch `feat/m34-rest`)
+
+| Part | Where | Checked by |
+|---|---|---|
+| Item card newest first, its name as the title, reasons | `item-card.service.ts`, `ItemCard.tsx`, `CardTable.tsx`, `item-card.view.ts` | `item-card.e2e-spec.ts`, `xlsx-formula-injection.test.ts` |
+| Blank value for stock without a price | `reports.service.ts` | `reports.e2e-spec.ts` |
+| Prices entered on the alerts page | `Alerts.tsx` | `Alerts.test.tsx` |
+| Direction must be chosen | `AdjustmentFields.tsx`, `movementBody.ts` | `MovementEntry.test.tsx`, `movementBody.test.ts` |
+| Company name, timezone list, locked currency | `CompanySettings.tsx`, `company.service.ts` | `CompanySettings.test.tsx`, `company.e2e-spec.ts` |
+| Custom field key made from the label | `CustomFieldsSettings.tsx` | `CustomFieldsSettings.test.tsx` |
+| Audit log time and list | `AuditLog.tsx` | `AuditLog.test.tsx` |
+| Page not found, fixed top bar, one edge | `NotFound.tsx`, `AppShell.tsx`, `Page.tsx` | `App.test.tsx`, `Page.test.tsx`, `visual.spec.ts` |
+| Reports as cards on a phone | `Reports.tsx` | `Reports.test.tsx`, `a11y.spec.ts` |
+| Problem report form; one kind of dialog | `SupportDialog.tsx`, `TransferDetail.tsx`, `CustomFieldsSettings.tsx` | `SupportDialog.test.tsx` |
+
+No migration.
+
 ## Rulings, and what each costs if wrong
 
 1. **The return limit holds for a stores manager too.** Older material comes back as an adjustment. If wrong: one condition in
@@ -54,7 +71,7 @@ change. Then the card's brand and last four digits (D-221, branch `feat/m34-card
 
 ## Left for the next steps
 
-The billing page, then the rest of the list in the plan's introduction.
+New pictures for the role guides (`e2e/capture-role-guides.ts`): the item card in them has the old title and order.
 
 ## Questions for the client
 

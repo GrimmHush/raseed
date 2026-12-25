@@ -8,7 +8,9 @@ import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
+import { useAnnounce } from '../components/ui/LiveAnnouncer';
 import { LoadingStatus } from '../components/ui/LoadingStatus';
+import { PriceEntry } from '../components/PriceEntry';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -19,6 +21,14 @@ import { isolateValues } from '../components/isolateName';
 import { RetryButton } from '../components/ui/RetryButton';
 
 const KNOWN: readonly string[] = Object.values(AlertType);
+
+/** The link's words for an alert that names no item. */
+const OPEN_LABEL: Partial<Record<string, string>> = {
+  [AlertType.EDIT_REQUESTS_PENDING]: 'alerts:openRequests',
+  [AlertType.EDIT_REQUESTS_DECIDED]: 'alerts:openRequests',
+  [AlertType.TRANSFER_OVERDUE]: 'alerts:openTransfer',
+  [AlertType.TRANSFER_SHORT]: 'alerts:openTransfer',
+};
 
 /** Rows shown per project before "Show all". */
 const FIRST_ROWS = 5;
@@ -79,6 +89,9 @@ export function Alerts() {
   // Which type+project lists show every row, and which one just did (its first revealed row takes the focus).
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  // The receipt whose price is being typed (D-222). Saving one opens the next in its list, so a page of them is one job.
+  const [pricing, setPricing] = useState<string | null>(null);
+  const announce = useAnnounce();
   const latest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -173,7 +186,7 @@ export function Alerts() {
                           {shown.map((a, i) => {
                             const to = targetOf(a);
                             const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
-                            const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t('alerts:open');
+                            const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t(OPEN_LABEL[a.type] ?? 'alerts:open');
                             // The first row the Show all button reveals takes the focus, so the keyboard is not left on nothing.
                             const revealed = i === FIRST_ROWS && focusKey === key;
                             return (
@@ -186,12 +199,37 @@ export function Alerts() {
                               >
                                 <div className="space-y-0.5">
                                   {to ? (
-                                    <Link to={to} className="font-semibold underline"><bdi>{label}</bdi></Link>
+                                    <Link to={to} className="inline-flex min-h-6 items-center font-semibold underline coarse:min-h-11"><bdi>{label}</bdi></Link>
                                   ) : (
                                     <span className="font-semibold"><bdi>{label}</bdi></span>
                                   )}
                                   <p className="tabular-nums">{facts(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
                                 </div>
+                                {a.type === AlertType.PRICE_PENDING && a.movementId && (pricing === a.movementId ? (
+                                  <div className="mt-2">
+                                    <PriceEntry
+                                      key={a.movementId}
+                                      row={{ id: a.movementId }}
+                                      onSettled={(notice) => {
+                                        announce(notice);
+                                        setPricing(bucket.rows[bucket.rows.indexOf(a) + 1]?.movementId ?? null);
+                                        setAlerts((current) => current?.filter((other) => other !== a) ?? null);
+                                      }}
+                                      onCancel={() => setPricing(null)}
+                                    />
+                                  </div>
+                                ) : (
+                                  <Button
+                                    writes
+                                    variant="secondary"
+                                    size="sm"
+                                    className="mt-2"
+                                    aria-label={t('alerts:enterPriceLabel', { item: label })}
+                                    onClick={() => setPricing(a.movementId!)}
+                                  >
+                                    {t('alerts:enterPrice')}
+                                  </Button>
+                                ))}
                               </li>
                             );
                           })}

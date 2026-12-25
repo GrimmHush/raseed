@@ -12,14 +12,15 @@ describe('Page', () => {
     const mains = screen.getAllByRole('main');
     expect(mains).toHaveLength(1);
     expect(mains[0]).toHaveAttribute('id', 'main');
-    expect(mains[0]).toHaveClass(cls, 'mx-auto', 'w-full', 'space-y-6', 'p-4', 'sm:p-6');
+    // Every width starts at the same edge (D-222): only the box inside differs.
+    expect(mains[0]).toHaveClass('mx-auto', 'w-full', 'max-w-7xl', 'p-4', 'sm:p-6');
+    expect(mains[0]!.firstElementChild).toHaveClass(cls, 'space-y-6');
     expect(mains[0]).not.toHaveAttribute('aria-busy');
   });
 
-  it('passes busy and extra classes through', () => {
-    render(<Page width="reading" busy className="space-y-4">x</Page>);
+  it('says it is busy', () => {
+    render(<Page width="reading" busy>x</Page>);
     const main = screen.getByRole('main');
     expect(main).toHaveAttribute('aria-busy', 'true');
-    expect(main).toHaveClass('space-y-4', 'max-w-5xl');
   });
 });

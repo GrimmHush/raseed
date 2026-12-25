@@ -6,7 +6,7 @@ You enter the prices the storekeeper did not know, and you read the value of the
 
 ![The Alerts screen, with a Price pending alert for a receipt of 100 bags of cement](/guide/roles/en/accountant-alerts.png "1280x800")
 
-Open [Alerts](/alerts). Each receipt without a price is listed under **Price pending**. Choose the item to open its card.
+Open [Alerts](/alerts). Each receipt without a price is listed under **Price pending**. Choose **Enter price** to type it there; saving one opens the next. Or choose the item to open its card.
 
 # 2. Enter the price
 

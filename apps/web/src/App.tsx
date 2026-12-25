@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
-import { createBrowserRouter, Navigate, RouterProvider, useRouteError, useRoutes, type RouteObject } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, useRouteError, useRoutes, type RouteObject } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
@@ -42,6 +42,7 @@ const Imports = lazyRoute(() => import('./routes/Imports'), 'Imports');
 const ItemCard = lazyRoute(() => import('./routes/ItemCard'), 'ItemCard');
 const ItemForm = lazyRoute(() => import('./routes/ItemForm'), 'ItemForm');
 const MovementEntry = lazyRoute(() => import('./routes/MovementEntry'), 'MovementEntry');
+const NotFound = lazyRoute(() => import('./routes/NotFound'), 'NotFound');
 const Plan = lazyRoute(() => import('./routes/Plan'), 'Plan');
 const ProjectLists = lazyRoute(() => import('./routes/ProjectLists'), 'ProjectLists');
 const Projects = lazyRoute(() => import('./routes/Projects'), 'Projects');
@@ -179,7 +180,7 @@ export const appRoutes: RouteObject[] = [
   // D-046: queued entries and sync issues. Open offline, like the two entry screens marked offlineOk;
   // every other screen shows "needs connection" in offline mode (RequireAuth).
   { path: '/sync', element: <RequireAuth offlineOk><SyncIssues /></RequireAuth> },
-  { path: '*', element: <Navigate to="/" replace /> },
+  { path: '*', element: <NotFound /> },
 ];
 
 /** A chunk that failed after its one reload shows errors:chunkLoad; a first load shows the skeleton. */

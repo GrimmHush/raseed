@@ -340,6 +340,21 @@ describe('reports', () => {
       expect((await report('STOCK_VALUATION', { projectId: projectA }, accA.token)).provisional).toBe(true);
       expect((await report('STOCK_VALUATION', { projectId: projectB }, sm.token)).provisional).toBe(false);
     });
+
+    it('stock with no price yet has a blank value and a note, never 0.00 (D-222)', async () => {
+      await stockFixture();
+      const sand = await newItem({ code: 'SND-01', nameEn: 'Sand', categoryId: cement, unit: 'm3' });
+      await post('/movements/receipt', { projectId: projectA, itemId: sand, qty: '5', occurredAt: ago(HOUR) }, skA.token).expect(201);
+      const note = 'A blank value means no price has been entered yet for that stock.';
+      for (const id of ['STOCK_VALUATION', 'STOCK_ON_HAND'] as const) {
+        for (const params of [{ projectId: projectA }, {}] as Record<string, string>[]) {
+          const r = await report(id, params, sm.token);
+          expect(one(r.rows, 'SND-01')).toMatchObject({ qty: '5', avgCost: null, value: null });
+          expect(one(r.rows, 'CEM-01').value).not.toBeNull();
+          expect(r.notes).toContain(note);
+        }
+      }
+    });
   });
 
   describe('fast/slow movers', () => {

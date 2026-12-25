@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { dayInZone, zonedDayBounds } from '@raseed/shared';
+import { dayInZone, timeInZone, zonedDayBounds } from '@raseed/shared';
 import { useApi, type AuditRow } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -21,8 +21,6 @@ import {
   STACK_FULL, STACK_LABEL, STACK_TABLE, STACK_TBODY, STACK_TD, STACK_THEAD_STICKY, STACK_TR, TABLE, TH,
 } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
-import { Field } from '../components/ui/Field';
-import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
 import { RetryButton } from '../components/ui/RetryButton';
@@ -56,69 +54,11 @@ const FILTER_ACTIONS = [
 /** The filters the device remembers per user (M23). The dates are address-only: a stored window would go stale. */
 const PERSISTED = ['entity', 'action'] as const;
 
-/** How long the entity box waits after a keystroke before it writes the address (and so asks the server). */
-const ENTITY_COMMIT_DELAY_MS = 300;
-
-/**
- * The entity box's own text. Typing never writes the address directly: the router commits a navigation in a
- * transition, and an input driven only by the address can drop characters or move the caret on a slow device or
- * mid-composition (IME). The text is committed after a pause and on blur, one address write each, and is replaced
- * only when the address changes from elsewhere (a chip, Clear filters, a restore), never by the echo of its own write,
- * even one that lands after a newer write (each write is remembered until its echo, or a later one's, is seen).
- * `reset` empties the box for a clear made on this screen: pressing Clear filters blurs the box first, which
- * commits the typed text, and when the two address writes land as one the address never changes, so no echo
- * would empty the box.
- */
-function useEntityDraft(entity: string, commit: (value: string) => void) {
-  const [draft, setDraft] = useState(entity);
-  const committed = useRef(entity);
-  /** This box's writes whose echo has not been seen yet, oldest first. */
-  const inFlight = useRef<string[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const commitRef = useRef(commit);
-  commitRef.current = commit;
-  const cancel = useCallback(() => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = null;
-  }, []);
-  const flush = (value: string) => {
-    cancel();
-    if (value === committed.current) return;
-    committed.current = value;
-    inFlight.current.push(value);
-    commitRef.current(value);
-  };
-  useEffect(() => {
-    const own = inFlight.current.indexOf(entity);
-    if (own !== -1) {
-      // An echo of this box's own write (perhaps an older one, late): it and anything older are spent.
-      inFlight.current = inFlight.current.slice(own + 1);
-      return;
-    }
-    if (entity === committed.current) return;
-    cancel();
-    committed.current = entity;
-    inFlight.current = [];
-    setDraft(entity);
-  }, [entity, cancel]);
-  // A pause still running when the screen goes is dropped: leaving must not write the address it left.
-  useEffect(() => cancel, [cancel]);
-  return {
-    draft,
-    change: (value: string) => {
-      setDraft(value);
-      cancel();
-      timer.current = setTimeout(() => flush(value), ENTITY_COMMIT_DELAY_MS);
-    },
-    blur: () => flush(draft),
-    reset: () => {
-      cancel();
-      committed.current = '';
-      inFlight.current = [];
-      setDraft('');
-    },
-  };
-}
+/** What an entry can be about, as the API names it (`audit_logs.entity`); each has a label. */
+const ENTITIES = [
+  'Item', 'Category', 'Movement', 'EditRequest', 'Transfer', 'PlanLine', 'Asset', 'AssetAssignment', 'ImportJob', 'Project', 'ProjectItemSetting',
+  'ProjectListEntry', 'User', 'Company', 'FieldDefinition', 'Report', 'Subscription', 'Invoice', 'Payment', 'ProviderTransaction',
+] as const;
 
 const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
 
@@ -136,7 +76,7 @@ export function AuditLog() {
   const persisted = usePersistedFilters('audit', PERSISTED);
   const entity = persisted.values.entity ?? '';
   const action = persisted.values.action ?? '';
-  const entityBox = useEntityDraft(entity, (value) => persisted.set('entity', value === '' ? null : value));
+  const entityLabel = (code: string) => t(`settings:audit.entities.${code}`, { defaultValue: code });
   const [params, setParams] = useSearchParams();
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
@@ -162,7 +102,7 @@ export function AuditLog() {
     const mine = ++latest.current;
     try {
       const page = await api.listAuditLogs({
-        ...(entity.trim() ? { entity: entity.trim() } : {}),
+        ...(entity ? { entity } : {}),
         ...(action ? { action } : {}),
         ...(from ? { from: dayStart(from, timeZone) } : {}),
         ...(to ? { to: dayEnd(to, timeZone) } : {}),
@@ -193,16 +133,13 @@ export function AuditLog() {
 
   const td = `${STACK_TD} align-top`;
   const labelled = `${td} ${STACK_LABEL}`;
-  const filtered = entity.trim() !== '' || action !== '' || from !== '' || to !== '';
-  const clearFilters = () => {
-    entityBox.reset();
-    persisted.setMany({ entity: null, action: null }, { drop: ['from', 'to'] });
-  };
+  const filtered = entity !== '' || action !== '' || from !== '' || to !== '';
+  const clearFilters = () => persisted.setMany({ entity: null, action: null }, { drop: ['from', 'to'] });
 
   // The filters in force, each removable.
   const chips: FilterChip[] = [];
-  if (entity.trim() !== '') {
-    chips.push({ key: 'entity', label: t('settings:audit.filter.entity'), value: entity.trim(), onRemove: () => { entityBox.reset(); persisted.set('entity', null); } });
+  if (entity !== '') {
+    chips.push({ key: 'entity', label: t('settings:audit.filter.entity'), value: entityLabel(entity), onRemove: () => persisted.set('entity', null) });
   }
   if (action !== '') {
     chips.push({
@@ -221,9 +158,12 @@ export function AuditLog() {
         <PageHeader title={t('settings:audit.title')} />
 
         <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Field id="audit-entity" label={t('settings:audit.filter.entity')}>
-            <Input value={entityBox.draft} onChange={(event) => entityBox.change(event.target.value)} onBlur={entityBox.blur} className="min-h-11" />
-          </Field>
+          <SelectField id="audit-entity" label={t('settings:audit.filter.entity')} className="min-h-11" value={entity} onChange={(event) => persisted.set('entity', event.target.value === '' ? null : event.target.value)}>
+            <option value="">{t('settings:audit.filter.allEntities')}</option>
+            {ENTITIES.map((code) => <option key={code} value={code}>{entityLabel(code)}</option>)}
+            {/* A remembered or linked filter this list does not know is still the one in force. */}
+            {entity !== '' && !(ENTITIES as readonly string[]).includes(entity) && <option value={entity}>{entity}</option>}
+          </SelectField>
           <SelectField id="audit-action" label={t('settings:audit.filter.action')} value={action} onChange={(event) => persisted.set('action', event.target.value === '' ? null : event.target.value)} className="min-h-11">
             <option value="">{t('settings:audit.filter.allActions')}</option>
             {FILTER_ACTIONS.map((code) => (
@@ -273,10 +213,10 @@ export function AuditLog() {
                   return (
                     <Fragment key={row.id}>
                       <tr role="row" className={STACK_TR}>
-                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.time'), t)}><bdi>{dayInZone(row.at, timeZone)}</bdi></td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.time'), t)}><bdi className="whitespace-nowrap tabular-nums">{dayInZone(row.at, timeZone)} {timeInZone(row.at, timeZone)}</bdi></td>
                         <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.actor'), t)}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
                         <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.action'), t)}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
-                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.entity'), t)}><bdi>{row.entity}</bdi></td>
+                        <td role="cell" className={labelled} {...cellLabel(t('settings:audit.col.entity'), t)}>{entityLabel(row.entity)}</td>
                         <td role="cell" className={`${td} ${STACK_FULL}`}>
                           <button
                             type="button"

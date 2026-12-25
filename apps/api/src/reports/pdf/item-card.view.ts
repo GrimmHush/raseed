@@ -1,4 +1,4 @@
-import { dayInZone, formatMoney, formatQty, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
+import { dayInZone, formatMoney, formatQty, type LocaleValue, type MovementTypeValue, type ReturnReasonValue } from '@raseed/shared';
 import { localName, reportLabels } from '../report-labels';
 import type { ReportColumn, ReportFilters } from '../report.types';
 import type { PrintableReport } from './report.template';
@@ -19,6 +19,10 @@ export interface CardForPrint {
     inBalance: boolean;
     negative: boolean;
     pricePending: boolean;
+    voidReason: string | null;
+    reason: string | null;
+    returnReason: ReturnReasonValue | null;
+    returnNote: string | null;
     runningBalance: BalanceOut | null;
   }[];
   openingBalance: BalanceOut;
@@ -66,6 +70,9 @@ export function itemCardReport(input: CardPrintInput): PrintableReport {
       !r.voided && !r.inBalance ? labels.notCounted : null,
       r.negative ? labels.negative : null,
       r.pricePending ? labels.pricePending : null,
+      r.returnReason ? labels.returnReason[r.returnReason] : null,
+      // User text, last: what the row's own words explain.
+      r.voidReason ?? r.reason ?? r.returnNote,
     ].filter((f): f is string => f !== null);
     return {
       date: dayInZone(r.occurredAt, input.timezone),
@@ -73,8 +80,9 @@ export function itemCardReport(input: CardPrintInput): PrintableReport {
       type: labels.types[r.type as MovementTypeValue] ?? r.type,
       in: r.direction === 'IN' ? r.qty : null,
       out: r.direction === 'OUT' ? r.qty : null,
-      unitCost: r.unitCost,
-      value: r.totalValue,
+      // No price entered yet is unknown, not zero, as on the screen.
+      unitCost: r.pricePending ? null : r.unitCost,
+      value: r.pricePending ? null : r.totalValue,
       runningQty: r.runningBalance?.qty ?? null,
       runningValue: r.runningBalance?.value ?? null,
       flags: flags.length ? flags.join(separator) : null,

@@ -11,6 +11,31 @@ Find the change by its symbol, file or commit subject instead.
 
 ---
 
+## D-222 — The smaller fixes of the walkthrough (M34, step 4)
+
+**Date:** 2026-12-25
+**Status:** Decided (owner approved the list; the forms are agent rulings)
+
+**Decision.**
+- **The item card reads newest first.** `GET /items/:id/card?order=desc` finds the newest page and replays it forward with the same
+  engine, so every balance is the one the old order shows. The default stays `asc` for installed clients, and the PDF and
+  Excel files stay oldest first, as a ledger is printed. Reasons of returns and adjustments show on the card and in both files.
+- **No price is unknown, not zero.** Stock on hand, the valuation, the item card and its files leave the value blank and say so. Totals
+  do not change. Stock whose average is known from other receipts keeps its value.
+- **Missing prices are entered on the alerts page,** one after the other.
+- **An adjustment has no default direction.** It must be chosen.
+- **A custom field's key comes from its English label** (`keyFor`), numbered when taken. Nobody types one.
+- **Company settings:** the name can be changed (audited like the rest), the timezone is a list, and `currencyLocked` disables the
+  currency once there are movements.
+- **The audit log** shows the time of day and is filtered by a list of what an entry is about.
+- **Every screen starts at the same edge,** the top bar stays in view, and an unknown address says "Page not found" to a signed-in
+  user (a visitor still gets the front page).
+- **Reports stack as cards on a phone** up to 200 rows; a longer one is windowed and stays a table.
+- **"Report a problem"** asks what happened. It still opens the user's own email app (D-167): nothing is sent by the app.
+- **Signup** shows each error once, at its field.
+
+**Consequences.** A page read from the newest end costs one more indexed read, then resumes from the same checkpoints. The pictures in the role guides still show the previous item card.
+
 ## D-221 — Billing says which card is charged (M34, step 3)
 
 **Date:** 2026-12-25

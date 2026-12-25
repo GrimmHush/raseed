@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MovementDirection, ProjectStatus, Role, TransferStatus } from '../enums';
+import { MovementDirection, ProjectStatus, ReturnReason, Role, TransferStatus } from '../enums';
 import { invoiceSchema } from './billing';
 import { calendarDay } from './movement';
 import { nextCursorSchema } from './paging';
@@ -104,6 +104,10 @@ export const cardRowSchema = z
     /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
     voided: z.boolean(),
     voidReason: z.string().nullable(),
+    /** Why an adjustment was recorded, or a return made; null for a VOID, whose reason is on the row it reverses. */
+    reason: z.string().nullable(),
+    returnReason: z.nativeEnum(ReturnReason).nullable(),
+    returnNote: z.string().nullable(),
     transferId: uuid.nullable(),
     /** False for a row the replay left out; `runningBalance` is null for exactly those rows. */
     inBalance: z.boolean(),

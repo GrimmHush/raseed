@@ -265,7 +265,7 @@ test.describe.serial('role guide pictures', () => {
     await shoot(page, lang, 'storekeeper-transfer');
 
     await goto(page, `/items/${seeded.items.cement}/card`);
-    const newest = page.getByTestId('row-actions').filter({ hasText: movements.card.rowActions.correct }).last();
+    const newest = page.getByTestId('row-actions').filter({ hasText: movements.card.rowActions.correct }).first();
     await newest.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 90));
     await shoot(page, lang, 'storekeeper-correct');
 

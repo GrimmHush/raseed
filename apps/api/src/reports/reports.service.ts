@@ -138,6 +138,8 @@ interface StockLine extends Balance {
   categoryNameAr: string | null;
   minQty: Decimal | null;
   belowMin: boolean;
+  /** In stock with no price entered yet: its value is unknown, not zero. */
+  unpriced: boolean;
 }
 
 interface Ctx {
@@ -282,12 +284,13 @@ export class ReportsService {
   /** Stock on hand (D-032): as of now, per project with minimums, or consolidated with in-transit. Sorted by item code. */
   private async stockOnHand(ctx: Ctx) {
     const lines = await this.stockLines(ctx.scope);
+    const notes = lines.some((l) => l.unpriced) ? { notes: [ctx.labels.words.unpricedNote] } : {};
     if (ctx.scope) {
       const rows = lines.map((l) => ({
         ...this.itemCells(ctx, l),
         qty: str(l.qty),
-        avgCost: str(l.avgCost),
-        value: str(l.value),
+        avgCost: l.unpriced ? null : str(l.avgCost),
+        value: l.unpriced ? null : str(l.value),
         minQty: l.minQty === null ? null : str(l.minQty),
         belowMin: l.belowMin ? ctx.labels.words.belowMin : null,
       }));
@@ -303,6 +306,7 @@ export class ReportsService {
           ['belowMin', 'text'],
         ]),
         rows,
+        ...notes,
         totals: { value: str(sum(lines.map((l) => l.value))) },
       };
     }
@@ -320,6 +324,7 @@ export class ReportsService {
         value: dec(0),
         minQty: null,
         belowMin: false,
+        unpriced: false,
       })),
     ].sort((a, b) => compare(a.code, b.code));
     return {
@@ -335,10 +340,11 @@ export class ReportsService {
       rows: all.map((l) => ({
         ...this.itemCells(ctx, l),
         qty: str(l.qty),
-        avgCost: str(l.avgCost),
-        value: str(l.value),
+        avgCost: l.unpriced ? null : str(l.avgCost),
+        value: l.unpriced ? null : str(l.value),
         inTransitQty: str(transit.get(l.itemId) ?? dec(0)),
       })),
+      ...notes,
       totals: { value: str(sum(all.map((l) => l.value))) },
     };
   }
@@ -362,8 +368,8 @@ export class ReportsService {
         category: r.category,
         ...this.itemCells(ctx, r),
         qty: str(r.qty),
-        avgCost: str(r.avgCost),
-        value: str(r.value),
+        avgCost: r.unpriced ? null : str(r.avgCost),
+        value: r.unpriced ? null : str(r.value),
       }),
       (category, categoryId, value) => ({
         rowKind: 'SUBTOTAL',
@@ -389,7 +395,7 @@ export class ReportsService {
         ['value', 'money'],
       ]),
       // C5 (D-118): the value is rounded per row, as each movement's is, so the two sums can differ by cents.
-      notes: [ctx.labels.words.valuationNote],
+      notes: [ctx.labels.words.valuationNote, ...(lines.some((l) => l.unpriced) ? [ctx.labels.words.unpricedNote] : [])],
       rows,
       totals: { value: str(total) },
     };
@@ -964,6 +970,16 @@ export class ReportsService {
         ON pis."companyId" = b."companyId" AND pis."projectId" = b."projectId" AND pis."itemId" = b."itemId"
       WHERE b."companyId" = ${companyId}::uuid ${forProject}
         AND (b."qty" <> 0 OR b."value" <> 0)`;
+    // An item in stock whose every receipt still waits for a price has no cost yet: 0.00 would read as worthless.
+    const waiting = new Set(
+      (
+        await this.prisma.db.movement.findMany({
+          where: { pricePending: true, voided: false, ...(scope ? { projectId: scope } : {}) },
+          select: { itemId: true },
+          distinct: ['itemId'],
+        })
+      ).map((m) => m.itemId),
+    );
 
     // A consolidated line folds the item's projects together; order is applied after, in JS, as everywhere.
     const groups = new Map<string, BalanceRow[]>();
@@ -974,6 +990,7 @@ export class ReportsService {
     return [...groups.values()]
       .map((group) => {
         const r = group[0]!;
+        const balance = combineBalances(group.map((g) => ({ qty: toDec(g.qty), avgCost: toDec(g.avgCost), value: toDec(g.value) })));
         return {
           itemId: r.itemId,
           code: r.code,
@@ -983,13 +1000,8 @@ export class ReportsService {
           categoryId: r.categoryId,
           categoryNameEn: r.categoryNameEn,
           categoryNameAr: r.categoryNameAr,
-          ...combineBalances(
-            group.map((g) => ({
-              qty: toDec(g.qty),
-              avgCost: toDec(g.avgCost),
-              value: toDec(g.value),
-            })),
-          ),
+          ...balance,
+          unpriced: balance.value.isZero() && !balance.qty.isZero() && waiting.has(r.itemId),
           minQty: scope && r.minQty !== null ? toDec(r.minQty) : null,
           belowMin: scope ? r.belowMin : false,
         };

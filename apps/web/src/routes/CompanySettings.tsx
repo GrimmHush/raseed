@@ -23,9 +23,15 @@ import { RetryButton } from '../components/ui/RetryButton';
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
 
-interface Values { timezone: string; currency: CurrencyValue; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
+interface Values { name: string; timezone: string; currency: CurrencyValue; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
+
+/** Every zone the browser knows, and the saved one, which may be an older name for one of them. */
+function timeZones(saved: string): string[] {
+  return [...new Set([saved, ...Intl.supportedValuesOf('timeZone')])].sort();
+}
 
 const toValues = (s: Settings): Values => ({
+  name: s.name,
   timezone: s.timezone,
   currency: s.currency ?? DEFAULT_CURRENCY,
   backdateLimitDays: String(s.backdateLimitDays),
@@ -49,6 +55,7 @@ export function CompanySettings() {
   // O8 (D-128): the version the form was loaded at, sent back with the save; a newer one on the server refuses it.
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [stale, setStale] = useState(false);
+  const [currencyLocked, setCurrencyLocked] = useState(false);
 
   const signedIn = session !== null;
   const load = useCallback(async () => {
@@ -56,6 +63,7 @@ export function CompanySettings() {
       const company = await api.getCompany();
       setValues(toValues(company));
       setVersion(company.version);
+      setCurrencyLocked(company.currencyLocked ?? false);
       setStale(false);
       clear();
       setFormError(null);
@@ -79,7 +87,7 @@ export function CompanySettings() {
 
   /** The one parse the submit, the blur and the keystroke checks share. */
   function parseValues(from: Values) {
-    const input: Record<string, unknown> = { timezone: from.timezone.trim(), currency: from.currency, hiddenIssueFields: from.hiddenIssueFields, version };
+    const input: Record<string, unknown> = { name: from.name.trim(), timezone: from.timezone, currency: from.currency, hiddenIssueFields: from.hiddenIssueFields, version };
     const found: Record<string, string> = {};
     for (const key of NUMBER_FIELDS) {
       const raw = westernDigits(from[key]).trim();
@@ -88,6 +96,7 @@ export function CompanySettings() {
     }
     const parsed = updateCompanySchema.safeParse(input);
     const issues = parsed.success ? {} : forIssues(parsed.error.issues);
+    if (issues.name) found.name = issues.name;
     if (issues.timezone) found.timezone = forCode(ERROR_CODES.INVALID_TIMEZONE);
     for (const key of NUMBER_FIELDS) if (issues[key]) found[key] ??= issues[key];
     return { parsed, found };
@@ -149,13 +158,25 @@ export function CompanySettings() {
               {formError && <Alert>{formError}</Alert>}
               {stale && <StaleWriteAlert onReload={() => { setSaved(false); void load(); }} />}
               {saved && <p role="status" className="animate-settle rounded-control bg-success-50 px-4 py-3 text-md text-success-700">{t('settings:company.saved')}</p>}
-              <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone} required>
-                <Input name="timezone" ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
+              <Field id="company-name" label={t('settings:company.name')} error={errors.name} required>
+                <Input name="name" value={values.name} autoComplete="organization" onChange={(event) => set('name', event.target.value)} />
               </Field>
+              <SelectField
+                id="company-timezone"
+                name="timezone"
+                label={t('settings:company.timezone')}
+                hint={t('settings:company.timezoneHint')}
+                error={errors.timezone}
+                value={values.timezone}
+                onChange={(event) => set('timezone', event.target.value)}
+              >
+                {timeZones(values.timezone).map((zone) => <option key={zone} value={zone}>{zone.replaceAll('_', ' ')}</option>)}
+              </SelectField>
               <SelectField
                 id="company-currency"
                 label={t('settings:company.currency')}
-                hint={t('settings:company.currencyHint')}
+                hint={t(currencyLocked ? 'settings:company.currencyLocked' : 'settings:company.currencyHint')}
+                disabled={currencyLocked}
                 value={values.currency}
                 onChange={(event) => { setValues((v) => (v ? { ...v, currency: event.target.value as CurrencyValue } : v)); setSaved(false); }}
               >

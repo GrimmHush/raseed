@@ -20,8 +20,8 @@ const ICONS = { info: Info, warning: TriangleAlert, danger: CircleAlert } as con
 export function Notice({ tone = 'info', children, ...rest }: NoticeProps) {
   const Icon = ICONS[tone];
   return (
-    <div className="px-4 pt-4 sm:px-6 lg:px-8">
-      <div {...rest} className={`mx-auto flex w-full max-w-5xl items-center gap-3 rounded-card px-4 py-1.5 text-sm shadow-card ${TONES[tone]}`}>
+    <div className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
+      <div {...rest} className={`flex w-full items-center gap-3 rounded-card px-4 py-1.5 text-sm shadow-card ${TONES[tone]}`}>
         <Icon aria-hidden className={`h-5 w-5 shrink-0 ${tone === 'info' ? 'text-brand-700' : ''}`} />
         <div className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">{children}</div>
       </div>

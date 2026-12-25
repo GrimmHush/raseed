@@ -218,7 +218,7 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
   }
 
   return (
-    <Modal title={t('return.title', { qty: formatInt(qty, locale) })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving} check={formProps}>
+    <Modal title={t('return.title', { count: qty, qty: formatInt(qty, locale) })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving} check={formProps}>
       {failure && <Alert>{failure}</Alert>}
       <SelectField id="return-condition" label={t('return.condition')} className="min-h-11" value={condition} onChange={(e) => setCondition(e.target.value as AssetConditionValue)}>
         {Object.values(AssetCondition).map((c) => <option key={c} value={c}>{t(`conditions.${c}`)}</option>)}
@@ -277,6 +277,9 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
     if (parsed.error?.issues.some((i) => i.path[0] === 'totalQty' && i.code === 'too_big')) {
       found.totalQty = t('form.totalQtyMax', { max: formatInt(ASSET_TOTAL_QTY_MAX, i18n.language as LocaleValue) });
     }
+    if (body.serialNumbers.length > body.totalQty) {
+      found.serialNumbers ??= t('form.serialsTooMany', { count: body.totalQty, serials: formatInt(body.serialNumbers.length, i18n.language as LocaleValue), n: formatInt(body.totalQty, i18n.language as LocaleValue) });
+    }
     return { body, parsed, found };
   };
   const { errors, refuse, clear, formProps } = useFormErrors(() => parseForm().found);
@@ -285,7 +288,7 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
     event.preventDefault();
     setFailure(null);
     const { body, parsed, found } = parseForm();
-    if (!parsed.success) {
+    if (!parsed.success || Object.keys(found).length > 0) {
       refuse(found, event.currentTarget);
       return;
     }

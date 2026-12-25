@@ -361,6 +361,16 @@ html[dir='rtl'][data-navigating]::before {
   }
 }
 
+/* M34: the top bar stays in view, so a focused field or a jump to a heading stops below it, not behind it. */
+html:has(.app-topbar) {
+  scroll-padding-block-start: 4.5rem;
+}
+@media print {
+  .app-topbar {
+    position: static;
+  }
+}
+
 /* M23: a printed page is narrower than lg, so the bottom bar's rules above apply to it; a fixed element would print
    on every page. The bar and the room kept for it are left off paper. */
 @media print {

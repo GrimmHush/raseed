@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   createFieldDefinitionSchema,
@@ -10,7 +10,6 @@ import {
   type FieldDefinitionDto,
   type LocaleValue,
 } from '@raseed/shared';
-import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -23,6 +22,7 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { CONTROL } from '../components/ui/control';
+import { Dialog } from '../components/ui/Dialog';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
@@ -36,7 +36,19 @@ import { useToast } from '../components/ui/LiveAnnouncer';
 const ENTITIES = [CustomFieldEntity.ITEM, CustomFieldEntity.MOVEMENT] as const;
 const TYPES = [CustomFieldType.TEXT, CustomFieldType.NUMBER, CustomFieldType.DATE, CustomFieldType.SELECT] as const;
 
-type Dialog = { entity: CustomFieldEntityValue; def?: FieldDefinitionDto };
+/** A key from the English label, or a plain one from an Arabic label alone, not among `taken` (the inactive ones count). */
+export function keyFor(label: string, taken: readonly string[]): string {
+  const words = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '').slice(0, KEY_BASE_MAX).replace(/_+$/, '') || 'field';
+  for (let n = 1; ; n += 1) {
+    const key = n === 1 ? words : `${words}_${n}`;
+    if (!taken.includes(key)) return key;
+  }
+}
+
+/** Room for a number at the end, inside the schema's length for a key. */
+const KEY_BASE_MAX = 30;
+
+type OpenDialog = { entity: CustomFieldEntityValue; def?: FieldDefinitionDto };
 
 /**
  * Management's custom field definitions (D-035), one list per entity, with a dialog to create or edit one. Inactive
@@ -50,7 +62,7 @@ export function CustomFieldsSettings() {
   const { forError } = useErrorText();
   const [lists, setLists] = useState<Record<CustomFieldEntityValue, FieldDefinitionDto[]> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -100,7 +112,7 @@ export function CustomFieldsSettings() {
                       <div className="min-w-0">
                         <span className="block truncate font-semibold text-ink"><bdi>{fieldLabel(def, locale)}</bdi></span>
                         <p className="text-sm text-ink-muted">
-                          <bdi className="font-mono">{def.key}</bdi> · {t(`settings:customFields.types.${def.type}`)}
+                          {t(`settings:customFields.types.${def.type}`)}
                           {def.required && ` · ${t('settings:customFields.required')}`}
                         </p>
                       </div>
@@ -131,6 +143,7 @@ export function CustomFieldsSettings() {
           key={dialog.def?.id ?? `new-${dialog.entity}`}
           entity={dialog.entity}
           def={dialog.def}
+          taken={(lists?.[dialog.entity] ?? []).map((field) => field.key)}
           onClose={() => setDialog(null)}
           onSaved={() => { setDialog(null); void load(); }}
         />
@@ -142,19 +155,19 @@ export function CustomFieldsSettings() {
 /** The shared schema's ceiling for a sort order, so the field's own error shows rather than the generic one. */
 const MAX_SORT_ORDER = 100000;
 
-type Errors = Partial<Record<'key' | 'labels' | 'options' | 'sortOrder', string>>;
+type Errors = Partial<Record<'labels' | 'options' | 'sortOrder', string>>;
 
-function FieldDialog({ entity, def, onClose, onSaved }: {
+function FieldDialog({ entity, def, taken, onClose, onSaved }: {
   entity: CustomFieldEntityValue;
   def: FieldDefinitionDto | undefined;
+  /** The keys this entity already uses. */
+  taken: readonly string[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = useTranslation(['settings', 'common']);
   const api = useApi();
   const { forError, forCode } = useErrorText();
-  const ref = useRef<HTMLDialogElement>(null);
-  const [key, setKey] = useState(def?.key ?? '');
   const toast = useToast();
   const { t: tc } = useTranslation('common');
   const [labelEn, setLabelEn] = useState(def?.labelEn ?? '');
@@ -167,11 +180,6 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
 
   const isSelect = type === CustomFieldType.SELECT;
 
@@ -196,13 +204,12 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
     }
 
     const parsed = createFieldDefinitionSchema.safeParse({
-      entity, key: key.trim(), labelEn, labelAr, type, required, ...(isSelect ? { options: optionList } : {}), ...sort,
+      entity, key: keyFor(labelEn, taken), labelEn, labelAr, type, required, ...(isSelect ? { options: optionList } : {}), ...sort,
     });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const head = String(issue.path[0]);
-        if (head === 'key') next.key ??= t('settings:customFields.errors.key');
-        else if (head === 'labelEn' || head === 'labelAr') next.labels ??= t('settings:customFields.errors.labels');
+        if (head === 'labelEn' || head === 'labelAr') next.labels ??= t('settings:customFields.errors.labels');
         else if (head === 'options') next.options ??= t('settings:customFields.errors.options');
       }
     }
@@ -221,27 +228,15 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
       toast(tc('toast.saved'));
       onSaved();
     } catch (error) {
-      if (error instanceof ApiError && error.code === ERROR_CODES.CUSTOM_FIELD_KEY_TAKEN) setErrors({ key: forError(error) });
-      else setFormError(forError(error));
+      setFormError(forError(error));
       setSaving(false);
     }
   }
 
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="cf-dialog-title"
-      onClose={onClose}
-      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-2rem))] animate-rise rounded-card p-0 text-start shadow-raised backdrop:bg-slate-900/40"
-    >
-      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-5 p-6 sm:p-7">
-        <h2 id="cf-dialog-title" className="text-xl font-semibold tracking-tight rtl:tracking-normal text-ink">
-          {t(def ? 'settings:customFields.form.editTitle' : 'settings:customFields.form.createTitle')}
-        </h2>
+    <Dialog open onClose={onClose} title={t(def ? 'settings:customFields.form.editTitle' : 'settings:customFields.form.createTitle')}>
+      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-5">
         {formError && <Alert>{formError}</Alert>}
-        <Field id="cf-key" label={t('settings:customFields.form.key')} hint={t('settings:customFields.form.keyHint')} error={errors.key} required={!def}>
-          <Input ltr className="min-h-11" value={key} disabled={Boolean(def)} autoComplete="off" onChange={(event) => setKey(event.target.value)} />
-        </Field>
         <div className="space-y-2">
           <Field id="cf-label-en" label={t('settings:customFields.form.labelEn')} invalid={Boolean(errors.labels)}>
             <Input className="min-h-11" value={labelEn} onChange={(event) => setLabelEn(event.target.value)} />
@@ -300,10 +295,10 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
           </div>
         )}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('common:actions.cancel')}</Button>
+          <Button variant="ghost" className="min-h-11" onClick={onClose}>{t('common:actions.cancel')}</Button>
           <Button type="submit" writes loading={saving} className="min-h-11">{t('settings:customFields.form.save')}</Button>
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }

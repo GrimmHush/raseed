@@ -47,8 +47,8 @@ const sessionAs = (role: string) =>
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
   });
 
-const CARD = `/items/${I1}/card`;
-const CARD_P1 = `${CARD}?projectId=${P1}`;
+const CARD = `/items/${I1}/card?order=desc`;
+const CARD_P1 = `/items/${I1}/card?projectId=${P1}&order=desc`;
 
 function Where() {
   const { search } = useLocation();
@@ -83,7 +83,7 @@ describe('ItemCard', () => {
 
   // Deep links (checklist 01): the card's filters live in the address, so a link opens the same window.
   it('opening the card with ?projectId=&from=&to= reads that window', async () => {
-    const windowUrl = `${CARD}?projectId=${P2}&from=2026-11-01&to=2026-11-30`;
+    const windowUrl = `/items/${I1}/card?projectId=${P2}&from=2026-11-01&to=2026-11-30&order=desc`;
     const mock = open('STORES_MANAGER', { [windowUrl]: card([row('m1', { projectId: P2 })]) }, `/items/${I1}/card?projectId=${P2}&from=2026-11-01&to=2026-11-30`);
     await screen.findByTestId('balance-qty');
     expect(screen.getByLabelText('Project')).toHaveValue(P2);
@@ -135,7 +135,7 @@ describe('ItemCard', () => {
   });
 
   it('a filter the reader changes is written to the address', async () => {
-    open('STORES_MANAGER', { [CARD]: card([row('m1')]), [CARD_P1]: card([row('m1')]), [`${CARD}?projectId=${P1}&from=2026-11-01`]: card([row('m1')]) });
+    open('STORES_MANAGER', { [CARD]: card([row('m1')]), [CARD_P1]: card([row('m1')]), [`/items/${I1}/card?projectId=${P1}&from=2026-11-01&order=desc`]: card([row('m1')]) });
     await screen.findByTestId('balance-qty');
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: P1 } });
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`?projectId=${P1}`));
@@ -144,7 +144,7 @@ describe('ItemCard', () => {
   });
 
   describe('period presets and chips (M23)', () => {
-    const range = (from: string, to: string) => `${CARD}?from=${from}&to=${to}`;
+    const range = (from: string, to: string) => `/items/${I1}/card?from=${from}&to=${to}&order=desc`;
     const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
 
     it('the preset select sets the window', async () => {
@@ -232,8 +232,8 @@ describe('ItemCard', () => {
     const other = '99999999-9999-4999-8999-999999999999';
     const mock = open(
       'STORES_MANAGER',
-      { [`${CARD}?projectId=${other}`]: reply(403, { code: 'FORBIDDEN' }), [CARD]: card([row('m1')]) },
-      `${CARD}?projectId=${other}`,
+      { [`/items/${I1}/card?projectId=${other}&order=desc`]: reply(403, { code: 'FORBIDDEN' }), [CARD]: card([row('m1')]) },
+      `/items/${I1}/card?projectId=${other}`,
     );
     await screen.findByTestId('balance-qty');
     const cardCalls = mock.mock.calls.filter(([url]) => String(url).includes('/card'));
@@ -425,7 +425,7 @@ describe('ItemCard', () => {
     it('sends the window as company-zone days and shows the balance carried into it', async () => {
       const mock = open('STORES_MANAGER', {
         [CARD]: card([row('m1')]),
-        [`${CARD}?from=${'2026-11-02'}`]: card([row('m1')], {
+        [`/items/${I1}/card?from=${'2026-11-02'}&order=desc`]: card([row('m1')], {
           openingBalance: bal('60', '700', '42000'),
         }),
       });
@@ -433,11 +433,11 @@ describe('ItemCard', () => {
       expect(screen.queryByTestId('opening-qty')).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-02' } });
       expect(await screen.findByTestId('opening-qty')).toHaveTextContent('60');
-      expect(callsTo(mock, `${CARD}?from=${'2026-11-02'}`)).toHaveLength(1);
+      expect(callsTo(mock, `/items/${I1}/card?from=${'2026-11-02'}&order=desc`)).toHaveLength(1);
     });
 
     it('ends a window on the chosen day, sent as that day', async () => {
-      const to = `${CARD}?to=2026-11-05`;
+      const to = `/items/${I1}/card?to=2026-11-05&order=desc`;
       const mock = open('STORES_MANAGER', { [CARD]: card([row('m1')]), [to]: card([row('m1')]) });
       await screen.findByTestId('balance-qty');
       fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-05' } });
@@ -457,13 +457,13 @@ describe('ItemCard', () => {
       // Page two carries a DIFFERENT balance: if the screen took its balance from page two, or summed rows, 100 would change.
       const mock = open('STORES_MANAGER', {
         [CARD]: card([row('m1', { qty: '11' })], { nextCursor: 'c2' }),
-        [`${CARD}?cursor=c2`]: card([row('m2', { qty: '22', runningBalance: bal('999', '1', '999') })], { balance: { ...bal('999', '1', '999'), provisional: false } }),
+        [`${CARD}&cursor=c2`]: card([row('m2', { qty: '22', runningBalance: bal('999', '1', '999') })], { balance: { ...bal('999', '1', '999'), provisional: false } }),
       });
       const u = userEvent.setup();
       await screen.findByTestId('balance-qty');
       await u.click(screen.getByRole('button', { name: 'Load more' }));
       await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
-      expect(callsTo(mock, `${CARD}?cursor=c2`)).toHaveLength(1);
+      expect(callsTo(mock, `${CARD}&cursor=c2`)).toHaveLength(1);
       expect(screen.getByTestId('balance-qty').textContent).toBe('100');
       expect(screen.getByTestId('balance-value').textContent).toBe('70,000.00');
       // The first page rows are as they were, each with the server running figure.
@@ -475,7 +475,7 @@ describe('ItemCard', () => {
   describe('changing the scope', () => {
     it('clears the previous project figures while the next ones load', async () => {
       // Karen never answers: the Westlands balance must not stay up under the Karen label.
-      const KAREN = `${CARD}?projectId=${P2}`;
+      const KAREN = `/items/${I1}/card?projectId=${P2}&order=desc`;
       open('STORES_MANAGER', {
         [CARD_P1]: card([row('m1')], { balance: { ...bal('40', '700', '28000'), provisional: false } }),
         [KAREN]: () => new Promise<never>(() => undefined) as never,
@@ -492,7 +492,7 @@ describe('ItemCard', () => {
 
   describe('changing the scope after a failure', () => {
     it('removes the failed request alert while the next project loads', async () => {
-      const KAREN = `${CARD}?projectId=${P2}`;
+      const KAREN = `/items/${I1}/card?projectId=${P2}&order=desc`;
       open('STORES_MANAGER', {
         [CARD_P1]: reply(500, { code: 'INTERNAL' }),
         [KAREN]: () => new Promise<never>(() => undefined) as never,
@@ -674,8 +674,8 @@ describe('ItemCard', () => {
       const { saved: names, revoke } = spyOnSave();
       const mock = open('STORES_MANAGER', {
         [CARD]: card([row('m1')]),
-        [`${CARD}?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: card([row('m1')]),
-        [`${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: fileReply('item-card-CEM-01-2026-11-20.pdf'),
+        [`/items/${I1}/card?projectId=${P1}&from=2026-11-01&to=2026-11-10&order=desc`]: card([row('m1')]),
+        [`/items/${I1}/card.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: fileReply('item-card-CEM-01-2026-11-20.pdf'),
       });
       const u = userEvent.setup();
       await screen.findByTestId('balance-qty');
@@ -684,7 +684,7 @@ describe('ItemCard', () => {
       fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-10' } });
       await u.click(await screen.findByRole('button', { name: 'PDF' }));
       await waitFor(() => expect(names).toEqual(['item-card-CEM-01-2026-11-20.pdf']));
-      expect(callsTo(mock, `${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
+      expect(callsTo(mock, `/items/${I1}/card.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
       await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'));
     });
 
@@ -694,8 +694,8 @@ describe('ItemCard', () => {
       const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
       const mock = open('STORES_MANAGER', {
         [CARD]: card([row('m1')]),
-        [`${CARD}?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: card([row('m1')]),
-        [`${CARD}.xlsx?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: fileReply('item-card-CEM-01_Westlands_2026-11-20.xlsx', XLSX),
+        [`/items/${I1}/card?projectId=${P1}&from=2026-11-01&to=2026-11-10&order=desc`]: card([row('m1')]),
+        [`/items/${I1}/card.xlsx?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: fileReply('item-card-CEM-01_Westlands_2026-11-20.xlsx', XLSX),
       });
       const u = userEvent.setup();
       await screen.findByTestId('balance-qty');
@@ -704,8 +704,8 @@ describe('ItemCard', () => {
       fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-10' } });
       await u.click(await screen.findByRole('button', { name: 'Excel' }));
       await waitFor(() => expect(names).toEqual(['item-card-CEM-01_Westlands_2026-11-20.xlsx']));
-      expect(callsTo(mock, `${CARD}.xlsx?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
-      expect(callsTo(mock, `${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(0);
+      expect(callsTo(mock, `/items/${I1}/card.xlsx?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
+      expect(callsTo(mock, `/items/${I1}/card.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(0);
     });
   });
 

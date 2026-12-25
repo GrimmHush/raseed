@@ -47,8 +47,12 @@
     "PLAN_EXCEEDED": "More has been issued than planned. Check the issues, or raise the plan.",
     "TRANSFER_OVERDUE": "Sent but not yet received. If it has arrived, the receiving project should receive it on the transfer; if not, follow up between the two projects.",
     "TRANSFER_SHORT": "Less arrived than was sent. Check the difference with both projects.",
-    "PRICE_PENDING": "Open the item card and enter the price of the receipt.",
+    "PRICE_PENDING": "Enter each price here. Saving one opens the next.",
     "EDIT_REQUESTS_PENDING": "Open the requests and approve or reject each one.",
     "EDIT_REQUESTS_DECIDED": "Open your requests to read them."
-  }
+  },
+  "openRequests": "Open the requests",
+  "openTransfer": "Open the transfer",
+  "enterPrice": "Enter price",
+  "enterPriceLabel": "Enter price of {{item}}"
 }

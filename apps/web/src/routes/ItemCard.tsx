@@ -23,6 +23,7 @@ import { FilterChips, type FilterChip } from '../components/ui/FilterChips';
 import { HelpTip } from '../components/ui/HelpTip';
 import { SelectField } from '../components/ui/SelectField';
 import { Page } from '../components/ui/Page';
+import { useToast } from '../components/ui/LiveAnnouncer';
 import { RetryButton } from '../components/ui/RetryButton';
 
 /** What an absent figure reads as, as in the ledger itself. */
@@ -30,7 +31,7 @@ const DASH = '—';
 
 /** The stock ledger of one item (section 8.5), at /items/:id/card. Every role may open it; which scope it may ask for depends on the role. */
 export function ItemCard() {
-  const { t } = useTranslation(['movements', 'common']);
+  const { t, i18n } = useTranslation(['movements', 'common']);
   const { id } = useParams();
   const api = useApi();
   const { forError } = useErrorText();
@@ -59,7 +60,7 @@ export function ItemCard() {
     // it starts with them. The body takes this read over when its own first request is this very scope.
     const scope = initialScope(sessionRef.current, searchRef.current);
     if (scope) {
-      const promise = api.itemCard(id, scope);
+      const promise = api.itemCard(id, { ...scope, order: 'desc' });
       promise.catch(() => undefined);
       prefetchRef.current = { key: cardKey(id, scope), promise };
     } else {
@@ -90,7 +91,11 @@ export function ItemCard() {
         <Link to="/items" className={BACK_LINK}>
           {t('movements:card.back')}
         </Link>
-        <PageHeader title={t('movements:card.title')} />
+        {/* The item is the subject, so its name is the title; until it is read, what the screen is. */}
+        <PageHeader
+          title={current ? <bdi>{displayName(current, i18n.language as LocaleValue)}</bdi> : t('movements:card.title')}
+          docTitle={current ? displayName(current, i18n.language as LocaleValue) : undefined}
+        />
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -134,6 +139,7 @@ function initialScope(session: ReturnType<typeof useAuth>['session'], params: UR
 function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Project[]; prefetch?: CardPrefetch }) {
   const { t, i18n } = useTranslation('movements');
   const { t: tc } = useTranslation('common');
+  const toast = useToast();
   const { session } = useAuth();
   const timeZone = useCompanyTimeZone();
   const currency = useCompanyCurrency();
@@ -246,7 +252,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
         prefetchUsed.current = true;
         request = early.promise;
       } else {
-        request = api.itemCard(item.id, scope);
+        request = api.itemCard(item.id, { ...scope, order: 'desc' });
       }
       const next = await request;
       if (run !== latest.current) return;
@@ -267,7 +273,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
     const run = latest.current;
     setLoadingMore(true);
     try {
-      const next = await api.itemCard(item.id, { projectId: pid, from: pFrom, to: pTo, cursor: data.nextCursor });
+      const next = await api.itemCard(item.id, { projectId: pid, from: pFrom, to: pTo, order: 'desc', cursor: data.nextCursor });
       if (run !== latest.current) return;
       // Rows are appended; the balance is the first page's, which the server computed over the whole window.
       setData({ ...data, rows: [...data.rows, ...next.rows], nextCursor: next.nextCursor });
@@ -284,7 +290,6 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
       <Card className="space-y-4">
         <div className="flex flex-col items-start">
           <span className="block font-mono text-sm font-semibold text-ink"><bdi>{item.code}</bdi></span>
-          <span className="block text-2xl font-semibold tracking-tight text-ink rtl:tracking-normal"><bdi>{displayName(item, locale)}</bdi></span>
           {otherName && <span className="block text-md text-ink-muted"><bdi>{otherName}</bdi></span>}
         </div>
         <dl className="flex flex-wrap gap-x-8 gap-y-2 text-md">
@@ -413,7 +418,7 @@ function CardBody({ item, projects, prefetch }: { item: ItemDetail; projects: Pr
               projectName={projectId === '' ? (id) => projects.find((p) => p.id === id)?.name ?? DASH : undefined}
               canEnterPrice={canEnterPrice}
               itemId={item.id}
-              onVoided={() => void load()}
+              onVoided={() => { setPriceNotice(null); toast(t('void.done')); void load(); }}
               // The server replayed the ledger from the priced receipt forward, so the card is read
               // again rather than patched: the balance, every later row's value and the pending
               // count all moved (section 13).

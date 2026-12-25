@@ -161,6 +161,24 @@ describe('SupportDialog (M18 Task 10, O3, Q4, D-167)', () => {
     expect(block).toContain('last sync error: SYNC_TIMEOUT');
   });
 
+  it('what the user writes goes into the email and the copy, above the details (M34)', async () => {
+    signIn(false);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const dialog = renderDialog();
+    fireEvent.click(dialog.getByRole('button', { name: 'Report a problem' }));
+    fireEvent.change(screen.getByLabelText('What happened, and what did you expect?'), { target: { value: 'The count is wrong & late' } });
+    const block = screen.getByTestId('support-diagnostic').textContent ?? '';
+    const href = screen.getByRole('link', { name: 'Send by email' }).getAttribute('href') ?? '';
+    expect(decodeURIComponent(href.split('&body=')[1] ?? '').replace(/\r/g, '')).toBe(`The count is wrong & late\n\n${block}`);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy details' })); });
+    expect(writeText).toHaveBeenCalledWith(`The count is wrong & late\n\n${block}`);
+    // Back forgets it, so a suggestion does not start with it.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest an improvement' }));
+    expect(screen.getByLabelText('What would make Raseed Stock work better for you?')).toHaveValue('');
+  });
+
   it('without a clipboard the block stays on screen to copy by hand', async () => {
     signIn(false);
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });

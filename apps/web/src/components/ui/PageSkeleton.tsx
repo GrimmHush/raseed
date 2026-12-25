@@ -11,7 +11,7 @@ export function PageSkeleton() {
     <div role="status" aria-busy="true" className="min-h-dvh bg-surface">
       <span className="sr-only">{t('loading')}</span>
       <div aria-hidden className="h-14 border-b border-slate-200 bg-white" />
-      <div aria-hidden className="mx-auto w-full max-w-5xl space-y-4 p-4 motion-safe:animate-pulse sm:p-6">
+      <div aria-hidden className="mx-auto w-full max-w-7xl space-y-4 p-4 motion-safe:animate-pulse sm:p-6">
         <div className="h-8 w-48 rounded-control bg-slate-200" />
         <div className="h-32 rounded-card bg-slate-200" />
         <div className="h-32 rounded-card bg-slate-200" />

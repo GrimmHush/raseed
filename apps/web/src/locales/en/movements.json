@@ -22,7 +22,9 @@
     "qty": "Quantity",
     "date": "Date",
     "price": "Unit price ({{currency}})",
-    "priceHint": "Leave blank if you do not know it yet. The receipt will wait for a price.", "supplier": "Supplier", "docNo": "Delivery note number",
+    "priceHint": "Leave blank if you do not know it yet. The receipt will wait for a price.",
+    "supplier": "Supplier",
+    "docNo": "Delivery note number",
     "cost": "Unit cost ({{currency}})",
     "expiry": "Expiry date",
     "expiryHint": "Optional. Leave blank if this delivery has no expiry date.",
@@ -107,7 +109,8 @@
       "requestSaved": "Edit request sent for approval.",
       "prefillMissing": "Open the movement from its item card to change it.",
       "back": "Back to the item card"
-    }
+    },
+    "directionChoose": "Choose: add or remove stock"
   },
   "picker": {
     "label": "Find an item",
@@ -175,14 +178,20 @@
     "loadMore": "Load more",
     "voidReason": "Reason",
     "viewTransfer": "View transfer",
-    "rowActions": { "void": "Void", "correct": "Correct", "requestEdit": "Request change" }
+    "rowActions": {
+      "void": "Void",
+      "correct": "Correct",
+      "requestEdit": "Request change"
+    }
   },
   "void": {
     "title": "Void this movement",
     "body": "The movement stays on the card, struck through, and its effect on the balance is reversed.",
     "reason": "Reason",
-    "reasonInvalid": "Give a reason of at least 3 characters.", "stockUsed": "Some of this stock has already been used, so it can't be voided. Void or correct what used it first.",
-    "confirm": "Void movement"
+    "reasonInvalid": "Give a reason of at least 3 characters.",
+    "stockUsed": "Some of this stock has already been used, so it can't be voided. Void or correct what used it first.",
+    "confirm": "Void movement",
+    "done": "Movement voided."
   },
   "editRequests": {
     "title": "Edit requests",
@@ -205,8 +214,18 @@
     "original": "Original",
     "comparison": "Original and proposed values",
     "proposed": "Proposed",
-    "fields": { "qty": "Quantity", "unitPrice": "Unit price", "date": "Date", "direction": "Direction", "supplier": "Supplier", "docNo": "Delivery note number" },
-    "direction": { "IN": "In", "OUT": "Out" },
+    "fields": {
+      "qty": "Quantity",
+      "unitPrice": "Unit price",
+      "date": "Date",
+      "direction": "Direction",
+      "supplier": "Supplier",
+      "docNo": "Delivery note number"
+    },
+    "direction": {
+      "IN": "In",
+      "OUT": "Out"
+    },
     "note": "Note (optional)",
     "approve": "Approve",
     "reject": "Reject",
@@ -221,7 +240,16 @@
     "decidedBy": "Decided by",
     "rejectedBecause": "Why it was rejected",
     "new": "New",
-    "rejectDialog": { "title": "Reject this request", "body": "The movement stays as it is. {{name}} will see your reason.", "confirm": "Reject request" },
-    "status": { "PENDING": "Pending", "APPROVED": "Approved", "REJECTED": "Rejected", "CANCELLED": "Cancelled" }
+    "rejectDialog": {
+      "title": "Reject this request",
+      "body": "The movement stays as it is. {{name}} will see your reason.",
+      "confirm": "Reject request"
+    },
+    "status": {
+      "PENDING": "Pending",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "CANCELLED": "Cancelled"
+    }
   }
 }

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   ERROR_CODES,
   EditRequestStatus,
+  MovementType,
   ProjectStatus,
   dec,
   zonedDayBounds,
@@ -104,6 +105,9 @@ const PAGE_SELECT = {
   apartment: true,
   element: true,
   supervisor: true,
+  reason: true,
+  returnReason: true,
+  returnNote: true,
   customFields: true,
   createdById: true,
   transferLineId: true,
@@ -192,16 +196,20 @@ export class ItemCardService {
     //    the page past it.
     const until: LedgerBound = windowEnd ? { kind: 'BEFORE_DATE', date: new Date(windowEnd.getTime() + 1) } : { kind: 'END' };
     const beforeWindow: LedgerBound | null = windowStart ? { kind: 'BEFORE_DATE', date: windowStart } : null;
-    const pageStart: LedgerBound =
-      after && !(windowStart && after.occurredAt < windowStart)
+    // Newest first (D-222): the page is found from its end, then replayed forward from its oldest row like any other.
+    const newest = query.order === 'desc' ? await this.newestRows({ itemId, projectIds, windowStart, windowEnd, before: after, limit: query.limit }) : null;
+    const pageSize = newest ? newest.count : query.limit;
+    const pageStart: LedgerBound = newest?.oldest
+      ? { kind: 'BEFORE_ROW', key: newest.oldest }
+      : after && !(windowStart && after.occurredAt < windowStart)
         ? { kind: 'AFTER_ROW', key: after }
         : (beforeWindow ?? { kind: 'START' });
     const requests: SegmentRequest[] = [
       // The page: its start state, then its first `limit + 1` rows, so the merge below can tell whether a next page exists.
-      { stateAt: pageStart, rowsAfter: query.limit + 1, until },
+      { stateAt: pageStart, rowsAfter: pageSize + 1, until },
       // The closing state: every row before the window's end.
       { stateAt: until, rowsAfter: 0, until },
-      ...(after && beforeWindow ? [{ stateAt: beforeWindow, rowsAfter: 0, until: beforeWindow }] : []),
+      ...((after || newest) && beforeWindow ? [{ stateAt: beforeWindow, rowsAfter: 0, until: beforeWindow }] : []),
     ];
 
     // One project at a time, each from its own checkpoints, so nothing replays a whole ledger unless its checkpoints
@@ -218,9 +226,11 @@ export class ItemCardService {
     const merged: PageRow[] = reads
       .flatMap(({ projectId, page }) => page.after.map((row) => ({ ...row, projectId })))
       .sort(compareMovements)
-      .slice(0, query.limit + 1);
-    const page = merged.slice(0, query.limit);
-    const nextCursor = merged.length > page.length ? encodeCursor(page[page.length - 1]!) : null;
+      .slice(0, pageSize + 1);
+    const page = merged.slice(0, pageSize);
+    const nextCursor = newest
+      ? (newest.more && newest.oldest ? encodeCursor(newest.oldest) : null)
+      : (merged.length > page.length ? encodeCursor(page[page.length - 1]!) : null);
 
     const valued = new Map<string, ValuedMovement>();
     const negative = new Set<string>();
@@ -243,7 +253,7 @@ export class ItemCardService {
     }
 
     // Without a cursor the page starts where the window does (or at the ledger's start, which is zero).
-    const opening: Balance = !after
+    const opening: Balance = !after && !newest
       ? combineStates(reads.map((r) => r.page.start))
       : beforeWindow
         ? combineStates(reads.map((r) => r.opening!.start))
@@ -328,6 +338,9 @@ export class ItemCardService {
         // is also false for the VOID row that cancelled it.
         voided,
         voidReason: m.voidedBy[0]?.reason ?? null,
+        reason: m.type === MovementType.VOID ? null : m.reason,
+        returnReason: m.returnReason,
+        returnNote: m.returnNote,
         transferId: m.transferLine?.transferId ?? null,
         inBalance: v !== undefined,
         // The ledger went below zero at this row: reported for the reader, not refused (section 14).
@@ -340,7 +353,7 @@ export class ItemCardService {
     });
 
     return {
-      rows,
+      rows: newest ? rows.reverse() : rows,
       // The window's opening position, so a card that starts mid-ledger does not read as starting at zero.
       openingBalance: balanceOut(opening),
       // Closing balance of the window, the same on every page.
@@ -364,7 +377,7 @@ export class ItemCardService {
     maxRows: number,
   ): Promise<{ report: PrintableReport; itemCode: string; timezone: string; currency: CurrencyValue }> {
     const { projectId, projectName } = await this.projects.resolveReadScope(query.projectId);
-    const card = await this.card(itemId, { ...query, cursor: undefined, limit: maxRows + 1 });
+    const card = await this.card(itemId, { ...query, order: 'asc', cursor: undefined, limit: maxRows + 1 });
     assertWithinLimit(card.rows.length, maxRows);
     const item = await this.items.get(itemId);
     const { timezone, currency } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true, currency: true } });
@@ -402,6 +415,38 @@ export class ItemCardService {
     });
     const total = combine(rows.map((r) => ({ qty: dec(r.qty.toString()), avgCost: dec(r.avgCost.toString()), value: dec(r.value.toString()) })));
     return { ...balanceOut(total), provisional: pending > 0, inTransitQty: (await this.inTransitQty(query.itemId, scope)).toString() };
+  }
+
+  /** The window's newest `limit` rows, or the newest before `before`: how many, the oldest of them, and whether older ones remain. */
+  private async newestRows({ itemId, projectIds, windowStart, windowEnd, before, limit }: {
+    itemId: string;
+    projectIds: string[];
+    windowStart: Date | null;
+    windowEnd: Date | null;
+    before: MovementOrderKey | null;
+    limit: number;
+  }): Promise<{ count: number; oldest: MovementOrderKey | null; more: boolean }> {
+    const found = await this.prisma.db.movement.findMany({
+      where: {
+        itemId,
+        projectId: { in: projectIds },
+        occurredAt: { ...(windowStart ? { gte: windowStart } : {}), ...(windowEnd ? { lte: windowEnd } : {}) },
+        ...(before
+          ? {
+              OR: [
+                { occurredAt: { lt: before.occurredAt } },
+                { occurredAt: before.occurredAt, createdAt: { lt: before.createdAt } },
+                { occurredAt: before.occurredAt, createdAt: before.createdAt, id: { lt: before.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      select: { id: true, occurredAt: true, createdAt: true },
+    });
+    const rows = found.slice(0, limit);
+    return { count: rows.length, oldest: rows.at(-1) ?? null, more: found.length > limit };
   }
 
   /** Section 7.5's in-transit quantity for one item (`inTransitQtyByItem` is the one definition). */
