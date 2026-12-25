@@ -12,7 +12,8 @@ click on something it just skips there"; the dashboard is cluttered and maybe co
 2. **M32's rule stays for the live page** (motion moves or scales, never fades text). A view transition fades pictures.
 3. **A new screen opens at its top.** It opened as far down as the last one was scrolled.
 4. **Login and signup:** one narrow column, logo above, help below. No "(required)" where every field is; the optional one
-   says so. "Forgot your password?" on the password's line, after the field in the tab order. The country-code hint comes when
+   says so. "Forgot your password?" under the password (owner, 2026-12-25). A new password's rules are all shown, and too short
+   is said once, by the rule itself. The country-code hint comes when
    a number is typed. The product is shown beside the form on a computer, not described.
 5. **Side panel:** white, in groups by purpose (Stock, Records, Settings), Alerts next to the dashboard.
 6. **Account menu:** who and where, then preferences and help, then log out, apart; one column of icons, one of words.

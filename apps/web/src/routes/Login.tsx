@@ -138,10 +138,13 @@ export function Login() {
           error={fieldErrors['password']}
           required
           unmarked
-          aside={<Link to="/forgot-password" className={`inline-flex min-h-11 items-end pb-1 text-sm ${AUTH_LINK}`}>{t('auth:login.forgot')}</Link>}
         >
           <PasswordInput name="password" autoComplete="current-password" />
         </Field>
+        {/* Under the field, the owner's choice (M33): close to it, and 44px tall for a thumb. */}
+        <p className="!mt-1">
+          <Link to="/forgot-password" className={`inline-flex min-h-11 items-center text-sm ${AUTH_LINK}`}>{t('auth:login.forgot')}</Link>
+        </p>
 
         <Button type="submit" loading={loading} size="lg" className="w-full">
           {t('auth:login.submit')}

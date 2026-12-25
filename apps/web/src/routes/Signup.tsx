@@ -13,8 +13,7 @@ import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { useFormErrors } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
-import { PasswordInput } from '../components/ui/PasswordInput';
-import { PasswordRule } from '../components/ui/PasswordRule';
+import { NewPasswordField } from '../components/ui/NewPasswordField';
 import { SelectField } from '../components/ui/SelectField';
 import { useTypedForm } from '../pwa/dirtyForm';
 import { FieldError } from '../components/ui/FieldError';
@@ -36,7 +35,6 @@ export function Signup() {
   const { signup, loading } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
-  const [length, setLength] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
   // M16-g (O2), M17c (T1, C3): the latest published Terms version (`GET /legal/terms/current/meta`). Null while none is
   // published, or while it cannot be read: no checkbox is rendered and nothing is sent (the server then refuses a
@@ -199,9 +197,7 @@ export function Signup() {
         <Field id="email" label={t('auth:signup.email')} required unmarked error={fieldErrors['email']}>
           <Input name="email" type="email" inputMode="email" autoComplete="email" ltr />
         </Field>
-        <Field id="password" label={t('auth:signup.password')} required unmarked hint={<PasswordRule length={length}>{t('auth:signup.passwordHint')}</PasswordRule>} error={fieldErrors['password']}>
-          <PasswordInput name="password" autoComplete="new-password" required onChange={(e) => setLength(e.target.value.length)} />
-        </Field>
+        <NewPasswordField id="password" label={t('auth:signup.password')} error={fieldErrors['password']} />
 
         <SelectField id="signupSource" name="signupSource" label={t('auth:signup.source')} defaultValue="">
           <option value="">{t('auth:signup.sourceNone')}</option>

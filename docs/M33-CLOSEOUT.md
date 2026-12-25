@@ -41,6 +41,9 @@ id out now.
 5. **The red alert bar stays above the dashboard,** though the figure below repeats it: it is on every screen by the
    specification. If wrong: hide it on that one screen.
 
+6. **No rule about capitals, numbers or symbols in a password.** The rules shown are the server's own: 12 characters, and not in
+   a known data leak (D-089). If wrong: one schema in `packages/shared`, and a line in `NewPasswordField`.
+
 ## Owed before release
 
 - The pictures in the help guides and in the Arabic manual still show M32's side panel and dashboard. They are retaken once

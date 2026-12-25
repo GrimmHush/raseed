@@ -14,7 +14,7 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { useFormErrors } from '../components/ui/formValidation';
 import { PasswordInput } from '../components/ui/PasswordInput';
-import { PasswordRule } from '../components/ui/PasswordRule';
+import { NewPasswordField } from '../components/ui/NewPasswordField';
 import { useDirtyForm } from '../pwa/dirtyForm';
 
 type Stage = 'form' | 'done' | 'invalid';
@@ -37,7 +37,6 @@ export function ResetPassword() {
   const [invite] = useState(() => params.get('invite') === '1');
   const title = invite ? t('auth:resetPassword.inviteTitle') : t('auth:resetPassword.title');
   const [stage, setStage] = useState<Stage>(token ? 'form' : 'invalid');
-  const [length, setLength] = useState(0);
   const parseForm = (element: HTMLFormElement) => {
     const data = new FormData(element);
     const newPassword = String(data.get('newPassword') ?? '');
@@ -117,9 +116,7 @@ export function ResetPassword() {
       footer={loginLink}
     >
       <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-5">
-        <Field id="newPassword" label={t('auth:resetPassword.new')} hint={<PasswordRule length={length}>{t('auth:resetPassword.hint')}</PasswordRule>} error={fieldErrors['newPassword']} required unmarked>
-          <PasswordInput name="newPassword" autoComplete="new-password" onChange={(e) => setLength(e.target.value.length)} />
-        </Field>
+        <NewPasswordField id="newPassword" label={t('auth:resetPassword.new')} error={fieldErrors['newPassword']} />
         <Field id="confirmPassword" label={t('auth:resetPassword.confirm')} error={fieldErrors['confirmPassword']} required unmarked>
           <PasswordInput name="confirmPassword" autoComplete="new-password" />
         </Field>
