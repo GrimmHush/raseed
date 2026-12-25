@@ -16,7 +16,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { useFormErrors } from '../components/ui/formValidation';
 import { PasswordInput } from '../components/ui/PasswordInput';
-import { PasswordRule } from '../components/ui/PasswordRule';
+import { NewPasswordField } from '../components/ui/NewPasswordField';
 import { useToast } from '../components/ui/LiveAnnouncer';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Page } from '../components/ui/Page';
@@ -70,7 +70,6 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
   const navigate = useNavigate();
   const toast = useToast();
   const { forError, forIssues } = useErrorText();
-  const [length, setLength] = useState(0);
   const parseForm = (element: HTMLFormElement) => {
     const data = new FormData(element);
     const newPassword = String(data.get('newPassword') ?? '');
@@ -113,7 +112,7 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
   }
 
   return (
-    <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-4">
+    <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-5">
       {offline && <Alert tone="warning">{t('auth:changePassword.offline')}</Alert>}
       {formError && <Alert>{formError}</Alert>}
       <Field
@@ -121,13 +120,12 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
         label={forced ? t('auth:changePassword.currentForced') : t('auth:changePassword.current')}
         error={fieldErrors['currentPassword']}
         required
+        unmarked
       >
         <PasswordInput name="currentPassword" autoComplete="current-password" />
       </Field>
-      <Field id="newPassword" label={t('auth:changePassword.new')} hint={<PasswordRule length={length}>{t('auth:changePassword.newHint')}</PasswordRule>} error={fieldErrors['newPassword']} required>
-        <PasswordInput name="newPassword" autoComplete="new-password" onChange={(e) => setLength(e.target.value.length)} />
-      </Field>
-      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors['confirmPassword']} required>
+      <NewPasswordField id="newPassword" label={t('auth:changePassword.new')} error={fieldErrors['newPassword']} />
+      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors['confirmPassword']} required unmarked>
         <PasswordInput name="confirmPassword" autoComplete="new-password" />
       </Field>
       {/* Not disabled offline: the submit goes through authedFetch, which reconnects first. The sync engine

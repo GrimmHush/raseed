@@ -104,11 +104,116 @@
 dialog::backdrop {
   animation: backdrop-in 200ms ease-out;
 }
-/* The dark frame around the light page (AppShell), from lg up. Not a bg-brand-950 class: the focus rule above would then
-   turn the outline white on the light page inside it too (AppShell.test.tsx pins this). */
-@media screen and (min-width: 1024px) {
-  .app-frame {
-    background-color: theme(colors.brand.950);
+/* M33 (D-216): moving between screens (routeMotion.ts). The page being left fades and the new one rises into place; the
+   frame around them is the same picture before and after, so it stands still. These fade pictures the browser took, never
+   the text of the live page, whose contrast is whole on every frame. The groups are named only where they are used:
+   a hidden sidebar has no picture, so its highlight and the bottom bar's never share a screen. */
+@media (prefers-reduced-motion: no-preference) {
+  .page-view {
+    view-transition-name: page;
+  }
+  .bottom-nav {
+    view-transition-name: bottom-bar;
+  }
+  aside .nav-pill {
+    view-transition-name: nav-pill;
+  }
+}
+/* The live page under the pictures takes every press meanwhile. */
+::view-transition {
+  pointer-events: none;
+}
+/* The frame: only its new picture, with no cross-fade, which would dim it for a moment. */
+::view-transition-old(root) {
+  display: none;
+}
+::view-transition-new(root),
+::view-transition-group(page) {
+  animation: none;
+}
+::view-transition-old(page),
+::view-transition-new(page) {
+  block-size: auto;
+}
+::view-transition-old(page) {
+  animation: page-out 80ms ease-in both;
+}
+::view-transition-new(page) {
+  animation: page-in 260ms 70ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+::view-transition-group(nav-pill) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.625rem);
+  }
+}
+/* A screen whose code is still on its way: a line at the top, after a moment, so a quick one shows nothing. */
+html[data-navigating]::before {
+  content: '';
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline: 0;
+  z-index: 60;
+  block-size: 3px;
+  background-color: theme(colors.brand.600);
+  transform-origin: left; /* logical-css-ignore: the [dir='rtl'] rule below turns it round */
+  animation: on-its-way 8s 180ms cubic-bezier(0.1, 0.7, 0.2, 1) both;
+}
+html[dir='rtl'][data-navigating]::before {
+  transform-origin: right; /* logical-css-ignore: the counterpart of the rule above */
+}
+@keyframes on-its-way {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.92);
+  }
+}
+/* The thumb of a segmented control, and a bar of a chart, which grows from where it is read. */
+.slide-thumb {
+  inset-block-start: 0;
+  left: 0; /* logical-css-ignore: useSlidingThumb measures from the left edge in both directions */
+  transition: transform 260ms cubic-bezier(0.3, 0.9, 0.3, 1), width 260ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+/* Once the thumb has arrived the option has the same white behind it, so its contrast is its own and not a layer's. */
+.slide-option[aria-checked='true'] {
+  background-color: theme(colors.white);
+  transition: background-color 0s 260ms, transform 150ms;
+}
+.bar-grow {
+  transform-box: fill-box;
+  transform-origin: left; /* logical-css-ignore: the [dir='rtl'] rule below turns it round */
+  animation: bar-grow 520ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+[dir='rtl'] .bar-grow {
+  transform-origin: right; /* logical-css-ignore: the counterpart of the rule above */
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+/* The account panel opens out of its button's corner. */
+.account-panel {
+  transform-origin: top right; /* logical-css-ignore: the [dir='rtl'] rule below turns it round */
+}
+[dir='rtl'] .account-panel {
+  transform-origin: top left; /* logical-css-ignore: the counterpart of the rule above */
+}
+/* The website's own menu goes to its section; it does not cut to it. */
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.anchors-glide) {
+    scroll-behavior: smooth;
   }
 }
 /* A toast sits above the phone's bottom bar. */
@@ -149,12 +254,9 @@ dialog::backdrop {
     outline: 2px solid theme(colors.brand.700);
     outline-offset: 2px;
   }
-  /* The outline is drawn on the surface around the control. On the dark frame (brand-950: sidebar, drawer, website)
+  /* The outline is drawn on the surface around the control. On a dark surface (brand-950: the website)
      and on the red grace and read-only subscription banner (bg-danger-700, every role sees it) the teal outline
-     would all but vanish (about 1.2:1 on the red): white instead. Tailwind treats these class selectors in a layer
-     like utilities, so markup with lg:bg-brand-950 (the auth panel, dark from lg up only) gets the same rule
-     inside the lg media query, and below lg, where that panel is white, the teal outline stays.
-     focusOutline.test.ts checks the compiled rules. */
+     would all but vanish (about 1.2:1 on the red): white instead. focusOutline.test.ts checks the compiled rules. */
   .bg-brand-950 :focus-visible,
   .bg-brand-700 :focus-visible,
   .bg-danger-700 :focus-visible {

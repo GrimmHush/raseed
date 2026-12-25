@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { ChevronDown, KeyRound } from 'lucide-react';
+import { ChevronDown, KeyRound, Languages, LifeBuoy } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { LanguageToggle } from '../LanguageToggle';
 import { SignOutButton } from '../SignOutButton';
@@ -14,12 +14,17 @@ export function initialsOf(name: string): string {
   return `${first}${last}`.toUpperCase();
 }
 
+/** One row of the panel: an icon, then words, all on the same two lines down the panel. */
+const ROW = 'flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start text-md text-ink';
+const PRESSED = 'transition duration-150 hover:bg-slate-100 active:scale-[0.98]';
+const ICON = 'h-5 w-5 shrink-0 text-ink-muted';
+
 /**
- * M32: who is signed in, and what belongs to them: their language, their password and signing out. A disclosure (a
+ * M32, put in order in M33: who is signed in and where; then their language, password and help; then signing out, apart. A disclosure (a
  * button and the panel it opens), not an ARIA menu: Tab walks its controls. Escape closes it and gives the focus back;
  * a press or a focus outside closes it. The log-out warning is a dialog inside the panel, so it keeps the panel open.
  */
-export function AccountMenu() {
+export function AccountMenu({ onSupport }: { onSupport: () => void }) {
   const { t } = useTranslation(['common', 'auth', 'settings']);
   const { session } = useAuth();
   const [open, setOpen] = useState(false);
@@ -40,8 +45,16 @@ export function AccountMenu() {
     };
   }, [open]);
 
+  /** The pressed row goes with the panel, so the focus is on the menu's own button first: the dialog gives it back there. */
+  function openSupport() {
+    button.current?.focus();
+    setOpen(false);
+    onSupport();
+  }
+
   if (!session) return null;
   const { name, role } = session.user;
+  const { company } = session;
 
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the wrapper only hears Escape from the controls inside it
@@ -70,24 +83,35 @@ export function AccountMenu() {
         <ChevronDown aria-hidden className={`hidden h-4 w-4 transition-transform duration-150 sm:block ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div id={panelId} data-testid="account-panel" className="absolute end-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-1.5rem)] animate-settle rounded-card bg-white p-2 shadow-raised">
-          <div className="border-b border-slate-200 px-3 pb-3 pt-2">
-            <p className="truncate text-md font-semibold text-ink"><bdi>{name}</bdi></p>
-            <p className="text-sm text-ink-muted">{t(`settings:users.roles.${role}`)}</p>
+        <div id={panelId} data-testid="account-panel" className="account-panel absolute end-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-1.5rem)] animate-unfold divide-y divide-slate-200 rounded-card bg-white shadow-raised">
+          <div className="flex items-center gap-3 p-4">
+            <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 text-md font-semibold text-brand-800">{initialsOf(name)}</span>
+            <div className="min-w-0">
+              <p className="truncate text-md font-semibold text-ink"><bdi>{name}</bdi></p>
+              <p className="truncate text-sm text-ink-muted">{t(`settings:users.roles.${role}`)}</p>
+              <p className="truncate text-sm text-ink-muted"><bdi>{company.name}</bdi></p>
+            </div>
           </div>
-          <div className="flex min-h-12 items-center justify-between gap-3 px-3 pt-1">
-            <span className="text-md text-ink">{t('common:language.label')}</span>
-            <LanguageToggle />
+          <div className="p-2">
+            <div className={`${ROW} justify-between !pe-0`}>
+              <span className="flex items-center gap-3">
+                <Languages aria-hidden className={ICON} />
+                {t('common:language.label')}
+              </span>
+              <LanguageToggle className="bg-slate-100" />
+            </div>
+            <Link to="/account/password" onClick={() => setOpen(false)} className={`${ROW} ${PRESSED}`}>
+              <KeyRound aria-hidden className={ICON} />
+              {t('auth:changePassword.menu')}
+            </Link>
+            <button type="button" aria-haspopup="dialog" onClick={openSupport} className={`${ROW} ${PRESSED}`}>
+              <LifeBuoy aria-hidden className={ICON} />
+              {t('common:support.open')}
+            </button>
           </div>
-          <Link
-            to="/account/password"
-            onClick={() => setOpen(false)}
-            className="flex min-h-12 items-center gap-3 rounded-control px-3 text-md text-ink hover:bg-surface"
-          >
-            <KeyRound aria-hidden className="h-5 w-5 shrink-0 text-ink-muted" />
-            {t('auth:changePassword.menu')}
-          </Link>
-          <SignOutButton className="min-h-12 w-full !rounded-control !px-3 text-start" />
+          <div className="p-2">
+            <SignOutButton row />
+          </div>
         </div>
       )}
     </div>

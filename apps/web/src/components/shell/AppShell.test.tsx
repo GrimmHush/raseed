@@ -9,6 +9,7 @@ import { P1, referenceData, seedReference } from '../../test/offlineFixtures';
 import { clearSessionData } from '../../offline/session';
 import { AppShell } from './AppShell';
 import { HomeProjectProvider } from './HomeProject';
+import { SupportDialog } from '../LazySupportDialog';
 
 function signInAs(role: string, homeProjectId: string | null = null, userId = 'u', signedIn = true) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
@@ -66,6 +67,7 @@ const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 20))
 
 describe('AppShell', () => {
   beforeEach(async () => {
+    await SupportDialog.preload(); // as an idle browser has done
     localStorage.clear();
     await initI18n();
     await setLocale('en');
@@ -164,12 +166,6 @@ describe('AppShell', () => {
     expect(within(group).getByRole('link', { name: 'Billing' })).toBeInTheDocument();
     expect(within(group).getByRole('link', { name: 'Audit log' })).toBeInTheDocument();
     expect(within(group).queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
-  });
-
-  it('keeps the light page out of every dark surface, where the focus outline is white and would vanish on it (M32)', () => {
-    renderShell('MANAGEMENT');
-    expect(screen.getByRole('banner').closest('[class*="bg-brand-950"]')).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Main navigation' }).closest('.bg-brand-950')).not.toBeNull();
   });
 
   it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the account menu (M8 Task 10, M32)', async (role) => {

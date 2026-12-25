@@ -35,7 +35,7 @@ const ROLE_HOME: Partial<Record<string, string>> = {
  * before) and the public landing page for everyone else. D-100: the home is the role's own screen (ROLE_HOME), the
  * dashboard otherwise. The redirect is a `replace`, and RouteFocus leaves focus alone for it at page load (R22).
  */
-export function HomeGate() {
+function HomeGateScreen() {
   const { session, restoring } = useAuth();
   if (restoring) return <Splash />;
   const roleHome = session ? ROLE_HOME[session.user.role] : undefined;
@@ -47,3 +47,6 @@ export function HomeGate() {
     </Suspense>
   );
 }
+
+/** `preload` is the dashboard's: a navigation to `/` from inside the app is a signed-in one (routeMotion.ts). */
+export const HomeGate = Object.assign(HomeGateScreen, { preload: Dashboard.preload });

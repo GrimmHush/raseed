@@ -119,8 +119,9 @@ describe('SegmentedControl', () => {
     render(<Toggle />);
     expect(radio('Alpha')).toHaveAttribute('tabindex', '0');
     expect(radio('Bravo')).toHaveAttribute('tabindex', '-1');
-    expect(radio('Alpha').className).toContain('bg-brand-700');
-    expect(radio('Bravo').className).toContain('text-ink-muted');
+    // No layout here, so no thumb: the checked option draws its own white face and teal edge.
+    expect(radio('Alpha').className).toContain('ring-brand-700');
+    expect(radio('Bravo').className).not.toContain('ring-brand-700');
     expect(radio('Alpha').className).toContain('min-h-11');
     await u.tab();
     await u.keyboard('{ArrowRight}');

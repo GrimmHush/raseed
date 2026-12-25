@@ -5,7 +5,7 @@ import { ERROR_CODES, loginSchema, mfaRequiredDetailsSchema } from '@raseed/shar
 import { ApiError, NETWORK_ERROR, isGatewayError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AuthScreen } from '../components/AuthScreen';
+import { AUTH_LINK, AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -15,7 +15,7 @@ import { PasswordInput } from '../components/ui/PasswordInput';
 import { isolateValues } from '../components/isolateName';
 import { lazyRoute } from '../lazyRoute';
 import { useTypedForm } from '../pwa/dirtyForm';
-import { Splash } from './HomeGate';
+import { HomeGate, Splash } from './HomeGate';
 
 // Its own chunk: only an account with two-step sign-in needs it, and only after the password (the JS budget, D-215). Not a route: see CHUNK_RELOAD_KEY.
 const LoginMfaStep = lazyRoute(() => import('./LoginMfaStep'), 'LoginMfaStep', { clearsFlag: false });
@@ -26,6 +26,8 @@ const loginFormSchema = loginSchema.omit({ deviceId: true });
 // M14-c: the hint's example number, isolated LTR so the Arabic sentence does not move its `+` to the end.
 const PHONE_EXAMPLE_NUMBER = '+254712345678';
 const PHONE_EXAMPLE = <bdi dir="ltr" /* logical-css-ignore: a phone number is direction-fixed content */>{PHONE_EXAMPLE_NUMBER}</bdi>;
+/** A phone number from its first character: a plus or a digit, and no letter or @ after it. */
+const LOOKS_LIKE_PHONE = /^\s*[+\d][\d\s()-]*$/;
 
 export function Login() {
   const { t } = useTranslation(['auth', 'common']);
@@ -49,6 +51,8 @@ export function Login() {
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   // Kept across the code step, so "Back" or an expired challenge returns to a form that still has it (not the password).
   const [identifier, setIdentifier] = useState('');
+  // M33: the hint about the country code comes to the person typing a number, and is not in the way of an email.
+  const [phoneTyped, setPhoneTyped] = useState(false);
   // M21 Task 8: typed input, or the code step (its challenge lives in this state only), holds a waiting update.
   const markTyped = useTypedForm(mfaToken !== null);
 
@@ -67,6 +71,7 @@ export function Login() {
     }
 
     clear();
+    void HomeGate.preload().catch(() => undefined); // most sign-ins open on it, and the answer takes as long
     try {
       await login(parsed.data);
       void navigate('/', { replace: true }); // the data router's navigate returns a promise; nothing waits on it
@@ -106,6 +111,7 @@ export function Login() {
   return (
     <AuthScreen
       title={t('auth:login.title')}
+      subtitle={t('auth:login.subtitle')}
       alerts={
         <>
           {/* Expected outcome of signing in on another device, so a notice, not an error. */}
@@ -117,24 +123,30 @@ export function Login() {
       footer={
         <>
           {t('auth:login.noAccount')}{' '}
-          <Link to="/signup" className="font-semibold text-brand-700 underline">{t('auth:login.signup')}</Link>
+          <Link to="/signup" className={AUTH_LINK}>{t('auth:login.signup')}</Link>
         </>
       }
     >
-      <form onSubmit={(e) => void onSubmit(e)} {...formProps} onInput={markTyped} noValidate className="space-y-4">
+      <form onSubmit={(e) => void onSubmit(e)} {...formProps} onInput={markTyped} noValidate className="space-y-5">
         {/* Email or a phone number (normalised to E.164 by the shared schema, M14-c): both read LTR. */}
-        <Field id="identifier" label={t('auth:login.identifier')} hint={isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']} required>
-          <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr />
+        <Field id="identifier" label={t('auth:login.identifier')} hint={phoneTyped && isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']} required unmarked>
+          <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} onChange={(event) => setPhoneTyped(LOOKS_LIKE_PHONE.test(event.target.value))} ltr />
         </Field>
-        <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']} required>
+        <Field
+          id="password"
+          label={t('auth:login.password')}
+          error={fieldErrors['password']}
+          required
+          unmarked
+        >
           <PasswordInput name="password" autoComplete="current-password" />
         </Field>
-
-        <p className="text-sm">
-          <Link to="/forgot-password" className="font-semibold text-brand-700 underline">{t('auth:login.forgot')}</Link>
+        {/* Under the field, the owner's choice (M33): close to it, and 44px tall for a thumb. */}
+        <p className="!mt-1">
+          <Link to="/forgot-password" className={`inline-flex min-h-11 items-center text-sm ${AUTH_LINK}`}>{t('auth:login.forgot')}</Link>
         </p>
 
-        <Button type="submit" loading={loading} className="w-full">
+        <Button type="submit" loading={loading} size="lg" className="w-full">
           {t('auth:login.submit')}
         </Button>
       </form>

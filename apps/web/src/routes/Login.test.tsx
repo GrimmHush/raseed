@@ -41,14 +41,14 @@ describe('Login', () => {
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول', level: 1 })).toBeInTheDocument();
   });
 
-  it('marks both fields as required', async () => {
+  it('both fields are required, which needs no mark: the form has no optional one (M33)', async () => {
     stubApi();
     await setLocale('en');
     renderLogin();
     const identifier = await screen.findByLabelText('Email or phone');
     expect(identifier).toHaveAttribute('aria-required', 'true');
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-required', 'true');
-    expect(screen.getAllByText('(required)')).toHaveLength(2);
+    expect(screen.queryByText('(required)')).toBeNull();
   });
 
   it('renders the English heading after switching language', async () => {
@@ -102,13 +102,18 @@ describe('Login', () => {
     expect(bodyOf(callsTo(api, '/auth/login')[0])).toMatchObject({ identifier: '+254712345678', password: 'old pass' });
   });
 
-  it('M14-c: the identifier hint says a phone needs its country code, in both languages', async () => {
+  it('M14-c: typing a phone number brings the hint about the country code, in both languages; an email does not', async () => {
     stubApi();
     await setLocale('en');
     renderLogin();
     // The hint is the field's description (Field wires aria-describedby to it first).
     const hintOf = (field: HTMLElement) => document.getElementById(field.getAttribute('aria-describedby')!.split(' ')[0]!)!;
-    expect(hintOf(await screen.findByLabelText('Email or phone'))).toHaveTextContent('For a phone, start with the country code, for example +254712345678.');
+    const identifier = await screen.findByLabelText('Email or phone');
+    await userEvent.type(identifier, '2nd.store@example.com');
+    expect(identifier).not.toHaveAttribute('aria-describedby');
+    await userEvent.clear(identifier);
+    await userEvent.type(identifier, '07');
+    expect(hintOf(identifier)).toHaveTextContent('For a phone, start with the country code, for example +254712345678.');
     await setLocale('ar');
     const hint = hintOf(await screen.findByLabelText('البريد الإلكتروني أو الهاتف'));
     expect(hint).toHaveTextContent('للهاتف، ابدأ برمز الدولة، مثل +254712345678.');

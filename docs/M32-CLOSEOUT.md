@@ -5,7 +5,7 @@
 soon as it can be known.
 
 - **Plan:** `docs/superpowers/plans/2026-12-24-m32-raseed-stock-redesign.md`. **Decision:** D-214.
-- **Branch:** `m32-raseed-stock-and-redesign`. No migration, no API change.
+- **Branch:** `m32-raseed-stock-and-redesign`. No migration, no API change. Live since 2026-12-24 as `release-2026-12-24.3`.
 
 ## Delivered
 

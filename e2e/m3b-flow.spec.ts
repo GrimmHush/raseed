@@ -167,7 +167,7 @@ test.describe.serial('M3b: dashboard, stock on hand report and exports, in Arabi
     });
 
     await test.step('the stock on hand report shows the item row and the total', async () => {
-      await page.getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
+      await page.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
       await expect(page.getByRole('heading', { name: arReports.title, exact: true })).toBeVisible();
       await page.getByLabel(arReports.picker, { exact: true }).selectOption({ label: arReports.names.STOCK_ON_HAND });
       // MANAGEMENT may ask consolidated (D-031); the default is every project.

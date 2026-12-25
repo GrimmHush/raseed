@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import { publicApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AuthScreen } from '../components/AuthScreen';
+import { AUTH_LINK, AuthScreen } from '../components/AuthScreen';
 import { isolateName } from '../components/isolateName';
 import { SignOutButton } from '../components/SignOutButton';
 import { Alert } from '../components/ui/Alert';
@@ -14,7 +14,7 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { useFormErrors } from '../components/ui/formValidation';
 import { PasswordInput } from '../components/ui/PasswordInput';
-import { PasswordRule } from '../components/ui/PasswordRule';
+import { NewPasswordField } from '../components/ui/NewPasswordField';
 import { useDirtyForm } from '../pwa/dirtyForm';
 
 type Stage = 'form' | 'done' | 'invalid';
@@ -37,7 +37,6 @@ export function ResetPassword() {
   const [invite] = useState(() => params.get('invite') === '1');
   const title = invite ? t('auth:resetPassword.inviteTitle') : t('auth:resetPassword.title');
   const [stage, setStage] = useState<Stage>(token ? 'form' : 'invalid');
-  const [length, setLength] = useState(0);
   const parseForm = (element: HTMLFormElement) => {
     const data = new FormData(element);
     const newPassword = String(data.get('newPassword') ?? '');
@@ -79,7 +78,7 @@ export function ResetPassword() {
   }
 
   const loginLink = (
-    <Link to="/login" className="font-semibold text-brand-700 underline">{t('auth:resetPassword.login')}</Link>
+    <Link to="/login" className={AUTH_LINK}>{t('auth:resetPassword.login')}</Link>
   );
 
   if (stage === 'done') {
@@ -103,7 +102,7 @@ export function ResetPassword() {
       <AuthScreen
         title={title}
         alerts={<Alert>{t('auth:resetPassword.linkInvalid')}</Alert>}
-        footer={<Link to="/forgot-password" className="font-semibold text-brand-700 underline">{t('auth:resetPassword.askNew')}</Link>}
+        footer={<Link to="/forgot-password" className={AUTH_LINK}>{t('auth:resetPassword.askNew')}</Link>}
       >
         {null}
       </AuthScreen>
@@ -116,14 +115,12 @@ export function ResetPassword() {
       alerts={formError ? <Alert>{formError}</Alert> : undefined}
       footer={loginLink}
     >
-      <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-4">
-        <Field id="newPassword" label={t('auth:resetPassword.new')} hint={<PasswordRule length={length}>{t('auth:resetPassword.hint')}</PasswordRule>} error={fieldErrors['newPassword']} required>
-          <PasswordInput name="newPassword" autoComplete="new-password" onChange={(e) => setLength(e.target.value.length)} />
-        </Field>
-        <Field id="confirmPassword" label={t('auth:resetPassword.confirm')} error={fieldErrors['confirmPassword']} required>
+      <form onSubmit={(e) => void onSubmit(e)} {...formProps} noValidate className="space-y-5">
+        <NewPasswordField id="newPassword" label={t('auth:resetPassword.new')} error={fieldErrors['newPassword']} />
+        <Field id="confirmPassword" label={t('auth:resetPassword.confirm')} error={fieldErrors['confirmPassword']} required unmarked>
           <PasswordInput name="confirmPassword" autoComplete="new-password" />
         </Field>
-        <Button type="submit" loading={busy} className="w-full">{t('auth:resetPassword.submit')}</Button>
+        <Button type="submit" loading={busy} size="lg" className="w-full">{t('auth:resetPassword.submit')}</Button>
       </form>
     </AuthScreen>
   );

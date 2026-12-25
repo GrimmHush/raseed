@@ -9,11 +9,11 @@ export function Sidebar({ onSupport }: { onSupport: () => void }) {
   const { t } = useTranslation('common');
   const { session } = useAuth();
   return (
-    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-7 overflow-y-auto bg-brand-950 px-3 py-6 text-white lg:flex">
+    <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 overflow-y-auto border-e border-slate-200 bg-white px-3 pb-3 pt-5 lg:flex">
       <div className="px-3">
-        <BrandMark on="dark" className="h-14" />
+        <BrandMark className="h-11" />
         <span className="sr-only">{t('app.name')}</span>
-        <p className="mt-3 truncate text-sm text-brand-100/80"><bdi>{session?.company.name}</bdi></p>
+        <p title={session?.company.name} className="mt-3 truncate text-sm font-semibold text-ink"><bdi>{session?.company.name}</bdi></p>
       </div>
       <AppNavLinks />
       <TermsLink onSupport={onSupport} />

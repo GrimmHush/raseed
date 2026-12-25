@@ -181,7 +181,7 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
       await expect(founder.getByTestId('billing-status')).toContainText(arBilling.status.READ_ONLY);
 
       // A report export is refused in the page, with its reason, and no download request is made (D-049, D-054).
-      await founder.getByRole('link', { name: arCommon.nav.reports }).click();
+      await founder.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.reports }).click();
       const exportRequests: string[] = [];
       founder.on('request', (r) => { if (/\/api\/reports\/[^/?]+\.(pdf|xlsx)/.test(r.url())) exportRequests.push(r.url()); });
       await founder.getByRole('button', { name: arReports.pdf }).click();

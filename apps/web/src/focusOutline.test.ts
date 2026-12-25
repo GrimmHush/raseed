@@ -42,15 +42,10 @@ describe('focus outline', () => {
   });
 
   it.each([
-    ['the dark frame (sidebar, drawer, website)', '.bg-brand-950 :focus-visible'],
+    ['a dark surface (website)', '.bg-brand-950 :focus-visible'],
     ['a teal panel (item card figure, website)', '.bg-brand-700 :focus-visible'],
     ['the red grace and read-only subscription banner (bg-danger-700)', '.bg-danger-700 :focus-visible'],
   ])('is white on %s', (_surface, selector) => {
     expect(rulesFor(selector)).toContainEqual({ media: '', decls: ['outline-color:#fff'] });
-  });
-
-  it('is white on the auth panel only from lg up, where the panel is dark', () => {
-    // Only inside that media query: below lg the panel is white, where a white outline would vanish.
-    expect(rulesFor('.lg\\:bg-brand-950 :focus-visible')).toEqual([{ media: '(min-width: 1024px)', decls: ['outline-color:#fff'] }]);
   });
 });

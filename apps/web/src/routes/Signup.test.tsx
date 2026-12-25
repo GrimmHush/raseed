@@ -162,12 +162,9 @@ describe('Signup', () => {
     // Same zod schema as the API, so an obviously bad password costs no round trip.
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true'));
     expect(callsTo(api, '/auth/signup')).toHaveLength(0);
-    expect(screen.getAllByText('Use at least 12 characters.').length).toBeGreaterThan(0);
-    // The rule must not vanish at the moment the user has broken it.
-    expect(screen.getByText('At least 12 characters')).toBeInTheDocument();
-    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
-      'At least 12 characters Use at least 12 characters.',
-    );
+    // Said once at the field, by the rule itself (M33); the list at the top of the form names it as well.
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(/^At least 12 characters Not found/);
+    expect(screen.getAllByText('Use at least 12 characters.')).toHaveLength(1);
   });
 
   it('asks for an email when none is given, using the EMAIL_REQUIRED text', async () => {
@@ -191,14 +188,16 @@ describe('Signup', () => {
   });
 
   describe('required marks, blur validation and the error summary (M22 Task 2)', () => {
-    it('marks the required fields', async () => {
+    it('the four fields are required', async () => {
       stubApi();
       await setLocale('en');
       renderSignup();
       for (const name of ['Company name', 'Your name', 'Email', 'Password']) {
         expect(screen.getByLabelText(name)).toHaveAttribute('aria-required', 'true');
       }
-      expect(screen.getAllByText('(required)')).toHaveLength(4);
+      // Only the optional question is marked (M33).
+      expect(screen.queryByText('(required)')).toBeNull();
+      expect(screen.getByLabelText('How did you hear about us? (optional)')).not.toHaveAttribute('aria-required');
     });
 
     it('validates the email on blur with the submit\'s message', async () => {

@@ -337,7 +337,7 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
     });
 
     await test.step('ten movements are recorded offline: receipts, issues and a return against a cached source', async () => {
-      await page.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
+      await page.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
       await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
       const entries: Entry[] = [
         { type: 'RECEIPT', item: CEMENT, qty: '20', price: '10' },
@@ -522,7 +522,7 @@ test.describe.serial('M12: lazy route chunks and the network going away', () => 
       // Reports is not an offline screen, so nothing preloaded its chunk: the import fails, and lazyRoute
       // reloads. The reload is a navigation the worker now serves from precache, and the app cold-starts in
       // offline mode (D-046), where /reports says it needs a connection.
-      await page.getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
+      await page.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
       await expect(page).toHaveURL(/\/reports$/);
       await expect(page.getByRole('heading', { name: arOffline.needsConnection.title, level: 1 })).toBeVisible();
       await expect.poll(() => loads).toBe(1);

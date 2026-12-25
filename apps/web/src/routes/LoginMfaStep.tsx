@@ -83,17 +83,17 @@ export function LoginMfaStep({ mfaToken, onRestart }: Props) {
       alerts={form.formError && <Alert>{form.formError}</Alert>}
       footer={<Button variant="ghost" onClick={() => onRestart(null)}>{t('auth:mfa.verify.back')}</Button>}
     >
-      <form onSubmit={onSubmit} noValidate className="space-y-4">
+      <form onSubmit={onSubmit} noValidate className="space-y-5">
         {useRecovery ? (
-          <Field key="recovery" id="recoveryCode" label={t('auth:mfa.verify.recoveryCode')} error={form.fieldError} required>
+          <Field key="recovery" id="recoveryCode" label={t('auth:mfa.verify.recoveryCode')} error={form.fieldError} required unmarked>
             <RecoveryCodeInput value={form.value} onChange={form.setValue} />
           </Field>
         ) : (
-          <Field key="code" id="code" label={t('auth:mfa.verify.code')} error={form.fieldError} required>
+          <Field key="code" id="code" label={t('auth:mfa.verify.code')} error={form.fieldError} required unmarked>
             <CodeInput value={form.value} onChange={form.setValue} />
           </Field>
         )}
-        <Button type="submit" loading={form.busy} className="w-full">{t('auth:mfa.verify.submit')}</Button>
+        <Button type="submit" loading={form.busy} size="lg" className="w-full">{t('auth:mfa.verify.submit')}</Button>
       </form>
       <Button variant="ghost" onClick={toggle} className="w-full">
         {t(useRecovery ? 'auth:mfa.verify.useCode' : 'auth:mfa.verify.useRecovery')}

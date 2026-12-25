@@ -215,7 +215,7 @@ for (const lang of ['en', 'ar'] as const) {
       });
 
       await test.step('the three movements are entered on the mobile screen', async () => {
-        await page.getByRole('link', { name: common.nav.movements }).click();
+        await page.getByRole('navigation', { name: common.nav.bottomLabel }).getByRole('link', { name: common.nav.movements }).click();
         // Carried from Task 14, whose narrow-viewport test asserts class names only because
         // jsdom has no layout. This is the actual requirement of section 8.4.
         await expectNoHorizontalScroll(page, 'the movement entry screen');
@@ -296,7 +296,7 @@ for (const lang of ['en', 'ar'] as const) {
       });
 
       await test.step('a receipt with no price waits for one, and the card names its project and its day', async () => {
-        await page.getByRole('link', { name: common.nav.movements }).click();
+        await page.getByRole('navigation', { name: common.nav.bottomLabel }).getByRole('link', { name: common.nav.movements }).click();
         // Section 14: most of the pilot customer's receipts arrive with no price at all.
         await enterMovement(page, copy, { type: movements.types.RECEIPT, qty: '10', available: '90' });
 

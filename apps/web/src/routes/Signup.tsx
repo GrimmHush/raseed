@@ -6,15 +6,14 @@ import { ApiError } from '../api/client';
 import { fetchCurrentTerms } from '../api/legalTerms';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AuthScreen } from '../components/AuthScreen';
+import { AUTH_LINK, AuthScreen } from '../components/AuthScreen';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { ErrorSummary } from '../components/ui/ErrorSummary';
 import { useFormErrors } from '../components/ui/formValidation';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
-import { PasswordInput } from '../components/ui/PasswordInput';
-import { PasswordRule } from '../components/ui/PasswordRule';
+import { NewPasswordField } from '../components/ui/NewPasswordField';
 import { SelectField } from '../components/ui/SelectField';
 import { useTypedForm } from '../pwa/dirtyForm';
 import { FieldError } from '../components/ui/FieldError';
@@ -36,7 +35,6 @@ export function Signup() {
   const { signup, loading } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
-  const [length, setLength] = useState(0);
   const [formError, setFormError] = useState<string | null>(null);
   // M16-g (O2), M17c (T1, C3): the latest published Terms version (`GET /legal/terms/current/meta`). Null while none is
   // published, or while it cannot be read: no checkbox is rendered and nothing is sent (the server then refuses a
@@ -162,7 +160,7 @@ export function Signup() {
 
   // In form order, one entry per shown error; the field ids are the inputs' names.
   const summary = summaryShown
-    ? ['companyName', 'name', 'email', 'password', 'acceptTerms'].flatMap((id) => {
+    ? ['name', 'companyName', 'email', 'password', 'acceptTerms'].flatMap((id) => {
         const message = fieldErrors[id];
         return message ? [{ fieldId: id, message }] : [];
       })
@@ -176,7 +174,7 @@ export function Signup() {
       footer={
         <>
           {t('auth:signup.haveAccount')}{' '}
-          <Link to="/login" className="font-semibold text-brand-700 underline">{t('auth:signup.login')}</Link>
+          <Link to="/login" className={AUTH_LINK}>{t('auth:signup.login')}</Link>
         </>
       }
     >
@@ -185,21 +183,21 @@ export function Signup() {
         onInput={markTyped}
         {...formProps}
         noValidate
-        className="space-y-4"
+        className="space-y-5"
       >
         <ErrorSummary id="signup-errors" errors={summary} focusKey={submitCount} />
-        <Field id="companyName" label={t('auth:signup.companyName')} required error={fieldErrors['companyName']}>
-          <Input name="companyName" autoComplete="organization" required />
-        </Field>
-        <Field id="name" label={t('auth:signup.name')} required error={fieldErrors['name']}>
-          <Input name="name" autoComplete="name" required />
-        </Field>
-        <Field id="email" label={t('auth:signup.email')} required error={fieldErrors['email']}>
+        <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
+          <Field id="name" label={t('auth:signup.name')} required unmarked error={fieldErrors['name']}>
+            <Input name="name" autoComplete="name" required />
+          </Field>
+          <Field id="companyName" label={t('auth:signup.companyName')} required unmarked error={fieldErrors['companyName']}>
+            <Input name="companyName" autoComplete="organization" required />
+          </Field>
+        </div>
+        <Field id="email" label={t('auth:signup.email')} required unmarked error={fieldErrors['email']}>
           <Input name="email" type="email" inputMode="email" autoComplete="email" ltr />
         </Field>
-        <Field id="password" label={t('auth:signup.password')} required hint={<PasswordRule length={length}>{t('auth:signup.passwordHint')}</PasswordRule>} error={fieldErrors['password']}>
-          <PasswordInput name="password" autoComplete="new-password" required onChange={(e) => setLength(e.target.value.length)} />
-        </Field>
+        <NewPasswordField id="password" label={t('auth:signup.password')} error={fieldErrors['password']} />
 
         <SelectField id="signupSource" name="signupSource" label={t('auth:signup.source')} defaultValue="">
           <option value="">{t('auth:signup.sourceNone')}</option>
@@ -218,28 +216,30 @@ export function Signup() {
                 required
                 aria-invalid={fieldErrors['acceptTerms'] ? true : undefined}
                 aria-describedby={fieldErrors['acceptTerms'] ? 'acceptTerms-error' : undefined}
-                className="mt-0.5 size-5 shrink-0"
+                className="mt-0.5 size-5 shrink-0 accent-brand-700"
               />
               <span>{t('auth:signup.acceptTerms', { terms: legalVersions.terms, privacy: legalVersions.privacy })}</span>
             </label>
             {/* A new tab, so what was typed here is kept. */}
-            <a
-              href={`/terms/${legalVersions.terms}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ms-8 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
-            >
-              {t('auth:signup.readTerms')}
-            </a>
-            {/* D-199: the Privacy Policy is Part B of the same version's body. */}
-            <a
-              href={`/terms/${legalVersions.privacy}#privacy`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ms-8 inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
-            >
-              {t('auth:signup.readPrivacy')}
-            </a>
+            <div className="!mt-0 ms-8 flex flex-wrap gap-x-5">
+              <a
+                href={`/terms/${legalVersions.terms}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex min-h-11 items-center text-sm ${AUTH_LINK}`}
+              >
+                {t('auth:signup.readTerms')}
+              </a>
+              {/* D-199: the Privacy Policy is Part B of the same version's body. */}
+              <a
+                href={`/terms/${legalVersions.privacy}#privacy`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex min-h-11 items-center text-sm ${AUTH_LINK}`}
+              >
+                {t('auth:signup.readPrivacy')}
+              </a>
+            </div>
             {fieldErrors['acceptTerms'] && (
               <FieldError id="acceptTerms-error">{fieldErrors['acceptTerms']}</FieldError>
             )}
@@ -253,6 +253,7 @@ export function Signup() {
         <Button
           type="submit"
           loading={loading || submitting}
+          size="lg"
           disabled={!termsSettled}
           aria-describedby={termsSettled ? undefined : 'terms-loading'}
           className="w-full"

@@ -250,12 +250,13 @@ test.describe.serial('role guide pictures', () => {
 
     await goto(page, '/movements/new');
     await fillIn(types.RECEIPT, ITEMS.cement.code, '200');
-    await frame(page.locator('main h1'));
+    // From the movement type, so the quantity (or the block) is above the submit bar in both languages.
+    await frame(page.getByRole('radiogroup').first(), 44);
     await shoot(page, lang, 'storekeeper-receipt');
 
     await goto(page, '/movements/new');
     await fillIn(types.ISSUE, ITEMS.rebar.code, '40');
-    await frame(page.locator('main h1'));
+    await frame(page.getByRole('radiogroup').first(), 44);
     await shoot(page, lang, 'storekeeper-issue');
 
     await goto(page, `/transfers/${seeded.transferId}`);

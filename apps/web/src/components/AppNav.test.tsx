@@ -35,10 +35,10 @@ describe('AppNav', () => {
   // HANDOVER section 4. Each row is the whole list, so a link a role should not
   // have fails here as surely as a missing one.
   it.each([
-    ['STOREKEEPER', ['Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests']],
-    ['ACCOUNTANT', ['Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']],
-    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests', 'Import', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Users', 'Projects', 'Company', 'Custom fields', 'Billing', 'Audit log']],
+    ['STOREKEEPER', ['Alerts', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Reports', 'Edit requests']],
+    ['ACCOUNTANT', ['Alerts', 'Items', 'Transfers', 'Plan', 'Assets', 'Reports']],
+    ['STORES_MANAGER', ['Dashboard', 'Alerts', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Reports', 'Edit requests', 'Import', 'Users', 'Projects']],
+    ['MANAGEMENT', ['Dashboard', 'Alerts', 'Items', 'Transfers', 'Plan', 'Assets', 'Reports', 'Users', 'Projects', 'Company', 'Custom fields', 'Billing', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
@@ -56,6 +56,14 @@ describe('AppNav', () => {
     signInAs('ACCOUNTANT');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
     expect(screen.queryByText('Settings')).not.toBeInTheDocument();
+  });
+
+  it('groups the links by what they are for, each group after the first under its heading (M33)', () => {
+    signInAs('STORES_MANAGER');
+    render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
+    const under = (heading: string) => within(screen.getByText(heading).closest('li')!).getAllByRole('link').map((a) => a.textContent);
+    expect(under('Stock')).toEqual(['Items', 'Record movement', 'Transfers', 'Plan', 'Assets']);
+    expect(under('Records')).toEqual(['Reports', 'Edit requests', 'Import']);
   });
 
   it('shows the pending count on Edit requests for the stores manager only', async () => {
@@ -107,14 +115,14 @@ describe('AppNav', () => {
   it('grants a role it does not know only what every role has, not the restricted links', () => {
     signInAs('SOMETHING_ELSE');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
-    expect(linkNames()).toEqual(['Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']);
+    expect(linkNames()).toEqual(['Alerts', 'Items', 'Transfers', 'Plan', 'Assets', 'Reports']);
   });
 
   it('labels the links in Arabic', async () => {
     await setLocale('ar');
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
-    expect(linkNames()).toEqual(['الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'الأصول', 'التنبيهات', 'التقارير', 'طلبات التعديل']);
+    expect(linkNames()).toEqual(['التنبيهات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'الأصول', 'التقارير', 'طلبات التعديل']);
   });
 
   // M21: the open-alert count on the Alerts link, read from the banner's store (no fetch of its own).

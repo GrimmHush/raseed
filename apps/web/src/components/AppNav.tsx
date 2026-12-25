@@ -19,8 +19,8 @@ export interface NavEntry {
   labelKey: string;
   /** Absent means every signed-in role. */
   roles?: readonly string[];
-  /** `settings` entries sit under their own heading in the sidebar and drawer. */
-  group: 'main' | 'settings';
+  /** M33: what the entry is for. Each group after the first has its heading in the sidebar and the drawer. */
+  group: 'overview' | 'stock' | 'records' | 'settings';
   icon: LucideIcon;
 }
 
@@ -29,18 +29,18 @@ export interface NavEntry {
 // rely on this list.
 export const NAV_ENTRIES: readonly NavEntry[] = [
   // D-100: a storekeeper's and an accountant's `/` is their own screen (HomeGate), so the dashboard is not offered.
-  { to: '/', labelKey: 'nav.dashboard', roles: COMPANY_WIDE_ROLES, group: 'main', icon: LayoutDashboard },
-  { to: '/items', labelKey: 'nav.items', group: 'main', icon: Package },
-  { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'main', icon: ArrowLeftRight },
-  { to: '/transfers', labelKey: 'nav.transfers', group: 'main', icon: Truck },
-  { to: '/plan', labelKey: 'nav.plan', group: 'main', icon: ClipboardList },
-  { to: '/assets', labelKey: 'nav.assets', group: 'main', icon: Boxes },
-  { to: '/alerts', labelKey: 'nav.alerts', group: 'main', icon: Bell },
+  { to: '/', labelKey: 'nav.dashboard', roles: COMPANY_WIDE_ROLES, group: 'overview', icon: LayoutDashboard },
+  { to: '/alerts', labelKey: 'nav.alerts', group: 'overview', icon: Bell },
+  { to: '/items', labelKey: 'nav.items', group: 'stock', icon: Package },
+  { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'stock', icon: ArrowLeftRight },
+  { to: '/transfers', labelKey: 'nav.transfers', group: 'stock', icon: Truck },
+  { to: '/plan', labelKey: 'nav.plan', group: 'stock', icon: ClipboardList },
+  { to: '/assets', labelKey: 'nav.assets', group: 'stock', icon: Boxes },
   // Every role may run at least one report (D-031); the picker lists only theirs.
-  { to: '/reports', labelKey: 'nav.reports', group: 'main', icon: FileBarChart },
-  { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'main', icon: PencilLine },
+  { to: '/reports', labelKey: 'nav.reports', group: 'records', icon: FileBarChart },
+  { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'records', icon: PencilLine },
   // Import is never a way round the catalog rule (D-029, D-039): the stores manager's alone.
-  { to: '/imports', labelKey: 'nav.imports', roles: [Role.STORES_MANAGER], group: 'main', icon: Upload },
+  { to: '/imports', labelKey: 'nav.imports', roles: [Role.STORES_MANAGER], group: 'records', icon: Upload },
   { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES, group: 'settings', icon: Users },
   { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES, group: 'settings', icon: FolderKanban },
   { to: '/settings/company', labelKey: 'nav.company', roles: [Role.MANAGEMENT], group: 'settings', icon: Building2 },
@@ -48,6 +48,14 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/settings/billing', labelKey: 'nav.billing', roles: [Role.MANAGEMENT], group: 'settings', icon: Receipt },
   { to: '/settings/audit', labelKey: 'nav.audit', roles: [Role.MANAGEMENT], group: 'settings', icon: FileClock },
 ];
+
+/** The groups in the order they show: what needs a look, the stock itself, what is written about it, the settings. */
+const NAV_GROUPS = [
+  { key: 'overview', heading: null },
+  { key: 'stock', heading: 'nav.stockGroup' },
+  { key: 'records', heading: 'nav.recordsGroup' },
+  { key: 'settings', heading: 'nav.settingsGroup' },
+] as const;
 
 /**
  * The open-alert count on an Alerts link (the sidebar's, the drawer's and the bottom bar's): the number for the eye, and
@@ -108,18 +116,17 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
 
   const visible = NAV_ENTRIES.filter((entry) => !entry.roles || (role !== undefined && entry.roles.includes(role)));
 
-  const groups = [
-    { key: 'main', heading: null, entries: visible.filter((e) => e.group === 'main') },
-    { key: 'settings', heading: t('nav.settingsGroup'), entries: visible.filter((e) => e.group === 'settings') },
-  ].filter((g) => g.entries.length > 0);
+  const groups = NAV_GROUPS
+    .map(({ key, heading }) => ({ key, heading, entries: visible.filter((entry) => entry.group === key) }))
+    .filter((group) => group.entries.length > 0);
 
   return (
     <nav aria-label={t('nav.label')}>
-      <ul className="space-y-4">
+      <ul className="space-y-5">
         {groups.map((group) => (
           <li key={group.key}>
             {group.heading && (
-              <p className="mb-1 px-3 text-sm text-brand-100/80">{group.heading}</p>
+              <p className="mb-1 px-3 text-xs font-semibold text-ink-subtle">{t(group.heading)}</p>
             )}
             <ul className="space-y-0.5">
               {group.entries.map((entry) => (
@@ -128,22 +135,25 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     to={entry.to}
                     end={entry.to === '/'}
                     onClick={onNavigate}
-                    // On brand-950 (M32): a light tint marks the current link; white on it stays far above 4.5:1.
+                    // 40px under a mouse, 44px on a touch screen (a tablet shows the sidebar too, and the drawer is all touch).
                     className={({ isActive }) =>
-                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-md transition duration-150 ${
-                        isActive ? 'bg-white/10 font-semibold text-white' : 'text-brand-100/80 hover:bg-white/5 hover:text-white'
+                      `group relative flex min-h-10 items-center gap-3 rounded-control px-3 text-md transition duration-150 coarse:min-h-11 active:scale-[0.98] ${
+                        isActive ? 'font-semibold text-brand-800' : 'text-ink-muted hover:bg-slate-100 hover:text-ink'
                       }`}
                   >
-                    <entry.icon aria-hidden className="h-5 w-5 shrink-0" />
-                    <span className="min-w-0 flex-1">{t(entry.labelKey)}</span>
+                    {/* The current entry's highlight, an element of its own so that it can slide to the next one (index.css). A
+                        tint, because its moving picture is drawn over the words; at rest it lies under them (each is `relative`). NavLink sets aria-current on the link. */}
+                    <span aria-hidden="true" className="nav-pill absolute inset-0 hidden rounded-control bg-brand-700/10 group-aria-[current=page]:block" />
+                    <entry.icon aria-hidden className="relative h-5 w-5 shrink-0" />
+                    <span className="relative min-w-0 flex-1">{t(entry.labelKey)}</span>
                     {entry.to === '/alerts' && alertCounts && openAlerts > 0 && (
-                      <AlertsCountBadge counts={alertCounts} testId="alerts-count" />
+                      <span className="relative flex"><AlertsCountBadge counts={alertCounts} testId="alerts-count" /></span>
                     )}
                     {entry.to === '/edit-requests' && isManager && pending > 0 && (
                       <span
                         data-testid="pending-badge"
                         aria-label={t('nav.pendingCount', { count: pending, n: formatInt(pending, locale) })}
-                        className="ms-1.5 rounded-full bg-brand-300 px-2 py-0.5 text-xs font-semibold text-brand-950 tabular-nums"
+                        className="relative ms-1.5 rounded-full bg-brand-100 px-2.5 py-0.5 text-xs font-semibold text-brand-800 tabular-nums"
                       >
                         {formatInt(pending, locale)}
                       </span>

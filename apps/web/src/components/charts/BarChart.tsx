@@ -25,11 +25,11 @@ export function BarChart({ rows, dir, caption, headers, emptyText }: {
   headers: { item: string; value: string };
   emptyText: string;
 }) {
-  if (rows.length === 0) return <p className="text-sm text-ink-subtle">{emptyText}</p>;
+  if (rows.length === 0) return <p className="py-6 text-md text-ink-muted">{emptyText}</p>;
   const max = Math.max(...rows.map((r) => Number(r.value)), 0);
   return (
     // relative: keeps the absolutely positioned sr-only caption and headers inside the card.
-    <table className="relative w-full table-fixed text-sm">
+    <table className="relative w-full table-fixed text-md">
       <caption className="sr-only">{caption}</caption>
       <thead className="sr-only">
         <tr>
@@ -42,13 +42,13 @@ export function BarChart({ rows, dir, caption, headers, emptyText }: {
           const pct = max > 0 ? Math.max(0, Math.min(100, (Number(r.value) / max) * 100)) : 0;
           return (
             <tr key={r.id}>
-              <th scope="row" className="w-28 truncate py-1 pe-3 text-start font-normal text-ink sm:w-40" title={r.label}>
+              <th scope="row" className="w-28 truncate py-2 pe-3 text-start font-normal text-ink sm:w-40" title={r.label}>
                 <bdi>{r.label}</bdi>
               </th>
-              <td className="py-1">
+              <td className="py-2">
                 <span className="flex items-center gap-3">
-                  <svg aria-hidden="true" width="100%" height="12" className="block min-w-0 flex-1">
-                    <rect data-testid="bar" x={dir === 'rtl' ? `${100 - pct}%` : '0%'} y="0" width={`${pct}%`} height="12" rx="4" className="fill-brand-700" />
+                  <svg aria-hidden="true" width="100%" height="8" className="block min-w-0 flex-1">
+                    <rect data-testid="bar" x={dir === 'rtl' ? `${100 - pct}%` : '0%'} y="0" width={`${pct}%`} height="8" rx="4" className="bar-grow fill-brand-700" />
                   </svg>
                   <span className="shrink-0 tabular-nums text-ink">{r.display}</span>
                 </span>

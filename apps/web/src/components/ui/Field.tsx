@@ -24,11 +24,13 @@ interface FieldProps {
    * "(required)" text beside the label, outside it, so the accessible name does not change.
    */
   required?: boolean;
+  /** No "(required)" text: for a short form whose fields are all required, where only an optional one is marked. */
+  unmarked?: boolean;
   /** A single control (Input). Field wires id, invalid state and aria-describedby into it. */
   children: ReactElement<ControlProps>;
 }
 
-export function Field({ id, label, hint, error, invalid, describedBy: extra, required, children }: FieldProps) {
+export function Field({ id, label, hint, error, invalid, describedBy: extra, required, unmarked, children }: FieldProps) {
   const { t } = useTranslation('common');
   // The hint stays visible next to an error: a short-password error is exactly
   // when the user needs to be told the rule.
@@ -37,7 +39,7 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, req
     .join(' ');
   return (
     <div className="space-y-1.5">
-      {required ? (
+      {required && !unmarked ? (
         <div className="flex items-baseline gap-1.5">
           <label htmlFor={id} className="block text-sm font-semibold text-ink">
             {label}

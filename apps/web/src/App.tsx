@@ -7,6 +7,7 @@ import { LegalStatusProvider } from './components/shell/LegalStatus';
 import { NeedsConnection, RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
+import { SupportDialog } from './components/LazySupportDialog';
 import { RouteFocus } from './components/RouteFocus';
 import { HomeProjectProvider } from './components/shell/HomeProject';
 import { ShellSettleProvider } from './components/shell/useShellSettled';
@@ -14,6 +15,7 @@ import { LiveAnnouncer } from './components/ui/LiveAnnouncer';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import { lazyRoute } from './lazyRoute';
 import { OfflineProvider } from './offline/OfflineProvider';
+import { withRouteMotion } from './routeMotion';
 import { PublicPageUpdate } from './pwa/PublicPageUpdate';
 // Static: the sign-in screen and the home gate (with its splash) are the first paint for most visits.
 import { HomeGate } from './routes/HomeGate';
@@ -211,7 +213,7 @@ export function preloadOfflineRoutes(): void {
   offlinePreloaded = true;
   const run = () => {
     // NeedsConnection too: every other screen shows it offline (M22 T15 fix 1 made it a chunk of its own).
-    for (const screen of [...OFFLINE_SCREENS, NeedsConnection]) void screen.preload().catch(() => {});
+    for (const screen of [...OFFLINE_SCREENS, NeedsConnection, SupportDialog]) void screen.preload().catch(() => {});
   };
   if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run);
   else setTimeout(run, 1);
@@ -270,6 +272,6 @@ export const rootRoutes: RouteObject[] = [
 
 export function App() {
   // Created on first render, not at import: the router reads the address bar when it is made (a test sets it first).
-  const [router] = useState(() => createBrowserRouter(rootRoutes));
+  const [router] = useState(() => withRouteMotion(createBrowserRouter(rootRoutes), appRoutes));
   return <RouterProvider router={router} />;
 }

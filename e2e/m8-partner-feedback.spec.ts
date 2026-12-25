@@ -183,7 +183,7 @@ test('a storekeeper added by MANAGEMENT changes the temporary password and recor
       // D-100: choosing the password goes home, and a storekeeper's home is the entry screen.
       await expect(sk.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
 
-      await sk.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
+      await sk.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
       await sk.getByRole('radio', { name: arMovements.types.RECEIPT, exact: true }).click();
       await sk.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
       await sk.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM.code }).click();
@@ -290,7 +290,7 @@ test('MANAGEMENT sets the currency to EGP and the entry screen label follows', a
 
     await test.step('the stores manager sees the receipt price label in جنيه', async () => {
       await signIn(manager, seeded.storesManager);
-      await manager.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
+      await manager.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
       await manager.getByRole('radio', { name: arMovements.types.RECEIPT, exact: true }).click();
       expect(priceLabel('EGP')).toBe('سعر الوحدة (جنيه)');
       await expect(manager.getByLabel('سعر الوحدة (جنيه)', { exact: true })).toBeVisible();
@@ -351,7 +351,7 @@ test('desktop offline: an issue recorded offline leaves the outbox on reconnect'
           };
         })))
         .toBeGreaterThan(0);
-      await page.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
+      await page.getByRole('navigation', { name: arCommon.nav.label }).getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
       await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
     });
 
