@@ -169,6 +169,7 @@
     "notCounted": "Not counted in the balance",
     "negative": "Below zero here",
     "pricePending": "Price pending",
+    "changeRequested": "Change requested",
     "empty": "No movements in this period.",
     "noProject": "There is no project to show this card for. Ask a manager to assign you to one.",
     "loadMore": "Load more",
@@ -217,6 +218,9 @@
       "keep": "Keep request"
     },
     "decisionNote": "Note",
+    "decidedBy": "Decided by",
+    "rejectedBecause": "Why it was rejected",
+    "rejectDialog": { "title": "Reject this request", "body": "The movement stays as it is. {{name}} will see your reason.", "confirm": "Reject request" },
     "status": { "PENDING": "Pending", "APPROVED": "Approved", "REJECTED": "Rejected", "CANCELLED": "Cancelled" }
   }
 }

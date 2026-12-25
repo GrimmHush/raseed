@@ -22,7 +22,7 @@
   "TENANT_CONTEXT_MISSING": "Something went wrong. Please try again.",
   "ITEM_CODE_TAKEN": "Another item already uses this code. Choose a different one.",
   "ITEM_CODE_IMMUTABLE": "An item code cannot change once the item has movements.",
-  "ITEM_INACTIVE": "That item is deactivated. Reactivate it to record an inbound movement.",
+  "ITEM_INACTIVE": "This item is inactive, so no stock can come in. A stores manager can make it active again.",
   "INSUFFICIENT_STOCK": "There isn't enough stock for this quantity. Enter a smaller one, or check the item card.",
   "PROJECT_ARCHIVED": "This project is archived and cannot be changed.",
   "BACKDATE_NOT_ALLOWED": "That date is older than your back-dating limit. Ask a stores manager to record it.",

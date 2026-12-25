@@ -48,6 +48,7 @@ const row = (id: string, over: Partial<CardRow> = {}): CardRow => ({
   element: null,
   supervisor: null,
   customFields: null,
+  changeRequested: false,
   ...over,
 });
 
@@ -76,6 +77,11 @@ describe('CardTable, who and which paper (D-217)', () => {
   it('shows the supplier and the delivery note under the type', () => {
     render(<CardTable rows={[row('t1', { supplier: 'Bamburi', docNo: 'DN-42' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
     expect(screen.getByRole('table')).toHaveTextContent('Supplier: Bamburi · Delivery note number: DN-42');
+  });
+
+  it('says that a change was requested (D-218)', () => {
+    render(<CardTable rows={[row('t1', { changeRequested: true }), row('t2')]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    expect(screen.getAllByText('Change requested')).toHaveLength(1);
   });
 
   it('names the project on a phone too', () => {

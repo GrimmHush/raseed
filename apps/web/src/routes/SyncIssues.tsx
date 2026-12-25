@@ -223,7 +223,7 @@ function useEntryFacts() {
   const timeZone = useCompanyTimeZone();
   const sessionCurrency = useAuth().session?.company.currency;
   const locale = i18n.language as LocaleValue;
-  return useCallback((command: Pick<OutboxCommand, 'type' | 'payload'>, reference: CachedReference | null): EntryFacts => {
+  return useCallback((command: Pick<OutboxCommand, 'type' | 'payload' | 'item'>, reference: CachedReference | null): EntryFacts => {
     const p = (command.payload ?? {}) as Record<string, unknown>;
     // A queued entry shows the company's current label: it is a label, never converted.
     const currency = t(`common:currency.${sessionCurrency ?? reference?.data.company.currency ?? DEFAULT_CURRENCY}`);
@@ -246,7 +246,7 @@ function useEntryFacts() {
         extra: [],
       };
     }
-    const item = reference?.data.items.find((i) => i.id === p.itemId);
+    const item = reference?.data.items.find((i) => i.id === p.itemId) ?? command.item;
     const project = reference?.data.projects.find((x) => x.id === p.projectId);
     const qtyNumber = str(p.qty);
     const unit = item?.unit ?? null;
@@ -282,7 +282,7 @@ function useEntryFacts() {
   }, [t, timeZone, locale, sessionCurrency]);
 }
 
-function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload'>; reference: CachedReference | null }) {
+function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload' | 'item'>; reference: CachedReference | null }) {
   const { t, i18n } = useTranslation('offline');
   const facts = useEntryFacts()(command, reference);
   const route = facts.route

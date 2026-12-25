@@ -16,6 +16,9 @@ export interface KeyValueRow<T = unknown> {
   value: T;
 }
 
+/** What names an entry's item on the sync page. */
+export interface OutboxItem { code: string; nameEn: string | null; nameAr: string | null; unit: string }
+
 /**
  * One queued entry (D-046, Amendment B7). Written by Task 4; `userName` is kept with every command so
  * "waiting for <name> to sign in" never needs the signed-out user's snapshot.
@@ -30,6 +33,8 @@ export interface OutboxCommand {
   userId: string;
   userName: string;
   deviceId: string;
+  /** The item as it read when the entry was made: the cache holds active items only, and may no longer hold this one. Never sent. */
+  item?: OutboxItem;
 }
 
 /**

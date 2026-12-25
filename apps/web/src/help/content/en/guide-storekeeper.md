@@ -36,7 +36,7 @@ To send stock to another project, choose **New transfer** on the same screen.
 
 ![The end of an item's card on a phone, with Void and Correct under each movement](/guide/roles/en/storekeeper-correct.png "360x760")
 
-Open the item from [Items](/items), find the movement on its card, and choose **Correct** or **Void**. You can do this for 24 hours, on movements you recorded yourself. After that the button is **Request change**, and a stores manager decides.
+Open the item from [Items](/items), find the movement on its card, and choose **Correct** or **Void**. You can do this for 24 hours, on movements you recorded yourself. After that the button is **Request change**, and a stores manager decides. The card says **Change requested** until then. The answer, with the reason if it is no, is under [Edit requests](/edit-requests).
 
 # 5. No signal: carry on
 

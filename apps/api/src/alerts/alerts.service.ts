@@ -119,7 +119,7 @@ export class AlertsService {
     const tz = company.timezone;
     const today = dayInZone(this.clock.now(), tz);
     // Names for every project an alert can name: a transfer's other end may lie outside the scope.
-    const projects = await this.prisma.db.project.findMany({ select: { id: true, name: true, status: true } });
+    const projects = await this.prisma.db.project.findMany({ select: { id: true, name: true, status: true, storekeeperCanEnterPrices: true } });
     const names = new Map(projects.map((p) => [p.id, p.name]));
     // Ruling M3a-R5: an archived project takes no receipt, issue or price, so its stock, expiry,
     // plan and price alerts could never clear. Those four rules read ACTIVE projects only.
@@ -163,7 +163,10 @@ export class AlertsService {
         value: t.value,
       });
     }
+    // D-218: a storekeeper hears of a missing price only where they may enter it (section 4); the others always may.
+    const mayPrice = new Set(projects.filter((p) => role !== Role.STOREKEEPER || p.storekeeperCanEnterPrices).map((p) => p.id));
     for (const m of await this.pricePending(scope)) {
+      if (!mayPrice.has(m.projectId)) continue;
       alerts.push({
         type: AlertType.PRICE_PENDING,
         ...project(m.projectId),

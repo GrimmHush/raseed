@@ -7,6 +7,7 @@ import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { RejectRequestDialog } from '../components/RejectRequestDialog';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
@@ -228,22 +229,23 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   const { forError } = useErrorText();
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const proposedItem = useProposedItem(request);
   // A manager must see what is being issued before approving it; Reject stays open either way.
   const unidentified = request.kind === 'ISSUE' && !proposedItem.item;
 
-  async function decide(kind: 'approve' | 'reject') {
+  async function approve() {
     setFailure(null);
-    setBusy(kind);
+    setBusy(true);
     const body = note.trim() ? { note: note.trim() } : {};
     try {
-      await (kind === 'approve' ? api.approveEditRequest(request.id, body) : api.rejectEditRequest(request.id, body));
+      await api.approveEditRequest(request.id, body);
       onDecided(request.id);
     } catch (error) {
       // The request stays where it is: a refused approval changed nothing on the server either.
       setFailure(forError(error));
-      setBusy(null);
+      setBusy(false);
     }
   }
 
@@ -259,13 +261,22 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
         <Input className="min-h-11" value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button writes className="min-h-11" loading={busy === 'approve'} disabled={busy !== null || unidentified} onClick={() => void decide('approve')}>
+        <Button writes className="min-h-11" loading={busy} disabled={busy || unidentified} onClick={() => void approve()}>
           {t('movements:editRequests.approve')}
         </Button>
-        <Button variant="ghost" writes className="min-h-11" loading={busy === 'reject'} disabled={busy !== null} onClick={() => void decide('reject')}>
+        <Button variant="ghost" writes className="min-h-11" disabled={busy} onClick={() => setRejecting(true)}>
           {t('movements:editRequests.reject')}
         </Button>
       </div>
+      {rejecting && (
+        <RejectRequestDialog
+          requestId={request.id}
+          requesterName={request.requestedBy.name}
+          initialReason={note}
+          onClose={() => setRejecting(false)}
+          onRejected={() => onDecided(request.id)}
+        />
+      )}
     </li>
   );
 }
@@ -304,8 +315,15 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
         <span className="text-xs text-ink-subtle">{dayInZone(request.createdAt, timeZone)}</span>
       </div>
       <Summary request={request} locale={locale} proposedItem={proposedItem} />
+      {/* What was asked for, beside what stood there: "Approved" alone did not say the new quantity (D-218). */}
+      {request.kind === 'CORRECT' && <Comparison request={request} locale={locale} />}
+      {request.decidedBy && (
+        <p className="text-sm text-ink-muted">{t('movements:editRequests.decidedBy')}: <bdi>{request.decidedBy.name}</bdi></p>
+      )}
       {request.decisionNote && (
-        <p className="text-sm text-ink-muted">{t('movements:editRequests.decisionNote')}: <bdi>{request.decisionNote}</bdi></p>
+        <p className="text-sm text-ink">
+          {t(request.status === EditRequestStatus.REJECTED ? 'movements:editRequests.rejectedBecause' : 'movements:editRequests.decisionNote')}: <bdi>{request.decisionNote}</bdi>
+        </p>
       )}
       {failure && <Alert>{failure}</Alert>}
       {request.status === EditRequestStatus.PENDING && (

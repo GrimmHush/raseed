@@ -318,6 +318,14 @@ describe('alerts', () => {
     ]);
   });
 
+  it('PRICE_PENDING: not to a storekeeper whose project keeps prices from them (D-218)', async () => {
+    await receipt({ qty: '10', unitPrice: undefined }).expect(201);
+    expect(ofType(await alertsOf(skA.token), AlertType.PRICE_PENDING)).toHaveLength(1);
+    await ctx.owner.project.update({ where: { id: projectA }, data: { storekeeperCanEnterPrices: false } });
+    expect(ofType(await alertsOf(skA.token), AlertType.PRICE_PENDING)).toEqual([]);
+    expect(ofType(await alertsOf(sm.token), AlertType.PRICE_PENDING)).toHaveLength(1);
+  });
+
   it('EDIT_REQUESTS_PENDING: one alert carrying the count, for STORES_MANAGER only', async () => {
     const m1 = (await receipt({ qty: '10' }).expect(201)).body.id;
     const m2 = (await receipt({ qty: '10' }).expect(201)).body.id;

@@ -44,7 +44,7 @@ const pending: CardRow = {
   apartment: null,
   element: null,
   supervisor: null,
-  customFields: null,
+  customFields: null, changeRequested: false,
 };
 
 /** The movement the PATCH echoes back. Deliberately misleading: nothing here may reach the screen. */

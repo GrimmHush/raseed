@@ -111,6 +111,8 @@ export const cardRowSchema = z
     negative: z.boolean(),
     runningBalance: balanceFigures.nullable(),
     actions: cardRowActionsSchema,
+    /** An edit request for this row waits for a decision (D-218); `requestEdit` is then false. */
+    changeRequested: z.boolean(),
   })
   .strict();
 export type CardRowResponse = z.infer<typeof cardRowSchema>;

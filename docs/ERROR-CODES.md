@@ -42,7 +42,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `TENANT_CONTEXT_MISSING` | 500 | Something went wrong. Please try again. | حدث خطأ ما. يرجى المحاولة مرة أخرى. | (text only) |
 | `ITEM_CODE_TAKEN` | 409 | Another item already uses this code. Choose a different one. | هذا الرمز مستخدم لصنف آخر. اختر رمزًا مختلفًا. | `routes/ItemForm.tsx` |
 | `ITEM_CODE_IMMUTABLE` | 409 | An item code cannot change once the item has movements. | لا يمكن تغيير رمز الصنف بعد تسجيل أول حركة. | `routes/ItemForm.tsx` |
-| `ITEM_INACTIVE` | 409 | That item is deactivated. Reactivate it to record an inbound movement. | هذا الصنف غير مُفعَّل. فعِّله أولاً لتسجيل حركة إدخال. | (text only) |
+| `ITEM_INACTIVE` | 409 | This item is inactive, so no stock can come in. A stores manager can make it active again. | هذا الصنف غير مُفعَّل، فلا يمكن إدخال مخزون إليه. يستطيع مدير المخازن تفعيله من جديد. | (text only) |
 | `INSUFFICIENT_STOCK` | 409 | There isn't enough stock for this quantity. Enter a smaller one, or check the item card. | المخزون لا يكفي لهذه الكمية. أدخل كمية أقل أو راجع بطاقة الصنف. | `components/VoidDialog.tsx`, `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
 | `PROJECT_ARCHIVED` | 409 | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | (text only) |
 | `BACKDATE_NOT_ALLOWED` | 403 | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `routes/SyncIssues.tsx` |

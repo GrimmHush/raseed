@@ -161,6 +161,7 @@ const LedgerRow = memo(function LedgerRow({
               {!row.inBalance && <Badge tone="neutral">{t('card.notCounted')}</Badge>}
               {row.negative && <Badge tone="warning">{t('card.negative')}</Badge>}
               {row.pricePending && <Badge tone="warning">{t('card.pricePending')}</Badge>}
+              {row.changeRequested && <Badge tone="info">{t('card.changeRequested')}</Badge>}
             </span>
             {row.voided && row.voidReason && (
               // Inline-block: the row's line-through stops at it, and the reason is what the strike-through needs.
